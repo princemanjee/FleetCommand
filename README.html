@@ -626,6 +626,106 @@ ol.clean-list li strong, ul.clean-list li strong {
 </section>
 
 <section class="sec-s">
+  <h2>Work Hierarchy &amp; Revised Build Plan</h2>
+  <p class="measure">FleetCommand plans and tracks work in five levels, each inside the one before: <strong>Epics</strong> have Features, <strong>Features</strong> have Sprints, <strong>Sprints</strong> have Tasks, and <strong>Tasks</strong> have Work Items. The same hierarchy is what the tool itself must store, display as a branching tree, and report progress on.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Level</th>
+        <th>What it is</th>
+        <th>In the current plan</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Epic</strong></td>
+        <td>A phase of the build with its own verification gate on Windows and macOS</td>
+        <td>6</td>
+      </tr>
+      <tr>
+        <td><strong>Feature</strong></td>
+        <td>One coherent deliverable inside an epic</td>
+        <td>18</td>
+      </tr>
+      <tr>
+        <td><strong>Sprint</strong></td>
+        <td>The tasks of a feature that become ready together and can be dispatched in parallel, numbered in the order they can start</td>
+        <td>52</td>
+      </tr>
+      <tr>
+        <td><strong>Task</strong></td>
+        <td>One worker run, ending in a check that can be run on both systems</td>
+        <td>85</td>
+      </tr>
+      <tr>
+        <td><strong>Work Item</strong></td>
+        <td>One of the two to five steps a worker performs to finish a task; the last is always its verification on Windows and macOS</td>
+        <td>341</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p class="measure">The four-phase, eight-week outline above was checked against the installed tools and replaced by the six epics below. A decisions-and-proofs epic was added in front, and the original second phase was split in two because bridging to HyperView turned out to mean replacing its Windows-only engine. The estimate is 9 to 11 weeks with three workers in parallel, or 13 to 15 weeks with one; it is a judgement, not a measurement. Nothing is built yet.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Epic</th>
+        <th>Features</th>
+        <th>Sprints</th>
+        <th>Tasks</th>
+        <th>Work Items</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>E1</strong><br>Phase 0: Decisions and proofs</td>
+        <td>Owner decisions and project foundations; Proof spikes</td>
+        <td>5</td>
+        <td>9</td>
+        <td>37</td>
+      </tr>
+      <tr>
+        <td><strong>E2</strong><br>Phase 1: Ship silo and fleetctl core</td>
+        <td>herdr-core client; Ship silo: commission, charter and berths; Ledger, task store and fleet registry; Dispatch and worker lifecycle</td>
+        <td>13</td>
+        <td>20</td>
+        <td>86</td>
+      </tr>
+      <tr>
+        <td><strong>E3</strong><br>Phase 2: First Mate and zero-token supervision</td>
+        <td>Zero-token watcher; First Mate contract and skills; Ship Captains, remote ships and firstmate import; Delivery: pull requests and landing</td>
+        <td>10</td>
+        <td>17</td>
+        <td>68</td>
+      </tr>
+      <tr>
+        <td><strong>E4</strong><br>Phase 3: FleetView, HyperView&#x27;s screens on fleetctl</td>
+        <td>HyperView engine in fleetctl; Secrets and machines on both systems; FleetView: the HyperView screens on fleetctl</td>
+        <td>10</td>
+        <td>17</td>
+        <td>68</td>
+      </tr>
+      <tr>
+        <td><strong>E5</strong><br>Phase 4: OmniRoute and MemPalace</td>
+        <td>OmniRoute: routes and budgets by rank; MemPalace: memory per ship</td>
+        <td>7</td>
+        <td>11</td>
+        <td>42</td>
+      </tr>
+      <tr>
+        <td><strong>E6</strong><br>Phase 5: Command dashboard</td>
+        <td>Bridge dashboard; Pull request panel; Packaging, install and guide</td>
+        <td>7</td>
+        <td>11</td>
+        <td>40</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="sec-s">
   <h2>Sources &amp; Open-Source References</h2>
   <ol class="clean-list">
     <li><a href="https://github.com/kunchenguid/firstmate" target="_blank" rel="noopener noreferrer">kunchenguid/firstmate — Agent Distro &amp; Zero-Token Crew Supervision Architecture</a> (<a href="https://github.com/kunchenguid/firstmate/blob/main/docs/herdr-backend.md" target="_blank" rel="noopener noreferrer">Herdr Runtime Backend Documentation</a>)</li>
