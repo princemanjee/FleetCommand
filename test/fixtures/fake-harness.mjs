@@ -5,6 +5,7 @@
 //              folder-trust check, and draws it a second time 130 ms later with the selection
 //              back on "No, exit" (a `down` sent in between is lost); Enter on "No, exit"
 //              ends the program with exit code 1, Enter on "Yes" starts it
+//   (a line `block` makes it report `blocked` at once, like a program waiting on a permission)
 //   --crash    exits with code 3 before it ever reports
 // Each line it is sent makes it report `working` for a moment, then `done`.
 const osc = (s) => process.stdout.write(`\x1b]7501;${s}\x07`);
@@ -52,6 +53,7 @@ process.stdin.on("data", (chunk) => {
   }
   if (!ready) return start();
   if (!chunk.trim()) return;
+  if (chunk.trim() === "block") return osc("state=blocked");
   osc("state=working");
   setTimeout(() => osc("state=done"), 1200);
 });

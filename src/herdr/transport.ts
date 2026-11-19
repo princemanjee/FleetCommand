@@ -39,6 +39,21 @@ export interface HcSession extends HcTransport {
   close(): void;
 }
 
+/** A session that also delivers notifications and says when it ends (what every real connection is). */
+export interface HcStreamSession extends HcSession {
+  /**
+   * Call `handler` for each notification (a message with a method and no id)
+   * the core sends on this connection, in order. After `events.subscribe` the
+   * connection carries only notifications. Returns a function that stops it.
+   */
+  onNotification(handler: NotificationHandler): () => void;
+  /** Call `handler` once when the connection ends, whoever ended it. */
+  onClose(handler: (error: Error) => void): void;
+}
+
+/** A notification from the core: its method name and params. */
+export type NotificationHandler = (method: string, params: unknown) => void;
+
 /** The `hc` program: through PATH first, `~/.local/bin/hc` as fallback. */
 export function hcProgram(
   opts: { platform?: Platform; home?: string } = {},
@@ -62,6 +77,8 @@ interface Pending {
 
 interface RpcMessage {
   id?: number;
+  method?: string;
+  params?: unknown;
   result?: unknown;
   error?: { code: number; message?: string; data?: unknown };
 }
@@ -79,8 +96,15 @@ function createRpc(
   let nextId = 0;
   let buffer = "";
   const pending = new Map<number, Pending>();
+  const notificationHandlers = new Set<NotificationHandler>();
+  const closeHandlers: Array<(error: Error) => void> = [];
+  let ended = false;
 
   const failAll = (e: Error): void => {
+    if (!ended) {
+      ended = true;
+      for (const h of closeHandlers) h(e);
+    }
     for (const [, entry] of pending) {
       clearTimeout(entry.timer);
       entry.reject(e);
@@ -102,12 +126,12 @@ function createRpc(
       } catch {
         continue; // a banner or note line, not a reply
       }
-      if (
-        typeof message !== "object" ||
-        message === null ||
-        typeof message.id !== "number"
-      )
+      if (typeof message !== "object" || message === null) continue;
+      if (typeof message.method === "string" && message.id === undefined) {
+        for (const h of notificationHandlers) h(message.method, message.params);
         continue;
+      }
+      if (typeof message.id !== "number") continue;
       const entry = pending.get(message.id);
       if (entry === undefined) continue;
       pending.delete(message.id);
@@ -153,11 +177,19 @@ function createRpc(
       }
     });
 
-  return { request, feed, failAll };
+  const onNotification = (handler: NotificationHandler): (() => void) => {
+    notificationHandlers.add(handler);
+    return () => void notificationHandlers.delete(handler);
+  };
+  const onClose = (handler: (error: Error) => void): void => {
+    closeHandlers.push(handler);
+  };
+
+  return { request, feed, failAll, onNotification, onClose };
 }
 
 /** One `hc connect` child process behind a JSON-RPC session. */
-export function openHcSession(opts: HcSessionOptions = {}): HcSession {
+export function openHcSession(opts: HcSessionOptions = {}): HcStreamSession {
   const platform = process.platform as Platform;
   const program = opts.program ?? hcProgram({ platform });
   const args = opts.args ?? ["connect"];
@@ -226,7 +258,12 @@ export function openHcSession(opts: HcSessionOptions = {}): HcSession {
     child.kill();
   };
 
-  return { request: rpc.request, close };
+  return {
+    request: rpc.request,
+    onNotification: rpc.onNotification,
+    onClose: rpc.onClose,
+    close,
+  };
 }
 
 /** No core is listening where this session's socket or pipe should be. */
@@ -280,7 +317,7 @@ function classifyConnectError(path: string, e: NodeJS.ErrnoException): HcError {
 export function openSocketSession(
   path: string,
   opts: { timeoutMs?: number } = {},
-): Promise<HcSession> {
+): Promise<HcStreamSession> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   return new Promise((resolveSession, rejectSession) => {
     const socket = net.connect({ path });
@@ -327,6 +364,8 @@ export function openSocketSession(
       clearTimeout(connectTimer);
       resolveSession({
         request: rpc.request,
+        onNotification: rpc.onNotification,
+        onClose: rpc.onClose,
         close: () => {
           if (closed) return;
           closed = true;
@@ -360,7 +399,9 @@ export interface ConnectOptions {
  * so it is never tried unless a socket is known to be there. When nothing is
  * listening this throws HcCoreNotRunningError and starts nothing.
  */
-export async function connectHc(opts: ConnectOptions = {}): Promise<HcSession> {
+export async function connectHc(
+  opts: ConnectOptions = {},
+): Promise<HcStreamSession> {
   const endpoint = resolveEndpoint(opts);
   const timeoutMs = opts.timeoutMs ?? 10_000;
   try {

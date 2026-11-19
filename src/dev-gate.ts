@@ -28,6 +28,8 @@ import { join } from "node:path";
 import { findShipClass, listAgents, type ShipClass } from "./adapters.ts";
 import { dispatchTask } from "./dispatch.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
 
@@ -99,6 +101,7 @@ export async function runStandInHarness(): Promise<number> {
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (chunk: string) => {
     if (!chunk.trim()) return;
+    if (chunk.trim() === "block") return osc("state=blocked"); // like a program waiting on a permission
     osc("state=working");
     setTimeout(() => osc("state=done"), 4000);
   });
@@ -405,19 +408,82 @@ export async function runGate(o: GateOptions): Promise<number> {
       },
     );
 
-    // Task 31 is not on main yet: this check must fail, never be skipped or passed.
+    // Task 31: the event stream delivers a label change and a 7501 status report, in order.
+    // The label and the report are made by another process (the hc program).
     await step(
       "events",
       "a label change and a status report arrive in order on the event stream",
-      () => {
-        const landed = existsSync(join(import.meta.dir, "herdr", "events.ts"));
-        throw new Error(
-          landed
-            ? "event subscription is on main (src/herdr/events.ts) but this gate has no check for it yet"
-            : "event subscription is not on main yet (task 31)",
-        );
+      async () => {
+        const env = core?.env as Record<string, string | undefined>;
+        const control = await connectHc({ env, timeoutMs: 60_000 });
+        const stop = new AbortController();
+        let address = "";
+        try {
+          const client = createHcClient(control);
+          await client.hello();
+          const ops = createTerminalOps(client);
+          const [program, ...args] = [...selfCommand(), "dev", "harness"];
+          const run = await ops.run([program as string, ...args], {
+            name: "gate-events",
+            no_parent: true,
+            no_notify: true,
+          });
+          address = run.address;
+          const gen = subscribeEvents({
+            connect: () => connectHc({ env, timeoutMs: 60_000 }),
+            filter: { terminal: address },
+            signal: stop.signal,
+          });
+          const got: HcEventItem[] = [];
+          const deadline = Date.now() + 60_000;
+          let acted = false;
+          let idle = false;
+          for await (const item of gen) {
+            got.push(item);
+            if (item.type === "snapshot")
+              idle = item.terminals.some((t) => t.status?.state === "idle");
+            if (item.type === "change" && item.event === "status")
+              idle ||= JSON.stringify(item.data).includes('"idle"');
+            if (idle && !acted) {
+              acted = true;
+              must(hcRun(["label", address, "gate=events"]), "hc label");
+              must(hcRun(["send", address, "block"]), "hc send");
+            }
+            if (
+              item.type === "change" &&
+              item.event === "status" &&
+              JSON.stringify(item.data).includes('"blocked"')
+            )
+              break;
+            if (Date.now() > deadline)
+              throw new Error("no blocked status arrived within 60 s");
+          }
+          const changes = got.filter((x) => x.type === "change");
+          const at = (event: string, word: string) =>
+            changes.findIndex(
+              (x) =>
+                x.type === "change" &&
+                x.event === event &&
+                JSON.stringify(x.data).includes(word),
+            );
+          const label = at("labels", '"gate":"events"');
+          const blocked = at("status", '"blocked"');
+          if (label < 0) throw new Error("the label change never arrived");
+          if (blocked < label)
+            throw new Error(
+              "the blocked status did not arrive after the label",
+            );
+        } finally {
+          stop.abort();
+          if (address !== "") {
+            const closer = createTerminalOps(createHcClient(control));
+            await closer.kill(address).catch(() => undefined);
+            await closer.remove(address).catch(() => undefined);
+          }
+          control.close();
+        }
       },
-      { needs: false, surface: false, blocks: false },
+      { surface: false },
     );
 
     await step(

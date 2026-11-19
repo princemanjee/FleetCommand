@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connectHc, type HcSession } from "../src/herdr/transport.ts";
+import { connectHc, type HcStreamSession } from "../src/herdr/transport.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 
 const platform = process.platform as Platform;
@@ -33,7 +33,7 @@ export interface PrivateCore {
   /** The state folder, under the temporary base. */
   stateRoot: string;
   /** A connection to this core; `timeoutMs` bounds each request. */
-  connect(timeoutMs?: number): Promise<HcSession>;
+  connect(timeoutMs?: number): Promise<HcStreamSession>;
   /**
    * Stop this core and start it again on the same state folder, as a restart of the
    * machine's core would: its terminals come back as finished records with their labels.

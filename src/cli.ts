@@ -10,6 +10,7 @@ import { runDevCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { runEventsCommand } from "./events-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
 import { runInboxCommand } from "./inbox.ts";
 import { LedgerError } from "./ledger.ts";
@@ -157,6 +158,17 @@ export function main(
   if (args[0] === "sector")
     return runSectorCommand(args.slice(1), { out, err });
   if (args[0] === "exec") return runExecCommand(args.slice(1), { out, err });
+  if (args[0] === "events") {
+    // Ctrl-C ends the watch the way --timeout does.
+    const stop = new AbortController();
+    const onSigint = () => stop.abort();
+    process.once("SIGINT", onSigint);
+    return runEventsCommand(args.slice(1), {
+      out,
+      err,
+      signal: stop.signal,
+    }).finally(() => process.off("SIGINT", onSigint));
+  }
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
@@ -168,7 +180,7 @@ export function main(
       home: homedir(),
     });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | dev gate 1",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | dev gate 1",
   );
   return args.length === 0 ? 0 : 1;
 }

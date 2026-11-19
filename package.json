@@ -17,6 +17,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "typecheck": "tsc --noEmit",
+    "verify:events": "FLEET_EVENTS_REQUIRE=1 bun test test/events.test.ts",
     "verify:sectors": "bun src/verify-sectors.ts",
     "generate:herdr": "bun scripts/generate-herdr.ts",
     "check:secrets": "bun src/secrets-check.ts",

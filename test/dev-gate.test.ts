@@ -1,7 +1,7 @@
 // Plan task 47: fleetctl dev gate 1. The gate starts its own private herdr-core (never the
 // default session) and runs the phase 1 steps against a sample repository, so this test runs
-// the whole gate; it skips where there is no `hc` program. Until event subscription (task 31)
-// is on main the gate as a whole must fail, and the `events` step must say why.
+// the whole gate; it skips where there is no `hc` program. With event subscription (task 31)
+// on main every step, the `events` one included, passes.
 // The same command on macOS and Windows: bun test --timeout 120000 test/dev-gate.test.ts
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { main } from "../src/cli.ts";
@@ -53,7 +53,7 @@ describe("fleetctl dev gate usage", () => {
 describe.skipIf(findHc() === undefined)(
   "fleetctl dev gate 1 with the stand-in harness",
   () => {
-    test("every step passes but the event subscription, which is not on main yet", async () => {
+    test("every step passes, the event subscription included", async () => {
       const out: string[] = [];
       const code = await main(
         ["dev", "gate", "1"],
@@ -71,7 +71,7 @@ describe.skipIf(findHc() === undefined)(
         "PASS doctor",
         "PASS task",
         "PASS sector",
-        "FAIL events",
+        "PASS events",
         "PASS dispatch",
         "PASS agents",
         "PASS status",
@@ -80,12 +80,8 @@ describe.skipIf(findHc() === undefined)(
         "PASS teardown",
         "PASS clean",
       ]);
-      // never skipped and never passed: it fails and says why
-      expect(steps.find((l) => l.startsWith("FAIL events"))).toContain(
-        "event subscription is not on main yet",
-      );
-      expect(out.at(-1)).toBe("gate 1: FAIL (13 of 14 steps passed)");
-      expect(code).toBe(1);
+      expect(out.at(-1)).toBe("gate 1: PASS (14 of 14 steps)");
+      expect(code).toBe(0);
       // a PASS line names no machine-specific path, so the output is the same on both systems
       for (const l of steps.filter((x) => x.startsWith("PASS")))
         expect(l).not.toMatch(/[A-Za-z]:\|\/Users\/|\/tmp\//);
