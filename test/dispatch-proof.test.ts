@@ -176,23 +176,26 @@ describe.skipIf(!selected || !installed || hc === undefined)(
           "herdr.space": "dock",
           "herdr.tab": "E1.F1.S1.T1",
         });
-      } finally {
-        // The Commander reports done, then the real teardown closes the live harness and
-        // removes its berth (plan task 46); a failure there still closes the terminal.
-        try {
-          await report(
-            { state: "done", line: "proof run finished" },
-            { cwd: r.berth.path, home: base, mirrorDir: null },
-          );
-          await teardownTask(
-            client,
-            { task: "E1.F1.S1.T1", repo },
-            { home: base, ledger: { home: base, mirrorDir: null } },
-          );
-        } catch (e) {
-          await closeAgent(client, r.address).catch(() => undefined);
-          throw e;
-        }
+      } catch (e) {
+        // A failed check still closes the live harness.
+        await closeAgent(client, r.address).catch(() => undefined);
+        throw e;
+      }
+      // The Commander reports done, then the real teardown closes the live harness and
+      // removes its berth (plan task 46).
+      try {
+        await report(
+          { state: "done", line: "proof run finished" },
+          { cwd: r.berth.path, home: base, mirrorDir: null },
+        );
+        await teardownTask(
+          client,
+          { task: "E1.F1.S1.T1", repo },
+          { home: base, ledger: { home: base, mirrorDir: null } },
+        );
+      } catch (e) {
+        await closeAgent(client, r.address).catch(() => undefined);
+        throw e;
       }
       expect(seen).toContain("working");
       expect(seen.at(-1)).toBe("idle");
