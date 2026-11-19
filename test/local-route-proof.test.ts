@@ -76,7 +76,15 @@ function filesHolding(root: string, value: string): string[] {
     }
     if (info.isDirectory()) found.push(...filesHolding(p, value));
     // only regular files: a socket or pipe is no file and cannot be opened
-    else if (info.isFile() && readFileSync(p).includes(value)) found.push(p);
+    else if (info.isFile()) {
+      let bytes: Buffer;
+      try {
+        bytes = readFileSync(p);
+      } catch {
+        continue; // a file the running core holds locked (Windows) cannot be read
+      }
+      if (bytes.includes(value)) found.push(p);
+    }
   }
   return found;
 }
