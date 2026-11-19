@@ -1,20 +1,25 @@
-// The real herdr-core transport (plan task 28): one `hc connect` child process
-// speaking JSON-RPC 2.0, one message per line, on its standard streams
-// (docs/spikes/hc-rpc.md: the `hc connect` route works on every system; the
-// socket route needs a per-system discovery this task does not need yet).
+// The real herdr-core transports. Two routes to the same JSON-RPC 2.0 line
+// protocol (docs/spikes/hc-rpc.md): straight to the core's Unix socket or
+// Windows named pipe (plan task 29, `connectHc`), or one `hc connect` child
+// process speaking it on its standard streams (plan task 28, `openHcSession`).
+// `connectHc` tries the direct route first and falls back to `hc connect`, and
+// never starts a core: when nothing is listening it throws
+// HcCoreNotRunningError instead of running `hc connect`, which would start one.
 // The `hc` program is resolved through PATH, the standard install location as
-// fallback. Tests point the session at a fake `hc`, so they need no running
-// core. Standard library only.
+// fallback. Tests point the session at a fake `hc` or a fake server on a
+// temporary pipe or socket, so they need no running core. Standard library only.
 import { spawn } from "node:child_process";
+import net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   fsIsFile,
   needsShell,
-  resolveProgram,
   type Platform,
+  resolveProgram,
 } from "../paths.ts";
 import { HcError, HcRpcError, type HcTransport } from "./client.ts";
+import { resolveEndpoint } from "./endpoint.ts";
 
 export interface HcSessionOptions {
   /** The hc program; resolved through PATH with the standard fallback when omitted. */
@@ -61,31 +66,18 @@ interface RpcMessage {
   error?: { code: number; message?: string; data?: unknown };
 }
 
-/** One `hc connect` child process behind a JSON-RPC session. */
-export function openHcSession(opts: HcSessionOptions = {}): HcSession {
-  const platform = process.platform as Platform;
-  const program = opts.program ?? hcProgram({ platform });
-  const args = opts.args ?? ["connect"];
-  const timeoutMs = opts.timeoutMs ?? 10_000;
-
-  // A Windows shim (.cmd/.bat) must run through cmd.exe; a bare program does not.
-  const throughShell =
-    opts.program === undefined && needsShell(program, platform);
-  const command = throughShell ? "cmd.exe" : program;
-  const commandArgs = throughShell
-    ? ["/d", "/s", "/c", `"${program}"`, ...args]
-    : args;
-
-  const child = spawn(command, commandArgs, {
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
-    env: { ...process.env, ...opts.env },
-  });
-
-  let closed = false;
+/**
+ * The JSON-RPC 2.0 line protocol both routes share: requests out through
+ * `write`, replies in through `feed`, one message per line. A line that is not
+ * a reply (a banner, a note) is ignored.
+ */
+function createRpc(
+  write: (line: string) => void,
+  timeoutMs: number,
+  isClosed: () => boolean,
+) {
   let nextId = 0;
   let buffer = "";
-  let stderr = "";
   const pending = new Map<number, Pending>();
 
   const failAll = (e: Error): void => {
@@ -96,8 +88,8 @@ export function openHcSession(opts: HcSessionOptions = {}): HcSession {
     pending.clear();
   };
 
-  child.stdout?.on("data", (chunk: Buffer) => {
-    buffer += chunk.toString("utf8");
+  const feed = (text: string): void => {
+    buffer += text;
     let at = buffer.indexOf("\n");
     while (at >= 0) {
       const line = buffer.slice(0, at).trim();
@@ -124,35 +116,11 @@ export function openHcSession(opts: HcSessionOptions = {}): HcSession {
         entry.reject(new HcRpcError(message.error));
       else entry.resolve(message.result);
     }
-  });
-  child.stderr?.on("data", (chunk: Buffer) => {
-    stderr += chunk.toString("utf8");
-  });
-  // A pipe dying is reported through the exit handler; do not let it crash.
-  child.stdin?.on("error", () => {});
-  child.on("error", (e) => {
-    failAll(new HcError(`cannot run ${program}: ${e.message}`));
-  });
-  child.on("exit", (code, signal) => {
-    const how =
-      code !== null
-        ? ` with code ${code}`
-        : signal
-          ? ` (signal ${signal})`
-          : "";
-    const tail = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
-    failAll(
-      new HcError(
-        `the hc process exited${how} without answering${
-          closed ? " (the session is closed)" : ""
-        }${tail}`,
-      ),
-    );
-  });
+  };
 
   const request = (method: string, params: object = {}): Promise<unknown> =>
     new Promise((resolve, reject) => {
-      if (closed) {
+      if (isClosed()) {
         reject(new HcError("the session is closed"));
         return;
       }
@@ -173,8 +141,7 @@ export function openHcSession(opts: HcSessionOptions = {}): HcSession {
         params,
       })}\n`;
       try {
-        if (child.stdin === null) throw new Error("no stdin pipe");
-        child.stdin.write(line);
+        write(line);
       } catch (e) {
         pending.delete(id);
         clearTimeout(timer);
@@ -186,10 +153,71 @@ export function openHcSession(opts: HcSessionOptions = {}): HcSession {
       }
     });
 
+  return { request, feed, failAll };
+}
+
+/** One `hc connect` child process behind a JSON-RPC session. */
+export function openHcSession(opts: HcSessionOptions = {}): HcSession {
+  const platform = process.platform as Platform;
+  const program = opts.program ?? hcProgram({ platform });
+  const args = opts.args ?? ["connect"];
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+
+  // A Windows shim (.cmd/.bat) must run through cmd.exe; a bare program does not.
+  const throughShell =
+    opts.program === undefined && needsShell(program, platform);
+  const command = throughShell ? "cmd.exe" : program;
+  const commandArgs = throughShell
+    ? ["/d", "/s", "/c", `"${program}"`, ...args]
+    : args;
+
+  const child = spawn(command, commandArgs, {
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+    env: { ...process.env, ...opts.env },
+  });
+
+  let closed = false;
+  let stderr = "";
+  const rpc = createRpc(
+    (line) => {
+      if (child.stdin === null) throw new Error("no stdin pipe");
+      child.stdin.write(line);
+    },
+    timeoutMs,
+    () => closed,
+  );
+
+  child.stdout?.on("data", (chunk: Buffer) => rpc.feed(chunk.toString("utf8")));
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString("utf8");
+  });
+  // A pipe dying is reported through the exit handler; do not let it crash.
+  child.stdin?.on("error", () => {});
+  child.on("error", (e) => {
+    rpc.failAll(new HcError(`cannot run ${program}: ${e.message}`));
+  });
+  child.on("exit", (code, signal) => {
+    const how =
+      code !== null
+        ? ` with code ${code}`
+        : signal
+          ? ` (signal ${signal})`
+          : "";
+    const tail = stderr.trim() === "" ? "" : `: ${stderr.trim()}`;
+    rpc.failAll(
+      new HcError(
+        `the hc process exited${how} without answering${
+          closed ? " (the session is closed)" : ""
+        }${tail}`,
+      ),
+    );
+  });
+
   const close = (): void => {
     if (closed) return;
     closed = true;
-    failAll(new HcError("the session was closed"));
+    rpc.failAll(new HcError("the session was closed"));
     try {
       child.stdin?.end();
     } catch {
@@ -198,5 +226,125 @@ export function openHcSession(opts: HcSessionOptions = {}): HcSession {
     child.kill();
   };
 
-  return { request, close };
+  return { request: rpc.request, close };
+}
+
+/** No core is listening where this session's socket or pipe should be. */
+export class HcCoreNotRunningError extends HcError {
+  readonly kind = "core_not_running";
+  readonly endpoint: string;
+
+  constructor(endpoint: string) {
+    super(`no herdr-core is running at ${endpoint}; fleetctl never starts one`);
+    this.endpoint = endpoint;
+  }
+}
+
+/**
+ * Connect straight to the core's Unix socket or Windows named pipe (`node:net`
+ * takes both as a path). Resolves once connected. When nothing is listening
+ * (no socket file or pipe, or a stale one that refuses) it rejects with
+ * HcCoreNotRunningError: the one case where falling back to `hc connect`
+ * would be wrong, because `hc connect` starts a core.
+ */
+export function openSocketSession(
+  path: string,
+  opts: { timeoutMs?: number } = {},
+): Promise<HcSession> {
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+  return new Promise((resolveSession, rejectSession) => {
+    const socket = net.connect({ path });
+    let closed = false;
+    let connected = false;
+    const rpc = createRpc(
+      (line) => {
+        socket.write(line);
+      },
+      timeoutMs,
+      () => closed,
+    );
+    const connectTimer = setTimeout(() => {
+      socket.destroy();
+      rejectSession(
+        new HcError(`timed out after ${timeoutMs} ms connecting to ${path}`),
+      );
+    }, timeoutMs);
+
+    socket.on("data", (chunk: Buffer) => rpc.feed(chunk.toString("utf8")));
+    socket.on("error", (e: NodeJS.ErrnoException) => {
+      if (!connected) {
+        clearTimeout(connectTimer);
+        rejectSession(
+          e.code === "ENOENT" || e.code === "ECONNREFUSED"
+            ? new HcCoreNotRunningError(path)
+            : new HcError(`cannot connect to ${path}: ${e.message}`),
+        );
+        return;
+      }
+      rpc.failAll(
+        new HcError(`the connection to ${path} failed: ${e.message}`),
+      );
+    });
+    socket.on("close", () => {
+      rpc.failAll(
+        new HcError(
+          `the connection to ${path} closed without answering${
+            closed ? " (the session is closed)" : ""
+          }`,
+        ),
+      );
+    });
+    socket.on("connect", () => {
+      connected = true;
+      clearTimeout(connectTimer);
+      resolveSession({
+        request: rpc.request,
+        close: () => {
+          if (closed) return;
+          closed = true;
+          rpc.failAll(new HcError("the session was closed"));
+          socket.destroy();
+        },
+      });
+    });
+  });
+}
+
+export interface ConnectOptions {
+  /** Where HC_SOCKET, HC_SESSION and the like are read from. Default: the process environment. */
+  env?: Record<string, string | undefined>;
+  platform?: Platform;
+  home?: string;
+  /** The account name used in the Windows pipe name. Default: the current user. */
+  user?: string;
+  timeoutMs?: number;
+  /** Options for the `hc connect` fallback (tests point it at a fake). */
+  hc?: HcSessionOptions;
+  /** The direct route; tests replace it. Default: openSocketSession. */
+  openSocket?: typeof openSocketSession;
+}
+
+/**
+ * Reach the core: directly through its socket or pipe first. If the direct
+ * route fails for any reason other than "nothing is listening" (a permission
+ * error, say), fall back to `hc connect` over standard input and output.
+ * When nothing is listening this throws HcCoreNotRunningError and starts
+ * nothing: neither route ever starts a core.
+ */
+export async function connectHc(opts: ConnectOptions = {}): Promise<HcSession> {
+  const endpoint = resolveEndpoint(opts);
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+  try {
+    return await (opts.openSocket ?? openSocketSession)(endpoint.path, {
+      timeoutMs,
+    });
+  } catch (e) {
+    if (e instanceof HcCoreNotRunningError) throw e;
+    // The socket exists but could not be used; `hc connect` may still reach it.
+    return openHcSession({
+      timeoutMs,
+      ...opts.hc,
+      env: { ...endpoint.env, ...opts.hc?.env },
+    });
+  }
 }

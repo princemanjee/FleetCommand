@@ -154,7 +154,7 @@ describe("fleetctl hc discover", () => {
     const errs: string[] = [];
     expect(
       main(
-        ["hc", "status"],
+        ["hc", "bogus"],
         () => {},
         (l) => errs.push(l),
       ),

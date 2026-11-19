@@ -202,3 +202,13 @@ A secret's value lives in the operating system's secret store — Windows Creden
 The value goes through the OS store only: `set` prints the name and no part of the value, `list`, `remove` and `share` never name it, and the fleet home holds metadata alone, so the value is never logged and never written to a file.
 
 The check stores a secret, reads it back, and searches the whole fleet home for the value, finding nothing; it runs against a fake value store, so the tests never write to the real one. One opt-in test, run by setting `FLEETCTL_REAL_SECRET_STORE`, runs the same round trip through the OS's own store under a random throwaway name, confirms the entry in the operating system's own tool, and deletes it afterwards. It is the same command in PowerShell and zsh: `bun test test/secret-store.test.ts`.
+
+### Reaching the core
+
+`connectHc` (`src/herdr/transport.ts`) works out where the core listens without calling `hc` (`src/herdr/endpoint.ts`): `HC_SOCKET` if set; otherwise, inside a core terminal with no `HC_SESSION`, `HC_TERMINAL_SOCKET`; otherwise from the session name (`HC_SESSION`, default `default`): the named pipe `\.\pipe\herdr-core-<user>-<session>.sock` on Windows, `<state>/herdr-core/<session>/<session>.sock` on macOS and Linux (`XDG_STATE_HOME` or `~/.local/state`). It connects there directly, and falls back to `hc connect` over standard input and output only when the direct route fails for a reason other than "nothing is listening". When nothing is listening it throws `core_not_running` and runs nothing, because `hc connect` starts a core when none exists: fleetctl never starts or stops a core.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl hc status [--json]` | Ask the running core for its status (read-only `hello` then `server.status`) and print the version. With no core running it exits 1 with `{"error":{"kind":"core_not_running",...}}` on stderr and starts nothing. |
+
+The check runs against a fake core on a temporary pipe or socket, and also asks the real core (read-only) when one is running, skipping itself otherwise; the same command in PowerShell and zsh: `bun test test/transport.test.ts`. On macOS, `bun run fleetctl hc status --json` against the running core should print its version, and `HC_SESSION=unused bun run fleetctl hc status --json` should exit 1 with `core_not_running`.

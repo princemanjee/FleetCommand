@@ -148,7 +148,7 @@ export function main(
     return runSecretCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "hc") return runHcCommand(args.slice(1), { out, err });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | hc discover [--json]",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | hc discover|status [--json]",
   );
   return args.length === 0 ? 0 : 1;
 }
