@@ -24,8 +24,9 @@ export interface FleetHomeOptions {
 
 /**
  * Determine the fleet home location for the given platform and environment.
- * Can be overridden by the FLEET_HOME environment variable or opts.fleetHome.
- * Otherwise adheres to operating system conventions:
+ * Can be overridden by the FLEET_HOME environment variable or opts.fleetHome. The
+ * override is a real path on the machine we run on, so it is normalised with the
+ * running platform; `platform` only selects the default convention:
  * - Windows: %LOCALAPPDATA%\FleetCommand (fallback ~/AppData/Local/FleetCommand)
  * - macOS: ~/Library/Application Support/FleetCommand
  * - Linux / other: ${XDG_DATA_HOME:-~/.local/share}/fleetcommand
@@ -37,7 +38,10 @@ export function getFleetHome(opts: FleetHomeOptions = {}): string {
 
   const override = opts.fleetHome ?? env[FLEET_HOME_ENV];
   if (override !== undefined && override.trim() !== "") {
-    return normalizePath(override, p);
+    return normalizePath(override, {
+      platform: process.platform as Platform,
+      home: p.home,
+    });
   }
 
   if (platform === "win32") {
@@ -201,8 +205,9 @@ export function registerSpacedock(
   opts: RegisterSpacedockOptions,
 ): RegisterResult {
   const { homeDir } = ensureFleetHome(opts);
-  const platform = opts.platform ?? (process.platform as Platform);
-  const p = { platform, home: opts.home };
+  // Registry entries are real paths on this machine, so normalise them with the
+  // running platform, not the simulated one.
+  const p = { platform: process.platform as Platform, home: opts.home };
   const normalizedPath = normalizePath(opts.spacedock.path, p);
 
   const entries = readSpacedockRegistry(homeDir);
@@ -226,8 +231,8 @@ export function registerSpacedock(
 export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
   const homeDir = getFleetHome(opts);
   const entries = readSpacedockRegistry(homeDir);
-  const platform = opts.platform ?? (process.platform as Platform);
-  const p = { platform, home: opts.home };
+  // Entries were stored as real paths on this machine.
+  const p = { platform: process.platform as Platform, home: opts.home };
 
   return entries.map((e) => {
     const norm = normalizePath(e.path, p);
