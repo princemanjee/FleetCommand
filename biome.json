@@ -11,6 +11,7 @@
       "test/**",
       "scripts/**",
       "spikes/secret-store/**",
+      "spikes/hc-rpc/**",
       "*.json"
     ]
   }
