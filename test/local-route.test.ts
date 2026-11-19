@@ -175,9 +175,11 @@ function everything(root: string): string {
 describe("the settings", () => {
   test("Codex gets the server as a Responses-format provider, with the key by variable name", () => {
     const args = codexRouteArgs("http://127.0.0.1:8000/v1", "darwin");
-    expect(args.filter((a) => a === "-c")).toHaveLength(5);
+    expect(args.filter((a) => a === "-c")).toHaveLength(6);
     const values = args.filter((a) => a !== "-c");
     expect(values).toContain('model_provider="fleet_local"');
+    // the harness must not copy its environment, which holds the key, into a file
+    expect(values).toContain("features.shell_snapshot=false");
     expect(values).toContain(
       'model_providers.fleet_local.base_url="http://127.0.0.1:8000/v1"',
     );
@@ -282,7 +284,7 @@ describe("launching on this machine", () => {
   test("the key's value is in no file the run wrote", async () => {
     const { client } = fakeCore();
     await launchLocalAgent(client, codex, route, opts(), quick);
-    expect(everything(dir)).not.toContain(KEY);
+    expect(everything(dir).includes(KEY)).toBe(false);
   });
 
   test("a harness that does not speak the OpenAI API is refused before anything starts", async () => {

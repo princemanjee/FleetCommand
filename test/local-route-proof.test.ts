@@ -20,10 +20,10 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,14 +62,23 @@ function readKey(): string {
   return r.stdout.trim();
 }
 
-function everything(root: string): string {
-  let all = "";
+/** The files under `root` whose text holds `value`; names only, so a failure never prints the value. */
+function filesHolding(root: string, value: string): string[] {
+  const found: string[] = [];
   for (const name of readdirSync(root)) {
     const p = join(root, name);
     if (name === ".git") continue;
-    all += statSync(p).isDirectory() ? everything(p) : readFileSync(p, "utf8");
+    let info: ReturnType<typeof lstatSync>;
+    try {
+      info = lstatSync(p);
+    } catch {
+      continue;
+    }
+    if (info.isDirectory()) found.push(...filesHolding(p, value));
+    // only regular files: a socket or pipe is no file and cannot be opened
+    else if (info.isFile() && readFileSync(p).includes(value)) found.push(p);
   }
-  return all;
+  return found;
 }
 
 describe.skipIf(!enabled)(
@@ -194,15 +203,9 @@ describe.skipIf(!enabled)(
         key_name: keyName,
       });
       // The key is in no file the run wrote: the repository, its ledger, the fleet home.
-      expect(everything(dir)).not.toContain(key);
-      // nor in anything the private core kept (a socket or pipe that cannot be read is no file)
-      let kept = "";
-      try {
-        kept = everything(core.stateRoot);
-      } catch {
-        // unreadable entries only
-      }
-      expect(kept).not.toContain(key);
+      expect(filesHolding(dir, key)).toEqual([]);
+      // nor in anything the private core kept
+      expect(filesHolding(core.stateRoot, key)).toEqual([]);
       // and closing the agent closed the tunnel with it
       if (on !== undefined) expect(launched.tunnel).not.toBeNull();
       const left = await client.call("terminal.list", {});

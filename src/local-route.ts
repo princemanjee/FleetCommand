@@ -112,6 +112,9 @@ export function codexRouteArgs(
     `${p}.env_key=${q(LOCAL_KEY_ENV)}`,
     // Current Codex takes only the Responses wire format for a custom provider.
     `${p}.wire_api=${q("responses")}`,
+    // Codex otherwise writes a snapshot of its shell environment, key included,
+    // into its home folder (shell_snapshots/) while it runs.
+    "features.shell_snapshot=false",
     // On Windows Codex otherwise stops at its sandbox set-up menu, whose first
     // choice needs Administrator permissions; this is the one that needs none.
     ...(platform === "win32" ? [`windows.sandbox=${q("unelevated")}`] : []),
