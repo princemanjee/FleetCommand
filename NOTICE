@@ -1,0 +1,59 @@
+# Notices
+
+This file records third-party components whose code may be carried into FleetCommand.
+For each component, the upstream location, verified license (by SPDX identifier), and list of carried files are recorded.
+
+## FleetCommand
+
+- Project: FleetCommand
+- License: MIT
+- Copyright: (c) 2026 The FleetCommand authors
+
+## Upstream Components
+
+### herdr-app (Default Mods)
+
+- Project: herdr-app
+- Upstream: https://github.com/herdrdev/herdr-app
+- License: Apache-2.0
+- Upstream License File: https://github.com/herdrdev/herdr-app/blob/master/LICENSE
+- Files Carried:
+  - (None carried yet; files will be listed here as carried from defaults/mods/)
+
+### herdr-core
+
+- Project: herdr-core
+- Upstream: https://github.com/herdrdev/herdr-core
+- License: Apache-2.0
+- Upstream License File: https://github.com/herdrdev/herdr-core/blob/master/LICENSE
+- Files Carried:
+  - (None carried yet; files will be listed here as carried)
+
+### HyperView
+
+- Project: Hyper-View-Herdr (HyperView)
+- Upstream: https://github.com/MarcelSeremak/Hyper-View-Herdr
+- License: MIT
+- Upstream License File: https://github.com/MarcelSeremak/Hyper-View-Herdr/blob/main/LICENSE
+- Copyright: (c) 2026 Marcel S
+- Files Carried:
+  - (None carried yet; files will be listed here as carried)
+
+### Other Evaluated Mods
+
+#### Nightdrive Mods
+
+- Project: Nightdrive
+- Upstream: Local modifications in herdr installation (`~/.config/herdr-app/mods/nightdrive-*`); no public upstream repository recorded
+- License: Licence not stated upstream
+- Note: Embedded icons in `nightdrive-chrome/lamps/` carry MIT License (LobeHub icons, Copyright (c) 2023 LobeHub)
+- Files Carried:
+  - (None carried yet; files will be listed here as carried)
+
+#### LCARS Layout
+
+- Project: LCARS Layout
+- Upstream: Local layout in herdr installation (`~/.config/herdr-app/layouts/lcars.json`, `~/.config/herdr-app/mods/lcars/`); no confirmed public upstream repository
+- License: Licence not stated upstream
+- Files Carried:
+  - (None carried yet; files will be listed here as carried)

@@ -8,8 +8,15 @@ FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then 
 | Test | `bun run test` |
 | Lint | `bun run lint` |
 | Format | `bun run format` |
+| Secrets check | `bun run check:secrets` |
 
 `bun run check` runs lint, the format check, the type check, the tests and `fleetctl --version` in one go. It is the same command in PowerShell, Git Bash and zsh.
+
+To install the pre-commit hook that verifies no secrets or home paths are committed:
+```sh
+git config core.hooksPath .githooks
+```
+See `docs/what-not-to-commit.md` for contributor rules on what must not be committed.
 
 Standard APIs are used wherever one exists, so Node stays a drop-in fallback; keep any Bun-only API behind one small module.
 
