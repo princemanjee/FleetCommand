@@ -58,3 +58,9 @@ Only `schema_version = 1` is required, so the charter `fleetctl commission` writ
 | `routes.first_mate`, `.captain`, `.commander`, `.lieutenant` | The model route for each rank |
 
 TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and Node. The check is one command in PowerShell and zsh: `bun test test/charter.test.ts && bun run fleetctl charter check examples/ops.toml`.
+
+## Event ledger
+
+`src/ledger.ts` appends schema-versioned JSON lines (`v`, `id`, `ts`, `kind`, optional `actor` and `data`) to `.fleet/ledger/events.jsonl` under an exclusive-create lock file with stale-lock recovery, and keeps a byte-identical mirror at `<mirrorDir>/events.jsonl`. The mirror folder is a parameter; its default comes from `defaultMirrorDir` until the fleet home is defined.
+
+The check starts 8 separate processes that write 500 records each and requires 4,000 valid lines and an identical mirror. It is the same command in PowerShell and zsh: `bun test test/ledger.test.ts`.
