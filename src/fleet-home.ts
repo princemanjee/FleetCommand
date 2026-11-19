@@ -276,5 +276,8 @@ export function spacedockMirrorDir(
     /[^A-Za-z0-9._-]/g,
     "_",
   );
-  return joinPath(p, homeDir, "mirror", `${name}-${key}`);
+  // The mirror folder lives in the fleet home, a real folder on the running machine, so it is
+  // joined with the running platform; the simulated one only shaped the root's conventions.
+  const homeP = { platform: process.platform as Platform, home: opts.home };
+  return joinPath(homeP, homeDir, "mirror", `${name}-${key}`);
 }

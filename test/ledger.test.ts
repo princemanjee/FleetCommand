@@ -23,6 +23,8 @@ import {
   parseLedgerLine,
   readLedger,
 } from "../src/ledger.ts";
+import { getFleetHome } from "../src/fleet-home.ts";
+import { joinPath, type Platform } from "../src/paths.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-ledger-")));
 process.env.FLEET_HOME = join(base, "fleet-home");
@@ -105,7 +107,19 @@ describe("append and mirror", () => {
       home: "/h",
     });
     // FLEET_HOME points at the temporary fleet home, so the mirror lands in its mirror folder.
-    expect(a.startsWith(join(base, "fleet-home", "mirror"))).toBe(true);
+    // The expectation is built with the same helpers the code uses: the fleet home resolved by
+    // `getFleetHome` (which normalises FLEET_HOME with the running platform) joined with the
+    // running platform's separator, so it holds on Windows as well as macOS.
+    const fleetHome = getFleetHome({ platform: "darwin", home: "/h" });
+    expect(
+      a.startsWith(
+        joinPath(
+          { platform: process.platform as Platform },
+          fleetHome,
+          "mirror",
+        ),
+      ),
+    ).toBe(true);
     expect(a).not.toBe(b);
     expect(a).toBe(
       defaultMirrorDir("/work/alpha", { platform: "darwin", home: "/h" }),
