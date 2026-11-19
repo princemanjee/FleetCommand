@@ -5,5 +5,13 @@
     "lineEnding": "lf"
   },
   "linter": { "enabled": true, "rules": { "recommended": true } },
-  "files": { "includes": ["src/**", "test/**", "scripts/**", "*.json"] }
+  "files": {
+    "includes": [
+      "src/**",
+      "test/**",
+      "scripts/**",
+      "spikes/secret-store/**",
+      "*.json"
+    ]
+  }
 }
