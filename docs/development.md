@@ -254,3 +254,27 @@ Working and idle are what herdr-core reports for the terminal (`status.state`, f
 | `fleetctl agent close <terminal>` | End the program and remove its terminal. |
 
 The check (`test/adapters.test.ts`) runs the adapter against a scripted client, and in a private core (see Terminal operations) against a fake harness (`test/fixtures/fake-harness.mjs`) that reports `idle`, `working` and `done` the way a real one does; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/adapters.test.ts`. The proof with the real harnesses costs model tokens and is opt-in: `FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts` (or a comma list of class names) launches each installed harness in a private core with its cheapest model and the message "reply with the single word ready", watches `agent ls` go working and then idle, and closes it. Which combinations were proven is recorded in `docs/ship-classes.md`.
+
+## Dispatch
+
+`fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]` puts a Commander on a Task in one command. It adds no second copy of any step: it composes the berth (`src/berth.ts`), the brief (`src/brief.ts`), the Ship Class launch (`src/adapters.ts`) and the event ledger (`src/ledger.ts`); the code is in `src/dispatch.ts` and `src/dispatch-cli.ts`. It reaches the core the way `fleetctl agent` does and never starts one.
+
+In order: read the stored plan and the charter (the harness defaults to the charter's `ship.default_class`); refuse a Task that already has a live terminal labelled `fleet.task=<id>`; take the berth (a Ship that is not launched falls back to the default branch, and the note is printed); render the brief; start the harness in the berth under the name `cmd-<id>` (lower-cased, 32 characters at most) with the labels below, wait until the core reports it idle, answering a trust prompt on the way, and send it the brief as its first message; name the Herdr space and tab; append a `ship.dispatch` event to the ledger. Nothing changes until the plan, the charter and the Task have been read.
+
+The terminal carries these labels, which `hc get <terminal> --json` shows:
+
+| Label | Value |
+| --- | --- |
+| `fleet.task` | The Task's id. |
+| `fleet.ship` | The Task's Ship (its Sprint), left out when it has none. |
+| `fleet.spacedock` | The spacedock's name: the charter's `name`, else the repository's folder name. |
+| `fleet.role`, `fleet.kind` | `commander`, and `build` or `scout`. |
+| `fleet.class` | The Ship Class, from the adapter. |
+| `herdr.space` | The Herdr space: the spacedock's name. |
+| `herdr.tab` | The Herdr tab: the Task's id. |
+
+`herdr.space` and `herdr.tab` are the labels the Herdr window reads: a terminal that carries `herdr.space` is shown in that space, an id the window does not know becomes a new space, and `herdr.tab` picks or makes its tab. The window names a new space after the folder of its first terminal, so once the terminal shows in the window dispatch asks `herdr-app` (`ls`, then `do space.rename` and `do tab.rename`) to name that one space after the spacedock and that one tab `<id> <title>`; it touches only the space and tab with those ids, only when the names differ, and never creates, closes or focuses anything. With no `herdr-app` program or no open window this step is skipped with a warning, and the labels place the terminal when a window starts. `--no-window` skips it.
+
+A step that fails after the berth is taken is undone: the terminal is closed (the one made, and any other live terminal labelled with the Task), the berth is removed if this call made it or returned if it was reused (a berth already held when the call began is left alone), and a `ship.dispatch_failed` event with the stage, the error and what was undone goes to the ledger. The error says all three, including a ledger that could not be written. Returning a berth is retried for a few seconds, because a program that was just closed can hold its folder on Windows.
+
+The check (`test/dispatch.test.ts`) runs dispatch against a scripted client and throwaway repositories, and in a private core (see Terminal operations) against the fake harness, where it checks the labels through `hc get`, the refusal of a second dispatch, and that a harness that dies at start leaves no terminal, no berth and a failure record; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/dispatch.test.ts`. The proof with the real Claude Code is opt-in and costs model tokens: `FLEET_PROOF_LAUNCH=claude-code bun test --timeout 300000 test/dispatch-proof.test.ts` dispatches a trivial Task to Claude Code with its cheapest model in a private core, watches it go working and then idle, checks the labels, and closes it. Codex is not proven (see `docs/ship-classes.md`). The window half is not tested against the Fleet Admiral's own window: a private core is not the one the window shows, and a test never creates a terminal in the default session.

@@ -1,0 +1,532 @@
+// `fleetctl dispatch` (plan task 45): put a Commander on a Task in one command. It composes
+// the modules that already exist and adds no second copy of any of them: the berth
+// (src/berth.ts), the brief (src/brief.ts), the Ship Class launch (src/adapters.ts over the
+// terminal operations of src/herdr/terminal.ts), and the event ledger (src/ledger.ts).
+//
+// Steps, in order: read the plan and the charter; refuse a Task that already has a live
+// Commander; take the berth; render the brief; start the harness in the berth with the
+// labels below and send it the brief; record `ship.dispatch` in the ledger. Whatever fails
+// after the berth is taken is undone (terminal closed, berth returned) and recorded as
+// `ship.dispatch_failed`, so a failed dispatch leaves nothing half-made.
+//
+// Labels on the terminal (what `hc get <terminal> --json` shows):
+//   fleet.task, fleet.ship (when the Task has a Ship), fleet.spacedock, fleet.role,
+//   fleet.kind, fleet.class (from the adapter), herdr.space and herdr.tab.
+// `herdr.space` and `herdr.tab` are the labels the Herdr window reads: a terminal that
+// carries `herdr.space` is shown in that space, an id the window does not know becomes a
+// new space, and `herdr.tab` picks (or makes) its tab. Both ids are chosen here: the space
+// is the spacedock's name, the tab is the Task's id. The window names a new space after the
+// folder of its first terminal, so a best-effort step afterwards renames the space to the
+// spacedock's name and the tab to the Task's title (see WindowNamer).
+// Standard library only.
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import {
+  closeAgent,
+  type Launched,
+  launchAgent,
+  type ShipClass,
+} from "./adapters.ts";
+import { type Berth, BerthError, getBerth, returnBerth } from "./berth.ts";
+import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
+import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
+import { repoName } from "./fleet-home.ts";
+import type { HcClient } from "./herdr/client.ts";
+import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import {
+  findItem,
+  findRepoRoot,
+  type Plan,
+  PlanError,
+  type PlanItem,
+  requirePlan,
+} from "./plan-store.ts";
+
+export const DISPATCH_EVENT = "ship.dispatch";
+export const DISPATCH_FAILED_EVENT = "ship.dispatch_failed";
+
+/** Labels this module puts on a Commander's terminal. */
+export const LABEL_TASK = "fleet.task";
+export const LABEL_SHIP = "fleet.ship";
+export const LABEL_SPACEDOCK = "fleet.spacedock";
+export const LABEL_ROLE = "fleet.role";
+export const LABEL_KIND = "fleet.kind";
+/** The labels the Herdr window reads to place a terminal. */
+export const LABEL_HERDR_SPACE = "herdr.space";
+export const LABEL_HERDR_TAB = "herdr.tab";
+
+/** How many times the undo step tries to return the berth before it reports it could not. */
+const BERTH_RETURN_ATTEMPTS = 5;
+
+export class DispatchError extends Error {
+  /**
+   * `not_commissioned`, `not_a_task`, `already_dispatched`, `berth`, `launch`, `ledger` or
+   * `plan`. The message says what was undone.
+   */
+  readonly kind: string;
+  constructor(kind: string, message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/** What the window naming step is asked to do, and what it answers. */
+export interface WindowRequest {
+  /** The core's address of the Commander's terminal. */
+  terminal: string;
+  space: { id: string; name: string };
+  tab: { id: string; name: string };
+}
+
+/**
+ * Names the space and tab the window made for the terminal. Best effort: it returns one
+ * warning per thing it could not do and never throws a failure that should stop the dispatch.
+ */
+export type WindowNamer = (req: WindowRequest) => Promise<string[]>;
+
+export interface DispatchInput {
+  /** The task's id in the plan. */
+  task: string;
+  /** Folder inside the spacedock's repository. */
+  repo: string;
+  kind: BriefKind;
+  /** The harness. */
+  shipClass: ShipClass;
+  model?: string;
+  /** How long to wait for the harness to be idle. */
+  readyTimeoutMs?: number;
+}
+
+export interface DispatchDeps {
+  platform?: Platform;
+  home?: string;
+  ledger?: LedgerOptions;
+  /** Names the window's space and tab; omit to leave the window's own names. */
+  window?: WindowNamer;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+export interface Dispatched {
+  task: string;
+  ship: string | null;
+  spacedock: string;
+  address: string;
+  /** The terminal's name in the core. */
+  name: string;
+  class: string;
+  berth: { path: string; branch: string | null; action: string };
+  /** Every label on the terminal, as the core reported them. */
+  labels: Record<string, string>;
+  space: string;
+  tab: string;
+  /** The ledger record's id. */
+  event: string;
+  /** Things that went less than perfectly but did not stop the dispatch. */
+  warnings: string[];
+}
+
+/** The Ship of a Task: its nearest ancestor of level `sprint`, or null. */
+export function shipOf(plan: Plan, item: PlanItem): string | null {
+  let at: PlanItem | undefined = item;
+  const seen = new Set<string>();
+  while (at !== undefined && at.parent !== null && !seen.has(at.id)) {
+    seen.add(at.id);
+    at = plan.items.find((i) => i.id === at?.parent);
+    if (at?.level === "sprint") return at.id;
+  }
+  return null;
+}
+
+/** A terminal name for a Task: `cmd-<id>` lower-cased, in the core's alphabet, at most 32. */
+export function terminalNameOf(task: string): string {
+  return `cmd-${task}`
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "-")
+    .slice(0, 32);
+}
+
+/** The labels a Commander's terminal carries. */
+export function commanderLabels(a: {
+  task: string;
+  ship: string | null;
+  spacedock: string;
+  kind: BriefKind;
+  space: string;
+  tab: string;
+}): Record<string, string> {
+  return {
+    [LABEL_TASK]: a.task,
+    ...(a.ship === null ? {} : { [LABEL_SHIP]: a.ship }),
+    [LABEL_SPACEDOCK]: a.spacedock,
+    [LABEL_ROLE]: "commander",
+    [LABEL_KIND]: a.kind,
+    [LABEL_HERDR_SPACE]: a.space,
+    [LABEL_HERDR_TAB]: a.tab,
+  };
+}
+
+function problem(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Put a Commander on a Task. Resolves once the harness is idle and has been sent the brief
+ * and the dispatch is in the ledger; on any failure after the berth is taken it undoes what
+ * it did, records `ship.dispatch_failed`, and throws a DispatchError.
+ */
+export async function dispatchTask(
+  client: Pick<HcClient, "call">,
+  input: DispatchInput,
+  deps: DispatchDeps = {},
+): Promise<Dispatched> {
+  const platform = deps.platform ?? (process.platform as Platform);
+  const popts = { platform, home: deps.home };
+  const warnings: string[] = [];
+
+  // --- Read: nothing is changed until this has all succeeded.
+  let repo: string;
+  let plan: Plan;
+  let item: PlanItem;
+  let charter: Charter;
+  try {
+    repo = findRepoRoot(input.repo, popts);
+    if (!existsSync(joinPath(popts, repo, SILO_DIR)))
+      throw new DispatchError(
+        "not_commissioned",
+        `${repo} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
+      );
+    plan = requirePlan(repo, popts);
+    item = findItem(plan, input.task);
+    ({ charter } = loadCharter(repo, popts));
+  } catch (e) {
+    if (e instanceof DispatchError) throw e;
+    if (e instanceof CharterError)
+      throw new DispatchError("plan", e.problems.join("; "));
+    if (e instanceof PlanError) throw new DispatchError("plan", e.message);
+    throw e;
+  }
+  try {
+    requireBriefTask(item);
+  } catch (e) {
+    throw new DispatchError("not_a_task", problem(e));
+  }
+  const ship = shipOf(plan, item);
+  const spacedock = charter.name ?? repoName(repo, platform);
+  const space = spacedock;
+  const tab = item.id;
+  const name = terminalNameOf(item.id);
+  const message = renderBrief({ kind: input.kind, plan, item, charter });
+
+  // A Task has one live Commander. The core's names are unique too, but a label says why.
+  const live = await client.call("terminal.list", {
+    labels: { [LABEL_TASK]: item.id },
+  });
+  if (live.terminals.length > 0)
+    throw new DispatchError(
+      "already_dispatched",
+      `${item.id} already has a live Commander (${live.terminals.map((t) => t.address).join(", ")}); close it with fleetctl agent close first`,
+    );
+
+  // --- Act: from here on, a failure is undone.
+  let berth: Berth;
+  let action: string;
+  try {
+    const got = getBerth(repo, item.id, {
+      ...popts,
+      ...(ship === null ? {} : { ship }),
+    });
+    berth = got.berth;
+    action = got.action;
+    if (got.note !== undefined) warnings.push(got.note);
+  } catch (e) {
+    if (e instanceof BerthError)
+      throw new DispatchError("berth", `no berth for ${item.id}: ${e.message}`);
+    throw e;
+  }
+
+  let launched: Launched | undefined;
+  const undone: string[] = [];
+  const undo = async (): Promise<void> => {
+    // Close what this dispatch started: the terminal it was told about, and any other live
+    // terminal that carries the Task's label (a launch that failed after the core made one).
+    const addresses = new Set<string>();
+    if (launched !== undefined) addresses.add(launched.address);
+    try {
+      const left = await client.call("terminal.list", {
+        labels: { [LABEL_TASK]: item.id },
+      });
+      for (const t of left.terminals) addresses.add(t.address);
+    } catch (e) {
+      undone.push(`could not look for leftover terminals: ${problem(e)}`);
+    }
+    for (const address of addresses) {
+      try {
+        await closeAgent(client, address);
+        undone.push(`closed terminal ${address}`);
+      } catch (e) {
+        undone.push(`could not close terminal ${address}: ${problem(e)}`);
+      }
+    }
+    // A berth this call made is removed; one that was reused is returned for reuse. A berth
+    // already held when the call began is not ours to return.
+    if (action === "held") return;
+    // A program that was just closed can hold its folder for a moment on Windows: retry.
+    const sleep =
+      deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const r = returnBerth(repo, item.id, {
+          ...popts,
+          force: true,
+          discard: action === "created",
+        });
+        undone.push(`${r.action} berth ${item.id}`);
+        return;
+      } catch (e) {
+        // An earlier attempt removed the berth after all (its folder was only locked a moment).
+        if (attempt > 1 && problem(e).startsWith("no berth for task")) {
+          undone.push(`discarded berth ${item.id}`);
+          return;
+        }
+        if (attempt >= BERTH_RETURN_ATTEMPTS) {
+          undone.push(`could not return berth ${item.id}: ${problem(e)}`);
+          return;
+        }
+        await sleep(1000);
+      }
+    }
+  };
+  const fail = async (kind: string, e: unknown): Promise<never> => {
+    await undo();
+    let recorded = "recorded in the ledger";
+    try {
+      await appendEvent(
+        repo,
+        {
+          kind: DISPATCH_FAILED_EVENT,
+          data: {
+            task: item.id,
+            ...(ship === null ? {} : { ship }),
+            spacedock,
+            class: input.shipClass.name,
+            stage: kind,
+            error: problem(e),
+            undone,
+          },
+        },
+        deps.ledger ?? popts,
+      );
+    } catch (le) {
+      recorded = `not recorded in the ledger (${problem(le)})`;
+    }
+    throw new DispatchError(
+      kind,
+      `dispatch of ${item.id} failed: ${problem(e)}; ${undone.length > 0 ? `${undone.join(", ")}` : "nothing to undo"}; ${recorded}`,
+    );
+  };
+
+  try {
+    launched = await launchAgent(
+      client,
+      input.shipClass,
+      {
+        cwd: berth.path,
+        name,
+        ...(input.model === undefined ? {} : { model: input.model }),
+        message,
+        labels: commanderLabels({
+          task: item.id,
+          ship,
+          spacedock,
+          kind: input.kind,
+          space,
+          tab,
+        }),
+        ...(input.readyTimeoutMs === undefined
+          ? {}
+          : { readyTimeoutMs: input.readyTimeoutMs }),
+      },
+      { sleep: deps.sleep, now: deps.now },
+    );
+  } catch (e) {
+    return fail("launch", e);
+  }
+
+  if (deps.window !== undefined) {
+    try {
+      warnings.push(
+        ...(await deps.window({
+          terminal: launched.address,
+          space: { id: space, name: spacedock },
+          tab: { id: tab, name: `${item.id} ${item.title}`.slice(0, 80) },
+        })),
+      );
+    } catch (e) {
+      warnings.push(`window: ${problem(e)}`);
+    }
+  }
+
+  let event: string;
+  let labels: Record<string, string>;
+  try {
+    // What the core says now, not what was asked for: this is what `hc get` shows.
+    const seen = await client.call("terminal.get", {
+      terminal: launched.address,
+    });
+    labels = seen.labels;
+    const r = await appendEvent(
+      repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: {
+          task: item.id,
+          ...(ship === null ? {} : { ship }),
+          spacedock,
+          class: input.shipClass.name,
+          kind: input.kind,
+          terminal: launched.address,
+          name,
+          berth: berth.path,
+          branch: berth.branch,
+          space,
+          tab,
+        },
+      },
+      deps.ledger ?? popts,
+    );
+    event = r.record.id;
+    if (r.mirrorError !== undefined)
+      warnings.push(`ledger mirror not updated: ${r.mirrorError}`);
+  } catch (e) {
+    return fail("ledger", e);
+  }
+
+  return {
+    task: item.id,
+    ship,
+    spacedock,
+    address: launched.address,
+    name,
+    class: input.shipClass.name,
+    berth: { path: berth.path, branch: berth.branch, action },
+    labels,
+    space,
+    tab,
+    event,
+    warnings,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The window: name the space and tab it made for the terminal
+
+interface AppTerminal {
+  terminal?: string;
+}
+interface AppTab {
+  id?: string;
+  name?: string;
+  terminals?: AppTerminal[];
+}
+interface AppSpace {
+  id?: string;
+  name?: string;
+  tabs?: AppTab[];
+}
+
+export interface HerdrAppOptions {
+  platform?: Platform;
+  /** Run `herdr-app` with these arguments; returns its stdout. Throws on a failure. Tests pass a fake. */
+  run?: (args: string[]) => string;
+  /** How long to wait for the window to show the terminal. Default 8000 ms. */
+  waitMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}
+
+function runHerdrApp(program: string): (args: string[]) => string {
+  return (args) => {
+    const r = spawnSync(program, args, {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 20_000,
+    });
+    if (r.error) throw r.error;
+    if (r.status !== 0)
+      throw new Error(
+        (r.stderr || r.stdout || `exit code ${r.status}`).trim().split("\n")[0],
+      );
+    return r.stdout;
+  };
+}
+
+/**
+ * A WindowNamer over the `herdr-app` command line, or undefined when there is no such
+ * program. It only reads (`herdr-app ls`) until it finds the terminal in the window, then
+ * renames the one space and the one tab the dispatch's own ids name, and only when their
+ * names differ. With no window open it reports that and leaves the labels to do the work
+ * when a window starts.
+ */
+export function herdrAppWindow(
+  opts: HerdrAppOptions = {},
+): WindowNamer | undefined {
+  const platform = opts.platform ?? (process.platform as Platform);
+  let run = opts.run;
+  if (run === undefined) {
+    const program = resolveProgram("herdr-app", {
+      platform,
+      pathEnv: process.env.PATH ?? "",
+      isFile: fsIsFile(platform),
+    });
+    if (program === undefined) return undefined;
+    run = runHerdrApp(program);
+  }
+  const app = run;
+  const sleep =
+    opts.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const now = opts.now ?? Date.now;
+  return async (req) => {
+    const warnings: string[] = [];
+    const deadline = now() + (opts.waitMs ?? 8000);
+    let found: { space: AppSpace; tab: AppTab } | undefined;
+    let lastError: string | undefined;
+    for (;;) {
+      try {
+        const listed = JSON.parse(app(["ls"])) as { spaces?: AppSpace[] };
+        for (const space of listed.spaces ?? [])
+          for (const tab of space.tabs ?? [])
+            if ((tab.terminals ?? []).some((t) => t.terminal === req.terminal))
+              found = { space, tab };
+        lastError = undefined;
+      } catch (e) {
+        lastError = problem(e);
+      }
+      if (found !== undefined || now() >= deadline) break;
+      await sleep(500);
+    }
+    if (found === undefined) {
+      warnings.push(
+        lastError === undefined
+          ? `the Herdr window does not show ${req.terminal} yet; the ${LABEL_HERDR_SPACE} and ${LABEL_HERDR_TAB} labels will place it`
+          : `no Herdr window to name the space and tab in (${lastError}); the labels will place the terminal when one opens`,
+      );
+      return warnings;
+    }
+    const rename = (command: string, id: string, name: string): void => {
+      try {
+        app(["do", command, "--id", id, "--name", name]);
+      } catch (e) {
+        warnings.push(`${command} ${id}: ${problem(e)}`);
+      }
+    };
+    // Only the space and tab this dispatch named by id are touched.
+    if (found.space.id === req.space.id && found.space.name !== req.space.name)
+      rename("space.rename", req.space.id, req.space.name);
+    if (found.tab.id === req.tab.id && found.tab.name !== req.tab.name)
+      rename("tab.rename", req.tab.id, req.tab.name);
+    return warnings;
+  };
+}

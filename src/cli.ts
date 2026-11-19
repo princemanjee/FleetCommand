@@ -1,20 +1,21 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
-import { CharterError, loadCharter } from "./charter.ts";
-import { runBriefCommand } from "./brief.ts";
+import { runAgentCommand } from "./agent-cli.ts";
 import { berthMain } from "./berth-cli.ts";
+import { runBriefCommand } from "./brief.ts";
+import { CharterError, loadCharter } from "./charter.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runDecommissionCommand } from "./decommission.ts";
+import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
-import { LedgerError } from "./ledger.ts";
-import { runInboxCommand } from "./inbox.ts";
-import { runAgentCommand } from "./agent-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
-import { runExecCommand, runSectorCommand } from "./sector.ts";
+import { runInboxCommand } from "./inbox.ts";
+import { LedgerError } from "./ledger.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { ReportError, report } from "./report.ts";
 import { runSecretCommand } from "./secret-store.ts";
+import { runExecCommand, runSectorCommand } from "./sector.ts";
 import { getVersion } from "./version.ts";
 
 const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
@@ -155,8 +156,10 @@ export function main(
     return runSectorCommand(args.slice(1), { out, err });
   if (args[0] === "exec") return runExecCommand(args.slice(1), { out, err });
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
+  if (args[0] === "dispatch")
+    return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | dispatch <task> [--kind build|scout] [--class C] [--model M]",
   );
   return args.length === 0 ? 0 : 1;
 }

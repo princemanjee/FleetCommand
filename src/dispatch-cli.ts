@@ -1,0 +1,157 @@
+// `fleetctl dispatch <task>` (plan task 45) from the command line. It reaches the core the
+// way `fleetctl agent` does (directly or through `hc connect`, session from HC_SESSION)
+// and never starts one. Standard library only.
+import { AdapterError, findShipClass } from "./adapters.ts";
+import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
+import { CharterError, loadCharter } from "./charter.ts";
+import {
+  DispatchError,
+  dispatchTask,
+  herdrAppWindow,
+  type WindowNamer,
+} from "./dispatch.ts";
+import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
+import {
+  type ConnectOptions,
+  connectHc,
+  HcCoreNotRunningError,
+  type HcSession,
+} from "./herdr/transport.ts";
+import { findRepoRoot, PlanError } from "./plan-store.ts";
+
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]`;
+
+export interface DispatchCommandOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  home?: string;
+  /** How to reach the core; tests pass a fake. Default: connectHc. */
+  connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+  connectOptions?: ConnectOptions;
+  /** The window namer; undefined means the `herdr-app` command line, when there is one. */
+  window?: WindowNamer | null;
+}
+
+const VALUE_FLAGS = new Set([
+  "kind",
+  "class",
+  "model",
+  "repo",
+  "ready-timeout",
+]);
+const SWITCHES = new Set(["json", "no-window"]);
+
+function failure(e: unknown): { kind: string; message: string } {
+  if (e instanceof DispatchError) return { kind: e.kind, message: e.message };
+  if (e instanceof HcCoreNotRunningError)
+    return { kind: "core_not_running", message: e.message };
+  if (e instanceof AdapterError) return { kind: e.kind, message: e.message };
+  if (e instanceof HcRpcError)
+    return { kind: e.kind ?? "rpc_error", message: e.message };
+  if (e instanceof HcError) return { kind: "hc_error", message: e.message };
+  if (e instanceof PlanError) return { kind: "plan", message: e.message };
+  if (e instanceof CharterError)
+    return { kind: "charter", message: e.problems.join("; ") };
+  return { kind: "error", message: e instanceof Error ? e.message : String(e) };
+}
+
+/** Run `fleetctl dispatch ...`; returns the exit code. */
+export async function runDispatchCommand(
+  args: string[],
+  o: DispatchCommandOptions,
+): Promise<number> {
+  const positional: string[] = [];
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const [key, inline] = a.slice(2).split(/=(.*)/s, 2) as [string, string?];
+    if (SWITCHES.has(key) && inline === undefined) flags.set(key, true);
+    else if (VALUE_FLAGS.has(key)) {
+      const value = inline ?? args[++i];
+      if (value === undefined) {
+        o.err(`option --${key} needs a value`);
+        o.err(DISPATCH_USAGE);
+        return 1;
+      }
+      flags.set(key, value);
+    } else {
+      o.err(`unknown option ${a}`);
+      o.err(DISPATCH_USAGE);
+      return 1;
+    }
+  }
+  if (positional.length !== 1) {
+    o.err(DISPATCH_USAGE);
+    return 1;
+  }
+  const json = flags.has("json");
+  const str = (k: string) =>
+    typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;
+  const report = (e: unknown): number => {
+    const body = failure(e);
+    if (json) o.err(JSON.stringify({ error: body }));
+    else o.err(`fleetctl dispatch: ${body.kind}: ${body.message}`);
+    return 1;
+  };
+
+  let session: HcSession | undefined;
+  try {
+    const kind = (str("kind") ?? "build") as BriefKind;
+    if (!(BRIEF_KINDS as readonly string[]).includes(kind))
+      throw new DispatchError(
+        "usage",
+        `--kind: expected one of ${BRIEF_KINDS.join(", ")}, got "${kind}"`,
+      );
+    const readySeconds = str("ready-timeout");
+    if (readySeconds !== undefined && !/^[1-9]\d*$/.test(readySeconds))
+      throw new DispatchError(
+        "usage",
+        `--ready-timeout: expected whole seconds, got "${readySeconds}"`,
+      );
+    // The harness: the one named, else the spacedock's charter default.
+    let className = str("class");
+    if (className === undefined) {
+      const repo = findRepoRoot(str("repo") ?? ".", { home: o.home });
+      className = loadCharter(repo, { home: o.home }).charter.ship
+        .default_class;
+    }
+    const shipClass = findShipClass(className);
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    const window = flags.has("no-window")
+      ? undefined
+      : o.window === null
+        ? undefined
+        : (o.window ?? herdrAppWindow());
+    const r = await dispatchTask(
+      client,
+      {
+        task: positional[0] as string,
+        repo: str("repo") ?? ".",
+        kind,
+        shipClass,
+        model: str("model"),
+        ...(readySeconds === undefined
+          ? {}
+          : { readyTimeoutMs: Number(readySeconds) * 1000 }),
+      },
+      { home: o.home, window },
+    );
+    for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
+    if (json) o.out(JSON.stringify(r, null, 2));
+    else
+      o.out(
+        `dispatched ${r.task} as ${r.address} (${r.class}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
+      );
+    return 0;
+  } catch (e) {
+    return report(e);
+  } finally {
+    session?.close();
+  }
+}
