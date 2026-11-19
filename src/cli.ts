@@ -9,6 +9,7 @@ import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { runInboxCommand } from "./inbox.ts";
+import { runHcCommand } from "./hc-cli.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { ReportError, report } from "./report.ts";
 import { getVersion } from "./version.ts";
@@ -142,8 +143,9 @@ export function main(
     return runDoctorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "decommission")
     return runDecommissionCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "hc") return runHcCommand(args.slice(1), { out, err });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force]",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | hc discover [--json]",
   );
   return args.length === 0 ? 0 : 1;
 }

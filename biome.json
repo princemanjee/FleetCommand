@@ -14,5 +14,12 @@
       "spikes/hc-rpc/**",
       "*.json"
     ]
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/herdr/types.ts", "src/herdr/schema.json"],
+      "formatter": { "enabled": false },
+      "linter": { "enabled": false }
+    }
+  ]
 }

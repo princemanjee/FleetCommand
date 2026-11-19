@@ -173,3 +173,15 @@ The check runs against throwaway commissioned repositories in a temporary direct
 It refuses, removing nothing, while any berth holds uncommitted changes or commits not merged into the default branch, naming each berth and its branch; `--force` removes them anyway. It works after a `git clean` already took `.fleet/`, and it never touches the repository, its files or its branches.
 
 The check runs against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/decommission.test.ts`.
+
+## The typed herdr-core client
+
+`src/herdr/` is the typed client for herdr-core: JSON-RPC 2.0, one message per line, protocol generation 1. The request and result types for every method, the method table and the generation constant are generated from the committed schema snapshot `src/herdr/schema.json` (the output of the read-only `hc schema`; the hc version it came from is the snapshot's `info.version`). `src/herdr/types.ts` is not edited by hand; `bun run generate:herdr` re-derives it from the snapshot, so updating the snapshot and rerunning the script re-derives the client. A rerun on an unchanged snapshot writes nothing, and the output is byte-stable.
+
+The client speaks the generation recorded in the snapshot and refuses, with a clear error naming both, a core that reports another on `hello`. It takes a transport parameter, so tests run against a fake transport and a fake `hc` executable and never need a running core; the real transport (`openHcSession`) runs one `hc connect` child process, resolving `hc` through PATH with `~/.local/bin/hc` as fallback. Every call the client makes is read-only.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl hc discover [--json]` | Print the method names the client knows, from the generated table: one per line, or a JSON array with `--json`. No core is needed; it lists the same names `hc schema` does. |
+
+The check compares the committed snapshot against the generated table and the `fleetctl hc discover` output, and runs the client over a fake transport and a fake `hc` in a temporary directory, the same command in PowerShell and zsh: `bun test test/herdr.test.ts`.
