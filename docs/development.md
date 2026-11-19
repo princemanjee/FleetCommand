@@ -223,3 +223,9 @@ To verify the mod:
 ```
 
 The command exits 0 when the mod loads cleanly. On Windows, `<path-to-herdr-app>` is `herdr-app.exe` (installed at `%LOCALAPPDATA%/Programs/herdr-app/herdr-app.exe`); on macOS, it is `/Applications/herdr-app.app/Contents/MacOS/herdr-app`.
+
+## Terminal operations
+
+`src/herdr/terminal.ts` wraps the `terminal.*` methods of the typed client: `run`, `send`, `read`, `wait`, `keys`, `kill`, `remove` (`terminal.rm`) and `label`, built with `createTerminalOps(client)` over any object that has the client's `call`. A program is always started from an argument list: `run(argv, options)` sends `argv` and never the core's `line` parameter, which would run text through that machine's shell. A string, an empty list, a non-string item or a `line` option is refused with `HcArgvError` before anything is sent. Note that the core treats an `argv[0]` that names a template as a template run. `wait` defaults to a 5 second check-in (`ended: false`, `reason: timeout`, the terminal keeps running); the session's request timeout must be longer than the wait you ask for.
+
+The integration test (`test/terminal.test.ts`, helper `test/private-core.ts`) starts its own core in a private `HC_SESSION` with its own state folder (`%LOCALAPPDATA%` on Windows, `XDG_STATE_HOME` under `/tmp` elsewhere, so the socket path stays below macOS's 104 bytes), starts a program, sends it a line, reads the line back, presses keys, waits for the exit code, removes the terminal, and then stops the private core and deletes its folder. It never touches the default session, and it skips itself where there is no `hc` program. The check is the same command in PowerShell and zsh: `bun test test/terminal.test.ts`.
