@@ -141,6 +141,12 @@ The check imports a small hand-written plan file (`test/fixtures/plan-sample.jso
 
 The check runs against throwaway commissioned repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/inbox.test.ts`.
 
+## Commander briefs
+
+`fleetctl brief render --task <id> [--kind build|scout] [--root <path>]` (default `.`) renders the Commander's brief for a task from the plan store and the charter, never typed by hand: the task (its title, priority, status, what it waits on and its description), the rules (the task's berth and branch per the charter's berth location, the merge policy, the harness, shell, budget and the Commander's model route), the reporting commands and the definition of done. The text is a template filled with the stored values, kept in one place (`BRIEF_TEMPLATES` in `src/brief.ts`), so later tasks extend the brief there. The berth is the charter's location joined forward-slash and no path of the running machine is in the text, so the same input gives byte-identical text on every system. `--kind` picks the build (default) or the scout template; the item must be a task, and the repository must be commissioned and hold a plan.
+
+The check pins the full text of both templates in a snapshot and renders through the command line against a throwaway commissioned repository in a temporary directory, the same command in PowerShell and zsh: `bun test test/brief.test.ts`.
+
 ## Doctor and decommission
 
 `fleetctl doctor [path] [--fix]` checks the health of a commissioned spacedock and, with `--fix`, repairs what the fleet home mirror can. It exits non-zero while it finds a problem; `doctor ok: <repo>` and exit zero when healthy.

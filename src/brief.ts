@@ -1,0 +1,236 @@
+// The Commander's brief (plan task 43): the text a Commander is handed when it takes a
+// task — the task, the rules, the reporting commands and the definition of done. Rendered
+// from the plan store and the charter, never typed by hand. The build and the scout kinds
+// share one template (`BRIEF_TEMPLATES`, in one place so later tasks can extend it).
+// The rendered text is a pure function of the stored values: it names no path of the
+// running machine, so the same input gives byte-identical text on every system.
+// Standard library only; every real path goes through ./paths.ts.
+import { existsSync } from "node:fs";
+import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
+import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
+import { joinPath, toForwardSlashes, type Platform } from "./paths.ts";
+import {
+  findItem,
+  findRepoRoot,
+  PlanError,
+  type Plan,
+  type PlanItem,
+  requirePlan,
+} from "./plan-store.ts";
+
+/** The kinds of brief: a task that builds, and a task that scouts. */
+export const BRIEF_KINDS = ["build", "scout"] as const;
+export type BriefKind = (typeof BRIEF_KINDS)[number];
+
+export class BriefError extends Error {}
+
+/**
+ * The brief's text, in one place: everything that is fixed, plus the lines that differ
+ * between the build and the scout kinds. Later tasks extend the brief here.
+ */
+export const BRIEF_TEMPLATES = {
+  aim: {
+    build: "You are to build this task; the work ships from your berth.",
+    scout:
+      "You are to scout this task; answer it and report back, shipping no code.",
+  },
+  reporting: [
+    'fleetctl report working "what you are doing"',
+    'fleetctl report needs-decision "the question" --key <slug>',
+    'fleetctl report blocked "what is stuck" --key <slug>',
+    'fleetctl report paused "what you are waiting for"',
+    'fleetctl report resolved "what closed it" --key <slug>',
+    'fleetctl report done "what you delivered"',
+    'fleetctl report failed "what went wrong"',
+  ],
+  done: {
+    build: [
+      "The task's description says what done means for this task; meet it.",
+      "The work is committed on the berth's branch and the project's check passes.",
+      "Report done with a line that says what you delivered.",
+    ],
+    scout: [
+      "The task's description says what to scout; answer it.",
+      "Leave your notes on the berth's branch where the task says.",
+      "Report done with a line that says what you found.",
+    ],
+  },
+} as const;
+
+export interface BriefInput {
+  kind: BriefKind;
+  /** The whole plan: the brief looks the task's dependencies up in it. */
+  plan: Plan;
+  /** The task the brief is for. */
+  item: PlanItem;
+  /** The spacedock's charter with defaults applied. */
+  charter: Charter;
+}
+
+/** The item must be a task; otherwise throw naming what it is. */
+export function requireBriefTask(item: PlanItem): PlanItem {
+  if (item.level !== "task")
+    throw new BriefError(`${item.id} is a ${item.level}, not a task`);
+  return item;
+}
+
+/**
+ * The task's berth per the charter: its location joined forward-slash with the task's
+ * berth name. Forward slashes keep the brief's text identical on every system.
+ */
+export function berthOf(charter: Charter, taskId: string): string {
+  const loc = toForwardSlashes(charter.berth.location).replace(/\/+$/, "");
+  return `${loc}/${BERTH_PREFIX}${taskId}`;
+}
+
+/** One line naming the tasks the task waits on, with their titles. */
+function dependenciesOf(plan: Plan, item: PlanItem): string {
+  const after = item.after ?? [];
+  if (after.length === 0) return "none";
+  return after
+    .map((id) => {
+      const dep = plan.items.find((i) => i.id === id);
+      return dep === undefined ? id : `${dep.title} (${id})`;
+    })
+    .join("; ");
+}
+
+/**
+ * Render the brief. Pure: the output depends only on the stored data, so the same input
+ * gives byte-identical text on Windows and on macOS (plan task 43).
+ */
+export function renderBrief(input: BriefInput): string {
+  const { kind, plan, item, charter } = input;
+  requireBriefTask(item);
+  const budget =
+    charter.ship.default_budget_usd === undefined
+      ? "none"
+      : `${charter.ship.default_budget_usd} USD`;
+  const lines: string[] = [
+    `Commander's brief: ${item.id} (${kind})`,
+    "",
+    "Task",
+    `  ${BRIEF_TEMPLATES.aim[kind]}`,
+    `  id: ${item.id}`,
+    `  title: ${item.title}`,
+    `  priority: ${item.priority ?? "normal"}`,
+    `  status: ${item.status}`,
+    `  depends on: ${dependenciesOf(plan, item)}`,
+  ];
+  if (item.desc !== "") lines.push(`  ${item.desc}`);
+  lines.push(
+    "",
+    "Rules",
+    `  berth: ${berthOf(charter, item.id)} on branch ${BERTH_BRANCH_PREFIX}${item.id}`,
+    `  merge: ${charter.merge.policy}`,
+    `  harness: ${charter.ship.default_class}`,
+    `  shell: ${charter.ship.default_shell ?? "none"}`,
+    `  budget: ${budget}`,
+    `  route: ${charter.routes.commander ?? "none"}`,
+    "",
+    "Reporting  (run from the berth)",
+  );
+  for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
+  lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
+  for (const l of BRIEF_TEMPLATES.done[kind]) lines.push(`  ${l}`);
+  return `${lines.join("\n")}\n`;
+}
+
+// ---------------------------------------------------------------------------
+// Command line
+
+export const BRIEF_USAGE =
+  "Usage: fleetctl brief render --task <id> [--kind build|scout] [--root <path>]";
+
+export interface BriefCommandOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  /** Where relative paths and the default repository are taken from. */
+  home?: string;
+  platform?: Platform;
+}
+
+interface BriefArgs {
+  task: string;
+  kind: BriefKind;
+  root: string;
+}
+
+function parseBriefArgs(rest: string[]): BriefArgs {
+  const flags = new Map<string, string>();
+  let positional = 0;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] as string;
+    if (!a.startsWith("--")) {
+      positional++;
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const name = a.slice(2, eq === -1 ? undefined : eq);
+    if (name !== "task" && name !== "kind" && name !== "root")
+      throw new BriefError(`unknown option --${name} for render`);
+    let value: string;
+    if (eq !== -1) value = a.slice(eq + 1);
+    else {
+      const next = rest[i + 1];
+      if (next === undefined) throw new BriefError(`--${name} needs a value`);
+      value = next;
+      i++;
+    }
+    if (flags.has(name)) throw new BriefError(`--${name} given twice`);
+    flags.set(name, value);
+  }
+  if (positional > 0) throw new BriefError("render takes options only");
+  const task = flags.get("task");
+  if (task === undefined) throw new BriefError("--task needs the task's id");
+  let kind: BriefKind = "build";
+  const kindRaw = flags.get("kind");
+  if (kindRaw !== undefined) {
+    if (!(BRIEF_KINDS as readonly string[]).includes(kindRaw))
+      throw new BriefError(
+        `--kind: expected one of ${BRIEF_KINDS.map((k) => `"${k}"`).join(", ")}, got "${kindRaw}"`,
+      );
+    kind = kindRaw as BriefKind;
+  }
+  return { task, kind, root: flags.get("root") ?? "." };
+}
+
+/** Run one `brief` command; returns the exit code. */
+export async function runBriefCommand(
+  args: string[],
+  o: BriefCommandOptions,
+): Promise<number> {
+  const verb = args[0];
+  if (verb !== "render") {
+    o.err(BRIEF_USAGE);
+    return 1;
+  }
+  try {
+    const { task, kind, root } = parseBriefArgs(args.slice(1));
+    const platform = o.platform ?? (process.platform as Platform);
+    const opts = { platform, home: o.home };
+    const repo = findRepoRoot(root, opts);
+    if (!existsSync(joinPath(opts, repo, SILO_DIR)))
+      throw new BriefError(
+        `${repo} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
+      );
+    const plan = requirePlan(repo, opts);
+    const item = requireBriefTask(findItem(plan, task));
+    const { charter } = loadCharter(repo, opts);
+    const text = renderBrief({ kind, plan, item, charter });
+    for (const l of text.replace(/\n$/, "").split("\n")) o.out(l);
+    return 0;
+  } catch (e) {
+    if (e instanceof BriefError || e instanceof PlanError) {
+      o.err(`fleetctl brief render: ${e.message}`);
+      return 1;
+    }
+    if (e instanceof CharterError) {
+      for (const problem of e.problems)
+        o.err(`fleetctl brief render: ${problem}`);
+      return 1;
+    }
+    throw e;
+  }
+}
