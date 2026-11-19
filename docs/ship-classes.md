@@ -33,3 +33,22 @@ The default session of the cores in use was never touched. The test is skipped u
 - herdr-core recognises `claude` as an agent by itself and reports its status (`idle`, `working`, `done`, and `blocked` with kind `permission` while a trust prompt is open) with no configuration. After a turn Claude Code reports `done`; `agent ls` shows that as `idle` and keeps the raw word in `--json` as `status`.
 - Claude Code's folder-trust prompt starts on "No, exit". Enter alone ends the program (exit code 1), so the adapter answers it with `down` and then `enter`, one key per call with a pause between them; sent together on macOS the Enter arrived first and the program exited.
 - Answering that prompt records the folder as trusted in the harness's own settings, so a launch in a fresh folder leaves that record behind.
+
+## Dispatch with Claude Code
+
+Plan task 45 (`fleetctl dispatch`, see `docs/development.md`, Dispatch). A Commander dispatched to a trivial Task must appear under the labels the Herdr window reads and `hc get <terminal> --json` must show them, on Windows and on macOS. Proven with Claude Code only; Codex is not proven, for the reasons in the table above.
+
+```sh
+FLEET_PROOF_LAUNCH=claude-code bun test --timeout 300000 test/dispatch-proof.test.ts
+```
+
+Output on each machine (the labels are those `hc get --json` printed; the dispatch ran in a private core, never the default session):
+
+```
+proof dispatch claude-code win32: working -> idle; labels {"fleet.class":"claude-code","fleet.kind":"build","fleet.role":"commander","fleet.ship":"E1.F1.S1","fleet.spacedock":"dock","fleet.task":"E1.F1.S1.T1","herdr.space":"dock","herdr.tab":"E1.F1.S1.T1"}
+proof dispatch claude-code darwin: working -> idle; labels {"fleet.class":"claude-code","fleet.kind":"build","fleet.role":"commander","fleet.ship":"E1.F1.S1","fleet.spacedock":"dock","fleet.task":"E1.F1.S1.T1","herdr.space":"dock","herdr.tab":"E1.F1.S1.T1"}
+```
+
+Not proven here: the Commander showing in the Fleet Admiral's own Herdr window under a space named for the spacedock. A private core is not the one the window shows, and a test never creates a terminal in the default session. That placement rests on the window's documented rule (a terminal with a `herdr.space` label is shown in that space) and on the Firstmate backend, which places terminals by the same two labels. The rename of the new space and tab is covered by tests against a fake `herdr-app` only.
+
+Seen on Windows while proving it: launches in a row sometimes alternated, one reaching idle and the next ending at once with exit code 1 before the harness was ready, always at the folder-trust prompt. A dispatch that fails this way did what it should: no terminal, no berth, a `ship.dispatch_failed` record. The cause is in the adapter's answer to the prompt (`down`, then `enter`; Enter alone selects "No, exit"), not in dispatch, and was not investigated further.
