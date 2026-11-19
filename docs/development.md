@@ -102,3 +102,21 @@ The check runs against throwaway repositories in a temporary directory, the same
 `fleetctl report <state> <line> [--key <slug>]` is how a Commander reports its status. Run it from the Commander's berth (a worktree under `.fleet/spacedock/`); the spacedock is found with git (the parent of the common git directory) and exactly one `ship.report` record is appended to its event ledger (and mirrored), with `data.state`, `data.line`, the berth name as `actor` and, when given, `data.key`. `state` is one of `working`, `needs-decision`, `blocked`, `paused`, `done`, `failed`. A `needs-decision`, `blocked` or `paused` record with a key is stored as `status: "open"`; `fleetctl report resolved <line> --key <slug>` appends the `status: "resolved"` record that closes it. An unknown state, an empty or multi-line or over-long line, a bad key, a `resolved` without a key, or a folder outside a git repository exits non-zero and writes nothing.
 
 The check runs it against throwaway repositories with berths in a temporary directory, the same command in PowerShell and zsh: `bun test test/report.test.ts`.
+
+## Plan store
+
+`.fleet/ledger/plan.json` holds the build plan's five levels in the file shape HyperView's screens read: top-level `title`, `project`, `labels` and `items`. Each item has `id`, `level`, `parent`, `title`, `status` and `desc`; a task also has `ref`, `after` and `priority`. The level keys are `epic`, `feature`, `sprint`, `task` and `item` (Planet, Space Station, Ship, Task, Target); the statuses are `backlog`, `todo`, `doing`, `review`, `blocked` and `done`; the priorities are `urgent`, `high`, `normal` and `low`. A plan with an unknown key, a parent on the wrong level, a missing `after` target or a cycle in `after` is refused, and every write checks the whole plan first. The repository must be commissioned. Every write takes the ledger's lock and replaces the file by an atomic rename, so processes can write at once.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl plan import <file> [--replace]` | Store a plan file. A store that already has items needs `--replace`. |
+| `fleetctl plan export [file]` | Print the plan (or write it to `file`), one-space JSON with LF endings. |
+| `fleetctl plan add --level <l> --title <t> [--parent <id>] [--id <id>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]` | Add an item. The id follows the plan's own numbering (`P2`, `P2.SS3`, `P2.SS3.SH2`, `.T1`, `.TG1`); a task defaults to the next `ref`, no `after` and `normal`. |
+| `fleetctl plan list [--level <l>] [--status <s>] [--parent <id>]` | One line for each match: id, level, status, title. |
+| `fleetctl plan show <id>` | All fields of one item. |
+| `fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]` | Change fields. |
+| `fleetctl plan start\|done\|block <id>` | Set the status to `doing`, `done` or `blocked`. Repeating one changes nothing; a done item must be reopened with `set --status`. |
+
+`fleetctl task add|list|show|set|start|done|block` are the same verbs for tasks only (`task add` takes `--parent` and no `--level`). Every command takes `--root <path>` (default: the repository of the current folder).
+
+The check imports a small hand-written plan file (`test/fixtures/plan-sample.json`), exports it, and requires the same tree value for value and key for key; it also has 6 processes add 25 tasks each. It is the same command in PowerShell and zsh: `bun test test/plan-store.test.ts`.

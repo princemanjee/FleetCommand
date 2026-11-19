@@ -1,0 +1,94 @@
+{
+  "title": "Sample build plan: planets, space stations, ships, tasks and targets",
+  "project": "Sample",
+  "labels": {
+    "epic": "Planet",
+    "feature": "Space Station",
+    "sprint": "Ship",
+    "task": "Task",
+    "item": "Target"
+  },
+  "items": [
+    {
+      "id": "P1",
+      "level": "epic",
+      "parent": null,
+      "title": "Phase 0: Decisions",
+      "status": "doing",
+      "desc": "The decisions are on file. Gate: `sample --version` prints a version."
+    },
+    {
+      "id": "P1.SS1",
+      "level": "feature",
+      "parent": "P1",
+      "title": "Foundations",
+      "status": "backlog",
+      "desc": "Goal: the repository builds."
+    },
+    {
+      "id": "P1.SS1.SH1",
+      "level": "sprint",
+      "parent": "P1.SS1",
+      "title": "Ship 1: Record the decisions",
+      "status": "done",
+      "desc": "1 task. Ready at the start."
+    },
+    {
+      "id": "P1.SS1.SH1.T1",
+      "level": "task",
+      "parent": "P1.SS1.SH1",
+      "title": "Record the decisions",
+      "status": "done",
+      "desc": "Write docs/decisions.md. Done when: the file has an entry for every decision, with quotes \"like this\", café and \\ kept.",
+      "ref": 1,
+      "after": [],
+      "priority": "urgent"
+    },
+    {
+      "id": "P1.SS1.SH1.T1.TG1",
+      "level": "item",
+      "parent": "P1.SS1.SH1.T1",
+      "title": "Write the file",
+      "status": "done",
+      "desc": "Create the file."
+    },
+    {
+      "id": "P1.SS1.SH2",
+      "level": "sprint",
+      "parent": "P1.SS1",
+      "title": "Ship 2: Build",
+      "status": "backlog",
+      "desc": "2 tasks."
+    },
+    {
+      "id": "P1.SS1.SH2.T1",
+      "level": "task",
+      "parent": "P1.SS1.SH2",
+      "title": "Build the tool",
+      "status": "backlog",
+      "desc": "Build it. Done when: it runs.",
+      "ref": 2,
+      "after": ["P1.SS1.SH1.T1"],
+      "priority": "high"
+    },
+    {
+      "id": "P1.SS1.SH2.T2",
+      "level": "task",
+      "parent": "P1.SS1.SH2",
+      "title": "Test the tool",
+      "status": "backlog",
+      "desc": "Test it.",
+      "ref": 3,
+      "after": ["P1.SS1.SH1.T1", "P1.SS1.SH2.T1"],
+      "priority": "normal"
+    },
+    {
+      "id": "P1.SS1.SH2.T2.TG1",
+      "level": "item",
+      "parent": "P1.SS1.SH2.T2",
+      "title": "Run the tests",
+      "status": "backlog",
+      "desc": ""
+    }
+  ]
+}

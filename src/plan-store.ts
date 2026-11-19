@@ -1,0 +1,545 @@
+// Plan store (plan task P2.SS3.SH2.T1): the five levels of the build plan (Planet, Space
+// Station, Ship, Task, Target) kept in `.fleet/ledger/plan.json`, in the same file shape as the
+// plan file HyperView's screens already read: top-level `title`, `project`, `labels` and `items`.
+// Every write holds the same exclusive-create lock as the ledger and replaces the file by an
+// atomic rename, so readers see the old plan or the new one, never half of one. Standard
+// library only.
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { SILO_DIR } from "./commission.ts";
+import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+
+export const PLAN_FILE = "plan.json";
+
+/** The level keys, top to bottom: Planet, Space Station, Ship, Task, Target. */
+export const LEVELS = ["epic", "feature", "sprint", "task", "item"] as const;
+export type Level = (typeof LEVELS)[number];
+
+export const STATUSES = [
+  "backlog",
+  "todo",
+  "doing",
+  "review",
+  "blocked",
+  "done",
+] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+/** Id prefix of each level below its parent's id: `P2`, `P2.SS3`, `P2.SS3.SH2`, `.T1`, `.TG1`. */
+const ID_PREFIX: Record<Level, string> = {
+  epic: "P",
+  feature: "SS",
+  sprint: "SH",
+  task: "T",
+  item: "TG",
+};
+
+export class PlanError extends Error {
+  /** One line for each problem when the plan or an edit is invalid. */
+  readonly problems: string[];
+  constructor(message: string, problems: string[] = []) {
+    super(message);
+    this.problems = problems;
+  }
+}
+
+export interface PlanItem {
+  id: string;
+  level: Level;
+  parent: string | null;
+  title: string;
+  status: Status;
+  desc: string;
+  /** Tasks only: the task's number in the plan. */
+  ref?: number;
+  /** Tasks only: ids of the tasks that must be done first. */
+  after?: string[];
+  /** Tasks only. */
+  priority?: Priority;
+}
+
+export interface Plan {
+  title: string;
+  project: string;
+  /** Display name of each level key (`epic` is shown as `Planet`, and so on). */
+  labels: Record<Level, string>;
+  items: PlanItem[];
+}
+
+const PLAN_KEYS = ["title", "project", "labels", "items"];
+const BASE_KEYS = ["id", "level", "parent", "title", "status", "desc"];
+const TASK_KEYS = ["ref", "after", "priority"];
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function oneOf<T extends string>(list: readonly T[], v: unknown): v is T {
+  return typeof v === "string" && (list as readonly string[]).includes(v);
+}
+
+function quoted(list: readonly string[]): string {
+  return list.map((s) => `"${s}"`).join(", ");
+}
+
+/** Check a plan value; returns one line for each problem (empty when the plan is valid). */
+export function validatePlan(value: unknown): string[] {
+  const out: string[] = [];
+  if (!isObject(value)) return ["the plan is not a JSON object"];
+  for (const k of Object.keys(value))
+    if (!PLAN_KEYS.includes(k)) out.push(`${k}: unknown key`);
+  for (const k of ["title", "project"] as const)
+    if (typeof value[k] !== "string") out.push(`${k}: expected a string`);
+  const labels = value.labels;
+  if (!isObject(labels)) out.push("labels: expected an object");
+  else {
+    for (const k of Object.keys(labels))
+      if (!oneOf(LEVELS, k)) out.push(`labels.${k}: unknown level key`);
+    for (const l of LEVELS)
+      if (typeof labels[l] !== "string" || labels[l] === "")
+        out.push(`labels.${l}: expected a non-empty string`);
+  }
+  if (!Array.isArray(value.items)) {
+    out.push("items: expected an array");
+    return out;
+  }
+
+  const items = value.items as unknown[];
+  const byId = new Map<string, Record<string, unknown>>();
+  items.forEach((it, i) => {
+    if (isObject(it) && typeof it.id === "string" && it.id !== "") {
+      if (byId.has(it.id)) out.push(`items[${i}].id: duplicate id ${it.id}`);
+      else byId.set(it.id, it);
+    }
+  });
+
+  items.forEach((it, i) => {
+    const at =
+      isObject(it) && typeof it.id === "string" ? it.id : `items[${i}]`;
+    if (!isObject(it)) {
+      out.push(`${at}: expected an object`);
+      return;
+    }
+    if (typeof it.id !== "string" || it.id === "")
+      out.push(`${at}: id must be a non-empty string`);
+    if (!oneOf(LEVELS, it.level))
+      out.push(`${at}.level: expected one of ${quoted(LEVELS)}`);
+    if (typeof it.title !== "string" || it.title === "")
+      out.push(`${at}.title: expected a non-empty string`);
+    if (!oneOf(STATUSES, it.status))
+      out.push(`${at}.status: expected one of ${quoted(STATUSES)}`);
+    if (typeof it.desc !== "string") out.push(`${at}.desc: expected a string`);
+
+    const isTask = it.level === "task";
+    for (const k of Object.keys(it))
+      if (!BASE_KEYS.includes(k) && !TASK_KEYS.includes(k))
+        out.push(`${at}.${k}: unknown key`);
+      else if (!isTask && TASK_KEYS.includes(k))
+        out.push(`${at}.${k}: only a task has this key`);
+    if (isTask) {
+      if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
+      if (!oneOf(PRIORITIES, it.priority))
+        out.push(`${at}.priority: expected one of ${quoted(PRIORITIES)}`);
+      if (!Array.isArray(it.after)) out.push(`${at}.after: expected an array`);
+      else
+        for (const a of it.after as unknown[]) {
+          const target = typeof a === "string" ? byId.get(a) : undefined;
+          if (target === undefined)
+            out.push(`${at}.after: no such task ${String(a)}`);
+          else if (target.level !== "task")
+            out.push(`${at}.after: ${String(a)} is not a task`);
+          else if (a === it.id)
+            out.push(`${at}.after: a task cannot follow itself`);
+        }
+    }
+
+    const li = LEVELS.indexOf(it.level as Level);
+    if (li === 0) {
+      if (it.parent !== null)
+        out.push(`${at}.parent: expected null for an epic`);
+    } else if (li > 0) {
+      const parent =
+        typeof it.parent === "string" ? byId.get(it.parent) : undefined;
+      if (parent === undefined)
+        out.push(`${at}.parent: no such item ${String(it.parent)}`);
+      else if (parent.level !== LEVELS[li - 1])
+        out.push(
+          `${at}.parent: a ${String(it.level)} belongs under a ${LEVELS[li - 1]}, not a ${String(parent.level)}`,
+        );
+    }
+  });
+
+  // A cycle in `after` could never be worked off.
+  const state = new Map<string, 1 | 2>();
+  const visit = (id: string, trail: string[]): void => {
+    if (state.get(id) === 2) return;
+    if (state.get(id) === 1) {
+      out.push(
+        `after: cycle ${[...trail.slice(trail.indexOf(id)), id].join(" -> ")}`,
+      );
+      return;
+    }
+    state.set(id, 1);
+    const after = byId.get(id)?.after;
+    if (Array.isArray(after))
+      for (const a of after)
+        if (typeof a === "string" && byId.get(a)?.level === "task")
+          visit(a, [...trail, id]);
+    state.set(id, 2);
+  };
+  for (const [id, it] of byId) if (it.level === "task") visit(id, []);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Locating and reading the store
+
+export interface PlanOptions
+  extends Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> {
+  platform?: Platform;
+  home?: string;
+}
+
+function plat(o: PlanOptions): Platform {
+  return o.platform ?? (process.platform as Platform);
+}
+
+/** The root of the git repository containing `start`. */
+export function findRepoRoot(start: string, o: PlanOptions = {}): string {
+  const p = { platform: plat(o), home: o.home };
+  const dir = normalizePath(start, p);
+  if (!existsSync(dir) || !statSync(dir).isDirectory())
+    throw new PlanError(`not a folder: ${start}`);
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  const top = r.status === 0 ? r.stdout.trim() : "";
+  if (top === "") throw new PlanError(`not inside a git repository: ${start}`);
+  return normalizePath(top, p);
+}
+
+/** `<repo>/.fleet/ledger/plan.json` for a repository root. */
+export function planPath(root: string, o: PlanOptions = {}): string {
+  const p = { platform: plat(o), home: o.home };
+  return joinPath(p, normalizePath(root, p), SILO_DIR, "ledger", PLAN_FILE);
+}
+
+function requireSilo(root: string, o: PlanOptions): void {
+  const p = { platform: plat(o), home: o.home };
+  if (!existsSync(joinPath(p, normalizePath(root, p), SILO_DIR)))
+    throw new PlanError(
+      `${root} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
+    );
+}
+
+function parsePlan(text: string, file: string): Plan {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    throw new PlanError(`${file} is not valid JSON: ${(e as Error).message}`);
+  }
+  const problems = validatePlan(v);
+  if (problems.length > 0)
+    throw new PlanError(`${file} is not a valid plan`, problems);
+  return v as Plan;
+}
+
+/** Read the plan of the repository at `root`; undefined when there is none yet. */
+export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
+  const file = planPath(root, o);
+  if (!existsSync(file)) return undefined;
+  return parsePlan(readFileSync(file, "utf8"), file);
+}
+
+/** Like {@link readPlan}, but a missing plan is an error that says how to make one. */
+export function requirePlan(root: string, o: PlanOptions = {}): Plan {
+  const plan = readPlan(root, o);
+  if (plan === undefined)
+    throw new PlanError(
+      "no plan in this repository yet; run fleetctl plan import <file>",
+    );
+  return plan;
+}
+
+/** The text a plan is stored and exported as: JSON indented by one space, with LF endings. */
+export function serializePlan(plan: Plan): string {
+  return `${JSON.stringify(plan, null, 1)}\n`;
+}
+
+function writeAtomic(file: string, text: string): void {
+  const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // nothing to clean up
+    }
+    throw e;
+  }
+}
+
+/**
+ * Change the plan under the lock: `fn` gets the current plan (undefined if none) and returns the
+ * plan to store plus a result. The new plan is validated before anything is written, so the
+ * store never holds an invalid plan. Return `plan: undefined` to leave the store untouched.
+ */
+export async function updatePlan<T>(
+  root: string,
+  o: PlanOptions,
+  fn: (current: Plan | undefined) => { plan: Plan | undefined; result: T },
+): Promise<T> {
+  requireSilo(root, o);
+  const file = planPath(root, o);
+  return withLedgerLock(file, o, () => {
+    const current = existsSync(file)
+      ? parsePlan(readFileSync(file, "utf8"), file)
+      : undefined;
+    const { plan, result } = fn(current);
+    if (plan !== undefined) {
+      const problems = validatePlan(plan);
+      if (problems.length > 0)
+        throw new PlanError(
+          "that change would make the plan invalid",
+          problems,
+        );
+      writeAtomic(file, serializePlan(plan));
+    }
+    return result;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Operations
+
+/** Replace the stored plan with the one in `text` (a plan file's contents). */
+export async function importPlan(
+  root: string,
+  text: string,
+  o: PlanOptions & { replace?: boolean } = {},
+): Promise<{ items: number }> {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (e) {
+    throw new PlanError(`not valid JSON: ${(e as Error).message}`);
+  }
+  const problems = validatePlan(v);
+  if (problems.length > 0) throw new PlanError("not a valid plan", problems);
+  const plan = v as Plan;
+  return updatePlan(root, o, (current) => {
+    if (current !== undefined && current.items.length > 0 && !o.replace)
+      throw new PlanError(
+        `the plan store already holds ${current.items.length} items; pass --replace to overwrite it`,
+      );
+    return { plan, result: { items: plan.items.length } };
+  });
+}
+
+export function findItem(plan: Plan, id: string): PlanItem {
+  const it = plan.items.find((i) => i.id === id);
+  if (it === undefined) throw new PlanError(`no such item: ${id}`);
+  return it;
+}
+
+export interface ListFilter {
+  level?: Level;
+  status?: Status;
+  parent?: string;
+}
+
+export function listItems(plan: Plan, f: ListFilter = {}): PlanItem[] {
+  return plan.items.filter(
+    (i) =>
+      (f.level === undefined || i.level === f.level) &&
+      (f.status === undefined || i.status === f.status) &&
+      (f.parent === undefined || i.parent === f.parent),
+  );
+}
+
+export function childrenOf(plan: Plan, id: string): PlanItem[] {
+  return plan.items.filter((i) => i.parent === id);
+}
+
+/** The next free id under `parent`: `P3` for an epic, else `<parent>.<prefix><n>`. */
+export function nextId(
+  plan: Plan,
+  level: Level,
+  parent: string | null,
+): string {
+  const head = parent === null ? "" : `${parent}.`;
+  const re = new RegExp(
+    `^${(head + ID_PREFIX[level]).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(\\d+)$`,
+  );
+  let n = 0;
+  for (const i of plan.items) {
+    const m = re.exec(i.id);
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  return `${head}${ID_PREFIX[level]}${n + 1}`;
+}
+
+export interface NewItem {
+  level: Level;
+  title: string;
+  parent?: string;
+  id?: string;
+  desc?: string;
+  status?: Status;
+  ref?: number;
+  after?: string[];
+  priority?: Priority;
+}
+
+/** Add one item at the end of the plan; returns it. */
+export async function addItem(
+  root: string,
+  input: NewItem,
+  o: PlanOptions = {},
+): Promise<PlanItem> {
+  return updatePlan(root, o, (current) => {
+    if (current === undefined)
+      throw new PlanError(
+        "no plan in this repository yet; run fleetctl plan import <file>",
+      );
+    const parent = input.parent ?? null;
+    if (input.level === "epic" && parent !== null)
+      throw new PlanError("an epic has no parent");
+    if (input.level !== "epic" && parent === null)
+      throw new PlanError(`a ${input.level} needs a parent`);
+    const item: PlanItem = {
+      id: input.id ?? nextId(current, input.level, parent),
+      level: input.level,
+      parent,
+      title: input.title,
+      status: input.status ?? "backlog",
+      desc: input.desc ?? "",
+    };
+    if (input.level === "task") {
+      const refs = current.items.flatMap((i) =>
+        i.ref === undefined ? [] : [i.ref],
+      );
+      item.ref = input.ref ?? Math.max(0, ...refs) + 1;
+      item.after = input.after ?? [];
+      item.priority = input.priority ?? "normal";
+    } else if (
+      input.ref !== undefined ||
+      input.after !== undefined ||
+      input.priority !== undefined
+    )
+      throw new PlanError("ref, after and priority belong to tasks only");
+    if (current.items.some((i) => i.id === item.id))
+      throw new PlanError(`an item with id ${item.id} already exists`);
+    return {
+      plan: { ...current, items: [...current.items, item] },
+      result: item,
+    };
+  });
+}
+
+export interface ItemChanges {
+  title?: string;
+  desc?: string;
+  status?: Status;
+  ref?: number;
+  after?: string[];
+  priority?: Priority;
+}
+
+/** Change fields of one item; returns the item and the names of the fields that changed. */
+export async function setItem(
+  root: string,
+  id: string,
+  changes: ItemChanges,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; changed: string[]; before: PlanItem }> {
+  return updatePlan(root, o, (current) => {
+    if (current === undefined)
+      throw new PlanError(
+        "no plan in this repository yet; run fleetctl plan import <file>",
+      );
+    const before = findItem(current, id);
+    const next: PlanItem = { ...before };
+    const changed: string[] = [];
+    for (const [k, v] of Object.entries(changes)) {
+      if (v === undefined) continue;
+      if (
+        JSON.stringify((before as unknown as Record<string, unknown>)[k]) !==
+        JSON.stringify(v)
+      )
+        changed.push(k);
+      (next as unknown as Record<string, unknown>)[k] = v;
+    }
+    const items = current.items.map((i) => (i.id === id ? next : i));
+    return {
+      plan: changed.length === 0 ? undefined : { ...current, items },
+      result: { item: next, changed, before },
+    };
+  });
+}
+
+/** start, done or block: set the status the verb names. */
+export const VERB_STATUS = {
+  start: "doing",
+  done: "done",
+  block: "blocked",
+} as const satisfies Record<string, Status>;
+export type StatusVerb = keyof typeof VERB_STATUS;
+
+/**
+ * Move an item to the status a verb names. A finished item cannot be started or blocked (set
+ * its status to reopen it); doing the same thing twice changes nothing.
+ */
+export async function moveItem(
+  root: string,
+  id: string,
+  verb: StatusVerb,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
+  const status: Status = VERB_STATUS[verb];
+  const r = await updatePlan<{
+    item: PlanItem;
+    from: Status;
+    changed: boolean;
+  }>(root, o, (current) => {
+    if (current === undefined)
+      throw new PlanError(
+        "no plan in this repository yet; run fleetctl plan import <file>",
+      );
+    const before = findItem(current, id);
+    if (before.status === status)
+      return {
+        plan: undefined,
+        result: { item: before, from: before.status, changed: false },
+      };
+    if (before.status === "done")
+      throw new PlanError(
+        `${id} is already done; use plan set ${id} --status <status> to reopen it`,
+      );
+    const next: PlanItem = { ...before, status };
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? next : i)),
+      },
+      result: { item: next, from: before.status, changed: true },
+    };
+  });
+  return r;
+}
