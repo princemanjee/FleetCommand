@@ -30,7 +30,7 @@ Both build from any of the three systems with the one command. The version is im
 
 ## Verifying both Sectors
 
-Hosted: `.github/workflows/check.yml` runs `bun install --frozen-lockfile` and `bun run check` on a Windows and a macOS runner for every push and pull request.
+No hosted runs: GitHub holds the repository only, and nothing is built or tested there. All verification runs on the Fleet Admiral's own machines.
 
 Local: `bun run verify:sectors` runs `bun install && bun run check` here and, through herdr-core (`hc exec --on`), on the paired Sector, then prints one `windows: pass|fail` line and one `macos: pass|fail` line and exits non-zero if either fails. It detects which side it is on, so the same command works from either Sector. Give it the paired machine (name from `hc machine ls`) and the repository path there with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to the untracked `.verify-sectors.json`. The paired Sector needs a copy of this repository and Bun.
 
