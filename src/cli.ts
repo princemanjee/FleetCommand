@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
 import { CharterError, loadCharter } from "./charter.ts";
+import { berthMain } from "./berth-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { getVersion } from "./version.ts";
@@ -15,6 +16,7 @@ export function main(
     out(getVersion());
     return 0;
   }
+  if (args[0] === "berth") return berthMain(args.slice(1), out, err);
   if (args[0] === "commission") {
     if (args.length > 2) {
       err("Usage: fleetctl commission [path]");
@@ -76,7 +78,7 @@ export function main(
     return 1;
   }
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json]",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls",
   );
   return args.length === 0 ? 0 : 1;
 }

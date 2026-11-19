@@ -1,0 +1,100 @@
+// Command line for `fleetctl berth get|return|ls`.
+import {
+  type Berth,
+  BerthError,
+  getBerth,
+  listBerths,
+  returnBerth,
+} from "./berth.ts";
+
+const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [--json]
+       fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
+       fleetctl berth ls [--repo <path>] [--json]`;
+
+interface Parsed {
+  positional: string[];
+  repo: string;
+  ship?: string;
+  json: boolean;
+  force: boolean;
+  discard: boolean;
+}
+
+function parse(args: string[], allowed: string[]): Parsed {
+  const p: Parsed = {
+    positional: [],
+    repo: ".",
+    json: false,
+    force: false,
+    discard: false,
+  };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (!a.startsWith("--")) p.positional.push(a);
+    else if (!allowed.includes(a)) throw new BerthError(`unknown option ${a}`);
+    else if (a === "--json") p.json = true;
+    else if (a === "--force") p.force = true;
+    else if (a === "--discard") p.discard = true;
+    else {
+      const v = args[++i];
+      if (v === undefined || v.startsWith("--"))
+        throw new BerthError(`${a} needs a value`);
+      if (a === "--repo") p.repo = v;
+      else p.ship = v;
+    }
+  }
+  return p;
+}
+
+function line(b: Berth): string {
+  return `${b.task}\t${b.state}\t${b.branch ?? "(detached)"}\t${b.path}`;
+}
+
+/** Run `fleetctl berth ...` and return the exit code. */
+export function berthMain(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): number {
+  const [sub, ...rest] = args;
+  try {
+    if (sub === "get") {
+      const p = parse(rest, ["--ship", "--repo", "--json"]);
+      if (p.positional.length !== 1) throw new BerthError(USAGE);
+      const r = getBerth(p.repo, p.positional[0] as string, { ship: p.ship });
+      if (r.note !== undefined) err(`fleetctl berth: ${r.note}`);
+      if (p.json) out(JSON.stringify(r));
+      else
+        out(
+          `${r.action} berth ${r.berth.task}: ${r.berth.path} (${r.berth.branch})`,
+        );
+      return 0;
+    }
+    if (sub === "return") {
+      const p = parse(rest, ["--force", "--discard", "--repo", "--json"]);
+      if (p.positional.length !== 1) throw new BerthError(USAGE);
+      const r = returnBerth(p.repo, p.positional[0] as string, {
+        force: p.force,
+        discard: p.discard,
+      });
+      if (p.json) out(JSON.stringify(r));
+      else out(`${r.action} berth ${r.berth.task}: ${r.berth.path}`);
+      return 0;
+    }
+    if (sub === "ls") {
+      const p = parse(rest, ["--repo", "--json"]);
+      if (p.positional.length !== 0) throw new BerthError(USAGE);
+      const berths = listBerths(p.repo);
+      if (p.json) out(JSON.stringify(berths));
+      else for (const b of berths) out(line(b));
+      return 0;
+    }
+    throw new BerthError(USAGE);
+  } catch (e) {
+    if (e instanceof BerthError) {
+      for (const l of e.message.split("\n")) err(`fleetctl berth: ${l}`);
+      return 1;
+    }
+    throw e;
+  }
+}

@@ -85,3 +85,14 @@ The fleet home records:
 `fleetctl spacedock ls [--json]` lists the registered spacedocks. Passing `--json` outputs a JSON array of spacedock records with `name`, `path`, `exists` and `missing` flags. It flags any spacedock whose folder has been deleted or moved.
 
 The check runs against sample repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/fleet-home.test.ts`.
+
+## Commander berths
+
+`fleetctl berth get <task> [--ship <id>]`, `berth return <task> [--force] [--discard]` and `berth ls [--json]` (each takes `--repo <path>`, default `.`) manage the git worktrees Commanders work in. The repository must be commissioned first.
+
+- `get` makes a worktree at `.fleet/spacedock/cmd-<task>/` on the branch `fleet/cmd/<task>`. The branch starts from `fleet/ship/sprint-<id>` when `--ship <id>` names a launched Ship (its branch exists), otherwise from the default branch. A task that already holds a berth gets it back unchanged; a task that returns to a branch it used before gets that branch where it stood.
+- `return` frees the berth and keeps it: the branch and its commits stay, the files are cleaned with `git clean -fd`, and ignored files such as installed dependencies are kept. It refuses a berth with uncommitted changes unless `--force`. The next `get` renames a free berth to its own task and reuses it, so it starts with the dependencies already installed; run the install again when the lockfile changed. `--discard` removes the berth instead (the branch still stays). On Windows `git worktree remove` can fail with "Filename too long" on a berth that holds dependencies, so removal falls back to deleting the folder with long-path names and pruning git's record (`docs/spikes/berth-policy.md`).
+- `ls --json` lists the berths as `task`, `path`, `branch`, `head` and `state` (`in-use`, `free` or `missing`); it agrees with `git worktree list`. Whether a berth is free is recorded in git's own folder for that worktree, not in the repository.
+- The charter may set `location` in its `[berth]` table to keep berths outside the repository; berths then live at `<location>/cmd-<task>/`. A relative value is taken from the repository root, `~` is expanded, and the table may be absent. Use forward slashes. Only this key is read here; `fleetctl charter check` validates the charter.
+
+The check runs against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/berth.test.ts --timeout 120000`. The default `bun run test` already allows that long, because creating a repository's first commit takes several seconds on some machines.

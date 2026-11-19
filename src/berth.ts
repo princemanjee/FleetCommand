@@ -1,0 +1,508 @@
+// Commander berths (plan task P2.SS2.SH3.T2): git worktrees for Commanders, one per Task, at
+// `.fleet/spacedock/cmd-<task>/` on `fleet/cmd/<task>` branches. A berth is started from its
+// Ship's branch when that Ship has been launched, from the default branch otherwise, and is
+// kept for reuse when returned. The charter may move berths outside the repository.
+// Standard library only; every path goes through ./paths.ts.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { SILO_DIR } from "./commission.ts";
+import {
+  isAbsolutePath,
+  joinPath,
+  normalizePath,
+  type Platform,
+  toForwardSlashes,
+  toLongPath,
+} from "./paths.ts";
+
+export const BERTH_PREFIX = "cmd-";
+export const BERTH_BRANCH_PREFIX = "fleet/cmd/";
+export const SHIP_BRANCH_PREFIX = "fleet/ship/sprint-";
+export const BERTH_LOCATION_KEY = "[berth] location";
+const MARKER = "fleet-berth";
+
+export class BerthError extends Error {}
+
+export interface BerthOptions {
+  platform?: Platform;
+  home?: string;
+}
+
+export type BerthState = "in-use" | "free" | "missing";
+
+export interface Berth {
+  task: string;
+  /** Native path of the berth folder. */
+  path: string;
+  /** Checked-out branch, or null when HEAD is detached. */
+  branch: string | null;
+  head: string;
+  state: BerthState;
+}
+
+export interface GetResult {
+  berth: Berth;
+  /** What this call did. */
+  action: "created" | "reused" | "held";
+  /** The ref the berth branch was started from; undefined when the branch already existed. */
+  base?: string;
+  /** Set when a Ship was named but is not launched, so the default branch was used. */
+  note?: string;
+}
+
+export interface ReturnResult {
+  berth: Berth;
+  action: "returned" | "already-free" | "discarded";
+  /** How a discarded berth was removed. */
+  removal?: "git" | "fallback";
+}
+
+interface Ctx {
+  platform: Platform;
+  home: string;
+  /** Main working tree (the Planetary Surface), native path. */
+  root: string;
+}
+
+function ctxOptions(c: Ctx) {
+  return { platform: c.platform, home: c.home };
+}
+
+// ---------------------------------------------------------------------------
+// git
+
+interface GitResult {
+  ok: boolean;
+  out: string;
+  err: string;
+}
+
+/** Run git; `core.longpaths` is passed on every call because berths nest deeper than the repository. */
+function runGit(cwd: string, args: string[]): GitResult {
+  const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (r.error) return { ok: false, out: "", err: String(r.error.message) };
+  return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() };
+}
+
+function git(cwd: string, args: string[]): string {
+  const r = runGit(cwd, args);
+  if (!r.ok)
+    throw new BerthError(
+      `git ${args.slice(0, 2).join(" ")} failed: ${r.err || r.out || "no output"}`,
+    );
+  return r.out;
+}
+
+interface Worktree {
+  path: string;
+  head: string;
+  branch: string | null;
+}
+
+function listWorktrees(c: Ctx, cwd: string): Worktree[] {
+  const text = git(cwd, ["worktree", "list", "--porcelain"]);
+  const out: Worktree[] = [];
+  for (const block of text.split(/\r?\n\r?\n/)) {
+    let path = "";
+    let head = "";
+    let branch: string | null = null;
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("worktree ")) path = line.slice(9);
+      else if (line.startsWith("HEAD ")) head = line.slice(5);
+      else if (line.startsWith("branch "))
+        branch = line.slice(7).replace(/^refs\/heads\//, "");
+    }
+    if (path !== "")
+      out.push({ path: normalizePath(path, ctxOptions(c)), head, branch });
+  }
+  return out;
+}
+
+function branchExists(root: string, branch: string): boolean {
+  return runGit(root, [
+    "show-ref",
+    "--verify",
+    "--quiet",
+    `refs/heads/${branch}`,
+  ]).ok;
+}
+
+function refExists(root: string, ref: string): boolean {
+  return runGit(root, ["show-ref", "--verify", "--quiet", ref]).ok;
+}
+
+/** The default branch's name and the ref to start a berth from. */
+function defaultBase(root: string): string {
+  let name: string | undefined;
+  const head = runGit(root, [
+    "symbolic-ref",
+    "--quiet",
+    "refs/remotes/origin/HEAD",
+  ]);
+  if (head.ok && head.out.startsWith("refs/remotes/origin/"))
+    name = head.out.slice("refs/remotes/origin/".length);
+  if (name === undefined)
+    name = ["main", "master"].find((n) => branchExists(root, n));
+  if (name === undefined) {
+    const cur = runGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    if (cur.ok && cur.out !== "") name = cur.out;
+  }
+  if (name === undefined)
+    throw new BerthError("cannot tell which branch is the default branch");
+  if (branchExists(root, name)) return name;
+  if (refExists(root, `refs/remotes/origin/${name}`)) return `origin/${name}`;
+  throw new BerthError(`the default branch ${name} does not exist`);
+}
+
+// ---------------------------------------------------------------------------
+// charter: only the berth-location key is read here
+
+function unquote(raw: string): string | undefined {
+  const basic = /^"((?:[^"\\]|\\.)*)"/.exec(raw);
+  if (basic) {
+    let bad = false;
+    const s = (basic[1] as string).replace(/\\(.)/g, (_m, ch: string) => {
+      if (ch === "\\" || ch === '"') return ch;
+      if (ch === "n") return "\n";
+      if (ch === "t") return "\t";
+      bad = true;
+      return ch;
+    });
+    return bad ? undefined : s;
+  }
+  const literal = /^'([^']*)'/.exec(raw);
+  return literal ? (literal[1] as string) : undefined;
+}
+
+/**
+ * Read the berth location from the text of `ops.toml`: the string key `location` in the
+ * `[berth]` table. Absent or empty means "no override" (undefined). Nothing else in the
+ * charter is read or checked here; `fleetctl charter check` owns the schema.
+ */
+export function parseBerthLocation(opsToml: string): string | undefined {
+  let inBerth = false;
+  for (const line of opsToml.split(/\r?\n/)) {
+    const t = line.trim();
+    if (t.startsWith("[")) {
+      inBerth = /^\[\s*berth\s*\]/.test(t);
+      continue;
+    }
+    if (!inBerth) continue;
+    const m = /^location\s*=\s*(.*)$/.exec(t);
+    if (!m) continue;
+    const value = unquote((m[1] as string).trim());
+    if (value === undefined)
+      throw new BerthError(
+        `${SILO_DIR}/ops.toml: ${BERTH_LOCATION_KEY} must be a quoted string (use forward slashes)`,
+      );
+    return value.trim() === "" ? undefined : value;
+  }
+  return undefined;
+}
+
+/** Folder that holds this repository's berths. */
+function berthRoot(c: Ctx): string {
+  const silo = joinPath(ctxOptions(c), c.root, SILO_DIR);
+  if (!existsSync(silo) || !statSync(silo).isDirectory())
+    throw new BerthError(
+      `${c.root} is not commissioned (no ${SILO_DIR}/); run fleetctl commission first`,
+    );
+  const ops = joinPath(ctxOptions(c), silo, "ops.toml");
+  const configured = existsSync(ops)
+    ? parseBerthLocation(readFileSync(ops, "utf8"))
+    : undefined;
+  let dir: string;
+  if (configured === undefined)
+    dir = joinPath(ctxOptions(c), silo, "spacedock");
+  else {
+    const n = normalizePath(configured, ctxOptions(c));
+    dir = isAbsolutePath(n, ctxOptions(c))
+      ? n
+      : joinPath(ctxOptions(c), c.root, n);
+  }
+  mkdirSync(dir, { recursive: true });
+  return realpathSync(dir);
+}
+
+// ---------------------------------------------------------------------------
+// berth identity and state
+
+function samePath(c: Ctx, a: string, b: string): boolean {
+  const x = toForwardSlashes(a).replace(/\/+$/, "");
+  const y = toForwardSlashes(b).replace(/\/+$/, "");
+  return c.platform === "linux" ? x === y : x.toLowerCase() === y.toLowerCase();
+}
+
+function baseName(p: string): string {
+  const parts = toForwardSlashes(p).split("/");
+  return parts[parts.length - 1] as string;
+}
+
+function parentOf(p: string): string {
+  const parts = toForwardSlashes(p).replace(/\/+$/, "").split("/");
+  parts.pop();
+  return parts.join("/");
+}
+
+function markerFile(c: Ctx, berthPath: string): string {
+  const raw = git(berthPath, ["rev-parse", "--git-path", MARKER]);
+  return isAbsolutePath(raw, ctxOptions(c))
+    ? normalizePath(raw, ctxOptions(c))
+    : joinPath(ctxOptions(c), berthPath, raw);
+}
+
+function readState(c: Ctx, berthPath: string): BerthState {
+  if (!existsSync(berthPath)) return "missing";
+  const file = markerFile(c, berthPath);
+  if (!existsSync(file)) return "in-use"; // a berth made outside fleetctl is never taken over
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { state?: string };
+    return parsed.state === "free" ? "free" : "in-use";
+  } catch {
+    return "in-use";
+  }
+}
+
+function writeState(
+  c: Ctx,
+  berthPath: string,
+  state: "free" | "in-use",
+  task: string,
+): void {
+  writeFileSync(
+    markerFile(c, berthPath),
+    `${JSON.stringify({ state, task })}\n`,
+  );
+}
+
+function context(repo: string, opts: BerthOptions): Ctx {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const p = { platform, home };
+  const start = normalizePath(repo, p);
+  if (!existsSync(start) || !statSync(start).isDirectory())
+    throw new BerthError(`not a folder: ${repo}`);
+  const top = runGit(start, ["rev-parse", "--show-toplevel"]);
+  if (!top.ok || top.out === "")
+    throw new BerthError(`not inside a git repository: ${repo}`);
+  const c: Ctx = { platform, home, root: normalizePath(top.out, p) };
+  // The first entry is always the main working tree, even when asked from inside a berth.
+  const main = listWorktrees(c, c.root)[0];
+  if (main === undefined) throw new BerthError("git reported no working tree");
+  c.root = main.path;
+  return c;
+}
+
+function berthsOf(c: Ctx, rootDir: string): Berth[] {
+  const out: Berth[] = [];
+  for (const w of listWorktrees(c, c.root)) {
+    const name = baseName(w.path);
+    if (!name.startsWith(BERTH_PREFIX) || name.length === BERTH_PREFIX.length)
+      continue;
+    if (!samePath(c, parentOf(w.path), rootDir)) continue;
+    out.push({
+      task: name.slice(BERTH_PREFIX.length),
+      path: w.path,
+      branch: w.branch,
+      head: w.head,
+      state: readState(c, w.path),
+    });
+  }
+  return out.sort((a, b) => a.task.localeCompare(b.task));
+}
+
+function findBerth(c: Ctx, berths: Berth[], task: string): Berth | undefined {
+  return berths.find((b) =>
+    c.platform === "linux"
+      ? b.task === task
+      : b.task.toLowerCase() === task.toLowerCase(),
+  );
+}
+
+export function checkTaskName(task: string): void {
+  const ok =
+    /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/.test(task) &&
+    !task.toLowerCase().endsWith(".lock") &&
+    task.length <= 64;
+  if (!ok)
+    throw new BerthError(
+      `invalid task name "${task}": use letters, digits, "-", "_" and "." (up to 64 characters)`,
+    );
+}
+
+function isClean(path: string): boolean {
+  const r = runGit(path, ["status", "--porcelain"]);
+  if (!r.ok) throw new BerthError(`cannot read the state of ${path}: ${r.err}`);
+  return r.out === "";
+}
+
+/** Fresh view of one berth after a change. */
+function refresh(c: Ctx, rootDir: string, task: string): Berth {
+  const b = findBerth(c, berthsOf(c, rootDir), task);
+  if (b === undefined) throw new BerthError(`berth for ${task} not found`);
+  return b;
+}
+
+// ---------------------------------------------------------------------------
+// remove with the Windows long-path fallback (docs/spikes/berth-policy.md)
+
+/**
+ * Remove a berth's worktree. On Windows `git worktree remove` can fail with "Filename too
+ * long" when the berth holds dependencies; the fallback deletes the folder with long-path
+ * names and prunes git's record of it.
+ */
+export function removeWorktree(
+  c: { platform: Platform; home?: string; root: string },
+  path: string,
+): "git" | "fallback" {
+  const p = { platform: c.platform, home: c.home };
+  const first = runGit(c.root, ["worktree", "remove", "--force", path]);
+  if (first.ok && !existsSync(path)) return "git";
+  rmSync(toLongPath(path, p, true), {
+    recursive: true,
+    force: true,
+    maxRetries: 3,
+    retryDelay: 100,
+  });
+  if (existsSync(path))
+    throw new BerthError(`could not remove ${path}: ${first.err}`);
+  git(c.root, ["worktree", "prune"]);
+  return "fallback";
+}
+
+// ---------------------------------------------------------------------------
+// the three operations
+
+/** All berths of the repository containing `repo`, in task order. */
+export function listBerths(repo: string, opts: BerthOptions = {}): Berth[] {
+  const c = context(repo, opts);
+  return berthsOf(c, berthRoot(c));
+}
+
+export interface GetOptions extends BerthOptions {
+  /** The Ship's sprint id; its branch is `fleet/ship/sprint-<id>`. */
+  ship?: string;
+}
+
+/** Create a berth for `task`, reuse a returned one, or report the one already held. */
+export function getBerth(
+  repo: string,
+  task: string,
+  opts: GetOptions = {},
+): GetResult {
+  checkTaskName(task);
+  if (opts.ship !== undefined) checkTaskName(opts.ship);
+  const c = context(repo, opts);
+  const rootDir = berthRoot(c);
+  git(c.root, ["worktree", "prune"]);
+  const berths = berthsOf(c, rootDir);
+  const existing = findBerth(c, berths, task);
+  const branch = `${BERTH_BRANCH_PREFIX}${task}`;
+
+  if (existing !== undefined && existing.state === "in-use")
+    return { berth: existing, action: "held" };
+
+  // Where the branch starts: the Ship's branch when launched, else the default branch.
+  let base: string | undefined;
+  let note: string | undefined;
+  if (!branchExists(c.root, branch)) {
+    if (opts.ship !== undefined) {
+      const shipBranch = `${SHIP_BRANCH_PREFIX}${opts.ship}`;
+      if (branchExists(c.root, shipBranch)) base = shipBranch;
+      else
+        note = `Ship ${opts.ship} is not launched; started from the default branch`;
+    }
+    base ??= defaultBase(c.root);
+  }
+  const checkout = (path: string): void => {
+    if (base === undefined) git(path, ["checkout", branch]);
+    else git(path, ["checkout", "-b", branch, base]);
+  };
+
+  const target = joinPath(ctxOptions(c), rootDir, `${BERTH_PREFIX}${task}`);
+
+  if (existing !== undefined) {
+    // A berth returned by this same task: re-attach its branch where it stands.
+    if (!isClean(existing.path))
+      throw new BerthError(
+        `returned berth ${existing.path} has leftover changes; clean it or run berth return ${task} --discard --force`,
+      );
+    checkout(existing.path);
+    writeState(c, existing.path, "in-use", task);
+    return { berth: refresh(c, rootDir, task), action: "reused", base, note };
+  }
+
+  // Another task's returned berth keeps its installed dependencies: rename it and reuse it.
+  const spare = berths.find((b) => b.state === "free" && isClean(b.path));
+  if (spare !== undefined && !existsSync(target)) {
+    git(c.root, ["worktree", "move", spare.path, target]);
+    checkout(target);
+    writeState(c, target, "in-use", task);
+    return { berth: refresh(c, rootDir, task), action: "reused", base, note };
+  }
+
+  if (existsSync(target))
+    throw new BerthError(`${target} exists but is not a berth known to git`);
+  if (base === undefined) git(c.root, ["worktree", "add", target, branch]);
+  else git(c.root, ["worktree", "add", "-b", branch, target, base]);
+  writeState(c, target, "in-use", task);
+  return { berth: refresh(c, rootDir, task), action: "created", base, note };
+}
+
+export interface ReturnOptions extends BerthOptions {
+  /** Throw away uncommitted changes instead of refusing. */
+  force?: boolean;
+  /** Remove the berth instead of keeping it for reuse. */
+  discard?: boolean;
+}
+
+/**
+ * Free a berth. Its branch and commits stay; the working files are cleaned (ignored files such
+ * as installed dependencies are kept) so the next task can reuse it. Refuses a berth with
+ * uncommitted changes unless `force` is set.
+ */
+export function returnBerth(
+  repo: string,
+  task: string,
+  opts: ReturnOptions = {},
+): ReturnResult {
+  checkTaskName(task);
+  const c = context(repo, opts);
+  const rootDir = berthRoot(c);
+  const berth = findBerth(c, berthsOf(c, rootDir), task);
+  if (berth === undefined) throw new BerthError(`no berth for task ${task}`);
+
+  if (berth.state === "missing") {
+    git(c.root, ["worktree", "prune"]);
+    return { berth, action: "discarded", removal: "git" };
+  }
+  if (berth.state === "free" && !opts.discard)
+    return { berth, action: "already-free" };
+
+  if (!opts.force && !isClean(berth.path))
+    throw new BerthError(
+      `berth ${berth.path} has uncommitted changes; commit them, or use --force to throw them away`,
+    );
+
+  if (opts.discard) {
+    const removal = removeWorktree(c, berth.path);
+    return { berth, action: "discarded", removal };
+  }
+  if (opts.force) git(berth.path, ["reset", "--hard"]);
+  git(berth.path, ["checkout", "--detach"]);
+  git(berth.path, ["clean", "-fd"]);
+  writeState(c, berth.path, "free", task);
+  return { berth: refresh(c, rootDir, task), action: "returned" };
+}
