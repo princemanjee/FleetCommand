@@ -212,3 +212,14 @@ The check stores a secret, reads it back, and searches the whole fleet home for 
 | `fleetctl hc status [--json]` | Ask the running core for its status (read-only `hello` then `server.status`) and print the version. With no core running it exits 1 with `{"error":{"kind":"core_not_running",...}}` on stderr and starts nothing. |
 
 The check runs against a fake core on a temporary pipe or socket, and also asks the real core (read-only) when one is running, skipping itself otherwise; the same command in PowerShell and zsh: `bun test test/transport.test.ts`. On macOS, `bun run fleetctl hc status --json` against the running core should print its version, and `HC_SESSION=unused bun run fleetctl hc status --json` should exit 1 with `core_not_running`.
+
+## FleetView mod check
+
+`mods/fleet-view/` contains the `fleet-view` mod for `herdr-app`, and `layouts/fleet-view.json` contains its layout.
+
+To verify the mod:
+```sh
+"<path-to-herdr-app>" check mods/fleet-view
+```
+
+The command exits 0 when the mod loads cleanly. On Windows, `<path-to-herdr-app>` is `herdr-app.exe` (installed at `%LOCALAPPDATA%/Programs/herdr-app/herdr-app.exe`); on macOS, it is `/Applications/herdr-app.app/Contents/MacOS/herdr-app`.
