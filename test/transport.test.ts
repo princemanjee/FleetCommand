@@ -15,10 +15,12 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runHcCommand } from "../src/hc-cli.ts";
+import { HcError } from "../src/herdr/client.ts";
 import { resolveEndpoint } from "../src/herdr/endpoint.ts";
 import {
   connectHc,
   HcCoreNotRunningError,
+  HcSocketUnusableError,
   openSocketSession,
 } from "../src/herdr/transport.ts";
 
@@ -245,6 +247,36 @@ describe("no core running", () => {
 });
 
 describe("the hc connect fallback", () => {
+  test("any other direct failure is thrown and hc is never run", async () => {
+    const marker = join(base, "hc-was-run-2");
+    const fake = join(base, "fake-hc-2.js");
+    writeFileSync(
+      fake,
+      `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");`,
+    );
+    await expect(
+      connectHc({
+        env: { HC_SESSION: "lab" },
+        timeoutMs: 3000,
+        openSocket: () => Promise.reject(new HcError("something else")),
+        hc: { program: process.execPath, args: [fake] },
+      }),
+    ).rejects.toThrow("something else");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  test("a socket path too long to exist is core_not_running, not a fallback", async () => {
+    if (isWindows) return;
+    const long = join(base, "x".repeat(120));
+    await expect(
+      connectHc({
+        env: { HC_SOCKET: join(long, "a.sock") },
+        timeoutMs: 3000,
+        hc: { program: process.execPath, args: ["-e", ""] },
+      }),
+    ).rejects.toBeInstanceOf(HcCoreNotRunningError);
+  });
+
   test("a direct route that fails for another reason falls back to hc connect", async () => {
     const fake = join(base, "fake-fallback.js");
     writeFileSync(
@@ -266,7 +298,8 @@ describe("the hc connect fallback", () => {
     const session = await connectHc({
       env: { HC_SESSION: "lab" },
       timeoutMs: 3000,
-      openSocket: () => Promise.reject(new Error("permission denied")),
+      openSocket: () =>
+        Promise.reject(new HcSocketUnusableError("permission denied")),
       hc: { program: process.execPath, args: [fake] },
     });
     try {

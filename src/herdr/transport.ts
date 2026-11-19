@@ -241,6 +241,36 @@ export class HcCoreNotRunningError extends HcError {
 }
 
 /**
+ * The socket or pipe is there but could not be used (permission denied, or no
+ * answer in time). This is the only direct-route failure that proves a core
+ * may be listening, so it is the only one `connectHc` falls back on.
+ */
+export class HcSocketUnusableError extends HcError {}
+
+// The longest Unix socket path the system accepts is below this (macOS 104,
+// Linux 108 bytes, with the terminator). A longer path cannot name a socket.
+const UNIX_SOCKET_PATH_LIMIT = 104;
+
+/** Map a failed direct connect to the error that says what it proves. */
+function classifyConnectError(path: string, e: NodeJS.ErrnoException): HcError {
+  const tooLong =
+    process.platform !== "win32" &&
+    Buffer.byteLength(path) >= UNIX_SOCKET_PATH_LIMIT;
+  if (
+    e.code === "ENOENT" ||
+    e.code === "ECONNREFUSED" ||
+    e.code === "ENOTDIR" ||
+    e.code === "ENAMETOOLONG" ||
+    (e.code === "EINVAL" && tooLong)
+  )
+    return new HcCoreNotRunningError(path);
+  const message = `cannot connect to ${path}: ${e.message}`;
+  if (e.code === "EACCES" || e.code === "EPERM")
+    return new HcSocketUnusableError(message);
+  return new HcError(message);
+}
+
+/**
  * Connect straight to the core's Unix socket or Windows named pipe (`node:net`
  * takes both as a path). Resolves once connected. When nothing is listening
  * (no socket file or pipe, or a stale one that refuses) it rejects with
@@ -266,7 +296,9 @@ export function openSocketSession(
     const connectTimer = setTimeout(() => {
       socket.destroy();
       rejectSession(
-        new HcError(`timed out after ${timeoutMs} ms connecting to ${path}`),
+        new HcSocketUnusableError(
+          `timed out after ${timeoutMs} ms connecting to ${path}`,
+        ),
       );
     }, timeoutMs);
 
@@ -274,11 +306,7 @@ export function openSocketSession(
     socket.on("error", (e: NodeJS.ErrnoException) => {
       if (!connected) {
         clearTimeout(connectTimer);
-        rejectSession(
-          e.code === "ENOENT" || e.code === "ECONNREFUSED"
-            ? new HcCoreNotRunningError(path)
-            : new HcError(`cannot connect to ${path}: ${e.message}`),
-        );
+        rejectSession(classifyConnectError(path, e));
         return;
       }
       rpc.failAll(
@@ -326,10 +354,11 @@ export interface ConnectOptions {
 
 /**
  * Reach the core: directly through its socket or pipe first. If the direct
- * route fails for any reason other than "nothing is listening" (a permission
- * error, say), fall back to `hc connect` over standard input and output.
- * When nothing is listening this throws HcCoreNotRunningError and starts
- * nothing: neither route ever starts a core.
+ * route finds the socket but cannot use it (permission denied, no answer in
+ * time), fall back to `hc connect` over standard input and output. Any other
+ * failure is thrown as it is: `hc connect` starts a core when none is running,
+ * so it is never tried unless a socket is known to be there. When nothing is
+ * listening this throws HcCoreNotRunningError and starts nothing.
  */
 export async function connectHc(opts: ConnectOptions = {}): Promise<HcSession> {
   const endpoint = resolveEndpoint(opts);
@@ -339,7 +368,7 @@ export async function connectHc(opts: ConnectOptions = {}): Promise<HcSession> {
       timeoutMs,
     });
   } catch (e) {
-    if (e instanceof HcCoreNotRunningError) throw e;
+    if (!(e instanceof HcSocketUnusableError)) throw e;
     // The socket exists but could not be used; `hc connect` may still reach it.
     return openHcSession({
       timeoutMs,
