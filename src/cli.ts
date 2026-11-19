@@ -1,16 +1,37 @@
 #!/usr/bin/env bun
+import { CommissionError, commission } from "./commission.ts";
 import { getVersion } from "./version.ts";
 
 /** Run the command line and return the process exit code. */
 export function main(
   args: string[],
   out: (line: string) => void = console.log,
+  err: (line: string) => void = console.error,
 ): number {
   if (args.includes("--version") || args.includes("-v")) {
     out(getVersion());
     return 0;
   }
-  out("Usage: fleetctl --version");
+  if (args[0] === "commission") {
+    if (args.length > 2) {
+      err("Usage: fleetctl commission [path]");
+      return 1;
+    }
+    try {
+      const { root, changes } = commission(args[1] ?? ".");
+      if (changes.length === 0)
+        out(`no changes: ${root} is already commissioned`);
+      else for (const c of changes) out(c);
+      return 0;
+    } catch (e) {
+      if (e instanceof CommissionError) {
+        err(`fleetctl commission: ${e.message}`);
+        return 1;
+      }
+      throw e;
+    }
+  }
+  out("Usage: fleetctl --version | commission [path]");
   return args.length === 0 ? 0 : 1;
 }
 

@@ -33,3 +33,9 @@ Both build from any of the three systems with the one command. The version is im
 Hosted: `.github/workflows/check.yml` runs `bun install --frozen-lockfile` and `bun run check` on a Windows and a macOS runner for every push and pull request.
 
 Local: `bun run verify:sectors` runs `bun install && bun run check` here and, through herdr-core (`hc exec --on`), on the paired Sector, then prints one `windows: pass|fail` line and one `macos: pass|fail` line and exits non-zero if either fails. It detects which side it is on, so the same command works from either Sector. Give it the paired machine (name from `hc machine ls`) and the repository path there with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to the untracked `.verify-sectors.json`. The paired Sector needs a copy of this repository and Bun.
+
+## Commission
+
+`fleetctl commission [path]` (default `.`) creates `.fleet/` at the root of the git repository containing `path`: the charter `ops.toml`, the `ships/`, `spacedock/` and `ledger/` folders, and `palace/` with only a pointer to Memory Alpha. It adds `/.fleet/` to the repository's exclude file, found with `git rev-parse --git-path info/exclude`, so it is right in a linked worktree. A second run changes nothing and says so. It refuses, with a non-zero exit, a path outside a git repository.
+
+The check runs it against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/commission.test.ts`.
