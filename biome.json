@@ -5,5 +5,5 @@
     "lineEnding": "lf"
   },
   "linter": { "enabled": true, "rules": { "recommended": true } },
-  "files": { "includes": ["src/**", "test/**", "*.json"] }
+  "files": { "includes": ["src/**", "test/**", "scripts/**", "*.json"] }
 }

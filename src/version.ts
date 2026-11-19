@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import pkg from "../package.json" with { type: "json" };
 
-/** Read the version from package.json (standard APIs only, so Node works too). */
+/**
+ * The version comes from package.json. The JSON import is resolved when the
+ * code is bundled, so a compiled binary carries it and reads nothing from
+ * disk at run time. Node supports the same import attribute.
+ */
 export function getVersion(): string {
-  const url = new URL("../package.json", import.meta.url);
-  const pkg = JSON.parse(readFileSync(url, "utf8")) as { version: string };
   return pkg.version;
 }

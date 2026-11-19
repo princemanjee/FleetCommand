@@ -10,6 +10,8 @@
   },
   "scripts": {
     "fleetctl": "bun src/cli.ts",
+    "release": "bun scripts/release.ts",
+    "release:verify": "bun scripts/verify-binary.ts",
     "test": "bun test",
     "lint": "biome lint .",
     "format": "biome format --write .",

@@ -14,3 +14,16 @@ FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then 
 Standard APIs are used wherever one exists, so Node stays a drop-in fallback; keep any Bun-only API behind one small module.
 
 Line endings are LF everywhere (`.gitattributes`).
+
+## Release binaries
+
+`bun run release` builds one single-file executable per supported system into `dist/` (ignored by git), using `bun build --compile`:
+
+| Artifact | Target |
+| --- | --- |
+| `dist/fleetctl-windows-x64.exe` | Windows x64 |
+| `dist/fleetctl-macos-arm64` | macOS arm64 |
+
+Both build from any of the three systems with the one command. The version is imported from `package.json` when the code is bundled, so the binary embeds it and reads nothing from disk at run time. The artifacts need no Bun or Node on the machine that runs them.
+
+`bun run release:verify` runs the artifact for the current system with `--version` and checks that it prints the `package.json` version. To check a build end to end, run `bun run release && bun run release:verify`; it is the same command in PowerShell, Git Bash and zsh.
