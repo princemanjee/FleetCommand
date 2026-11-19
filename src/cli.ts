@@ -16,6 +16,7 @@ import { runPlanCommand } from "./plan-command.ts";
 import { ReportError, report } from "./report.ts";
 import { runSecretCommand } from "./secret-store.ts";
 import { runExecCommand, runSectorCommand } from "./sector.ts";
+import { runTeardownCommand } from "./teardown-cli.ts";
 import { getVersion } from "./version.ts";
 
 const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
@@ -158,8 +159,14 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "teardown" || args[0] === "recover")
+    return runTeardownCommand(args[0], args.slice(1), {
+      out,
+      err,
+      home: homedir(),
+    });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | dispatch <task> [--kind build|scout] [--class C] [--model M]",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover",
   );
   return args.length === 0 ? 0 : 1;
 }

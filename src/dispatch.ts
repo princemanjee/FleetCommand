@@ -27,7 +27,12 @@ import {
   launchAgent,
   type ShipClass,
 } from "./adapters.ts";
-import { type Berth, BerthError, getBerth, returnBerth } from "./berth.ts";
+import {
+  type Berth,
+  BerthError,
+  getBerth,
+  returnBerthWithRetry,
+} from "./berth.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
@@ -274,29 +279,16 @@ export async function dispatchTask(
     // already held when the call began is not ours to return.
     if (action === "held") return;
     // A program that was just closed can hold its folder for a moment on Windows: retry.
-    const sleep =
-      deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const r = returnBerth(repo, item.id, {
-          ...popts,
-          force: true,
-          discard: action === "created",
-        });
-        undone.push(`${r.action} berth ${item.id}`);
-        return;
-      } catch (e) {
-        // An earlier attempt removed the berth after all (its folder was only locked a moment).
-        if (attempt > 1 && problem(e).startsWith("no berth for task")) {
-          undone.push(`discarded berth ${item.id}`);
-          return;
-        }
-        if (attempt >= BERTH_RETURN_ATTEMPTS) {
-          undone.push(`could not return berth ${item.id}: ${problem(e)}`);
-          return;
-        }
-        await sleep(1000);
-      }
+    try {
+      const r = await returnBerthWithRetry(
+        repo,
+        item.id,
+        { ...popts, force: true, discard: action === "created" },
+        { attempts: BERTH_RETURN_ATTEMPTS, sleep: deps.sleep },
+      );
+      undone.push(`${r.action} berth ${item.id}`);
+    } catch (e) {
+      undone.push(`could not return berth ${item.id}: ${problem(e)}`);
     }
   };
   const fail = async (kind: string, e: unknown): Promise<never> => {

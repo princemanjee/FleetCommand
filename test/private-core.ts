@@ -34,6 +34,12 @@ export interface PrivateCore {
   stateRoot: string;
   /** A connection to this core; `timeoutMs` bounds each request. */
   connect(timeoutMs?: number): Promise<HcSession>;
+  /**
+   * Stop this core and start it again on the same state folder, as a restart of the
+   * machine's core would: its terminals come back as finished records with their labels.
+   * Open sessions to it are dead afterwards; connect again.
+   */
+  restart(): void;
   /** Stop the core and delete its folder. Safe to call twice. */
   stop(): void;
 }
@@ -93,11 +99,31 @@ export function startPrivateCore(hc: string): PrivateCore {
       `the private core in session ${session} did not keep its state under ${stateRoot}`,
     );
   }
+  const restart = (): void => {
+    const run = (verb: string) =>
+      spawnSync(hc, ["server", verb], {
+        env,
+        windowsHide: true,
+        timeout: 60_000,
+        encoding: "utf8",
+      });
+    const down = run("stop");
+    if (down.status !== 0)
+      throw new Error(
+        `cannot stop the private core ${session}: ${down.stderr}`,
+      );
+    const up = run("start");
+    if (up.status !== 0)
+      throw new Error(
+        `cannot restart the private core ${session}: ${up.stderr}`,
+      );
+  };
   return {
     session,
     env,
     stateRoot,
     connect: (timeoutMs = 60_000) => connectHc({ env, timeoutMs }),
+    restart,
     stop,
   };
 }

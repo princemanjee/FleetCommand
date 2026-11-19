@@ -569,3 +569,100 @@ export function returnBerth(
   writeState(c, berth.path, "free", task);
   return { berth: refresh(c, rootDir, task), action: "returned" };
 }
+
+// ---------------------------------------------------------------------------
+// what a berth holds that removing it would lose (used by teardown)
+
+export interface BerthWork {
+  berth: Berth;
+  /** `git status --porcelain` lines: changes that are not committed (ignored files are not listed). */
+  uncommitted: string[];
+  /**
+   * Commits that no other local or remote-tracking branch holds, as `<short hash> <subject>`.
+   * `branch` is the branch they are on, or null when they are on a detached HEAD, where
+   * removing the berth would lose them (a branch is kept when a berth is removed).
+   */
+  unmerged: { branch: string | null; commits: string[] }[];
+}
+
+function uniqueCommits(root: string, tip: string, exclude?: string): string[] {
+  const args = ["log", "--format=%h %s", tip, "--not"];
+  if (exclude !== undefined) args.push(`--exclude=${exclude}`);
+  args.push("--branches", "--remotes");
+  const r = runGit(root, args);
+  if (!r.ok)
+    throw new BerthError(`cannot list the commits of ${tip}: ${r.err}`);
+  return r.out === "" ? [] : r.out.split(/\r?\n/);
+}
+
+/**
+ * What the berth for `task` holds that is not safe elsewhere: uncommitted changes, and commits
+ * on no other branch (on its berth branch, on the branch it has checked out, or on a detached
+ * HEAD). Null when the task has no berth. Reads only.
+ */
+export function inspectBerth(
+  repo: string,
+  task: string,
+  opts: BerthOptions = {},
+): BerthWork | null {
+  checkTaskName(task);
+  const c = context(repo, opts);
+  const berth = findBerth(c, berthsOf(c, berthRoot(c)), task);
+  if (berth === undefined) return null;
+  const uncommitted: string[] = [];
+  const unmerged: BerthWork["unmerged"] = [];
+  if (berth.state !== "missing") {
+    const st = runGit(berth.path, ["status", "--porcelain"]);
+    if (!st.ok)
+      throw new BerthError(`cannot read the state of ${berth.path}: ${st.err}`);
+    if (st.out !== "") uncommitted.push(...st.out.split(/\r?\n/));
+  }
+  const branches = new Set<string>();
+  const own = `${BERTH_BRANCH_PREFIX}${berth.task}`;
+  if (branchExists(c.root, own)) branches.add(own);
+  if (berth.branch !== null && berth.state !== "missing")
+    branches.add(berth.branch);
+  for (const branch of branches) {
+    const commits = uniqueCommits(c.root, branch, branch);
+    if (commits.length > 0) unmerged.push({ branch, commits });
+  }
+  if (berth.branch === null && berth.state !== "missing") {
+    const commits = uniqueCommits(berth.path, "HEAD");
+    if (commits.length > 0) unmerged.push({ branch: null, commits });
+  }
+  return { berth, uncommitted, unmerged };
+}
+
+/**
+ * `returnBerth`, tried again for a few seconds when it fails: a program that was just closed
+ * can hold its folder on Windows. A berth that an earlier attempt removed after all (its
+ * folder was only locked a moment) counts as done and is reported with `gone: true`.
+ * Throws the last error once the attempts are used up.
+ */
+export async function returnBerthWithRetry(
+  repo: string,
+  task: string,
+  opts: ReturnOptions = {},
+  retry: {
+    attempts?: number;
+    sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<ReturnResult | { action: "discarded"; gone: true }> {
+  const attempts = retry.attempts ?? 5;
+  const sleep =
+    retry.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return returnBerth(repo, task, opts);
+    } catch (e) {
+      if (
+        attempt > 1 &&
+        e instanceof BerthError &&
+        e.message.startsWith("no berth for task")
+      )
+        return { action: "discarded", gone: true };
+      if (attempt >= attempts) throw e;
+      await sleep(1000);
+    }
+  }
+}
