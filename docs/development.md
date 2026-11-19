@@ -88,6 +88,7 @@ The fleet home records:
 - `settings.json`: the fleet's settings, including `fleet_name`, `starfleet_command` (the StarFleet Command instance it uses) and `memory_alpha_sector` (the Sector hosting Memory Alpha, defaulting to `windows` per decision D17).
 - `fleet.name`: the fleet's name.
 - `spacedocks.json`: the registry of commissioned spacedocks, storing each spacedock's name and native absolute path.
+- `secrets.json`: the registry of the fleet's secrets, storing each secret's name, kind, owning agent and sharing — never the value, which stays in the operating system's secret store (see Secret store below).
 - `mirror/<spacedock>-<hash>/`: one mirror folder per spacedock (decision D14), holding the charter `ops.toml` and the ledger `events.jsonl`; the Ship bridge logs go in the same folder once the Ship lands. `fleetctl commission` writes and keeps the charter mirror current, and the ledger writes its mirror here. The hash keeps two spacedocks with the same folder name apart.
 
 `fleetctl spacedock ls [--json]` lists the registered spacedocks. Passing `--json` outputs a JSON array of spacedock records with `name`, `path`, `exists` and `missing` flags. It flags any spacedock whose folder has been deleted or moved.
@@ -185,3 +186,19 @@ The client speaks the generation recorded in the snapshot and refuses, with a cl
 | `fleetctl hc discover [--json]` | Print the method names the client knows, from the generated table: one per line, or a JSON array with `--json`. No core is needed; it lists the same names `hc schema` does. |
 
 The check compares the committed snapshot against the generated table and the `fleetctl hc discover` output, and runs the client over a fake transport and a fake `hc` in a temporary directory, the same command in PowerShell and zsh: `bun test test/herdr.test.ts`.
+
+## Secret store
+
+A secret's value lives in the operating system's secret store — Windows Credential Manager on Windows, the Keychain on macOS — through `Bun.secrets`, the one mechanism the spike chose (`docs/spikes/secret-store.md`), kept behind the one Bun-only module so a Node fallback would change only that module's three bodies. Only the metadata — name, kind, owning agent and sharing — is written to the fleet home as `secrets.json`, never the value, so a search of the fleet home finds names but no value. Each secret is one entry in the OS store under the service `fleetctl`, named after the secret. Commands work from any folder: the secret is per fleet (per machine, decision D17), not per repository, and a `FLEET_HOME` override points the metadata at a temporary fleet home.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl secret set <name> <value> [--kind <kind>] [--agent <agent>]` | Put the value in the OS store and record the metadata. `kind` defaults to `token`, the owning agent to `fleet`. Re-setting a name replaces its value and updates kind and agent; its sharing is kept. Prints the name, never the value. |
+| `fleetctl secret get <name>` | Print the value. A name that is in the fleet home but whose value is gone from the OS store exits non-zero and names it, without printing anything of the value. |
+| `fleetctl secret list [--json]` | Metadata only, in name order: name, kind, owning agent, and `shared:` the agents it is shared with. `no secrets` when there are none; `--json` prints the records. |
+| `fleetctl secret remove <name>` | Take the value out of the OS store and the metadata out of the fleet home. It also cleans up an orphan value whose metadata is already gone; a name in neither exits non-zero. |
+| `fleetctl secret share <name> --with <agent>` | Record the agent in the secret's sharing. A repeat changes nothing and says `already shared`; a name without a secret exits non-zero. |
+
+The value goes through the OS store only: `set` prints the name and no part of the value, `list`, `remove` and `share` never name it, and the fleet home holds metadata alone, so the value is never logged and never written to a file.
+
+The check stores a secret, reads it back, and searches the whole fleet home for the value, finding nothing; it runs against a fake value store, so the tests never write to the real one. One opt-in test, run by setting `FLEETCTL_REAL_SECRET_STORE`, runs the same round trip through the OS's own store under a random throwaway name, confirms the entry in the operating system's own tool, and deletes it afterwards. It is the same command in PowerShell and zsh: `bun test test/secret-store.test.ts`.

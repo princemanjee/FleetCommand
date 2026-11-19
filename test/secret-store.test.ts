@@ -1,33 +1,405 @@
-import { expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { systemToolView } from "../spikes/secret-store/roundtrip.ts";
 import {
-  getSecret,
-  removeSecret,
-  setSecret,
-} from "../spikes/secret-store/secret-store.ts";
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { main } from "../src/cli.ts";
+import {
+  SECRET_SERVICE,
+  dropSecret,
+  listSecrets,
+  osSecretBackend,
+  readSecret,
+  readSecretRegistry,
+  SecretError,
+  secretKey,
+  shareSecret,
+  storeSecret,
+  type SecretBackend,
+} from "../src/secret-store.ts";
+import { type SecretKey } from "../spikes/secret-store/secret-store.ts";
+import { systemToolView } from "../spikes/secret-store/roundtrip.ts";
 
-const supported = process.platform === "win32" || process.platform === "darwin";
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-secret-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
 
-test.skipIf(!supported)(
-  "set, get, system tool, replace, remove round trip",
-  async () => {
-    const key = {
-      service: "fleetctl-test",
-      name: `throwaway-${randomBytes(4).toString("hex")}`,
-    };
-    try {
-      expect(await getSecret(key)).toBeNull();
-      await setSecret(key, "first");
-      expect(await getSecret(key)).toBe("first");
-      expect(systemToolView(process.platform, key).output).toContain(key.name);
-      await setSecret(key, "second");
-      expect(await getSecret(key)).toBe("second");
-      expect(await removeSecret(key)).toBe(true);
-      expect(await getSecret(key)).toBeNull();
-      expect(await removeSecret(key)).toBe(false);
-    } finally {
-      await removeSecret(key);
+// Every secret's metadata lands in a temporary fleet home, so the tests never
+// touch a real one.
+process.env.FLEET_HOME = join(base, "fleet-home");
+const fleetHome = process.env.FLEET_HOME as string;
+
+/** A value store that writes nothing: for the tests. */
+class FakeBackend implements SecretBackend {
+  values = new Map<string, string>();
+
+  private k(key: SecretKey): string {
+    return `${key.service}/${key.name}`;
+  }
+
+  async set(key: SecretKey, value: string): Promise<void> {
+    this.values.set(this.k(key), value);
+  }
+
+  async get(key: SecretKey): Promise<string | null> {
+    return this.values.get(this.k(key)) ?? null;
+  }
+
+  async remove(key: SecretKey): Promise<boolean> {
+    return this.values.delete(this.k(key));
+  }
+}
+
+/** A secret name and value that cannot be mistaken for anything else. */
+function once(prefix: string): { name: string; value: string } {
+  return {
+    name: `${prefix}-${randomBytes(4).toString("hex")}`,
+    value: `value-${randomBytes(8).toString("hex")}`,
+  };
+}
+
+/** The contents of every file in the temporary fleet home, joined. */
+function fleetHomeText(): string {
+  const out: string[] = [];
+  const walk = (dir: string): void => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else out.push(readFileSync(full, "utf8"));
     }
-  },
-);
+  };
+  if (existsSync(fleetHome)) walk(fleetHome);
+  return out.join("\n");
+}
+
+interface Run {
+  code: number;
+  out: string[];
+  err: string[];
+}
+
+async function fleetctl(...args: string[]): Promise<Run> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    ["secret", ...args],
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out, err };
+}
+
+describe("secret store, core (fake value store)", () => {
+  test("the check: set then get round trips, and the value is nowhere in the fleet home", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("round-trip");
+    const r = await storeSecret(name, value, {
+      backend,
+      kind: "token",
+      agent: "commander-42",
+    });
+    expect(r.created).toBe(true);
+    expect(await readSecret(name, { backend })).toBe(value);
+    expect(fleetHomeText()).not.toContain(value);
+    const rec = readSecretRegistry(fleetHome).find((x) => x.name === name);
+    expect(rec).toBeDefined();
+    expect(rec?.kind).toBe("token");
+    expect(rec?.owned_by).toBe("commander-42");
+    expect(rec?.shared_with).toEqual([]);
+    expect(rec?.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  test("the value is stored under the fleet's service, one entry per secret", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("service");
+    await storeSecret(name, value, { backend });
+    expect(backend.values.get(`${SECRET_SERVICE}/${name}`)).toBe(value);
+    expect(backend.values.size).toBe(1);
+  });
+
+  test("re-setting replaces the value, updates kind and agent, and keeps the sharing", async () => {
+    const backend = new FakeBackend();
+    const { name } = once("replace");
+    await storeSecret(name, "old", { backend, agent: "a1" });
+    await shareSecret(name, "b2");
+    const r = await storeSecret(name, "new", {
+      backend,
+      kind: "key",
+      agent: "a2",
+    });
+    expect(r.created).toBe(false);
+    expect(await readSecret(name, { backend })).toBe("new");
+    const rec = readSecretRegistry(fleetHome).find((x) => x.name === name);
+    expect(rec?.kind).toBe("key");
+    expect(rec?.owned_by).toBe("a2");
+    expect(rec?.shared_with).toEqual(["b2"]);
+  });
+
+  test("list holds the metadata only, in name order", async () => {
+    const backend = new FakeBackend();
+    const a = once("alpha");
+    const b = once("beta");
+    const c = once("gamma");
+    await storeSecret(b.name, b.value, { backend });
+    await storeSecret(c.name, c.value, { backend });
+    await storeSecret(a.name, a.value, { backend });
+    const ours = listSecrets().filter((r) =>
+      [a.name, b.name, c.name].includes(r.name),
+    );
+    expect(ours.map((r) => r.name)).toEqual([a.name, b.name, c.name]);
+    const text = JSON.stringify(ours);
+    expect(text).not.toContain(a.value);
+    expect(text).not.toContain(b.value);
+    expect(text).not.toContain(c.value);
+  });
+
+  test("remove takes the value and the metadata, a second remove is an error", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("remove");
+    await storeSecret(name, value, { backend });
+    await dropSecret(name, { backend });
+    expect(backend.values.size).toBe(0);
+    expect(
+      readSecretRegistry(fleetHome).find((x) => x.name === name),
+    ).toBeUndefined();
+    await expect(dropSecret(name, { backend })).rejects.toBeInstanceOf(
+      SecretError,
+    );
+  });
+
+  test("remove of a value with no metadata cleans it up, a name in neither is an error", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("orphan");
+    await backend.set(secretKey(name), value);
+    await dropSecret(name, { backend });
+    expect(backend.values.size).toBe(0);
+    await expect(dropSecret(name, { backend })).rejects.toThrow("no secret");
+  });
+
+  test("share records the agent, a repeat shares nothing new", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("share");
+    await storeSecret(name, value, { backend });
+    expect((await shareSecret(name, "a1")).shared).toBe(true);
+    expect((await shareSecret(name, "a2")).shared).toBe(true);
+    expect((await shareSecret(name, "a1")).shared).toBe(false);
+    const rec = readSecretRegistry(fleetHome).find((x) => x.name === name);
+    expect(rec?.shared_with).toEqual(["a1", "a2"]);
+  });
+
+  test("share of a name without a secret is an error", async () => {
+    const { name } = once("no-secret");
+    await expect(shareSecret(name, "a1")).rejects.toBeInstanceOf(SecretError);
+  });
+
+  test("get of a name the fleet does not know is an error", async () => {
+    const backend = new FakeBackend();
+    const { name } = once("unknown");
+    await expect(readSecret(name, { backend })).rejects.toThrow("no secret");
+  });
+
+  test("a bad name, kind or agent is refused and nothing is written", async () => {
+    const backend = new FakeBackend();
+    await expect(storeSecret("", "x", { backend })).rejects.toBeInstanceOf(
+      SecretError,
+    );
+    await expect(storeSecret("a/b", "x", { backend })).rejects.toBeInstanceOf(
+      SecretError,
+    );
+    await expect(
+      storeSecret("n".repeat(65), "x", { backend }),
+    ).rejects.toBeInstanceOf(SecretError);
+    await expect(
+      storeSecret("ok", "x", { backend, kind: "a b" }),
+    ).rejects.toBeInstanceOf(SecretError);
+    await expect(
+      storeSecret("ok", "x", { backend, agent: "a b" }),
+    ).rejects.toBeInstanceOf(SecretError);
+    await expect(storeSecret("ok", "   ", { backend })).rejects.toThrow(
+      "the value is empty",
+    );
+    expect(backend.values.size).toBe(0);
+    expect(readSecretRegistry(fleetHome).some((x) => x.name === "ok")).toBe(
+      false,
+    );
+  });
+});
+
+describe("fleetctl secret (command line)", () => {
+  test("a wrong verb or argument count exits non-zero with the usage", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(
+      ["secret"],
+      (l) => out.push(l),
+      (l) => err.push(l),
+    );
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err).toHaveLength(5);
+    expect(await main(["secret", "nudge", "42"])).toBe(1);
+    expect(await main(["secret", "set", "n"])).toBe(1);
+    expect(await main(["secret", "set", "n", "v", "extra"])).toBe(1);
+    expect(await main(["secret", "get", "n", "x"])).toBe(1);
+    expect(await main(["secret", "remove"])).toBe(1);
+    expect(await main(["secret", "share", "n"])).toBe(1);
+    expect(await main(["secret", "set", "n", "v", "--bogus"])).toBe(1);
+    expect(await main(["secret", "get", "n", "--json"])).toBe(1);
+  });
+
+  test("list prints the metadata, never the value", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("list");
+    await storeSecret(name, value, {
+      backend,
+      kind: "token",
+      agent: "cmd-1",
+    });
+    await shareSecret(name, "cmd-2");
+    let r = await fleetctl("list");
+    expect(r.code).toBe(0);
+    const line = r.out.find((l) => l.includes(name)) as string;
+    expect(line).toBe(
+      `${name.padEnd(20)} ${"token".padEnd(10)} cmd-1  shared: cmd-2`,
+    );
+    expect(r.out.join("\n")).not.toContain(value);
+    r = await fleetctl("list", "--json");
+    expect(r.code).toBe(0);
+    const parsed = JSON.parse(r.out.join("\n")) as Array<
+      Record<string, unknown>
+    >;
+    const rec = parsed.find((x) => x.name === name);
+    expect(rec).toEqual({
+      name,
+      kind: "token",
+      owned_by: "cmd-1",
+      shared_with: ["cmd-2"],
+      created_at: expect.any(String),
+    });
+    expect(JSON.stringify(parsed)).not.toContain(value);
+  });
+
+  test("get of a secret whose value the store does not hold exits non-zero", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("cli-get");
+    await storeSecret(name, value, { backend });
+    // The value is only in the fake store, so the command line, which talks to
+    // the real one, must report it missing without printing it.
+    const r = await fleetctl("get", name);
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain(`the value for ${name} is missing`);
+    expect(r.err[0]).not.toContain(value);
+    const unknown = `never-${randomBytes(2).toString("hex")}`;
+    expect((await fleetctl("get", unknown)).err[0]).toContain("no secret");
+    await dropSecret(name, { backend });
+  });
+
+  test("share records the agent, a repeat says it is already shared", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("cli-share");
+    await storeSecret(name, value, { backend });
+    let r = await fleetctl("share", name, "--with", "cmd-2");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([`shared ${name} with cmd-2`]);
+    r = await fleetctl("share", name, "--with", "cmd-2");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([`already shared ${name} with cmd-2`]);
+    r = await fleetctl("share", name);
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("fleetctl secret share <name> --with <agent>");
+    const unknown = `never-${randomBytes(2).toString("hex")}`;
+    r = await fleetctl("share", unknown, "--with", "cmd-2");
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("no secret");
+    await dropSecret(name, { backend });
+  });
+
+  test("remove takes the metadata, a second remove exits non-zero", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("cli-remove");
+    await storeSecret(name, value, { backend });
+    let r = await fleetctl("remove", name);
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([`removed ${name}`]);
+    r = await fleetctl("remove", name);
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("no secret");
+  });
+
+  test("set with a bad name, kind, agent or empty value exits non-zero and writes nothing", async () => {
+    const r1 = await fleetctl("set", "a/b", "v");
+    expect(r1.code).toBe(1);
+    expect(r1.err[0]).toContain("invalid secret name");
+    const r2 = await fleetctl("set", "ok-name", "");
+    expect(r2.code).toBe(1);
+    expect(r2.err[0]).toContain("the value is empty");
+    const r3 = await fleetctl("set", "ok-name", "v", "--kind", "a b");
+    expect(r3.code).toBe(1);
+    expect(r3.err[0]).toContain("invalid kind");
+    const r4 = await fleetctl("set", "ok-name", "v", "--agent", "a b");
+    expect(r4.code).toBe(1);
+    expect(r4.err[0]).toContain("invalid agent name");
+    // Every one of these fails before the value store is touched.
+    expect(
+      readSecretRegistry(fleetHome).some((x) => x.name === "ok-name"),
+    ).toBe(false);
+  });
+});
+
+describe("the operating system's own store (opt-in)", () => {
+  // The one test that touches the real store: set FLEETCTL_REAL_SECRET_STORE to
+  // run it. It uses a random throwaway name and deletes the entry afterwards.
+  const useReal =
+    (process.env.FLEETCTL_REAL_SECRET_STORE ?? "") !== "" &&
+    (process.platform === "win32" || process.platform === "darwin");
+
+  test.skipIf(!useReal)(
+    "set, get, list, share and remove round trip through the real store",
+    async () => {
+      const { name, value } = once("throwaway");
+      try {
+        let r = await fleetctl(
+          "set",
+          name,
+          value,
+          "--kind",
+          "token",
+          "--agent",
+          "test",
+        );
+        expect(r.code).toBe(0);
+        expect(r.out).toEqual([`set ${name}`]);
+        expect(
+          systemToolView(process.platform, secretKey(name)).output,
+        ).toContain(name);
+        // Re-setting replaces the value.
+        r = await fleetctl("set", name, `${value}-replaced`, "--agent", "test");
+        expect(r.code).toBe(0);
+        expect(r.out).toEqual([`set ${name}`]);
+        r = await fleetctl("get", name);
+        expect(r.code).toBe(0);
+        expect(r.out).toEqual([`${value}-replaced`]);
+        r = await fleetctl("list");
+        expect(r.code).toBe(0);
+        expect(r.out.join("\n")).toContain(name);
+        expect(r.out.join("\n")).not.toContain(value);
+        r = await fleetctl("share", name, "--with", "other-agent");
+        expect(r.code).toBe(0);
+        expect(r.out).toEqual([`shared ${name} with other-agent`]);
+        r = await fleetctl("remove", name);
+        expect(r.code).toBe(0);
+        expect(r.out).toEqual([`removed ${name}`]);
+        expect(await osSecretBackend.get(secretKey(name))).toBeNull();
+        expect(fleetHomeText()).not.toContain(value);
+      } finally {
+        await dropSecret(name).catch(() => {});
+      }
+    },
+  );
+});

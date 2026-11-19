@@ -12,6 +12,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { runHcCommand } from "./hc-cli.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { ReportError, report } from "./report.ts";
+import { runSecretCommand } from "./secret-store.ts";
 import { getVersion } from "./version.ts";
 
 const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
@@ -143,9 +144,11 @@ export function main(
     return runDoctorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "decommission")
     return runDecommissionCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "secret")
+    return runSecretCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "hc") return runHcCommand(args.slice(1), { out, err });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | hc discover [--json]",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | hc discover [--json]",
   );
   return args.length === 0 ? 0 : 1;
 }
