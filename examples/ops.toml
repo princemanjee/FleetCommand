@@ -1,0 +1,34 @@
+# Sample charter: the Sector and Space Station charter that lives at `.fleet/ops.toml`.
+# `fleetctl charter check examples/ops.toml` validates it. Every key but
+# `schema_version` is optional; a missing key takes the default noted beside it.
+schema_version = 1
+
+name = "example-spacedock"
+sector = "windows-pc"
+
+[ship]
+default_class = "claude-code"   # claude-code | codex (default claude-code)
+default_shell = "pwsh"          # pwsh | powershell | bash | zsh | sh (default: the Ship Class's own)
+big_task_threshold = 3          # a Ship with this many Tasks or more is big and gets a Captain
+default_budget_usd = 25         # the default Ship budget in dollars (default: none)
+
+[merge]
+policy = "fast-forward"         # fast-forward | squash | merge-commit | pull-request
+
+[vice_admiral]
+default = true                  # for any Planet or Space Station not listed below
+
+[vice_admiral.planets]
+P2 = true
+
+[vice_admiral.space_stations]
+"P2.SS2" = false
+
+[berth]
+location = ".fleet/spacedock"   # where Commander berths are made
+
+[routes]
+first_mate = "starfleet/first-mate"
+captain = "starfleet/captain"
+commander = "starfleet/commander"
+lieutenant = "starfleet/lieutenant"

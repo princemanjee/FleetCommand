@@ -1,0 +1,238 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { main } from "../src/cli.ts";
+import {
+  CHARTER_DEFAULTS,
+  CharterError,
+  parseCharter,
+} from "../src/charter.ts";
+import { OPS_TOML } from "../src/commission.ts";
+
+const SAMPLE = join(import.meta.dir, "..", "examples", "ops.toml");
+const base = mkdtempSync(join(tmpdir(), "fleetctl-charter-"));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function problems(text: string): string[] {
+  try {
+    parseCharter(text);
+  } catch (e) {
+    if (e instanceof CharterError) return e.problems;
+    throw e;
+  }
+  throw new Error("expected the charter to be rejected");
+}
+
+function run(...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = main(
+    args,
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out, err };
+}
+
+describe("schema", () => {
+  test("the charter fleetctl commission writes is valid and takes every default", () => {
+    const c = parseCharter(OPS_TOML);
+    expect(c.ship.default_class).toBe(CHARTER_DEFAULTS.ship_class);
+    expect(c.ship.big_task_threshold).toBe(3);
+    expect(c.merge.policy).toBe("fast-forward");
+    expect(c.vice_admiral.default).toBe(true);
+    expect(c.berth.location).toBe(".fleet/spacedock");
+    expect(c.routes).toEqual({});
+  });
+
+  test("the sample charter is valid and every key is read", () => {
+    const c = parseCharter(readFileSync(SAMPLE, "utf8"));
+    expect(c.name).toBe("example-spacedock");
+    expect(c.sector).toBe("windows-pc");
+    expect(c.ship).toEqual({
+      default_class: "claude-code",
+      default_shell: "pwsh",
+      big_task_threshold: 3,
+      default_budget_usd: 25,
+    });
+    expect(c.merge.policy).toBe("fast-forward");
+    expect(c.vice_admiral.planets).toEqual({ P2: true });
+    expect(c.vice_admiral.space_stations).toEqual({ "P2.SS2": false });
+    expect(c.berth.location).toBe(".fleet/spacedock");
+    expect(Object.keys(c.routes)).toEqual([
+      "first_mate",
+      "captain",
+      "commander",
+      "lieutenant",
+    ]);
+  });
+});
+
+describe("errors name the bad key and what was expected", () => {
+  const cases: [string, string, string][] = [
+    [
+      "a missing schema_version",
+      'name = "x"\n',
+      "schema_version: expected the integer 1",
+    ],
+    [
+      "a wrong schema_version",
+      "schema_version = 2\n",
+      "schema_version: expected the integer 1, got 2",
+    ],
+    [
+      "an unknown top-level key",
+      "schema_version = 1\nbogus = 1\n",
+      "bogus: unknown key",
+    ],
+    [
+      "a bad name",
+      'schema_version = 1\nname = "a b"\n',
+      "name: expected letters",
+    ],
+    [
+      "a non-string sector",
+      "schema_version = 1\nsector = 4\n",
+      "sector: expected a non-empty string, got 4",
+    ],
+    [
+      "an unknown ship class",
+      'schema_version = 1\n[ship]\ndefault_class = "gemini"\n',
+      'ship.default_class: expected one of "claude-code", "codex", got "gemini"',
+    ],
+    [
+      "an unknown shell",
+      'schema_version = 1\n[ship]\ndefault_shell = "fish"\n',
+      "ship.default_shell: expected one of",
+    ],
+    [
+      "a zero threshold",
+      "schema_version = 1\n[ship]\nbig_task_threshold = 0\n",
+      "ship.big_task_threshold: expected a whole number of at least 1, got 0",
+    ],
+    [
+      "a fractional threshold",
+      "schema_version = 1\n[ship]\nbig_task_threshold = 2.5\n",
+      "ship.big_task_threshold: expected a whole number",
+    ],
+    [
+      "a negative budget",
+      "schema_version = 1\n[ship]\ndefault_budget_usd = -5\n",
+      "ship.default_budget_usd: expected a number of dollars above 0",
+    ],
+    [
+      "a string budget",
+      'schema_version = 1\n[ship]\ndefault_budget_usd = "lots"\n',
+      'ship.default_budget_usd: expected a number of dollars above 0, got "lots"',
+    ],
+    [
+      "an unknown ship key",
+      "schema_version = 1\n[ship]\nsize = 1\n",
+      "ship.size: unknown key",
+    ],
+    [
+      "a bad merge policy",
+      'schema_version = 1\n[merge]\npolicy = "yolo"\n',
+      "merge.policy: expected one of",
+    ],
+    [
+      "a non-table section",
+      'schema_version = 1\nmerge = "squash"\n',
+      'merge: expected a table, got "squash"',
+    ],
+    [
+      "a non-boolean vice admiral default",
+      'schema_version = 1\n[vice_admiral]\ndefault = "yes"\n',
+      'vice_admiral.default: expected true or false, got "yes"',
+    ],
+    [
+      "a bad planet id",
+      "schema_version = 1\n[vice_admiral.planets]\nplanet2 = true\n",
+      "vice_admiral.planets.planet2: expected key to be a Planet id such as P2",
+    ],
+    [
+      "a station id under planets",
+      'schema_version = 1\n[vice_admiral.planets]\n"P2.SS2" = true\n',
+      "vice_admiral.planets.P2.SS2: expected key to be a Planet id",
+    ],
+    [
+      "a non-boolean station setting",
+      'schema_version = 1\n[vice_admiral.space_stations]\n"P2.SS2" = 3\n',
+      "vice_admiral.space_stations.P2.SS2: expected true or false, got 3",
+    ],
+    [
+      "an empty berth location",
+      'schema_version = 1\n[berth]\nlocation = ""\n',
+      "berth.location: expected a non-empty string",
+    ],
+    [
+      "an unknown rank route",
+      'schema_version = 1\n[routes]\nadmiral = "x"\n',
+      "routes.admiral: unknown key",
+    ],
+    [
+      "a non-string route",
+      "schema_version = 1\n[routes]\ncommander = 7\n",
+      "routes.commander: expected a non-empty string, got 7",
+    ],
+  ];
+  for (const [label, text, expected] of cases) {
+    test(label, () => {
+      expect(problems(text).some((p) => p.includes(expected))).toBe(true);
+    });
+  }
+
+  test("every problem is reported, not only the first", () => {
+    const p = problems(
+      'schema_version = 1\n[ship]\ndefault_class = "x"\nbig_task_threshold = 0\n[merge]\npolicy = "y"\n',
+    );
+    expect(p).toHaveLength(3);
+  });
+
+  test("text that is not TOML is reported as such", () => {
+    expect(problems("schema_version = = 1\n")[0]).toMatch(/^not valid TOML: /);
+  });
+});
+
+describe("fleetctl charter check", () => {
+  test("exits 0 on the sample", () => {
+    const r = run("charter", "check", SAMPLE);
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toContain("charter ok");
+    expect(r.err).toEqual([]);
+  });
+
+  test("exits non-zero naming the key for a broken file", () => {
+    const file = join(base, "broken.toml");
+    writeFileSync(file, 'schema_version = 1\n[merge]\npolicy = "yolo"\n');
+    const r = run("charter", "check", file);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("merge.policy");
+  });
+
+  test("a folder means its .fleet/ops.toml, and a freshly commissioned charter passes", () => {
+    const repo = join(base, "repo");
+    mkdirSync(join(repo, ".fleet"), { recursive: true });
+    writeFileSync(join(repo, ".fleet", "ops.toml"), OPS_TOML);
+    expect(run("charter", "check", repo).code).toBe(0);
+  });
+
+  test("a missing file exits non-zero", () => {
+    const r = run("charter", "check", join(base, "nope.toml"));
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("no charter file");
+  });
+
+  test("bad usage exits 1", () => {
+    expect(run("charter").code).toBe(1);
+    expect(run("charter", "nope").code).toBe(1);
+    expect(run("charter", "check", "a", "b").code).toBe(1);
+  });
+});

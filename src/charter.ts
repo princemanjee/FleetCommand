@@ -1,0 +1,362 @@
+// The Sector and Space Station charter, `.fleet/ops.toml` (plan task P2.SS2.SH3.T1).
+//
+// Every key except `schema_version` is optional, so the charter `fleetctl commission`
+// writes (only `schema_version`) is valid; a missing key takes the default in
+// `CHARTER_DEFAULTS`. Every error names the offending key and what was expected.
+// Standard library plus the one TOML module.
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
+
+export const CHARTER_SCHEMA_VERSION = 1;
+
+/** The harnesses a Ship's agents can run on (Ship Class, plan task 44). */
+export const SHIP_CLASSES = ["claude-code", "codex"] as const;
+export const SHELLS = ["pwsh", "powershell", "bash", "zsh", "sh"] as const;
+export const MERGE_POLICIES = [
+  "fast-forward",
+  "squash",
+  "merge-commit",
+  "pull-request",
+] as const;
+/** The ranks that have a model route. The Fleet Admiral is the owner and has none. */
+export const ROUTE_RANKS = [
+  "first_mate",
+  "captain",
+  "commander",
+  "lieutenant",
+] as const;
+
+export type ShipClass = (typeof SHIP_CLASSES)[number];
+export type Shell = (typeof SHELLS)[number];
+export type MergePolicy = (typeof MERGE_POLICIES)[number];
+export type RouteRank = (typeof ROUTE_RANKS)[number];
+
+export interface Charter {
+  schema_version: 1;
+  /** Name of this spacedock; absent until the Fleet Admiral sets it. */
+  name?: string;
+  /** Name of the Sector (computer) the charter is for; absent until set. */
+  sector?: string;
+  ship: {
+    default_class: ShipClass;
+    default_shell?: Shell;
+    /** A Ship with at least this many Tasks is big and gets a Captain. */
+    big_task_threshold: number;
+    /** The default Ship budget in US dollars; absent means no default. */
+    default_budget_usd?: number;
+  };
+  merge: { policy: MergePolicy };
+  vice_admiral: {
+    /** Setting for any Planet or Space Station not listed below. */
+    default: boolean;
+    planets: Record<string, boolean>;
+    space_stations: Record<string, boolean>;
+  };
+  berth: { location: string };
+  /** Model route for each rank; a rank with no route uses the Ship Class's own. */
+  routes: Partial<Record<RouteRank, string>>;
+}
+
+/** Applied to every key the charter leaves out. */
+export const CHARTER_DEFAULTS = {
+  ship_class: "claude-code" as ShipClass,
+  big_task_threshold: 3,
+  merge_policy: "fast-forward" as MergePolicy,
+  vice_admiral: true,
+  berth_location: ".fleet/spacedock",
+};
+
+export class CharterError extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(problems.join("\n"));
+    this.problems = problems;
+  }
+}
+
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const PLANET_RE = /^P\d+$/;
+const STATION_RE = /^P\d+\.SS\d+$/;
+
+function describe(v: unknown): string {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "an array";
+  if (typeof v === "object") return "a table";
+  if (typeof v === "string") return JSON.stringify(v);
+  return String(v);
+}
+
+function oneOf(values: readonly string[]): string {
+  return values.map((v) => `"${v}"`).join(", ");
+}
+
+function isTable(v: unknown): v is TomlTable {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+class Checker {
+  readonly problems: string[] = [];
+
+  bad(key: string, expected: string, got?: unknown): void {
+    const tail = got === undefined ? "" : `, got ${describe(got)}`;
+    this.problems.push(`${key}: expected ${expected}${tail}`);
+  }
+
+  /** The table at `key`, or undefined when absent or wrong (the error is recorded). */
+  table(parent: TomlTable, key: string, path: string): TomlTable | undefined {
+    const v = parent[key];
+    if (v === undefined) return undefined;
+    if (!isTable(v)) {
+      this.bad(path, "a table", v);
+      return undefined;
+    }
+    return v;
+  }
+
+  unknownKeys(t: TomlTable, allowed: readonly string[], prefix: string): void {
+    for (const k of Object.keys(t))
+      if (!allowed.includes(k))
+        this.problems.push(
+          `${prefix}${k}: unknown key; expected one of ${allowed.join(", ")}`,
+        );
+  }
+
+  str(t: TomlTable, key: string, path: string): string | undefined {
+    const v = t[key];
+    if (v === undefined) return undefined;
+    if (typeof v !== "string" || v.trim() === "") {
+      this.bad(path, "a non-empty string", v);
+      return undefined;
+    }
+    return v;
+  }
+
+  name(t: TomlTable, key: string, path: string): string | undefined {
+    const v = this.str(t, key, path);
+    if (v !== undefined && !NAME_RE.test(v)) {
+      this.bad(
+        path,
+        "letters, digits, '.', '_' and '-', starting with a letter or digit",
+        v,
+      );
+      return undefined;
+    }
+    return v;
+  }
+
+  choice<T extends string>(
+    t: TomlTable,
+    key: string,
+    path: string,
+    values: readonly T[],
+  ): T | undefined {
+    const v = t[key];
+    if (v === undefined) return undefined;
+    if (typeof v !== "string" || !(values as readonly string[]).includes(v)) {
+      this.bad(path, `one of ${oneOf(values)}`, v);
+      return undefined;
+    }
+    return v as T;
+  }
+
+  bool(t: TomlTable, key: string, path: string): boolean | undefined {
+    const v = t[key];
+    if (v === undefined) return undefined;
+    if (typeof v !== "boolean") {
+      this.bad(path, "true or false", v);
+      return undefined;
+    }
+    return v;
+  }
+}
+
+/** Check parsed TOML against the schema. Returns the charter with defaults applied. */
+export function validateCharter(data: TomlTable): Charter {
+  const c = new Checker();
+  c.unknownKeys(
+    data,
+    [
+      "schema_version",
+      "name",
+      "sector",
+      "ship",
+      "merge",
+      "vice_admiral",
+      "berth",
+      "routes",
+    ],
+    "",
+  );
+
+  if (data.schema_version === undefined)
+    c.bad("schema_version", `the integer ${CHARTER_SCHEMA_VERSION}`);
+  else if (data.schema_version !== CHARTER_SCHEMA_VERSION)
+    c.bad(
+      "schema_version",
+      `the integer ${CHARTER_SCHEMA_VERSION}`,
+      data.schema_version,
+    );
+
+  const name = c.name(data, "name", "name");
+  const sector = c.name(data, "sector", "sector");
+
+  // [ship]
+  let shipClass = CHARTER_DEFAULTS.ship_class;
+  let shell: Shell | undefined;
+  let threshold = CHARTER_DEFAULTS.big_task_threshold;
+  let budget: number | undefined;
+  const ship = c.table(data, "ship", "ship");
+  if (ship) {
+    c.unknownKeys(
+      ship,
+      [
+        "default_class",
+        "default_shell",
+        "big_task_threshold",
+        "default_budget_usd",
+      ],
+      "ship.",
+    );
+    shipClass =
+      c.choice(ship, "default_class", "ship.default_class", SHIP_CLASSES) ??
+      shipClass;
+    shell = c.choice(ship, "default_shell", "ship.default_shell", SHELLS);
+    const t = ship.big_task_threshold;
+    if (t !== undefined) {
+      if (typeof t !== "number" || !Number.isInteger(t) || t < 1)
+        c.bad("ship.big_task_threshold", "a whole number of at least 1", t);
+      else threshold = t;
+    }
+    const b = ship.default_budget_usd;
+    if (b !== undefined) {
+      if (typeof b !== "number" || !Number.isFinite(b) || b <= 0)
+        c.bad("ship.default_budget_usd", "a number of dollars above 0", b);
+      else budget = b;
+    }
+  }
+
+  // [merge]
+  let policy = CHARTER_DEFAULTS.merge_policy;
+  const merge = c.table(data, "merge", "merge");
+  if (merge) {
+    c.unknownKeys(merge, ["policy"], "merge.");
+    policy =
+      c.choice(merge, "policy", "merge.policy", MERGE_POLICIES) ?? policy;
+  }
+
+  // [vice_admiral]: one setting for each Planet and Space Station
+  let viceDefault = CHARTER_DEFAULTS.vice_admiral;
+  const planets: Record<string, boolean> = {};
+  const stations: Record<string, boolean> = {};
+  const va = c.table(data, "vice_admiral", "vice_admiral");
+  if (va) {
+    c.unknownKeys(
+      va,
+      ["default", "planets", "space_stations"],
+      "vice_admiral.",
+    );
+    viceDefault = c.bool(va, "default", "vice_admiral.default") ?? viceDefault;
+    for (const [group, re, shape, out] of [
+      ["planets", PLANET_RE, "a Planet id such as P2", planets],
+      [
+        "space_stations",
+        STATION_RE,
+        "a Space Station id such as P2.SS2",
+        stations,
+      ],
+    ] as const) {
+      const tbl = c.table(va, group, `vice_admiral.${group}`);
+      if (!tbl) continue;
+      for (const [id, v] of Object.entries(tbl)) {
+        const path = `vice_admiral.${group}.${id}`;
+        if (!re.test(id)) c.bad(path, `key to be ${shape}`, id);
+        else if (typeof v !== "boolean") c.bad(path, "true or false", v);
+        else out[id] = v;
+      }
+    }
+  }
+
+  // [berth]
+  let location = CHARTER_DEFAULTS.berth_location;
+  const berth = c.table(data, "berth", "berth");
+  if (berth) {
+    c.unknownKeys(berth, ["location"], "berth.");
+    const l = c.str(berth, "location", "berth.location");
+    if (l !== undefined) {
+      if (l.includes("\0")) c.bad("berth.location", "a folder path", l);
+      else location = l;
+    }
+  }
+
+  // [routes]
+  const routes: Partial<Record<RouteRank, string>> = {};
+  const rt = c.table(data, "routes", "routes");
+  if (rt) {
+    c.unknownKeys(rt, ROUTE_RANKS, "routes.");
+    for (const rank of ROUTE_RANKS) {
+      const r = c.str(rt, rank, `routes.${rank}`);
+      if (r !== undefined) routes[rank] = r.trim();
+    }
+  }
+
+  if (c.problems.length > 0) throw new CharterError(c.problems);
+
+  const out: Charter = {
+    schema_version: CHARTER_SCHEMA_VERSION,
+    ship: { default_class: shipClass, big_task_threshold: threshold },
+    merge: { policy },
+    vice_admiral: { default: viceDefault, planets, space_stations: stations },
+    berth: { location },
+    routes,
+  };
+  if (name !== undefined) out.name = name;
+  if (sector !== undefined) out.sector = sector;
+  if (shell !== undefined) out.ship.default_shell = shell;
+  if (budget !== undefined) out.ship.default_budget_usd = budget;
+  return out;
+}
+
+/** Parse and validate charter text. Throws `CharterError` listing every problem. */
+export function parseCharter(text: string): Charter {
+  let data: TomlTable;
+  try {
+    data = parseToml(text);
+  } catch (e) {
+    if (e instanceof TomlSyntaxError)
+      throw new CharterError([`not valid TOML: ${e.message}`]);
+    throw e;
+  }
+  return validateCharter(data);
+}
+
+export interface LoadOptions {
+  platform?: Platform;
+  home?: string;
+}
+
+/**
+ * Resolve what the user typed to the charter file: a file is used as given; a folder is
+ * taken to be a repository root, so its `.fleet/ops.toml` is used. Native path out.
+ */
+export function charterFile(target: string, opts: LoadOptions = {}): string {
+  const p = {
+    platform: opts.platform ?? (process.platform as Platform),
+    home: opts.home,
+  };
+  const path = normalizePath(target, p);
+  return existsSync(path) && statSync(path).isDirectory()
+    ? joinPath(p, path, ".fleet", "ops.toml")
+    : path;
+}
+
+/** Read, parse and validate a charter file. */
+export function loadCharter(
+  target: string,
+  opts: LoadOptions = {},
+): { file: string; charter: Charter } {
+  const file = charterFile(target, opts);
+  if (!existsSync(file) || !statSync(file).isFile())
+    throw new CharterError([`no charter file at ${file}`]);
+  return { file, charter: parseCharter(readFileSync(file, "utf8")) };
+}

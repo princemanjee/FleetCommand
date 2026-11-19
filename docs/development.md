@@ -39,3 +39,22 @@ Local: `bun run verify:sectors` runs `bun install && bun run check` here and, th
 `fleetctl commission [path]` (default `.`) creates `.fleet/` at the root of the git repository containing `path`: the charter `ops.toml`, the `ships/`, `spacedock/` and `ledger/` folders, and `palace/` with only a pointer to Memory Alpha. It adds `/.fleet/` to the repository's exclude file, found with `git rev-parse --git-path info/exclude`, so it is right in a linked worktree. A second run changes nothing and says so. It refuses, with a non-zero exit, a path outside a git repository.
 
 The check runs it against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/commission.test.ts`.
+
+## Charter
+
+`.fleet/ops.toml` is the Sector and Space Station charter. `fleetctl charter check [path]` validates it: `path` is a charter file, or a repository root whose `.fleet/ops.toml` is used (default `.`). It prints `charter ok: <file>` and exits 0, or prints one line for each problem, naming the key and what was expected (for example `merge.policy: expected one of "fast-forward", "squash", "merge-commit", "pull-request", got "yolo"`), and exits 1. Unknown keys are errors.
+
+Only `schema_version = 1` is required, so the charter `fleetctl commission` writes is valid; a missing key takes its default. The keys, each shown with its default in the sample `examples/ops.toml`:
+
+| Key | Meaning |
+| --- | --- |
+| `name`, `sector` | The spacedock's name and its Sector |
+| `ship.default_class`, `ship.default_shell` | The default Ship Class and shell |
+| `ship.big_task_threshold` | Tasks from which a Ship is big and gets a Captain (3) |
+| `ship.default_budget_usd` | The default Ship budget in dollars |
+| `merge.policy` | `fast-forward`, `squash`, `merge-commit` or `pull-request` |
+| `vice_admiral.default`, `.planets`, `.space_stations` | Vice Admiral on or off, with a setting for each Planet (`P2`) and Space Station (`P2.SS2`) |
+| `berth.location` | Where Commander berths are made (`.fleet/spacedock`) |
+| `routes.first_mate`, `.captain`, `.commander`, `.lieutenant` | The model route for each rank |
+
+TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and Node. The check is one command in PowerShell and zsh: `bun test test/charter.test.ts && bun run fleetctl charter check examples/ops.toml`.
