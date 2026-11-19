@@ -127,3 +127,15 @@ The check runs it against throwaway repositories with berths in a temporary dire
 `fleetctl task add|list|show|set|start|done|block` are the same verbs for tasks only (`task add` takes `--parent` and no `--level`). Every command takes `--root <path>` (default: the repository of the current folder).
 
 The check imports a small hand-written plan file (`test/fixtures/plan-sample.json`), exports it, and requires the same tree value for value and key for key; it also has 6 processes add 25 tasks each. It is the same command in PowerShell and zsh: `bun test test/plan-store.test.ts`.
+
+## Steering inbox
+
+`.fleet/ledger/inbox/<task>/` holds the steering messages the supervisor sends to a Commander: one file per message, numbered in order (`0001.msg`, `0002.msg`, ...), inside the repository's `.fleet/` next to the ledger. A message file is a small header (`from`, `sent`) and a single line of body. Messages are files, so they survive restarts. The repository must be commissioned.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl inbox send <task> <line> [--root <path>]` | Write the next numbered message. The number is the highest in use, pending or handled, plus one; the choice and the write happen under the ledger's lock, so concurrent sends get distinct numbers. |
+| `fleetctl inbox list <task> [--root <path>]` | One line per pending message in number order: number and body; `no messages` when the inbox is empty. |
+| `fleetctl inbox ack <task> <number> [--root <path>]` | Move the message to the task's `handled/` folder. A second acknowledge of the same message succeeds and does nothing; a number that is in neither folder exits non-zero. |
+
+The check runs against throwaway commissioned repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/inbox.test.ts`.

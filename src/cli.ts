@@ -5,6 +5,7 @@ import { berthMain } from "./berth-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
+import { runInboxCommand } from "./inbox.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { ReportError, report } from "./report.ts";
 import { getVersion } from "./version.ts";
@@ -130,8 +131,10 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "inbox")
+    return runInboxCommand(args.slice(1), { out, err, home: homedir() });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb>",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | inbox send|list|ack",
   );
   return args.length === 0 ? 0 : 1;
 }

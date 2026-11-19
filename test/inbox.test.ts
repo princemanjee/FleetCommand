@@ -1,0 +1,272 @@
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import {
+  ackInbox,
+  InboxError,
+  inboxPath,
+  listInbox,
+  sendInbox,
+} from "../src/inbox.ts";
+
+// Each command asks git for the repository root, which is slow on a loaded machine.
+setDefaultTimeout(60_000);
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-inbox-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const gitEnv: Record<string, string | undefined> = {
+  ...process.env,
+  GIT_CONFIG_COUNT: "0",
+};
+
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+let n = 0;
+/** A throwaway git repository, commissioned unless told otherwise. */
+function sampleRepo(commissioned = true): string {
+  const dir = join(base, `repo${n++}`);
+  mkdirSync(dir);
+  git(dir, "init", "-q");
+  if (commissioned) commission(dir, { fleetHome: join(base, "fleet-home") });
+  return dir;
+}
+
+interface Run {
+  code: number;
+  out: string[];
+  err: string[];
+}
+
+async function fleetctl(root: string, ...args: string[]): Promise<Run> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    ["inbox", ...args, "--root", root],
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out, err };
+}
+
+describe("steering inbox, core", () => {
+  test("a sent message is a numbered file and appears in the list", async () => {
+    const repo = sampleRepo();
+    const r = await sendInbox(repo, "42", "steer left");
+    expect(r.num).toBe(1);
+    expect(r.file).toBe(
+      join(repo, ".fleet", "ledger", "inbox", "42", "0001.msg"),
+    );
+    const text = readFileSync(r.file, "utf8");
+    expect(text.startsWith("from: supervisor\nsent: ")).toBe(true);
+    expect(text.endsWith("\n\nsteer left\n")).toBe(true);
+    expect(listInbox(repo, "42")).toEqual([
+      { num: 1, line: "steer left", file: r.file },
+    ]);
+  });
+
+  test("sends take the next number in order", async () => {
+    const repo = sampleRepo();
+    const a = await sendInbox(repo, "42", "one");
+    const b = await sendInbox(repo, "42", "two");
+    expect([a.num, b.num]).toEqual([1, 2]);
+    expect(listInbox(repo, "42").map((m) => [m.num, m.line])).toEqual([
+      [1, "one"],
+      [2, "two"],
+    ]);
+  });
+
+  test("ack moves the file to handled/, list loses it, a second ack is a no-op", async () => {
+    const repo = sampleRepo();
+    const sent = await sendInbox(repo, "42", "steer left");
+    const handledFile = join(inboxPath(repo, "42"), "handled", "0001.msg");
+    const first = await ackInbox(repo, "42", 1);
+    expect(first).toEqual({ num: 1, moved: true, file: handledFile });
+    expect(existsSync(sent.file)).toBe(false);
+    expect(existsSync(handledFile)).toBe(true);
+    expect(listInbox(repo, "42")).toEqual([]);
+    const second = await ackInbox(repo, "42", 1);
+    expect(second).toEqual({ num: 1, moved: false, file: handledFile });
+    expect(existsSync(handledFile)).toBe(true);
+    expect(listInbox(repo, "42")).toEqual([]);
+  });
+
+  test("ack of a number that is neither pending nor handled is an error", async () => {
+    const repo = sampleRepo();
+    await expect(ackInbox(repo, "42", 99)).rejects.toBeInstanceOf(InboxError);
+    await expect(ackInbox(repo, "42", 0)).rejects.toBeInstanceOf(InboxError);
+  });
+
+  test("a number is never reused after a move to handled/", async () => {
+    const repo = sampleRepo();
+    await sendInbox(repo, "42", "one");
+    await ackInbox(repo, "42", 1);
+    const r = await sendInbox(repo, "42", "two");
+    expect(r.num).toBe(2);
+    expect(listInbox(repo, "42").map((m) => m.num)).toEqual([2]);
+  });
+
+  test("the message file round-trips: the body survives the move to handled/", async () => {
+    const repo = sampleRepo();
+    await sendInbox(repo, "42", "still here");
+    const file = join(inboxPath(repo, "42"), "0001.msg");
+    expect(listInbox(repo, "42")).toEqual([
+      { num: 1, line: "still here", file },
+    ]);
+    const r = await ackInbox(repo, "42", 1);
+    expect(r.moved).toBe(true);
+    // The handled copy keeps the header and the body.
+    const handled = readFileSync(
+      join(inboxPath(repo, "42"), "handled", "0001.msg"),
+      "utf8",
+    );
+    expect(handled.startsWith("from: supervisor\nsent: ")).toBe(true);
+    expect(handled.endsWith("\n\nstill here\n")).toBe(true);
+  });
+
+  test("bad task, line or commission state is refused and writes nothing", async () => {
+    const repo = sampleRepo();
+    const bad: [string, string][] = [
+      ["", "x"],
+      ["a b", "x"],
+      ["42/slash", "x"],
+      ["42", ""],
+      ["42", "  "],
+      ["42", "two\nlines"],
+      ["42", "x".repeat(501)],
+    ];
+    for (const [task, line] of bad)
+      await expect(sendInbox(repo, task, line)).rejects.toBeInstanceOf(
+        InboxError,
+      );
+    expect(existsSync(inboxPath(repo, "42"))).toBe(false);
+
+    const bare = sampleRepo(false);
+    await expect(sendInbox(bare, "42", "x")).rejects.toBeInstanceOf(InboxError);
+    expect(existsSync(join(bare, ".fleet"))).toBe(false);
+  });
+});
+
+describe("fleetctl inbox (command line)", () => {
+  test("the check: send lists, ack removes, a second ack is a no-op", async () => {
+    const repo = sampleRepo();
+    let r = await fleetctl(repo, "send", "42", "steer left");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["sent 0001"]);
+    r = await fleetctl(repo, "send", "42", "steer right");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["sent 0002"]);
+    r = await fleetctl(repo, "list", "42");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["0001  steer left", "0002  steer right"]);
+    r = await fleetctl(repo, "ack", "42", "1");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["handled 0001"]);
+    r = await fleetctl(repo, "list", "42");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["0002  steer right"]);
+    r = await fleetctl(repo, "ack", "42", "1");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["already handled 0001"]);
+    r = await fleetctl(repo, "list", "42");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["0002  steer right"]);
+  });
+
+  test("an empty inbox lists no messages", async () => {
+    const repo = sampleRepo();
+    const r = await fleetctl(repo, "list", "7");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["no messages"]);
+  });
+
+  test("an unknown number exits non-zero and names the number", async () => {
+    const repo = sampleRepo();
+    const r = await fleetctl(repo, "ack", "42", "99");
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("no message 0099");
+  });
+
+  test("a bad task, line or number exits non-zero", async () => {
+    const repo = sampleRepo();
+    expect((await fleetctl(repo, "send", "a b", "x")).code).not.toBe(0);
+    expect((await fleetctl(repo, "send", "42", "")).code).not.toBe(0);
+    expect((await fleetctl(repo, "send", "42", "two\nlines")).code).not.toBe(0);
+    expect((await fleetctl(repo, "ack", "42", "x")).code).not.toBe(0);
+    expect((await fleetctl(repo, "ack", "42", "0")).code).not.toBe(0);
+  });
+
+  test("a non-commissioned repository exits non-zero", async () => {
+    const bare = sampleRepo(false);
+    const r = await fleetctl(bare, "send", "42", "x");
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("not commissioned");
+  });
+
+  test("outside a git repository exits non-zero", async () => {
+    const dir = join(base, `plain${n++}`);
+    mkdirSync(dir);
+    const r = await fleetctl(dir, "list", "42");
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("not inside a git repository");
+  });
+
+  test("a wrong verb or argument count exits non-zero with the usage", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(
+      ["inbox"],
+      (l) => out.push(l),
+      (l) => err.push(l),
+    );
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err).toHaveLength(3);
+    expect(await main(["inbox", "nudge", "42"])).toBe(1);
+    expect(await main(["inbox", "send", "42"])).toBe(1);
+    expect(await main(["inbox", "send", "42", "x", "y"])).toBe(1);
+    expect(await main(["inbox", "ack", "42"])).toBe(1);
+  });
+});
+
+describe("concurrency across processes", () => {
+  test("6 separate processes x 20 sends give 120 messages with distinct numbers", async () => {
+    const repo = sampleRepo();
+    const goFile = join(base, "go-inbox");
+    const writer = join(import.meta.dir, "inbox-writer.ts");
+    const procs = Array.from({ length: 6 }, (_, w) =>
+      spawn(process.execPath, [writer, repo, "42", String(w), "20", goFile], {
+        stdio: "inherit",
+      }),
+    );
+    writeFileSync(goFile, "go");
+    const codes = await Promise.all(
+      procs.map(
+        (p) => new Promise<number | null>((res) => p.on("exit", (c) => res(c))),
+      ),
+    );
+    expect(codes).toEqual([0, 0, 0, 0, 0, 0]);
+    const msgs = listInbox(repo, "42");
+    expect(msgs.map((m) => m.num)).toEqual(
+      Array.from({ length: 120 }, (_, i) => i + 1),
+    );
+    expect(existsSync(join(inboxPath(repo, "42"), "0000.msg.lock"))).toBe(
+      false,
+    );
+  }, 120_000);
+});
