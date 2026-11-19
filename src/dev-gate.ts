@@ -1,0 +1,681 @@
+// `fleetctl dev gate 1` (plan task 47): the phase 1 gate as a command. It commissions a sample
+// repository, adds a task, dispatches a Commander for it into `.fleet/spacedock/`, observes
+// its status, and tears it down, printing one PASS or FAIL line per step, with
+// `git status --porcelain` checked empty on the Planetary Surface (the sample repository's own
+// working tree) after every step and nothing left behind at the end.
+//
+// Everything runs on a private herdr-core that the gate starts under its own unique session
+// name and state folder and stops again: the default session, the core in use, is never
+// touched, and neither is the Fleet Admiral's fleet home (FLEET_HOME points at a temporary
+// folder for the run). The steps call the commands the Fleet Admiral would type, as
+// subprocesses of this same program, so the output is the same in PowerShell, Git Bash and zsh;
+// only dispatch is called in-process, because it needs the stand-in harness below as its Ship
+// Class (`--class claude-code` launches the real one instead, with its cheapest model).
+//
+// The output has no machine-specific text on a PASS line; a FAIL line can name a path.
+// Standard library only.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findShipClass, listAgents, type ShipClass } from "./adapters.ts";
+import { dispatchTask } from "./dispatch.ts";
+import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
+
+export const GATE_USAGE = "Usage: fleetctl dev gate 1 [--class <ship class>]";
+
+const TASK = "E1.F1.S1.T1";
+const SHIP = "E1.F1.S1";
+const PLATFORM = process.platform as Platform;
+
+/** The plan the gate stores: an epic, a feature and a Ship; the Task is added by the `task add` step. */
+const SAMPLE_PLAN = {
+  title: "Gate sample",
+  project: "gate",
+  labels: {
+    epic: "Planet",
+    feature: "Space Station",
+    sprint: "Ship",
+    task: "Task",
+    item: "Target",
+  },
+  items: [
+    {
+      id: "E1",
+      level: "epic",
+      parent: null,
+      title: "Gate",
+      status: "backlog",
+      desc: "",
+    },
+    {
+      id: "E1.F1",
+      level: "feature",
+      parent: "E1",
+      title: "Gate",
+      status: "backlog",
+      desc: "",
+    },
+    {
+      id: SHIP,
+      level: "sprint",
+      parent: "E1.F1",
+      title: "Gate",
+      status: "backlog",
+      desc: "",
+    },
+  ],
+};
+
+// ---------------------------------------------------------------------------
+// This program, as a command to run again
+
+/** The command that runs this same program: the compiled binary, or `bun src/cli.ts`. */
+export function selfCommand(): string[] {
+  // From source the entry point sits beside this file; in a compiled binary it is not on disk.
+  const entry = join(import.meta.dir, "cli.ts");
+  return existsSync(entry) ? [process.execPath, entry] : [process.execPath];
+}
+
+// ---------------------------------------------------------------------------
+// The stand-in harness: reports status to herdr-core the way a real one does (OSC 7501), so the
+// gate needs no model. It is idle at once; each line it is sent makes it `working` for a moment
+// and then `done`. Run as `fleetctl dev harness`.
+
+export async function runStandInHarness(): Promise<number> {
+  const osc = (s: string) => process.stdout.write(`\x1b]7501;${s}\x07`);
+  process.stdout.write("fleetctl gate stand-in harness ready\n");
+  osc("state=idle");
+  if (process.stdin.isTTY) process.stdin.setRawMode(true);
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    if (!chunk.trim()) return;
+    osc("state=working");
+    setTimeout(() => osc("state=done"), 4000);
+  });
+  return new Promise<number>(() => {
+    setInterval(() => {}, 1000);
+  });
+}
+
+function standInClass(): ShipClass {
+  const [program, ...args] = [...selfCommand(), "dev", "harness"];
+  return {
+    name: "gate-stand-in",
+    description: "the gate's stand-in harness",
+    program: program as string,
+    args,
+    modelFlag: "--model",
+    cheapModel: "none",
+    trustPrompts: [],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// A private core
+
+interface GateCore {
+  env: Record<string, string | undefined>;
+  stop(): void;
+}
+
+function startCore(hc: string, fleetHome: string): GateCore {
+  const parent = PLATFORM === "win32" ? tmpdir() : "/tmp"; // a short path: macOS sockets allow 104 bytes
+  const stateRoot = mkdtempSync(join(parent, "fg-"));
+  const session = `fg${process.pid.toString(36)}${Date.now().toString(36)}`;
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const name of [
+    "HC_SOCKET",
+    "HC_TERMINAL_SOCKET",
+    "HC_TERMINAL_ID",
+    "HC_SCOPE",
+  ])
+    delete env[name];
+  env.HC_SESSION = session;
+  env.FLEET_HOME = fleetHome;
+  if (PLATFORM === "win32") env.LOCALAPPDATA = stateRoot;
+  else env.XDG_STATE_HOME = stateRoot;
+  let stopped = false;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    spawnSync(hc, ["server", "stop"], {
+      env,
+      windowsHide: true,
+      timeout: 30_000,
+    });
+    try {
+      rmSync(stateRoot, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // a stopping core may hold a file a moment longer; the folder is temporary
+    }
+  };
+  const started = spawnSync(hc, ["server", "start"], {
+    env,
+    windowsHide: true,
+    timeout: 60_000,
+    encoding: "utf8",
+  });
+  if (started.status !== 0) {
+    stop();
+    throw new Error(
+      `cannot start a private core: ${(started.stderr || started.stdout || String(started.error)).trim()}`,
+    );
+  }
+  // The state must be in the folder made here, or this is not a private core.
+  if (!existsSync(join(stateRoot, "herdr-core", session))) {
+    stop();
+    throw new Error(
+      "the private core did not keep its state in its own folder",
+    );
+  }
+  return { env, stop };
+}
+
+// ---------------------------------------------------------------------------
+// The gate
+
+export interface GateOptions {
+  out: (line: string) => void;
+  /** A Ship Class by name to launch instead of the stand-in harness. */
+  shipClass?: string;
+}
+
+interface Run {
+  code: number;
+  out: string;
+  err: string;
+}
+
+/** Run `fleetctl gate 1` and return the exit code: 0 only when every step passed. */
+export async function runGate(o: GateOptions): Promise<number> {
+  const real =
+    o.shipClass !== undefined ? findShipClass(o.shipClass) : undefined;
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleetgate-")));
+  const fleetHome = join(root, "fleet-home");
+  const repo = join(root, "dock");
+  mkdirSync(fleetHome);
+  mkdirSync(repo);
+  const savedHome = process.env.FLEET_HOME;
+  process.env.FLEET_HOME = fleetHome;
+
+  let core: GateCore | undefined;
+  let session: HcSession | undefined;
+  const hc = resolveProgram("hc", {
+    platform: PLATFORM,
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile(PLATFORM),
+  });
+
+  const git = (cwd: string, ...args: string[]): Run => {
+    const r = spawnSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    return {
+      code: r.status ?? 1,
+      out: (r.stdout ?? "").trim(),
+      err: (r.stderr ?? "").trim(),
+    };
+  };
+  const fleetctl = (args: string[], cwd = repo): Run => {
+    const [program, ...lead] = selfCommand();
+    const r = spawnSync(program as string, [...lead, ...args], {
+      cwd,
+      env: core?.env ?? process.env,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 180_000,
+    });
+    return {
+      code: r.status ?? 1,
+      out: (r.stdout ?? "").trim(),
+      err: (r.stderr ?? "").trim(),
+    };
+  };
+  const hcRun = (args: string[]): Run => {
+    const r = spawnSync(hc as string, args, {
+      env: core?.env ?? process.env,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 60_000,
+    });
+    return {
+      code: r.status ?? 1,
+      out: (r.stdout ?? "").trim(),
+      err: (r.stderr ?? "").trim(),
+    };
+  };
+  const must = (r: Run, what: string): Run => {
+    if (r.code !== 0)
+      throw new Error(`${what} exited ${r.code}: ${firstLine(r.err || r.out)}`);
+    return r;
+  };
+  const json = (r: Run, what: string): unknown => {
+    try {
+      return JSON.parse(r.out);
+    } catch {
+      throw new Error(
+        `${what} did not print JSON: ${firstLine(r.out || r.err)}`,
+      );
+    }
+  };
+
+  /** Anything `git status --porcelain` shows on the Planetary Surface. */
+  const surface = (): string => {
+    const r = git(repo, "status", "--porcelain");
+    return r.code === 0 ? r.out : `git status failed: ${r.err}`;
+  };
+
+  let passed = 0;
+  let total = 0;
+  let broken: string | undefined; // the first step that failed: later ones cannot run
+  let berthPath = "";
+  let dispatchedAddress = "";
+  let gateClient: HcClient | undefined;
+  let tornDown = false;
+  const step = async (
+    name: string,
+    detail: string,
+    fn: () => void | Promise<void>,
+    opts: { needs?: boolean; surface?: boolean; blocks?: boolean } = {},
+  ): Promise<void> => {
+    total++;
+    let line: string;
+    if (opts.needs !== false && broken !== undefined) {
+      line = `FAIL ${name}: not run, ${broken} failed`;
+    } else {
+      try {
+        await fn();
+        const dirty = opts.surface === false ? "" : surface();
+        if (dirty !== "")
+          throw new Error(
+            `the Planetary Surface is no longer clean: ${firstLine(dirty)}${dirty.includes("\n") ? " ..." : ""}`,
+          );
+        passed++;
+        line = `PASS ${name}: ${detail}`;
+      } catch (e) {
+        line = `FAIL ${name}: ${firstLine(e instanceof Error ? e.message : String(e))}`;
+        if (opts.blocks !== false) broken ??= name;
+      }
+    }
+    o.out(line);
+  };
+
+  o.out("fleetctl dev gate 1");
+  try {
+    await step(
+      "core",
+      "a private herdr-core is running, the default session untouched",
+      () => {
+        if (hc === undefined) throw new Error("no `hc` program on PATH");
+        core = startCore(hc, fleetHome);
+      },
+      { surface: false },
+    );
+
+    await step(
+      "commission",
+      "a sample repository is commissioned, .fleet/ and its charter exist",
+      () => {
+        must(git(repo, "init", "-q"), "git init");
+        git(repo, "config", "user.email", "gate@example.invalid");
+        git(repo, "config", "user.name", "gate");
+        writeFileSync(join(repo, "a.txt"), "a\n");
+        writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
+        must(git(repo, "add", "a.txt", ".gitignore"), "git add");
+        must(git(repo, "commit", "-q", "-m", "init"), "git commit");
+        must(fleetctl(["commission", repo]), "fleetctl commission");
+        if (!existsSync(join(repo, ".fleet", "ops.toml")))
+          throw new Error(".fleet/ops.toml was not made");
+      },
+    );
+
+    await step(
+      "charter",
+      "fleetctl charter check accepts the new charter",
+      () => {
+        must(fleetctl(["charter", "check", repo]), "fleetctl charter check");
+      },
+    );
+
+    await step("doctor", "fleetctl doctor finds nothing wrong", () => {
+      must(fleetctl(["doctor", repo]), "fleetctl doctor");
+    });
+
+    await step(
+      "task",
+      "a plan is stored and a task is added to its Ship",
+      () => {
+        const file = join(root, "plan.json");
+        writeFileSync(file, JSON.stringify(SAMPLE_PLAN));
+        must(fleetctl(["plan", "import", file]), "fleetctl plan import");
+        must(
+          fleetctl([
+            "task",
+            "add",
+            "--parent",
+            SHIP,
+            "--id",
+            TASK,
+            "--title",
+            "Say ready",
+            "--desc",
+            "This is a gate run. Reply with the single word ready. Do not run any command, read any file or change anything.",
+          ]),
+          "fleetctl task add",
+        );
+        const shown = must(
+          fleetctl(["task", "show", TASK]),
+          "fleetctl task show",
+        );
+        if (!shown.out.includes(TASK))
+          throw new Error("the task is not in the plan");
+      },
+    );
+
+    await step(
+      "sector",
+      "fleetctl sector ls --json matches hc machine ls --json",
+      () => {
+        const ours = json(
+          must(fleetctl(["sector", "ls", "--json"]), "fleetctl sector ls"),
+          "sector ls",
+        );
+        const theirs = json(
+          must(hcRun(["machine", "ls", "--json"]), "hc machine ls"),
+          "hc machine ls",
+        );
+        const a = JSON.stringify(ours);
+        const b = JSON.stringify(theirs);
+        if (a !== b)
+          throw new Error(
+            `they differ: ${a.slice(0, 80)} against ${b.slice(0, 80)}`,
+          );
+      },
+    );
+
+    // Task 31 is not on main yet: this check must fail, never be skipped or passed.
+    await step(
+      "events",
+      "a label change and a status report arrive in order on the event stream",
+      () => {
+        const landed = existsSync(join(import.meta.dir, "herdr", "events.ts"));
+        throw new Error(
+          landed
+            ? "event subscription is on main (src/herdr/events.ts) but this gate has no check for it yet"
+            : "event subscription is not on main yet (task 31)",
+        );
+      },
+      { needs: false, surface: false, blocks: false },
+    );
+
+    await step(
+      "dispatch",
+      "a Commander is dispatched into .fleet/spacedock/ and its berth exists",
+      async () => {
+        session = await connectHc({
+          env: core?.env as Record<string, string | undefined>,
+          timeoutMs: 60_000,
+        });
+        const client = createHcClient(session);
+        gateClient = client;
+        await client.hello();
+        const cls = real ?? standInClass();
+        const r = await dispatchTask(
+          client,
+          {
+            task: TASK,
+            repo,
+            kind: "build",
+            shipClass: cls,
+            ...(real === undefined
+              ? {}
+              : { model: real.cheapModel, readyTimeoutMs: 120_000 }),
+          },
+          { home: undefined },
+        );
+        berthPath = r.berth.path;
+        dispatchedAddress = r.address;
+        const wanted = ["", ".fleet", "spacedock", `cmd-${TASK}`].join("/");
+        if (!berthPath.replaceAll("\\", "/").endsWith(wanted))
+          throw new Error(
+            `the berth is not under .fleet/spacedock/: ${berthPath}`,
+          );
+        if (!existsSync(berthPath))
+          throw new Error("the berth folder does not exist");
+      },
+    );
+
+    await step(
+      "agents",
+      "fleetctl agent ls --json lists it, and hc get shows the labels that place it in the window",
+      () => {
+        const rows = json(
+          must(fleetctl(["agent", "ls", "--json"]), "fleetctl agent ls"),
+          "agent ls",
+        ) as {
+          address: string;
+          class: string;
+        }[];
+        const row = rows.find((x) => x.address === dispatchedAddress);
+        if (row === undefined)
+          throw new Error("agent ls does not list the Commander");
+        const got = json(
+          must(hcRun(["get", dispatchedAddress, "--json"]), "hc get"),
+          "hc get",
+        ) as {
+          labels: Record<string, string>;
+        };
+        const want: Record<string, string> = {
+          "fleet.task": TASK,
+          "fleet.ship": SHIP,
+          "fleet.role": "commander",
+          "herdr.space": "dock",
+          "herdr.tab": TASK,
+        };
+        for (const [k, v] of Object.entries(want))
+          if (got.labels[k] !== v)
+            throw new Error(
+              `label ${k} is ${JSON.stringify(got.labels[k])}, wanted ${v}`,
+            );
+      },
+    );
+
+    await step(
+      "status",
+      "the Commander is seen working, then idle",
+      async () => {
+        // Watched in-process, the way `agent ls` reads it, every 200 ms: a harness can be
+        // working for only a moment. A turn counted by the core also shows it worked.
+        const seen: string[] = [];
+        const deadline = Date.now() + (real === undefined ? 60_000 : 240_000);
+        for (;;) {
+          const row = (await listAgents(gateClient as HcClient)).find(
+            (x) => x.address === dispatchedAddress,
+          );
+          const state = row?.state ?? "gone";
+          if (seen.at(-1) !== state) seen.push(state);
+          if (
+            state === "idle" &&
+            (seen.includes("working") || (row?.turn ?? 0) >= 1)
+          )
+            break;
+          if (state === "exited" || state === "error" || state === "gone")
+            throw new Error(`the Commander went ${seen.join(" -> ")}`);
+          if (Date.now() > deadline)
+            throw new Error(`still ${seen.join(" -> ")} after the wait`);
+          await new Promise((r) => setTimeout(r, 200));
+        }
+        // and as the command prints it
+        const rows = json(
+          must(fleetctl(["agent", "ls", "--json"]), "fleetctl agent ls"),
+          "agent ls",
+        ) as { address: string; state: string }[];
+        if (rows.find((x) => x.address === dispatchedAddress)?.state !== "idle")
+          throw new Error("agent ls does not show the Commander idle");
+      },
+    );
+
+    await step(
+      "inbox",
+      "a steering message is listed after send, gone after ack, and a second ack changes nothing",
+      () => {
+        must(
+          fleetctl(["inbox", "send", TASK, "keep going"]),
+          "fleetctl inbox send",
+        );
+        const listed = must(
+          fleetctl(["inbox", "list", TASK]),
+          "fleetctl inbox list",
+        );
+        if (!listed.out.includes("keep going"))
+          throw new Error("the sent message is not listed");
+        must(fleetctl(["inbox", "ack", TASK, "1"]), "fleetctl inbox ack");
+        const after = must(
+          fleetctl(["inbox", "list", TASK]),
+          "fleetctl inbox list",
+        );
+        if (after.out.includes("keep going"))
+          throw new Error("the message is still listed after ack");
+        must(
+          fleetctl(["inbox", "ack", TASK, "1"]),
+          "the second fleetctl inbox ack",
+        );
+      },
+    );
+
+    await step(
+      "report",
+      "the Commander reports done from its berth and the ledger takes it",
+      () => {
+        must(
+          fleetctl(["report", "done", "gate run finished"], berthPath),
+          "fleetctl report",
+        );
+      },
+    );
+
+    await step(
+      "teardown",
+      "fleetctl teardown closes the terminal and removes the berth, and a second run does nothing",
+      () => {
+        const first = must(fleetctl(["teardown", TASK]), "fleetctl teardown");
+        tornDown = true;
+        if (!first.out.startsWith(`tore down ${TASK}`))
+          throw new Error(`unexpected output: ${firstLine(first.out)}`);
+        const again = must(
+          fleetctl(["teardown", TASK]),
+          "the second fleetctl teardown",
+        );
+        if (!again.out.startsWith("nothing to tear down"))
+          throw new Error(
+            `the second run did something: ${firstLine(again.out)}`,
+          );
+      },
+    );
+
+    await step(
+      "clean",
+      "no terminal and no berth is left, and git worktree list shows only the repository",
+      () => {
+        const terms = json(
+          must(
+            fleetctl(["agent", "ls", "--all", "--json"]),
+            "fleetctl agent ls",
+          ),
+          "agent ls",
+        ) as unknown[];
+        if (terms.length > 0)
+          throw new Error(`${terms.length} terminal(s) are left`);
+        const ls = must(hcRun(["ls", "--all"]), "hc ls");
+        if (ls.out.toLowerCase().includes(TASK.toLowerCase()))
+          throw new Error("hc ls still shows the task");
+        const berths = json(
+          must(fleetctl(["berth", "ls", "--json"]), "fleetctl berth ls"),
+          "berth ls",
+        ) as unknown[];
+        if (berths.length > 0)
+          throw new Error(`${berths.length} berth(s) are left`);
+        const wt = must(git(repo, "worktree", "list"), "git worktree list")
+          .out.split(/\r?\n/)
+          .filter(Boolean);
+        if (wt.length !== 1)
+          throw new Error(`git worktree list shows ${wt.length} worktrees`);
+        if (existsSync(berthPath))
+          throw new Error("the berth folder is still there");
+      },
+    );
+  } finally {
+    // Whatever happened, leave nothing behind: close what is still open, stop the core, remove the folders.
+    if (dispatchedAddress !== "" && !tornDown && core !== undefined) {
+      try {
+        fleetctl(["teardown", TASK, "--force"]);
+      } catch {
+        // the private core is stopped next, which ends the Commander either way
+      }
+    }
+    session?.close();
+    core?.stop();
+    process.env.FLEET_HOME = savedHome;
+    if (savedHome === undefined) delete process.env.FLEET_HOME;
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // the temporary folder is left for the system's cleanup
+    }
+  }
+  o.out(
+    passed === total
+      ? `gate 1: PASS (${passed} of ${total} steps)`
+      : `gate 1: FAIL (${passed} of ${total} steps passed)`,
+  );
+  return passed === total ? 0 : 1;
+}
+
+function firstLine(s: string): string {
+  return (s.split(/\r?\n/)[0] ?? "").trim();
+}
+
+/** `fleetctl dev ...`: the gate and the stand-in harness it launches. */
+export async function runDevCommand(
+  args: string[],
+  o: { out: (line: string) => void; err: (line: string) => void },
+): Promise<number> {
+  if (args[0] === "harness" && args.length === 1) return runStandInHarness();
+  if (args[0] === "gate" && args[1] === "1") {
+    const rest = args.slice(2);
+    let shipClass: string | undefined;
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i] as string;
+      if (a === "--class") shipClass = rest[++i];
+      else if (a.startsWith("--class=")) shipClass = a.slice(8);
+      else {
+        o.err(GATE_USAGE);
+        return 1;
+      }
+    }
+    if (rest.includes("--class") && shipClass === undefined) {
+      o.err(GATE_USAGE);
+      return 1;
+    }
+    try {
+      return await runGate({ out: o.out, shipClass });
+    } catch (e) {
+      o.err(`fleetctl dev gate: ${e instanceof Error ? e.message : String(e)}`);
+      return 1;
+    }
+  }
+  o.err(GATE_USAGE);
+  return 1;
+}

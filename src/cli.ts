@@ -6,6 +6,7 @@ import { runBriefCommand } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runDecommissionCommand } from "./decommission.ts";
+import { runDevCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -159,6 +160,7 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "dev") return runDevCommand(args.slice(1), { out, err });
   if (args[0] === "teardown" || args[0] === "recover")
     return runTeardownCommand(args[0], args.slice(1), {
       out,
@@ -166,7 +168,7 @@ export function main(
       home: homedir(),
     });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | dev gate 1",
   );
   return args.length === 0 ? 0 : 1;
 }

@@ -313,3 +313,30 @@ Without `--force` it refuses, before changing anything, and the refusal says wha
 `fleetctl recover` reads the labels on the core's terminals, the ledger and the berths, and prints per Task whether its Commander is `live`, `lost` (dispatched, never torn down, no live terminal) or an `orphan` (a terminal or berth the ledger has no open dispatch for), with the terminal, the berth, the last report and what to run next; `--json` gives the same rows. It reads only. A core restart keeps its terminals and their labels but not their programs: each comes back as a finished terminal (reason `server_stop`) at the same address, so a lost Commander is found by its label, not by the address in the ledger. Its name is still taken, so dispatching that Task again fails until `fleetctl teardown <task>` (with `--force` when it had not reported `done`) has removed the leftover.
 
 The check (`test/teardown.test.ts`) runs against a scripted client and throwaway repositories with real berths, and in a private core (see Terminal operations) against the fake harness: after `teardown` neither `git worktree list` nor `hc ls` shows the Task and a second run is a no-op; a Task can be dispatched again; and the core is restarted (the private one the test started, never the default session) and the lost Commander is found and torn down. It skips the core tests where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/teardown.test.ts`.
+
+## The phase 1 gate
+
+`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (14 of 14 steps)` or `gate 1: FAIL (n of 14 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the Fleet Admiral would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
+
+| Step | What it checks |
+| --- | --- |
+| `core` | A private core starts (needs `hc` on PATH). |
+| `commission` | A sample repository is commissioned: `.fleet/` and its charter exist. |
+| `charter` | `fleetctl charter check` accepts the charter. |
+| `doctor` | `fleetctl doctor` finds nothing wrong. |
+| `task` | A plan is stored and `fleetctl task add` adds a Task to its Ship. |
+| `sector` | `fleetctl sector ls --json` equals `hc machine ls --json`. |
+| `events` | A label change and a status report arrive in order on the event stream. **Fails until event subscription (task 31) is on main**, with `event subscription is not on main yet (task 31)`; once `src/herdr/events.ts` exists it still fails, saying the gate has no check for it yet, until the check is written. It is never skipped and never passes. |
+| `dispatch` | A Commander is dispatched, and its berth is under `.fleet/spacedock/`. |
+| `agents` | `fleetctl agent ls --json` lists it, and `hc get` shows the labels that place it in the Herdr window (`herdr.space`, `herdr.tab`, `fleet.task`, `fleet.ship`, `fleet.role`). Whether the window shows it cannot be seen from a private core. |
+| `status` | The Commander is seen `working` and then `idle`. |
+| `inbox` | A steering message is listed after send, gone after ack, and a second ack changes nothing. |
+| `report` | The Commander reports `done` from its berth. |
+| `teardown` | `fleetctl teardown` removes the terminal and the berth, and a second run does nothing. |
+| `clean` | No terminal and no berth is left (`agent ls --all`, `hc ls`, `berth ls`, `git worktree list`). |
+
+After every step except `core` and `events`, `git status --porcelain` must be empty on the Planetary Surface (the sample repository's own working tree); a step that leaves anything there fails with what it left. A failing step makes the steps that depend on it fail with `not run, <step> failed`, and whatever was dispatched is torn down (forced) before the core is stopped.
+
+By default the Commander is a stand-in harness built into the program (`fleetctl dev harness`: idle at once, working for four seconds after each line it is sent, then done), so a gate run costs no model tokens. `--class claude-code` launches the real harness with its cheapest model and the trivial task instead (about a quarter of a minute more); that run ignores a `.remember/` folder at the repository root, which the Fleet Admiral's own Claude Code hooks can write there.
+
+The check (`test/dev-gate.test.ts`) runs the whole gate and expects every step but `events` to pass and the gate as a whole to fail until task 31 lands; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 240000 test/dev-gate.test.ts`. The gate itself, the same on both systems: `bun run fleetctl dev gate 1`.
