@@ -68,7 +68,7 @@ TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and
 
 ## Event ledger
 
-`src/ledger.ts` appends schema-versioned JSON lines (`v`, `id`, `ts`, `kind`, optional `actor` and `data`) to `.fleet/ledger/events.jsonl` under an exclusive-create lock file with stale-lock recovery, and keeps a byte-identical mirror at `<mirrorDir>/events.jsonl`. The mirror folder is a parameter; its default comes from `defaultMirrorDir` until the fleet home is defined.
+`src/ledger.ts` appends schema-versioned JSON lines (`v`, `id`, `ts`, `kind`, optional `actor` and `data`) to `.fleet/ledger/events.jsonl` under an exclusive-create lock file with stale-lock recovery, and keeps a byte-identical mirror at `<mirrorDir>/events.jsonl`. The mirror folder is a parameter; its default is the spacedock's mirror folder in the fleet home (see Fleet home below), so the mirror survives a `git clean` that takes `.fleet/` and `fleetctl doctor --fix` can restore the ledger from it.
 
 The check starts 8 separate processes that write 500 records each and requires 4,000 valid lines and an identical mirror. It is the same command in PowerShell and zsh: `bun test test/ledger.test.ts`.
 
@@ -88,6 +88,7 @@ The fleet home records:
 - `settings.json`: the fleet's settings, including `fleet_name`, `starfleet_command` (the StarFleet Command instance it uses) and `memory_alpha_sector` (the Sector hosting Memory Alpha, defaulting to `windows` per decision D17).
 - `fleet.name`: the fleet's name.
 - `spacedocks.json`: the registry of commissioned spacedocks, storing each spacedock's name and native absolute path.
+- `mirror/<spacedock>-<hash>/`: one mirror folder per spacedock (decision D14), holding the charter `ops.toml` and the ledger `events.jsonl`; the Ship bridge logs go in the same folder once the Ship lands. `fleetctl commission` writes and keeps the charter mirror current, and the ledger writes its mirror here. The hash keeps two spacedocks with the same folder name apart.
 
 `fleetctl spacedock ls [--json]` lists the registered spacedocks. Passing `--json` outputs a JSON array of spacedock records with `name`, `path`, `exists` and `missing` flags. It flags any spacedock whose folder has been deleted or moved.
 
@@ -139,3 +140,30 @@ The check imports a small hand-written plan file (`test/fixtures/plan-sample.jso
 | `fleetctl inbox ack <task> <number> [--root <path>]` | Move the message to the task's `handled/` folder. A second acknowledge of the same message succeeds and does nothing; a number that is in neither folder exits non-zero. |
 
 The check runs against throwaway commissioned repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/inbox.test.ts`.
+
+## Doctor and decommission
+
+`fleetctl doctor [path] [--fix]` checks the health of a commissioned spacedock and, with `--fix`, repairs what the fleet home mirror can. It exits non-zero while it finds a problem; `doctor ok: <repo>` and exit zero when healthy.
+
+| Problem it finds | Report | `--fix` |
+| --- | --- | --- |
+| The exclude entry `/.fleet/` is missing, so a `git clean` can take `.fleet/` with it | `missing exclude entry /.fleet/` | re-adds it to the repository exclude file |
+| Orphan berths: git still lists a worktree under the berth folder whose folder is gone | `orphan berths: <tasks>` | `git worktree prune` (the branches stay) |
+| A missing or invalid charter `.fleet/ops.toml` | `missing charter .fleet/ops.toml` / `invalid charter .fleet/ops.toml: <first problem>` | restores the file from the fleet home mirror, and re-creates the missing silo folders when a `git clean` took the whole `.fleet/` |
+| A missing ledger `.fleet/ledger/events.jsonl` while the fleet home mirror holds records | `missing ledger .fleet/ledger/events.jsonl (the fleet home mirror holds N records)` | copies the mirror back, byte-identical |
+| An unsupported git version (git 2.20 or newer is required) | `unsupported git version <v>` | none |
+
+A repository right after commission has no ledger records yet, so an empty mirror is not a finding. `git clean -fdx` takes the silo while skipping a live berth (a nested repository); doctor then reports the missing charter and ledger and spares the berth. The repair is only as good as the mirror: `commission` writes the charter mirror, so with no mirror in the fleet home a missing charter is reported, not guessed.
+
+The check runs against throwaway commissioned repositories in a temporary directory — including the acceptance case, deleting `.fleet/ops.toml` by hand and restoring it with `--fix` — the same command in PowerShell and zsh: `bun test test/doctor.test.ts`.
+
+`fleetctl decommission [path] [--force]` takes a spacedock out of service. It removes, and nothing else:
+
+- every berth: the worktree with the Windows long-path fallback, and the git records of folders that are already gone (`git worktree prune`); the `fleet/cmd/<task>` branches stay, as `berth return --discard` keeps them;
+- the `.fleet/` silo;
+- the exclude entry `/.fleet/`, keeping every other line of the exclude file;
+- the spacedock's entry in the fleet home registry and its mirror folder in the fleet home.
+
+It refuses, removing nothing, while any berth holds uncommitted changes or commits not merged into the default branch, naming each berth and its branch; `--force` removes them anyway. It works after a `git clean` already took `.fleet/`, and it never touches the repository, its files or its branches.
+
+The check runs against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/decommission.test.ts`.

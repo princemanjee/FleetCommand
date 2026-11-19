@@ -3,6 +3,8 @@ import { homedir } from "node:os";
 import { CharterError, loadCharter } from "./charter.ts";
 import { berthMain } from "./berth-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
+import { runDecommissionCommand } from "./decommission.ts";
+import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { runInboxCommand } from "./inbox.ts";
@@ -133,8 +135,12 @@ export function main(
     });
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "doctor")
+    return runDoctorCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "decommission")
+    return runDecommissionCommand(args.slice(1), { out, err, home: homedir() });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | inbox send|list|ack",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force]",
   );
   return args.length === 0 ? 0 : 1;
 }

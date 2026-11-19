@@ -252,3 +252,29 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
     };
   });
 }
+
+/**
+ * The spacedock's mirror folder in the fleet home, `<fleet home>/mirror/<name>-<hash>`: one
+ * folder per spacedock, holding the charter `ops.toml`, the ledger `events.jsonl` and, once
+ * the Ship lands, its bridge logs (decision D14). The hash keeps two spacedocks with the
+ * same folder name apart; it is stable, so `doctor` and `decommission` find the same
+ * folder the ledger writes into.
+ */
+export function spacedockMirrorDir(
+  root: string,
+  opts: FleetHomeOptions = {},
+): string {
+  const homeDir = getFleetHome(opts);
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home };
+  const rootN = normalizePath(root, p);
+  const key = [...(platform === "win32" ? rootN.toLowerCase() : rootN)]
+    .reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7)
+    .toString(16)
+    .padStart(8, "0");
+  const name = (rootN.split(/[\\/]/).filter(Boolean).pop() ?? "root").replace(
+    /[^A-Za-z0-9._-]/g,
+    "_",
+  );
+  return joinPath(p, homeDir, "mirror", `${name}-${key}`);
+}

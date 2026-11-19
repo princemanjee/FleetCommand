@@ -1,6 +1,7 @@
 // `fleetctl commission [path]` (plan task P2.SS2.SH2.T1): create the `.fleet/` silo in a
 // repository and register it in the repository's local exclude file. Repeatable: a second
-// run changes nothing. Standard library only.
+// run changes nothing. The charter is mirrored into the fleet home so `fleetctl doctor
+// --fix` can restore it (plan task 37). Standard library only.
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -13,9 +14,14 @@ import {
   isAbsolutePath,
   joinPath,
   normalizePath,
+  type PathOptions,
   type Platform,
 } from "./paths.ts";
-import { registerSpacedock, repoName } from "./fleet-home.ts";
+import {
+  registerSpacedock,
+  repoName,
+  spacedockMirrorDir,
+} from "./fleet-home.ts";
 
 export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
@@ -49,6 +55,54 @@ function git(cwd: string, args: string[]): string | undefined {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
   if (r.error || r.status !== 0) return undefined;
   return r.stdout.trim();
+}
+
+/** True when a line of an exclude file is the Fleet Command entry `/.fleet/` (or bare `.fleet`). */
+export function isExcludeEntry(line: string): boolean {
+  const t = line.trim();
+  return t === EXCLUDE_ENTRY || t === SILO_DIR;
+}
+
+/** The repository's exclude file, native path, from git's own answer; null when git gave none. */
+export function excludeFileOf(root: string, p: PathOptions): string | null {
+  const raw = git(root, ["rev-parse", "--git-path", "info/exclude"]);
+  if (raw === undefined || raw === "") return null;
+  // A relative answer is relative to the folder git ran in; Windows drive paths count as absolute.
+  return isAbsolutePath(raw, p)
+    ? normalizePath(raw, p)
+    : joinPath(p, root, raw);
+}
+
+/** Make sure the exclude entry is present; returns what it did. */
+export function ensureExcludeEntry(
+  root: string,
+  p: PathOptions,
+): "added" | "present" {
+  const exclude = excludeFileOf(root, p);
+  if (exclude === null)
+    throw new CommissionError("git did not report an exclude file path");
+  const existing = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+  if (existing.split("\n").some(isExcludeEntry)) return "present";
+  mkdirSync(joinPath(p, exclude, ".."), { recursive: true });
+  const lead = existing === "" || existing.endsWith("\n") ? "" : "\n";
+  writeFileSync(exclude, `${existing}${lead}${EXCLUDE_ENTRY}\n`);
+  return "added";
+}
+
+/** Remove the Fleet Command entry from the exclude file, keeping every other line. */
+export function removeExcludeEntry(
+  root: string,
+  p: PathOptions,
+): "removed" | "absent" {
+  const exclude = excludeFileOf(root, p);
+  if (exclude === null)
+    throw new CommissionError("git did not report an exclude file path");
+  if (!existsSync(exclude)) return "absent";
+  const lines = readFileSync(exclude, "utf8").split("\n");
+  const kept = lines.filter((l) => !isExcludeEntry(l));
+  if (kept.length === lines.length) return "absent";
+  writeFileSync(exclude, kept.join("\n"));
+  return "removed";
 }
 
 function ensureDir(dir: string, label: string, changes: string[]): void {
@@ -87,15 +141,6 @@ export function commission(
     throw new CommissionError(`not inside a git repository: ${target}`);
   const root = normalizePath(top, p);
 
-  // Git's own answer for the exclude file; a relative answer is relative to the
-  // folder git ran in. Windows drive paths count as absolute.
-  const rawExclude = git(root, ["rev-parse", "--git-path", "info/exclude"]);
-  if (rawExclude === undefined || rawExclude === "")
-    throw new CommissionError("git did not report an exclude file path");
-  const exclude = isAbsolutePath(rawExclude, p)
-    ? normalizePath(rawExclude, p)
-    : joinPath(p, root, rawExclude);
-
   const changes: string[] = [];
   const silo = joinPath(p, root, SILO_DIR);
   ensureDir(silo, SILO_DIR, changes);
@@ -114,23 +159,13 @@ export function commission(
     changes,
   );
 
-  const existing = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
-  const has = existing
-    .split("\n")
-    .some((l) => l.trim() === EXCLUDE_ENTRY || l.trim() === SILO_DIR);
-  if (!has) {
-    mkdirSync(joinPath(p, exclude, ".."), { recursive: true });
-    const lead = existing === "" || existing.endsWith("\n") ? "" : "\n";
-    writeFileSync(exclude, `${existing}${lead}${EXCLUDE_ENTRY}\n`);
+  if (ensureExcludeEntry(root, p) === "added")
     changes.push(`added ${EXCLUDE_ENTRY} to the repository exclude file`);
-  }
   let name = repoName(root, platform);
   const opsFile = joinPath(p, silo, "ops.toml");
-  if (existsSync(opsFile)) {
-    const text = readFileSync(opsFile, "utf8");
-    const m = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(text);
-    if (m?.[1]) name = m[1].trim();
-  }
+  const opsBytes = readFileSync(opsFile); // ensured above
+  const m = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(opsBytes.toString("utf8"));
+  if (m?.[1]) name = m[1].trim();
   const reg = registerSpacedock({
     platform,
     home: opts.home,
@@ -142,6 +177,27 @@ export function commission(
   });
   if (reg.registered) {
     changes.push("registered spacedock in fleet home registry");
+  }
+
+  // The fleet home keeps a mirror of the charter; doctor --fix restores it from there when
+  // git clean or a hand takes the file away. A charter edited after commission is kept
+  // current by the next run.
+  const mirrorCharter = joinPath(
+    p,
+    spacedockMirrorDir(root, {
+      platform,
+      home: opts.home,
+      fleetHome: opts.fleetHome,
+    }),
+    "ops.toml",
+  );
+  if (
+    !existsSync(mirrorCharter) ||
+    !readFileSync(mirrorCharter).equals(opsBytes)
+  ) {
+    mkdirSync(joinPath(p, mirrorCharter, ".."), { recursive: true });
+    writeFileSync(mirrorCharter, opsBytes);
+    changes.push("mirrored the charter to the fleet home");
   }
 
   return { root, changes };

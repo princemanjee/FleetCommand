@@ -25,8 +25,8 @@ import {
   unlinkSync,
   writeSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
+import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 
 export const LEDGER_SCHEMA_VERSION = 1;
@@ -85,30 +85,12 @@ export function ledgerPath(root: string, o: LedgerOptions = {}): string {
 }
 
 /**
- * Default folder for a spacedock's mirror. This is the one place the mirror's location is
- * decided; the fleet home is being defined by another task, so when it lands only this
- * function changes (callers can also pass `mirrorDir` outright).
+ * Default folder for a spacedock's mirror: its folder in the fleet home, where the charter
+ * mirror and (later) the Ship bridge logs live beside it. This is the one place the
+ * mirror's location is decided; callers can also pass `mirrorDir` outright.
  */
 export function defaultMirrorDir(root: string, o: LedgerOptions = {}): string {
-  const platform = plat(o);
-  const p = { platform, home: o.home ?? homedir() };
-  const rootN = normalizePath(root, p);
-  const key = [...(platform === "win32" ? rootN.toLowerCase() : rootN)]
-    .reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7)
-    .toString(16)
-    .padStart(8, "0");
-  const name = (rootN.split(/[\\/]/).filter(Boolean).pop() ?? "root").replace(
-    /[^A-Za-z0-9._-]/g,
-    "_",
-  );
-  return joinPath(
-    p,
-    p.home,
-    ".fleetcommand",
-    "mirror",
-    "ledger",
-    `${name}-${key}`,
-  );
+  return spacedockMirrorDir(root, { platform: plat(o), home: o.home });
 }
 
 // ---------------------------------------------------------------------------

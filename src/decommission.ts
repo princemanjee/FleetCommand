@@ -1,0 +1,271 @@
+// `fleetctl decommission [path] [--force]` (plan task 37): take a spacedock out of service.
+// It removes the berths (worktrees and their git records, with the Windows long-path
+// fallback), the `.fleet/` silo, the exclude entry, the spacedock's entry in the fleet home
+// registry and its mirror folder, and nothing else: the repository, its files and its
+// branches stay as they are. It refuses to remove anything while a berth holds uncommitted
+// changes or commits not merged into the default branch, unless `--force` is given. It works
+// after a `git clean` already took the `.fleet/` folder. Standard library only.
+import { spawnSync } from "node:child_process";
+import { existsSync, rmSync, statSync } from "node:fs";
+import {
+  BERTH_BRANCH_PREFIX,
+  berthRootOf,
+  berthTaskOfWorktree,
+  defaultBase,
+  isClean,
+  listWorktrees,
+  removeWorktree,
+} from "./berth.ts";
+import { EXCLUDE_ENTRY, SILO_DIR, removeExcludeEntry } from "./commission.ts";
+import {
+  getFleetHome,
+  readSpacedockRegistry,
+  spacedockMirrorDir,
+  writeSpacedockRegistry,
+} from "./fleet-home.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+
+export class DecommissionError extends Error {}
+
+export interface DecommissionOptions {
+  platform?: Platform;
+  home?: string;
+  fleetHome?: string;
+  /** Remove berths that still hold uncommitted or unmerged work. */
+  force?: boolean;
+}
+
+export interface DecommissionResult {
+  /** The spacedock that was decommissioned (the worktree the user pointed at), native path. */
+  root: string;
+  /** One line for each thing removed. */
+  removed: string[];
+}
+
+interface GitOut {
+  ok: boolean;
+  out: string;
+  err: string;
+}
+
+function git(cwd: string, args: string[]): GitOut {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.error) return { ok: false, out: "", err: r.error.message };
+  return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() };
+}
+
+/** The worktree the user pointed at, and the main worktree the spacedock's data is keyed by. */
+function rootsOf(
+  target: string,
+  platform: Platform,
+  home?: string,
+): { root: string; mainRoot: string } {
+  const p = { platform, home };
+  const start = normalizePath(target, p);
+  if (!existsSync(start) || !statSync(start).isDirectory())
+    throw new DecommissionError(`not a folder: ${target}`);
+  const r = git(start, ["rev-parse", "--show-toplevel"]);
+  if (!r.ok || r.out === "")
+    throw new DecommissionError(`not inside a git repository: ${target}`);
+  const root = normalizePath(r.out, p);
+  // The worktree listing is only needed to find the main worktree; without it, the top level stands.
+  let main: { path: string } | undefined;
+  try {
+    main = listWorktrees(root, { platform, home })[0];
+  } catch {
+    main = undefined;
+  }
+  return { root, mainRoot: main !== undefined ? main.path : root };
+}
+
+/** One berth of the spacedock, with the state that decides whether it may be removed. */
+interface BerthToGo {
+  task: string;
+  path: string;
+  /** The folder is gone (a `git clean` already took it); only git's record remains. */
+  folderGone: boolean;
+  /** Uncommitted changes in the working tree, when the folder still exists. */
+  dirty: boolean;
+  /** Commits on the berth branch that the default branch does not have. */
+  unmerged: number;
+}
+
+function branchRefExists(root: string, ref: string): boolean {
+  return git(root, ["show-ref", "--verify", "--quiet", ref]).ok;
+}
+
+function countUnmerged(root: string, baseRef: string, branch: string): number {
+  const r = git(root, ["rev-list", "--count", `${baseRef}..${branch}`]);
+  if (!r.ok)
+    throw new DecommissionError(
+      `git rev-list failed for ${branch}: ${r.err || "no output"}`,
+    );
+  const n = Number(r.out);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+
+/** The berths of the spacedock and what each one still holds, in task order. */
+function berthsToGo(mainRoot: string, o: DecommissionOptions): BerthToGo[] {
+  const platform = o.platform ?? (process.platform as Platform);
+  const worktrees = listWorktrees(mainRoot, { platform, home: o.home });
+  const berthRoot = berthRootOf(mainRoot, platform, o.home);
+  const out: BerthToGo[] = [];
+  let baseRef: string | null = null;
+  for (const w of worktrees) {
+    const task = berthTaskOfWorktree(w.path, berthRoot, platform);
+    if (task === null) continue;
+    const folderGone = !existsSync(w.path);
+    const branch = `${BERTH_BRANCH_PREFIX}${task}`;
+    let unmerged = 0;
+    if (branchRefExists(mainRoot, `refs/heads/${branch}`)) {
+      if (baseRef === null) baseRef = defaultBase(mainRoot);
+      unmerged = countUnmerged(mainRoot, baseRef, branch);
+    }
+    out.push({
+      task,
+      path: w.path,
+      folderGone,
+      dirty: !folderGone && !isClean(w.path),
+      unmerged,
+    });
+  }
+  return out.sort((a, b) => a.task.localeCompare(b.task));
+}
+
+/**
+ * Remove a spacedock. Refuses, removing nothing, while a berth holds uncommitted changes or
+ * commits not merged into the default branch, unless `force` is set.
+ */
+export function decommission(
+  target: string,
+  o: DecommissionOptions = {},
+): DecommissionResult {
+  const platform = o.platform ?? (process.platform as Platform);
+  const force = o.force === true;
+  const p = { platform, home: o.home };
+  const { root, mainRoot } = rootsOf(target, platform, o.home);
+
+  // Check every berth first; a refusal removes nothing.
+  const berths = berthsToGo(mainRoot, o);
+  const problems: string[] = [];
+  for (const b of berths) {
+    if (b.dirty) problems.push(`berth cmd-${b.task} has uncommitted changes`);
+    if (b.unmerged > 0)
+      problems.push(
+        `berth cmd-${b.task} has ${b.unmerged} unmerged commit${
+          b.unmerged === 1 ? "" : "s"
+        } on ${BERTH_BRANCH_PREFIX}${b.task}`,
+      );
+  }
+  if (problems.length > 0 && !force)
+    throw new DecommissionError(
+      [
+        ...problems,
+        "commit or merge the work, or use --force to remove it anyway",
+      ].join("\n"),
+    );
+
+  const removed: string[] = [];
+
+  // The berths: the worktree removal keeps its Windows long-path fallback; the records of
+  // folders that are already gone are pruned.
+  for (const b of berths) {
+    if (!b.folderGone) {
+      removeWorktree({ platform, home: o.home, root: mainRoot }, b.path);
+      removed.push(`removed berth cmd-${b.task}`);
+    } else {
+      removed.push(`removed the record of berth cmd-${b.task}`);
+    }
+  }
+  if (berths.some((b) => b.folderGone)) {
+    const r = git(mainRoot, ["worktree", "prune"]);
+    if (!r.ok)
+      throw new DecommissionError(
+        `git worktree prune failed: ${r.err || "no output"}`,
+      );
+  }
+
+  // The silo, and only the silo.
+  const silo = joinPath(p, root, SILO_DIR);
+  if (existsSync(silo)) {
+    rmSync(silo, { recursive: true, force: true });
+    removed.push(`removed ${SILO_DIR}/`);
+  }
+
+  // The exclude entry; every other line of the exclude file stays.
+  if (removeExcludeEntry(root, p) === "removed")
+    removed.push(`removed the exclude entry ${EXCLUDE_ENTRY}`);
+
+  // The registry entry and the mirror folder in the fleet home.
+  const homeDir = getFleetHome({
+    platform,
+    home: o.home,
+    fleetHome: o.fleetHome,
+  });
+  const entries = readSpacedockRegistry(homeDir);
+  const canonical = new Set([
+    normalizePath(root, p),
+    normalizePath(mainRoot, p),
+  ]);
+  const kept = entries.filter((e) => !canonical.has(normalizePath(e.path, p)));
+  if (kept.length !== entries.length) {
+    writeSpacedockRegistry(homeDir, kept);
+    removed.push("removed the spacedock from the fleet home registry");
+  }
+  const mirrorDir = spacedockMirrorDir(mainRoot, {
+    platform,
+    home: o.home,
+    fleetHome: o.fleetHome,
+  });
+  if (existsSync(mirrorDir)) {
+    rmSync(mirrorDir, { recursive: true, force: true });
+    removed.push("removed the spacedock mirror from the fleet home");
+  }
+
+  return { root, removed };
+}
+
+// ---------------------------------------------------------------------------
+// Command line
+
+export const DECOMMISSION_USAGE =
+  "Usage: fleetctl decommission [path] [--force]";
+
+export interface DecommissionCommandOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  /** Where relative paths and the default repository are taken from. */
+  home?: string;
+  platform?: Platform;
+}
+
+/** Run one `decommission` invocation; returns the exit code. */
+export function runDecommissionCommand(
+  args: string[],
+  o: DecommissionCommandOptions,
+): number {
+  const force = args.includes("--force");
+  const rest = args.filter((a) => a !== "--force");
+  const unknown = rest.find((a) => a.startsWith("--"));
+  if (unknown !== undefined || rest.length > 1) {
+    o.err(DECOMMISSION_USAGE);
+    return 1;
+  }
+  try {
+    const r = decommission(rest[0] ?? ".", {
+      platform: o.platform,
+      home: o.home,
+      force,
+    });
+    if (r.removed.length === 0) o.out(`nothing to remove: ${r.root}`);
+    else for (const line of r.removed) o.out(line);
+    return 0;
+  } catch (e) {
+    if (e instanceof DecommissionError) {
+      for (const l of e.message.split("\n"))
+        o.err(`fleetctl decommission: ${l}`);
+      return 1;
+    }
+    throw e;
+  }
+}

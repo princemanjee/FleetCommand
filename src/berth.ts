@@ -105,13 +105,13 @@ function git(cwd: string, args: string[]): string {
   return r.out;
 }
 
-interface Worktree {
+export interface Worktree {
   path: string;
   head: string;
   branch: string | null;
 }
 
-function listWorktrees(c: Ctx, cwd: string): Worktree[] {
+function worktreesOf(c: Ctx, cwd: string): Worktree[] {
   const text = git(cwd, ["worktree", "list", "--porcelain"]);
   const out: Worktree[] = [];
   for (const block of text.split(/\r?\n\r?\n/)) {
@@ -130,6 +130,19 @@ function listWorktrees(c: Ctx, cwd: string): Worktree[] {
   return out;
 }
 
+/** Every worktree of the repository reachable from `cwd`, in git's order (the main worktree first). */
+export function listWorktrees(
+  cwd: string,
+  opts: BerthOptions = {},
+): Worktree[] {
+  const c: Ctx = {
+    platform: opts.platform ?? (process.platform as Platform),
+    home: opts.home ?? homedir(),
+    root: cwd,
+  };
+  return worktreesOf(c, cwd);
+}
+
 function branchExists(root: string, branch: string): boolean {
   return runGit(root, [
     "show-ref",
@@ -144,7 +157,7 @@ function refExists(root: string, ref: string): boolean {
 }
 
 /** The default branch's name and the ref to start a berth from. */
-function defaultBase(root: string): string {
+export function defaultBase(root: string): string {
   let name: string | undefined;
   const head = runGit(root, [
     "symbolic-ref",
@@ -212,7 +225,42 @@ export function parseBerthLocation(opsToml: string): string | undefined {
   return undefined;
 }
 
-/** Folder that holds this repository's berths. */
+/**
+ * Folder that holds this repository's berths per its charter, without creating it. A charter
+ * that is missing or cannot be read takes the default `.fleet/spacedock`; the berth
+ * commands report that through `parseBerthLocation` themselves.
+ */
+export function berthRootOf(
+  root: string,
+  platform: Platform,
+  home?: string,
+): string {
+  const p = { platform, home };
+  const silo = joinPath(p, root, SILO_DIR);
+  let dir = joinPath(p, silo, "spacedock");
+  try {
+    if (existsSync(silo) && statSync(silo).isDirectory()) {
+      const ops = joinPath(p, silo, "ops.toml");
+      if (existsSync(ops)) {
+        const configured = parseBerthLocation(readFileSync(ops, "utf8"));
+        if (configured !== undefined) {
+          const n = normalizePath(configured, p);
+          dir = isAbsolutePath(n, p) ? n : joinPath(p, root, n);
+        }
+      }
+    }
+  } catch {
+    dir = joinPath(p, silo, "spacedock");
+  }
+  try {
+    if (existsSync(dir)) return realpathSync(dir);
+  } catch {
+    // an unresolvable folder (a cycle of links); use the path as computed
+  }
+  return dir;
+}
+
+/** Folder that holds this repository's berths, created. A charter that miswrites its location is an error here. */
 function berthRoot(c: Ctx): string {
   const silo = joinPath(ctxOptions(c), c.root, SILO_DIR);
   if (!existsSync(silo) || !statSync(silo).isDirectory())
@@ -239,10 +287,10 @@ function berthRoot(c: Ctx): string {
 // ---------------------------------------------------------------------------
 // berth identity and state
 
-function samePath(c: Ctx, a: string, b: string): boolean {
+function samePath(platform: Platform, a: string, b: string): boolean {
   const x = toForwardSlashes(a).replace(/\/+$/, "");
   const y = toForwardSlashes(b).replace(/\/+$/, "");
-  return c.platform === "linux" ? x === y : x.toLowerCase() === y.toLowerCase();
+  return platform === "linux" ? x === y : x.toLowerCase() === y.toLowerCase();
 }
 
 function baseName(p: string): string {
@@ -254,6 +302,22 @@ function parentOf(p: string): string {
   const parts = toForwardSlashes(p).replace(/\/+$/, "").split("/");
   parts.pop();
   return parts.join("/");
+}
+
+/**
+ * The task of a worktree that is a berth under `berthRoot` (a `cmd-<task>` folder directly
+ * in it), or null when it is not one.
+ */
+export function berthTaskOfWorktree(
+  worktreePath: string,
+  berthRoot: string,
+  platform: Platform,
+): string | null {
+  const name = baseName(worktreePath);
+  if (!name.startsWith(BERTH_PREFIX) || name.length === BERTH_PREFIX.length)
+    return null;
+  if (!samePath(platform, parentOf(worktreePath), berthRoot)) return null;
+  return name.slice(BERTH_PREFIX.length);
 }
 
 function markerFile(c: Ctx, berthPath: string): string {
@@ -299,7 +363,7 @@ function context(repo: string, opts: BerthOptions): Ctx {
     throw new BerthError(`not inside a git repository: ${repo}`);
   const c: Ctx = { platform, home, root: normalizePath(top.out, p) };
   // The first entry is always the main working tree, even when asked from inside a berth.
-  const main = listWorktrees(c, c.root)[0];
+  const main = worktreesOf(c, c.root)[0];
   if (main === undefined) throw new BerthError("git reported no working tree");
   c.root = main.path;
   return c;
@@ -307,13 +371,11 @@ function context(repo: string, opts: BerthOptions): Ctx {
 
 function berthsOf(c: Ctx, rootDir: string): Berth[] {
   const out: Berth[] = [];
-  for (const w of listWorktrees(c, c.root)) {
-    const name = baseName(w.path);
-    if (!name.startsWith(BERTH_PREFIX) || name.length === BERTH_PREFIX.length)
-      continue;
-    if (!samePath(c, parentOf(w.path), rootDir)) continue;
+  for (const w of worktreesOf(c, c.root)) {
+    const task = berthTaskOfWorktree(w.path, rootDir, c.platform);
+    if (task === null) continue;
     out.push({
-      task: name.slice(BERTH_PREFIX.length),
+      task,
       path: w.path,
       branch: w.branch,
       head: w.head,
@@ -342,7 +404,8 @@ export function checkTaskName(task: string): void {
     );
 }
 
-function isClean(path: string): boolean {
+/** True when the worktree has no uncommitted changes of any kind git status would show. */
+export function isClean(path: string): boolean {
   const r = runGit(path, ["status", "--porcelain"]);
   if (!r.ok) throw new BerthError(`cannot read the state of ${path}: ${r.err}`);
   return r.out === "";

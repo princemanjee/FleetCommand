@@ -25,6 +25,7 @@ import {
 } from "../src/ledger.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-ledger-")));
+process.env.FLEET_HOME = join(base, "fleet-home");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 let n = 0;
@@ -90,7 +91,7 @@ describe("append and mirror", () => {
     expect(existsSync(`${file}.lock`)).toBe(false);
   });
 
-  test("mirrorDir null skips the mirror; the default comes from one function", async () => {
+  test("mirrorDir null skips the mirror; the default is the fleet home", async () => {
     const { root } = sample();
     const r = await appendEvent(root, { kind: "t" }, { mirrorDir: null });
     expect(r.mirrored).toBe(false);
@@ -103,7 +104,8 @@ describe("append and mirror", () => {
       platform: "darwin",
       home: "/h",
     });
-    expect(a.startsWith("/h/.fleetcommand/")).toBe(true);
+    // FLEET_HOME points at the temporary fleet home, so the mirror lands in its mirror folder.
+    expect(a.startsWith(join(base, "fleet-home", "mirror"))).toBe(true);
     expect(a).not.toBe(b);
     expect(a).toBe(
       defaultMirrorDir("/work/alpha", { platform: "darwin", home: "/h" }),

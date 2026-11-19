@@ -1,0 +1,408 @@
+// `fleetctl doctor [path] [--fix]` (plan task 37): check a commissioned spacedock and repair
+// what the fleet home can. The checks: the exclude entry that keeps `git clean` from taking
+// `.fleet/`, orphan berths (worktrees whose folders are gone), a missing or invalid charter,
+// a missing ledger, and an unsupported git version. `--fix` re-adds the exclude entry, prunes
+// the orphan worktree records, and restores the charter and the ledger from the spacedock's
+// mirror in the fleet home. Standard library only; every path goes through ./paths.ts.
+import { spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
+import { berthRootOf, berthTaskOfWorktree, listWorktrees } from "./berth.ts";
+import { CharterError, parseCharter } from "./charter.ts";
+import {
+  SILO_DIR,
+  commission,
+  ensureExcludeEntry,
+  excludeFileOf,
+} from "./commission.ts";
+import { spacedockMirrorDir } from "./fleet-home.ts";
+import { LEDGER_FILE, readLedger } from "./ledger.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+
+/** Everything below this git version is too old for the berth worktrees fleetctl builds. */
+export const MIN_GIT_MAJOR = 2;
+export const MIN_GIT_MINOR = 20;
+
+export class DoctorError extends Error {}
+
+export type DoctorKind =
+  | "git-version"
+  | "exclude"
+  | "charter"
+  | "ledger"
+  | "orphan-berths";
+
+export interface DoctorFinding {
+  kind: DoctorKind;
+  /** The line doctor reports for it. */
+  line: string;
+  /** Whether `--fix` can repair it. */
+  fixable: boolean;
+}
+
+export interface DoctorOptions {
+  platform?: Platform;
+  home?: string;
+  fleetHome?: string;
+}
+
+export interface DoctorResult {
+  /** The spacedock (main worktree) that was checked, native path. */
+  root: string;
+  /** Every problem found, before any repair. */
+  findings: DoctorFinding[];
+  /** What this run repaired; empty without `--fix`. */
+  fixed: string[];
+  /** Problems left after the repair; the command exits non-zero when this is not empty. */
+  remaining: DoctorFinding[];
+}
+
+interface Ctx {
+  platform: Platform;
+  home?: string;
+  fleetHome?: string;
+  /** The spacedock: the main worktree, native path. */
+  root: string;
+  /** The spacedock's mirror folder in the fleet home. */
+  mirrorDir: string;
+}
+
+// ---------------------------------------------------------------------------
+// git version
+
+/** Parse a `git --version` line; null when it does not look like one. */
+export function parseGitVersion(
+  text: string,
+): { major: number; minor: number } | null {
+  const m = /^git version (\d+)\.(\d+)/.exec(text.trim());
+  if (m === null) return null;
+  return { major: Number(m[1]), minor: Number(m[2]) };
+}
+
+/** The report line for a `git --version` output that is missing, unparseable or too old. */
+export function checkGitVersion(text: string): string | null {
+  const min = `git ${MIN_GIT_MAJOR}.${MIN_GIT_MINOR} or newer`;
+  if (text.trim() === "")
+    return `cannot find git on the PATH (fleetctl needs ${min})`;
+  const v = parseGitVersion(text);
+  if (v === null)
+    return `cannot parse the git version "${text.trim()}" (fleetctl needs ${min})`;
+  if (
+    v.major < MIN_GIT_MAJOR ||
+    (v.major === MIN_GIT_MAJOR && v.minor < MIN_GIT_MINOR)
+  )
+    return `unsupported git version ${v.major}.${v.minor} (fleetctl needs ${min})`;
+  return null;
+}
+
+/** The `git --version` output, or "" when git cannot be run at all. */
+function gitVersionText(cwd: string): string {
+  const r = spawnSync("git", ["--version"], { cwd, encoding: "utf8" });
+  if (r.error) return "";
+  return r.stdout.trim();
+}
+
+// ---------------------------------------------------------------------------
+// locating the spacedock
+
+/**
+ * Resolve what the user typed to the spacedock it contains: the main worktree of the
+ * repository, because the ledger mirror in the fleet home is keyed by it.
+ */
+function spacedockOf(
+  target: string,
+  p: { platform: Platform; home?: string },
+): string {
+  const start = normalizePath(target, p);
+  if (!existsSync(start) || !statSync(start).isDirectory())
+    throw new DoctorError(`not a folder: ${target}`);
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    cwd: start,
+    encoding: "utf8",
+  });
+  const top = r.status === 0 ? r.stdout.trim() : "";
+  if (top === "")
+    throw new DoctorError(
+      r.error !== undefined
+        ? `git failed: ${r.error.message}`
+        : `not inside a git repository: ${target}`,
+    );
+  // The worktree listing is only needed to find the main worktree; without it, the top level stands.
+  let main: { path: string } | undefined;
+  try {
+    main = listWorktrees(top, p)[0];
+  } catch {
+    main = undefined;
+  }
+  return main !== undefined ? main.path : normalizePath(top, p);
+}
+
+// ---------------------------------------------------------------------------
+// the checks
+
+/** Every problem in the spacedock, in report order. */
+export function findDoctorFindings(
+  target: string,
+  o: DoctorOptions = {},
+): DoctorFinding[] {
+  const platform = o.platform ?? (process.platform as Platform);
+  const findings: DoctorFinding[] = [];
+  const p = { platform, home: o.home };
+
+  // The version check needs only git itself, so it runs before the repository is resolved;
+  // without git at all there is nothing more to look at.
+  const version = gitVersionText(target);
+  const versionProblem = checkGitVersion(version);
+  if (versionProblem !== null) {
+    findings.push({
+      kind: "git-version",
+      line: versionProblem,
+      fixable: false,
+    });
+    if (version === "") return findings;
+  }
+
+  const root = spacedockOf(target, p);
+  const c: Ctx = {
+    platform,
+    home: o.home,
+    fleetHome: o.fleetHome,
+    root,
+    mirrorDir: spacedockMirrorDir(root, {
+      platform,
+      home: o.home,
+      fleetHome: o.fleetHome,
+    }),
+  };
+  const silo = joinPath(p, root, SILO_DIR);
+
+  // Charter: missing, or present but invalid. The fleet home mirror is the only repair.
+  const ops = joinPath(p, silo, "ops.toml");
+  const hasCharterMirror = existsSync(joinPath(p, c.mirrorDir, "ops.toml"));
+  if (!existsSync(ops)) {
+    findings.push({
+      kind: "charter",
+      line: `missing charter ${SILO_DIR}/ops.toml${
+        hasCharterMirror
+          ? ""
+          : " (no mirror in the fleet home; run fleetctl commission)"
+      }`,
+      fixable: hasCharterMirror,
+    });
+  } else {
+    try {
+      parseCharter(readFileSync(ops, "utf8"));
+    } catch (e) {
+      const first =
+        e instanceof CharterError && e.problems.length > 0
+          ? (e.problems[0] as string)
+          : e instanceof Error
+            ? e.message
+            : String(e);
+      findings.push({
+        kind: "charter",
+        line: `invalid charter ${SILO_DIR}/ops.toml: ${first}`,
+        fixable: hasCharterMirror,
+      });
+    }
+  }
+
+  // The exclude entry: without it, `git clean` takes the whole silo with it.
+  const exclude = excludeFileOf(root, p);
+  if (exclude === null) {
+    findings.push({
+      kind: "exclude",
+      line: "git did not report an exclude file path",
+      fixable: false,
+    });
+  } else {
+    const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+    if (
+      !text
+        .split("\n")
+        .some((l) => l.trim() === "/.fleet/" || l.trim() === SILO_DIR)
+    )
+      findings.push({
+        kind: "exclude",
+        line: "missing exclude entry /.fleet/ (git clean can remove .fleet/)",
+        fixable: true,
+      });
+  }
+
+  // Ledger: only a problem when the fleet home mirror holds records the repository lost.
+  const ledger = joinPath(p, root, SILO_DIR, "ledger", LEDGER_FILE);
+  const ledgerMirror = joinPath(p, c.mirrorDir, LEDGER_FILE);
+  if (!existsSync(ledger) && existsSync(ledgerMirror)) {
+    const records = readLedger(ledgerMirror).records.length;
+    if (records > 0)
+      findings.push({
+        kind: "ledger",
+        line: `missing ledger ${SILO_DIR}/ledger/${LEDGER_FILE} (the fleet home mirror holds ${records} record${records === 1 ? "" : "s"})`,
+        fixable: true,
+      });
+  }
+
+  // Orphan berths: git still lists a worktree whose folder is gone.
+  try {
+    const berthRoot = berthRootOf(root, platform, o.home);
+    const orphans = listWorktrees(root, p)
+      .filter((w) => !existsSync(w.path))
+      .map((w) => berthTaskOfWorktree(w.path, berthRoot, platform))
+      .filter((t): t is string => t !== null);
+    if (orphans.length > 0)
+      findings.push({
+        kind: "orphan-berths",
+        line: `orphan berths: ${orphans.join(", ")} (worktree folders gone)`,
+        fixable: true,
+      });
+  } catch {
+    // the worktree listing needs a working repository; its absence is reported above
+  }
+
+  return findings;
+}
+
+// ---------------------------------------------------------------------------
+// the repairs
+
+function pruneOrphanBerths(c: Ctx): void {
+  const r = spawnSync("git", ["worktree", "prune"], {
+    cwd: c.root,
+    encoding: "utf8",
+  });
+  if (r.status !== 0)
+    throw new DoctorError(
+      `git worktree prune failed: ${r.stderr.trim() || "no output"}`,
+    );
+}
+
+/** Check the spacedock and, with `fix`, repair what the fleet home mirror holds. */
+export function runDoctor(
+  target: string,
+  o: DoctorOptions & { fix?: boolean } = {},
+): DoctorResult {
+  const platform = o.platform ?? (process.platform as Platform);
+  const fix = o.fix === true;
+  const p = { platform, home: o.home };
+
+  // With no git at all the version check is the whole report; a missing target is still a missing target.
+  if (gitVersionText(target) === "") {
+    const start = normalizePath(target, p);
+    if (!existsSync(start) || !statSync(start).isDirectory())
+      throw new DoctorError(`not a folder: ${target}`);
+    const findings = findDoctorFindings(target, o);
+    return {
+      root: start,
+      findings,
+      fixed: [],
+      remaining: findings,
+    };
+  }
+
+  const root = spacedockOf(target, p);
+  const c: Ctx = {
+    platform,
+    home: o.home,
+    fleetHome: o.fleetHome,
+    root,
+    mirrorDir: spacedockMirrorDir(root, {
+      platform,
+      home: o.home,
+      fleetHome: o.fleetHome,
+    }),
+  };
+
+  const findings = findDoctorFindings(target, o);
+  if (!fix) return { root, findings, fixed: [], remaining: findings };
+
+  const fixed: string[] = [];
+  const silo = joinPath(p, root, SILO_DIR);
+  const siloWasGone = !existsSync(silo) || !statSync(silo).isDirectory();
+
+  for (const f of findings) {
+    if (f.kind === "exclude") {
+      if (ensureExcludeEntry(root, p) === "added")
+        fixed.push("re-added the exclude entry /.fleet/");
+    } else if (f.kind === "orphan-berths") {
+      pruneOrphanBerths(c);
+      fixed.push("pruned the orphan worktree records");
+    } else if (f.kind === "charter" && f.fixable) {
+      const ops = joinPath(p, silo, "ops.toml");
+      mkdirSync(joinPath(p, ops, ".."), { recursive: true });
+      copyFileSync(joinPath(p, c.mirrorDir, "ops.toml"), ops);
+      // Bring the rest of the silo back too when git clean took the whole folder.
+      commission(root, { platform, home: o.home, fleetHome: o.fleetHome });
+      fixed.push(
+        `restored the charter ${SILO_DIR}/ops.toml from the fleet home`,
+      );
+      if (siloWasGone) fixed.push("re-created the .fleet silo");
+    } else if (f.kind === "ledger" && f.fixable) {
+      const ledger = joinPath(p, root, SILO_DIR, "ledger", LEDGER_FILE);
+      mkdirSync(joinPath(p, ledger, ".."), { recursive: true });
+      copyFileSync(joinPath(p, c.mirrorDir, LEDGER_FILE), ledger);
+      fixed.push(
+        `restored the ledger ${SILO_DIR}/ledger/${LEDGER_FILE} from the fleet home`,
+      );
+    }
+  }
+
+  // What is left after the repairs is what the command reports and exits on.
+  const remaining = findDoctorFindings(root, o);
+  return { root, findings, fixed, remaining };
+}
+
+// ---------------------------------------------------------------------------
+// Command line
+
+export const DOCTOR_USAGE = "Usage: fleetctl doctor [path] [--fix]";
+
+export interface DoctorCommandOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  /** Where relative paths and the default repository are taken from. */
+  home?: string;
+  platform?: Platform;
+}
+
+/** Run one `doctor` invocation; returns the exit code. */
+export function runDoctorCommand(
+  args: string[],
+  o: DoctorCommandOptions,
+): number {
+  const fix = args.includes("--fix");
+  const rest = args.filter((a) => a !== "--fix");
+  const unknown = rest.find((a) => a.startsWith("--"));
+  if (unknown !== undefined || rest.length > 1) {
+    o.err(DOCTOR_USAGE);
+    return 1;
+  }
+  let res: DoctorResult;
+  try {
+    res = runDoctor(rest[0] ?? ".", {
+      platform: o.platform,
+      home: o.home,
+      fix,
+    });
+  } catch (e) {
+    if (e instanceof DoctorError) {
+      o.err(`fleetctl doctor: ${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+  if (res.findings.length === 0) {
+    o.out(`doctor ok: ${res.root}`);
+    return 0;
+  }
+  if (fix) {
+    for (const line of res.fixed) o.out(line);
+    if (res.remaining.length === 0) o.out(`doctor ok: ${res.root}`);
+    else for (const f of res.remaining) o.out(f.line);
+  } else for (const f of res.findings) o.out(f.line);
+  return res.remaining.length === 0 ? 0 : 1;
+}
