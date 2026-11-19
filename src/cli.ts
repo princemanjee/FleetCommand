@@ -9,6 +9,7 @@ import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { runInboxCommand } from "./inbox.ts";
+import { runAgentCommand } from "./agent-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
 import { runExecCommand, runSectorCommand } from "./sector.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -153,8 +154,9 @@ export function main(
   if (args[0] === "sector")
     return runSectorCommand(args.slice(1), { out, err });
   if (args[0] === "exec") return runExecCommand(args.slice(1), { out, err });
+  if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json]",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close",
   );
   return args.length === 0 ? 0 : 1;
 }

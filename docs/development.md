@@ -240,3 +240,17 @@ FleetCommand calls each herdr-core machine a Sector. `src/sector.ts` wraps, over
 | `fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]` | Run the program on that Sector without a terminal, print exactly what it wrote, and exit with its code (128 plus the signal when a signal ended it, 124 on a timeout). `--line` joins the words into one line for that machine's shell. |
 
 Neither command creates, signals or removes a terminal; with no core running they exit 1 with `core_not_running`. The unit tests use a fake core; the live tests ask the real core read-only and skip themselves when no core runs or no Sector is connected. The check, the same command in PowerShell and zsh: `bun test test/sector.test.ts`. By hand, on either machine: `bun run fleetctl sector ls --json` should equal `hc machine ls --json`, and `bun run fleetctl exec --on <sector> -- git --version` should print that Sector's git version.
+
+## Ship Class adapters
+
+A Ship Class is the blueprint's name for a harness. `src/adapters.ts` holds one plain data entry per class in `SHIP_CLASSES` (program, fixed arguments, the flag that picks a model, the cheapest model, environment, trust prompts), so a third harness is one more entry. Claude Code (`claude-code`) and Codex (`codex`) are the two entries. `launchAgent` starts the class through the terminal operations (an argument list, never a shell line), labels the terminal `fleet.class=<name>`, waits until the core reports the agent idle, answers a trust prompt that shows up on the way, and then sends the first message. A harness that ends or errors before it is idle fails the launch and its terminal is removed.
+
+Working and idle are what herdr-core reports for the terminal (`status.state`, from the harness's own OSC 7501 report; Claude Code reports it by itself), not screen text. The screen is read only while the agent is not idle yet, to find a trust prompt, which no status word describes. `agent ls` prints `starting` (no status yet), `idle` (the harness says `idle` or `done`), `working`, `blocked`, `error`, `exited` or `unknown` (a status word this build does not know); `--json` also gives the raw word as `status`.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl agent ls [--all] [--json]` | The terminals that carry a `fleet.class` label, with class, state, turn and folder. `--all` includes finished ones. |
+| `fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT]` | Start the class and wait until it is idle; send the message if one is given. |
+| `fleetctl agent close <terminal>` | End the program and remove its terminal. |
+
+The check (`test/adapters.test.ts`) runs the adapter against a scripted client, and in a private core (see Terminal operations) against a fake harness (`test/fixtures/fake-harness.mjs`) that reports `idle`, `working` and `done` the way a real one does; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 120000 test/adapters.test.ts`. The proof with the real harnesses costs model tokens and is opt-in: `FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts` (or a comma list of class names) launches each installed harness in a private core with its cheapest model and the message "reply with the single word ready", watches `agent ls` go working and then idle, and closes it. Which combinations were proven is recorded in `docs/ship-classes.md`.
