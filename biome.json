@@ -1,0 +1,9 @@
+{
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf"
+  },
+  "linter": { "enabled": true, "rules": { "recommended": true } },
+  "files": { "includes": ["src/**", "test/**", "*.json"] }
+}

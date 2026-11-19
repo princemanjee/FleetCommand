@@ -1,0 +1,25 @@
+{
+  "name": "fleetctl",
+  "version": "0.1.0",
+  "description": "FleetCommand command line tool",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "fleetctl": "src/cli.ts"
+  },
+  "scripts": {
+    "fleetctl": "bun src/cli.ts",
+    "test": "bun test",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "typecheck": "tsc --noEmit",
+    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.2.4",
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.2"
+  }
+}
