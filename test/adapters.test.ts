@@ -13,8 +13,10 @@ import {
   CLASS_LABEL,
   closeAgent,
   findShipClass,
+  isSelected,
   launchAgent,
   listAgents,
+  PROMPT_SETTLE_MS,
   SHIP_CLASSES,
   type ShipClass,
 } from "../src/adapters.ts";
@@ -126,6 +128,133 @@ describe("states", () => {
   });
 });
 
+const PROMPT =
+  "Quick safety check: Is this a project you created or one you trust?";
+
+/**
+ * A fake core around Claude Code's folder-trust menu, on a virtual clock that only `sleep`
+ * advances. The menu starts on "No, exit"; at `redrawAt` ms it is drawn again with the
+ * selection back on "No, exit", the way Claude Code does about 130 ms after it first
+ * draws, and the first `lostDowns` presses of `down` do nothing. Enter on "No, exit" ends
+ * the program; on "Yes" it starts it.
+ */
+function trustMenu(o: { redrawAt?: number; lostDowns?: number } = {}) {
+  let t = 0;
+  let choice = 0;
+  let redrawn = false;
+  let lost = o.lostDowns ?? 0;
+  let outcome: "open" | "accepted" | "exited" = "open";
+  const keys: { at: number; key: string }[] = [];
+  const catchUp = (): void => {
+    if (!redrawn && t >= (o.redrawAt ?? 130)) {
+      redrawn = true;
+      if (outcome === "open") choice = 0;
+    }
+  };
+  const screen = (): string =>
+    [
+      PROMPT,
+      ` ${choice === 0 ? "❯" : " "} No, exit`,
+      ` ${choice === 1 ? "❯" : " "} Yes, I trust this folder`,
+    ].join("\n");
+  const client = {
+    // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+    call: (async (method: string, params: any) => {
+      catchUp();
+      if (method === "terminal.run") return term({ address: "t9" });
+      if (method === "terminal.get")
+        return outcome === "accepted"
+          ? term({ status: { state: "idle" } })
+          : outcome === "exited"
+            ? term({ state: "finished", exit_code: 1, reason: "exited" })
+            : term({ status: { state: "blocked" } });
+      if (method === "terminal.read")
+        return { text: outcome === "open" ? screen() : "ready" };
+      if (method === "terminal.keys") {
+        for (const key of params.keys as string[]) {
+          keys.push({ at: t, key });
+          if (key === "down" && lost > 0) lost--;
+          else if (key === "down") choice = 1;
+          else if (key === "enter" && outcome === "open")
+            outcome = choice === 1 ? "accepted" : "exited";
+        }
+        return {};
+      }
+      if (method === "terminal.kill") return term({ state: "finished" });
+      if (method === "terminal.rm") return { removed: params.terminal };
+      return {};
+    }) as never,
+  };
+  const deps = {
+    sleep: async (ms: number) => {
+      t += ms;
+    },
+    now: () => t,
+  };
+  return { client, deps, keys, outcome: () => outcome };
+}
+
+describe("the folder-trust menu", () => {
+  test("the selection marker is found on the named entry only", () => {
+    const yes = ["Is this ok?", "   No, exit", " ❯ Yes, I trust this folder"];
+    expect(isSelected(yes.join("\n"), "Yes, I trust this folder")).toBe(true);
+    expect(isSelected(yes.join("\n"), "No, exit")).toBe(false);
+    const no = ["❯ No, exit", "   Yes, I trust this folder"];
+    expect(isSelected(no.join("\n"), "yes, i trust")).toBe(false);
+    expect(isSelected("no menu here", "Yes")).toBe(false);
+  });
+
+  test("no key is sent until the prompt has been on screen for a settling time", async () => {
+    const m = trustMenu({ redrawAt: 0 });
+    const r = await launchAgent(
+      m.client,
+      findShipClass("claude-code"),
+      {},
+      m.deps,
+    );
+    expect(r.answered).toHaveLength(1);
+    expect(m.keys[0]?.at).toBeGreaterThanOrEqual(PROMPT_SETTLE_MS);
+  });
+
+  test("Enter is pressed once the trust entry is selected: down, then enter", async () => {
+    const m = trustMenu();
+    const r = await launchAgent(
+      m.client,
+      findShipClass("claude-code"),
+      {},
+      m.deps,
+    );
+    expect(m.keys.map((k) => k.key)).toEqual(["down", "enter"]);
+    expect(m.outcome()).toBe("accepted");
+    expect(r.answered).toEqual([
+      "Is this a project you created or one you trust",
+    ]);
+  });
+
+  test("a move the harness redrew away is made again, and Enter never lands on 'No, exit'", async () => {
+    // The redraw comes after the first `down`: the old answer (down, enter) exited here.
+    const m = trustMenu({ redrawAt: PROMPT_SETTLE_MS + 200 });
+    await launchAgent(m.client, findShipClass("claude-code"), {}, m.deps);
+    expect(m.keys.map((k) => k.key)).toEqual(["down", "down", "enter"]);
+    expect(m.outcome()).toBe("accepted");
+  });
+
+  test("a menu that will not move fails the launch with no Enter sent", async () => {
+    const m = trustMenu({ lostDowns: 100 });
+    const e = await launchAgent(
+      m.client,
+      findShipClass("claude-code"),
+      {},
+      m.deps,
+    ).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(AdapterError);
+    expect((e as AdapterError).kind).toBe("not_ready");
+    expect((e as AdapterError).message).toContain("Yes, I trust this folder");
+    expect(m.keys.some((k) => k.key === "enter")).toBe(false);
+    expect(m.outcome()).toBe("open");
+  });
+});
+
 describe("launching against a scripted client", () => {
   test("starts from an argument list, labels it, waits for idle, sends the message", async () => {
     const { client, calls } = scripted([
@@ -159,23 +288,15 @@ describe("launching against a scripted client", () => {
     );
   });
 
-  test("a trust prompt on screen is answered once", async () => {
+  test("a plain trust prompt on screen is answered once", async () => {
     const { client, calls } = scripted(
       [term(), term(), term({ status: { state: "idle" } })],
-      ["Quick safety check: Is this a project you created or one you trust?"],
+      ["Do you trust the contents of this directory?"],
     );
-    const r = await launchAgent(
-      client,
-      findShipClass("claude-code"),
-      {},
-      noSleep,
-    );
-    expect(r.answered).toEqual([
-      "Is this a project you created or one you trust",
-    ]);
+    const r = await launchAgent(client, findShipClass("codex"), {}, noSleep);
+    expect(r.answered).toEqual(["Do you trust the contents of this directory"]);
     const keys = calls.filter((c) => c.method === "terminal.keys");
     expect(keys.map((k) => k.params)).toEqual([
-      { terminal: "t9", keys: ["down"] },
       { terminal: "t9", keys: ["enter"] },
     ]);
     expect(r.message).toBeUndefined();
@@ -382,6 +503,34 @@ describe.skipIf(hc === undefined)(
       expect(r.answered).toEqual(["Do you trust this folder"]);
       await closeAgent(client, r.address);
     });
+
+    test("a menu that is redrawn after the first key is still answered, launch after launch", async () => {
+      session ??= await core.connect(60_000);
+      const client = createHcClient(session);
+      const menu: ShipClass = {
+        ...fake,
+        name: "fake-menu",
+        trustPrompts: [
+          {
+            text: "Is this a project you created or one you trust",
+            keys: ["enter"],
+            select: { choice: "Yes, I trust this folder", key: "down" },
+          },
+        ],
+      };
+      // Back to back, as the Windows failure came: each launch must reach idle.
+      for (let i = 0; i < 4; i++) {
+        const r = await launchAgent(client, menu, {
+          extraArgs: ["--menu"],
+          readyTimeoutMs: 40_000,
+        });
+        expect(r.answered).toEqual([
+          "Is this a project you created or one you trust",
+        ]);
+        expect(r.terminal.status?.state).toBe("idle");
+        await closeAgent(client, r.address);
+      }
+    }, 120_000);
 
     test("a harness that dies at start fails the launch and leaves nothing behind", async () => {
       session ??= await core.connect(60_000);

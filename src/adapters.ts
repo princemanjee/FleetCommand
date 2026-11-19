@@ -18,6 +18,14 @@ export interface TrustPrompt {
   text: string;
   /** The keys that accept it (`enter`, `y`, ...). */
   keys: string[];
+  /**
+   * For a menu whose first entry is the safe default (Claude Code's folder-trust check
+   * starts on "No, exit"): the entry to select before `keys` are pressed, and the key that
+   * moves the selection. The keys are pressed only once the screen shows that entry
+   * selected, so a move the harness lost is made again and Enter can never accept the
+   * wrong entry.
+   */
+  select?: { choice: string; key: string };
 }
 
 /** One harness, as data. */
@@ -64,7 +72,8 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     trustPrompts: [
       {
         text: "Is this a project you created or one you trust",
-        keys: ["down", "enter"],
+        keys: ["enter"],
+        select: { choice: "Yes, I trust this folder", key: "down" },
       },
     ],
   },
@@ -171,8 +180,59 @@ export interface Launched {
 /** The pause between the keys that answer a prompt, in ms. */
 const KEY_GAP_MS = 400;
 
+/**
+ * How long a prompt stays on screen before its first key, in ms. Claude Code draws the
+ * folder-trust prompt and about 130 ms later draws it again with the selection back on
+ * "No, exit"; a key pressed inside that window is lost and the Enter after it ends the
+ * program (exit code 1).
+ */
+export const PROMPT_SETTLE_MS = 400;
+
+/** How many times a prompt's selection is moved and checked before the launch gives up. */
+const SELECT_ATTEMPTS = 8;
+
+/** Whether the menu line that names `choice` carries the selection marker. */
+export function isSelected(screen: string, choice: string): boolean {
+  const want = choice.toLowerCase();
+  for (const line of screen.split(/\r?\n/)) {
+    if (!line.toLowerCase().includes(want)) continue;
+    if (/^\s*[❯›▶▸>]/.test(line)) return true;
+  }
+  return false;
+}
+
 const defaultSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Move a prompt's selection onto `select.choice` and see it stay there. Each round reads the
+ * screen: on the choice, it waits and reads again (a redraw that puts the selection back
+ * shows then); off it, it presses the move key. Returns `gone` when the prompt left the
+ * screen, `failed` when the choice was not held within SELECT_ATTEMPTS rounds.
+ */
+async function selectChoice(
+  ops: ReturnType<typeof createTerminalOps>,
+  address: string,
+  p: TrustPrompt,
+  select: { choice: string; key: string },
+  sleep: (ms: number) => Promise<void>,
+): Promise<"selected" | "gone" | "failed"> {
+  const text = p.text.toLowerCase();
+  for (let n = 0; n < SELECT_ATTEMPTS; n++) {
+    const screen = (await ops.read(address)).text;
+    if (!screen.toLowerCase().includes(text)) return "gone";
+    if (isSelected(screen, select.choice)) {
+      await sleep(KEY_GAP_MS);
+      const again = (await ops.read(address)).text;
+      if (!again.toLowerCase().includes(text)) return "gone";
+      if (isSelected(again, select.choice)) return "selected";
+    } else {
+      await ops.keys(address, [select.key]);
+      await sleep(KEY_GAP_MS);
+    }
+  }
+  return "failed";
+}
 
 /**
  * Start the class in a new terminal and wait until the core reports it idle,
@@ -221,8 +281,19 @@ export async function launchAgent(
         if (asked.has(p.text) || !screen.includes(p.text.toLowerCase()))
           continue;
         asked.add(p.text);
-        // One key at a time: a menu that gets "down" and "enter" together can
-        // take the Enter before the move, and the default there is "No, exit".
+        // Let the prompt finish drawing; keys sent while it is still being redrawn are lost.
+        await sleep(PROMPT_SETTLE_MS);
+        if (p.select !== undefined) {
+          const got = await selectChoice(ops, address, p, p.select, sleep);
+          if (got === "gone") continue; // it went away by itself: no key belongs to it
+          if (got === "failed")
+            throw new AdapterError(
+              "not_ready",
+              `${cls.name} asked "${p.text}" and "${p.select.choice}" could not be selected after ${SELECT_ATTEMPTS} tries`,
+            );
+        }
+        // One key at a time: a menu that gets two keys together can take the
+        // later one first.
         for (const key of p.keys) {
           await ops.keys(address, [key]);
           await sleep(KEY_GAP_MS);
