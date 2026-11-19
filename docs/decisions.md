@@ -1,0 +1,124 @@
+# Decisions
+
+This file records the seventeen decisions (D1 to D17) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan and say how an answer was read or what it changed.
+
+Where a decision was answered more than once, the newest answer is the one recorded here.
+
+## D1. Language and runtime of fleetctl
+
+- Choice: TypeScript on Bun.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. Node stays as a drop-in fallback, and a small Rust helper as the fallback for secrets only.
+
+## D2. HyperView
+
+- Choice: Fork into FleetCommand as a new fleet-view layout.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. The installed copy keeps changing, so the first fork task fixes a base version first.
+
+## D3. Where Commander berths live
+
+- Choice: Inside the repository at `.fleet/spacedock/cmd-<task>/` with an override for each spacedock.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. Wording only; the plan builds both the default and the override.
+
+## D4. Rank names
+
+- Choice: The Starfleet blueprint's (the owner is Fleet Admiral, with Vice Admiral, Captain, Commander and Fighter below the First Mate).
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option, used inside FleetCommand only. firstmate keeps its own words.
+
+## D5. Which ranks stand as agents at first
+
+- Choice: First Mate and Commanders as agents, Vice Admirals as watcher rules, a Captain for a Ship as a switch in the charter, Fighters only when a Commander asks.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: "Small ships have commanders\nfighters  have luetenents\nbig ships have captains\nships report status to orchastrators" (the `\n` marks are line breaks in the recorded text).
+- Plan's reading: Recommended option, with an instruction. The Captain switch became a size rule in the charter, and a small Ship has no Captain: one of its Commanders commands it and reports for it. Lieutenant is the rank of the agent that flies a Fighter; it is a name and a model route, not an extra agent. Each Ship's commanding officer reports its status to the First Mate. The instruction does not say where small ends and big begins; the plan makes it a charter setting starting at three Tasks, and that number is the plan's, not the Fleet Admiral's.
+
+## D6. Repository hosting
+
+- Choice: A private GitHub repository.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: "It will eventually be opensourced but for now private github repo"
+- Plan's reading: Recommended option, with an instruction. Because what is committed now becomes public later, a licence, a notices file and a secrets check are needed from the first commit.
+
+## D7. Licence for FleetCommand
+
+- Choice: MIT.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. A notices file covers any carried Apache-2.0 and MIT code.
+
+## D8. Relationship to firstmate
+
+- Choice: Coexist and import, then move one repository at a time.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. firstmate keeps running until the phase 2 gate passes, the import is read-only and repeatable, and upstream firstmate is never modified.
+
+## D9. Where OmniRoute runs
+
+- Choice: One shared instance on the network.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: "Omni ROute is StarFleet Command"
+- Plan's reading: Not the recommended option (the plan had recommended one instance in each Sector on loopback). OmniRoute's role is named StarFleet Command throughout. A shared instance needs its access checks turned on and a plan for when it is unreachable. D17 later allowed it to run in every Sector as well, so a shared instance is no longer the only arrangement.
+
+## D10. MemPalace scope
+
+- Choice: One global palace.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: "MemPalace is now MemoryAlpha\nChange the naming convention accordingly from this document\n" followed by a link to a Google document (the link is omitted here because it points to a private document; the `\n` marks are line breaks in the recorded text).
+- Plan's reading: Not the recommended option (the plan had recommended a palace in each spacedock). MemPalace's role is named Memory Alpha throughout, with the linked document's names for its parts. There is one archive and one hub, in the machine D17 designates, and `.fleet/palace/` holds only a pointer to it.
+
+## D11. The look of the tactical bridge
+
+- Choice: None of the listed options; the Fleet Admiral wrote his own.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: "LCARS FRAME and Colors from both as a setting/option"
+- Plan's reading: The LCARS frame becomes a setting, and the Nightdrive and LCARS colours become a setting. The frame's origin and licence are not yet known, and a task settles that before anything is copied.
+
+## D12. Linux
+
+- Choice: After phase 5, with smoke tests through WSL.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. A Linux task is added after the phase 5 gate.
+
+## D13. The command's name
+
+- Choice: Keep fleetctl.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. The build also confirms that no other `fleetctl` is found first on the PATH.
+
+## D14. What FleetCommand may change outside .fleet/
+
+- Choice: Allow a mirror of the ledger, charter and Ship bridge logs in the fleet home, core.longpaths in each commissioned repository's local git config, and branches named `fleet/ship/...` and `fleet/cmd/...` in the repository.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option (allow all three). Wording only in the plan's safeguards.
+
+## D15. How Fighters run
+
+- Choice: Child herdr-core terminals in their Commander's berth, with file reservations and git left to the Commander.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. The Fighters task no longer waits on this choice.
+
+## D16. What happens when a Ship's shield is used up
+
+- Choice: Refuse further requests and wake the First Mate.
+- Answered: 2026-11-18.
+- The Fleet Admiral's words: none recorded.
+- Plan's reading: Recommended option. The task that was the degrade option becomes "hold the Ship and resume it".
+
+## D17. Which Sector hosts StarFleet Command and Memory Alpha
+
+- Choice: None of the listed options (the plan had recommended the Mac Studio for both); the Fleet Admiral wrote his own.
+- Answered: 2026-11-19.
+- The Fleet Admiral's words: "Starfleet command should be abl to run on any machine or all machines  each machine si its own fleet but like herdr i can control other fleets from my local interface.  right now mempalace is running on PC bubt it should work on what ever device i designate. for now it will be PC but include a migration tool incase i want to move the system components."
+- Plan's reading: Each machine is its own fleet, commanding only the repositories on that machine; another fleet is commanded from here through its own `fleetctl` over herdr-core. StarFleet Command can run in any Sector, either each fleet's own or one shared. Memory Alpha is the existing archive on the Windows PC, adopted in place, with the hosting machine a setting. `fleetctl migrate` moves either service, and a fleet selector is added to the screens. The plan fixes no machine for StarFleet Command; the first route setup decides.
