@@ -1,0 +1,294 @@
+// Sectors, remote exec and remote files (plan task 32). FleetCommand calls each
+// herdr-core machine a Sector. This wraps herdr-core's machine list, run on a
+// machine, exec on a machine and the file read, write and edit methods over the
+// typed client (src/herdr/client.ts), and adds `fleetctl sector ls` and
+// `fleetctl exec --on <sector>`. Nothing here starts, stops or reconfigures a
+// core; only what the caller asks to run or write changes anything.
+// Standard library only.
+import {
+  createHcClient,
+  type HcClient,
+  HcError,
+  HcRpcError,
+} from "./herdr/client.ts";
+import {
+  type ConnectOptions,
+  connectHc,
+  HcCoreNotRunningError,
+  type HcSession,
+} from "./herdr/transport.ts";
+import type {
+  Edit,
+  FileReadResult,
+  FileResult,
+  MachineExecResult,
+  MachineListResult,
+  RunResult,
+} from "./herdr/types.ts";
+
+export const SECTOR_USAGE = "Usage: fleetctl sector ls [--json]";
+export const EXEC_USAGE =
+  "Usage: fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]";
+
+/** Where a request runs: the Sector's name, or nothing for this core's own machine. */
+export interface SectorTarget {
+  on?: string | null;
+  cwd?: string | null;
+}
+
+/** The machines this core has added, exactly as `hc machine ls --json` returns them. */
+export function listSectors(client: HcClient): Promise<MachineListResult> {
+  return client.call("machine.list", {});
+}
+
+export interface ExecOptions extends SectorTarget {
+  /** Seconds before the program is ended (core default 60, at most 600). */
+  timeout?: number | null;
+  env?: Record<string, string>;
+  /** Bytes for its standard input. */
+  input?: Uint8Array | null;
+}
+
+export interface ExecOutcome {
+  code: number | null;
+  signal: number | null;
+  ms: number;
+  stdout: Uint8Array;
+  stderr: Uint8Array;
+  timedOut: boolean;
+  truncated: boolean;
+}
+
+function decode(b64: string): Uint8Array {
+  return new Uint8Array(Buffer.from(b64, "base64"));
+}
+
+function toOutcome(r: MachineExecResult): ExecOutcome {
+  return {
+    code: r.code ?? null,
+    signal: r.signal ?? null,
+    ms: r.ms,
+    stdout: decode(r.stdout),
+    stderr: decode(r.stderr),
+    timedOut: r.timed_out,
+    truncated: r.truncated,
+  };
+}
+
+function execParams(o: ExecOptions) {
+  return {
+    on: o.on ?? null,
+    cwd: o.cwd ?? null,
+    timeout: o.timeout ?? null,
+    ...(o.env === undefined ? {} : { env: o.env }),
+    ...(o.input == null
+      ? {}
+      : { input: Buffer.from(o.input).toString("base64") }),
+  };
+}
+
+/** Run a program as given (no shell) on a Sector, without a terminal. */
+export async function execOnSector(
+  client: HcClient,
+  argv: string[],
+  o: ExecOptions = {},
+): Promise<ExecOutcome> {
+  if (argv.length === 0) throw new HcError("exec needs a program to run");
+  return toOutcome(
+    await client.call("machine.exec", { argv, ...execParams(o) }),
+  );
+}
+
+/** Run a shell line in the Sector's own shell, without a terminal. */
+export async function execLineOnSector(
+  client: HcClient,
+  line: string,
+  o: ExecOptions = {},
+): Promise<ExecOutcome> {
+  return toOutcome(
+    await client.call("machine.exec", { line, ...execParams(o) }),
+  );
+}
+
+/** Start a program in a new terminal on a Sector (`terminal.run` with `on`). Changes state: the caller decides. */
+export function runOnSector(
+  client: HcClient,
+  argv: string[],
+  o: SectorTarget & { wait?: boolean; name?: string | null } = {},
+): Promise<RunResult> {
+  return client.call("terminal.run", {
+    argv,
+    on: o.on ?? null,
+    cwd: o.cwd ?? null,
+    ...(o.wait === undefined ? {} : { wait: o.wait }),
+    ...(o.name == null ? {} : { name: o.name }),
+  });
+}
+
+/** Read a text file on a Sector: lines from `offset`, at most `limit`. */
+export function readSectorFile(
+  client: HcClient,
+  path: string,
+  o: SectorTarget & { offset?: number | null; limit?: number | null } = {},
+): Promise<FileReadResult> {
+  return client.call("file.read", {
+    path,
+    on: o.on ?? null,
+    cwd: o.cwd ?? null,
+    offset: o.offset ?? null,
+    limit: o.limit ?? null,
+  });
+}
+
+/** Write a file on a Sector, making missing folders; swapped in whole. */
+export function writeSectorFile(
+  client: HcClient,
+  path: string,
+  data: Uint8Array | string,
+  o: SectorTarget = {},
+): Promise<FileResult> {
+  const bytes = typeof data === "string" ? Buffer.from(data, "utf8") : data;
+  return client.call("file.write", {
+    path,
+    data: Buffer.from(bytes).toString("base64"),
+    on: o.on ?? null,
+    cwd: o.cwd ?? null,
+  });
+}
+
+/** Replace exact text in a file on a Sector; all edits are made or none. */
+export function editSectorFile(
+  client: HcClient,
+  path: string,
+  edits: Edit[],
+  o: SectorTarget = {},
+): Promise<FileResult> {
+  return client.call("file.edit", {
+    path,
+    edits,
+    on: o.on ?? null,
+    cwd: o.cwd ?? null,
+  });
+}
+
+export interface SectorCommandOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  /** Raw output for `exec`: the program's own bytes. Default: process.stdout. */
+  writeOut?: (bytes: Uint8Array) => void;
+  writeErr?: (bytes: Uint8Array) => void;
+  /** How to reach the core; tests pass a fake. Default: connectHc. */
+  connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+  connectOptions?: ConnectOptions;
+}
+
+function errorBody(e: unknown): { kind: string; message: string } {
+  if (e instanceof HcCoreNotRunningError)
+    return { kind: "core_not_running", message: e.message };
+  if (e instanceof HcRpcError)
+    return { kind: e.kind ?? "rpc_error", message: e.message };
+  if (e instanceof HcError) return { kind: "hc_error", message: e.message };
+  return { kind: "error", message: e instanceof Error ? e.message : String(e) };
+}
+
+async function withClient(
+  o: SectorCommandOptions,
+  json: boolean,
+  fn: (client: HcClient) => Promise<number>,
+): Promise<number> {
+  let session: HcSession | undefined;
+  try {
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    return await fn(client);
+  } catch (e) {
+    const body = errorBody(e);
+    if (json) o.err(JSON.stringify({ error: body }));
+    else o.err(`${body.kind}: ${body.message}`);
+    return 1;
+  } finally {
+    session?.close();
+  }
+}
+
+/** `fleetctl sector ls [--json]`: --json prints what `hc machine ls --json` prints. */
+export async function runSectorCommand(
+  args: string[],
+  o: SectorCommandOptions,
+): Promise<number> {
+  if (args[0] !== "ls") {
+    o.err(SECTOR_USAGE);
+    return 1;
+  }
+  const rest = args.slice(1);
+  for (const a of rest)
+    if (a !== "--json") {
+      o.err(`unknown option ${a}`);
+      o.err(SECTOR_USAGE);
+      return 1;
+    }
+  const json = rest.includes("--json");
+  return withClient(o, json, async (client) => {
+    const list = await listSectors(client);
+    if (json) o.out(JSON.stringify(list));
+    else if (list.machines.length === 0) o.out("no sectors added");
+    else
+      for (const m of list.machines)
+        o.out(`${m.name.padEnd(24)} ${m.state.padEnd(12)} ${m.target}`);
+    return 0;
+  });
+}
+
+/** `fleetctl exec --on <sector> -- <program> [args...]`: print what it wrote, exit with its code. */
+export async function runExecCommand(
+  args: string[],
+  o: SectorCommandOptions,
+): Promise<number> {
+  const dash = args.indexOf("--");
+  const flags = dash < 0 ? args : args.slice(0, dash);
+  const argv = dash < 0 ? [] : args.slice(dash + 1);
+  let on: string | undefined;
+  let cwd: string | undefined;
+  let timeout: number | undefined;
+  let line = false;
+  for (let i = 0; i < flags.length; i++) {
+    const a = flags[i] as string;
+    const value = (name: string): string | undefined =>
+      a === name ? flags[++i] : a.slice(name.length + 1);
+    if (a === "--line") line = true;
+    else if (a === "--on" || a.startsWith("--on=")) on = value("--on");
+    else if (a === "--cwd" || a.startsWith("--cwd=")) cwd = value("--cwd");
+    else if (a === "--timeout" || a.startsWith("--timeout=")) {
+      const n = Number(value("--timeout"));
+      if (!Number.isFinite(n) || n <= 0) {
+        o.err("--timeout needs a positive number of seconds");
+        o.err(EXEC_USAGE);
+        return 1;
+      }
+      timeout = n;
+    } else {
+      o.err(`unknown option ${a}`);
+      o.err(EXEC_USAGE);
+      return 1;
+    }
+  }
+  if (on === undefined || on === "" || argv.length === 0) {
+    o.err(EXEC_USAGE);
+    return 1;
+  }
+  return withClient(o, false, async (client) => {
+    const opts: ExecOptions = { on, cwd, timeout };
+    const r = line
+      ? await execLineOnSector(client, argv.join(" "), opts)
+      : await execOnSector(client, argv, opts);
+    (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
+    (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
+    if (r.timedOut) {
+      o.err(`exec on ${on} timed out after ${r.ms} ms`);
+      return 124;
+    }
+    if (r.code != null) return r.code;
+    return r.signal != null ? 128 + r.signal : 1;
+  });
+}

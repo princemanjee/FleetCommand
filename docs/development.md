@@ -229,3 +229,14 @@ The command exits 0 when the mod loads cleanly. On Windows, `<path-to-herdr-app>
 `src/herdr/terminal.ts` wraps the `terminal.*` methods of the typed client: `run`, `send`, `read`, `wait`, `keys`, `kill`, `remove` (`terminal.rm`) and `label`, built with `createTerminalOps(client)` over any object that has the client's `call`. A program is always started from an argument list: `run(argv, options)` sends `argv` and never the core's `line` parameter, which would run text through that machine's shell. A string, an empty list, a non-string item or a `line` option is refused with `HcArgvError` before anything is sent. Note that the core treats an `argv[0]` that names a template as a template run. `wait` defaults to a 5 second check-in (`ended: false`, `reason: timeout`, the terminal keeps running); the session's request timeout must be longer than the wait you ask for.
 
 The integration test (`test/terminal.test.ts`, helper `test/private-core.ts`) starts its own core in a private `HC_SESSION` with its own state folder (`%LOCALAPPDATA%` on Windows, `XDG_STATE_HOME` under `/tmp` elsewhere, so the socket path stays below macOS's 104 bytes), starts a program, sends it a line, reads the line back, presses keys, waits for the exit code, removes the terminal, and then stops the private core and deletes its folder. It never touches the default session, and it skips itself where there is no `hc` program. The check is the same command in PowerShell and zsh: `bun test test/terminal.test.ts`.
+
+## Sectors, remote exec and remote files
+
+FleetCommand calls each herdr-core machine a Sector. `src/sector.ts` wraps, over the typed client, the machine list, run on a machine (`terminal.run` with `on`), exec on a machine (`machine.exec`) and the file read, write and edit methods (`file.read`, `file.write`, `file.edit`), each taking the Sector's name as `on`.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl sector ls [--json]` | List the Sectors the core knows. `--json` prints what `hc machine ls --json` prints. |
+| `fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]` | Run the program on that Sector without a terminal, print exactly what it wrote, and exit with its code (128 plus the signal when a signal ended it, 124 on a timeout). `--line` joins the words into one line for that machine's shell. |
+
+Neither command creates, signals or removes a terminal; with no core running they exit 1 with `core_not_running`. The unit tests use a fake core; the live tests ask the real core read-only and skip themselves when no core runs or no Sector is connected. The check, the same command in PowerShell and zsh: `bun test test/sector.test.ts`. By hand, on either machine: `bun run fleetctl sector ls --json` should equal `hc machine ls --json`, and `bun run fleetctl exec --on <sector> -- git --version` should print that Sector's git version.
