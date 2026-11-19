@@ -60,6 +60,9 @@ export type AgentState =
 /** The label that marks a terminal as an agent and names its class. */
 export const CLASS_LABEL = "fleet.class";
 
+/** On an agent: the address of the tunnel terminal it reaches its model server through. */
+export const TUNNEL_LABEL = "fleet.tunnel";
+
 export const SHIP_CLASSES: readonly ShipClass[] = [
   {
     name: "claude-code",
@@ -85,6 +88,8 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     modelFlag: "--model",
     cheapModel: "gpt-5.1-codex-mini",
     trustPrompts: [
+      // The wording of the folder prompt in Codex 0.170; the first option is "Trust and continue".
+      { text: "Trust this folder?", keys: ["enter"] },
       {
         text: "Do you trust the contents of this directory",
         keys: ["enter"],
@@ -119,10 +124,15 @@ export function findShipClass(
 /** The argument list that starts the class: program first, no shell involved. */
 export function buildArgv(
   cls: ShipClass,
-  opts: { model?: string; extraArgs?: readonly string[] } = {},
+  opts: {
+    model?: string;
+    extraArgs?: readonly string[];
+    /** A program path to use in place of the class's own. */
+    program?: string;
+  } = {},
 ): string[] {
   return [
-    cls.program,
+    opts.program ?? cls.program,
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
     ...(opts.extraArgs ?? []),
@@ -154,6 +164,10 @@ export interface LaunchOptions {
   /** Sent once the agent is idle. */
   message?: string;
   extraArgs?: string[];
+  /** A program path to use in place of the class's own (a private install). */
+  program?: string;
+  /** Environment for the program, on top of the class's own. */
+  env?: Record<string, string>;
   labels?: Record<string, string>;
   /** How long to wait for the agent to become idle. Default 60000 ms. */
   readyTimeoutMs?: number;
@@ -251,7 +265,9 @@ export async function launchAgent(
   const run = await ops.run(buildArgv(cls, opts), {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
-    ...(cls.env === undefined ? {} : { env: cls.env }),
+    ...(cls.env === undefined && opts.env === undefined
+      ? {}
+      : { env: { ...cls.env, ...opts.env } }),
     labels: { ...opts.labels, [CLASS_LABEL]: cls.name },
     no_parent: true,
     no_notify: true,
@@ -324,14 +340,26 @@ export async function launchAgent(
   return launched;
 }
 
-/** End the agent's program and remove its terminal. Safe on one already gone. */
+/**
+ * End the agent's program and remove its terminal, and the tunnel it was given
+ * (see TUNNEL_LABEL), if any. Safe on one already gone.
+ */
 export async function closeAgent(
   client: Pick<HcClient, "call">,
   address: string,
 ): Promise<void> {
   const ops = createTerminalOps(client);
+  const tunnel = (
+    await client
+      .call("terminal.get", { terminal: address })
+      .catch(() => undefined)
+  )?.labels?.[TUNNEL_LABEL];
   const t = await ops.kill(address);
   if (t.state === "finished") await ops.remove(address);
+  if (tunnel !== undefined) {
+    const k = await ops.kill(tunnel).catch(() => undefined);
+    if (k?.state === "finished") await ops.remove(tunnel);
+  }
 }
 
 export interface AgentRow {

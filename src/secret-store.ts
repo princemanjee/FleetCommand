@@ -248,7 +248,7 @@ export async function shareSecret(
 // Command line
 
 export const SECRET_USAGE = [
-  "Usage: fleetctl secret set <name> <value> [--kind <kind>] [--agent <agent>]",
+  "Usage: fleetctl secret set <name> <value|-> [--kind <kind>] [--agent <agent>]  (- reads the value from standard input)",
   "       fleetctl secret get <name>",
   "       fleetctl secret list [--json]",
   "       fleetctl secret remove <name>",
@@ -263,6 +263,14 @@ export interface SecretCommandOptions {
   platform?: Platform;
   /** The value store the command talks to; defaults to the OS's own. */
   backend?: SecretBackend;
+  /** Reads standard input for `secret set <name> -`; defaults to the process's own. */
+  stdin?: () => Promise<string>;
+}
+
+async function readProcessStdin(): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 interface ParsedSecretArgs {
@@ -339,7 +347,10 @@ export async function runSecretCommand(
       if (parsed.positional.length !== 2)
         throw new SecretError(SECRET_USAGE[0] as string);
       const name = parsed.positional[0] as string;
-      const value = parsed.positional[1] as string;
+      let value = parsed.positional[1] as string;
+      // "-" takes the value from standard input, so it never sits on a command line.
+      if (value === "-")
+        value = (await (o.stdin ?? readProcessStdin)()).replace(/\r?\n$/, "");
       await storeSecret(name, value, {
         ...opts,
         kind: parsed.kind,

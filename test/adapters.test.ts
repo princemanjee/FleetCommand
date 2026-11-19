@@ -339,7 +339,9 @@ describe("launching against a scripted client", () => {
   test("close kills, then removes the finished terminal", async () => {
     const { client, calls } = scripted([term()]);
     await closeAgent(client, "t9");
+    // it first reads the terminal, for a tunnel label (a local route, plan task 123)
     expect(calls.map((c) => c.method)).toEqual([
+      "terminal.get",
       "terminal.kill",
       "terminal.rm",
     ]);

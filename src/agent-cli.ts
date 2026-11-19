@@ -11,6 +11,12 @@ import {
   listAgents,
   SHIP_CLASSES,
 } from "./adapters.ts";
+import {
+  type LocalRoute,
+  LocalRouteError,
+  launchLocalAgent,
+  readRouteSettings,
+} from "./local-route.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -21,6 +27,7 @@ import {
 
 export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
+       fleetctl agent launch codex --local [--local-server URL] [--local-model M] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
@@ -47,8 +54,43 @@ interface Parsed {
   flags: Map<string, string | true>;
 }
 
-const VALUE_FLAGS = new Set(["name", "cwd", "model", "message"]);
-const SWITCHES = new Set(["json", "all"]);
+const VALUE_FLAGS = new Set([
+  "name",
+  "cwd",
+  "model",
+  "message",
+  "local-server",
+  "local-model",
+  "local-key",
+  "local-on",
+  "local-program",
+]);
+const SWITCHES = new Set(["json", "all", "local"]);
+
+/** A local route from the flags over the fleet home settings; null when --local is not asked for. */
+function routeFromFlags(flags: Map<string, string | true>): LocalRoute | null {
+  const str = (k: string) =>
+    typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;
+  const given = [...flags.keys()].some((k) => k.startsWith("local-"));
+  if (!flags.has("local") && !given) return null;
+  const saved = readRouteSettings() ?? {};
+  const server = str("local-server") ?? saved.server;
+  const keyName = str("local-key") ?? saved.keyName;
+  const model = str("local-model") ?? str("model") ?? saved.model;
+  if (server === undefined || model === undefined || keyName === undefined)
+    throw new LocalRouteError(
+      "a local route needs a server, a model and a key name: pass --local-server, --local-model and --local-key, or put server, model and key in local-route.json in the fleet home",
+    );
+  const on = str("local-on") ?? saved.on;
+  const program = str("local-program") ?? saved.program;
+  return {
+    server,
+    model,
+    keyName,
+    ...(on === undefined ? {} : { on }),
+    ...(program === undefined ? {} : { program }),
+  };
+}
 
 function parse(args: string[]): Parsed | string {
   const positional: string[] = [];
@@ -116,6 +158,7 @@ export async function runAgentCommand(
   try {
     const cls =
       verb === "launch" ? findShipClass(positional[0] as string) : null;
+    const route = verb === "launch" ? routeFromFlags(flags) : null;
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
     await client.hello();
@@ -130,12 +173,36 @@ export async function runAgentCommand(
     } else if (cls) {
       const str = (k: string) =>
         typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;
-      const r = await launchAgent(client, cls, {
+      const launchOpts = {
         cwd: str("cwd"),
         name: str("name"),
         model: str("model"),
         message: str("message"),
-      });
+      };
+      if (route !== null) {
+        const r = await launchLocalAgent(client, cls, route, launchOpts);
+        if (json)
+          o.out(
+            JSON.stringify(
+              {
+                address: r.address,
+                class: r.class,
+                answered: r.answered,
+                route: r.route,
+                tunnel: r.tunnel,
+                ledger_id: r.ledgerId,
+              },
+              null,
+              2,
+            ),
+          );
+        else
+          o.out(
+            `launched ${r.class} as ${r.address} on the local model ${r.route.model}`,
+          );
+        return 0;
+      }
+      const r = await launchAgent(client, cls, launchOpts);
       if (json)
         o.out(
           JSON.stringify(
