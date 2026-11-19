@@ -4,14 +4,59 @@ import { CharterError, loadCharter } from "./charter.ts";
 import { berthMain } from "./berth-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { LedgerError } from "./ledger.ts";
+import { ReportError, report } from "./report.ts";
 import { getVersion } from "./version.ts";
+
+const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
+
+async function runReport(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const rest: string[] = [];
+  let key: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--key") {
+      key = args[++i];
+      if (key === undefined) {
+        err(REPORT_USAGE);
+        return 1;
+      }
+    } else if (a.startsWith("--key=")) key = a.slice(6);
+    else rest.push(a);
+  }
+  if (rest.length !== 2) {
+    err(REPORT_USAGE);
+    return 1;
+  }
+  try {
+    const r = await report({
+      state: rest[0] as string,
+      line: rest[1] as string,
+      key,
+    });
+    out(`reported ${rest[0]}: ${r.record.id}`);
+    if (r.mirrorError)
+      err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
+    return 0;
+  } catch (e) {
+    if (e instanceof ReportError || e instanceof LedgerError) {
+      err(`fleetctl report: ${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+}
 
 /** Run the command line and return the process exit code. */
 export function main(
   args: string[],
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
-): number {
+): number | Promise<number> {
   if (args.includes("--version") || args.includes("-v")) {
     out(getVersion());
     return 0;
@@ -54,6 +99,7 @@ export function main(
       throw e;
     }
   }
+  if (args[0] === "report") return runReport(args.slice(1), out, err);
   if (args[0] === "spacedock") {
     const sub = args[1];
     if (sub === "ls" || sub === "list") {
@@ -78,11 +124,11 @@ export function main(
     return 1;
   }
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>]",
   );
   return args.length === 0 ? 0 : 1;
 }
 
 if (import.meta.main) {
-  process.exit(main(process.argv.slice(2)));
+  process.exit(await main(process.argv.slice(2)));
 }

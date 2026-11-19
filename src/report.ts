@@ -1,0 +1,145 @@
+// `fleetctl report <state> <line> [--key <slug>]` (plan task P2.SS3.SH2.T2): a Commander
+// reports its status by appending one record to its spacedock's event ledger. Run from a
+// Commander berth (a git worktree under `.fleet/spacedock/`); the spacedock is found with git.
+// Standard library only.
+import { spawnSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import {
+  appendEvent,
+  type AppendResult,
+  type LedgerOptions,
+} from "./ledger.ts";
+import {
+  isAbsolutePath,
+  joinPath,
+  normalizePath,
+  type Platform,
+} from "./paths.ts";
+
+export const REPORT_KIND = "ship.report";
+
+/** The states a Commander can report. */
+export const REPORT_STATES = [
+  "working",
+  "needs-decision",
+  "blocked",
+  "paused",
+  "done",
+  "failed",
+] as const;
+export type ReportState = (typeof REPORT_STATES)[number];
+
+/** Closes the open record that carries the same key. */
+export const RESOLVED = "resolved";
+
+/** A decision, blocker or wait stays open until a `resolved` record with its key lands. */
+export const KEYED_OPEN: readonly string[] = [
+  "needs-decision",
+  "blocked",
+  "paused",
+];
+
+export const MAX_LINE = 500;
+export const KEY_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+export class ReportError extends Error {}
+
+export interface ReportInput {
+  state: string;
+  line: string;
+  key?: string;
+}
+
+export interface ReportOptions extends LedgerOptions {
+  /** Folder to resolve the spacedock from. Default: the current folder. */
+  cwd?: string;
+}
+
+export interface ReportResult extends AppendResult {
+  root: string;
+}
+
+/** Check the input; throws {@link ReportError} naming what is wrong. */
+export function validateReport(input: ReportInput): void {
+  const { state, line, key } = input;
+  if (
+    state !== RESOLVED &&
+    !(REPORT_STATES as readonly string[]).includes(state)
+  )
+    throw new ReportError(
+      `unknown state "${state}"; expected one of ${[...REPORT_STATES, RESOLVED].join(", ")}`,
+    );
+  if (line.trim() === "") throw new ReportError("the status line is empty");
+  if (/[\r\n]/.test(line))
+    throw new ReportError("the status line must be a single line");
+  if (line.length > MAX_LINE)
+    throw new ReportError(
+      `the status line is longer than ${MAX_LINE} characters`,
+    );
+  if (key !== undefined && !KEY_PATTERN.test(key))
+    throw new ReportError(
+      `invalid key "${key}"; use lower-case letters, digits, "." "_" "-", starting with a letter or digit, up to 64 characters`,
+    );
+  if (state === RESOLVED && key === undefined)
+    throw new ReportError("resolved needs --key naming the record it closes");
+}
+
+function git(cwd: string, args: string[]): string | undefined {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.error || r.status !== 0) return undefined;
+  return r.stdout.trim();
+}
+
+/**
+ * Find the spacedock a berth belongs to. In a linked worktree the common git directory is
+ * the spacedock's own `.git`, so its parent is the spacedock root; in the spacedock itself
+ * the top level is the root.
+ */
+export function resolveSpacedock(
+  cwd: string,
+  platform: Platform = process.platform as Platform,
+  home?: string,
+): { root: string; berth: string | undefined } {
+  const p = { platform, home };
+  const start = normalizePath(cwd, p);
+  if (!existsSync(start) || !statSync(start).isDirectory())
+    throw new ReportError(`not a folder: ${cwd}`);
+  const top = git(start, ["rev-parse", "--show-toplevel"]);
+  if (!top) throw new ReportError(`not inside a git repository: ${cwd}`);
+  const common = git(start, ["rev-parse", "--git-common-dir"]);
+  if (!common) throw new ReportError("git did not report its common directory");
+  const commonAbs = isAbsolutePath(common, p)
+    ? normalizePath(common, p)
+    : joinPath(p, normalizePath(top, p), common);
+  const root = normalizePath(joinPath(p, commonAbs, ".."), p);
+  const topN = normalizePath(top, p);
+  const fold = (s: string) => (platform === "win32" ? s.toLowerCase() : s);
+  const berth =
+    fold(topN) === fold(root)
+      ? undefined
+      : (topN.replaceAll("\\", "/").split("/").pop() ?? undefined);
+  return { root, berth };
+}
+
+/** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
+export async function report(
+  input: ReportInput,
+  o: ReportOptions = {},
+): Promise<ReportResult> {
+  validateReport(input);
+  const { root, berth } = resolveSpacedock(o.cwd ?? ".", o.platform, o.home);
+  const data: Record<string, unknown> = {
+    state: input.state,
+    line: input.line,
+  };
+  if (input.key !== undefined) data.key = input.key;
+  if (input.state === RESOLVED) data.status = "resolved";
+  else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
+    data.status = "open";
+  const res = await appendEvent(
+    root,
+    { kind: REPORT_KIND, actor: berth, data },
+    o,
+  );
+  return { ...res, root };
+}

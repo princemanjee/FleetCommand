@@ -96,3 +96,9 @@ The check runs against sample repositories in a temporary directory, the same co
 - The charter may set `location` in its `[berth]` table to keep berths outside the repository; berths then live at `<location>/cmd-<task>/`. A relative value is taken from the repository root, `~` is expanded, and the table may be absent. Use forward slashes. Only this key is read here; `fleetctl charter check` validates the charter.
 
 The check runs against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/berth.test.ts --timeout 120000`. The default `bun run test` already allows that long, because creating a repository's first commit takes several seconds on some machines.
+
+## Commander status reporting
+
+`fleetctl report <state> <line> [--key <slug>]` is how a Commander reports its status. Run it from the Commander's berth (a worktree under `.fleet/spacedock/`); the spacedock is found with git (the parent of the common git directory) and exactly one `ship.report` record is appended to its event ledger (and mirrored), with `data.state`, `data.line`, the berth name as `actor` and, when given, `data.key`. `state` is one of `working`, `needs-decision`, `blocked`, `paused`, `done`, `failed`. A `needs-decision`, `blocked` or `paused` record with a key is stored as `status: "open"`; `fleetctl report resolved <line> --key <slug>` appends the `status: "resolved"` record that closes it. An unknown state, an empty or multi-line or over-long line, a bad key, a `resolved` without a key, or a folder outside a git repository exits non-zero and writes nothing.
+
+The check runs it against throwaway repositories with berths in a temporary directory, the same command in PowerShell and zsh: `bun test test/report.test.ts`.
