@@ -1,6 +1,6 @@
 // Plan task 45, proof run: dispatch a trivial Task to a real Claude Code Commander in a
 // private herdr-core, with the cheapest model, and watch it work and go idle; then check
-// the labels `hc get` shows and close everything. A real launch costs model tokens, so this
+// the labels `hc get` shows and tear it down (plan task 46). A real launch costs model tokens, so this
 // runs only when FLEET_PROOF_LAUNCH is set (`1`, or a list that includes `claude-code`),
 // and only where `claude` is installed. Codex is not proven (docs/ship-classes.md).
 // The same command on macOS and Windows:
@@ -17,7 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeAgent, findShipClass, listAgents } from "../src/adapters.ts";
-import { listBerths, returnBerth } from "../src/berth.ts";
+import { listBerths } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -25,6 +25,8 @@ import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { importPlan, type Plan } from "../src/plan-store.ts";
+import { report } from "../src/report.ts";
+import { teardownTask } from "../src/teardown.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 let base = "";
@@ -91,25 +93,6 @@ const PLAN: Plan = {
 function git(cwd: string, ...args: string[]): void {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
-}
-
-/** Remove the berth. The program was just closed; Windows can hold its folder a moment longer. */
-async function discardBerth(repo: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      returnBerth(repo, "E1.F1.S1.T1", {
-        home: base,
-        force: true,
-        discard: true,
-      });
-      return;
-    } catch (e) {
-      // The first attempt removed it after all: the folder was only locked a moment.
-      if (attempt > 1 && String(e).includes("no berth for task")) return;
-      if (attempt >= 5) throw e;
-      await new Promise((x) => setTimeout(x, 1000));
-    }
-  }
 }
 
 describe.skipIf(!selected || !installed || hc === undefined)(
@@ -194,9 +177,23 @@ describe.skipIf(!selected || !installed || hc === undefined)(
           "herdr.tab": "E1.F1.S1.T1",
         });
       } finally {
-        await closeAgent(client, r.address);
+        // The Commander reports done, then the real teardown closes the live harness and
+        // removes its berth (plan task 46); a failure there still closes the terminal.
+        try {
+          await report(
+            { state: "done", line: "proof run finished" },
+            { cwd: r.berth.path, home: base, mirrorDir: null },
+          );
+          await teardownTask(
+            client,
+            { task: "E1.F1.S1.T1", repo },
+            { home: base, ledger: { home: base, mirrorDir: null } },
+          );
+        } catch (e) {
+          await closeAgent(client, r.address).catch(() => undefined);
+          throw e;
+        }
       }
-      await discardBerth(repo);
       expect(seen).toContain("working");
       expect(seen.at(-1)).toBe("idle");
       expect(await listAgents(client, { all: true })).toEqual([]);
