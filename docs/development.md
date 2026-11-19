@@ -36,7 +36,7 @@ Local: `bun run verify:sectors` runs `bun install && bun run check` here and, th
 
 ## Commission
 
-`fleetctl commission [path]` (default `.`) creates `.fleet/` at the root of the git repository containing `path`: the charter `ops.toml`, the `ships/`, `spacedock/` and `ledger/` folders, and `palace/` with only a pointer to Memory Alpha. It adds `/.fleet/` to the repository's exclude file, found with `git rev-parse --git-path info/exclude`, so it is right in a linked worktree. A second run changes nothing and says so. It refuses, with a non-zero exit, a path outside a git repository.
+`fleetctl commission [path]` (default `.`) creates `.fleet/` at the root of the git repository containing `path`: the charter `ops.toml`, the `ships/`, `spacedock/` and `ledger/` folders, and `palace/` with only a pointer to Memory Alpha. It adds `/.fleet/` to the repository's exclude file, found with `git rev-parse --git-path info/exclude`, so it is right in a linked worktree. It also registers the spacedock's name and absolute path in the fleet home registry; running it twice changes nothing and does not duplicate the registry entry. It refuses, with a non-zero exit, a path outside a git repository.
 
 The check runs it against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/commission.test.ts`.
 
@@ -64,3 +64,24 @@ TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and
 `src/ledger.ts` appends schema-versioned JSON lines (`v`, `id`, `ts`, `kind`, optional `actor` and `data`) to `.fleet/ledger/events.jsonl` under an exclusive-create lock file with stale-lock recovery, and keeps a byte-identical mirror at `<mirrorDir>/events.jsonl`. The mirror folder is a parameter; its default comes from `defaultMirrorDir` until the fleet home is defined.
 
 The check starts 8 separate processes that write 500 records each and requires 4,000 valid lines and an identical mirror. It is the same command in PowerShell and zsh: `bun test test/ledger.test.ts`.
+
+## Fleet home and spacedock registry
+
+Each Sector (machine) is its own fleet (decision D17), recorded in a per-user fleet home:
+
+| Operating system | Fleet home location |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\FleetCommand` (fallback `~/AppData/Local/FleetCommand`) |
+| macOS | `~/Library/Application Support/FleetCommand` |
+| Linux / other | `${XDG_DATA_HOME:-~/.local/share}/fleetcommand` |
+
+The `FLEET_HOME` environment variable overrides the fleet home location on all platforms so tests and isolated runs use temporary directories and never touch real user configuration.
+
+The fleet home records:
+- `settings.json`: the fleet's settings, including `fleet_name`, `starfleet_command` (the StarFleet Command instance it uses) and `memory_alpha_sector` (the Sector hosting Memory Alpha, defaulting to `windows` per decision D17).
+- `fleet.name`: the fleet's name.
+- `spacedocks.json`: the registry of commissioned spacedocks, storing each spacedock's name and native absolute path.
+
+`fleetctl spacedock ls [--json]` lists the registered spacedocks. Passing `--json` outputs a JSON array of spacedock records with `name`, `path`, `exists` and `missing` flags. It flags any spacedock whose folder has been deleted or moved.
+
+The check runs against sample repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/fleet-home.test.ts`.

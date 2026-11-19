@@ -2,6 +2,7 @@
 import { homedir } from "node:os";
 import { CharterError, loadCharter } from "./charter.ts";
 import { CommissionError, commission } from "./commission.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import { getVersion } from "./version.ts";
 
 /** Run the command line and return the process exit code. */
@@ -51,7 +52,32 @@ export function main(
       throw e;
     }
   }
-  out("Usage: fleetctl --version | commission [path] | charter check [path]");
+  if (args[0] === "spacedock") {
+    const sub = args[1];
+    if (sub === "ls" || sub === "list") {
+      const rest = args.slice(2);
+      const isJson = rest.includes("--json");
+      const list = listSpacedocks();
+      if (isJson) {
+        out(JSON.stringify(list, null, 2));
+      } else {
+        if (list.length === 0) {
+          out("no spacedocks registered");
+        } else {
+          for (const s of list) {
+            const flag = s.exists ? "" : " (missing)";
+            out(`${s.name.padEnd(20)} ${s.path}${flag}`);
+          }
+        }
+      }
+      return 0;
+    }
+    err("Usage: fleetctl spacedock ls [--json]");
+    return 1;
+  }
+  out(
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json]",
+  );
   return args.length === 0 ? 0 : 1;
 }
 

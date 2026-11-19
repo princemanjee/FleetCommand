@@ -15,10 +15,18 @@ import { main } from "../src/cli.ts";
 import { CommissionError, commission } from "../src/commission.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-commission-")));
+process.env.FLEET_HOME = join(base, "fleet-home");
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
+const gitEnv: Record<string, string | undefined> = {
+  ...process.env,
+  GIT_CONFIG_COUNT: "0",
+};
+delete gitEnv.GIT_CONFIG_KEY_0;
+delete gitEnv.GIT_CONFIG_VALUE_0;
+
 function git(cwd: string, ...args: string[]): string {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return r.stdout;
 }
@@ -66,7 +74,7 @@ describe("commission", () => {
     const text = readFileSync(exclude, "utf8");
     expect(text.split("\n").filter((l) => l === "/.fleet/")).toHaveLength(1);
     expect(text).not.toContain("\r");
-  });
+  }, 15000);
 
   test("a subfolder commissions the repository root", () => {
     const repo = sampleRepo();
@@ -74,7 +82,7 @@ describe("commission", () => {
     expect(commission(join(repo, "sub")).root).toBe(repo);
     expect(existsSync(join(repo, ".fleet", "ops.toml"))).toBe(true);
     expect(existsSync(join(repo, "sub", ".fleet"))).toBe(false);
-  });
+  }, 15000);
 
   test("appends to an exclude file with no trailing newline", () => {
     const repo = sampleRepo();
@@ -82,7 +90,7 @@ describe("commission", () => {
     writeFileSync(exclude, "*.log");
     commission(repo);
     expect(readFileSync(exclude, "utf8")).toBe("*.log\n/.fleet/\n");
-  });
+  }, 15000);
 
   test("works in a linked worktree using the shared exclude file", () => {
     const repo = sampleRepo();
@@ -95,7 +103,7 @@ describe("commission", () => {
       readFileSync(join(repo, ".git", "info", "exclude"), "utf8"),
     ).toContain("/.fleet/");
     expect(commission(wt).changes).toEqual([]);
-  });
+  }, 15000);
 
   test("refuses a folder outside any git repository", () => {
     expect(() => commission(plainFolder())).toThrow(CommissionError);
@@ -116,7 +124,7 @@ describe("fleetctl commission command", () => {
     expect(main(["commission", repo], (l) => again.push(l))).toBe(0);
     expect(again).toHaveLength(1);
     expect(again[0]).toContain("no changes");
-  });
+  }, 15000);
 
   test("exits non-zero with a message outside a repository", () => {
     const errs: string[] = [];

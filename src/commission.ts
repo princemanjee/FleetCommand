@@ -15,6 +15,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import { registerSpacedock, repoName } from "./fleet-home.ts";
 
 export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
@@ -34,6 +35,7 @@ export class CommissionError extends Error {}
 export interface CommissionOptions {
   platform?: Platform;
   home?: string;
+  fleetHome?: string;
 }
 
 export interface CommissionResult {
@@ -122,5 +124,25 @@ export function commission(
     writeFileSync(exclude, `${existing}${lead}${EXCLUDE_ENTRY}\n`);
     changes.push(`added ${EXCLUDE_ENTRY} to the repository exclude file`);
   }
+  let name = repoName(root, platform);
+  const opsFile = joinPath(p, silo, "ops.toml");
+  if (existsSync(opsFile)) {
+    const text = readFileSync(opsFile, "utf8");
+    const m = /^\s*name\s*=\s*["']([^"']+)["']/m.exec(text);
+    if (m?.[1]) name = m[1].trim();
+  }
+  const reg = registerSpacedock({
+    platform,
+    home: opts.home,
+    fleetHome: opts.fleetHome,
+    spacedock: {
+      name,
+      path: root,
+    },
+  });
+  if (reg.registered) {
+    changes.push("registered spacedock in fleet home registry");
+  }
+
   return { root, changes };
 }

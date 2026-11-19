@@ -1,0 +1,249 @@
+// Fleet home and spacedock registry layer (plan task P2.SS3.SH1.T2).
+//
+// Each Sector (machine) is its own fleet (decision D17), with a fleet home on each
+// machine containing its settings, fleet name, and spacedock registry. Standard library only.
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, hostname } from "node:os";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { sectorOf } from "./verify-sectors.ts";
+
+export const FLEET_HOME_ENV = "FLEET_HOME";
+
+export interface FleetHomeOptions {
+  platform?: Platform;
+  home?: string;
+  env?: Record<string, string | undefined>;
+  fleetHome?: string;
+}
+
+/**
+ * Determine the fleet home location for the given platform and environment.
+ * Can be overridden by the FLEET_HOME environment variable or opts.fleetHome.
+ * Otherwise adheres to operating system conventions:
+ * - Windows: %LOCALAPPDATA%\FleetCommand (fallback ~/AppData/Local/FleetCommand)
+ * - macOS: ~/Library/Application Support/FleetCommand
+ * - Linux / other: ${XDG_DATA_HOME:-~/.local/share}/fleetcommand
+ */
+export function getFleetHome(opts: FleetHomeOptions = {}): string {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const env = opts.env ?? process.env;
+  const p = { platform, home: opts.home ?? homedir() };
+
+  const override = opts.fleetHome ?? env[FLEET_HOME_ENV];
+  if (override !== undefined && override.trim() !== "") {
+    return normalizePath(override, p);
+  }
+
+  if (platform === "win32") {
+    const localAppData = env.LOCALAPPDATA;
+    if (localAppData !== undefined && localAppData.trim() !== "") {
+      return joinPath(p, normalizePath(localAppData, p), "FleetCommand");
+    }
+    return joinPath(p, p.home, "AppData", "Local", "FleetCommand");
+  }
+
+  if (platform === "darwin") {
+    return joinPath(
+      p,
+      p.home,
+      "Library",
+      "Application Support",
+      "FleetCommand",
+    );
+  }
+
+  const xdgData = env.XDG_DATA_HOME;
+  if (xdgData !== undefined && xdgData.trim() !== "") {
+    return joinPath(p, normalizePath(xdgData, p), "fleetcommand");
+  }
+  return joinPath(p, p.home, ".local", "share", "fleetcommand");
+}
+
+export interface FleetSettings {
+  schema_version: number;
+  fleet_name: string;
+  name?: string;
+  starfleet_command: string | null;
+  memory_alpha_sector: string;
+}
+
+export function defaultFleetSettings(
+  platform: Platform = process.platform as Platform,
+): FleetSettings {
+  const sector = sectorOf(platform);
+  let host: string | undefined;
+  try {
+    host = hostname();
+  } catch {
+    host = undefined;
+  }
+  const name = sector ?? host ?? "fleet";
+  return {
+    schema_version: 1,
+    fleet_name: name,
+    name,
+    starfleet_command: null,
+    memory_alpha_sector: "windows",
+  };
+}
+
+export function readFleetSettings(homeDir: string): FleetSettings | null {
+  const p = { platform: process.platform as Platform };
+  const file = joinPath(p, homeDir, "settings.json");
+  if (!existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(
+      readFileSync(file, "utf8"),
+    ) as Partial<FleetSettings>;
+    const fleet_name = parsed.fleet_name ?? parsed.name ?? "fleet";
+    return {
+      schema_version: parsed.schema_version ?? 1,
+      fleet_name,
+      name: fleet_name,
+      starfleet_command: parsed.starfleet_command ?? null,
+      memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeFleetSettings(
+  homeDir: string,
+  settings: FleetSettings,
+): void {
+  mkdirSync(homeDir, { recursive: true });
+  const p = { platform: process.platform as Platform };
+  const file = joinPath(p, homeDir, "settings.json");
+  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+
+  const nameFile = joinPath(p, homeDir, "fleet.name");
+  writeFileSync(nameFile, `${settings.fleet_name}\n`);
+}
+
+export function ensureFleetHome(opts: FleetHomeOptions = {}): {
+  homeDir: string;
+  settings: FleetSettings;
+} {
+  const homeDir = getFleetHome(opts);
+  mkdirSync(homeDir, { recursive: true });
+  let settings = readFleetSettings(homeDir);
+  if (!settings) {
+    const platform = opts.platform ?? (process.platform as Platform);
+    settings = defaultFleetSettings(platform);
+    writeFleetSettings(homeDir, settings);
+  }
+  return { homeDir, settings };
+}
+
+export interface SpacedockEntry {
+  name: string;
+  path: string;
+  registered_at?: string;
+}
+
+export interface SpacedockRecord extends SpacedockEntry {
+  exists: boolean;
+  missing: boolean;
+  gone: boolean;
+}
+
+export function readSpacedockRegistry(homeDir: string): SpacedockEntry[] {
+  const p = { platform: process.platform as Platform };
+  const file = joinPath(p, homeDir, "spacedocks.json");
+  if (!existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeSpacedockRegistry(
+  homeDir: string,
+  entries: SpacedockEntry[],
+): void {
+  mkdirSync(homeDir, { recursive: true });
+  const p = { platform: process.platform as Platform };
+  const file = joinPath(p, homeDir, "spacedocks.json");
+  writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`);
+}
+
+export interface RegisterSpacedockOptions extends FleetHomeOptions {
+  spacedock: {
+    name: string;
+    path: string;
+  };
+}
+
+export interface RegisterResult {
+  registered: boolean;
+  entry: SpacedockEntry;
+  homeDir: string;
+}
+
+export function repoName(root: string, platform?: Platform): string {
+  const norm = normalizePath(root, {
+    platform: platform ?? (process.platform as Platform),
+  });
+  const parts = norm.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? "spacedock";
+}
+
+export function registerSpacedock(
+  opts: RegisterSpacedockOptions,
+): RegisterResult {
+  const { homeDir } = ensureFleetHome(opts);
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home };
+  const normalizedPath = normalizePath(opts.spacedock.path, p);
+
+  const entries = readSpacedockRegistry(homeDir);
+  const existing = entries.find(
+    (e) => normalizePath(e.path, p) === normalizedPath,
+  );
+  if (existing) {
+    return { registered: false, entry: existing, homeDir };
+  }
+
+  const entry: SpacedockEntry = {
+    name: opts.spacedock.name,
+    path: normalizedPath,
+    registered_at: new Date().toISOString(),
+  };
+  entries.push(entry);
+  writeSpacedockRegistry(homeDir, entries);
+  return { registered: true, entry, homeDir };
+}
+
+export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
+  const homeDir = getFleetHome(opts);
+  const entries = readSpacedockRegistry(homeDir);
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home };
+
+  return entries.map((e) => {
+    const norm = normalizePath(e.path, p);
+    let isDir = false;
+    try {
+      isDir = existsSync(norm) && statSync(norm).isDirectory();
+    } catch {
+      isDir = false;
+    }
+    return {
+      name: e.name,
+      path: norm,
+      registered_at: e.registered_at,
+      exists: isDir,
+      missing: !isDir,
+      gone: !isDir,
+    };
+  });
+}
