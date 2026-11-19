@@ -367,3 +367,28 @@ describe("live core (read-only)", () => {
     expect(c.stdout.join("")).toMatch(/^git version \d/);
   });
 });
+
+describe("main routing", () => {
+  test("--version after -- belongs to the program, not fleetctl", async () => {
+    const { main } = await import("../src/cli.ts");
+    const err: string[] = [];
+    // No core is reachable through an unused session: the command must reach exec
+    // (and fail to connect) instead of printing the fleetctl version.
+    const prev = process.env.HC_SESSION;
+    process.env.HC_SESSION = `fc-t32-none-${process.pid}`;
+    const out: string[] = [];
+    try {
+      const code = await main(
+        ["exec", "--on", "m", "--", "git", "--version"],
+        (l) => out.push(l),
+        (l) => err.push(l),
+      );
+      expect(code).toBe(1);
+      expect(out).toEqual([]);
+      expect(err.join("\n")).toContain("core_not_running");
+    } finally {
+      if (prev === undefined) delete process.env.HC_SESSION;
+      else process.env.HC_SESSION = prev;
+    }
+  });
+});

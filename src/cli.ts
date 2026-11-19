@@ -65,7 +65,9 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
-  if (args.includes("--version") || args.includes("-v")) {
+  // Words after `--` belong to a program fleetctl runs (`exec --on m -- git --version`).
+  const own = args.includes("--") ? args.slice(0, args.indexOf("--")) : args;
+  if (own.includes("--version") || own.includes("-v")) {
     out(getVersion());
     return 0;
   }
