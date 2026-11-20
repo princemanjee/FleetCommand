@@ -25,6 +25,7 @@ import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { REPORT_KIND } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
+import { VICE_FINDING_KIND } from "./vice-admiral.ts";
 import { classifyWake } from "./wake.ts";
 
 const PLAT = { platform: process.platform as Platform };
@@ -69,7 +70,11 @@ export function wakeFromRecord(
   spacedock: string,
   record: LedgerRecord,
 ): WakeEntry | undefined {
-  if (record.kind !== REPORT_KIND && record.kind !== SHIP_STATUS_KIND)
+  if (
+    record.kind !== REPORT_KIND &&
+    record.kind !== SHIP_STATUS_KIND &&
+    record.kind !== VICE_FINDING_KIND
+  )
     return undefined;
   const state = record.data?.state;
   const text = record.data?.line;
@@ -84,6 +89,10 @@ export function wakeFromRecord(
     ...(record.kind === SHIP_STATUS_KIND &&
     typeof record.data?.ship === "string"
       ? { ship: record.data.ship }
+      : {}),
+    ...(record.kind === VICE_FINDING_KIND &&
+    typeof record.data?.item === "string"
+      ? { ship: record.data.item }
       : {}),
     state,
     line: text,

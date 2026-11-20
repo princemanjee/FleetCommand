@@ -2,6 +2,7 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 import { readFileSync, writeFileSync } from "node:fs";
 import { LedgerError } from "./ledger.ts";
+import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -62,8 +63,12 @@ const VALUE_FLAGS: Record<string, string[]> = {
   block: [],
   import: [],
   export: [],
+  health: [],
 };
-const BOOL_FLAGS: Record<string, string[]> = { import: ["replace"] };
+const BOOL_FLAGS: Record<string, string[]> = {
+  import: ["replace"],
+  health: ["json", "record"],
+};
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
@@ -73,6 +78,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan show|start|done|block <id>",
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
   "       fleetctl task add|list|show|set|start|done|block ...   (the same verbs, tasks only; task add takes --parent but no --level)",
+  "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -212,7 +218,7 @@ export async function runPlanCommand(
     group === "plan"
       ? Object.keys(VALUE_FLAGS)
       : Object.keys(VALUE_FLAGS).filter(
-          (v) => v !== "import" && v !== "export",
+          (v) => v !== "import" && v !== "export" && v !== "health",
         );
   if (verb === undefined || !allowed.includes(verb)) {
     for (const l of PLAN_USAGE) o.err(l);
@@ -258,6 +264,25 @@ export async function runPlanCommand(
           writeFileSync(file, text);
           o.out(`exported to ${file}`);
         }
+        return 0;
+      }
+      case "health": {
+        expectPositional(p, verb, 0);
+        requirePlan(root, so);
+        if (p.flags.get("record") === true) await monitorSpacedock(root, so);
+        const health = computeHealth(root, so);
+        if (p.flags.get("json") === true)
+          o.out(JSON.stringify(health, null, 2));
+        else
+          for (const l of pad(
+            health.items.map((i) => [
+              i.id,
+              i.rank,
+              i.ready ? "ready" : "not ready",
+              i.title,
+            ]),
+          ))
+            o.out(l);
         return 0;
       }
       case "list": {

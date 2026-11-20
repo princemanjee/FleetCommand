@@ -46,6 +46,7 @@ import {
   scanStale,
 } from "./stale.ts";
 import { verifySpacedock } from "./pr-verify.ts";
+import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
   enqueueWake,
@@ -211,6 +212,8 @@ export interface WatchOptions {
   staleScanMs?: number;
   /** How often open pull requests are verified on both machines; `null` never. Default 60 s. */
   verifyMs?: number | null;
+  /** How often the Vice Admiral monitors run (no model); `null` never. Default 30 s. */
+  monitorMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -360,6 +363,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastScan = Date.now();
   const tracker: StaleTracker = new Map();
   let lastVerify = 0;
+  let lastMonitor = 0;
   let verifying: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
@@ -396,6 +400,20 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           lastVerify = Date.now();
           verifying = undefined;
         });
+      }
+      // The Vice Admiral monitors are plain code: readiness, gates and drift, written to the
+      // ledger only when something changed; the next ledger pass classifies what they wrote.
+      if (
+        o.monitorMs !== null &&
+        Date.now() - lastMonitor >= (o.monitorMs ?? 30_000)
+      ) {
+        lastMonitor = Date.now();
+        for (const s of listSpacedocks({ fleetHome: o.fleetHome }))
+          await monitorSpacedock(s.path).catch((e) =>
+            o.log?.(
+              `vice admiral ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          );
       }
       if (Date.now() - lastBeat > 2000) {
         if (!ownsLock(paths, token)) {
