@@ -150,6 +150,9 @@ export interface SpacedockEntry {
   name: string;
   path: string;
   registered_at?: string;
+  /** Set by `fleetctl spacedock set`. */
+  desc?: string;
+  status?: "active" | "paused";
 }
 
 export interface SpacedockRecord extends SpacedockEntry {
@@ -246,6 +249,8 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
       name: e.name,
       path: norm,
       registered_at: e.registered_at,
+      ...(e.desc !== undefined ? { desc: e.desc } : {}),
+      ...(e.status !== undefined ? { status: e.status } : {}),
       exists: isDir,
       missing: !isDir,
       gone: !isDir,

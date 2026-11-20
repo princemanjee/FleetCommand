@@ -6,8 +6,8 @@
       "hpOutput": "text: the agent's name",
       "fleetctl": "fleetctl agent join <name> [--role <role>] [--class <class>] [--risk <level>]",
       "output": "text: the agent's name",
-      "status": "planned",
-      "note": "the roster entry behind the screen's agent page (role, app, risk, machine access); today agent launch starts a terminal but the roster is not stored"
+      "status": "implemented",
+      "note": "the roster entry behind the screen's agent page (role, class, risk), kept in the fleet home's agents.json; agent launch still starts the terminal"
     },
     {
       "hp": "agent rm",
@@ -15,8 +15,8 @@
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl agent rm <name>",
       "output": "text: removed <name>",
-      "status": "planned",
-      "note": "closes the agent's terminal and removes the roster entry; agent close alone keeps the roster"
+      "status": "implemented",
+      "note": "removes the roster entry; the terminal is closed with agent close"
     },
     {
       "hp": "agent set",
@@ -24,8 +24,8 @@
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl agent set <name> [--risk <level>] [--lead on|off] [--autorestart on|off] [--desc <text>]",
       "output": "text: ok",
-      "status": "planned",
-      "note": "the same roster fields (risk, lead, autorestart, machine access); the machine access joins spacedock attach when it lands"
+      "status": "implemented",
+      "note": "the same roster fields (risk, lead, autorestart, desc); the machine access joins spacedock attach when it lands"
     },
     {
       "hp": "approve",
@@ -157,10 +157,10 @@
       "hp": "project set",
       "args": "",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl spacedock set <name> [--desc <text>] [--status active|paused]",
+      "fleetctl": "fleetctl spacedock set <name> [--name <new>] [--desc <text>] [--status active|paused]",
       "output": "text: ok",
-      "status": "planned",
-      "note": "rename and pause; today pausing means closing the agents (agent close), and the registry holds name and path"
+      "status": "implemented",
+      "note": "rename, describe and pause, stored in the spacedock registry; pausing does not close the agents (agent close does)"
     },
     {
       "hp": "reject",
@@ -231,8 +231,8 @@
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl source add <name> [--kind <kind>] [--url <url>] [--branch <branch>] [--secret <name>] [--local <path>] [--vm <machine:/path>]",
       "output": "text: ok",
-      "status": "planned",
-      "note": "the registry of the repositories and paths a task may work in; today a berth works in the spacedock's own repository"
+      "status": "implemented",
+      "note": "the registry of the repositories and paths a task may work in, per spacedock; the spacedock's own repository and its berths are always the default source (source ls)"
     },
     {
       "hp": "source set",
@@ -240,7 +240,7 @@
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl source set <name> [same options]",
       "output": "text: ok",
-      "status": "planned",
+      "status": "implemented",
       "note": "edits a registered source"
     },
     {

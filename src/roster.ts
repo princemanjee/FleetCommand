@@ -1,0 +1,229 @@
+// The agent roster (plan task 66): the named agents of this fleet, kept in the fleet home's
+// `agents.json` (role, Ship Class, risk, lead, autorestart, card). `agent join|set|list|rm|lead|card`.
+// Terminals stay with `agent ls|launch|close`. Standard library only.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { flagString, parseArgs } from "./args.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import { joinPath, type Platform } from "./paths.ts";
+
+export const ROSTER_USAGE = `Usage: fleetctl agent join <name> [--role R] [--class C] [--risk LEVEL] [--json]
+       fleetctl agent set <name> [--risk LEVEL] [--lead on|off] [--autorestart on|off] [--desc TEXT] [--json]
+       fleetctl agent list [--json]
+       fleetctl agent rm <name>
+       fleetctl agent lead [<name>] [--json]
+       fleetctl agent card [<name>] [--skills a,b] [--desc TEXT] [--json]`;
+
+export const RISK_LEVELS = ["low", "medium", "high"] as const;
+
+export interface RosterAgent {
+  name: string;
+  role: string | null;
+  class: string | null;
+  risk: string;
+  lead: boolean;
+  autorestart: boolean;
+  desc: string;
+  skills: string[];
+  joined_at: string;
+}
+
+export class RosterError extends Error {}
+
+function rosterFile(): string {
+  return joinPath(
+    { platform: process.platform as Platform },
+    getFleetHome(),
+    "agents.json",
+  );
+}
+
+export function readRoster(): RosterAgent[] {
+  const file = rosterFile();
+  if (!existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    return Array.isArray(parsed) ? (parsed as RosterAgent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRoster(list: RosterAgent[]): void {
+  mkdirSync(getFleetHome(), { recursive: true });
+  writeFileSync(rosterFile(), `${JSON.stringify(list, null, 2)}\n`);
+}
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function need(list: RosterAgent[], name: string): RosterAgent {
+  const a = list.find((x) => x.name === name);
+  if (!a) throw new RosterError(`no agent named ${name}`);
+  return a;
+}
+
+function onOff(flag: string, v: string): boolean {
+  if (v === "on") return true;
+  if (v === "off") return false;
+  throw new RosterError(`--${flag} takes on or off, got ${v}`);
+}
+
+function risk(v: string): string {
+  if (!(RISK_LEVELS as readonly string[]).includes(v))
+    throw new RosterError(`--risk takes ${RISK_LEVELS.join(", ")}, got ${v}`);
+  return v;
+}
+
+export function joinAgent(
+  name: string,
+  o: { role?: string; class?: string; risk?: string } = {},
+): RosterAgent {
+  if (!NAME.test(name)) throw new RosterError(`invalid agent name: ${name}`);
+  const list = readRoster();
+  if (list.some((a) => a.name === name))
+    throw new RosterError(`agent ${name} already joined`);
+  const agent: RosterAgent = {
+    name,
+    role: o.role ?? null,
+    class: o.class ?? null,
+    risk: o.risk !== undefined ? risk(o.risk) : "medium",
+    lead: false,
+    autorestart: false,
+    desc: "",
+    skills: [],
+    joined_at: new Date().toISOString(),
+  };
+  list.push(agent);
+  writeRoster(list);
+  return agent;
+}
+
+export function setLead(list: RosterAgent[], name: string): void {
+  for (const a of list) a.lead = a.name === name;
+}
+
+export function runRosterCommand(
+  sub: string,
+  args: string[],
+  io: { out: (l: string) => void; err: (l: string) => void },
+): number {
+  const { out, err } = io;
+  const p = parseArgs(
+    args,
+    ["role", "class", "risk", "lead", "autorestart", "desc", "skills"],
+    ["json"],
+  );
+  if (p.error) {
+    err(`fleetctl agent ${sub}: ${p.error}`);
+    return 1;
+  }
+  const json = p.flags.has("json");
+  const name = p.positional[0];
+  const fail = (m: string) => {
+    err(`fleetctl agent ${sub}: ${m}`);
+    return 1;
+  };
+  try {
+    switch (sub) {
+      case "join": {
+        if (name === undefined || p.positional.length !== 1)
+          return fail("a name is needed");
+        const a = joinAgent(name, {
+          role: flagString(p.flags, "role"),
+          class: flagString(p.flags, "class"),
+          risk: flagString(p.flags, "risk"),
+        });
+        out(json ? JSON.stringify(a, null, 2) : a.name);
+        return 0;
+      }
+      case "set": {
+        if (name === undefined || p.positional.length !== 1)
+          return fail("a name is needed");
+        const list = readRoster();
+        const a = need(list, name);
+        const r = flagString(p.flags, "risk");
+        const l = flagString(p.flags, "lead");
+        const ar = flagString(p.flags, "autorestart");
+        const d = flagString(p.flags, "desc");
+        if (r !== undefined) a.risk = risk(r);
+        if (ar !== undefined) a.autorestart = onOff("autorestart", ar);
+        if (d !== undefined) a.desc = d;
+        if (l !== undefined) {
+          if (onOff("lead", l)) setLead(list, name);
+          else a.lead = false;
+        }
+        writeRoster(list);
+        out(json ? JSON.stringify(a, null, 2) : "ok");
+        return 0;
+      }
+      case "list": {
+        const list = readRoster();
+        if (json) out(JSON.stringify(list, null, 2));
+        else if (list.length === 0) out("no agents joined");
+        else
+          for (const a of list)
+            out(
+              `${a.name.padEnd(16)} ${(a.role ?? "-").padEnd(12)} ${(a.class ?? "-").padEnd(10)} risk=${a.risk}${a.lead ? " lead" : ""}`,
+            );
+        return 0;
+      }
+      case "rm":
+      case "remove": {
+        if (name === undefined || p.positional.length !== 1)
+          return fail("a name is needed");
+        const list = readRoster();
+        need(list, name);
+        writeRoster(list.filter((a) => a.name !== name));
+        out(`removed ${name}`);
+        return 0;
+      }
+      case "lead": {
+        const list = readRoster();
+        if (name !== undefined) {
+          need(list, name);
+          setLead(list, name);
+          writeRoster(list);
+        }
+        const lead = list.find((a) => a.lead) ?? null;
+        if (json) out(JSON.stringify({ lead: lead?.name ?? null }, null, 2));
+        else out(lead ? lead.name : "no lead");
+        return 0;
+      }
+      case "card": {
+        const list = readRoster();
+        const skills = flagString(p.flags, "skills");
+        const d = flagString(p.flags, "desc");
+        if (name !== undefined && (skills !== undefined || d !== undefined)) {
+          const a = need(list, name);
+          if (skills !== undefined)
+            a.skills = skills
+              .split(",")
+              .map((s) => s.trim())
+              .filter((s) => s !== "");
+          if (d !== undefined) a.desc = d;
+          writeRoster(list);
+        }
+        const shown = name === undefined ? list : [need(list, name)];
+        const cards = shown.map((a) => ({
+          name: a.name,
+          role: a.role,
+          skills: a.skills,
+          desc: a.desc,
+        }));
+        if (json)
+          out(JSON.stringify(name === undefined ? cards : cards[0], null, 2));
+        else if (cards.length === 0) out("no agents joined");
+        else
+          for (const c of cards)
+            out(
+              `${c.name}: skills ${c.skills.length ? c.skills.join(", ") : "(none)"}${c.desc ? ` | ${c.desc}` : ""}`,
+            );
+        return 0;
+      }
+    }
+  } catch (e) {
+    if (e instanceof RosterError) return fail(e.message);
+    throw e;
+  }
+  err(ROSTER_USAGE);
+  return 1;
+}
