@@ -55,6 +55,8 @@ export interface BridgeLog {
   active_commanders: string[];
   /** The budget shield in US dollars; absent means none. */
   budget?: { shield_usd: number };
+  /** Tasks whose branches were merged into the integration branch, in order. */
+  merged_tasks?: string[];
 }
 
 export interface LogOptions {
@@ -114,6 +116,7 @@ const TOP_KEYS = [
   "commanding_officer",
   "active_commanders",
   "budget",
+  "merged_tasks",
 ];
 
 function isTable(v: unknown): v is TomlTable {
@@ -174,6 +177,11 @@ export function validateBridgeLog(data: TomlTable): string[] {
       else seen.add(t);
     }
   }
+  if (data.merged_tasks !== undefined) {
+    const m = data.merged_tasks;
+    if (!Array.isArray(m) || m.some((t) => typeof t !== "string" || t === ""))
+      out.push("merged_tasks: expected task ids (strings)");
+  }
   if (data.budget !== undefined) {
     const b = data.budget;
     if (!isTable(b)) out.push("budget: expected a table");
@@ -220,6 +228,7 @@ export function serializeBridgeLog(log: BridgeLog): string {
     commanding_officer: log.commanding_officer,
   };
   if (log.budget !== undefined) t.budget = log.budget;
+  if (log.merged_tasks !== undefined) t.merged_tasks = log.merged_tasks;
   const problems = validateBridgeLog(t);
   if (problems.length > 0)
     throw new BridgeLogError(
@@ -374,4 +383,19 @@ export function removeActiveCommander(
       // a log that cannot be read is reported by `ship ls`; a berth return goes on
     }
   }
+}
+
+/** List `task` among the Tasks merged into the Ship's branch; false when the Ship has no log. */
+export function addMergedTask(
+  root: string,
+  sprint: string,
+  task: string,
+  o: LogOptions = {},
+): { found: boolean; changed: boolean; mirrorError?: string } {
+  return change(root, sprint, o, (log) => {
+    const have = log.merged_tasks ?? [];
+    if (have.includes(task)) return false;
+    log.merged_tasks = [...have, task];
+    return true;
+  });
 }

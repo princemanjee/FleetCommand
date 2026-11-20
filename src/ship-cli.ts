@@ -4,11 +4,13 @@ import { BridgeLogError } from "./bridge-log.ts";
 import { BerthError } from "./berth.ts";
 import { LedgerError } from "./ledger.ts";
 import { PlanError } from "./plan-store.ts";
+import { mergeTask } from "./ship-merge.ts";
 import { launchShip, listShips, ShipError } from "./ship.ts";
 
 const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]
-       fleetctl ship show <sprint-id> [--repo <path>]`;
+       fleetctl ship show <sprint-id> [--repo <path>]
+       fleetctl ship merge <task> [--repo <path>]`;
 
 interface Io {
   out: (line: string) => void;
@@ -59,6 +61,24 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
         );
       io.out(
         `launched Ship ${r.log.sprint}: branch ${r.log.branch}, bridge log ${r.file}`,
+      );
+      return 0;
+    }
+    if (sub === "merge") {
+      const p = parse(rest, ["repo"], []);
+      if (p.positional.length !== 1) throw new ShipError(USAGE);
+      const r = await mergeTask(p.repo, p.positional[0] as string, { home });
+      for (const w of r.warnings) io.err(`fleetctl ship: ${w}`);
+      if (r.outcome === "conflict") {
+        io.err(
+          `fleetctl ship: ${r.task} conflicts with ${r.branch} in: ${r.files.join(", ")}; ${r.branch} was not moved`,
+        );
+        return 1;
+      }
+      io.out(
+        r.outcome === "up-to-date"
+          ? `${r.task} is already part of ${r.branch}`
+          : `merged ${r.task} into ${r.branch} (${r.head})`,
       );
       return 0;
     }
