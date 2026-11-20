@@ -12,6 +12,9 @@ import { type Platform, joinPath } from "./paths.ts";
  */
 export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   commission: [],
+  run: [],
+  api: [],
+  git: [],
   charter: ["check"],
   spacedock: ["ls", "list", "show", "set"],
   source: ["add", "set", "ls", "list", "show", "rm", "remove"],

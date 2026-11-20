@@ -240,6 +240,18 @@ The value goes through the OS store only: `set` prints the name and no part of t
 
 The check stores a secret, reads it back, and searches the whole fleet home for the value, finding nothing; it runs against a fake value store, so the tests never write to the real one. One opt-in test, run by setting `FLEETCTL_REAL_SECRET_STORE`, runs the same round trip through the OS's own store under a random throwaway name, confirms the entry in the operating system's own tool, and deletes it afterwards. It is the same command in PowerShell and zsh: `bun test test/secret-store.test.ts`.
 
+### Running with a secret
+
+Three commands use a stored secret without it ever being on a command line (`src/secret-run.ts`). The value is read from the OS store at the moment of the call and handed over in the child's environment or an askpass helper; the child's output is masked, so a program that echoes the value prints `***`.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl run --secret <name>[=<VAR>] [--cwd <dir>] -- <program> [args...]` | Run any program with the value in the environment variable `VAR` (default `FLEET_SECRET_<NAME>`). `--secret` can repeat. The program's exit code is passed on. |
+| `fleetctl api <url> --secret <name> [--method M] [--header 'Name: value'] [--data <text>\|-] [--auth bearer\|basic\|header:<Name>] [--user U]` | Make an HTTP call with the value as a bearer token (default), basic-auth password or named header. The body goes to standard output; a non-2xx answer exits non-zero. |
+| `fleetctl git --secret <name> [--user U] [--cwd <dir>] -- <git args...>` | Run git with the value supplied through an askpass helper: a small script in a private temporary folder that holds no secret and prints the `FLEET_ASKPASS_VALUE` (or `FLEET_ASKPASS_USER`, default `x-access-token`, for a username prompt) of its environment. `GIT_ASKPASS` and `SSH_ASKPASS` point at it (`SSH_ASKPASS_REQUIRE=force`), prompts and other credential helpers are switched off, and the folder is removed afterwards. |
+
+The check is `bun test test/secret-run.test.ts`, the same in PowerShell and zsh: it serves a private bare repository from a local HTTP server that needs the token, clones it through `fleetctl git`, and samples the process list (`ps` on macOS, `Get-CimInstance Win32_Process` on Windows) for the whole clone, finding the repository address but never the token. The Windows half of the plan check is the same test run on Windows.
+
 ### Reaching the core
 
 `connectHc` (`src/herdr/transport.ts`) works out where the core listens without calling `hc` (`src/herdr/endpoint.ts`): `HC_SOCKET` if set; otherwise, inside a core terminal with no `HC_SESSION`, `HC_TERMINAL_SOCKET`; otherwise from the session name (`HC_SESSION`, default `default`): the named pipe `\.\pipe\herdr-core-<user>-<session>.sock` on Windows, `<state>/herdr-core/<session>/<session>.sock` on macOS and Linux (`XDG_STATE_HOME` or `~/.local/state`). It connects there directly, and falls back to `hc connect` over standard input and output only when the socket is there but cannot be used (permission denied, or no answer in time); any other direct failure is reported as it is. When nothing is listening it throws `core_not_running` and runs nothing, because `hc connect` starts a core when none exists: fleetctl never starts or stops a core.
