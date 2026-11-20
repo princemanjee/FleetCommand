@@ -6,13 +6,14 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { hp, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok } from "./lib.js";
+import { hp, isLocalFleet, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
+import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
-const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship" });
+const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null });
 
 export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2 : 4)}`;
 // Share of a shield used, 0..100 (a Ship with no shield has none to use).
@@ -21,11 +22,22 @@ export const shieldColor = (pct) => (pct >= 90 ? BAD : pct >= 70 ? WARN : OK);
 
 function refresh(cx) {
   S.loading = true;
+  const sel = selectedFleet();
   cx.spawn(async (cx) => {
-    const r = await hp(["spend", "panel"], { json: true }, 60000);
+    // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
+    const names = targetFleets(sel, await loadFleetChoices());
+    const got = await Promise.all(names.map(async (fleet) => {
+      const r = await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
+      return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
+    }));
     S.loading = false;
     S.at = Date.now();
-    if (r.ok && r.json) { S.panel = r.json; S.err = null; } else S.err = r.err || "no answer";
+    if (sel !== selectedFleet()) { S.at = 0; cx.notify(); return; }
+    S.sel = sel;
+    const ok = got.filter((g) => g.ok);
+    const bad = got.filter((g) => !g.ok);
+    S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
+    S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
     cx.notify();
   });
 }
@@ -76,14 +88,17 @@ function usageCard(t, agents) {
 }
 
 export function spendView(ws, t, cx) {
-  if (!S.loading && Date.now() - S.at > 30000) refresh(cx);
+  if (!S.loading && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
   const p = S.panel;
-  if (!p) return v_flex().gap(12).child(S.err ? empty(t, `Spend could not be read: ${S.err}`) : skeleton(t, 6));
+  const bar = fleetBar(t, cx, "mp-sp-fleet");
+  if (!p) return v_flex().gap(12).child(bar).child(S.err ? empty(t, `Spend could not be read: ${S.err}`) : skeleton(t, 6));
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(S.by === k ? t.surface : "#00000000").text_color(S.by === k ? t.foreground : t.muted)
     .on_click((_e, cx) => { S.by = k; cx.notify(); }).child(label);
   const groups = p.by[S.by] ?? [];
   return v_flex().gap(12)
+    .child(bar)
+    .when(Boolean(S.err), (e) => e.child(empty(t, `Spend could not be read: ${S.err}`)))
     .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(div().text_size(T.text.xl).font_semibold().child(usd(p.total.cost_usd)))

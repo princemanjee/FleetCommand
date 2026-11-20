@@ -8,7 +8,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, run } from "herdr";
 import { T } from "./tokens.js";
-import { fleetctlBin, parseEngineResult, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+import { fleetctlBin, parseEngineResult, isLocalFleet, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
 export const STATE_COLOR = { working: OK, blocked: WARN, error: BAD, idle: INFO, starting: "#9aa3ad", exited: "#6b6b80", unknown: "#6b6b80" };
@@ -49,7 +50,7 @@ export function topologyRows(fleets) {
     for (const d of arr(f.spacedocks)) {
       rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note: d.exists ? "" : "missing" });
       const agent = (a, depth, role) => rows.push({
-        kind: "agent", depth, key: `a:${a.address}`, address: a.address, color: stateColor(a.state),
+        kind: "agent", depth, key: `a:${a.address}`, address: a.address, fleet: f.name, color: stateColor(a.state),
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
       });
       for (const s of arr(d.ships)) {
@@ -84,10 +85,10 @@ async function refresh(cx) {
 
 export function topologyView(ws, t, cx) {
   if (Date.now() - S.at > 8000 && (!S.loading || Date.now() - S.loading > 90000)) cx.spawn(async (cx2) => { await refresh(cx2 ?? cx); });
-  const rows = topologyRows(S.fleets);
+  const rows = topologyRows(topologyFleets(S.fleets, selectedFleet()));
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
     div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"),
-  );
+  ).child(fleetBar(t, cx, "mp-topo-fleet"));
   if (S.error) root.child(div().id("mp-topology-err").text_size(T.text.sm).text_color(BAD).child(S.error));
   if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Loading…"));
   for (const r of rows) {
@@ -119,6 +120,8 @@ export function topologyView(ws, t, cx) {
     if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : t.dim).child(r.note));
     if (r.kind === "agent") {
       row.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx2) => {
+        // A terminal is focused in the fleet that owns it: only this fleet's terminals are in this window's core.
+        if (!isLocalFleet(r.fleet)) { toast("Fleet topology", `${r.address} belongs to fleet ${r.fleet}; focus it in that Sector's own window`, "warning"); cx2.notify(); return; }
         try { run("pane.focus", { terminal: r.address }); } catch (e) { toast("Fleet topology", `Could not focus ${r.address}`, "error"); }
         cx2.notify();
       });

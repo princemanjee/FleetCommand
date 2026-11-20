@@ -9,6 +9,7 @@
 // Zed / JetBrains project panel (dense 24 px rows, indent guides, speed search), Linear sidebar (counts dim,
 // status = dot), WAI-ARIA APG tree view keyboard: ↑↓ move, → opens a closed node / goes to the first child,
 // ← closes an open node / goes to the parent, Home/End, * expands siblings, type-ahead on letters.
+import { selectedFleet, filterByFleet, showsFleet } from "./fleetsel.js";
 import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
 import { div } from "gpui-kit";
@@ -255,12 +256,13 @@ export class Sidebar {
     let count = 0;
     const dotOf = (la) => (la ? (la.status === "working" ? OK : la.status === "blocked" ? WARN : la.status === "done" ? INFO : "#9aa3ad") : null);
     if (sec === "projects") {
-      const list = this.projects.filter((p) => !p.loose);
+      const list = filterByFleet(this.projects.filter((p) => !p.loose), selectedFleet());
       count = list.length;
       const groups = buildSpacedockGroups(list, q);
       // A sector herdr-core could not reach has no spacedocks to show: say why instead of leaving it out.
       for (const u of unreachableFleets()) {
         if (q && !hit(u.name)) continue;
+        if (!showsFleet(selectedFleet(), u.name)) continue;
         const text = unreachableText(u);
         rows.push({ key: `fl:${u.name}:unreachable`, level: 1, label: text, sec, group: true, fleet: u.name, local: false, exp: null, open: () => {},
           icon: () => iconEl("server", WARN, 13), right: { dot: WARN, tip: text } });

@@ -8,7 +8,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec } from "herdr";
 import { platform } from "process";
-import { fleetctlFor, toast, button, OK, BAD, WARN } from "./lib.js";
+import { fleetBar } from "./fleetsel.js";
+import { fleetctlFor, isLocalFleet, toast, button, OK, BAD, WARN } from "./lib.js";
 import {
   parsePrList, prListArgs, verificationLine, overall, prRef, openArgv,
   officerSignoffText, mergeBlockReason, createPrPanelState, approvePr, clickMergePr, cancelMergePr,
@@ -143,10 +144,11 @@ export function prDetail(t, row, p = null, s = null) {
 }
 
 // The Pull requests tab: the list with a refresh button.
-export function prsView(t, p) {
+export function prsView(t, p, cx = null) {
   return v_flex().gap(12)
+    .child(fleetBar(t, cx, "mp-pr-fleet"))
     .child(h_flex().gap(8).items_center()
-      .child(div().flex_1().text_size(T.text.sm).font_semibold().child("Pull requests"))
+      .child(div().flex_1().text_size(T.text.sm).font_semibold().child(`Pull requests${isLocalFleet(p?.fleet) ? "" : ` · fleet ${p.fleet}`}`))
       .child(button(t, "mp-pr-refresh", "Refresh", (_e, cx) => { loadPrs(cx, p); cx.notify(); }, { small: true })))
     .child(prList(t, p));
 }
