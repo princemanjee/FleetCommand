@@ -63,9 +63,20 @@ import {
 import { holdForMigration, resumeAfterMigration } from "./route-watch.ts";
 import { readSecret, type SecretOptions, storeSecret } from "./secret-store.ts";
 import { sectorOf } from "./verify-sectors.ts";
+import {
+  checkMemorySources,
+  finishMemoryAlpha,
+  MEMORY_SERVICE,
+  MEMORY_STDIN_OPS,
+  type MemoryAgentEnv,
+  memoryAgentOp,
+  type MemoryMigrationState,
+  moveMemoryAlpha,
+  undoMemoryAlpha,
+} from "./migrate-memory.ts";
 
 export const MIGRATE_USAGE =
-  "Usage: fleetctl migrate starfleet-command --to <sector> [--dry-run] [--json] | migrate starfleet-command --copy --to <sector> [--dry-run] | migrate --undo | migrate --finish [--yes]";
+  "Usage: fleetctl migrate starfleet-command --to <sector> [--dry-run] [--json] | migrate starfleet-command --copy --to <sector> [--dry-run] | migrate memory-alpha --to <sector> [--dry-run] [--json] | migrate memory-alpha --check-sources [--approve] [--json] | migrate --undo | migrate --finish [--yes]";
 export const SERVICE = "starfleet-command";
 export const STATE_FILE = "migrate.json";
 /** The secrets that unlock the service, moved between secret stores. */
@@ -110,6 +121,8 @@ export interface AgentEnv {
   /** Seconds the service gets to answer after it starts (default 15). */
   startWaitSeconds?: number;
   now?: () => Date;
+  /** Memory Alpha agent settings when this Sector runs Memory Alpha migration ops. */
+  memory?: MemoryAgentEnv;
 }
 
 type Args = Record<string, string>;
@@ -632,7 +645,24 @@ export function localEndpoint(name: string, a: AgentEnv): Endpoint {
   return {
     name,
     local: true,
-    call: (op, args = {}, input) => agentOp(a, op, args, input),
+    call: (op, args = {}, input) =>
+      op.startsWith("ma-")
+        ? memoryAgentOp(
+            a.memory ?? {
+              home: a.home,
+              env: a.env,
+              fleetHome: a.fleetHome,
+              names: a.names,
+              secrets: a.secrets,
+              freeBytes: a.freeBytes,
+              startWaitSeconds: a.startWaitSeconds,
+              now: a.now,
+            },
+            op,
+            args,
+            input,
+          )
+        : agentOp(a, op, args, input),
   };
 }
 
@@ -695,26 +725,40 @@ export interface MigrationState {
   unreachable: { name: string; reason: string }[];
 }
 
+export type AnyMigrationState = MigrationState | MemoryMigrationState;
+
 function stateFile(fleetHome: string): string {
   return joinPath(native(), fleetHome, STATE_FILE);
 }
 
-export function readMigration(fleetHome: string): MigrationState | null {
+export function readAnyMigration(fleetHome: string): AnyMigrationState | null {
   const f = stateFile(fleetHome);
   if (!existsSync(f)) return null;
   try {
-    return JSON.parse(readFileSync(f, "utf8")) as MigrationState;
+    return JSON.parse(readFileSync(f, "utf8")) as AnyMigrationState;
   } catch {
     return null;
   }
 }
 
-function writeMigration(fleetHome: string, s: MigrationState): void {
+export function readMigration(fleetHome: string): MigrationState | null {
+  const s = readAnyMigration(fleetHome);
+  return s !== null && s.service === SERVICE ? s : null;
+}
+
+export function writeAnyMigration(
+  fleetHome: string,
+  s: AnyMigrationState,
+): void {
   mkdirSync(fleetHome, { recursive: true });
   const f = stateFile(fleetHome);
   const tmp = `${f}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(s, null, 1)}\n`);
   renameSync(tmp, f);
+}
+
+function writeMigration(fleetHome: string, s: MigrationState): void {
+  writeAnyMigration(fleetHome, s);
 }
 
 // ---------------------------------------------------------------------------
@@ -736,15 +780,19 @@ export interface MigrateOptions {
   /** Asked before `--finish` removes the source; default reads a line from standard input. */
   confirm?: (question: string) => Promise<boolean>;
   stdin?: () => Promise<Buffer>;
+  /** Override chunk size in bytes for Memory Alpha resumable copy (tests). */
+  chunkBytes?: number;
 }
 
-interface Flags {
+export interface Flags {
   json: boolean;
   dryRun: boolean;
   undo: boolean;
   finish: boolean;
   copy: boolean;
   yes: boolean;
+  checkSources: boolean;
+  approve: boolean;
   to?: string;
   positional: string[];
   error?: string;
@@ -758,6 +806,8 @@ function parseFlags(args: string[]): Flags {
     finish: false,
     copy: false,
     yes: false,
+    checkSources: false,
+    approve: false,
     positional: [],
   };
   for (let i = 0; i < args.length; i++) {
@@ -768,6 +818,8 @@ function parseFlags(args: string[]): Flags {
     else if (a === "--finish") f.finish = true;
     else if (a === "--copy") f.copy = true;
     else if (a === "--yes") f.yes = true;
+    else if (a === "--check-sources") f.checkSources = true;
+    else if (a === "--approve") f.approve = true;
     else if (a === "--to" || a.startsWith("--to=")) {
       f.to = a === "--to" ? args[++i] : a.slice(5);
       if (f.to === undefined || f.to === "")
@@ -801,10 +853,20 @@ async function runAgent(args: string[], o: MigrateOptions): Promise<number> {
     a[k.slice(2)] = args[i + 1] as string;
   }
   try {
-    const input = ["recv-chunk", "secret-set", "restore"].includes(op)
+    const needsStdin = op.startsWith("ma-")
+      ? MEMORY_STDIN_OPS.includes(op)
+      : ["recv-chunk", "secret-set", "restore"].includes(op);
+    const input = needsStdin
       ? await (o.stdin ?? readProcessStdin)()
       : Buffer.alloc(0);
-    const r = await agentOp({ home: o.home, env: o.env }, op, a, input);
+    const r = op.startsWith("ma-")
+      ? await memoryAgentOp(
+          o.self?.agent.memory ?? { home: o.home, env: o.env },
+          op,
+          a,
+          input,
+        )
+      : await agentOp({ home: o.home, env: o.env }, op, a, input);
     o.out(JSON.stringify(r));
     return 0;
   } catch (e) {
@@ -826,20 +888,43 @@ export async function runMigrate(
   }
   const modes = [f.undo, f.finish].filter(Boolean).length;
   const named = f.positional[0];
+  const validService = named === SERVICE || named === MEMORY_SERVICE;
+  const isCheckSources =
+    named === MEMORY_SERVICE &&
+    f.checkSources &&
+    modes === 0 &&
+    !f.copy &&
+    !f.dryRun;
   if (
     modes > 1 ||
     f.positional.length > 1 ||
-    (named !== undefined && named !== SERVICE) ||
-    (modes === 0 && (named === undefined || f.to === undefined)) ||
-    (modes === 1 && (f.to !== undefined || f.copy || f.dryRun))
+    (named !== undefined && !validService) ||
+    (!isCheckSources &&
+      modes === 0 &&
+      (named === undefined || f.to === undefined)) ||
+    (modes === 1 &&
+      (f.to !== undefined || f.copy || f.dryRun || f.checkSources)) ||
+    ((f.checkSources || f.approve) && !isCheckSources)
   ) {
     o.err(MIGRATE_USAGE);
     return 1;
   }
   const ctx = await openContext(o);
   try {
-    if (f.undo) return await undo(f, o, ctx);
-    if (f.finish) return await finish(f, o, ctx);
+    if (isCheckSources) return await checkMemorySources(f, o, ctx);
+    if (f.undo) {
+      const s = readAnyMigration(ctx.fleetHome);
+      if (s !== null && s.service === MEMORY_SERVICE)
+        return await undoMemoryAlpha(s, f, o, ctx);
+      return await undo(f, o, ctx);
+    }
+    if (f.finish) {
+      const s = readAnyMigration(ctx.fleetHome);
+      if (s !== null && s.service === MEMORY_SERVICE)
+        return await finishMemoryAlpha(s, f, o, ctx, ask);
+      return await finish(f, o, ctx);
+    }
+    if (named === MEMORY_SERVICE) return await moveMemoryAlpha(f, o, ctx);
     return await move(f, o, ctx);
   } catch (e) {
     if (e instanceof MigrateError) {
@@ -853,12 +938,14 @@ export async function runMigrate(
   }
 }
 
-interface Ctx {
+export interface Ctx {
   fleetHome: string;
   own: string[];
   selfName: string;
-  /** The Sector that hosts the service now, and whether it is this machine. */
+  /** The Sector that hosts StarFleet Command now, and whether it is this machine. */
   current: { name: string; local: boolean };
+  /** The Sector that hosts Memory Alpha now, and whether it is this machine. */
+  memoryCurrent: { name: string; local: boolean };
   endpoint(name: string): Promise<Endpoint | null>;
   /** Every Sector a fleet may run in, other than this machine. */
   others(): Promise<string[]>;
@@ -884,6 +971,11 @@ async function openContext(o: MigrateOptions): Promise<Ctx> {
       : (route.sector as string),
     local,
   };
+  const maSector = settings?.memory_alpha_sector ?? "windows";
+  const memoryCurrent = {
+    name: maSector,
+    local: own.includes(maSector) || maSector === selfName,
+  };
   let session: HcSession | undefined;
   let client: HcClient | undefined;
   const core = async (): Promise<HcClient> => {
@@ -898,6 +990,7 @@ async function openContext(o: MigrateOptions): Promise<Ctx> {
     own,
     selfName,
     current,
+    memoryCurrent,
     endpoint: async (name) => {
       if (own.includes(name) || name === selfName)
         return localEndpoint(selfName, selfAgent);
