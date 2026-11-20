@@ -382,6 +382,91 @@ export function normalizePlanItem(item) {
   };
 }
 
+// Derive the fields the screens read from the plan, the berths, the Ship records, the open holds and the
+// readiness report: the plan itself only stores id, level, parent, title, status, desc, ref, after and priority.
+// Dates (created/started/completed), `lease`, `links` and `evidence` have no source in the fleet engine and stay unset,
+// so the screens hide those rows.
+export function buildPlanView(planItems, { ships, berths, holds, health } = {}) {
+  const items = arr(planItems).filter((x) => x && typeof x === "object");
+  const byId = new Map(items.map((x) => [String(x.id), x]));
+  const shipRecs = new Map(arr(ships).map((x) => [String(x.sprint), x]));
+  const berthRecs = new Map(arr(berths).map((x) => [String(x.task), x]));
+  const openHolds = arr(holds);
+  const healthItems = new Map(arr(health?.items).map((x) => [String(x.id), x]));
+  const ancestor = (x, level) => {
+    for (let n = byId.get(String(x.parent ?? "")), i = 0; n && i < 8; n = byId.get(String(n.parent ?? "")), i++) {
+      if (n.level === level) return String(n.id);
+    }
+    return null;
+  };
+  const kidsOf = (id) => items.filter((y) => String(y.parent ?? "") === String(id));
+  const leaves = (id) => kidsOf(id).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id)));
+  const holdsOf = (id) => openHolds.filter((h) => String(h.gates?.id ?? "") === String(id) || String(h.id) === String(id));
+  const unmetAfter = (x) => arr(x.after).filter((d) => byId.get(String(d))?.status !== "done");
+  const blockedReason = (x) => {
+    const own = x.hold?.prompt;
+    if (own) return String(own);
+    const h = x.status === "done" ? null : holdsOf(x.id)[0];
+    if (h?.prompt) return String(h.prompt);
+    if (x.status !== "blocked") return "";
+    const waits = unmetAfter(x);
+    return waits.length ? `waiting for ${waits.join(", ")}` : "";
+  };
+  const progress = (x) => {
+    if (x.status === "done") return 100;
+    if (x.level === "task" || !x.level) return 0;
+    const l = leaves(x.id);
+    return l.length ? Math.round((100 * l.filter((y) => y.status === "done").length) / l.length) : 0;
+  };
+  const enrich = (x) => {
+    const n = normalizePlanItem(x);
+    const berth = berthRecs.get(n.id);
+    const out = { ...n, epic: n.level === "epic" ? null : ancestor(n, "epic"), progress: progress(n) };
+    const reason = blockedReason(n);
+    if (reason) out.blocked_reason = reason;
+    if (berth) {
+      out.worktree = { branch: berth.branch, path: berth.path, machine: "", state: berth.state, head: berth.head };
+      out.agent = berth.state === "in-use" ? "Commander" : out.agent;
+    }
+    return out;
+  };
+  const tasks = items.filter((x) => !x.level || x.level === "task" || x.level === "epic").map(enrich);
+  const taskStatus = (id) => leaves(id).map((y) => y.status);
+  const rank = (x) => healthItems.get(String(x.id)) ?? {};
+  const spaceStations = items.filter((x) => x.level === "feature").map((x) => {
+    const n = enrich(x);
+    const h = rank(x);
+    return { ...n, kind: "feature", ready: Boolean(h.ready), blocked: x.status === "blocked" || taskStatus(x.id).includes("blocked") };
+  });
+  const shipItems = items.filter((x) => x.level === "sprint").map((x) => {
+    const n = enrich(x);
+    const rec = shipRecs.get(n.id);
+    const h = rank(x);
+    const st = taskStatus(n.id);
+    const allDone = st.length > 0 && st.every((v) => v === "done");
+    const landing = x.status === "done" ? "landed" : allDone ? "waiting-for-landing" : rec ? "in-flight" : "";
+    const myHolds = openHolds.filter((hd) => leaves(n.id).some((y) => String(y.id) === String(hd.gates?.id ?? hd.id)) || String(hd.id).startsWith(`${n.id}.`));
+    return {
+      ...n,
+      kind: "sprint",
+      launched: Boolean(rec),
+      branch: rec?.branch ?? "",
+      head: rec?.head ?? "",
+      base: rec?.base ?? "",
+      shipClass: rec?.ship_class ?? "",
+      commandingOfficer: rec?.commanding_officer ?? null,
+      activeCommanders: arr(rec?.active_commanders),
+      mergedTasks: arr(rec?.merged_tasks),
+      ready: Boolean(h.ready),
+      gate: h.gate ?? null,
+      drift: h.drift ?? null,
+      landing,
+      holds: myHolds,
+    };
+  });
+  return { tasks, spaceStations, ships: shipItems };
+}
+
 // Reachable fleets: this fleet first, then each other compatible fleet herdr-core can reach.
 // When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
 export async function listFleets() {
@@ -502,10 +587,16 @@ export async function loadProject(slug) {
   }
   if (!sd) return null;
   const fleet = sd.fleet;
-  const [planRes, showRes, agRes] = await Promise.all([
+  const extra = (cmd, key, rootOpt) =>
+    sd.path ? fleetctlFor(fleet, cmd, { json: true, [rootOpt]: sd.path }, 20000).catch(() => ({ ok: false, json: null })) : Promise.resolve({ ok: false, json: null });
+  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes] = await Promise.all([
     sd.path ? fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000) : Promise.resolve({ ok: false, json: null }),
     fleetctlFor(fleet, ["spacedock", "show", sd.name], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
     fleetctlFor(fleet, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
+    extra(["ship", "ls"], "ships", "repo"),
+    extra(["berth", "ls"], "berths", "repo"),
+    extra(["hold", "list"], "holds", "root"),
+    extra(["plan", "health"], "health", "root"),
   ]);
   let rawPlan = planRes.ok && Array.isArray(planRes.json) ? planRes.json : null;
   if (rawPlan === null && sd.path) {
@@ -513,8 +604,14 @@ export async function loadProject(slug) {
     if (taskRes.ok && Array.isArray(taskRes.json)) rawPlan = taskRes.json;
   }
   const planItems = arr(rawPlan).filter((x) => x && typeof x === "object");
+  const view = buildPlanView(planItems, {
+    ships: shipRes.ok && Array.isArray(shipRes.json) ? shipRes.json : [],
+    berths: berthRes.ok && Array.isArray(berthRes.json) ? berthRes.json : [],
+    holds: holdRes.ok && Array.isArray(holdRes.json) ? holdRes.json : [],
+    health: healthRes.ok && healthRes.json && typeof healthRes.json === "object" ? healthRes.json : null,
+  });
   const sprints = planItems.filter((x) => x.level === "sprint");
-  const tasks = planItems.filter((x) => !x.level || x.level === "task" || x.level === "epic").map(normalizePlanItem);
+  const { tasks, spaceStations, ships } = view;
   const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
   const agentList = agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents);
   return {
@@ -528,6 +625,10 @@ export async function loadProject(slug) {
     agents: agentList,
     planItems,
     sprints,
+    spaceStations,
+    ships,
+    holds: holdRes.ok && Array.isArray(holdRes.json) ? holdRes.json : [],
+    health: healthRes.ok && healthRes.json && typeof healthRes.json === "object" ? healthRes.json : null,
     tasks,
     memory: null,
   };

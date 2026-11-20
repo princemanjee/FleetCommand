@@ -877,3 +877,11 @@ The check is `bun test test/fleet-view-fleetctl-options.test.ts`, which runs the
 ## Fixed bugs
 
 - FleetView events (plan task 130, V6 and V7): the Chat, Mailbox, Dashboard activity and Search screens read HyperView-shaped event records and only for a local spacedock. Both reproduced on current main and are fixed (see FleetView screen helpers).
+## FleetView plan fields
+
+Plan task 131. `loadProject` in `mods/fleet-view/lib.js` reads `fleetctl ship ls`, `berth ls`, `hold list` and `plan health` (all `--json`, for the spacedock's repository) next to `plan list`, and `buildPlanView` derives what the screens read: each task's `epic` (its ancestor Planet), `progress` (100 when done; for a Planet, Space Station or Ship the share of done Tasks beneath it), `blocked_reason` (an open hold's question, else the unmet `after` of a blocked task), and `worktree` (`branch`, `path`, `state`, `head`) and `agent` from the Commander's berth. A spacedock also carries `spaceStations` (readiness and a `blocked` flag), `ships` (launched, branch, commanding officer, readiness, gate, drift, open holds and `landing`: `in-flight`, `waiting-for-landing` or `landed`), `holds` and `health`. The check is `bun test test/fleet-view-plan.test.ts`, the same on macOS and on Windows.
+
+### Fixed bugs
+
+- V8 (task rows lacked `epic`, `agent`, `worktree`, `progress`, `blocked_reason`): fixed as above. `created`, `started`, `completed`, `lease`, `links` and `evidence` have no source in the plan, berths, Ship records or ledger, so they stay unset and the screens hide those rows (the supervisor's lease expiry stays inert). `fleetctl task show --json` is not added.
+- V9 (Space Stations and Ships dropped from the screens): fixed as above; the app-side rendering of the new `spaceStations` and `ships` lists still needs a live look.
