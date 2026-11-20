@@ -16,6 +16,8 @@ export const measure = (key) => (size) => { tourSizes()[key] = { w: size.width, 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+// The disk the status bar measures: the one holding the user's home folder (not fleetctl's current folder).
+export const statsPath = () => String(home() ?? "") || undefined;
 export const fleetctlBin = () => "fleetctl";
 // The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
 // FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
@@ -1090,6 +1092,54 @@ export function fmtTok(n) {
   if (n < 1000) return String(Math.round(n));
   if (n < 1e6) return `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}K`;
   return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M`;
+}
+// Agents are fleet-wide in fleetctl (one registry per fleet home), and every spacedock of a fleet carries
+// the same list. Fleet-wide counts and lists take each agent once: [{ p, a }] with the first spacedock.
+export function fleetAgents(projects) {
+  const seen = new Set();
+  const out = [];
+  for (const p of projects ?? []) {
+    for (const a of p?.agents ?? []) {
+      const k = p.loose ? `loose\0${p.slug}` : `${p.fleet ?? "local"}\0${a.name}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ p, a });
+    }
+  }
+  return out;
+}
+
+// `fleetctl usage --json` is per day and provider ({days:[{agents:{claude:{...}}}]}), not per agent name.
+// Totals per provider, in the shape the screens read ({engine, input, output, cache_read, cache_write, sessions, last}).
+export function usageByEngine(report) {
+  const out = {};
+  for (const d of arr(report?.days)) {
+    for (const [engine, u] of Object.entries(d?.agents ?? {})) {
+      const t = (out[engine] ??= { engine, input: 0, output: 0, cache_read: 0, cache_write: 0, sessions: 0, last: null });
+      t.input += Number(u?.input) || 0;
+      t.output += Number(u?.output) || 0;
+      t.cache_read += Number(u?.cacheRead) || 0;
+      t.cache_write += Number(u?.cacheWrite) || 0;
+      if (!t.last || String(d.day) > t.last) t.last = String(d.day);
+    }
+  }
+  return out;
+}
+// Provider totals for one spacedock's folder (`fleetctl usage --json --repo <path>`), or null when the call fails.
+export async function loadUsageByEngine(project) {
+  const r = await hp(["usage"], { ...(isLocalFleet(project?.fleet) ? {} : { fleet: project.fleet }), json: true, repo: project?.path || undefined }, 120000);
+  return r.ok && r.json ? usageByEngine(r.json) : null;
+}
+// Local processor, memory and disk (`fleetctl stats --json --path <home>`): the disk is the home folder's, not the app's current folder.
+export const loadLocalStats = () => hp(["stats"], { json: true, path: statsPath() }, 15000);
+// The usage of one agent: its provider's totals, but only when it is the one agent of that provider
+// in the list (the logs do not say which agent wrote what).
+export function agentUsageFrom(byEngine, agents, name) {
+  const a = arr(agents).find((x) => x.name === name);
+  if (!a) return null;
+  const engine = a.app === "codex" || a.class === "codex" ? "codex" : "claude";
+  if (arr(agents).filter((x) => (x.app === "codex" || x.class === "codex" ? "codex" : "claude") === engine).length !== 1) return null;
+  return byEngine?.[engine] ?? null;
 }
 export const usageTotal = (u) => (u ? (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write || 0) : 0);
 

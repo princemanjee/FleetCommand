@@ -118,6 +118,12 @@ export async function createTaskInSpacedock(sd, values = {}, extra = {}) {
   return { ok: true, id: parseAddedId(r.out), parent: sprint.id, fleet, spacedock: sd.name, path: sd.path, epic: false };
 }
 
+// Agents belong to the fleet, not to a spacedock: a name already joined is shared by every spacedock of that fleet.
+export function joinErr(err, name, fleet) {
+  if (!/already joined/i.test(String(err ?? ""))) return err;
+  return `${name} is already an agent of ${isLocalFleet(fleet) ? "this fleet" : `fleet ${fleet}`}. Agents are fleet-wide, so every spacedock of that fleet already has ${name}; pick another name.`;
+}
+
 // Join one agent (or a team) into the fleet that owns the chosen spacedock.
 export async function createAgentInSpacedock(sd, values = {}, teamRows = null) {
   if (!sd) return { ok: false, err: "Choose a spacedock first." };
@@ -143,7 +149,7 @@ export async function createAgentInSpacedock(sd, values = {}, teamRows = null) {
         class: toShipClass(a.app),
         risk,
       });
-      if (!r.ok) return { ok: false, err: r.err };
+      if (!r.ok) return { ok: false, err: joinErr(r.err, a.name, fleet) };
       const joinedName = r.out.split(/\r?\n/).pop().trim() || a.name;
       joined.push({ ...a, risk, name: joinedName });
     }
@@ -158,7 +164,7 @@ export async function createAgentInSpacedock(sd, values = {}, teamRows = null) {
     class: toShipClass(values.app),
     risk,
   });
-  if (!r.ok) return { ok: false, err: r.err };
+  if (!r.ok) return { ok: false, err: joinErr(r.err, name, fleet) };
   const joinedName = r.out.split(/\r?\n/).pop().trim() || name;
   return { ok: true, joined: [{ name: joinedName, role, app: values.app ?? "claude", risk }], fleet, spacedock: sd.name };
 }

@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, meter, fmtBytes, fmtTime, hp, loadMachines, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD } from "./lib.js";
+import { demo, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -87,7 +87,7 @@ export class Status {
     this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await hp(["stats"], { json: true }, 15000);
+        const r = await loadLocalStats();
         let cpu, ramUsed, ramTotal, diskUsed, diskTotal;
         if (r.ok && r.json && typeof r.json === "object") {
           const d = r.json;

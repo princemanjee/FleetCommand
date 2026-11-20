@@ -16,7 +16,7 @@ import { theme, shared, setShared, run, settings, keys } from "herdr";
 import {
   listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
-  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf,
+  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
@@ -83,7 +83,7 @@ const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
 
 // Every agent of every project (loose agents too), by name: [{ p, a }].
-export const allAgents = (projects) => projects.flatMap((p) => (p.agents ?? []).map((a) => ({ p, a })))
+export const allAgents = (projects) => fleetAgents(projects)
   .sort((x, y) => x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
 
 // The last view of each mode (shared "mp.modeView"): clicking the mode's icon goes back there.

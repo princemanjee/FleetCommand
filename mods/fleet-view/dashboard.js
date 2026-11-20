@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, fleetAgents, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
 } from "./lib.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -368,7 +368,7 @@ function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onC
     .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
 function tiles(t, G, X, cw) {
-  const agentsAll = S.projects.reduce((n, p) => n + p.agents.length, 0);
+  const agentsAll = fleetAgents(S.projects).length;
   const stats = vmStats(), M = S.machines;
   const up = M.filter((m) => stats[m.name]?.ok);
   const avgCpu = up.length ? Math.round(up.reduce((s, m) => s + (stats[m.name].cpu ?? 0), 0) / up.length) : null;

@@ -229,7 +229,7 @@
       "hp": "stats",
       "args": "",
       "hpOutput": "text: cpu%|ram_used|ram_total|disk_used|disk_total (bytes)",
-      "fleetctl": "fleetctl stats --json",
+      "fleetctl": "fleetctl stats --json --path <home folder>",
       "output": "json: { cpu, ram_used, ram_total, disk_used, disk_total }",
       "status": "planned",
       "note": "the machine numbers of the status bar; for this machine, or a sector through exec"
@@ -310,8 +310,8 @@
       "hp": "usage",
       "args": "",
       "hpOutput": "json: { project, at, agents: { <name>: { engine, input, output, cache_read, cache_write, sessions, last } } }",
-      "fleetctl": "fleetctl usage --json",
-      "output": "json: the same shape",
+      "fleetctl": "fleetctl usage --json --repo <spacedock folder>",
+      "output": "json: { days: [{ day, input, output, cacheRead, cacheWrite, tokens, costUsd, unpriced, agents: { <provider>: { input, output, cacheRead, cacheWrite, tokens, costUsd } } }], total }; per day and provider, not per agent name",
       "status": "planned",
       "note": "the per-agent token usage of the workspace panel, from the provider session logs"
     },

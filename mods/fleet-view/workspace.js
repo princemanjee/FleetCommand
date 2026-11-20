@@ -8,7 +8,7 @@ import { theme, run, hc, shared, setShared } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import {
   view, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listProjects, watchData, claimJob, repeat,
-  demo, fmtTok, usageTotal, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
+  demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
@@ -134,17 +134,18 @@ export class Workspace {
     if (!slug || demo()) return;
     if (!force && this.usage[slug]) return;
     if (actHasData(slug)) return; // activity.js reads the same logs incrementally
-    this.usage[slug] ??= { agents: {} };
+    const project = this.project;
+    this.usage[slug] ??= {};
     cx.spawn(async (cx) => {
-      const r = await hp(["usage"], { p: slug }, 120000);
-      try { if (r.ok) { this.usage[slug] = JSON.parse(r.out); cx.notify(); } } catch {}
+      const u = await loadUsageByEngine(project);
+      if (u) { this.usage[slug] = u; cx.notify(); }
     });
   }
   agentUsage(p, name) {
     if (demo()) return DEMO_USAGE[name] ?? null;
     const act = actUsage(p.slug, name);
     if (act) return act;
-    return this.usage[p.slug]?.agents?.[name] ?? null;
+    return agentUsageFrom(this.usage[p.slug], p.agents, name);
   }
 
   key(v) { return v.kind === "project" ? `p:${v.slug}` : v.kind === "vm" ? `v:${v.name}` : v.kind; }
