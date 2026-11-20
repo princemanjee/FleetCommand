@@ -81,7 +81,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
   "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
-  "       fleetctl plan list [--level <l>] [--status <s>] [--parent <id>] [--json]",
+  "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done|block <id>",
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
   "       fleetctl task add|list|show|set|start|done|block ...   (the same verbs, tasks only; task add takes --parent but no --level)",
@@ -220,7 +220,7 @@ export async function runPlanCommand(
   o: PlanCommandOptions,
 ): Promise<number> {
   const name = `fleetctl ${group}`;
-  const verb = args[0];
+  const verb = args[0] === "ls" ? "list" : args[0];
   const allowed =
     group === "plan"
       ? Object.keys(VALUE_FLAGS)

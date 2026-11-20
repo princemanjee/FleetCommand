@@ -1,0 +1,189 @@
+// The Plan tab of a project: the plan tree (Planets, Space Stations, Ships, with their tasks and targets), the
+// task board and one task's workspace (Chat, Diff, Terminal, Merge), all on the plan store through fleetctl.
+// The model and every engine call are in planmodel.js; this file only draws them.
+import { div } from "gpui-kit";
+import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { exec } from "herdr";
+import { T } from "./tokens.js";
+import { hp, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
+import { emptyLine } from "./ide.js";
+import {
+  STATUSES, buildPlanModel, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
+  waitingOn, pathNames, childrenOf, countsOf, chatCall, mergeCall, berthListCall, agentListCall, berthOf, diffArgs, terminalOf,
+} from "./planmodel.js";
+
+const PANEL_TABS = [["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
+const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
+const state = (host) => (host.planState ??= { model: null, loading: false, error: null, open: new Set(), scope: null, sel: null, tab: "chat", panel: {} });
+
+// Read the plan: the rows (`plan ls --json`) and the level names (`plan export`).
+export async function loadPlan(root) {
+  const [lp, lo] = [planListCall(root), planLabelsCall(root)];
+  const rows = await hp(lp[0], lp[1]);
+  if (!rows.ok) return { error: rows.err || "No plan", model: null };
+  const labels = await hp(lo[0], lo[1]);
+  return { error: null, model: buildPlanModel(rows.json ?? [], labelsFromExport(labels.ok ? labels.out : "")) };
+}
+
+export function reloadPlan(host, p, cx) {
+  const s = state(host);
+  if (s.loading) return;
+  s.loading = true;
+  cx.spawn(async (cx) => {
+    const r = await loadPlan(rootOf(p));
+    s.loading = false;
+    s.error = r.error;
+    s.model = r.model;
+    if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
+    cx.notify();
+  });
+}
+
+const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[status] ?? "#9aa3ad");
+
+// ---------------------------------------------------------------- tree
+function treeView(host, t, p, s) {
+  const rows = treeRows(s.model, s.open);
+  return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
+    const isTask = item.level === "task";
+    const click = (_e, cx) => {
+      if (isTask) { s.sel = item.id; s.tab = "chat"; } else { s.scope = s.scope === item.id ? null : item.id; }
+      if (hasKids && !isTask) { open ? s.open.delete(item.id) : s.open.add(item.id); }
+      cx.notify();
+    };
+    return h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+      .bg(s.sel === item.id || s.scope === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)).on_click(click)
+      .child(hasKids && !isTask ? iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11) : div().flex_none().w(11))
+      .child(statusDot(item.status))
+      .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level]))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title))
+      .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
+        .child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))
+        .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
+  }));
+}
+
+// ---------------------------------------------------------------- board
+function board(host, t, p, s) {
+  const cols = boardColumns(s.model, s.scope);
+  return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
+    .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
+      .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
+    .children(c.tasks.map((x) => {
+      const wait = waitingOn(s.model, x);
+      const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
+      return v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
+        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { s.sel = x.id; s.tab = "chat"; cx.notify(); })
+        .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(x.title))
+        .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
+          .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
+          .child(div().text_color(pcolor).child(plabel))
+          .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))));
+    }))));
+}
+
+// ---------------------------------------------------------------- task panel
+function runPanel(host, p, key, fn) {
+  return (_e, cx) => cx.spawn(async (cx) => {
+    const st = state(host).panel;
+    st[key] = { busy: true };
+    cx.notify();
+    st[key] = await fn();
+    cx.notify();
+  });
+}
+const call = async ([positional, options]) => {
+  const r = await hp(positional, options, 90000);
+  return r.ok ? { text: r.out || "done" } : { error: r.err };
+};
+
+function panelBody(host, t, p, s, x) {
+  const root = rootOf(p);
+  const st = s.panel;
+  const out = (key, empty) => {
+    const v = st[key];
+    if (!v) return div().text_size(T.text.sm).text_color(t.dim).child(empty);
+    if (v.busy) return div().text_size(T.text.sm).text_color(t.dim).child("Working…");
+    return div().text_size(T.text.xs).text_color(v.error ? BAD : t.foreground).whitespace_normal().child(v.error ?? v.text);
+  };
+  if (s.tab === "chat") {
+    s.input ??= InputState.new({ placeholder: "Message the Commander on this task…" });
+    const send = (_e, cx) => {
+      const text = s.input.value().trim();
+      if (!text) return;
+      cx.spawn(async (cx) => {
+        const r = await hp(...chatCall(x.id, text, root));
+        if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message queued for ${x.id}`, "success"); } else toast("Not sent", r.err, "error");
+        cx.notify();
+      });
+    };
+    s.input.on?.("submit", send);
+    return v_flex().gap(T.sp.md).child(div().text_size(T.text.xs).text_color(t.dim).child("Messages go to the Commander's steering inbox and survive a restart."))
+      .child(Input.new(s.input).h(28)).child(button(t, "mp-plan-send", "Send", send, { primary: true, small: true, iconName: "send" }));
+  }
+  if (s.tab === "diff") {
+    const load = runPanel(host, p, "diff", async () => {
+      const rows = await hp(...berthListCall(root));
+      const berth = rows.ok ? berthOf(rows.json, x.id) : null;
+      const args = diffArgs(berth, null);
+      if (!args) return { error: "This task has no isolated copy yet." };
+      const r = await exec("git", args, { timeout: 60000 });
+      return r.code === 0 ? { text: r.stdout.trim() || "No changes." } : { error: r.stderr.trim() || "git diff failed" };
+    });
+    return v_flex().gap(T.sp.md).child(button(t, "mp-plan-diff", "Show changes", load, { small: true, iconName: "git" })).child(out("diff", "Not loaded."));
+  }
+  if (s.tab === "terminal") {
+    const load = runPanel(host, p, "terminal", async () => {
+      const rows = await hp(...berthListCall(root));
+      const berth = rows.ok ? berthOf(rows.json, x.id) : null;
+      const agents = await hp(...agentListCall());
+      if (!agents.ok) return { error: agents.err };
+      const a = terminalOf(agents.json, x.id, berth);
+      return a ? { text: `${a.name ?? a.class} · ${a.state}${a.cwd ? ` · ${a.cwd}` : ""}\naddress ${a.address}` } : { error: "No Commander is running on this task." };
+    });
+    return v_flex().gap(T.sp.md).child(button(t, "mp-plan-term", "Find terminal", load, { small: true, iconName: "terminal" })).child(out("terminal", "Not loaded."));
+  }
+  // merge: needs a second click so it never lands by accident
+  const armed = st.mergeArmed === x.id;
+  const merge = runPanel(host, p, "merge", async () => { st.mergeArmed = null; return call(mergeCall(x.id, root)); });
+  const arm = (_e, cx) => { st.mergeArmed = x.id; cx.notify(); };
+  return v_flex().gap(T.sp.md)
+    .child(div().text_size(T.text.xs).text_color(t.dim).child("Merges this task's branch into its Ship's branch. Run it only after the Fleet Admiral has said to."))
+    .child(button(t, "mp-plan-merge", armed ? "Click again to merge" : "Merge into the Ship", armed ? merge : arm, { danger: armed, small: true, iconName: "git-merge" }))
+    .child(out("merge", "Not merged."));
+}
+
+function taskPanelView(host, t, p, s, x) {
+  const path = pathNames(s.model, x);
+  return v_flex().id("mp-plan-panel").w(360).flex_none().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.lg).gap(T.sp.md)
+    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(path.map((n) => `${n.name} ${n.title}`).join(" › ")))
+    .child(div().text_size(T.text.lg).font_semibold().whitespace_normal().child(x.title))
+    .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(statusDot(x.status)).child(TASK_EN[x.status] ?? x.status)
+      .child(div().child(x.id)).child(div().text_color((PRIO[x.priority] ?? PRIO.normal)[1]).child((PRIO[x.priority] ?? PRIO.normal)[0])))
+    .child(h_flex().gap(T.sp.lg).children(PANEL_TABS.map(([k, label]) => div().id(`mp-plan-tab-${k}`).cursor_pointer().h(T.h.rowDense)
+      .text_size(T.text.sm).font_medium().text_color(s.tab === k ? t.foreground : t.muted)
+      .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label))))
+    .child(scrollY("mp-plan-panel-body", v_flex().gap(T.sp.md).child(panelBody(host, t, p, s, x)), { grow: false }));
+}
+
+// ---------------------------------------------------------------- the tab
+export function planTab(host, t, p, cx) {
+  const s = state(host);
+  if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
+  if (!s.model) {
+    return emptyLine(t, "mp-plan-empty", s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
+  }
+  const x = s.sel ? s.model.byId.get(s.sel) : null;
+  const scope = s.scope ? s.model.byId.get(s.scope) : null;
+  return h_flex().gap(T.sp.lg).items_start()
+    .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)
+      .child(h_flex().gap(T.sp.md).items_center()
+        .child(div().text_size(T.text.sm).text_color(t.muted).child(summaryLine(s.model)))
+        .child(div().flex_1())
+        .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
+      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
+      .child(scrollY("mp-plan-board", board(host, t, p, s), { grow: false })))
+    .when(Boolean(x) && x.level === "task", (el) => el.child(taskPanelView(host, t, p, s, x)));
+}

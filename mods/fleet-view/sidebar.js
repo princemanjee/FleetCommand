@@ -297,6 +297,7 @@ export class Sidebar {
           child("epics", "Epics", "layers", d?.epics || null);
           child("machines", "Machines", "server", (p.machines ?? []).length || null);
           child("activity", "Activity", "activity");
+          child("plan", "Plan", "map");
         }
       }
     } else if (sec === "vms") {

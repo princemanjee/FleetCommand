@@ -88,7 +88,7 @@ async function projectActions({ slug }) {
   return {
     title: p.name,
     items: [
-      tab("overview", "overview", "layout"), tab("agents", "agents", "bot"), tab("tasks", "tasks", "check-square"), tab("epics", "epics", "layers"), tab("machines", "machines", "server"), tab("activity", "activity", "activity"),
+      tab("overview", "overview", "layout"), tab("agents", "agents", "bot"), tab("tasks", "tasks", "check-square"), tab("epics", "epics", "layers"), tab("machines", "machines", "server"), tab("activity", "activity", "activity"), tab("plan", "plan", "map"),
       { id: "task", title: "New task", icon: "plus", go: () => openForm("task-add", { project: slug }) },
       { id: "agent", title: "Add agent", icon: "bot", go: () => openForm("agent-new", { project: slug }) },
       { id: "chat", title: "Chat with team", icon: "send", go: () => chatWith(slug) },

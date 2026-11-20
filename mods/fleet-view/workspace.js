@@ -28,6 +28,7 @@ import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPla
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
+import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { VirtualListScrollHandle, Popover } from "gpui-base";
@@ -202,7 +203,7 @@ export class Workspace {
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
-    else body = this.projectView(t, v);
+    else body = this.projectView(t, v, cx);
     // Focus requests run from a timer task: FocusHandle.focus() throws during render, and a cx.spawn body
     // runs synchronously up to its first await (so a spawn from render is still "during render").
     // Keyboard landed here (F6, Enter in the explorer): highlight the first row so ↑↓ start somewhere visible.
@@ -291,7 +292,7 @@ export class Workspace {
     stop();
   }
 
-  projectView(t, v) {
+  projectView(t, v, cx) {
     const p = this.project;
     if (!p || p.slug !== v.slug) {
       if (v.slug) return v_flex().gap(16).child(div().h(56).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)).child(skeleton(t, 6));
@@ -306,6 +307,7 @@ export class Workspace {
       case "activity": return activityView(this, t, p);
       case "tasks": return this.tasksTab(t, p);
       case "epics": return this.epicsTab(t, p);
+      case "plan": return planTab(this, t, p, cx);
       case "resources": // old name (code sources + machines); sources have no UI any more
       case "machines": return this.machinesCard(t, p, true);
       case "settings": return this.settingsTab(t, p);
