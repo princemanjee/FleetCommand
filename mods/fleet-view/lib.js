@@ -1,4 +1,4 @@
-// Shared by every part of the fleet-view layout: paths, hp calls, data loading,
+// Shared by every part of the fleet-view layout: paths, fleetctl calls, data loading,
 // navigation, design tokens and small UI building blocks.
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
@@ -19,8 +19,8 @@ const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 export const herdrHome = () => `${slash(home())}/.herdr`;
 export const projectsRoot = () => `${herdrHome()}/projects`;
 export const projectDir = (slug) => `${projectsRoot()}/${slug}`;
-export const hpScript = () => `${slash(appHome())}/mods/${MOD}/hp.ps1`;
-export const hpCmd = () => `${herdrHome()}/bin/hp.cmd`.replace(/\//g, "\\");
+export const fleetctlBin = () => "fleetctl";
+export const hpCmd = () => fleetctlBin();
 export const sshAlias = (vm) => `herdr-${vm}`;
 const winPath = (p) => String(p).replace(/\//g, "\\");
 
@@ -127,49 +127,81 @@ export function showCenter(child) {
 }
 export const centerShown = () => shared("mp.center") ?? "mp-view";
 
-// ------------------------------------------------------------ base64 (UTF-8)
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function utf8(str) {
-  const out = [];
-  for (let i = 0; i < str.length; i++) {
-    let c = str.charCodeAt(i);
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
-      const d = str.charCodeAt(i + 1);
-      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
-    }
-    if (c < 0x80) out.push(c);
-    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-  }
-  return out;
-}
-export function b64(str) {
-  const b = utf8(String(str));
-  let s = "";
-  for (let i = 0; i < b.length; i += 3) {
-    const n = (b[i] << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
-    s += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < b.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < b.length ? B64[n & 63] : "=");
-  }
-  return s;
+// ------------------------------------------------------------ fleetctl engine
+const stripBom = (s) => String(s ?? "").replace(/^\uFEFF/, "");
+
+function tryJson(text) {
+  if (!text) return undefined;
+  try { return JSON.parse(text); } catch { return undefined; }
 }
 
-// ------------------------------------------------------------ hp (PowerShell)
-export async function hp(positional, options = {}, timeout = 60000) {
-  const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", hpScript()];
-  for (const p of positional) args.push("b64:" + b64(p));
-  for (const [k, v] of Object.entries(options)) {
+function parseJsonError(text) {
+  if (!text) return null;
+  const direct = tryJson(text);
+  if (direct && typeof direct === "object" && !Array.isArray(direct) && "error" in direct) return direct.error;
+  // Warnings may precede a trailing JSON error line on stderr.
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const parsed = tryJson(lines[i]);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && "error" in parsed) return parsed.error;
+  }
+  return null;
+}
+
+function cleanFleetctlErr(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^fleetctl(?:\s+[a-z0-9-]+)*:\s*/i, ""))
+    .join("\n")
+    .trim();
+}
+
+export function buildEngineArgs(positional, options = {}) {
+  const args = [];
+  for (const p of positional ?? []) args.push(String(p));
+  for (const [k, v] of Object.entries(options ?? {})) {
     if (v === undefined || v === null || v === false) continue;
     args.push(`--${k}`);
-    if (v !== true) args.push("b64:" + b64(Array.isArray(v) ? v.join(",") : String(v)));
+    if (v !== true) args.push(Array.isArray(v) ? v.join(",") : String(v));
   }
+  return args;
+}
+
+export function parseEngineResult(r, { json: expectJson = false } = {}) {
+  const out = stripBom(r?.stdout).trim();
+  const rawErr = stripBom(r?.stderr).trim();
+  if (r?.code === 0) {
+    let json = null;
+    if (out && (expectJson || out.startsWith("{") || out.startsWith("["))) {
+      const parsed = tryJson(out);
+      if (parsed !== undefined) json = parsed;
+    }
+    return { ok: true, out, json, err: "", error: null };
+  }
+  const errPayload = parseJsonError(rawErr) ?? parseJsonError(out);
+  if (errPayload !== null) {
+    const error = typeof errPayload === "object"
+      ? errPayload
+      : { kind: "error", message: String(errPayload) };
+    const err = String(error.message ?? error.kind ?? rawErr) || `exit code ${r?.code ?? 1}`;
+    return { ok: false, out, json: null, err, error };
+  }
+  const cleaned = cleanFleetctlErr(rawErr);
+  const err = cleaned || (r?.code != null ? `exit code ${r.code}` : "fleetctl failed");
+  return { ok: false, out, json: null, err, error: null };
+}
+
+export async function hp(positional, options = {}, timeout = 60000) {
+  const args = buildEngineArgs(positional, options);
   try {
-    const r = await exec("powershell.exe", args, { timeout });
-    return { ok: r.code === 0, out: r.stdout.trim(), err: (r.stderr || "").replace(/^hp: /, "").trim() || (r.code ? `exit code ${r.code}` : "") };
+    const r = await exec(fleetctlBin(), args, { timeout });
+    return parseEngineResult(r, { json: Boolean(options?.json) });
   } catch (e) {
-    return { ok: false, out: "", err: String(e?.message ?? e) };
+    const msg = String(e?.message ?? e);
+    return { ok: false, out: "", json: null, err: msg, error: { kind: "exec_failed", message: msg } };
   }
 }
+export const fleetctl = hp;
 let installing = null;
 export function ensureInstalled() { installing ??= hp(["install"]); return installing; }
 
@@ -653,7 +685,7 @@ export async function installKey(vm) {
   const name = `vmkey-${vm}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 32);
   await hc(["rm", name]).catch(() => {});
   const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--",
-    "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", winPath(hpScript()), "vm", "trust", vm]).catch((e) => ({ stdout: "", stderr: String(e) }));
+    fleetctlBin(), "vm", "trust", vm]).catch((e) => ({ stdout: "", stderr: String(e) }));
   const t = parseJson(r.stdout);
   if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", err: (r.stderr || "Could not start").trim(), retry: "key", at: Date.now() }); return; }
   await bindTerminalBlock({ terminal: t.address });

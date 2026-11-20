@@ -289,15 +289,18 @@ function sitesIn(name: string, file: string): Site[] {
     if (site !== null) sites.push(site);
   }
   // run2(cx, steps) elsewhere: the steps are pushed with steps.push([[..], {..}]) above.
-  // The direct invocations: [... "-File", hpScript(), <command words>].
-  const direct = /"-File",\s*(?:winPath\()?hpScript\(\)\)?\s*,?/g;
+  // The direct invocations: [... "-File", hpScript(), <command words>] or [..., "--", fleetctlBin(), <command words>].
+  const direct =
+    /(?:"-File",\s*(?:winPath\()?hpScript\(\)\)?|"--",\s*fleetctlBin\(\))\s*,?/g;
   for (let m = direct.exec(file); m !== null; m = direct.exec(file)) {
     let end = m.index + m[0].length;
     let depth = 0;
     for (; end < file.length; end++) {
       const c = file.charAt(end);
       if (c === '"' || c === "'" || c === "`") {
-        end = endOfString(file, end) - 1;
+        const e = endOfString(file, end);
+        if (e < 0) break;
+        end = e - 1;
       } else if (c === "[" || c === "(") depth++;
       else if (c === "]" || c === ")") {
         if (depth === 0) break;

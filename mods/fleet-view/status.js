@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, meter, fmtBytes, fmtTime, hpScript, loadMachines, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD } from "./lib.js";
+import { demo, meter, fmtBytes, fmtTime, hp, loadMachines, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 
 const KSM = new WeakMap();
@@ -77,7 +77,7 @@ export class Status {
 
   probeLocal(cx) {
     if (this.busy) return;
-    // Each probe starts PowerShell: every 5 s while the window is active, every 30 s otherwise.
+    // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
     if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
@@ -85,12 +85,24 @@ export class Status {
     this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", hpScript(), "stats"], { timeout: 15000 });
-        const [cpu, ramUsed, ramTotal, diskUsed, diskTotal] = r.stdout.trim().split("|").map(Number);
-        if (r.code === 0 && Number.isFinite(cpu)) {
+        const r = await hp(["stats"], { json: true }, 15000);
+        let cpu, ramUsed, ramTotal, diskUsed, diskTotal;
+        if (r.ok && r.json && typeof r.json === "object") {
+          const d = r.json;
+          cpu = Number(d.cpu?.usagePercent ?? d.cpu);
+          ramUsed = Number(d.memory?.usedBytes ?? d.ram_used);
+          ramTotal = Number(d.memory?.totalBytes ?? d.ram_total);
+          diskUsed = Number(d.disk?.usedBytes ?? d.disk_used ?? 0);
+          diskTotal = Number(d.disk?.totalBytes ?? d.disk_total ?? 0);
+        } else if (r.ok && r.out) {
+          [cpu, ramUsed, ramTotal, diskUsed, diskTotal] = r.out.split("|").map(Number);
+        }
+        if (r.ok && Number.isFinite(cpu)) {
           this.s = { cpu, ramUsed, ramTotal, diskUsed, diskTotal };
           const push = (k, v) => { this.local[k].push(v); if (this.local[k].length > 30) this.local[k].shift(); };
-          push("cpu", cpu); push("ram", (100 * ramUsed) / ramTotal); push("disk", (100 * diskUsed) / diskTotal);
+          push("cpu", cpu);
+          push("ram", ramTotal > 0 ? (100 * ramUsed) / ramTotal : 0);
+          push("disk", diskTotal > 0 ? (100 * diskUsed) / diskTotal : 0);
         }
       } catch {}
       this.busy = false;

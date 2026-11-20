@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, readTextFile, writeTextFile } from "herdr";
 import { DEMO_CLIPS } from "./demo.js";
 import { relTime, emptyLine, trackHover, hovered, kbd } from "./ide.js";
-import { demo, herdrHome, b64, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
+import { demo, herdrHome, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
 
 const file = () => `${herdrHome()}/clipboard.json`;
 
@@ -24,6 +24,30 @@ export async function changeClips(fn) {
     try { await writeTextFile(file(), JSON.stringify({ items: next }, null, 2), text ?? null); return true; } catch {}
   }
   return false;
+}
+
+// Local UTF-8 base64 for the Windows-only Set-Clipboard helper below.
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function b64(str) {
+  const s0 = String(str);
+  const out = [];
+  for (let i = 0; i < s0.length; i++) {
+    let c = s0.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s0.length) {
+      const d = s0.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+    }
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  let s = "";
+  for (let i = 0; i < out.length; i += 3) {
+    const n = (out[i] << 16) | ((out[i + 1] ?? 0) << 8) | (out[i + 2] ?? 0);
+    s += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < out.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < out.length ? B64[n & 63] : "=");
+  }
+  return s;
 }
 
 export async function copyText(text) {
