@@ -217,6 +217,164 @@ describe("fleet-view layout and mod", () => {
     for (const a of args) expect(a.startsWith("b64:")).toBe(false);
   });
 
+  it("runs the fleetctl named in the mod's fleetctl.json, and says on screen when fleetctl cannot start", async () => {
+    const lib = (await loadLib()) as unknown as LibEngineModule & {
+      parseFleetctlFile: (
+        t: string | null,
+      ) => { command: string; args: string[] } | null;
+      primeFleetctl: (now?: number) => Promise<void>;
+      resetFleetctl: () => void;
+      fleetctlFile: () => string;
+      fleetctlProblem: () => { reason: string; command: string } | null;
+      fleetctlProblemText: () => string;
+    };
+    expect(lib.parseFleetctlFile(null)).toBeNull();
+    expect(lib.parseFleetctlFile("not json")).toBeNull();
+    expect(lib.parseFleetctlFile('{"args":["x"]}')).toBeNull();
+    expect(
+      lib.parseFleetctlFile('﻿{"command":"/opt/fleetctl","args":["a",3]}'),
+    ).toEqual({ command: "/opt/fleetctl", args: ["a"] });
+
+    const calls: Array<{ command: string; args?: string[] }> = [];
+    try {
+      lib.resetFleetctl();
+      setReadTextFileHandler(async (path) =>
+        path === lib.fleetctlFile()
+          ? JSON.stringify({ command: "/opt/bun", args: ["/repo/src/cli.ts"] })
+          : null,
+      );
+      setExecHandler(async (command, args) => {
+        calls.push({ command, args });
+        return { code: 0, stdout: "[]", stderr: "" };
+      });
+      await lib.primeFleetctl();
+      const ok = await lib.hp(["spacedock", "ls"], { json: true });
+      expect(ok.ok).toBe(true);
+      expect(calls.at(-1)).toEqual({
+        command: "/opt/bun",
+        args: ["/repo/src/cli.ts", "spacedock", "ls", "--json"],
+      });
+      expect(lib.hpCmd()).toBe("/opt/bun /repo/src/cli.ts");
+      expect(lib.fleetctlProblem()).toBeNull();
+
+      // fleetctl cannot be started: the call fails and every screen gets a plain sentence with the fix.
+      lib.resetFleetctl();
+      setReadTextFileHandler(async () => null);
+      setExecHandler(async () => {
+        throw new Error("cannot run fleetctl: program not found");
+      });
+      const bad = await lib.hp(["spacedock", "ls"], { json: true });
+      expect(bad.ok).toBe(false);
+      expect(lib.fleetctlProblem()?.reason).toContain("program not found");
+      expect(lib.fleetctlProblemText()).toContain(
+        "FleetView cannot run fleetctl (fleetctl)",
+      );
+      expect(lib.fleetctlProblemText()).toContain("fleetctl install ui");
+
+      // It starts again: the notice goes away.
+      setExecHandler(async () => ({ code: 0, stdout: "[]", stderr: "" }));
+      await lib.hp(["spacedock", "ls"], { json: true });
+      expect(lib.fleetctlProblem()).toBeNull();
+      expect(lib.fleetctlProblemText()).toBe("");
+
+      // The very first call, before the file is read, with no fleetctl on PATH: it runs the recorded one.
+      lib.resetFleetctl();
+      setReadTextFileHandler(async (path) =>
+        path === lib.fleetctlFile()
+          ? JSON.stringify({ command: "/opt/fleetctl", args: [] })
+          : null,
+      );
+      setExecHandler(async (command, args) => {
+        if (command === "fleetctl")
+          throw new Error("cannot run fleetctl: program not found");
+        calls.push({ command, args });
+        return { code: 0, stdout: "[]", stderr: "" };
+      });
+      const first = await lib.hp(["spacedock", "ls"], { json: true });
+      expect(first.ok).toBe(true);
+      expect(calls.at(-1)?.command).toBe("/opt/fleetctl");
+      expect(lib.fleetctlProblem()).toBeNull();
+    } finally {
+      lib.resetFleetctl();
+      resetReadTextFileHandler();
+      setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+    }
+  });
+
+  it("the plan tree and map list each spacedock's own plan, from fleetctl plan list", async () => {
+    const art = (await import(
+      pathToFileURL(joinPath(p, modDir, "artifacts.js")).href
+    )) as {
+      spacedockPlanEntry: (
+        sd: Record<string, unknown>,
+        items: unknown[],
+      ) => {
+        key: string;
+        title: string;
+        planOf: string;
+        hasTree: boolean;
+        h: { machine: string | null };
+        body: { text: string; tree: Array<{ id: string }> };
+      };
+    };
+    const e = art.spacedockPlanEntry(
+      { name: "Alpha", slug: "local:Alpha", path: "/w/Alpha", fleet: "local" },
+      [
+        {
+          id: "E1",
+          level: "epic",
+          parent: null,
+          title: "Planet one",
+          status: "doing",
+        },
+        {
+          id: "E1.SS1",
+          level: "feature",
+          parent: "E1",
+          title: "Station",
+          status: "doing",
+        },
+        {
+          id: "E1.SS1.SH1",
+          level: "sprint",
+          parent: "E1.SS1",
+          title: "Ship",
+          status: "doing",
+        },
+        {
+          id: "E1.SS1.SH1.T1",
+          level: "task",
+          parent: "E1.SS1.SH1",
+          title: "Done task",
+          status: "done",
+        },
+        {
+          id: "E1.SS1.SH1.T2",
+          level: "task",
+          parent: "E1.SS1.SH1",
+          title: "Open task",
+        },
+        { id: "junk", level: "nonsense", title: "dropped" },
+      ],
+    );
+    expect(e.key).toBe("sd|local:Alpha");
+    expect(e.title).toBe("Alpha plan");
+    expect(e.planOf).toBe("Alpha");
+    expect(e.h.machine).toBeNull();
+    expect(e.hasTree).toBe(true);
+    expect(e.body.tree.map((x) => x.id)).toEqual([
+      "E1",
+      "E1.SS1",
+      "E1.SS1.SH1",
+      "E1.SS1.SH1.T1",
+      "E1.SS1.SH1.T2",
+    ]);
+    expect(e.body.text).toContain(
+      "1 Planet · 1 Space Station · 1 Ship · 2 Tasks",
+    );
+    expect(e.body.text).toContain("1 of 2 Tasks done.");
+  });
+
   it("a usage block from an unknown command is reported by command name", async () => {
     const lib = await loadLib();
     const r = lib.parseEngineResult(

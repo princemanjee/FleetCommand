@@ -12,7 +12,7 @@ import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
 import * as fs from "fs/promises";
 import {
-  MOD, fleetctlBin, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
+  MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
   loadMachines,
 } from "./lib.js";
 
@@ -113,7 +113,7 @@ async function writeTree(root, files, tag) {
   const bundle = `${genDir()}/demo-ws-${tag}.json`;
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   await fs.writeFile(bundle, JSON.stringify(files));
-  const r = await exec(fleetctlBin(), ["screen", "write-tree", bundle, root], { timeout: 30000 });
+  const r = await execFleetctl(["screen", "write-tree", bundle, root], { timeout: 30000 });
   fs.unlink(bundle).catch(() => {});
   if (r.code !== 0) throw new Error((r.stderr || r.stdout || "write failed").trim().split(/\r?\n/)[0]);
 }

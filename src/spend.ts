@@ -292,14 +292,22 @@ async function getJson(
   path: string,
   token: string | null,
 ): Promise<{ status: number; data: unknown }> {
-  const res = await f(new URL(path, base).toString(), {
-    method: "GET",
-    headers: {
-      accept: "application/json",
-      ...(token === null ? {} : { authorization: `Bearer ${token}` }),
-    },
-    signal: AbortSignal.timeout(10_000),
-  });
+  let res: Response;
+  try {
+    res = await f(new URL(path, base).toString(), {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (e) {
+    // The spend is StarFleet Command's usage record: say plainly that it is not running and how to start it.
+    throw new Error(
+      `StarFleet Command is not reachable at ${base} (${e instanceof Error ? e.message : String(e)}), so no spend can be read; start it with \`fleetctl route start\`, or use another Sector's with \`fleetctl route use <sector>\``,
+    );
+  }
   const body = await res.text();
   if (res.status === 404) return { status: 404, data: null };
   if (!res.ok) throw new Error(`GET ${path} answered ${res.status}`);

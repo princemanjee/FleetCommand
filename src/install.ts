@@ -94,6 +94,39 @@ export interface KeyMergeResult {
 
 export class InstallError extends Error {}
 
+/** The file, in an installed mod's folder, naming the fleetctl the mod runs. */
+export const FLEETCTL_FILE = "fleetctl.json";
+
+/** How to start the fleetctl that is running now: the program and its leading arguments. */
+export interface FleetctlInvocation {
+  command: string;
+  args: string[];
+}
+
+/**
+ * The fleetctl that is running now, as a program and leading arguments a mod can start without
+ * PATH: run from the source tree, the runtime with the full path of `cli.ts`; a compiled binary
+ * (whose source folder is virtual), the binary itself.
+ */
+export function fleetctlInvocation(opts: {
+  platform?: Platform;
+  home?: string;
+  srcDir?: string;
+  execPath?: string;
+  isFile?: FileProbe;
+}): FleetctlInvocation | undefined {
+  const p = scopeOf(opts);
+  const isFile = opts.isFile ?? fsIsFile(p.platform);
+  if (opts.execPath === undefined || opts.execPath.trim() === "")
+    return undefined;
+  const command = normalizePath(opts.execPath, p);
+  if (opts.srcDir !== undefined && opts.srcDir.trim() !== "") {
+    const cli = joinPath(p, normalizePath(opts.srcDir, p), "cli.ts");
+    if (isFile(cli)) return { command, args: [cli] };
+  }
+  return { command, args: [] };
+}
+
 interface PathScope {
   platform: Platform;
   home: string;
@@ -235,14 +268,29 @@ export function applyCopyPlan(
 ): UiCopyEntry[] {
   const platform = opts.platform ?? (process.platform as Platform);
   return entries.map((entry) => {
+    // A mod's fleetctl.json names one machine's fleetctl: never copied, written for the home below.
+    const filter = (src: string) =>
+      !(
+        entry.category === "mods" &&
+        normalizePath(src, { platform }) ===
+          normalizePath(joinPath({ platform }, entry.from, FLEETCTL_FILE), {
+            platform,
+          })
+      );
     if (!existsSync(entry.to)) {
       mkdirSync(dirnameOf(entry.to, platform), { recursive: true });
-      cpSync(entry.from, entry.to, { recursive: entry.category === "mods" });
+      cpSync(entry.from, entry.to, {
+        recursive: entry.category === "mods",
+        filter,
+      });
       return { ...entry, state: "installed" };
     }
     if (!opts.force) return { ...entry, state: "kept" };
     rmSync(entry.to, { recursive: true, force: true });
-    cpSync(entry.from, entry.to, { recursive: entry.category === "mods" });
+    cpSync(entry.from, entry.to, {
+      recursive: entry.category === "mods",
+      filter,
+    });
     return { ...entry, state: "replaced" };
   });
 }
@@ -572,6 +620,24 @@ export function runInstallCommand(
 
   const entries = applyCopyPlan(plan, { force, platform: p.platform });
 
+  // Tell every mod of the package which fleetctl installed it, by full path, so the app finds it
+  // even when fleetctl is not on the PATH the app was started with. Written for a kept mod too:
+  // it is FleetCommand's own small file, not the person's, and it must name the fleetctl in use.
+  const invocation = fleetctlInvocation(opts);
+  let fleetctlFor: string | undefined;
+  if (invocation !== undefined) {
+    for (const entry of entries) {
+      if (entry.category !== "mods" || !existsSync(entry.to)) continue;
+      writeFileSync(
+        joinPath(p, entry.to, FLEETCTL_FILE),
+        `${JSON.stringify(invocation, null, 2)}
+`,
+        "utf8",
+      );
+    }
+    fleetctlFor = [invocation.command, ...invocation.args].join(" ");
+  }
+
   // Merge the keys of every mod this call installed or replaced, asking before a key the
   // person already uses is replaced.
   const ask =
@@ -642,6 +708,7 @@ export function runInstallCommand(
         {
           home,
           source: root,
+          fleetctl: invocation ?? null,
           entries: entries.map((e) => ({
             category: e.category,
             name: e.name,
@@ -692,6 +759,12 @@ export function runInstallCommand(
     )
       opts.out("keys: no changes");
   }
+  if (fleetctlFor !== undefined)
+    opts.out(`fleetctl: the screens run ${fleetctlFor}`);
+  else
+    opts.out(
+      "fleetctl: could not tell which program this is; the screens run fleetctl from PATH (put it on PATH and restart Herdr)",
+    );
   for (const e of entries) {
     if (e.check === undefined) continue;
     for (const line of e.check.lines) opts.out(line);

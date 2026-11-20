@@ -11,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, button, card, empty, iconEl,
-  listProjects, liveAgent, projectBase, taskSets, selectProject, showCenter,
+  listProjects, loadProject, liveAgent, projectBase, taskSets, selectProject, showCenter,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
@@ -254,7 +254,9 @@ export async function loadDecisions(force = false) {
     if (ok.length || !got.length) G.raw = bearingsToRaw(mergeBearings(ok));
     else G.raw = [];
     G.sel = sel;
-    G.projects = await listProjects().catch(() => G.projects ?? []);
+    // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.
+    const listed = await listProjects().catch(() => null);
+    if (listed) G.projects = await Promise.all(listed.map(async (p) => (p.loose ? p : { ...p, ...((await loadProject(p.slug).catch(() => null)) ?? {}) })));
     publishShared(filterByFleet(G.projects, sel));
   } catch (e) {
     G.error = String(e?.message ?? e);
@@ -305,7 +307,8 @@ const openTask = ({ x, p }) => (_e, cx) => {
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); });
-  const projects = filterByFleet(Array.isArray(ws?.projects) && ws.projects.length ? ws.projects : G.projects, sel);
+  // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
+  const projects = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], sel);
   const groups = build(projects);
   const v = shared("mp.view") ?? {};
   if (v.slug !== G.lastSlug) {
