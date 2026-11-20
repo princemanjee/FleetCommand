@@ -54,6 +54,7 @@ const CAUSE_TEXT: Record<RouteCause, string> = {
   "sector-offline": "the Sector that runs it is offline",
   "tunnel-closed": "the forwarded port to it is closed",
   "transport-down": "herdr-core could not be reached to read the connection",
+  migrating: "StarFleet Command is being moved to another Sector",
 };
 
 async function tell(
@@ -64,6 +65,138 @@ async function tell(
 ): Promise<void> {
   for (const c of commanders)
     await sendInbox(root, c, line, { home }).catch(() => {});
+}
+
+/** Tell each Commander of a held Ship to go on, and record that the route answers again. */
+export async function resumeHeld(
+  prev: RouteWatchState,
+  fleetHome: string,
+  home: string | undefined,
+): Promise<void> {
+  const ledgerOpts = { home };
+  for (const h of prev.held) {
+    await tell(
+      h.root,
+      h.commanders,
+      "StarFleet Command answers again; carry on with your Task.",
+      home,
+    );
+    await appendEvent(
+      h.root,
+      {
+        kind: SHIP_RESUMED_EVENT,
+        actor: "fleetctl",
+        data: { ship: h.ship, held_since: h.since },
+      },
+      ledgerOpts,
+    ).catch(() => {});
+  }
+  for (const s of listSpacedocks({ fleetHome }))
+    if (s.exists)
+      await appendEvent(
+        s.path,
+        {
+          kind: ROUTE_REACHABLE_EVENT,
+          actor: "fleetctl",
+          data: { since: prev.since },
+        },
+        ledgerOpts,
+      ).catch(() => {});
+}
+
+export function markRouteOk(fleetHome: string, detail: string): void {
+  writeRouteWatch(fleetHome, {
+    schema_version: 1,
+    state: "ok",
+    since: new Date().toISOString(),
+    cause: null,
+    detail,
+    held: [],
+  });
+}
+
+/** Hold every launched Ship that is not done and is not held yet; adds them to `state.held`. */
+export async function holdLaunchedShips(
+  state: RouteWatchState,
+  fleetHome: string,
+  cause: RouteCause,
+  now: string,
+  home: string | undefined,
+): Promise<void> {
+  const ledgerOpts = { home };
+  for (const s of listSpacedocks({ fleetHome })) {
+    if (!s.exists) continue;
+    let ships: ReturnType<typeof listShips>["ships"];
+    try {
+      ships = listShips(s.path, { home }).ships;
+    } catch {
+      continue;
+    }
+    for (const sh of ships) {
+      if (sh.status === "done") continue;
+      if (state.held.some((h) => h.root === s.path && h.ship === sh.sprint))
+        continue;
+      const commanders = [...sh.active_commanders];
+      state.held.push({
+        spacedock: s.name,
+        root: s.path,
+        ship: sh.sprint,
+        since: now,
+        cause,
+        commanders,
+      });
+      await tell(
+        s.path,
+        commanders,
+        `StarFleet Command is unreachable (${CAUSE_TEXT[cause]}); stop work that needs a model and wait. Your Ship is held; you will be told to go on when it answers again.`,
+        home,
+      );
+      await appendEvent(
+        s.path,
+        {
+          kind: SHIP_HELD_EVENT,
+          actor: "fleetctl",
+          data: { ship: sh.sprint, cause, commanders },
+        },
+        ledgerOpts,
+      ).catch(() => {});
+    }
+  }
+}
+
+/** Hold the Ships of this fleet for a move of StarFleet Command; the Ships held are returned. */
+export async function holdForMigration(
+  fleetHome: string,
+  home: string | undefined,
+): Promise<HeldShip[]> {
+  const prev = readRouteWatch(fleetHome);
+  const now = new Date().toISOString();
+  const state: RouteWatchState =
+    prev?.state === "unreachable"
+      ? prev
+      : {
+          schema_version: 1,
+          state: "unreachable",
+          since: now,
+          cause: "migrating",
+          detail: CAUSE_TEXT.migrating,
+          held: [],
+        };
+  await holdLaunchedShips(state, fleetHome, "migrating", now, home);
+  writeRouteWatch(fleetHome, state);
+  return state.held;
+}
+
+/** Resume the Ships held for a move (or any hold): they are told to go on and the state is cleared. */
+export async function resumeAfterMigration(
+  fleetHome: string,
+  home: string | undefined,
+): Promise<HeldShip[]> {
+  const prev = readRouteWatch(fleetHome);
+  if (prev === null || prev.state !== "unreachable") return [];
+  await resumeHeld(prev, fleetHome, home);
+  markRouteOk(fleetHome, "StarFleet Command answers again");
+  return prev.held;
 }
 
 export async function routeCheckPass(
@@ -96,42 +229,8 @@ export async function routeCheckPass(
 
   if (p.health.reachable) {
     if (prev?.state !== "unreachable") return quiet(p.sector_state);
-    for (const h of prev.held) {
-      await tell(
-        h.root,
-        h.commanders,
-        "StarFleet Command answers again; carry on with your Task.",
-        o.home,
-      );
-      await appendEvent(
-        h.root,
-        {
-          kind: SHIP_RESUMED_EVENT,
-          actor: "fleetctl",
-          data: { ship: h.ship, held_since: h.since },
-        },
-        ledgerOpts,
-      ).catch(() => {});
-    }
-    for (const s of listSpacedocks({ fleetHome }))
-      if (s.exists)
-        await appendEvent(
-          s.path,
-          {
-            kind: ROUTE_REACHABLE_EVENT,
-            actor: "fleetctl",
-            data: { since: prev.since },
-          },
-          ledgerOpts,
-        ).catch(() => {});
-    writeRouteWatch(fleetHome, {
-      schema_version: 1,
-      state: "ok",
-      since: now,
-      cause: null,
-      detail: p.health.detail,
-      held: [],
-    });
+    await resumeHeld(prev, fleetHome, o.home);
+    markRouteOk(fleetHome, p.health.detail);
     return { ...quiet(p.sector_state), changed: "resumed" };
   }
 
@@ -149,44 +248,7 @@ export async function routeCheckPass(
       }
     : (prev as RouteWatchState);
   const before = state.held.length;
-  for (const s of listSpacedocks({ fleetHome })) {
-    if (!s.exists) continue;
-    let ships: ReturnType<typeof listShips>["ships"];
-    try {
-      ships = listShips(s.path, { home: o.home }).ships;
-    } catch {
-      continue;
-    }
-    for (const sh of ships) {
-      if (sh.status === "done") continue;
-      if (state.held.some((h) => h.root === s.path && h.ship === sh.sprint))
-        continue;
-      const commanders = [...sh.active_commanders];
-      state.held.push({
-        spacedock: s.name,
-        root: s.path,
-        ship: sh.sprint,
-        since: now,
-        cause,
-        commanders,
-      });
-      await tell(
-        s.path,
-        commanders,
-        `StarFleet Command is unreachable (${CAUSE_TEXT[cause]}); stop work that needs a model and wait. Your Ship is held; you will be told to go on when it answers again.`,
-        o.home,
-      );
-      await appendEvent(
-        s.path,
-        {
-          kind: SHIP_HELD_EVENT,
-          actor: "fleetctl",
-          data: { ship: sh.sprint, cause, commanders },
-        },
-        ledgerOpts,
-      ).catch(() => {});
-    }
-  }
+  await holdLaunchedShips(state, fleetHome, cause, now, o.home);
   if (first)
     for (const s of listSpacedocks({ fleetHome }))
       if (s.exists)

@@ -397,7 +397,8 @@ export type RouteCause =
   | "service-down"
   | "sector-offline"
   | "tunnel-closed"
-  | "transport-down";
+  | "transport-down"
+  | "migrating";
 
 export interface RouteProbe {
   route: Route;

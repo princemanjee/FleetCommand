@@ -50,7 +50,7 @@ export interface FleetListing {
 }
 
 /** What a Sector's `fleetctl --version` printed, or why it did not answer. */
-async function askVersion(
+export async function askVersion(
   client: Parameters<typeof execOnSector>[0],
   sector: string,
   program: string,
