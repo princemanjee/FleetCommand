@@ -385,3 +385,9 @@ Plan task 49. `src/wake.ts` is firstmate's wake classifier (its `fm-classify-lib
 - `escalate`: a stale pane that is not provably working and has no actionable last line (it may be wedged), and a pause past its ceiling (only when the charter opts in: a dated pause past its `until` plus the window, an undated one older than 24 hours), which becomes a decision.
 
 The line readers are exported with it (`statusLineVerb` reads through well-formed `corr=<16 hex>` tokens and stops at the first `[`; `statusPrefixUnrecognized`, `statusIsCaptainRelevant`, `statusPausedUntil`, `statusPauseIsOverdue`). A captain-held item is never rechecked while the captain is away. The check is `bun test test/wake.test.ts`, the same in PowerShell and zsh: its rows are cases from firstmate's classification tests (the correlation-token cases, the triage and pause cases), each row naming its source.
+
+## The supervisor contract
+
+Plan task 53. `AGENTS.md` at the repository root is the First Mate's contract, ported from firstmate's: intake, authority, dispatch, reporting and decisions, with the rank names of decision D4 and a `fleetctl` command wherever firstmate had a `bin/fm-*` script. `fleetctl lint agents [file]` (default `AGENTS.md` in the current folder, code in `src/agents-lint.ts`) fails when a backtick span or fenced block names a `fleetctl` command or subcommand that does not exist, or when the file contains `bin/fm-`. It prints `agents ok: <file>` or one `line N: ...` message per problem. The command table is `FLEETCTL_COMMANDS`; a test requires its first words to match the usage line of `fleetctl`, so a new command must be added to both.
+
+The check is the same command in PowerShell, Git Bash and zsh: `bun test test/agents-lint.test.ts && bun run fleetctl lint agents`.

@@ -1,0 +1,149 @@
+// `fleetctl lint agents [file]` (plan task 53): checks that every `fleetctl` command AGENTS.md
+// names in code (a backtick span or a fenced block) exists, and that no firstmate script
+// reference (`bin/fm-...`) is left. Standard library only; the file is found with ./paths.ts.
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { type Platform, joinPath } from "./paths.ts";
+
+/**
+ * Every command fleetctl has, by first word. A list is the subcommands that word takes; an
+ * empty list means it takes arguments only. Keep in step with the usage line in `cli.ts`
+ * (a test checks the first words against it).
+ */
+export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  commission: [],
+  charter: ["check"],
+  spacedock: ["ls", "list"],
+  berth: ["get", "return", "ls"],
+  report: [],
+  plan: [
+    "import",
+    "export",
+    "add",
+    "list",
+    "show",
+    "set",
+    "start",
+    "done",
+    "block",
+  ],
+  task: ["add", "list", "show", "set", "start", "done", "block"],
+  brief: ["render"],
+  inbox: ["send", "list", "ack"],
+  doctor: [],
+  decommission: [],
+  secret: ["set", "get", "list", "remove", "share"],
+  sector: ["ls"],
+  exec: [],
+  hc: ["discover", "status"],
+  agent: ["ls", "launch", "close"],
+  events: [],
+  dispatch: [],
+  teardown: [],
+  recover: [],
+  hold: ["answer", "defer", "list"],
+  bearings: [],
+  watch: ["stop", "status"],
+  dev: ["gate"],
+  lint: ["agents"],
+};
+
+export interface LintProblem {
+  line: number;
+  message: string;
+}
+
+/** The text inside backtick spans and fenced blocks, with its line number. */
+function codeSegments(text: string): { line: number; code: string }[] {
+  const out: { line: number; code: string }[] = [];
+  let fenced = false;
+  text.split("\n").forEach((raw, i) => {
+    if (/^\s*(```|~~~)/.test(raw)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced) {
+      out.push({ line: i + 1, code: raw });
+      return;
+    }
+    for (const m of raw.matchAll(/`([^`]+)`/g))
+      out.push({ line: i + 1, code: m[1] as string });
+  });
+  return out;
+}
+
+/** Words after `fleetctl` that can still be a command name: lower-case words, `|` lists. */
+function commandWords(rest: string): string[] {
+  const words: string[] = [];
+  for (const w of rest.split(/\s+/).filter(Boolean)) {
+    if (!/^[a-z][a-z-]*(\|[a-z][a-z-]*)*$/.test(w)) break;
+    words.push(w);
+  }
+  return words;
+}
+
+/** Lint AGENTS.md text. An empty list means it passes. */
+export function lintAgentsText(text: string): LintProblem[] {
+  const problems: LintProblem[] = [];
+  text.split("\n").forEach((raw, i) => {
+    if (raw.includes("bin/fm-"))
+      problems.push({
+        line: i + 1,
+        message: "names a firstmate script (bin/fm-)",
+      });
+  });
+  for (const { line, code } of codeSegments(text)) {
+    for (const m of code.matchAll(/(?<![\w/.-])fleetctl((?:\s+[^\s`]+)*)/g)) {
+      const words = commandWords(m[1] as string);
+      const first = words[0];
+      if (first === undefined) continue;
+      const subs = FLEETCTL_COMMANDS[first];
+      if (subs === undefined) {
+        problems.push({
+          line,
+          message: `fleetctl ${first}: no such command`,
+        });
+        continue;
+      }
+      if (subs.length === 0) continue;
+      const second = words[1];
+      if (second === undefined) continue;
+      for (const s of second.split("|")) {
+        if (!subs.includes(s))
+          problems.push({
+            line,
+            message: `fleetctl ${first} ${s}: no such command`,
+          });
+      }
+    }
+  }
+  return problems;
+}
+
+/** The `fleetctl lint agents [file]` command (default `AGENTS.md` in the current folder). */
+export function runLintCommand(
+  args: string[],
+  io: { out: (line: string) => void; err: (line: string) => void },
+): number {
+  if (args[0] !== "agents" || args.length > 2) {
+    io.err("Usage: fleetctl lint agents [file]");
+    return 1;
+  }
+  const file =
+    args[1] ??
+    joinPath(
+      { platform: process.platform as Platform, home: homedir() },
+      process.cwd(),
+      "AGENTS.md",
+    );
+  if (!existsSync(file)) {
+    io.err(`fleetctl lint agents: no such file: ${file}`);
+    return 1;
+  }
+  const problems = lintAgentsText(readFileSync(file, "utf8"));
+  for (const p of problems)
+    io.err(`fleetctl lint agents: line ${p.line}: ${p.message}`);
+  if (problems.length > 0) return 1;
+  io.out(`agents ok: ${file}`);
+  return 0;
+}

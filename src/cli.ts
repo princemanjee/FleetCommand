@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
 import { runAgentCommand } from "./agent-cli.ts";
+import { runLintCommand } from "./agents-lint.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
@@ -184,6 +185,7 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "lint") return runLintCommand(args.slice(1), { out, err });
   if (args[0] === "dev") return runDevCommand(args.slice(1), { out, err });
   if (args[0] === "teardown" || args[0] === "recover")
     return runTeardownCommand(args[0], args.slice(1), {
@@ -192,7 +194,7 @@ export function main(
       home: homedir(),
     });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json] | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | dev gate 1",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json] | brief render --task <id> [--kind build|scout] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | dev gate 1",
   );
   return args.length === 0 ? 0 : 1;
 }
