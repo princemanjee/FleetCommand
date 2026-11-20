@@ -18,6 +18,12 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import {
+  HARNESSES,
+  HookError,
+  type Harness,
+  installHooks,
+} from "./memory-hooks.ts";
+import {
   adopt,
   claimWriter,
   designate,
@@ -37,7 +43,8 @@ export const MEMORY_USAGE = `Usage: fleetctl memory status [--json]
        fleetctl memory writer claim <name> | release
        fleetctl memory file report <task> [--repo DIR]
        fleetctl memory file decision <id> [--repo DIR]
-       fleetctl memory search <star-sector> <phrase>`;
+       fleetctl memory search <star-sector> <phrase>
+       fleetctl memory hooks install --harness claude-code|codex [--file <path>] [--hub <url>] [--agent <name>]`;
 
 export interface MemoryCommandOptions extends MemoryOptions {
   out: (line: string) => void;
@@ -112,6 +119,31 @@ export async function runMemoryCommand(
       o.out(`hub started in ${hub.terminal} at ${hub.address}`);
       return 0;
     }
+    if (sub === "hooks" && rest[0] === "install") {
+      const h = flag(rest, "--harness");
+      const file = flag(rest, "--file");
+      const hub = flag(rest, "--hub");
+      const agent = flag(rest, "--agent");
+      if (
+        !h ||
+        !(HARNESSES as readonly string[]).includes(h) ||
+        file === null ||
+        hub === null ||
+        agent === null
+      )
+        return usage(o);
+      const r = installHooks({
+        ...o,
+        harness: h as Harness,
+        file,
+        hub,
+        agent,
+      });
+      o.out(
+        `installed ${r.events.join(", ")} hooks in ${r.file} (hub ${r.hub})`,
+      );
+      return 0;
+    }
     if (sub === "writer" && rest[0] === "claim" && rest.length === 2) {
       const c = claimWriter(rest[1] as string, o);
       o.out(`writer claimed by ${c.holder}`);
@@ -172,7 +204,8 @@ export async function runMemoryCommand(
     if (
       e instanceof MemoryError ||
       e instanceof HcError ||
-      e instanceof PlanError
+      e instanceof PlanError ||
+      e instanceof HookError
     ) {
       o.err(`fleetctl memory: ${e.message}`);
       return 1;

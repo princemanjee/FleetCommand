@@ -655,6 +655,12 @@ Plan task 89. Code: `src/memory-filing.ts`. Each finished Task's report and each
 
 The check is `bun test test/memory-filing.test.ts` against a fake hub on a local port, the same in PowerShell and zsh: after a teardown, a search of the Star Sector for a phrase from the report returns the entry. The hub's tool names and arguments follow MemPalace's tools and have only been run against the fake; they are not yet confirmed against the real hub.
 
+### Harness memory hooks
+
+Plan task 90. `fleetctl memory hooks install --harness claude-code|codex [--file <path>] [--hub <url>] [--agent <name>]` adds MemPalace's session hooks (`SessionStart`, `Stop`, `PreCompact`) to the harness's settings file (`~/.claude/settings.json`, or `~/.codex/hooks.json`), pointed at Memory Alpha's hub (the recorded hub, or `--hub`) through the `MEMPALACE_HUB_URL` value in the file's `env`; `--agent` sets `MEMPALACE_AGENT_NAME`, which names the Service Jacket the diary entry is filed in. Each hook command is MemPalace's own program called directly, for example `mempalace hook run --hook stop --harness claude-code`: no `.sh` script and no `bash`, so it runs the same on Windows. Other settings and hooks are kept, and a second install replaces the first rather than adding to it. Code: `src/memory-hooks.ts`.
+
+The check is `bun test test/memory-hooks.test.ts`, the same in PowerShell and zsh: it installs into scratch settings files and checks the commands. Not verifiable here: that `mempalace` (not installed on the build machine) files the diary entry through the hub, and the names `MEMPALACE_HUB_URL` and `MEMPALACE_AGENT_NAME` and the Codex hooks file are assumptions to confirm against the installed MemPalace on Windows and macOS.
+
 ## Rank routes and key provisioning
 
 Plan task 83 (`src/route-sync.ts`). `fleetctl route sync [--dry-run] [--root <path>] [--url <address>] [--json]` makes StarFleet Command match the charter. For each of Captain, Commander and Lieutenant that has a route in the charter's `[routes]`, it creates one combo `fleet-<rank>` (a route may be one model or a comma-separated fallback chain). For each launched Ship it creates one API key per rank, `fleet-<sprint>-<rank>`, allowed only that rank's combo (`allowedModels`). The Vice Admiral calls no model and the First Mate's route is the Fleet Admiral's, so neither gets one. A rank with no route is reported and the command exits 1.
