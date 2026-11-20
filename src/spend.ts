@@ -279,7 +279,7 @@ export interface AnalyticsSummary {
   output: number | null;
 }
 
-async function resolveAdminToken(o: ApiOptions): Promise<string | null> {
+export async function resolveAdminToken(o: ApiOptions): Promise<string | null> {
   if (o.token !== undefined) return o.token;
   if (listSecrets(o).some((s) => s.name === ADMIN_SECRET))
     return await readSecret(ADMIN_SECRET, o);

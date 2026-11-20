@@ -1,0 +1,97 @@
+// Spend and usage panel (view kind "spend", shared("mp.view") = { kind: "spend" }). The data is one call,
+// `fleetctl spend panel --json` (src/spend-panel.ts): today's StarFleet Command spend, so the big number is
+// the same total `fleetctl spend --period today --json` prints. Below it: bars of that spend by spacedock,
+// Ship, rank and task (charts.js ring, the dash cards and chips), each Ship's shield as a ring, and Claude Code
+// and Codex usage from the session logs, with the part that did not pass through StarFleet Command marked.
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { T } from "./tokens.js";
+import { hp, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok } from "./lib.js";
+import { ring } from "./charts.js";
+import { skeleton } from "./ide.js";
+
+const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
+const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
+const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship" });
+
+export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2 : 4)}`;
+// Share of a shield used, 0..100 (a Ship with no shield has none to use).
+export const shieldPct = (s) => (s?.shield_usd > 0 ? Math.min(100, Math.round((100 * s.spent_usd) / s.shield_usd)) : 0);
+export const shieldColor = (pct) => (pct >= 90 ? BAD : pct >= 70 ? WARN : OK);
+
+function refresh(cx) {
+  S.loading = true;
+  cx.spawn(async (cx) => {
+    const r = await hp(["spend", "panel"], { json: true }, 60000);
+    S.loading = false;
+    S.at = Date.now();
+    if (r.ok && r.json) { S.panel = r.json; S.err = null; } else S.err = r.err || "no answer";
+    cx.notify();
+  });
+}
+
+function bars(t, groups) {
+  const hi = Math.max(1e-9, ...groups.map((g) => g.cost_usd));
+  return v_flex().gap(T.sp.sm).px(T.pad.card).pb(T.pad.card)
+    .children(groups.map((g, i) => h_flex().id(`mp-sp-b${i}`).gap(T.sp.md).items_center()
+      .tooltip(`${g.id}: ${usd(g.cost_usd)} · ${g.requests} request${g.requests === 1 ? "" : "s"} · ${fmtTok(g.input)} in, ${fmtTok(g.output)} out`)
+      .child(div().flex_none().w(120).truncate().text_size(T.text.sm).text_color(g.attributed ? t.foreground : t.dim).child(g.id))
+      .child(div().flex_1().min_w(0).h(8).rounded(2).bg(t.raised)
+        .child(div().h_full().rounded(2).bg(INFO).w(`${Math.max(g.cost_usd > 0 ? 2 : 0, Math.round((100 * g.cost_usd) / hi))}%`)))
+      .child(div().flex_none().w(64).text_right().text_size(T.text.xs).text_color(t.muted).child(usd(g.cost_usd)))));
+}
+
+function shieldCard(t, ships) {
+  return card(t, "mp-sp-shields").child(cardHeader(t, "Shields", null, "Hosted spend against each Ship's limit"))
+    .child(ships.length === 0 ? empty(t, "No Ship has launched yet.")
+      : v_flex().gap(T.sp.md).px(T.pad.card).pb(T.pad.card).children(ships.map((s, i) => {
+        const pct = shieldPct(s);
+        return h_flex().id(`mp-sp-s${i}`).gap(T.sp.md).items_center()
+          .tooltip(s.shield_usd == null ? `${s.ship}: no shield set` : `${s.ship}: ${usd(s.spent_usd)} of ${usd(s.shield_usd)}`)
+          .child(ring(`sp-${s.ship}-${pct}`, pct, shieldColor(pct), t.raised, 28, 4))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().truncate().text_size(T.text.sm).child(s.ship))
+            .child(div().text_size(T.text.xs).text_color(t.dim).child(s.shield_usd == null ? "no shield" : `${usd(s.spent_usd)} of ${usd(s.shield_usd)}`)))
+          .child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(s.shield_usd == null ? "" : `${usd(s.remaining_usd)} left`));
+      })));
+}
+
+function usageCard(t, agents) {
+  const row = (a) => {
+    const color = a.agent === "codex" ? CODEX : CLAUDE;
+    const name = a.agent === "codex" ? "Codex" : "Claude Code";
+    return v_flex().id(`mp-sp-a-${a.agent}`).gap(T.sp.xs)
+      .child(h_flex().gap(T.sp.md).items_center()
+        .child(div().flex_none().size(8).rounded(2).bg(color))
+        .child(div().flex_1().min_w(0).text_size(T.text.sm).font_medium().child(name))
+        .child(div().flex_none().text_size(T.text.sm).child(`${fmtTok(a.log_tokens)} tokens`))
+        .child(div().flex_none().w(64).text_right().text_size(T.text.xs).text_color(t.muted).child(`~${usd(a.log_cost_usd)}`)))
+      .child(div().pl(16).text_size(T.text.xs).text_color(a.outside_gateway ? WARN : t.dim)
+        .child(a.outside_gateway
+          ? `${fmtTok(a.outside_tokens)} tokens did not pass through StarFleet Command`
+          : a.log_tokens ? "All through StarFleet Command" : "Nothing recorded today"));
+  };
+  return card(t, "mp-sp-usage").child(cardHeader(t, "Claude Code and Codex", null, "Session logs, today; cost is an estimate"))
+    .child(v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(agents.map(row)));
+}
+
+export function spendView(ws, t, cx) {
+  if (!S.loading && Date.now() - S.at > 30000) refresh(cx);
+  const p = S.panel;
+  if (!p) return v_flex().gap(12).child(S.err ? empty(t, `Spend could not be read: ${S.err}`) : skeleton(t, 6));
+  const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
+    .bg(S.by === k ? t.surface : "#00000000").text_color(S.by === k ? t.foreground : t.muted)
+    .on_click((_e, cx) => { S.by = k; cx.notify(); }).child(label);
+  const groups = p.by[S.by] ?? [];
+  return v_flex().gap(12)
+    .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
+      .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
+        .child(div().text_size(T.text.xl).font_semibold().child(usd(p.total.cost_usd)))
+        .child(div().text_size(T.text.sm).text_color(t.dim).child(`${p.total.requests} request${p.total.requests === 1 ? "" : "s"} · ${fmtTok(p.total.input)} in · ${fmtTok(p.total.output)} out`
+          + (p.total.local_requests ? ` · ${p.total.local_requests} local, not priced` : "")))))
+    .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))
+      .child(groups.length ? bars(t, groups) : empty(t, "No requests recorded today.")))
+    .child(h_flex().gap(12).items_start()
+      .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
+      .child(v_flex().flex_1().min_w(0).child(usageCard(t, p.agents))));
+}

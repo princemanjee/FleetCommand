@@ -226,6 +226,15 @@
       "note": "the machine numbers of the status bar; for this machine, or a sector through exec"
     },
     {
+      "hp": "spend",
+      "args": "<subcommand>",
+      "hpOutput": "error: the legacy engine records no gateway spend (exit 1)",
+      "fleetctl": "fleetctl spend panel [--date YYYY-MM-DD] [--repo <path>] [--url <address>] [--sector <name>] [--json]",
+      "output": "json: { day, period, total: { requests, input, output, cost_usd, cost_cents, local_requests, local_tokens }, by: { spacedock, ship, rank, task: [{ id, attributed, ...total }] }, ships: [{ ship, shield_usd, spent_usd, remaining_usd, local_requests, local_tokens }], agents: [{ agent, log_tokens, log_cost_usd, gateway_tokens, outside_tokens, outside_gateway }] }",
+      "status": "implemented",
+      "note": "the Spend and usage view (plan task 95): one day of StarFleet Command spend, each Ship's shield, and Claude Code and Codex usage from the session logs; hp() runs fleetctl directly, so the legacy case only refuses"
+    },
+    {
       "hp": "task add",
       "args": "",
       "hpOutput": "text: #<id> (with the routed owner when --for auto or an epic lead)",

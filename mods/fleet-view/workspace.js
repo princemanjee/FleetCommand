@@ -25,6 +25,7 @@ import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId } from "./counts.js";
+import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
@@ -218,6 +219,7 @@ export class Workspace {
     else if (v.kind === "artifacts") body = artifactsView(this, t, cx);
     else if (v.kind === "decisions") body = decisionsView(this, t, cx, openForm);
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
+    else if (v.kind === "spend") body = spendView(this, t, cx);
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
     else if (v.kind === "topology") body = topologyView(this, t, cx);
