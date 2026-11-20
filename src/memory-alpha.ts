@@ -193,6 +193,10 @@ export function adopt(o: MemoryOptions & { archivePath?: string } = {}): {
 }
 
 /** `<spacedock>-<id>` in lowercase with dots as dashes: `fleetcommand-p2`, `fleetcommand-p2-ss3`. */
+export function starSectorName(spacedock: string, planet: string): string {
+  return nameFor(spacedock, planet);
+}
+
 function nameFor(spacedock: string, id: string): string {
   return `${spacedock}-${id}`
     .toLowerCase()

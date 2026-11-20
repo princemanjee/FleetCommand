@@ -676,3 +676,9 @@ Plan task 121 (`src/providers.ts`). An OpenAI-compatible server such as oMLX on 
 - The watcher probes the providers every 60 seconds and appends a line to `watcher/provider-health.jsonl` when one starts or stops answering (the Mac or the server is off).
 
 The check is `bun test test/providers.test.ts`, the same in PowerShell and zsh: a fake server and a fake value store, with a search of the temporary fleet home for the key. What is not done: registering the provider inside OmniRoute itself (its admin interface is not read or written from here, by design), and the run against the real server and key, which needs the Mac Studio's secret record.
+
+## Subspace Sitrep
+
+Plan task 88. `fleetctl brief render` and `fleetctl dispatch` ask Memory Alpha's hub for the wake-up of the Star Sector of the task's Planet (`POST <hub>/wake-up` with `{"wing": "<star sector>"}`; the answer is the text, or JSON holding `text`) and place it as a block between `--- Subspace Sitrep (begin) ---` and `--- Subspace Sitrep (end) ---` right after the brief's title. MemPalace puts its size at about 600 to 900 tokens. The size estimate (one token per four characters) is written to the ledger as `brief.sitrep` with `task`, `star_sector`, `tokens_estimate` and `chars`. With no hub set up the brief has no block and nothing is said; a hub that cannot be reached leaves the block out, says so on the error stream (a warning in a dispatch), and never stops the work. The hub's wake-up route is an assumption against a fake: it has not been checked against a live MemPalace. Code: `src/sitrep.ts`.
+
+The check is `bun test test/sitrep.test.ts` against a fake hub on a local port, the same in PowerShell and zsh.

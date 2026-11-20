@@ -38,6 +38,11 @@ import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
+import {
+  defaultSitrepFetch,
+  recordSitrep,
+  type SitrepFetch,
+} from "./sitrep.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
@@ -112,6 +117,8 @@ export interface DispatchDeps {
   window?: WindowNamer;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Fetches the Subspace Sitrep for the brief; defaults to Memory Alpha's hub. */
+  sitrep?: SitrepFetch;
 }
 
 export interface Dispatched {
@@ -223,7 +230,20 @@ export async function dispatchTask(
   const space = spacedock;
   const tab = item.id;
   const name = terminalNameOf(item.id);
-  const message = renderBrief({ kind: input.kind, plan, item, charter });
+  const sitrep = await (deps.sitrep ?? defaultSitrepFetch({ home: deps.home }))(
+    plan,
+    item,
+    spacedock,
+  );
+  if (sitrep.skipped !== undefined && sitrep.quiet !== true)
+    warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
+  const message = renderBrief({
+    kind: input.kind,
+    plan,
+    item,
+    charter,
+    ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+  });
 
   // A Task has one live Commander. The core's names are unique too, but a label says why.
   const live = await client.call("terminal.list", {
@@ -390,6 +410,7 @@ export async function dispatchTask(
       deps.ledger ?? popts,
     );
     event = r.record.id;
+    await recordSitrep(repo, item.id, sitrep, deps.ledger ?? popts);
     if (r.mirrorError !== undefined)
       warnings.push(`ledger mirror not updated: ${r.mirrorError}`);
   } catch (e) {

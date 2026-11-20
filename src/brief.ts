@@ -9,6 +9,14 @@ import { existsSync } from "node:fs";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import {
+  defaultSitrepFetch,
+  insertSitrep,
+  recordSitrep,
+  type SitrepFetch,
+} from "./sitrep.ts";
+import { repoName } from "./fleet-home.ts";
+import { type LedgerOptions } from "./ledger.ts";
 import { joinPath, toForwardSlashes, type Platform } from "./paths.ts";
 import {
   findItem,
@@ -66,6 +74,8 @@ export interface BriefInput {
   item: PlanItem;
   /** The spacedock's charter with defaults applied. */
   charter: Charter;
+  /** The Subspace Sitrep text (src/sitrep.ts); placed as a marked block near the top. */
+  sitrep?: string;
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -134,7 +144,8 @@ export function renderBrief(input: BriefInput): string {
   for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
   for (const l of BRIEF_TEMPLATES.done[kind]) lines.push(`  ${l}`);
-  return `${lines.join("\n")}\n`;
+  const text = `${lines.join("\n")}\n`;
+  return input.sitrep === undefined ? text : insertSitrep(text, input.sitrep);
 }
 
 // ---------------------------------------------------------------------------
@@ -149,6 +160,11 @@ export interface BriefCommandOptions {
   /** Where relative paths and the default repository are taken from. */
   home?: string;
   platform?: Platform;
+  fleetHome?: string;
+  /** Fetches the Subspace Sitrep; defaults to Memory Alpha's hub. */
+  sitrep?: SitrepFetch;
+  /** Ledger options for the Sitrep's record. */
+  ledger?: LedgerOptions;
 }
 
 interface BriefArgs {
@@ -218,7 +234,20 @@ export async function runBriefCommand(
     const plan = requirePlan(repo, opts);
     const item = requireBriefTask(findItem(plan, task));
     const { charter } = loadCharter(repo, opts);
-    const text = renderBrief({ kind, plan, item, charter });
+    const spacedock = charter.name ?? repoName(repo, platform);
+    const sitrep = await (
+      o.sitrep ?? defaultSitrepFetch({ home: o.home, fleetHome: o.fleetHome })
+    )(plan, item, spacedock);
+    if (sitrep.skipped !== undefined && sitrep.quiet !== true)
+      o.err(`fleetctl brief render: no Subspace Sitrep: ${sitrep.skipped}`);
+    const text = renderBrief({
+      kind,
+      plan,
+      item,
+      charter,
+      ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+    });
+    await recordSitrep(repo, item.id, sitrep, o.ledger ?? opts);
     for (const l of text.replace(/\n$/, "").split("\n")) o.out(l);
     return 0;
   } catch (e) {
