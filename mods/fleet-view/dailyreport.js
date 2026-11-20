@@ -1,14 +1,14 @@
 // Daily report: once per day (the first time the app runs after 08:00) `hp report daily --all` sends each
 // active project's summary of yesterday to the Mailbox (a message from "herdr" to you, thread
 // daily-<date>; hp skips projects already reported, paused or loose ones, and days with nothing in them).
-// ~/.herdr/daily-report.json remembers the day it ran, so restarts and several windows run it once.
+// <fleet home>/daily-report.json remembers the day it ran, so restarts and several windows run it once.
 // Runs in demo mode too: it only reads and writes real project files, never the demo data.
 import { readTextFile, writeTextFile } from "herdr";
-import { hp, herdrHome, claimJob, repeat } from "./lib.js";
+import { hp, fleetHome, claimJob, repeat } from "./lib.js";
 import { dayOf } from "./activity.js";
 
 const HOUR = 8;
-const file = () => `${herdrHome()}/daily-report.json`;
+const file = () => `${fleetHome()}/daily-report.json`;
 const D = (globalThis.__fvDaily ??= { last: null, busy: false });
 
 async function maybeRun() {

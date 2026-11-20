@@ -9,7 +9,7 @@
 //   days    tokens per local day, per agent and provider ([input, output, cache read, cache write])
 //   models  tokens per agent and model; tools: tool use counts; errors per day
 // Sessions are attributed to agents by the first prompt (startAgent writes `You are agent "<name>"`).
-// A bounded summary is kept per project in ~/.herdr/projects/<slug>/activity-cache.json, so a restart
+// A bounded summary is kept per project in <fleet home>/screen/projects/<slug>/activity-cache.json, so a restart
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
@@ -369,6 +369,7 @@ async function save(slug) {
   for (const [path, f] of Object.entries(P.files)) for (const it of Object.values(f.pending ?? {})) it._f = path;
   const files = Object.fromEntries(Object.entries(P.files).map(([k, f]) => [k, { ...f, pending: undefined, lastPrompt: undefined }]));
   const out = { ...P, files };
+  await fs.mkdir(projectDir(slug), { recursive: true }).catch(() => {});
   await fs.writeFile(cachePath(slug), JSON.stringify(out)).then(() => { A.savedAt[slug] = Date.now(); A.dirty[slug] = false; }).catch((e) => { A.err = `save: ${e?.message ?? e}`; });
 }
 
@@ -378,7 +379,7 @@ function matchCwd(cwd, projects) {
   const n = String(cwd ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   let best = null;
   for (const p of projects) {
-    const d = String(projectDir(p.slug)).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const d = String(p.path || projectDir(p.slug)).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     if ((n === d || n.startsWith(`${d}/`)) && (!best || d.length > best.d.length)) best = { slug: p.slug, d };
   }
   return best?.slug ?? null;
@@ -395,7 +396,7 @@ async function poll(projects, full) {
     if (f.prov === "codex" && !full && (f.mt ?? 0) < recent && f.off > 0) continue;
     known.push({ p: path, off: f.off ?? 0, prov: f.prov, slug });
   }
-  const req = { cap: CAP, full, days: KEEP_DAYS, projects: projects.map((p) => ({ slug: p.slug, dir: String(projectDir(p.slug)) })), known, seen: Object.keys(A.seen) };
+  const req = { cap: CAP, full, days: KEEP_DAYS, projects: projects.map((p) => ({ slug: p.slug, dir: String(p.path || projectDir(p.slug)) })), known, seen: Object.keys(A.seen) };
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   const reqPath = `${genDir()}/activity-req.json`, respPath = `${genDir()}/activity-resp.txt`;
   await fs.writeFile(reqPath, JSON.stringify(req));

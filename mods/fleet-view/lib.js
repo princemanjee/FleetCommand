@@ -16,10 +16,29 @@ export const measure = (key) => (size) => { tourSizes()[key] = { w: size.width, 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-export const herdrHome = () => `${slash(home())}/.herdr`;
-export const projectsRoot = () => `${herdrHome()}/projects`;
-export const projectDir = (slug) => `${projectsRoot()}/${String(slug ?? "").replace(/[^A-Za-z0-9._-]/g, "-")}`;
 export const fleetctlBin = () => "fleetctl";
+// The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
+// FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
+const FH = (globalThis.__fvFleetHome ??= { dir: null, p: null });
+export function defaultFleetHome(platform = (typeof process !== "undefined" ? process.platform : "")) {
+  const h = slash(home());
+  if (platform === "win32") return `${h}/AppData/Local/FleetCommand`;
+  if (platform === "darwin") return `${h}/Library/Application Support/FleetCommand`;
+  return `${h}/.local/share/fleetcommand`;
+}
+export const fleetHome = () => FH.dir ?? defaultFleetHome();
+export function primeFleetHome() {
+  FH.p ??= (async () => {
+    const r = await fleetctl(["fleet", "home"], { json: true });
+    const dir = r.ok && typeof r.json?.home === "string" ? slash(r.json.home) : "";
+    if (dir) FH.dir = dir; else FH.p = null; // not answered: use the default now, ask again next time
+  })();
+  return FH.p;
+}
+export function resetFleetHome() { FH.dir = null; FH.p = null; }
+// Files the screens keep for one spacedock (activity cache, nudges, handoff notes, status), in the fleet home.
+export const projectsRoot = () => `${fleetHome()}/screen/projects`;
+export const projectDir = (slug) => `${projectsRoot()}/${String(slug ?? "").replace(/[^A-Za-z0-9._-]/g, "-")}`;
 export const hpCmd = () => fleetctlBin();
 export const sshAlias = (vm) => `herdr-${vm}`;
 const winPath = (p) => String(p).replace(/\//g, "\\");
@@ -290,17 +309,27 @@ function jsonl(text) {
   }
   return out;
 }
+// Machines are the Sectors the core knows (`fleetctl sector ls --json`: { machines: [...] }).
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
-  return arr(await readJson(`${herdrHome()}/machines.json`, [])).sort((a, b) => a.name.localeCompare(b.name));
+  const r = await fleetctl(["sector", "ls"], { json: true });
+  const list = arr(Array.isArray(r.json) ? r.json : r.json?.machines);
+  return list.map((m) => {
+    const target = String(m?.target ?? "");
+    const at = target.lastIndexOf("@");
+    return { ...m, name: String(m?.name ?? ""), user: m?.user ?? (at > 0 ? target.slice(0, at) : ""), host: m?.host ?? (at >= 0 ? target.slice(at + 1) : target) };
+  }).sort((a, b) => a.name.localeCompare(b.name));
 }
+// Secrets come from `fleetctl secret list --json` (never a value): { name, kind, owned_by, shared_with, created_at }.
 export async function loadSecrets() {
   if (demo()) return DEMO_SECRETS;
-  return arr(await readJson(`${herdrHome()}/secrets.json`, [])).map((s) => ({ ...s, projects: arr(s.projects), agents: arr(s.agents) }));
+  const r = await fleetctl(["secret", "list"], { json: true });
+  return arr(r.ok ? r.json : []).map((s) => ({ ...s, projects: arr(s.projects), agents: arr(s.agents ?? s.shared_with) }));
 }
-// Machine locks (hp lock): ~/.herdr/locks.json. loadLocks() also caches them for lockOf() (sync, for rendering).
+// Machine locks: <fleet home>/locks.json. loadLocks() also caches them for lockOf() (sync, for rendering).
 export async function loadLocks() {
-  const list = demo() ? (shared("mp.demoMany") ? [...DEMO_LOCKS, ...DEMO_MANY_LOCKS] : DEMO_LOCKS) : arr(await readJson(`${herdrHome()}/locks.json`, []));
+  if (!demo()) await primeFleetHome();
+  const list = demo() ? (shared("mp.demoMany") ? [...DEMO_LOCKS, ...DEMO_MANY_LOCKS] : DEMO_LOCKS) : arr(await readJson(`${fleetHome()}/locks.json`, []));
   setSharedIf("mp.locks", list);
   return list;
 }
@@ -319,7 +348,8 @@ export function lockOf(vm) {
 export const lockTip = (l) => `Locked by ${l.owner}${l.project ? ` (${l.project})` : ""} until ${fmtTime(l.expires)}: ${l.reason}`;
 export async function loadSecretUses() {
   if (demo()) return DEMO_USES;
-  return jsonl(await readBig(`${herdrHome()}/secret-uses.jsonl`)).slice(-500);
+  await primeFleetHome();
+  return jsonl(await readBig(`${fleetHome()}/secret-uses.jsonl`)).slice(-500);
 }
 export function spacedockSlug(fleet, name) {
   return `${isLocalFleet(fleet) ? "local" : String(fleet)}:${String(name)}`;
@@ -688,37 +718,37 @@ export function repeat(cx, ms, fn, alive) {
   });
   return task;
 }
-// One folder watch on ~/.herdr shared by every view (instead of one pending watcher per view per build).
-// The watch is recursive and ~/.herdr/projects/<slug>/work holds the agents' worktrees (builds,
-// node_modules, git objects): only changes to the files the UI reads count, or a busy agent would
-// reload every view several times a second.
+// One folder watch on the fleet home shared by every view (instead of one pending watcher per view per build).
+// The watch is recursive and the fleet home holds berths and logs that change all the time: only changes to
+// the files the UI reads count, or a busy agent would reload every view several times a second.
 const WATCH = (globalThis.__fvWatch ??= { p: null });
 export function herdrRelevant(paths) {
-  const root = herdrHome().toLowerCase();
+  const root = fleetHome().toLowerCase();
   for (const raw of paths ?? []) {
     const p = slash(raw).toLowerCase();
     if (p === root || !p.startsWith(`${root}/`)) return true; // root = "refresh everything"
     const parts = p.slice(root.length + 1).split("/");
     const data = (n) => /\.(json|jsonl|md)$/.test(n) && !/^activity-cache|\.tmp$/.test(n);
-    if (parts.length === 1) { if (data(parts[0])) return true; continue; } // machines.json, mailbox.json, locks.json…
-    if (parts[0] !== "projects") continue; // bin/, editor/, keys/, trash/, herdr.db…
-    if (parts.length === 2) return true; // a project folder added or removed
-    if (parts.length === 3 && data(parts[2])) return true; // project.json, tasks.json, events.jsonl…
-    if (parts[2] === "handoff" && parts.length <= 4) return true;
+    if (parts.length === 1) { if (data(parts[0])) return true; continue; } // secrets.json, spacedocks.json, locks.json, mailbox.json…
+    if (parts[0] !== "screen" || parts[1] !== "projects") continue; // editor/, nvim/, logs…
+    if (parts.length === 3) return true; // a project folder added or removed
+    if (parts.length === 4 && data(parts[3])) return true; // status.json, nudges.json…
+    if (parts[3] === "handoff" && parts.length <= 5) return true;
   }
   return false;
 }
 function herdrChanged() {
   if (!WATCH.p) {
-    WATCH.p = (async () => { for (;;) { const paths = await watchFolder(herdrHome()); if (herdrRelevant(paths)) return paths; } })()
+    WATCH.p = (async () => { await primeFleetHome(); for (;;) { const paths = await watchFolder(fleetHome()); if (herdrRelevant(paths)) return paths; } })()
       .finally(() => { WATCH.p = null; });
   }
   return WATCH.p;
 }
-// Reload now, every `every` ms and after changes under ~/.herdr (a burst of writes = one reload).
+// Reload now, every `every` ms and after changes under the fleet home (a burst of writes = one reload).
 // `key` names the view (one per window): a newer build's view supersedes the old one's loops.
 // A reload that returns a Task (cx.spawn) is not started again while the previous one still runs.
 export function watchData(cx, reload, every = 4000, key = null) {
+  primeFleetHome();
   const alive = key ? claimJob(`watch:${key}`) : () => true;
   let last = null, lastAt = 0;
   const go = (cx) => {

@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, shared, setShared } from "herdr";
 import {
-  iconEl, button, card, empty, ago, tile, herdrHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
+  iconEl, button, card, empty, ago, tile, fleetHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
   splitRow, sideCol, clear,
 } from "./lib.js";
 import { openForm } from "./form.js";
@@ -96,10 +96,9 @@ export function settingsView(ws, t) {
     }, { small: true })))
       .child(v_flex().px(12).pb(12)
         .child(ws.metaRow(t, "Command", hpCmd()))
-        .child(ws.metaRow(t, "Data", herdrHome()))
-        .child(ws.metaRow(t, "Event store", `${herdrHome()}/herdr.db (SQLite)`))
-        .child(ws.metaRow(t, "Secrets", "Windows Credential Manager (herdr:*)"))
-        .child(ws.metaRow(t, "SSH key", `${herdrHome()}/keys/id_ed25519`))))
+        .child(ws.metaRow(t, "Data", fleetHome()))
+        .child(ws.metaRow(t, "Secret list", `${fleetHome()}/secrets.json`))
+        .child(ws.metaRow(t, "Secret values", "The operating system's secret store (never in a file)"))))
     .child(card(t, "mp-set-refresh").child(cardHeader(t, "Monitoring"))
       .child(v_flex().px(12).pb(12)
         .child(ws.metaRow(t, "This computer", "every 5 s"))

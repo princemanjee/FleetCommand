@@ -1027,9 +1027,9 @@ export class Workspace {
             if (sp) run("space.close", { id: sp.id, confirmed: true });
             const rest = (await listProjects()).filter((x) => x.slug !== p.slug);
             selectProject(rest[0]?.slug ?? null, "overview");
-            toast(`Deleted ${p.name}`, "Moved to ~/.herdr/trash — you can restore it from there.", "success");
+            toast(`Deleted ${p.name}`, "Removed from the fleet.", "success");
           });
-        }, { small: true, iconName: "x" }).tooltip("Stops its agents and moves the project to ~/.herdr/trash. Machines and secrets stay."))))
+        }, { small: true, iconName: "x" }).tooltip("Stops its agents and removes the project from the fleet. Machines and secrets stay."))))
       .child(card(t, "mp-ps-agents").child(cardHeader(t, "Agent instructions", button(t, "mp-ps-docs", "Regenerate AGENTS.md", (_e, cx) => this.act(cx, ["project", "docs"], { p: p.slug }, "AGENTS.md regenerated"), { small: true })))
         .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${p.dir}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md"))));
   }

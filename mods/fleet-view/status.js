@@ -142,7 +142,7 @@ export class Status {
     const s = this.s;
     const ratio = (a, b) => (b > 0 ? (100 * a) / b : NaN);
     const st = shared("mp.storage");
-    const storeTip = st?.ok ? `Herdr data (~/.herdr): ${fmtBytes(st.bytes)}`
+    const storeTip = st?.ok ? `Fleet data: ${fmtBytes(st.bytes)}`
       + `\nEvents database ${fmtBytes(st.parts?.db ?? 0)} · projects ${fmtBytes(st.parts?.projects ?? 0)} · editor plugins ${fmtBytes(st.parts?.nvim ?? 0)}`
       + `\nLast cleanup at ${fmtTime(st.at)} (old events archived, logs capped, temp files removed; every 6 h)`
       : "Herdr data size: checking…";

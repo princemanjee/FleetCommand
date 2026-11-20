@@ -518,6 +518,7 @@ Plan task 58. Each Sector that has FleetCommand is its own fleet, with its own l
 
 | Command | What it does |
 | --- | --- |
+| `fleetctl fleet home [--json]` | Prints this machine's fleet home (`--json`: `{"home": ...}`); FleetView asks it where to read its files. |
 | `fleetctl fleet ls [--json]` | This machine's fleet (`local`) and one fleet for each connected Sector whose own fleetctl answers `--version`, with its version, that it is reachable, and whether it matches this version. `--json` prints `{fleets, unreachable}`; `unreachable` holds the Sectors that did not answer and why. |
 | `fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]` | Run any fleetctl command in that fleet: that Sector's own fleetctl runs it through herdr-core's `machine.exec`, and its output and exit code come back unchanged (so `--json` output is its JSON). `--fleet-cwd` is the folder it runs in there, such as a spacedock's repository. It first asks the Sector's `fleetctl --version` and refuses, running nothing, a fleet that does not answer or whose version differs from this one. |
 
@@ -885,3 +886,6 @@ Plan task 131. `loadProject` in `mods/fleet-view/lib.js` reads `fleetctl ship ls
 
 - V8 (task rows lacked `epic`, `agent`, `worktree`, `progress`, `blocked_reason`): fixed as above. `created`, `started`, `completed`, `lease`, `links` and `evidence` have no source in the plan, berths, Ship records or ledger, so they stay unset and the screens hide those rows (the supervisor's lease expiry stays inert). `fleetctl task show --json` is not added.
 - V9 (Space Stations and Ships dropped from the screens): fixed as above; the app-side rendering of the new `spaceStations` and `ships` lists still needs a live look.
+## Fixed bugs
+
+- **V10 (plan task 132): FleetView read HyperView's `~/.herdr` layout.** `mods/fleet-view/lib.js` now takes machines from `fleetctl sector ls --json`, secrets from `fleetctl secret list --json` (`shared_with` is shown as the agents a secret is shared with), and locks, secret uses and the screens' own files (clipboard, mailbox state, teams, daily report, editor state, and per spacedock: activity cache, nudges, handoff notes, status under `screen/projects/<slug>/`) from the fleet home that `fleetctl fleet home --json` names (platform default until it answers). The data watch follows the fleet home. The Activity screen matches session logs by the spacedock's own folder. The text that said data lives in `~/.herdr` or that deleted projects go to `~/.herdr/trash` is gone. The check is `bun test test/fleet-view-data.test.ts`. A live look at the screens on Windows is still to do, as the owner's own `~/.herdr` may hold HyperView data.

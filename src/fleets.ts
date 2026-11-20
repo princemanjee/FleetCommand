@@ -11,9 +11,11 @@ import {
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import { getVersion } from "./version.ts";
 
-export const FLEET_USAGE = "Usage: fleetctl fleet ls [--json]";
+export const FLEET_USAGE =
+  "Usage: fleetctl fleet ls [--json] | fleet home [--json]";
 export const FLEET_FLAG_USAGE =
   "Usage: fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]";
 
@@ -114,6 +116,12 @@ export async function runFleetCommand(
   args: string[],
   o: FleetsOptions,
 ): Promise<number> {
+  if (args[0] === "home" && args.slice(1).every((a) => a === "--json")) {
+    // This machine's fleet home: where its secrets, spacedocks and screen data live.
+    const home = getFleetHome();
+    o.out(args.includes("--json") ? JSON.stringify({ home }) : home);
+    return 0;
+  }
   if (args[0] !== "ls" || args.slice(1).some((a) => a !== "--json")) {
     o.err(FLEET_USAGE);
     return 1;

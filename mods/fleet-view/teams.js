@@ -82,10 +82,10 @@ export const TEAMS = [
   },
 ];
 
-// Your own teams live in ~/.herdr/teams.json (outside the layout folder).
+// Your own teams live in <fleet home>/teams.json (outside the layout folder).
 import { readTextFile, writeTextFile } from "herdr";
-import { herdrHome } from "./lib.js";
-const file = () => `${herdrHome()}/teams.json`;
+import { fleetHome } from "./lib.js";
+const file = () => `${fleetHome()}/teams.json`;
 export async function loadCustomTeams() {
   const text = await readTextFile(file()).catch(() => null);
   try { return { text, teams: text ? JSON.parse(text.replace(/^\uFEFF/, "")).teams ?? [] : [] }; } catch { return { text, teams: [] }; }

@@ -3,7 +3,7 @@
 // Above it a slim IDE header shows breadcrumbs of where the editor is, the git branch, and
 // Files · Search · Commands · Terminal buttons. The Terminal toggle opens the machine's SSH shell under it.
 // Demo mode (shared "mp.demo"): machines are fake, so the editor opens a local sample repo in
-// ~/.herdr/demo-workspace/<vm>/ (from nvim/demo-repo.json, created once, git-initialized when git exists) and the terminal
+// <fleet home>/demo-workspace/<vm>/ (from nvim/demo-repo.json, created once, git-initialized when git exists) and the terminal
 // under it is a local shell in that folder.
 // Layout: the "mp-vmterm" column gets [header bar, nvim terminal, (shell terminal)].
 import { T } from "./tokens.js";
@@ -12,7 +12,7 @@ import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
 import * as fs from "fs/promises";
 import {
-  MOD, fleetctlBin, claimJob, repeat, icon, herdrHome, sshAlias, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
+  MOD, fleetctlBin, claimJob, repeat, icon, fleetHome, sshAlias, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
 } from "./lib.js";
 
 // Windows accepts forward slashes, and macOS needs them.
@@ -23,7 +23,7 @@ const vimStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const initPath = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/nvim/init.lua`;
 const termOpen = (vm) => Boolean((shared("mp.edTerm") ?? {})[vm]);
 const isLight = (t) => { const h = String(t.background ?? "#000").replace("#", ""); const n = parseInt(h.slice(0, 6), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 140; };
-const pluginsDir = () => `${herdrHome()}/nvim/lazy`;
+const pluginsDir = () => `${fleetHome()}/nvim/lazy`;
 
 // Everything that differs between a real machine (ssh) and demo mode (local sample repo).
 function ctxFor(vm) {
@@ -32,9 +32,9 @@ function ctxFor(vm) {
     vm, demo: d,
     name: `${d ? "edd" : "ed"}-${slug(vm)}`.slice(0, 32),
     pipe: `\\\\.\\pipe\\fv-nvim-${d ? "demo-" : ""}${slug(vm)}`,
-    state: `${herdrHome()}/editor/${safe(vm)}${d ? ".demo" : ""}.json`,
+    state: `${fleetHome()}/editor/${safe(vm)}${d ? ".demo" : ""}.json`,
     shell: d ? `edsh-${slug(vm)}`.slice(0, 32) : `vm-${slug(vm)}`.slice(0, 32),
-    root: d ? `${herdrHome()}/demo-workspace/${safe(vm)}` : null,
+    root: d ? `${fleetHome()}/demo-workspace/${safe(vm)}` : null,
   };
 }
 

@@ -3,7 +3,7 @@
 // Triage like Linear Inbox / Superhuman: grouped by importance (Approvals → Questions → Blocked → Review →
 // Messages → Reports), one key per action (A approve, X reject, R reply, E done, S snooze, Enter open),
 // snooze with fixed choices (1 hour / This evening / Tomorrow 9:00 / Next week) after which the item comes back.
-// Done ids and snoozes are kept in ~/.herdr/mailbox.json (outside the layout folder, also written in demo mode):
+// Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
 import { T } from "./tokens.js";
@@ -11,13 +11,13 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
-  herdrHome, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
+  fleetHome, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
 
-const file = () => `${herdrHome()}/mailbox.json`;
+const file = () => `${fleetHome()}/mailbox.json`;
 const ASK = /\?\s*$|\?\s|approv|permission|confirm|ok to|okay to|may i|can i|should i|go ahead|sign.?off/i;
 const REPORT = /^daily-/;
 const now = () => Date.now();

@@ -468,7 +468,7 @@ export class ProjectMenu {
           if (sp) run("space.close", { id: sp.id, confirmed: true });
           const rest = (await listProjects()).filter((x) => x.slug !== p.project);
           selectProject(rest[0]?.slug ?? null, "overview");
-          toast(`Deleted ${p.name}`, "Moved to ~/.herdr/trash — you can restore it from there.", "success");
+          toast(`Deleted ${p.name}`, "Removed from the fleet.", "success");
           close();
         });
       }, true));

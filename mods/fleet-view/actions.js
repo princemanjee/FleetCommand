@@ -97,7 +97,7 @@ async function projectActions({ slug }) {
       } },
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rename", title: "Rename", icon: "pencil", sub: "and description", go: () => openForm("project-edit", { project: slug, name: p.name, desc: p.desc ?? "" }) },
-      { id: "rm", title: "Delete", icon: "x", danger: true, sub: "moved to ~/.herdr/trash", go: async () => {
+      { id: "rm", title: "Delete", icon: "x", danger: true, sub: "removed from the fleet", go: async () => {
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${p.name}`)) || demo()) return;
         const sp = projectSpace({ name: p.name });
         if (sp) run("space.close", { id: sp.id, confirmed: true });

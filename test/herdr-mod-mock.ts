@@ -2,6 +2,7 @@
 // importing `mods/fleet-view/*.js` in the same `bun test` process share one complete
 // module registry and never collide on partial mocks.
 import { mock } from "bun:test";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 
 export interface ExecResult {
@@ -80,7 +81,8 @@ mock.module("herdr", () => ({
   appHome: () => homedir(),
   pickFolder: async () => null,
   nextCommand: async () => null,
-  readTextFile: async () => null,
+  readTextFile: async (path: string) =>
+    readFile(path, "utf8").catch(() => null),
   writeTextFile: async () => {},
   shared: (k: string) => sharedStore.get(k),
   setShared: (k: string, v: unknown) => {

@@ -1,4 +1,4 @@
-// Clipboard: your own notes, prompts and snippets. Stored in ~/.herdr/clipboard.json
+// Clipboard: your own notes, prompts and snippets. Stored in <fleet home>/clipboard.json
 // (outside the layout folder, so sharing the layout never shares your notes).
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
@@ -6,9 +6,9 @@ import { h_flex, v_flex } from "gpui-base";
 import { readTextFile, writeTextFile } from "herdr";
 import { DEMO_CLIPS } from "./demo.js";
 import { relTime, emptyLine, trackHover, hovered, kbd } from "./ide.js";
-import { demo, herdrHome, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
+import { demo, fleetHome, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
 
-const file = () => `${herdrHome()}/clipboard.json`;
+const file = () => `${fleetHome()}/clipboard.json`;
 
 export async function loadClips(real = false) {
   if (demo() && !real) return { text: null, items: DEMO_CLIPS };
