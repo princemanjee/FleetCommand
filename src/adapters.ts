@@ -169,6 +169,11 @@ export interface LaunchOptions {
   /** Environment for the program, on top of the class's own. */
   env?: Record<string, string>;
   labels?: Record<string, string>;
+  /**
+   * Start the agent as a child of this terminal (it ends with its parent). Without it the
+   * agent has no parent, even when started from a terminal.
+   */
+  parent?: string;
   /** How long to wait for the agent to become idle. Default 60000 ms. */
   readyTimeoutMs?: number;
   /** How often to look at the terminal. Default 500 ms. */
@@ -269,7 +274,9 @@ export async function launchAgent(
       ? {}
       : { env: { ...cls.env, ...opts.env } }),
     labels: { ...opts.labels, [CLASS_LABEL]: cls.name },
-    no_parent: true,
+    ...(opts.parent === undefined
+      ? { no_parent: true }
+      : { parent: opts.parent }),
     no_notify: true,
   });
   const address = run.address;

@@ -12,6 +12,7 @@ import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { runEventsCommand } from "./events-cli.ts";
+import { runFighterCommand } from "./fighter-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
 import { runBearingsCommand, runHoldCommand } from "./hold.ts";
 import { runImportCommand } from "./import-firstmate.ts";
@@ -192,6 +193,8 @@ export function main(
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "lint") return runLintCommand(args.slice(1), { out, err });
+  if (args[0] === "fighter")
+    return runFighterCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "dev") return runDevCommand(args.slice(1), { out, err });
   if (args[0] === "teardown" || args[0] === "recover")
     return runTeardownCommand(args[0], args.slice(1), {
@@ -200,7 +203,7 @@ export function main(
       home: homedir(),
     });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | dev gate 1 | ship launch <sprint-id> [--class C] [--budget USD] | ship ls [--json] | ship show <sprint-id>",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | dev gate 1 | ship launch <sprint-id> [--class C] [--budget USD] | ship ls [--json] | ship show <sprint-id> | fighter launch|accept|ls|reservations",
   );
   return args.length === 0 ? 0 : 1;
 }

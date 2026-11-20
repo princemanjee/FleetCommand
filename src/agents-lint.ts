@@ -48,6 +48,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   dev: ["gate"],
   lint: ["agents"],
   ship: ["launch", "ls", "show"],
+  fighter: ["launch", "accept", "ls", "reservations"],
 };
 
 export interface LintProblem {

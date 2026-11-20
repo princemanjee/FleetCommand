@@ -411,3 +411,31 @@ The check is the same command in PowerShell, Git Bash and zsh: `bun test test/ag
 `--dry-run` prints the plan (as JSON with `--json`) and every project in `projects.md` appears in it, in order. Without it, each project's folder is commissioned in place (`fleetctl commission`) and the tasks are added to its plan store under an epic named for the project and a Ship called "Imported from firstmate"; a task whose id is already in the plan is skipped, so a second run adds nothing. `--on <sector>` reads the home through herdr-core (`file.read`) on that Sector, for example a home on Windows from the Mac; it works with `--dry-run` only, so run the import itself on the Sector that holds the folders.
 
 The check runs it against throwaway homes and repositories and a fake core, the same command in PowerShell and zsh: `bun test test/import-firstmate.test.ts`. The plan's check is `fleetctl import firstmate <home> --dry-run --json` listing the project names of that home's `data/projects.md`.
+
+## Fighters and their Lieutenants
+
+Plan task 107, decision D15. `fleetctl fighter launch --target <id>` lets a Commander start a Fighter at one Target (a plan item of level `item`) of its own Task: a child herdr-core terminal of the Commander's terminal, working in the Commander's berth, flown by an agent of the rank Lieutenant. The code is in `src/fighter.ts`, `src/fighter-cli.ts` and `src/reservations.ts`; the launch is `launchAgent` (`src/adapters.ts`, which gained an optional `parent`), the berth, plan store and ledger are the existing modules. Like `dispatch` it reaches the core the way `fleetctl agent` does and never starts one.
+
+| Command | What it does |
+| --- | --- |
+| `fighter launch --target <id> [--parent <terminal>] [--files a,b] [--lease SECONDS] [--shared] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--json]` | Start the Fighter. `--parent` defaults to `HC_TERMINAL_ID`, the terminal the command runs in; it must be the live Commander of the Target's Task (its `fleet.task` label). The files are `--files`, else the Target's description line `Files: a, b/**`. |
+| `fighter accept --target <id> [--force] [--repo DIR] [--json]` | The Commander accepts the work: the Target is marked done, its files are released, the Fighter's terminal is closed and removed, and `fighter.accept` goes to the ledger. A Lieutenant still working is refused unless `--force`; a repeat run changes nothing. |
+| `fighter ls [--json]` | The Fighters in the core, with Target, parent and status. |
+| `fighter reservations [--release --target <id>] [--repo DIR] [--json]` | The live file reservations; `--release` frees one Target's. |
+
+Launch in order: read the plan and charter, the Commander's terminal and its berth, and refuse a Target that is not a Target, is done, has a live Fighter, names no files, or belongs to another Task than the Commander's; reserve the files (a reserved file refuses the launch before anything starts); start the Lieutenant with the brief as its first message; mark the Target `doing`; append `fighter.launch`. A failure after the reservation closes the terminal, releases the files and appends `fighter.launch_failed`.
+
+The terminal carries these labels, which `hc get <terminal> --json` shows next to its `parent` (the Commander's terminal):
+
+| Label | Value |
+| --- | --- |
+| `fleet.target` | The Target's id. |
+| `fleet.task`, `fleet.ship`, `fleet.spacedock` | The Commander's Task, its Ship (left out when it has none) and the spacedock. |
+| `fleet.role`, `fleet.rank` | `fighter` and `lieutenant`. |
+| `fleet.class` | The Ship Class, from the adapter. |
+
+**File reservations** (`src/reservations.ts`) are HyperView's `hp reserve` ported: advisory leases on paths or globs relative to the repository root, in `.fleet/ledger/reservations.json`, written under the ledger's lock. They are exclusive by default (`--shared` makes a launch's shared); two owners conflict when their patterns may overlap and either is exclusive (the test is conservative: a false overlap is possible, a missed one is not). Patterns are compared lower-cased with forward slashes, so they mean the same on Windows and macOS; an absolute path or one with `..` is refused. The lease defaults to one hour (`--lease`, at most a day) and a reservation past its lease is gone. A Target's reservations are released when it is accepted, and a reservation of a Target that is already done in the plan never blocks another.
+
+**Git stays with the Commander.** The Lieutenant's brief names the Target and its files and forbids git commands and further sub-agents, and says to report with `hc send <Commander's terminal> "<result>"` and stop. The Commander alone stages and commits in the berth. The Fighter ends with the Commander: it is the Commander's child (so the core ends it with its parent) and `fleetctl teardown <task>` closes it with the Commander's other terminals; its reservations then run out with their leases.
+
+The check (`test/fighter.test.ts`) runs the reservations and the launch checks against a scripted client and throwaway repositories, and in a private core (see Terminal operations) puts a stand-in Commander in a berth, launches two Fighters at two Targets through the real command, and checks that `hc get` shows each with the Commander as parent and its Target and the rank in the labels, that a third Fighter asking for a reserved file is refused, that the Lieutenants' `hc send` reports reach the Commander, that both Targets are done in the plan store after acceptance, and that no terminal is left after `teardown`. It skips where there is no `hc`. The same command in PowerShell and zsh: `bun test --timeout 120000 test/fighter.test.ts`. A real Lieutenant is not run in the check.
