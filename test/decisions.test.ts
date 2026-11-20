@@ -18,6 +18,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import { type Plan, planPath } from "../src/plan-store.ts";
 import {
   resetSharedStore,
+  setAgentsList,
   setExecHandler,
   sharedStore,
 } from "./herdr-mod-mock.ts";
@@ -307,6 +308,18 @@ describe("decisions: options, answers and the screen's logic", () => {
       expect(groups[0]?.level).toBe("red");
       expect(sharedStore.get("mp.decisions")).toEqual({ n: 1, level: "red" });
       expect(sharedStore.get("mp.decisionsN")).toBe(1);
+
+      // A Commander still working in the spacedock: yellow alert; once it stops: red alert.
+      const proj = [
+        { name: "repo", path: repo, tasks: [], agents: [{ name: "cmd" }] },
+      ];
+      setAgentsList([
+        { space_name: "repo", tab_name: "cmd", status: "working" },
+      ]);
+      expect(mod.build(proj)[0]?.level).toBe("yellow");
+      setAgentsList([{ space_name: "repo", tab_name: "cmd", status: "idle" }]);
+      expect(mod.build(proj)[0]?.level).toBe("red");
+      setAgentsList([]);
 
       // Answering via saveDecision calls `fleetctl answer` and clears the alert.
       const err = await mod.saveDecision(
