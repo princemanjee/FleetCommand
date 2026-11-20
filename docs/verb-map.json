@@ -1,0 +1,472 @@
+{
+  "commands": [
+    {
+      "hp": "agent join",
+      "args": "<name>",
+      "hpOutput": "text: the agent's name",
+      "fleetctl": "fleetctl agent join <name> [--role <role>] [--class <class>] [--risk <level>]",
+      "output": "text: the agent's name",
+      "status": "planned",
+      "note": "the roster entry behind the screen's agent page (role, app, risk, machine access); today agent launch starts a terminal but the roster is not stored"
+    },
+    {
+      "hp": "agent rm",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl agent rm <name>",
+      "output": "text: removed <name>",
+      "status": "planned",
+      "note": "closes the agent's terminal and removes the roster entry; agent close alone keeps the roster"
+    },
+    {
+      "hp": "agent set",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl agent set <name> [--risk <level>] [--lead on|off] [--autorestart on|off] [--desc <text>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "the same roster fields (risk, lead, autorestart, machine access); the machine access joins spacedock attach when it lands"
+    },
+    {
+      "hp": "approve",
+      "args": "<id>",
+      "hpOutput": "text: approved; a message to the agent goes to the project chat",
+      "fleetctl": "fleetctl approve <id> [--note <text>]",
+      "output": "text: approved",
+      "status": "planned",
+      "note": "a risk-level approval request (hp ask); the open decision comes from report needs-decision, the decision itself has no command yet"
+    },
+    {
+      "hp": "install",
+      "args": "",
+      "hpOutput": "text: ok (plus a PATH line when the shim folder was added)",
+      "fleetctl": "-",
+      "output": "-",
+      "status": "dropped",
+      "note": "a bootstrap of hp itself (writes the hp and hp.cmd shims and the PATH); fleetctl runs from the checkout through Bun and ships the layout in mods/fleet-view"
+    },
+    {
+      "hp": "limits",
+      "args": "",
+      "hpOutput": "json: { claude: { ok, five_hour: { used, resets_at }, seven_day: { used, resets_at }, at } | { err }, codex: { ok, primary: { used, window_minutes, resets_at }, secondary: { used, window_minutes, resets_at }, at } | { err } }",
+      "fleetctl": "fleetctl limits --json",
+      "output": "json: the same shape",
+      "status": "planned",
+      "note": "the provider usage limits of the sidebar; read from the provider's local login and session logs, the token never leaves the machine"
+    },
+    {
+      "hp": "lock",
+      "args": "<vm> <reason>",
+      "hpOutput": "text: ok: <vm> locked until HH:mm",
+      "fleetctl": "-",
+      "output": "-",
+      "status": "dropped",
+      "note": "a machine lock shared across projects; FleetCommand is one fleet per machine (D17) and each task works in its own berth, so there is no shared machine to lock"
+    },
+    {
+      "hp": "maintain",
+      "args": "",
+      "hpOutput": "json: { bytes, parts: { db, projects, trash, nvim }, trimmed: { events, feed, entries, tasks, uses, trash, files, temp, undo }, ms, at }",
+      "fleetctl": "fleetctl maintain --json",
+      "output": "json: the same shape",
+      "status": "planned",
+      "note": "the app trims old events, tasks and logs every 6 h; the equivalent trims the event ledger and the fleet-home mirror"
+    },
+    {
+      "hp": "mr approve",
+      "args": "<url>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl mr approve <url> [--task <id>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "approves a merge/pull request through a stored API token; the secret comes from fleetctl secret"
+    },
+    {
+      "hp": "mr comment",
+      "args": "<url> <text>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl mr comment <url> <text> [--task <id>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "requests changes with a comment, the way the review screen does"
+    },
+    {
+      "hp": "mr show",
+      "args": "<url>",
+      "hpOutput": "json: { provider, title, state, author, web_url, source, target, files: [{ path, status, additions, deletions, diff }] }",
+      "fleetctl": "fleetctl mr show <url> --json",
+      "output": "json: the same shape",
+      "status": "planned",
+      "note": "the merge-request view of the review screen; the provider token comes from fleetctl secret"
+    },
+    {
+      "hp": "nudges flush",
+      "args": "",
+      "hpOutput": "json: [{ agent, task, text }]",
+      "fleetctl": "fleetctl nudge flush [--wait <seconds>] --json",
+      "output": "json: [{ agent, task, text }]",
+      "status": "planned",
+      "note": "owner nudges after the human's task changes; the app reads them and messages the idle terminals"
+    },
+    {
+      "hp": "project attach",
+      "args": "<vm>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl spacedock attach <sector>",
+      "output": "text: attached <sector>",
+      "status": "planned",
+      "note": "binds a machine to the project for its agents; today remote work goes through fleetctl exec --on <sector>"
+    },
+    {
+      "hp": "project detach",
+      "args": "<vm>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl spacedock detach <sector>",
+      "output": "text: detached <sector>",
+      "status": "planned",
+      "note": "the reverse of attach"
+    },
+    {
+      "hp": "project docs",
+      "args": "",
+      "hpOutput": "text: ok (regenerates AGENTS.md)",
+      "fleetctl": "fleetctl brief render --task <id> [--kind build|scout]",
+      "output": "text: the rendered brief",
+      "status": "implemented",
+      "note": "regenerates the agent contract; the per-task brief replaces the project-wide AGENTS.md, and dispatch renders it for each Commander"
+    },
+    {
+      "hp": "project new",
+      "args": "<name>",
+      "hpOutput": "text: the project slug",
+      "fleetctl": "fleetctl commission [path]",
+      "output": "text: the list of changes",
+      "status": "implemented",
+      "note": "a new project is a git repository commissioned as a spacedock; hp made a fresh project folder instead"
+    },
+    {
+      "hp": "project rm",
+      "args": "",
+      "hpOutput": "text: the trash path the project folder was moved to",
+      "fleetctl": "fleetctl decommission [path] [--force]",
+      "output": "text: the list of what was removed",
+      "status": "implemented",
+      "note": "unregisters the spacedock and returns its berths; the repository itself stays (hp moved the project folder to a trash)"
+    },
+    {
+      "hp": "project set",
+      "args": "",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl spacedock set <name> [--desc <text>] [--status active|paused]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "rename and pause; today pausing means closing the agents (agent close), and the registry holds name and path"
+    },
+    {
+      "hp": "reject",
+      "args": "<id>",
+      "hpOutput": "text: rejected; a message to the agent goes to the project chat",
+      "fleetctl": "fleetctl reject <id> [--note <text>]",
+      "output": "text: rejected",
+      "status": "planned",
+      "note": "the other answer to a risk-level approval request (hp ask); the revise note travels with it, and no decision command exists yet"
+    },
+    {
+      "hp": "report daily",
+      "args": "",
+      "hpOutput": "text: one line per project (sent m<id> for the day, or skipped)",
+      "fleetctl": "fleetctl report daily [--date <yyyy-MM-dd>] [--all]",
+      "output": "text: one line per spacedock",
+      "status": "planned",
+      "note": "the daily summary as a mailbox message; the ledger already holds the reports and events, so the command composes and sends"
+    },
+    {
+      "hp": "say",
+      "args": "<message>",
+      "hpOutput": "text: ok (ok m<id> with a thread, reply or ack request)",
+      "fleetctl": "fleetctl inbox send <task> <line>",
+      "output": "text: sent <n>",
+      "status": "implemented",
+      "note": "a chat message to an agent becomes the steering inbox, a durable per-task message; the team chat and mentions are screen behaviour over the events and the inbox"
+    },
+    {
+      "hp": "secret rm",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl secret remove <name>",
+      "output": "text: removed <name>",
+      "status": "implemented",
+      "note": "removes the value from the operating-system secret store and the metadata from the fleet home"
+    },
+    {
+      "hp": "secret set",
+      "args": "<name>",
+      "hpOutput": "text: the secret name",
+      "fleetctl": "fleetctl secret set <name> <value|-> [--kind <kind>] [--agent <agent>]",
+      "output": "text: set <name>",
+      "status": "implemented",
+      "note": "the value goes to the operating-system secret store in both; hp keeps richer metadata (provider, host, expiry, scopes) beside the name, fleetctl keeps kind and owner"
+    },
+    {
+      "hp": "secret share",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl secret share <name> --with <agent>",
+      "output": "text: shared <name> with <agent>",
+      "status": "implemented",
+      "note": "hp shares with a project, fleetctl with an agent; the value stays in the operating-system store"
+    },
+    {
+      "hp": "secret unshare",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl secret unshare <name> --with <agent>",
+      "output": "text: unshared <name> with <agent>",
+      "status": "planned",
+      "note": "share exists, removing the sharing does not"
+    },
+    {
+      "hp": "source add",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl source add <name> [--kind <kind>] [--url <url>] [--branch <branch>] [--secret <name>] [--local <path>] [--vm <machine:/path>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "the registry of the repositories and paths a task may work in; today a berth works in the spacedock's own repository"
+    },
+    {
+      "hp": "source set",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl source set <name> [same options]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "edits a registered source"
+    },
+    {
+      "hp": "stats",
+      "args": "",
+      "hpOutput": "text: cpu%|ram_used|ram_total|disk_used|disk_total (bytes)",
+      "fleetctl": "fleetctl stats --json",
+      "output": "json: { cpu, ram_used, ram_total, disk_used, disk_total }",
+      "status": "planned",
+      "note": "the machine numbers of the status bar; for this machine, or a sector through exec"
+    },
+    {
+      "hp": "task add",
+      "args": "<title>",
+      "hpOutput": "text: #<id> (with the routed owner when --for auto or an epic lead)",
+      "fleetctl": "fleetctl task add --title <text> [--parent <id>] [--desc <text>] [--status <s>] [--priority <p>] [--after <ids>]",
+      "output": "text: added <id>",
+      "status": "implemented",
+      "note": "--for <agent> becomes a later fleetctl dispatch <task> (the owner takes the task); --kind epic and --epic <id> become --parent <epic id>"
+    },
+    {
+      "hp": "task assign",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task assign <id> --for <agent>",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "the plan store has no owner field yet; dispatch is the implicit assignment"
+    },
+    {
+      "hp": "task backlog",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task set <id> --status backlog",
+      "output": "text: updated <id>: status (or no change)",
+      "status": "implemented",
+      "note": "a status move; the plan store has no dedicated verb, so it is set --status"
+    },
+    {
+      "hp": "task block",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task block <id>",
+      "output": "text: <id>: doing -> blocked (or no change)",
+      "status": "implemented",
+      "note": "hp requires a --reason; the plan store does not keep one yet, so the reason goes into report needs-decision"
+    },
+    {
+      "hp": "task done",
+      "args": "<id>",
+      "hpOutput": "text: ok (plus the released file reservations)",
+      "fleetctl": "fleetctl task done <id>",
+      "output": "text: <id>: <status> -> done (or no change)",
+      "status": "implemented",
+      "note": "the Commander's report done is the ledger record of the same completion"
+    },
+    {
+      "hp": "task handoff",
+      "args": "<id>",
+      "hpOutput": "text: handed #<id> to <agent> (m<id>, ack requested)",
+      "fleetctl": "fleetctl task handoff <id> --to <agent> --note <text>",
+      "output": "text: handed over <id> to <agent>",
+      "status": "planned",
+      "note": "an assignment plus a steering message to the new owner; until then the screen does it with the inbox and the task verbs"
+    },
+    {
+      "hp": "task note",
+      "args": "<id> <text>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task note <id> <line>",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "appends a comment to the task; the plan store has no note field yet"
+    },
+    {
+      "hp": "task release",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task release <id> [--pool] [--note <text>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "gives a claimed task back to To Do; the plan store has no claim or lease yet (a dispatch is the claim)"
+    },
+    {
+      "hp": "task review",
+      "args": "<id>",
+      "hpOutput": "text: ok (plus a cross-model review task)",
+      "fleetctl": "fleetctl task set <id> --status review",
+      "output": "text: updated <id>: status (or no change)",
+      "status": "implemented",
+      "note": "the cross-model review hp spawns is an agent-side behaviour, not a stored state"
+    },
+    {
+      "hp": "task rm",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task rm <id>",
+      "output": "text: removed <id>",
+      "status": "planned",
+      "note": "the plan store cannot delete an item yet"
+    },
+    {
+      "hp": "task set",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task set <id> [--priority <p>] [--desc <text>]",
+      "output": "text: updated <id>: <fields> (or no change)",
+      "status": "implemented",
+      "note": "the same stored fields (title, desc, status, priority, after)"
+    },
+    {
+      "hp": "task start",
+      "args": "<id>",
+      "hpOutput": "text: ok (plus the worktree lines when --source)",
+      "fleetctl": "fleetctl task start <id>",
+      "output": "text: <id>: <status> -> doing (or no change)",
+      "status": "implemented",
+      "note": "a Commander starts from its berth; fleetctl dispatch <task> creates the berth and the brief"
+    },
+    {
+      "hp": "task todo",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl task set <id> --status todo",
+      "output": "text: updated <id>: status (or no change)",
+      "status": "implemented",
+      "note": "a status move, as with the other column verbs without a dedicated verb"
+    },
+    {
+      "hp": "unlock",
+      "args": "<vm>",
+      "hpOutput": "text: ok (or <vm> was not locked)",
+      "fleetctl": "-",
+      "output": "-",
+      "status": "dropped",
+      "note": "the machine lock has no equivalent (see lock)"
+    },
+    {
+      "hp": "usage",
+      "args": "",
+      "hpOutput": "json: { project, at, agents: { <name>: { engine, input, output, cache_read, cache_write, sessions, last } } }",
+      "fleetctl": "fleetctl usage --json",
+      "output": "json: the same shape",
+      "status": "planned",
+      "note": "the per-agent token usage of the workspace panel, from the provider session logs"
+    },
+    {
+      "hp": "vm add",
+      "args": "<name>",
+      "hpOutput": "text: trusted (or needs-trust)",
+      "fleetctl": "fleetctl sector add <name> --host <host> --user <user> [--port <n>] [--value <password>]",
+      "output": "text: added <name>",
+      "status": "planned",
+      "note": "a machine becomes a sector (a herdr-core machine); the password goes to the operating-system secret store"
+    },
+    {
+      "hp": "vm password",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl sector password <name> [--value <password>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "replaces the stored SSH password"
+    },
+    {
+      "hp": "vm rm",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl sector rm <name>",
+      "output": "text: removed <name>",
+      "status": "planned",
+      "note": "removes the sector from the core's machine list; the machine itself is untouched"
+    },
+    {
+      "hp": "vm set",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl sector set <name> [--host <host>] [--port <n>] [--user <user>] [--desc <text>] [--sudo on|off]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "edits the sector record; the sudo switch travels with it"
+    },
+    {
+      "hp": "vm sudo",
+      "args": "<name>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl sector sudo <name> --user <user> [--value <password>]",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "stores the sudo password in the operating-system secret store"
+    },
+    {
+      "hp": "vm trust",
+      "args": "<name>",
+      "hpOutput": "text: Key works: ssh herdr-<vm> (the password is typed in the terminal)",
+      "fleetctl": "fleetctl sector trust <name>",
+      "output": "text: ok",
+      "status": "planned",
+      "note": "installs the SSH key in a terminal the human can type into; the app polls the core terminal for the result"
+    },
+    {
+      "hp": "worktree diff",
+      "args": "<id>",
+      "hpOutput": "json: { task, branch, target, source, machine, path, pruned, merged, scope, base, ahead, behind, dirty, files: [{ path, status, additions, deletions, truncated, diff }] }",
+      "fleetctl": "fleetctl berth diff <task> [--file <path>] [--scope uncommitted] --json",
+      "output": "json: the same shape",
+      "status": "planned",
+      "note": "the task branch against the default branch, uncommitted work included; the berth is that worktree"
+    },
+    {
+      "hp": "worktree merge",
+      "args": "<id>",
+      "hpOutput": "text: ok: merged <branch> into <default> (<sha>, <n> commit(s))",
+      "fleetctl": "fleetctl berth merge <task>",
+      "output": "text: merged <branch> into <default> (<sha>)",
+      "status": "planned",
+      "note": "merges the berth branch into the default branch (--no-ff) and refuses on conflicts"
+    },
+    {
+      "hp": "worktree prune",
+      "args": "<id>",
+      "hpOutput": "text: ok (or ok (already pruned))",
+      "fleetctl": "fleetctl berth return <task> --discard",
+      "output": "text: the returned berth line (task: path)",
+      "status": "implemented",
+      "note": "removes the worktree and keeps the branch, which is exactly what return --discard does"
+    }
+  ]
+}

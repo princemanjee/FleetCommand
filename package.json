@@ -21,6 +21,7 @@
     "verify:zero-token": "bun src/cli.ts dev zero-token",
     "verify:sectors": "bun src/verify-sectors.ts",
     "generate:herdr": "bun scripts/generate-herdr.ts",
+    "generate:verbs": "bun scripts/generate-verb-map.ts",
     "check:secrets": "bun src/secrets-check.ts",
     "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },

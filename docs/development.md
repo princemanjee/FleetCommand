@@ -536,3 +536,11 @@ The check (`bun test test/pr-verify.test.ts`, the same in PowerShell and zsh) ru
 - **Configuration.** The repository's `.no-mistakes.yaml` declares `no_ci: true`: no checks run on GitHub, so the tool must not wait for any.
 
 The check (`bun test test/gate.test.ts`, the same in PowerShell and zsh) uses a fake no-mistakes program in a temporary directory and a scratch repository; it never calls the real tool.
+
+## Verb map from hp to fleetctl
+
+Plan task 65. `docs/verb-map.md` lists every engine command the HyperView screens call, with its fleetctl equivalent, its output shape and a status: implemented, planned or dropped. The screens (`mods/fleet-view/*.js`) reach the engine (`mods/fleet-view/hp.ps1`) through the `hp()` helper, the wrappers around it (`change`, `hpDo`, `act`, the task panel's `run2` steps) and two direct `powershell.exe -File hp.ps1` invocations; `src/verb-map.ts` scans that source for each call, expanding a command word chosen by a ternary, a verb table or a function parameter into every command it can name, and counts the positional arguments.
+
+The fleetctl side is hand-maintained in `docs/verb-map.json` (one entry per command: arguments, what hp prints, the fleetctl equivalent, its output shape, status and a note). A command the screens call with no entry, an entry no screen calls, an argument count that disagrees with the calls, and a command hp.ps1 does not dispatch are all errors, so nothing is silently missed. The scan reads positional arguments only, not option flags.
+
+`bun run generate:verbs` rebuilds the table and writes nothing when it is unchanged; `bun run generate:verbs -- --check` exits non-zero when the committed table is stale. The check is `bun test test/verb-map.test.ts`, the same in PowerShell and zsh: regenerating produces no diff and the table lists every distinct command found in the screens' source. When a screen adds a call, add its entry to `docs/verb-map.json` and regenerate.
