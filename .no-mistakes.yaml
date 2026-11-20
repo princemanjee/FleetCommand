@@ -1,0 +1,3 @@
+# The no-mistakes validation gate (docs/development.md, "Optional validation gate").
+# No checks run on GitHub, so the tool must not wait for any.
+no_ci: true

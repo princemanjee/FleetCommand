@@ -518,3 +518,13 @@ Nothing is checked on GitHub and nothing is read from it (the Fleet Admiral's ru
 - **Merge.** `fleetctl pr merge (--task <id> | --ship <id>) [--root <path>]` merges only when the ledger holds a latest result of `pass` on both machines for the branch's current head commit and an approval for that pull request. Otherwise it exits 1 and names what is missing; a new commit on the branch needs a new pass. It then runs `gh pr merge <url> --match-head-commit <head>` with the flag for `merge.policy` (`--rebase`, `--squash` or `--merge`), records `pr.merge` and queues a wake for the First Mate.
 
 The check (`bun test test/pr-verify.test.ts`, the same in PowerShell and zsh) runs against scratch repositories with a stubbed runner, a stubbed paired machine and a fake `gh`. The machine it runs on is the local Sector and the stub answers for the other, so run it on Windows and on macOS.
+
+## Optional validation gate
+
+`fleetctl gate status [--json]` and `fleetctl gate run <task> [--root <path>] [--json]` (code in `src/gate.ts`) call the existing no-mistakes tool when it is installed.
+
+- **Detection.** The tool is found through program resolution: `no-mistakes` on PATH, or the program named by `FLEETCTL_NO_MISTAKES`; its version is read from `--version`. `gate status --json` prints `available`, and when it can, `path` and `version`; when the tool is missing or will not report a version, `available` is false with a `reason`. It exits 0 either way, so it reports the same on Windows (including a `.cmd` shim) and macOS.
+- **Run.** `gate run <task>` starts `no-mistakes axi run --intent -` from the task's berth (branch `fleet/cmd/<task>`), with the task's title and description as the intent on stdin, then appends one `gate.run` record to the ledger: `task`, `branch`, `version`, `status` (`passed` when the tool exited 0, else `failed`), `exit` and the end of the tool's output. It exits 0 only for `passed`, and refuses when the tool is not installed or the task has no berth.
+- **Configuration.** The repository's `.no-mistakes.yaml` declares `no_ci: true`: no checks run on GitHub, so the tool must not wait for any.
+
+The check (`bun test test/gate.test.ts`, the same in PowerShell and zsh) uses a fake no-mistakes program in a temporary directory and a scratch repository; it never calls the real tool.
