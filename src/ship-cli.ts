@@ -3,8 +3,10 @@ import { homedir } from "node:os";
 import { BridgeLogError } from "./bridge-log.ts";
 import { BerthError } from "./berth.ts";
 import { LedgerError } from "./ledger.ts";
+import { ReportError } from "./report.ts";
 import { PlanError } from "./plan-store.ts";
 import { mergeTask } from "./ship-merge.ts";
+import { shipReport, ShipReportError } from "./ship-report.ts";
 import { launchShip, listShips, ShipError } from "./ship.ts";
 import { landShip, signOffShip } from "./ship-land.ts";
 
@@ -13,7 +15,8 @@ const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [-
        fleetctl ship show <sprint-id> [--repo <path>]
        fleetctl ship merge <task> [--repo <path>]
        fleetctl ship signoff <sprint-id> <the Fleet Admiral's words> [--repo <path>]
-       fleetctl ship land <sprint-id> [--repo <path>]`;
+       fleetctl ship land <sprint-id> [--repo <path>]
+       fleetctl ship report <state> <line> [--ship <sprint-id>] [--key <slug>]`;
 
 interface Io {
   out: (line: string) => void;
@@ -108,6 +111,21 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
       );
       return 0;
     }
+    if (sub === "report") {
+      const p = parse(rest, ["ship", "key"], []);
+      if (p.positional.length !== 2) throw new ShipError(USAGE);
+      const r = await shipReport(
+        {
+          state: p.positional[0] as string,
+          line: p.positional[1] as string,
+          ship: p.flags.get("ship") as string | undefined,
+          key: p.flags.get("key") as string | undefined,
+        },
+        { home },
+      );
+      io.out(`reported for Ship ${r.ship} as its ${r.officer}: ${r.record.id}`);
+      return 0;
+    }
     if (sub === "ls" || sub === "show") {
       const p = parse(rest, ["repo"], sub === "ls" ? ["json"] : []);
       if (p.positional.length !== (sub === "ls" ? 0 : 1))
@@ -128,6 +146,8 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
   } catch (e) {
     if (
       e instanceof ShipError ||
+      e instanceof ShipReportError ||
+      e instanceof ReportError ||
       e instanceof PlanError ||
       e instanceof BerthError ||
       e instanceof BridgeLogError ||

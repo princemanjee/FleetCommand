@@ -360,9 +360,18 @@ export function addActiveCommander(
   o: LogOptions = {},
 ): { found: boolean; changed: boolean; mirrorError?: string } {
   return change(root, sprint, o, (log) => {
-    if (log.active_commanders.includes(task)) return false;
-    log.active_commanders = [...log.active_commanders, task];
-    return true;
+    let changed = false;
+    // A small Ship launched with no Task is commanded by its first Commander.
+    const co = log.commanding_officer;
+    if (co.rank === "commander" && co.task === undefined) {
+      co.task = task;
+      changed = true;
+    }
+    if (!log.active_commanders.includes(task)) {
+      log.active_commanders = [...log.active_commanders, task];
+      changed = true;
+    }
+    return changed;
   });
 }
 

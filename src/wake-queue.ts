@@ -24,6 +24,7 @@ import { createTerminalOps } from "./herdr/terminal.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { REPORT_KIND } from "./report.ts";
+import { SHIP_STATUS_KIND } from "./ship-report.ts";
 import { classifyWake } from "./wake.ts";
 
 const PLAT = { platform: process.platform as Platform };
@@ -40,6 +41,8 @@ export interface WakeEntry {
   actor?: string;
   state: string;
   line: string;
+  /** The Ship, for a status report of a Ship as a whole. */
+  ship?: string;
   /** Why the classifier woke: a `WakeReason`. */
   reason: string;
 }
@@ -66,7 +69,8 @@ export function wakeFromRecord(
   spacedock: string,
   record: LedgerRecord,
 ): WakeEntry | undefined {
-  if (record.kind !== REPORT_KIND) return undefined;
+  if (record.kind !== REPORT_KIND && record.kind !== SHIP_STATUS_KIND)
+    return undefined;
   const state = record.data?.state;
   const text = record.data?.line;
   if (typeof state !== "string" || typeof text !== "string") return undefined;
@@ -77,6 +81,10 @@ export function wakeFromRecord(
     ts: record.ts,
     spacedock,
     ...(record.actor === undefined ? {} : { actor: record.actor }),
+    ...(record.kind === SHIP_STATUS_KIND &&
+    typeof record.data?.ship === "string"
+      ? { ship: record.data.ship }
+      : {}),
     state,
     line: text,
     reason: d.reason,
@@ -177,7 +185,7 @@ export function formatWakeMessage(entries: WakeEntry[]): string {
   const items = entries.map((e) => {
     const who =
       e.actor === undefined ? e.spacedock : `${e.spacedock}/${e.actor}`;
-    return `${e.state} from ${who}: ${e.line}`;
+    return `${e.ship === undefined ? "" : `Ship ${e.ship} `}${e.state} from ${who}: ${e.line}`;
   });
   const head =
     entries.length === 1
