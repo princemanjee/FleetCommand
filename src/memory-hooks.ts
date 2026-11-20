@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { readRecord, type MemoryOptions } from "./memory-alpha.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import { joinPath, stripBom, type Platform } from "./paths.ts";
 
 export class HookError extends Error {}
 
@@ -66,7 +66,7 @@ type Json = Record<string, unknown>;
 function readJson(file: string): Json {
   if (!existsSync(file)) return {};
   try {
-    const v = JSON.parse(readFileSync(file, "utf8"));
+    const v = JSON.parse(stripBom(readFileSync(file, "utf8")));
     if (v === null || typeof v !== "object" || Array.isArray(v))
       throw new Error("not an object");
     return v as Json;

@@ -22,6 +22,7 @@ import {
 import { SILO_DIR } from "./commission.ts";
 import {
   isAbsolutePath,
+  isReservedWindowsName,
   joinPath,
   normalizePath,
   type Platform,
@@ -404,11 +405,15 @@ function findBerth(c: Ctx, berths: Berth[], task: string): Berth | undefined {
   );
 }
 
-export function checkTaskName(task: string): void {
+export function checkTaskName(
+  task: string,
+  platform: Platform = process.platform as Platform,
+): void {
   const ok =
     /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/.test(task) &&
     !task.toLowerCase().endsWith(".lock") &&
-    task.length <= 64;
+    task.length <= 64 &&
+    !isReservedWindowsName(task, platform);
   if (!ok)
     throw new BerthError(
       `invalid task name "${task}": use letters, digits, "-", "_" and "." (up to 64 characters)`,

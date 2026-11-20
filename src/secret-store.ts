@@ -8,7 +8,7 @@
 // service `fleetctl`. Standard library only.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { getFleetHome, type FleetHomeOptions } from "./fleet-home.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 import {
   getSecret,
   removeSecret,
@@ -61,21 +61,29 @@ export interface SecretOptions extends FleetHomeOptions {
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
-function checkName(name: string, what: string): void {
-  if (!NAME_RE.test(name) || name.length > 64)
+function checkName(
+  name: string,
+  what: string,
+  platform: Platform = process.platform as Platform,
+): void {
+  if (
+    !NAME_RE.test(name) ||
+    name.length > 64 ||
+    isReservedWindowsName(name, platform)
+  )
     throw new SecretError(
       `invalid ${what} "${name}": use letters, digits, "-", "_" and "." (up to 64 characters)`,
     );
 }
 
 /** The name is what the OS store and the fleet home key the secret by. */
-export function checkSecretName(name: string): void {
-  checkName(name, "secret name");
+export function checkSecretName(name: string, platform?: Platform): void {
+  checkName(name, "secret name", platform);
 }
 
 /** The owning agent and the shared-with agents. */
-export function checkAgentName(agent: string): void {
-  checkName(agent, "agent name");
+export function checkAgentName(agent: string, platform?: Platform): void {
+  checkName(agent, "agent name", platform);
 }
 
 /** What the secret is, for example `token`, `key` or `password`. */

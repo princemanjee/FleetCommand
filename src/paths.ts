@@ -73,6 +73,27 @@ export function toGitBashPath(input: string, opts: PathOptions): string {
 }
 
 /** Forward-slash spelling of a path, safe to put in config files and to compare. */
+const RESERVED_DEVICE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * True when Windows cannot hold a file or folder of this name: a device name (`CON`, `PRN`,
+ * `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`) with or without an extension, or a name ending in
+ * a dot or a space. Other platforms accept every such name, so they answer false.
+ */
+export function isReservedWindowsName(
+  name: string,
+  platform: Platform = process.platform as Platform,
+): boolean {
+  if (platform !== "win32") return false;
+  if (/[. ]$/.test(name)) return true;
+  return RESERVED_DEVICE_RE.test((name.split(".")[0] ?? "").replace(/ +$/, ""));
+}
+
+/** Drop a leading UTF-8 byte order mark that Windows editors and PowerShell 5 write. */
+export function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 export function toForwardSlashes(input: string): string {
   return input.replace(/\\/g, "/");
 }

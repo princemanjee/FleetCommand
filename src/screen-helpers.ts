@@ -29,6 +29,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
 import { ledgerPath, readLedger } from "./ledger.ts";
+import { isReservedWindowsName, stripBom, type Platform } from "./paths.ts";
 import { claudeLogDir, codexLogDir } from "./session-logs.ts";
 
 interface Known {
@@ -265,10 +266,13 @@ export function readActivity(req: Request, o: ActivityOptions = {}): string {
 export function writeTree(
   bundle: Record<string, string>,
   root: string,
+  platform: Platform = process.platform as Platform,
 ): number {
   const base = resolve(root);
   let n = 0;
   for (const [rel, text] of Object.entries(bundle)) {
+    if (rel.split("/").some((seg) => isReservedWindowsName(seg, platform)))
+      throw new Error(`name Windows cannot hold: ${rel}`);
     const target = resolve(base, ...rel.split("/"));
     const back = relative(base, target);
     if (back === "" || back.startsWith(`..${sep}`) || back === "..")
@@ -312,14 +316,14 @@ export function runScreenCommand(
     }
     if (args[0] === "activity" && args.length === 3) {
       const req = JSON.parse(
-        readFileSync(args[1] as string, "utf8"),
+        stripBom(readFileSync(args[1] as string, "utf8")),
       ) as Request;
       writeFileSync(args[2] as string, readActivity(req), "utf8");
       return 0;
     }
     if (args[0] === "write-tree" && args.length === 3) {
       const bundle = JSON.parse(
-        readFileSync(args[1] as string, "utf8"),
+        stripBom(readFileSync(args[1] as string, "utf8")),
       ) as Record<string, string>;
       out(String(writeTree(bundle, args[2] as string)));
       return 0;

@@ -16,7 +16,7 @@ import {
 } from "node:fs";
 import { SILO_DIR } from "./commission.ts";
 import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
-import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { joinPath, normalizePath, type Platform, stripBom } from "./paths.ts";
 
 export const PLAN_FILE = "plan.json";
 
@@ -368,7 +368,7 @@ function requireSilo(root: string, o: PlanOptions): void {
 function parsePlan(text: string, file: string): Plan {
   let v: unknown;
   try {
-    v = JSON.parse(text);
+    v = JSON.parse(stripBom(text));
   } catch (e) {
     throw new PlanError(`${file} is not valid JSON: ${(e as Error).message}`);
   }
@@ -456,7 +456,7 @@ export async function importPlan(
 ): Promise<{ items: number }> {
   let v: unknown;
   try {
-    v = JSON.parse(text);
+    v = JSON.parse(stripBom(text));
   } catch (e) {
     throw new PlanError(`not valid JSON: ${(e as Error).message}`);
   }
