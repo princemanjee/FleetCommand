@@ -22,6 +22,7 @@ import { openForm } from "./form.js";
 import { jumpNextWaiting, openWaiting } from "./attention.js";
 import { actionsFor, refLabel } from "./actions.js";
 import { SHORTCUTS, runNav } from "./shortcuts.js";
+import { isLcarsFrameOn, setLcarsFrame, toggleLcarsFrame } from "./lcars.js";
 
 const ROW_H = 30;
 const HEAD_H = 24;
@@ -57,6 +58,7 @@ export const ACTIONS = [
   { cmd: "colors-none", title: "Bridge colours: None (default)", icon: "layout", words: "theme color colour appearance default reset", go: () => applyBridgeColour("none") },
   { cmd: "colors-nightdrive", title: "Bridge colours: Nightdrive", icon: "layout", words: "theme color colour appearance synthwave purple", go: () => applyBridgeColour("nightdrive") },
   { cmd: "colors-lcars", title: "Bridge colours: LCARS", icon: "layout", words: "theme color colour appearance starfleet amber orange", go: () => applyBridgeColour("lcars") },
+  { cmd: "lcars-frame", title: () => (isLcarsFrameOn() ? "Turn LCARS frame off" : "Turn LCARS frame on"), icon: "layout", words: "lcars frame starfleet bridge layout", go: () => toggleLcarsFrame() },
 ];
 const VIEWS = [
   { cmd: "dashboard", title: "Dashboard", icon: "activity", go: goView(openDashboard) },
@@ -78,6 +80,8 @@ export function runCommand(c) {
   if (c === "palette") return openPaletteToggle();
   const cm = /^colors[:=](.+)$/.exec(String(c));
   if (cm) { applyBridgeColour(cm[1].trim()); return; }
+  if (c === "lcars-frame-on") { setLcarsFrame(true); return; }
+  if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);
@@ -106,7 +110,7 @@ export function openPaletteWith(extra) {
 const mac = () => win()?.platform === "macos";
 function keyFor(cmd) {
   const want = `fleet-view.${cmd}`;
-  try { return keys().find((b) => (b.section === "global" || b.section === "layout:fleet-view") && b.action === want)?.keys ?? null; } catch { return null; }
+  try { return keys().find((b) => (b.section === "global" || b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars") && b.action === want)?.keys ?? null; } catch { return null; }
 }
 const keyParts = (k) => (k.endsWith("--") ? [...k.slice(0, -2).split("-"), "-"] : k.split("-"))
   .map((p) => ({ ctrl: mac() ? "⌃" : "Ctrl", cmd: "⌘", shift: mac() ? "⇧" : "Shift", alt: mac() ? "⌥" : "Alt", enter: "↵", up: "↑", down: "↓", left: "←", right: "→" }[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1))));

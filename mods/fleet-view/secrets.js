@@ -13,6 +13,7 @@ import { typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import {
   BRIDGE_COLOUR_OPTIONS, colourFromThemeName, layoutWithColour, normalizeBridgeColour, themeActionsFor,
 } from "./bridgecolours.js";
+import { isLcarsFrameOn, setLcarsFrame, lcarsLayoutName } from "./lcars.js";
 
 // Expiry cell: date, amber under 14 days, red when expired.
 function expiryEl(t, s) {
@@ -110,6 +111,7 @@ export function settingsView(ws, t) {
     .on_click(onClick).child(label);
   const theme = shared("mp.themePick") ?? "system";
   const bridgeColour = currentBridgeColour();
+  const lcarsOn = isLcarsFrameOn();
   const pickTheme = (k) => () => {
     setShared("mp.themePick", k);
     applyBridgeColour("none");
@@ -125,6 +127,10 @@ export function settingsView(ws, t) {
         .child(h_flex().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
           .children(BRIDGE_COLOUR_OPTIONS.map((c) => opt(`mp-set-c-${c.id}`, c.label, bridgeColour === c.id, () => applyBridgeColour(c.id))))))
         .child(div().text_size(T.text.xs).text_color(t.dim).child("Optional colour palette for the tactical bridge; every panel works with any choice."))))
+    .child(card(t, "mp-set-lcars").child(cardHeader(t, "LCARS frame"))
+      .child(h_flex().px(12).pb(12).child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
+        .child(opt("mp-set-lcars-off", "Off", !lcarsOn, () => setLcarsFrame(false)))
+        .child(opt("mp-set-lcars-on", "On", lcarsOn, () => setLcarsFrame(true)))))
     .child(card(t, "mp-set-hp").child(cardHeader(t, "Agent command (fleetctl)"))
       .child(v_flex().px(12).pb(12)
         .child(ws.metaRow(t, "Command", hpCmd()))
@@ -139,5 +145,5 @@ export function settingsView(ws, t) {
     .child(card(t, "mp-set-layout").child(cardHeader(t, "Layout"))
       .child(h_flex().px(12).pb(12).gap(8)
         .child(button(t, "mp-set-switch", "Switch Layout", () => run("layout.switch", {}), { small: true, iconName: "layout" }))
-        .child(button(t, "mp-set-reset", "Reset Panels", () => { setShared("mp.leftCollapsed", false); setShared("mp.rightCollapsed", false); run("layout.reset", { name: "fleet-view" }); }, { small: true }))));
+        .child(button(t, "mp-set-reset", "Reset Panels", () => { setShared("mp.leftCollapsed", false); setShared("mp.rightCollapsed", false); run("layout.reset", { name: lcarsLayoutName(isLcarsFrameOn()) }); }, { small: true }))));
 }

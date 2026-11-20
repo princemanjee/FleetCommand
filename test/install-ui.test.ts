@@ -152,11 +152,16 @@ function runUi(
   return { code, out, err, log: fake.log };
 }
 
-const packageKeyCount = Object.keys(
-  (readKeyMap(join(root, "mods", "fleet-view", "keys.json")) as KeyMap)[
-    "layout:fleet-view"
-  ] ?? {},
+const packageKeys = readKeyMap(
+  join(root, "mods", "fleet-view", "keys.json"),
+) as KeyMap;
+const fleetViewKeyCount = Object.keys(
+  packageKeys["layout:fleet-view"] ?? {},
 ).length;
+const packageKeyCount = Object.values(packageKeys).reduce(
+  (sum, section) => sum + Object.keys(section).length,
+  0,
+);
 
 describe("fleetctl install ui", () => {
   it("a clean home: installs the layout, the mod and the themes, merges the keys and checks the mod", () => {
@@ -187,7 +192,7 @@ describe("fleetctl install ui", () => {
     // The keys merged into the home's keys.json.
     const keys = readKeyMap(join(home, "keys.json")) as KeyMap;
     const bindings = keys["layout:fleet-view"] ?? {};
-    expect(Object.keys(bindings)).toHaveLength(packageKeyCount);
+    expect(Object.keys(bindings)).toHaveLength(fleetViewKeyCount);
     expect(bindings["ctrl-k"]).toBe("fleet-view.palette");
     expect(bindings["ctrl-`"]).toBe("fleet-view.toggle-terminals");
 
@@ -251,7 +256,7 @@ describe("fleetctl install ui", () => {
     expect(keys["layout:fleet-view"]?.["ctrl-k"]).toBe("app.palette");
     expect(keys.terminal).toEqual({ "alt-left": "send:\u001bb" });
     expect(Object.keys(keys["layout:fleet-view"] ?? {})).toHaveLength(
-      packageKeyCount,
+      fleetViewKeyCount,
     );
   });
 
@@ -461,6 +466,7 @@ describe("fleetctl install ui", () => {
         "kept",
         "kept",
         "kept",
+        "kept",
       ]);
       expect(json.keys.added).toHaveLength(0);
     } finally {
@@ -605,7 +611,7 @@ describe("install ui: pure pieces", () => {
     });
     expect(
       plan.filter((e) => e.category === "layouts").map((e) => e.name),
-    ).toEqual(["fleet-view.json"]);
+    ).toEqual(["fleet-view-lcars.json", "fleet-view.json"]);
     expect(
       plan.filter((e) => e.category === "mods").map((e) => e.name),
     ).toEqual(["fleet-view"]);

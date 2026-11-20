@@ -54,10 +54,10 @@ export const hostOs = (h = home()) => {
 // The program that opens a folder or a link with the system's default handler.
 export const openerFor = (os) => (os === "windows" ? "explorer.exe" : os === "macos" ? "open" : "xdg-open");
 // Opens a folder or link; rejects when the opener is missing or fails.
-export async function openPath(target) {
-  const r = await exec(openerFor(hostOs()), [String(target)]);
+export async function openPath(target, os = hostOs()) {
+  const r = await exec(openerFor(os), [String(target)]);
   // explorer.exe exits 1 even when it opened the folder.
-  if (r && r.code && hostOs() !== "windows") throw new Error(String(r.stderr || `exit ${r.code}`));
+  if (r && r.code && os !== "windows") throw new Error(String(r.stderr || `exit ${r.code}`));
   return r;
 }
 
