@@ -35,10 +35,11 @@ import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
 import { runGate2Command } from "./dev-gate2.ts";
 import { runGate3Command, runGate3ScreenCommand } from "./dev-gate3.ts";
 import { runGate4Command, runRoutedStandInHarness } from "./dev-gate4.ts";
+import { runGate5Command } from "./dev-gate5.ts";
 import { runZeroTokenCommand } from "./zero-token.ts";
 
 export const GATE_USAGE =
-  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 3 [--mod <folder>]\n       fleetctl dev gate 4";
+  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 3 [--mod <folder>]\n       fleetctl dev gate 4\n       fleetctl dev gate 5";
 
 const TASK = "E1.F1.S1.T1";
 const SHIP = "E1.F1.S1";
@@ -735,6 +736,8 @@ export async function runDevCommand(
     return runGate3Command(args.slice(2), o);
   if (args[0] === "gate" && args[1] === "4")
     return runGate4Command(args.slice(2), o);
+  if (args[0] === "gate" && args[1] === "5")
+    return runGate5Command(args.slice(2), o);
   if (args[0] === "gate" && args[1] === "1") {
     const rest = args.slice(2);
     let shipClass: string | undefined;
