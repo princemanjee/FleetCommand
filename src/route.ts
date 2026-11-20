@@ -43,9 +43,10 @@ import { type SectorCommandOptions, withClient } from "./sector.ts";
 import { sectorOf } from "./verify-sectors.ts";
 import { syncRoutes } from "./route-sync.ts";
 import { applyShields, recordBudgetRefusal } from "./shield.ts";
+import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text>";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text> | route check [--json]";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -358,34 +359,82 @@ function remoteLoopbackUrl(r: Route): string {
   return r.url;
 }
 
-async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
+export type RouteCause =
+  | "service-down"
+  | "sector-offline"
+  | "tunnel-closed"
+  | "transport-down";
+
+export interface RouteProbe {
+  route: Route;
+  url: string;
+  tunnel: string | null;
+  health: Health;
+  /** When unreachable: the service is down, the Sector is offline or the transport is. */
+  cause: RouteCause | null;
+  /** The transport's own state for the Sector (herdr-core's machine state), when it could be read. */
+  sector_state: string | null;
+}
+
+/** Read the health endpoint through the route and tell the Sector offline from the service down. */
+export async function probeRoute(
+  f: { url?: string; sector?: string },
+  o: RouteCommandOptions,
+): Promise<RouteProbe> {
   const route = resolveRoute({ ...f, home: o.home, env: o.env });
   const remote = route.url;
   let url = remote;
   let tunnel: string | null = null;
   let note: string | null = null;
-  if (route.transport === "ssh") {
+  let sectorState: string | null = null;
+  let coreDown = false;
+  const shared = route.transport !== "loopback" && route.sector !== null;
+  if (shared) {
     try {
-      const found = await withCore(o, (c) =>
-        findTunnel(c, route.sector as string),
-      );
-      if (found === null)
-        note = `no forwarded port is open to ${route.sector}; run: fleetctl route tunnel`;
-      else {
-        tunnel = found.address;
-        const u = new URL(remote);
-        u.hostname = "127.0.0.1";
-        u.port = String(found.port);
-        url = u.toString().replace(/\/$/, "");
+      const sector = route.sector as string;
+      const seen = await withCore(o, async (c) => ({
+        found: route.transport === "ssh" ? await findTunnel(c, sector) : null,
+        machines: (await c.call("machine.list", {})).machines,
+      }));
+      sectorState = seen.machines.find((m) => m.name === sector)?.state ?? null;
+      if (route.transport === "ssh") {
+        if (seen.found === null)
+          note = `no forwarded port is open to ${route.sector}; run: fleetctl route tunnel`;
+        else {
+          tunnel = seen.found.address;
+          const u = new URL(remote);
+          u.hostname = "127.0.0.1";
+          u.port = String(seen.found.port);
+          url = u.toString().replace(/\/$/, "");
+        }
       }
     } catch (e) {
-      note = `could not reach herdr-core: ${e instanceof Error ? e.message : String(e)}`;
+      coreDown = true;
+      if (route.transport === "ssh")
+        note = `could not reach herdr-core: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
   const health =
     note !== null
       ? { reachable: false, http_status: null, ms: 0, detail: note }
       : await checkHealth(url, { fetch: o.fetch });
+  let cause: RouteCause | null = null;
+  if (!health.reachable) {
+    if (sectorState !== null && sectorState !== "connected")
+      cause = "sector-offline";
+    else if (coreDown) cause = "transport-down";
+    else if (route.transport === "ssh" && tunnel === null)
+      cause = "tunnel-closed";
+    else cause = "service-down";
+  }
+  return { route, url, tunnel, health, cause, sector_state: sectorState };
+}
+
+async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
+  const { route, url, tunnel, health, cause, sector_state } = await probeRoute(
+    f,
+    o,
+  );
   let probes: Probes | null = null;
   let keyName: string | null = null;
   if (health.reachable) {
@@ -425,6 +474,10 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     transport: route.transport,
     remote_url: remoteLoopbackUrl(route),
     tunnel,
+    cause,
+    sector_state,
+    held_ships: heldShipsOf(getFleetHome({ home: o.home, env: o.env })),
+    first_mate: FIRST_MATE_ROUTE,
     source: route.source,
     http_status: health.http_status,
     ms: health.ms,
@@ -451,6 +504,13 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
       o.out(
         `  ${c.name}: ${c.on === null ? "unknown" : c.on ? "on" : "OFF"} (${c.detail})`,
       );
+    if (cause !== null)
+      o.out(
+        `  cause: ${cause}${sector_state ? ` (Sector state ${sector_state})` : ""}`,
+      );
+    for (const h of body.held_ships)
+      o.out(`  held: Ship ${h.ship} in ${h.spacedock} since ${h.since}`);
+    o.out(`  First Mate: ${FIRST_MATE_ROUTE.detail}`);
     if (probes?.key_accepted != null)
       o.out(
         `  ship key ${keyName}: ${probes.key_accepted ? "accepted" : "refused"}`,
@@ -860,6 +920,18 @@ export async function runRouteCommand(
         o.err(`fleetctl route ${verb}: ${(e as Error).message}`);
         return 1;
       }
+    }
+    if (verb === "check") {
+      const { routeCheckPass } = await import("./route-watch.ts");
+      const r = await routeCheckPass(o);
+      if (f.json) o.out(JSON.stringify(r));
+      else
+        o.out(
+          r.active
+            ? `StarFleet Command ${r.reachable ? "reachable" : `unreachable (${r.cause})`}; ${r.held.length} Ship(s) held${r.changed ? ` (${r.changed})` : ""}`
+            : "this fleet names no StarFleet Command; nothing to watch",
+        );
+      return r.reachable ? 0 : 1;
     }
   } catch (e) {
     if (e instanceof HcError) {

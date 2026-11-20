@@ -48,6 +48,7 @@ import {
 import { verifySpacedock } from "./pr-verify.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
+import { routeCheckPass } from "./route-watch.ts";
 import {
   deliverWakes,
   enqueueWake,
@@ -217,6 +218,8 @@ export interface WatchOptions {
   monitorMs?: number | null;
   /** How often the inference providers are checked and a change written to provider-health.jsonl; `null` never. Default 60 s. */
   providerMs?: number | null;
+  /** How often StarFleet Command is checked and its Ships held or resumed (no model); `null` never. Default 10 s. */
+  routeMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -369,6 +372,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastMonitor = 0;
   let lastProviders = 0;
   let verifying: Promise<void> | undefined;
+  let lastRoute = 0;
+  let routing: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
       pollLedgers(paths, { ...o, onRecord: sink });
@@ -436,6 +441,34 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           .catch((e) =>
             o.log?.(`providers: ${e instanceof Error ? e.message : String(e)}`),
           );
+      }
+      // StarFleet Command is read in the background so a slow answer never stalls the ledger
+      // loop; a fleet that names none is skipped. It uses no model.
+      if (
+        o.routeMs !== null &&
+        o.connect !== null &&
+        routing === undefined &&
+        Date.now() - lastRoute >= (o.routeMs ?? 10_000)
+      ) {
+        routing = routeCheckPass({
+          out: () => {},
+          err: () => {},
+          fleetHome: o.fleetHome ?? getFleetHome(),
+          connectOptions: o.connect,
+        })
+          .then((r) => {
+            if (r.changed !== undefined)
+              o.log?.(`StarFleet Command: ${r.changed}`);
+          })
+          .catch((e) =>
+            o.log?.(
+              `StarFleet Command check: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            lastRoute = Date.now();
+            routing = undefined;
+          });
       }
       if (Date.now() - lastBeat > 2000) {
         if (!ownsLock(paths, token)) {

@@ -23,6 +23,7 @@ import {
 } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import { heldShipIn } from "./route-hold.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   childrenOf,
@@ -248,6 +249,13 @@ export interface ShipSummary extends BridgeLog {
   status?: string;
   /** The branch's commit now, when the branch exists. */
   head?: string;
+  /** Set while the Ship is held because StarFleet Command is unreachable (src/route-watch.ts). */
+  held?: { since: string; cause: string };
+}
+
+function heldFor(root: string, ship: string): Pick<ShipSummary, "held"> {
+  const h = heldShipIn(root, ship);
+  return h === undefined ? {} : { held: { since: h.since, cause: h.cause } };
 }
 
 /** Every launched Ship of the repository containing `repo`, with its plan status and branch head. */
@@ -279,6 +287,7 @@ export function listShips(
           ? {}
           : { status: plan.items.find((i) => i.id === id)?.status }),
         ...(head.ok ? { head: head.out } : {}),
+        ...heldFor(root, id),
       });
     } catch (e) {
       const m = e as { message: string; problems?: string[] };

@@ -1,0 +1,265 @@
+// Plan task 115: StarFleet Command unreachable. A fake service on a local port stands in for
+// StarFleet Command, a scripted core stands in for herdr-core (machine state, the First Mate's
+// terminal and what is sent to it); nothing real is touched. The same command on macOS and
+// Windows: bun test test/route-watch.test.ts
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getBerth } from "../src/berth.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { listInbox } from "../src/inbox.ts";
+import { readLedger, ledgerPath } from "../src/ledger.ts";
+import { addItem } from "../src/plan-store.ts";
+import { runRouteCommand } from "../src/route.ts";
+import { launchShip } from "../src/ship.ts";
+import { FIRST_MATE_ROLE, ROLE_LABEL } from "../src/wake-queue.ts";
+
+setDefaultTimeout(120_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-rw-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+/** A commissioned repository with a launched Ship `s1` whose Task `t1` has a berth. */
+async function sampleRepo(home: string, name: string): Promise<string> {
+  const dir = join(base, name);
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@example.invalid");
+  git(dir, "config", "user.name", "t");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git(dir, "add", "a.txt");
+  git(dir, "commit", "-q", "-m", "init");
+  commission(dir, { fleetHome: home } as never);
+  writeFileSync(
+    join(dir, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify({
+      title: "t",
+      project: "p",
+      labels: {
+        epic: "Planet",
+        feature: "Space Station",
+        sprint: "Ship",
+        task: "Task",
+        item: "Target",
+      },
+      items: [],
+    })}\n`,
+  );
+  await addItem(dir, { level: "epic", id: "P1", title: "Planet" });
+  await addItem(dir, { level: "feature", id: "SS1", parent: "P1", title: "S" });
+  await addItem(dir, {
+    level: "sprint",
+    id: "s1",
+    parent: "SS1",
+    title: "Ship",
+  });
+  await addItem(dir, { level: "task", id: "t1", parent: "s1", title: "T1" });
+  await launchShip(dir, "s1", { shipClass: "codex" });
+  getBerth(dir, "t1", { ship: "s1" });
+  return dir;
+}
+
+interface Fake {
+  server: Server;
+  port: number;
+  stop: () => Promise<void>;
+}
+function startFake(port = 0): Promise<Fake> {
+  return new Promise((resolve) => {
+    const server = createServer((_req, res) => {
+      res.statusCode = 200;
+      res.end('{"status":"ok"}');
+    });
+    server.listen(port, "127.0.0.1", () =>
+      resolve({
+        server,
+        port: (server.address() as { port: number }).port,
+        stop: () =>
+          new Promise<void>((r) => {
+            server.closeAllConnections?.();
+            server.close(() => r());
+          }),
+      }),
+    );
+  });
+}
+
+/** A scripted core: one machine in a given state and an idle First Mate terminal. */
+function scriptedCore(machineState: string, mate = true) {
+  const sent: string[] = [];
+  const connect = async () =>
+    ({
+      request: async (method: string, params: Record<string, unknown>) => {
+        if (method === "hello") return { generation: 1 };
+        if (method === "machine.list")
+          return {
+            machines: [
+              { name: "other", target: "x@other.invalid", state: machineState },
+            ],
+          };
+        if (method === "terminal.list")
+          return {
+            terminals: mate
+              ? [
+                  {
+                    address: "fm1",
+                    labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+                    state: "live",
+                    status: { state: "idle" },
+                  },
+                ]
+              : [],
+          };
+        if (method === "terminal.send") {
+          sent.push(params.text as string);
+          return { turn: 1 };
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+      close() {},
+    }) as never;
+  return { connect, sent };
+}
+
+function settings(home: string, s: Record<string, unknown>): void {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(
+    join(home, "settings.json"),
+    JSON.stringify({
+      schema_version: 1,
+      fleet_name: "test",
+      memory_alpha_sector: "windows",
+      ...s,
+    }),
+  );
+}
+
+async function route(
+  args: string[],
+  home: string,
+  core: ReturnType<typeof scriptedCore>,
+) {
+  const out: string[] = [];
+  const code = await runRouteCommand(args, {
+    out: (l) => out.push(l),
+    err: () => {},
+    home,
+    env: { FLEET_HOME: home, PATH: "" },
+    connect: core.connect,
+  });
+  return { code, body: JSON.parse(out[0] as string) };
+}
+
+function kinds(repo: string): string[] {
+  return readLedger(ledgerPath(repo)).records.map((r) => r.kind);
+}
+
+describe("StarFleet Command goes down and comes back", () => {
+  test("holds the Ship, wakes the First Mate once and resumes", async () => {
+    const home = join(base, "home1");
+    const fake = await startFake();
+    settings(home, { starfleet_command: `http://127.0.0.1:${fake.port}` });
+    const repo = await sampleRepo(home, "repo1");
+    const core = scriptedCore("connected");
+
+    const up = await route(["check", "--json"], home, core);
+    expect(up.body.reachable).toBe(true);
+    expect(up.body.held).toEqual([]);
+
+    await fake.stop();
+    const started = Date.now();
+    const down = await route(["status", "--json"], home, core);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(down.body.reachable).toBe(false);
+    expect(down.body.cause).toBe("service-down");
+    expect(down.body.first_mate.through_starfleet_command).toBe(false);
+
+    const held = await route(["check", "--json"], home, core);
+    expect(held.code).toBe(1);
+    expect(held.body.changed).toBe("held");
+    expect(held.body.wake).toBe("delivered");
+    expect(core.sent).toHaveLength(1);
+    expect(core.sent[0]).toContain("StarFleet Command is unreachable");
+    expect(kinds(repo)).toContain("ship.held");
+    expect(listInbox(repo, "t1", { home: undefined }).length).toBe(1);
+
+    // The status and the Ship list show it as held.
+    const status = await route(["status", "--json"], home, core);
+    expect(status.body.held_ships.map((h: { ship: string }) => h.ship)).toEqual(
+      ["s1"],
+    );
+    const out: string[] = [];
+    process.env.FLEET_HOME = home;
+    await main(
+      ["ship", "ls", "--repo", repo],
+      (l) => out.push(l),
+      () => {},
+    );
+    expect(JSON.parse(out[0] as string)[0].held.cause).toBe("service-down");
+
+    // Still down: nothing more happens, no second message.
+    const again = await route(["check", "--json"], home, core);
+    expect(again.body.changed).toBeUndefined();
+    expect(core.sent).toHaveLength(1);
+
+    // It starts again on the same port: the Ship resumes.
+    const back = await startFake(
+      Number(new URL(`http://127.0.0.1:${fake.port}`).port),
+    );
+    try {
+      const resumed = await route(["check", "--json"], home, core);
+      expect(resumed.code).toBe(0);
+      expect(resumed.body.changed).toBe("resumed");
+      expect(kinds(repo)).toContain("ship.resumed");
+      expect(listInbox(repo, "t1", {}).length).toBe(2);
+      const after = await route(["status", "--json"], home, core);
+      expect(after.body.held_ships).toEqual([]);
+    } finally {
+      await back.stop();
+    }
+  });
+
+  test("tells the Sector being offline from the service being down", async () => {
+    const home = join(base, "home2");
+    settings(home, {
+      starfleet_command: "http://127.0.0.1:9",
+      starfleet_command_sector: "other",
+      starfleet_command_transport: "ssh",
+    });
+    const offline = await route(
+      ["status", "--json"],
+      home,
+      scriptedCore("unreachable"),
+    );
+    expect(offline.body.reachable).toBe(false);
+    expect(offline.body.cause).toBe("sector-offline");
+    expect(offline.body.sector_state).toBe("unreachable");
+    const closed = await route(
+      ["status", "--json"],
+      home,
+      scriptedCore("connected"),
+    );
+    expect(closed.body.cause).toBe("tunnel-closed");
+  });
+
+  test("a fleet that names no StarFleet Command is not watched", async () => {
+    const home = join(base, "home3");
+    settings(home, { starfleet_command: null });
+    const r = await route(["check", "--json"], home, scriptedCore("connected"));
+    expect(r.body.active).toBe(false);
+  });
+});

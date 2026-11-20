@@ -1,0 +1,247 @@
+// Watch StarFleet Command (plan task 115). One pass, run by `fleetctl route check` and by the
+// watcher every few seconds: read the health endpoint through the route this fleet uses, tell
+// the Sector being offline from the service being down, and act on a change.
+//  - It stops answering: every launched Ship that is not done is held (a `ship.held` record in
+//    its spacedock's ledger, each active Commander told by inbox message to stop), and one wake
+//    is queued for the First Mate and sent to its terminal in herdr-core. That path is the
+//    wake queue (src/wake-queue.ts): it passes through no model route, so the First Mate is
+//    reachable while StarFleet Command is down.
+//  - It answers again: the held Ships are resumed (`ship.resumed`, Commanders told to go on).
+// A fleet that names no StarFleet Command in its settings is not watched. The pass appends
+// nothing while nothing changes. Standard library only.
+import {
+  getFleetHome,
+  listSpacedocks,
+  readFleetSettings,
+} from "./fleet-home.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { sendInbox } from "./inbox.ts";
+import { appendEvent } from "./ledger.ts";
+import { listShips } from "./ship.ts";
+import {
+  probeRoute,
+  type RouteCause,
+  type RouteCommandOptions,
+} from "./route.ts";
+import {
+  type HeldShip,
+  readRouteWatch,
+  type RouteWatchState,
+  writeRouteWatch,
+} from "./route-hold.ts";
+import { deliverWakes, enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
+
+export const ROUTE_UNREACHABLE_EVENT = "route.unreachable";
+export const ROUTE_REACHABLE_EVENT = "route.reachable";
+export const SHIP_HELD_EVENT = "ship.held";
+export const SHIP_RESUMED_EVENT = "ship.resumed";
+
+export interface RouteCheckResult {
+  /** False when the fleet names no StarFleet Command, so nothing is watched. */
+  active: boolean;
+  reachable: boolean;
+  cause: RouteCause | null;
+  sector_state: string | null;
+  held: HeldShip[];
+  /** What this pass did: `held`, `held more` or `resumed`; absent when nothing changed. */
+  changed?: string;
+  wake: "queued" | "delivered" | "waiting" | "none";
+}
+
+const CAUSE_TEXT: Record<RouteCause, string> = {
+  "service-down": "the service is not answering",
+  "sector-offline": "the Sector that runs it is offline",
+  "tunnel-closed": "the forwarded port to it is closed",
+  "transport-down": "herdr-core could not be reached to read the connection",
+};
+
+async function tell(
+  root: string,
+  commanders: string[],
+  line: string,
+  home: string | undefined,
+): Promise<void> {
+  for (const c of commanders)
+    await sendInbox(root, c, line, { home }).catch(() => {});
+}
+
+export async function routeCheckPass(
+  o: RouteCommandOptions & { fleetHome?: string; deliver?: boolean },
+): Promise<RouteCheckResult> {
+  const env = { ...(o.env ?? process.env) } as Record<
+    string,
+    string | undefined
+  >;
+  if (o.fleetHome !== undefined) env.FLEET_HOME = o.fleetHome;
+  const oo = { ...o, env };
+  const fleetHome = getFleetHome({ home: o.home, env });
+  const settings = readFleetSettings(fleetHome);
+  const named =
+    (settings?.starfleet_command ?? null) !== null ||
+    settings?.starfleet_command_sector !== undefined;
+  const prev = readRouteWatch(fleetHome);
+  const quiet = (sector_state: string | null): RouteCheckResult => ({
+    active: named,
+    reachable: true,
+    cause: null,
+    sector_state,
+    held: [],
+    wake: "none",
+  });
+  if (!named) return quiet(null);
+  const p = await probeRoute({}, oo);
+  const now = new Date().toISOString();
+  const ledgerOpts = { home: o.home };
+
+  if (p.health.reachable) {
+    if (prev?.state !== "unreachable") return quiet(p.sector_state);
+    for (const h of prev.held) {
+      await tell(
+        h.root,
+        h.commanders,
+        "StarFleet Command answers again; carry on with your Task.",
+        o.home,
+      );
+      await appendEvent(
+        h.root,
+        {
+          kind: SHIP_RESUMED_EVENT,
+          actor: "fleetctl",
+          data: { ship: h.ship, held_since: h.since },
+        },
+        ledgerOpts,
+      ).catch(() => {});
+    }
+    for (const s of listSpacedocks({ fleetHome }))
+      if (s.exists)
+        await appendEvent(
+          s.path,
+          {
+            kind: ROUTE_REACHABLE_EVENT,
+            actor: "fleetctl",
+            data: { since: prev.since },
+          },
+          ledgerOpts,
+        ).catch(() => {});
+    writeRouteWatch(fleetHome, {
+      schema_version: 1,
+      state: "ok",
+      since: now,
+      cause: null,
+      detail: p.health.detail,
+      held: [],
+    });
+    return { ...quiet(p.sector_state), changed: "resumed" };
+  }
+
+  // Unreachable: hold every launched Ship that is not done and is not held yet.
+  const cause = p.cause ?? "service-down";
+  const first = prev?.state !== "unreachable";
+  const state: RouteWatchState = first
+    ? {
+        schema_version: 1,
+        state: "unreachable",
+        since: now,
+        cause,
+        detail: p.health.detail,
+        held: [],
+      }
+    : (prev as RouteWatchState);
+  const before = state.held.length;
+  for (const s of listSpacedocks({ fleetHome })) {
+    if (!s.exists) continue;
+    let ships: ReturnType<typeof listShips>["ships"];
+    try {
+      ships = listShips(s.path, { home: o.home }).ships;
+    } catch {
+      continue;
+    }
+    for (const sh of ships) {
+      if (sh.status === "done") continue;
+      if (state.held.some((h) => h.root === s.path && h.ship === sh.sprint))
+        continue;
+      const commanders = [...sh.active_commanders];
+      state.held.push({
+        spacedock: s.name,
+        root: s.path,
+        ship: sh.sprint,
+        since: now,
+        cause,
+        commanders,
+      });
+      await tell(
+        s.path,
+        commanders,
+        `StarFleet Command is unreachable (${CAUSE_TEXT[cause]}); stop work that needs a model and wait. Your Ship is held; you will be told to go on when it answers again.`,
+        o.home,
+      );
+      await appendEvent(
+        s.path,
+        {
+          kind: SHIP_HELD_EVENT,
+          actor: "fleetctl",
+          data: { ship: sh.sprint, cause, commanders },
+        },
+        ledgerOpts,
+      ).catch(() => {});
+    }
+  }
+  if (first)
+    for (const s of listSpacedocks({ fleetHome }))
+      if (s.exists)
+        await appendEvent(
+          s.path,
+          {
+            kind: ROUTE_UNREACHABLE_EVENT,
+            actor: "fleetctl",
+            data: { cause, sector: p.route.sector, detail: p.health.detail },
+          },
+          ledgerOpts,
+        ).catch(() => {});
+  if (first || state.held.length !== before) writeRouteWatch(fleetHome, state);
+
+  // One wake for the First Mate per outage, to its own terminal in herdr-core.
+  const wakes = wakeQueuePaths(fleetHome);
+  let wake: RouteCheckResult["wake"] = "none";
+  if (first) {
+    enqueueWake(wakes, {
+      id: `route-unreachable-${state.since}`,
+      ts: now,
+      spacedock: "fleet",
+      state: "blocked",
+      line: `StarFleet Command is unreachable (${CAUSE_TEXT[cause]}); ${state.held.length} Ship(s) are held and resume when it answers`,
+      reason: "route-unreachable",
+    });
+    wake = "queued";
+  }
+  if (o.deliver !== false) {
+    let session: HcSession | undefined;
+    try {
+      session = await (o.connect ?? connectHc)(o.connectOptions);
+      const client = createHcClient(session);
+      await client.hello();
+      const r = await deliverWakes(client, wakes);
+      if ("delivered" in r) wake = "delivered";
+      else if (r.held !== "nothing-queued") wake = "waiting";
+    } catch {
+      /* the wake stays queued; the watcher retries */
+    } finally {
+      session?.close();
+    }
+  }
+  const changed = first
+    ? "held"
+    : state.held.length !== before
+      ? "held more"
+      : undefined;
+  return {
+    active: true,
+    reachable: false,
+    cause,
+    sector_state: p.sector_state,
+    held: state.held,
+    ...(changed === undefined ? {} : { changed }),
+    wake,
+  };
+}
