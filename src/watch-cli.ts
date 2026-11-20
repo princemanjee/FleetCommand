@@ -16,6 +16,37 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--background]
   saved position. One watcher runs at a time: a second start reports the first and exits 0.
   --background  start it detached and return`;
 
+/**
+ * Make sure a watcher runs: start one detached unless one already does. `env` is the
+ * environment the new process gets (default: this process's own).
+ */
+export async function startWatcherBackground(
+  fleetHome: string,
+  env?: Record<string, string | undefined>,
+): Promise<
+  { ok: true; pid: number; started: boolean } | { ok: false; problem: string }
+> {
+  const paths = watcherPaths(fleetHome);
+  const [program, ...rest] = selfCommand();
+  const child = spawn(program as string, [...rest, "watch"], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+    ...(env === undefined ? {} : { env: env as NodeJS.ProcessEnv }),
+  });
+  child.unref();
+  // The child either takes the lock or finds it held and exits; report which.
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const h = runningWatcher(paths);
+    if (h !== undefined)
+      return { ok: true, pid: h.pid, started: h.pid === child.pid };
+    if (Date.now() > deadline)
+      return { ok: false, problem: "the watcher did not start" };
+    await sleep(50);
+  }
+}
+
 export async function runWatchCommand(
   args: string[],
   o: {
@@ -42,31 +73,17 @@ export async function runWatchCommand(
     return 2;
   }
   if (background) {
-    const [program, ...rest] = selfCommand();
-    const child = spawn(program as string, [...rest, "watch"], {
-      detached: true,
-      stdio: "ignore",
-      windowsHide: true,
-    });
-    child.unref();
-    // The child either takes the lock or finds it held and exits; report which.
-    const deadline = Date.now() + 10_000;
-    for (;;) {
-      const h = runningWatcher(paths);
-      if (h !== undefined) {
-        o.out(
-          h.pid === child.pid
-            ? `watcher started, pid ${h.pid}`
-            : `watcher already running, pid ${h.pid}`,
-        );
-        return 0;
-      }
-      if (Date.now() > deadline) {
-        o.err("the watcher did not start");
-        return 1;
-      }
-      await sleep(50);
+    const r = await startWatcherBackground(fleetHome);
+    if (!r.ok) {
+      o.err(r.problem);
+      return 1;
     }
+    o.out(
+      r.started
+        ? `watcher started, pid ${r.pid}`
+        : `watcher already running, pid ${r.pid}`,
+    );
+    return 0;
   }
   const r = await runWatcher({
     fleetHome,

@@ -493,3 +493,13 @@ Plan task 55. The skills `/ahoy`, `/bearings` and `/stow` live in `skills/<name>
 `fleetctl bearings --json` prints `{decisions, work}`. `decisions` is by spacedock, each hold with its `prompt`, `options`, `recommendation` (the first option), `reasons`, `state` (`open` or `deferred` with `until`) and the work it `gates`. `work` is by spacedock with `inFlight` (doing, review or blocked tasks), `queued` (todo and backlog, by priority) and `recent` (the last five done tasks); held decisions are not work. `fleetctl bearings --schema` prints the JSON Schema (`BEARINGS_SCHEMA` in `src/bearings.ts`, with `validateBearings`).
 
 `fleetctl lint skills [folder|file]` (default `skills` in the current folder, code in `src/skills-lint.ts`) checks each skill: front matter that opens and closes with `---`, a `name` of lower-case words joined by `-` that matches its folder, a `description` of at most 1024 characters, a body, and that every `fleetctl` command named in code exists (the table of `fleetctl lint agents`). Line endings are normalized, so a CRLF checkout passes. The check is `bun test test/skills.test.ts && bun run fleetctl lint skills`, the same in PowerShell, Git Bash and zsh: a bearings document validates against its schema and each skill passes the lint.
+
+## First Mate launcher
+
+Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code in `src/hq.ts`) starts or attaches the First Mate. The First Mate is one terminal named `first-mate` with the label `fleet.role=first-mate`, the label the wake delivery looks for.
+
+- **First run.** It finds no live terminal with that label, launches the Ship Class (default `claude-code`) in the folder that holds `AGENTS.md` (`--cwd`, else this program's own repository, else the current folder), sends it the instruction to read that contract, and makes sure one watcher runs (the same start as `fleetctl watch --background`, which reports an existing one instead of starting another).
+- **Later runs.** It finds the labelled terminal, focuses it in the Herdr window (`herdr-app do pane.focus`; with no window open it says so and still succeeds) and checks the watcher. It never opens a second terminal; a run that loses a race for the first start attaches to the winner.
+- It starts no core: with none running it reports that and exits 1.
+
+The check is `bun test --timeout 120000 test/hq.test.ts`, the same in PowerShell and zsh. In a private core with a stand-in harness it runs `hq` twice: one labelled terminal and one watcher after the first run, the same terminal focused and still one after the second. It skips where there is no `hc`.

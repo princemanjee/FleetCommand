@@ -1,0 +1,213 @@
+// `fleetctl hq` (plan task 56): start or attach the First Mate. The First Mate is one
+// terminal in herdr-core labelled `fleet.role=first-mate` (the label the wake delivery looks
+// for). The first run launches the harness there, sends it the instruction to load its
+// contract (AGENTS.md) and makes sure one watcher runs; a later run finds the labelled
+// terminal and focuses it in the Herdr window instead of opening another. It starts no core.
+import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { AdapterError, findShipClass, launchAgent } from "./adapters.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
+import {
+  type ConnectOptions,
+  connectHc,
+  HcCoreNotRunningError,
+  type HcSession,
+} from "./herdr/transport.ts";
+import type { Terminal } from "./herdr/types.ts";
+import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import { startWatcherBackground } from "./watch-cli.ts";
+import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
+
+export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
+  Starts the First Mate in Herdr with its contract (AGENTS.md) loaded and one watcher
+  running, or, when a First Mate terminal already exists, focuses it.
+  --cwd DIR  the folder holding AGENTS.md (default: this program's own repository, else here)`;
+
+/** The terminal's name: `first-mate`. */
+export const FIRST_MATE_NAME = "first-mate";
+
+export interface HqOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  /** How to reach the core; tests pass a fake. Default: connectHc. */
+  connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+  connectOptions?: ConnectOptions;
+  /** Show the terminal in the Herdr window; returns a warning when it could not. */
+  focus?: (address: string) => string | undefined;
+  /** Make sure one watcher runs; returns a warning when it could not. */
+  watcher?: () => Promise<string | undefined>;
+  /** A program to run in place of the Ship Class's own (tests use a stand-in harness). */
+  harness?: { program: string; args: string[] };
+  /** The folder to look for AGENTS.md in when --cwd is not given. */
+  contractDirs?: string[];
+}
+
+/** The instruction that loads the contract. */
+export function contractMessage(): string {
+  return "You are the First Mate. Read AGENTS.md in this folder now: it is your whole job description and you follow it exactly. Then run `fleetctl recover` and `fleetctl bearings` and report to the Fleet Admiral in plain words.";
+}
+
+/** A live First Mate terminal in the list, if any. */
+export function findFirstMate(terminals: Terminal[]): Terminal | undefined {
+  return terminals.find(
+    (t) => t.labels?.[ROLE_LABEL] === FIRST_MATE_ROLE && t.state !== "finished",
+  );
+}
+
+function focusInHerdrApp(address: string): string | undefined {
+  const platform = process.platform as Platform;
+  const program = resolveProgram("herdr-app", {
+    platform,
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile(platform),
+  });
+  if (program === undefined) return "no Herdr window to focus it in";
+  const r = spawnSync(program, ["do", "pane.focus", "--terminal", address], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 20_000,
+  });
+  if (r.error || r.status !== 0)
+    return `could not focus it in the Herdr window: ${(r.stderr || r.stdout || String(r.error)).trim().split("\n")[0]}`;
+  return undefined;
+}
+
+/** The folder that holds the contract, or undefined. */
+function contractDir(dirs: string[]): string | undefined {
+  const p = { platform: process.platform as Platform };
+  return dirs.find((d) => existsSync(joinPath(p, d, "AGENTS.md")));
+}
+
+function parse(
+  args: string[],
+): { cls?: string; model?: string; cwd?: string; json: boolean } | undefined {
+  const r: { cls?: string; model?: string; cwd?: string; json: boolean } = {
+    json: false,
+  };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    const [key, inline] = a.split(/=(.*)/s, 2) as [string, string?];
+    if (a === "--json") r.json = true;
+    else if (key === "--class" || key === "--model" || key === "--cwd") {
+      const v = inline ?? args[++i];
+      if (v === undefined) return undefined;
+      if (key === "--class") r.cls = v;
+      else if (key === "--model") r.model = v;
+      else r.cwd = v;
+    } else return undefined;
+  }
+  return r;
+}
+
+/** Run `fleetctl hq`; returns the exit code. */
+export async function runHqCommand(
+  args: string[],
+  o: HqOptions,
+): Promise<number> {
+  const parsed = parse(args);
+  if (parsed === undefined) {
+    o.err(HQ_USAGE);
+    return 1;
+  }
+  const say = (value: Record<string, unknown>, text: string): void =>
+    o.out(parsed.json ? JSON.stringify(value) : text);
+  let session: HcSession | undefined;
+  try {
+    const cls = findShipClass(parsed.cls ?? "claude-code");
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    const watcher =
+      o.watcher ??
+      (async () => {
+        const r = await startWatcherBackground(getFleetHome());
+        return r.ok ? undefined : r.problem;
+      });
+    const listMate = async (): Promise<Terminal | undefined> =>
+      findFirstMate(
+        (
+          await client.call("terminal.list", {
+            labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+          })
+        ).terminals,
+      );
+
+    let mate = await listMate();
+    let launched = false;
+    if (mate === undefined) {
+      const dir =
+        parsed.cwd ??
+        contractDir(
+          o.contractDirs ?? [
+            joinPath(
+              { platform: process.platform as Platform },
+              import.meta.dir,
+              "..",
+            ),
+            process.cwd(),
+          ],
+        );
+      if (
+        dir === undefined ||
+        !existsSync(
+          joinPath(
+            { platform: process.platform as Platform },
+            dir,
+            "AGENTS.md",
+          ),
+        )
+      ) {
+        o.err(
+          "fleetctl hq: the contract (AGENTS.md) was not found; pass --cwd with the folder that holds it",
+        );
+        return 1;
+      }
+      try {
+        const l = await launchAgent(client, cls, {
+          cwd: dir,
+          name: FIRST_MATE_NAME,
+          model: parsed.model,
+          ...(o.harness === undefined
+            ? {}
+            : { program: o.harness.program, extraArgs: o.harness.args }),
+          message: contractMessage(),
+          labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+        });
+        mate = l.terminal;
+        launched = true;
+      } catch (e) {
+        // A run that started at the same moment may have won: attach to it.
+        mate = await listMate();
+        if (mate === undefined) throw e;
+      }
+    }
+    const warnings: string[] = [];
+    const w = await watcher();
+    if (w !== undefined) warnings.push(`watcher: ${w}`);
+    const f = (o.focus ?? focusInHerdrApp)(mate.address);
+    if (f !== undefined) warnings.push(f);
+    say(
+      {
+        address: mate.address,
+        action: launched ? "started" : "attached",
+        warnings,
+      },
+      launched
+        ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
+        : `attached to the First Mate at ${mate.address}`,
+    );
+    for (const x of warnings) o.err(`fleetctl hq: ${x}`);
+    return warnings.some((x) => x.startsWith("watcher:")) ? 1 : 0;
+  } catch (e) {
+    if (e instanceof HcCoreNotRunningError) o.err(`fleetctl hq: ${e.message}`);
+    else if (e instanceof AdapterError || e instanceof HcError)
+      o.err(
+        `fleetctl hq: ${e instanceof HcRpcError ? (e.kind ?? "rpc_error") + ": " : ""}${e.message}`,
+      );
+    else throw e;
+    return 1;
+  } finally {
+    session?.close();
+  }
+}
