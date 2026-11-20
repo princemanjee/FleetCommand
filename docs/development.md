@@ -209,7 +209,7 @@ The check runs against throwaway commissioned repositories in a temporary direct
 - the exclude entry `/.fleet/`, keeping every other line of the exclude file;
 - the spacedock's entry in the fleet home registry and its mirror folder in the fleet home.
 
-It refuses, removing nothing, while any berth holds uncommitted changes or commits not merged into the default branch, naming each berth and its branch; `--force` removes them anyway. It works after a `git clean` already took `.fleet/`, and it never touches the repository, its files or its branches.
+It refuses, removing nothing, while any berth holds uncommitted changes or commits not merged into the default branch, naming each berth and its branch; `--force` removes them anyway. It works after a `git clean` already took `.fleet/`, and it works when the spacedock's folder itself was deleted or moved: given the registered path (or the name), it drops the registry entry and the mirror folder. `fleetctl spacedock rm <name|path>` does the same for a missing spacedock and refuses one whose folder exists. It never touches the repository, its files or its branches.
 
 The check runs against throwaway repositories in a temporary directory, the same command in PowerShell and zsh: `bun test test/decommission.test.ts`.
 
@@ -901,3 +901,8 @@ Plan task 131. `loadProject` in `mods/fleet-view/lib.js` reads `fleetctl ship ls
 
 - `pr verify` with no `verify.check` no longer runs `bun install && bun run check` (which could write a lockfile above the fleet home); the pass is skipped with "the charter has no verify.check".
 - `pr create` names a local path remote (including a Windows drive path such as `C:/...`) as "a local path, not a forge host" instead of reading the drive letter as a host.
+
+## Fixed bugs
+
+- B17 (plan task 136): a registered spacedock whose folder was deleted or moved could never leave the registry. `decommission <path|name>` and `spacedock rm <name|path>` now remove the entry and its mirror folder (`bun test test/spacedock-registry.test.ts`).
+- B18 (plan task 136): two spacedocks with the same folder name were indistinguishable and `spacedock show|set` (and `source --spacedock`) silently took the first. A name matching several is now an error naming each path, and a spacedock can be addressed by its path (`spacedock set <path> --name <new>` makes the names unique).

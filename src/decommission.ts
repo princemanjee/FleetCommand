@@ -6,7 +6,8 @@
 // changes or commits not merged into the default branch, unless `--force` is given. It works
 // after a `git clean` already took the `.fleet/` folder. Standard library only.
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync, statSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, statSync } from "node:fs";
+import { dirname, basename } from "node:path";
 import {
   BERTH_BRANCH_PREFIX,
   berthRootOf,
@@ -132,6 +133,92 @@ function berthsToGo(mainRoot: string, o: DecommissionOptions): BerthToGo[] {
   return out.sort((a, b) => a.task.localeCompare(b.task));
 }
 
+/** A path with its nearest existing ancestor resolved, so a deleted folder still compares equal. */
+function resolveLoose(path: string, platform: Platform): string {
+  const rest: string[] = [];
+  let cur = path;
+  for (;;) {
+    try {
+      const real = realpathSync(cur);
+      return rest.reduceRight(
+        (a, part) => joinPath({ platform }, a, part),
+        real,
+      );
+    } catch {
+      const up = dirname(cur);
+      if (up === cur) return path;
+      rest.push(basename(cur));
+      cur = up;
+    }
+  }
+}
+
+/**
+ * Remove the registry entry and the mirror folder of a registered spacedock whose folder is
+ * gone (deleted or moved). `target` is the registered path or the name. Returns null when the
+ * registry knows no such spacedock.
+ */
+export function removeMissingSpacedock(
+  target: string,
+  o: DecommissionOptions = {},
+): DecommissionResult | null {
+  const platform = o.platform ?? (process.platform as Platform);
+  const p = { platform, home: o.home };
+  const homeDir = getFleetHome({
+    platform,
+    home: o.home,
+    fleetHome: o.fleetHome,
+  });
+  const entries = readSpacedockRegistry(homeDir);
+  const isMissing = (path: string): boolean => {
+    try {
+      return !(existsSync(path) && statSync(path).isDirectory());
+    } catch {
+      return true;
+    }
+  };
+  const t = normalizePath(target, p);
+  const want = [t, resolveLoose(t, platform)];
+  let hits = entries.filter((e) => {
+    const n = normalizePath(e.path, p);
+    return want.includes(n) || want.includes(resolveLoose(n, platform));
+  });
+  if (hits.length === 0)
+    hits = entries.filter(
+      (e) => e.name === target && isMissing(normalizePath(e.path, p)),
+    );
+  if (hits.length > 1)
+    throw new DecommissionError(
+      [
+        `${target} is ambiguous: name one by its path`,
+        ...hits.map((e) => `  ${e.path}`),
+      ].join("\n"),
+    );
+  const hit = hits[0];
+  if (hit === undefined) return null;
+  const path = normalizePath(hit.path, p);
+  if (!isMissing(path))
+    throw new DecommissionError(
+      `${path} exists: use fleetctl decommission ${path}`,
+    );
+  const removed: string[] = [];
+  writeSpacedockRegistry(
+    homeDir,
+    entries.filter((e) => e !== hit),
+  );
+  removed.push("removed the spacedock from the fleet home registry");
+  const mirrorDir = spacedockMirrorDir(path, {
+    platform,
+    home: o.home,
+    fleetHome: o.fleetHome,
+  });
+  if (existsSync(mirrorDir)) {
+    rmSync(mirrorDir, { recursive: true, force: true });
+    removed.push("removed the spacedock mirror from the fleet home");
+  }
+  return { root: path, removed };
+}
+
 /**
  * Remove a spacedock. Refuses, removing nothing, while a berth holds uncommitted changes or
  * commits not merged into the default branch, unless `force` is set.
@@ -143,6 +230,11 @@ export function decommission(
   const platform = o.platform ?? (process.platform as Platform);
   const force = o.force === true;
   const p = { platform, home: o.home };
+  // A registered spacedock whose folder is gone is removed from the registry alone.
+  if (!existsSync(normalizePath(target, p))) {
+    const gone = removeMissingSpacedock(target, o);
+    if (gone !== null) return gone;
+  }
   const { root, mainRoot } = rootsOf(target, platform, o.home);
 
   // Check every berth first; a refusal removes nothing.

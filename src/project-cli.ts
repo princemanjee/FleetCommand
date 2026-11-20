@@ -4,6 +4,7 @@
 // spacedock's own repository and its berths. Standard library only.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { flagString, parseArgs } from "./args.ts";
+import { DecommissionError, removeMissingSpacedock } from "./decommission.ts";
 import { listBerths, type Berth } from "./berth.ts";
 import {
   getFleetHome,
@@ -16,7 +17,9 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 
 export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
        fleetctl spacedock show <name> [--json]
-       fleetctl spacedock set <name> [--name NEW] [--desc TEXT] [--status active|paused]`;
+       fleetctl spacedock set <name> [--name NEW] [--desc TEXT] [--status active|paused]
+       fleetctl spacedock rm <name|path>   (a spacedock whose folder is gone)
+(<name> may be the spacedock's path when two share a name)`;
 
 export const SOURCE_USAGE = `Usage: fleetctl source add <name> [--kind K] [--url U] [--branch B] [--secret S] [--local PATH] [--vm MACHINE:/PATH] [--spacedock NAME]
        fleetctl source set <name> [same options]
@@ -35,8 +38,26 @@ interface IO {
 
 class ProjectError extends Error {}
 
+/** The spacedocks with this name, else the one at this exact path. */
+function matches(name: string): SpacedockRecord[] {
+  const all = listSpacedocks();
+  const byName = all.filter((x) => x.name === name);
+  if (byName.length > 0) return byName;
+  const path = normalizePath(name, here);
+  return all.filter((x) => x.path === path);
+}
+
+/** The one spacedock named; several with one name are an error naming each path. */
 function find(name: string): SpacedockRecord {
-  const s = listSpacedocks().find((x) => x.name === name);
+  const hits = matches(name);
+  if (hits.length > 1)
+    throw new ProjectError(
+      [
+        `${name} is ambiguous: name one by its path`,
+        ...hits.map((h) => `  ${h.path}`),
+      ].join("\n"),
+    );
+  const s = hits[0];
   if (!s) throw new ProjectError(`no spacedock named ${name}`);
   return s;
 }
@@ -122,6 +143,19 @@ export function runProjectCommand(args: string[], io: IO): number {
       }
       return 0;
     }
+    if (sub === "rm" || sub === "remove") {
+      const name = p.positional[0];
+      if (name === undefined) throw new ProjectError("a name is needed");
+      try {
+        const r = removeMissingSpacedock(name);
+        if (r === null) throw new ProjectError(`no spacedock ${name}`);
+        for (const l of r.removed) out(l);
+      } catch (e) {
+        if (e instanceof DecommissionError) throw new ProjectError(e.message);
+        throw e;
+      }
+      return 0;
+    }
     if (sub === "set") {
       const name = p.positional[0];
       if (name === undefined) throw new ProjectError("a name is needed");
@@ -133,14 +167,19 @@ export function runProjectCommand(args: string[], io: IO): number {
       const next = flagString(p.flags, "name");
       const home = getFleetHome();
       const entries = readSpacedockRegistry(home);
-      const entry = entries.find((e) => e.name === name);
+      const target = find(name);
+      const entry = entries.find(
+        (e) =>
+          e.name === target.name && normalizePath(e.path, here) === target.path,
+      );
       if (!entry) throw new ProjectError(`no spacedock named ${name}`);
-      if (next !== undefined && next !== name) {
+      if (next !== undefined && next !== target.name) {
         if (entries.some((e) => e.name === next))
           throw new ProjectError(`a spacedock named ${next} exists`);
         // Sources follow the rename.
         const srcs = readSources();
-        for (const x of srcs) if (x.spacedock === name) x.spacedock = next;
+        for (const x of srcs)
+          if (x.spacedock === target.name) x.spacedock = next;
         writeSources(srcs);
         entry.name = next;
       }
