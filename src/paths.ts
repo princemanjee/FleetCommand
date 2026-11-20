@@ -206,3 +206,53 @@ export function resolveProgram(
 export function needsShell(resolved: string, platform: Platform): boolean {
   return platform === "win32" && /\.(cmd|bat)$/i.test(resolved);
 }
+
+// ---------------------------------------------------------------------------
+// Starting a program with an argument list
+
+export interface Invocation {
+  command: string;
+  args: string[];
+  /** Pass to `spawn`: the arguments are already a finished Windows command line. */
+  windowsVerbatimArguments?: boolean;
+}
+
+const CMD_META_RE = /([()\][%!^"`<>&|;, *?])/g;
+
+/** Quote one argument for a .cmd/.bat shim run through cmd.exe (the cross-spawn rule: C runtime quoting, then caret-escape cmd's metacharacters). */
+export function quoteForCmd(arg: string): string {
+  let a = arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
+  a = `"${a}"`;
+  return a.replace(CMD_META_RE, "^$1");
+}
+
+/**
+ * How to start `resolved` with `args` so every argument arrives unchanged. A real program
+ * is started directly with the list (Node quotes it). A Windows .cmd/.bat shim can only be
+ * started through cmd.exe, which cannot carry a line break or a NUL inside an argument, so
+ * such an argument is refused rather than silently cut: pass it on stdin or in a file.
+ * Never use `shell: true`, which joins the arguments unquoted.
+ */
+export function programInvocation(
+  resolved: string,
+  args: readonly string[],
+  platform: Platform,
+  comSpec: string = process.env.ComSpec ?? "cmd.exe",
+): Invocation {
+  if (!needsShell(resolved, platform))
+    return { command: resolved, args: [...args] };
+  for (const a of args)
+    if (/[\r\n\0]/.test(a))
+      throw new Error(
+        "an argument with a line break cannot be passed to a .cmd or .bat program; give it on stdin or in a file",
+      );
+  const line = [
+    resolved.replace(CMD_META_RE, "^$1"),
+    ...args.map(quoteForCmd),
+  ].join(" ");
+  return {
+    command: comSpec,
+    args: ["/d", "/s", "/c", `"${line}"`],
+    windowsVerbatimArguments: true,
+  };
+}

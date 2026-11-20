@@ -461,3 +461,13 @@ Plan task 58. Each Sector that has FleetCommand is its own fleet, with its own l
 The fleetctl program on the other Sector is `fleetctl` on its PATH; set `FLEETCTL_REMOTE_PROGRAM` to name another. A remote command may run up to 600 seconds, the core's limit. `fleetctl --fleet <sector> hq`, `status` and the like need no code of their own: the route carries whatever the other fleet's fleetctl offers, `dispatch`, `inbox list`, `plan`, `watch status` and `agent ls` today and its First Mate commands as they land. Neither command creates, signals or removes a terminal here.
 
 The check is `bun test test/fleets.test.ts`, the same in PowerShell and zsh: a fake core with Sectors that answer for their own fleetctl, and a private core that lists only the local fleet. The live check across both machines needs a Sector added with `hc machine`: `bun run fleetctl fleet ls --json` lists both fleets, and `bun run fleetctl --fleet <sector> --fleet-cwd <repo> dispatch <task>` starts a Commander in a spacedock of the other fleet.
+
+## Forge and pull requests
+
+`fleetctl pr create (--task <id> | --ship <id>) [--base <branch>] [--remote <name>] [--root <path>]` (code in `src/forge.ts`) opens a pull request for a task's branch (`fleet/cmd/<task>`) or a Ship's integration branch (`fleet/ship/sprint-<ship>`) and prints the pull request's full URL.
+
+- **Forge detection.** The forge comes from the host of the remote's URL (`origin` by default; https, `ssh://` and `user@host:owner/name` forms). `github.com` is GitHub, the only supported forge; GitLab, Bitbucket and any other host are reported as not supported and the command exits 1.
+- **Creation.** The branch is pushed with `git push --set-upstream`, then `gh pr create` runs with the plan item's title and a body built from its description (a Ship's body lists its tasks). The base is `--base`, else the task's Ship branch when it exists, else the default branch. The program is `gh` on PATH, or the one named by `FLEETCTL_GH`. If an open pull request for the branch already exists, its URL is printed.
+- **Recording.** The URL is stored in the plan item's optional `pr` field and shown by nothing else; `plan show` reads it back from the plan file.
+
+The check (`bun test test/forge.test.ts`, the same in PowerShell and zsh) runs `fleetctl pr create --task <id>` against a scratch repository with a local bare remote named `origin` and a fake `gh` program, and requires the full URL on stdout and in the plan. It never touches a real remote.

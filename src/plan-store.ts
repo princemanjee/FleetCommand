@@ -62,6 +62,8 @@ export interface PlanItem {
   title: string;
   status: Status;
   desc: string;
+  /** The full URL of the pull request opened for this item (`fleetctl pr create`). */
+  pr?: string;
   /** Tasks only: the task's number in the plan. */
   ref?: number;
   /** Tasks only: ids of the tasks that must be done first. */
@@ -100,7 +102,7 @@ export interface Plan {
 }
 
 const PLAN_KEYS = ["title", "project", "labels", "items"];
-const BASE_KEYS = ["id", "level", "parent", "title", "status", "desc"];
+const BASE_KEYS = ["id", "level", "parent", "title", "status", "desc", "pr"];
 const TASK_KEYS = ["ref", "after", "priority", "hold"];
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -213,6 +215,8 @@ export function validatePlan(value: unknown): string[] {
     if (!oneOf(STATUSES, it.status))
       out.push(`${at}.status: expected one of ${quoted(STATUSES)}`);
     if (typeof it.desc !== "string") out.push(`${at}.desc: expected a string`);
+    if (it.pr !== undefined && (typeof it.pr !== "string" || it.pr === ""))
+      out.push(`${at}.pr: expected a non-empty string`);
 
     const isTask = it.level === "task";
     for (const k of Object.keys(it))
@@ -557,6 +561,7 @@ export async function addItem(
 export interface ItemChanges {
   title?: string;
   desc?: string;
+  pr?: string;
   status?: Status;
   ref?: number;
   after?: string[];

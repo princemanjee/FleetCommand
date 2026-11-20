@@ -14,6 +14,7 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
+import { runPrCommand } from "./forge.ts";
 import { runHcCommand } from "./hc-cli.ts";
 import { runBearingsCommand, runHoldCommand } from "./hold.ts";
 import { runImportCommand } from "./import-firstmate.ts";
@@ -204,6 +205,8 @@ export function main(
     return runWatchCommand(args.slice(1), { out, err, signal: stop.signal });
   }
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
+  if (args[0] === "pr")
+    return runPrCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
@@ -219,7 +222,7 @@ export function main(
       home: homedir(),
     });
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | dev gate 1 | ship launch <sprint-id> [--class C] [--budget USD] | ship ls [--json] | ship show <sprint-id> | fighter launch|accept|ls|reservations | fleet ls [--json] | wake ls|hook|deliver (any command in another fleet: fleetctl --fleet <sector> <command>)",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls [--json] | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | sector ls [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | dev gate 1 | ship launch <sprint-id> [--class C] [--budget USD] | ship ls [--json] | ship show <sprint-id> | fighter launch|accept|ls|reservations | fleet ls [--json] | wake ls|hook|deliver | pr create --task <id>|--ship <id> (any command in another fleet: fleetctl --fleet <sector> <command>)",
   );
   return args.length === 0 ? 0 : 1;
 }
