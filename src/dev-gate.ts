@@ -32,6 +32,7 @@ import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
+import { runZeroTokenCommand } from "./zero-token.ts";
 
 export const GATE_USAGE = "Usage: fleetctl dev gate 1 [--class <ship class>]";
 
@@ -719,6 +720,7 @@ export async function runDevCommand(
   o: { out: (line: string) => void; err: (line: string) => void },
 ): Promise<number> {
   if (args[0] === "harness" && args.length === 1) return runStandInHarness();
+  if (args[0] === "zero-token") return runZeroTokenCommand(args.slice(1), o);
   if (args[0] === "gate" && args[1] === "1") {
     const rest = args.slice(2);
     let shipClass: string | undefined;

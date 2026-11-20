@@ -10,7 +10,16 @@
 // word describes. Standard library only.
 import { HcError, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import { joinPath, type Platform } from "./paths.ts";
 import type { Terminal } from "./herdr/types.ts";
+
+/** Where a harness keeps its session transcripts, and how to tell one turn in them. */
+export interface TranscriptLocation {
+  /** The folder holding the transcript files (`.jsonl`, searched recursively). */
+  dir: string;
+  /** The turn a parsed line records: an id (one turn is counted once per id), `""` for a turn with no id, or undefined for a line that is no turn. */
+  turnId(line: unknown): string | undefined;
+}
 
 /** A question a harness asks before it will work, and the keys that answer it. */
 export interface TrustPrompt {
@@ -45,6 +54,12 @@ export interface ShipClass {
   env?: Record<string, string>;
   /** Prompts to answer when they show up while the agent starts. */
   trustPrompts: TrustPrompt[];
+  /** Locates the transcripts of a session run in `cwd` (plan task 52). */
+  transcripts?: (o: {
+    home: string;
+    cwd: string;
+    platform?: Platform;
+  }) => TranscriptLocation;
 }
 
 /** What an agent is doing, in the words `fleetctl agent ls` prints. */
@@ -63,6 +78,55 @@ export const CLASS_LABEL = "fleet.class";
 /** On an agent: the address of the tunnel terminal it reaches its model server through. */
 export const TUNNEL_LABEL = "fleet.tunnel";
 
+function record(v: unknown): Record<string, unknown> | undefined {
+  return typeof v === "object" && v !== null
+    ? (v as Record<string, unknown>)
+    : undefined;
+}
+
+/** Claude Code: `<home>/.claude/projects/<cwd with every non-alphanumeric as "-">/`; a turn is an assistant message (one line for each of its content blocks, one message id). */
+function claudeTranscripts(o: {
+  home: string;
+  cwd: string;
+  platform?: Platform;
+}): TranscriptLocation {
+  const platform = o.platform ?? (process.platform as Platform);
+  return {
+    dir: joinPath(
+      { platform },
+      o.home,
+      ".claude",
+      "projects",
+      o.cwd.replace(/[^A-Za-z0-9]/g, "-"),
+    ),
+    turnId(line) {
+      const l = record(line);
+      if (l?.type !== "assistant") return undefined;
+      const id = record(l.message)?.id ?? l.uuid;
+      return typeof id === "string" ? id : "";
+    },
+  };
+}
+
+/** Codex: `<home>/.codex/sessions/` (dated folders); a turn is an agent message event. */
+function codexTranscripts(o: {
+  home: string;
+  cwd: string;
+  platform?: Platform;
+}): TranscriptLocation {
+  const platform = o.platform ?? (process.platform as Platform);
+  return {
+    dir: joinPath({ platform }, o.home, ".codex", "sessions"),
+    turnId(line) {
+      const l = record(line);
+      return l?.type === "event_msg" &&
+        record(l.payload)?.type === "agent_message"
+        ? ""
+        : undefined;
+    },
+  };
+}
+
 export const SHIP_CLASSES: readonly ShipClass[] = [
   {
     name: "claude-code",
@@ -79,6 +143,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         select: { choice: "Yes, I trust this folder", key: "down" },
       },
     ],
+    transcripts: claudeTranscripts,
   },
   {
     name: "codex",
@@ -95,6 +160,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         keys: ["enter"],
       },
     ],
+    transcripts: codexTranscripts,
   },
 ];
 
