@@ -1,0 +1,95 @@
+// Project "Board" tab (plan task 109): the tactical board. Each Planet with its Space Stations and
+// Ships (the plan's own level names), readiness, gate state and velocity (Tasks done per day), and the
+// Targets: locked while a Fighter holds them, done when the plan store says so. The data is the output of
+// `fleetctl board --json --root <project folder>`, read again every few seconds while the tab is open.
+import { T } from "./tokens.js";
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { emptyLine } from "./ide.js";
+import { card, iconEl, fleetctl, OK, WARN, BAD, INFO } from "./lib.js";
+
+const B = (globalThis.__fvBoard ??= { by: {} });
+const REFRESH_MS = 5000;
+
+// Load (or reload) one project's board; the tab asks every render and this runs at most once per REFRESH_MS.
+function ensure(p, cx) {
+  const s = (B.by[p.slug] ??= { at: 0, busy: false, board: null, err: "" });
+  if (s.busy || Date.now() - s.at < REFRESH_MS) return s;
+  s.busy = true;
+  fleetctl(["board"], { json: true, root: p.dir }, 30000).then((r) => {
+    s.at = Date.now(); s.busy = false;
+    if (r.ok && r.json) { s.board = r.json; s.err = ""; } else s.err = r.err || "fleetctl board failed";
+    cx?.notify?.();
+  });
+  return s;
+}
+
+const gateColor = (v) => (v === "pass" ? OK : v === "fail" ? BAD : v === "not-run" ? WARN : null);
+const chip = (t, text, color) => div().flex_none().px(T.sp.sm).rounded(T.r.chip).border_1().border_color(color ?? t.border)
+  .text_size(T.text.xs).text_color(color ?? t.dim).child(text);
+const readyChip = (t, ready) => chip(t, ready ? "ready" : "not ready", ready ? OK : null);
+
+function targetRow(t, g, level) {
+  const [word, color, icon] = g.state === "locked" ? ["locked", WARN, "lock"] : g.state === "done" ? ["done", OK, "check-circle"] : ["open", t.dim, "square"];
+  return h_flex().id(`mp-board-tg-${g.id}`).h(T.h.rowDense).pl(T.sp.xxl).gap(T.sp.md).items_center()
+    .tooltip(g.state === "locked" ? `Held by ${g.holders.join(", ")}` : g.title)
+    .child(iconEl(icon, color, 12))
+    .child(div().flex_none().w(64).text_size(T.text.xs).text_color(t.dim).child(g.id))
+    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(g.title))
+    .child(div().flex_none().text_size(T.text.xs).text_color(color).child(`${level.item} ${word}`));
+}
+
+function shipBlock(t, s, level) {
+  const gate = Object.entries(s.gate ?? {});
+  const v = s.velocity;
+  return v_flex().id(`mp-board-sh-${s.id}`).gap(T.sp.xs).pl(T.sp.lg)
+    .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
+      .child(iconEl("rocket", t.muted, 13))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.id))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(s.title))
+      .children(gate.map(([k, val]) => chip(t, `${k} ${val}`, gateColor(val))))
+      .when(s.drift?.conflicts, (e) => e.child(chip(t, "conflicts", BAD)))
+      .when(s.drift && !s.drift.conflicts && s.drift.behind > 0, (e) => e.child(chip(t, `${s.drift.behind} behind`, WARN)))
+      .child(chip(t, `${v.perDay}/day · ${v.done}/${v.total} ${level.task}s`, INFO))
+      .child(readyChip(t, s.ready)))
+    .children(s.targets.map((g) => targetRow(t, g, level)));
+}
+
+export function boardTab(ws, t, p) {
+  const s = ensure(p, ws.rcx);
+  const b = s.board;
+  const level = {
+    planet: b?.labels?.epic ?? "Planet", station: b?.labels?.feature ?? "Space Station",
+    ship: b?.labels?.sprint ?? "Ship", task: b?.labels?.task ?? "Task", item: b?.labels?.item ?? "Target",
+  };
+  if (!b) return v_flex().gap(T.sp.md).child(div().text_size(T.text.lg).font_semibold().child("Board"))
+    .child(emptyLine(t, "mp-board-empty", s.err ? `No board: ${s.err}` : "Loading the board…"));
+  const c = b.counts;
+  const summary = [
+    [`${level.station}s ready`, `${c.readyStations}/${c.stations}`, "mp-board-n-ss"],
+    [`${level.item}s done`, `${c.doneTargets}/${c.targets}`, "mp-board-n-done"],
+    [`${level.item}s locked`, String(c.lockedTargets), "mp-board-n-locked"],
+    [`${level.ship}s ready`, `${c.readyShips}/${c.ships}`, "mp-board-n-sh"],
+  ];
+  return v_flex().gap(T.sp.md)
+    .child(h_flex().gap(T.sp.md).items_center()
+      .child(div().text_size(T.text.lg).font_semibold().child("Board"))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${c.readyPlanets}/${c.planets} ${level.planet}s ready`)))
+    .child(h_flex().gap(T.sp.md).children(summary.map(([label, n, id]) => card(t, id).flex_1().p(T.pad.card)
+      .child(div().text_size(T.text.xl).font_semibold().child(n))
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))
+    .when(b.planets.length === 0, (e) => e.child(emptyLine(t, "mp-board-none", `No ${level.planet} in the plan yet.`)))
+    .children(b.planets.map((pl) => card(t, `mp-board-pl-${pl.id}`).p(T.pad.card).gap(T.sp.sm)
+      .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
+        .child(iconEl("globe", t.muted, 14))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(pl.id))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.base).font_semibold().child(pl.title))
+        .child(readyChip(t, pl.ready)))
+      .children(pl.stations.map((ss) => v_flex().id(`mp-board-ss-${ss.id}`).gap(T.sp.xs).pl(T.sp.md)
+        .child(h_flex().h(T.h.row).gap(T.sp.md).items_center()
+          .child(iconEl("hexagon", t.muted, 13))
+          .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(ss.id))
+          .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_semibold().child(ss.title))
+          .child(readyChip(t, ss.ready)))
+        .children(ss.ships.map((sh) => shipBlock(t, sh, level)))))));
+}

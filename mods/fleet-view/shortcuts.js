@@ -11,7 +11,7 @@ export const SHORTCUTS = [
     ["Ctrl K  F1", "Command palette (F1 also in terminals)"],
     ["F6  ⇧F6", "Next / previous zone: activity bar · explorer · header · view · chat · status bar"],
     ["Ctrl J", "Next waiting agent"],
-    ["Alt 1–6", "Project: Overview · Agents · Tasks · Epics · Machines · Activity (machine: Alt 1–3 Overview · Editor · Access)"],
+    ["Alt 1–7", "Project: Overview · Agents · Tasks · Epics · Machines · Activity · Board (machine: Alt 1–3 Overview · Editor · Access)"],
     ["Ctrl Tab  Ctrl ⇧ Tab", "Next / previous project view (terminal tabs on the Terminals view)"],
     ["Ctrl ⇧ ↑ ↓", "Previous / next project"],
     ["Ctrl ⇧ E", "Projects + explorer (again: back to the view)"],
@@ -43,7 +43,7 @@ export const SHORTCUTS = [
   ["Activity bar · header · status bar", [
     ["↑ ↓", "Activity bar: move (Enter switches mode, → explorer)"],
     ["← →", "Header: previous / next project view · status bar: move"],
-    ["1–6  Home End", "Header: pick a project view"],
+    ["1–7  Home End", "Header: pick a project view"],
     ["Enter  ↓", "Header: into the view · status bar: run the entry"],
     [".", "Header: actions for this project / machine / agent"],
   ]],
@@ -77,7 +77,7 @@ export const SHORTCUTS = [
   ]],
 ];
 
-const PROJECT_TABS = ["overview", "agents", "tasks", "epics", "machines", "activity", "plan", "prs"];
+const PROJECT_TABS = ["overview", "agents", "tasks", "epics", "machines", "activity", "plan", "board", "prs"];
 const VM_TABS = ["overview", "editor", "access"];
 
 // Asks a part to take the keyboard: "activity", "sidebar" (explorer), "header" (tab bar), "view", "chat",

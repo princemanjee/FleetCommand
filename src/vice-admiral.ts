@@ -61,6 +61,8 @@ export interface Finding {
 export interface Health {
   items: HealthItem[];
   findings: Finding[];
+  /** Every Target in the plan and how many of them the plan store says are done. */
+  targets: { total: number; done: number };
 }
 
 export interface ViceOptions extends LedgerOptions {}
@@ -135,7 +137,8 @@ function driftOf(root: string, branch: string): ShipDrift | undefined {
 /** Readiness, gate state, drift and findings for every Planet, Space Station and Ship. Reads only. */
 export function computeHealth(root: string, o: ViceOptions = {}): Health {
   const plan = readPlan(root, o);
-  if (plan === undefined) return { items: [], findings: [] };
+  if (plan === undefined)
+    return { items: [], findings: [], targets: { total: 0, done: 0 } };
   const kids = (id: string): PlanItem[] =>
     plan.items.filter((i) => i.parent === id);
   const readyMemo = new Map<string, boolean>();
@@ -226,7 +229,15 @@ export function computeHealth(root: string, o: ViceOptions = {}): Health {
           line: `Task ${t.id} is ${t.status} but its dependency ${dep} is no longer done`,
         });
   }
-  return { items, findings };
+  const targets = plan.items.filter((i) => i.level === "item");
+  return {
+    items,
+    findings,
+    targets: {
+      total: targets.length,
+      done: targets.filter((i) => i.status === "done").length,
+    },
+  };
 }
 
 export interface MonitorResult {

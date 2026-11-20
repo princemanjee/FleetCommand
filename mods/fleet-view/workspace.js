@@ -33,6 +33,7 @@ import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
+import { boardTab } from "./boardview.js";
 import { VirtualListScrollHandle, Popover } from "gpui-base";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
@@ -177,6 +178,7 @@ export class Workspace {
 
   render(cx) {
     rememberCx(cx);
+    this.rcx = cx; // the Board tab (boardview.js) asks for a redraw when its data arrives
     const t = theme();
     const v = view();
     if (this.key(v) !== this.loadedKey && this.wanted !== this.key(v)) { this.wanted = this.key(v); this.reload(cx); }
@@ -313,6 +315,7 @@ export class Workspace {
       case "tasks": return this.tasksTab(t, p);
       case "epics": return this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);
+      case "board": return boardTab(this, t, p);
       case "resources": // old name (code sources + machines); sources have no UI any more
       case "machines": return this.machinesCard(t, p, true);
       case "settings": return this.settingsTab(t, p);
