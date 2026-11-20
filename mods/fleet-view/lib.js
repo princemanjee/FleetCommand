@@ -407,15 +407,15 @@ export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, in
 }
 // The name the human speaks under in the mailbox.
 export const HUMAN_NAME = "ty";
-// `fleetctl say <to> <text> --from <human> [--thread <task>] [--root <path>]` as [positional, options].
+// `fleetctl say <to> <text> --from <human> [--task <task>] [--root <path>]` as [positional, options].
 export function sayArgs(slug, to, text, task, from) {
   const sd = cachedSpacedock(slug);
   return [
     ["say", String(to || "all"), String(text)],
-    { from: from || HUMAN_NAME, thread: task ? String(task) : undefined, root: sd?.path || undefined },
+    { from: from || HUMAN_NAME, task: task ? String(task) : undefined, root: sd?.path || undefined },
   ];
 }
-// Send one message from the human, in the spacedock `slug` (a task's id becomes the thread).
+// Send one message from the human, in the spacedock `slug` (a task's id is kept on the message as its task).
 export function say(slug, to, text, task, timeout, from) {
   const [positional, options] = sayArgs(slug, to, text, task, from);
   const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;

@@ -247,7 +247,7 @@ export async function say(
   from: string,
   to: string,
   text: string,
-  o: MailboxOptions & { thread?: string } = {},
+  o: MailboxOptions & { thread?: string; task?: string } = {},
 ): Promise<Message> {
   checkAgent(from, "sender");
   checkAgent(to, "recipient");
@@ -260,6 +260,7 @@ export async function say(
   }
   const data: Record<string, unknown> = { from, to, text };
   if (thread !== undefined) data.thread = thread;
+  if (o.task !== undefined && o.task !== "") data.task = o.task;
   const { record } = await appendEvent(
     root,
     { kind: SAY_KIND, actor: from, data },
@@ -360,7 +361,7 @@ export function mailboxView(
 // Command line
 
 export const MAILBOX_USAGE = [
-  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--root <path>]",
+  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--root <path>]",
   "       fleetctl thread <id> [--json] [--root <path>]",
   "       fleetctl mailbox inbox <agent> [--unread] [--json] [--root <path>]",
   "       fleetctl mailbox ack <agent> <message-id>... [--root <path>]",
@@ -396,7 +397,7 @@ export async function runMailboxCommand(
     for (let i = 0; i < args.length; i++) {
       const a = args[i] as string;
       if (a === "--unread" || a === "--json") bools.add(a);
-      else if (["--root", "--from", "--thread"].includes(a)) {
+      else if (["--root", "--from", "--thread", "--task"].includes(a)) {
         const v = args[++i];
         if (v === undefined || v.startsWith("--"))
           throw new MailboxError(`${a} needs a value`);
@@ -426,6 +427,7 @@ export async function runMailboxCommand(
       const m = await say(repo, from, pos[0] as string, pos[1] as string, {
         ...opts,
         thread: flags.get("--thread"),
+        task: flags.get("--task"),
       });
       o.out(`said ${short(m.id)} in thread ${short(m.thread)}`);
       return 0;

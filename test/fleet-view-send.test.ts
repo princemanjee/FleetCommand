@@ -47,15 +47,14 @@ describe("V24: say has fleetctl's shape", () => {
       joinPath(p, "work", "demo"),
     ]);
   });
-  it("uses --thread for a task and `all` when nobody is named", async () => {
+  it("uses --task (never --thread, which takes a message id) for a task and `all` when nobody is named", async () => {
     const lib = await load("lib.js");
     await lib.say("local:demo", undefined, "hi", 12);
     const a = calls[0]?.args ?? [];
     expect(a.slice(0, 3)).toEqual(["say", "all", "hi"]);
-    expect(a).toContain("--thread");
-    expect(a[a.indexOf("--thread") + 1]).toBe("12");
-    for (const bad of ["--to", "--as", "--task", "--p"])
-      expect(a).not.toContain(bad);
+    expect(a).not.toContain("--thread");
+    expect(a[a.indexOf("--task") + 1]).toBe("12");
+    for (const bad of ["--to", "--as", "--p"]) expect(a).not.toContain(bad);
   });
   it("goes to another fleet with --fleet before the verb", async () => {
     const lib = await load("lib.js");
