@@ -46,6 +46,7 @@ import {
   scanStale,
 } from "./stale.ts";
 import { verifySpacedock } from "./pr-verify.ts";
+import { probeAll, recordProviderHealth } from "./providers.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
@@ -214,6 +215,8 @@ export interface WatchOptions {
   verifyMs?: number | null;
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 30 s. */
   monitorMs?: number | null;
+  /** How often the inference providers are checked and a change written to provider-health.jsonl; `null` never. Default 60 s. */
+  providerMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -364,6 +367,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const tracker: StaleTracker = new Map();
   let lastVerify = 0;
   let lastMonitor = 0;
+  let lastProviders = 0;
   let verifying: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
@@ -413,6 +417,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             o.log?.(
               `vice admiral ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
             ),
+          );
+      }
+      // A provider that stops answering (the Mac or the server is off) is written down once.
+      if (
+        o.providerMs !== null &&
+        Date.now() - lastProviders >= (o.providerMs ?? 60_000)
+      ) {
+        lastProviders = Date.now();
+        const home = o.fleetHome ?? getFleetHome();
+        await probeAll({ fleetHome: home })
+          .then((r) => {
+            for (const c of recordProviderHealth(home, r))
+              o.log?.(
+                `provider ${c.name} ${c.reachable ? "reachable" : "unreachable"}: ${c.detail}`,
+              );
+          })
+          .catch((e) =>
+            o.log?.(`providers: ${e instanceof Error ? e.message : String(e)}`),
           );
       }
       if (Date.now() - lastBeat > 2000) {

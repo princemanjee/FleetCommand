@@ -33,12 +33,18 @@ import {
   writeFleetSettings,
 } from "./fleet-home.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import {
+  coreHostResolver,
+  type ProbeDeps,
+  probeAll,
+  runProviderCommand,
+} from "./providers.ts";
 import { type SectorCommandOptions, withClient } from "./sector.ts";
 import { sectorOf } from "./verify-sectors.ts";
 import { syncRoutes } from "./route-sync.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json]";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>]";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -299,6 +305,8 @@ export interface RouteCommandOptions extends SectorCommandOptions {
   fetch?: typeof fetch;
   /** How long `route start` waits for the health endpoint, in ms. Default 10000. */
   startWaitMs?: number;
+  /** Test hooks for reaching the providers behind StarFleet Command. */
+  probe?: ProbeDeps;
   /** Where Ship keys are read from; tests pass a fake store. */
   secrets?: SecretOptions;
   /** Where the service's own data folder is, when it is not found by `detect`. */
@@ -419,6 +427,13 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     key_accepted: probes?.key_accepted ?? null,
     key_name: keyName,
     listens_beyond_loopback: listening,
+    providers: await probeAll(
+      { home: o.home, env: o.env },
+      {
+        resolveHost: coreHostResolver({ ...o, err: () => {} }),
+        ...o.probe,
+      },
+    ),
   };
   if (f.json) o.out(JSON.stringify(body));
   else {
@@ -436,6 +451,10 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     if (listening === true)
       o.out(
         "  it answers beyond the loopback address; run: fleetctl route harden",
+      );
+    for (const p of body.providers)
+      o.out(
+        `  provider ${p.name} ${p.reachable ? "reachable" : "unreachable"}: ${p.detail}${p.models.length > 0 ? ` (${p.models.join(", ")})` : ""}`,
       );
   }
   return health.reachable ? 0 : 1;
@@ -752,6 +771,13 @@ export async function runRouteCommand(
   o: RouteCommandOptions,
 ): Promise<number> {
   const verb = args[0];
+  if (verb === "provider" || verb === "complete")
+    return runProviderCommand(
+      verb,
+      args.slice(1),
+      { ...o, fetch: o.fetch },
+      (u) => resolveTarget({ url: u, home: o.home, env: o.env }).url,
+    );
   const f = parseFlags(args.slice(1));
   if (f.error !== undefined) {
     o.err(f.error);

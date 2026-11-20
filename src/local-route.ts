@@ -173,7 +173,7 @@ export interface TunnelDeps extends LaunchDeps {
   extraLabels?: (port: number) => Record<string, string>;
 }
 
-function defaultFreePort(): Promise<number> {
+export function defaultFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = createServer();
     s.once("error", reject);
@@ -184,7 +184,7 @@ function defaultFreePort(): Promise<number> {
   });
 }
 
-function defaultAccepts(port: number): Promise<boolean> {
+export function defaultAccepts(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const c = connect({ host: "127.0.0.1", port });
     c.once("connect", () => {
@@ -199,7 +199,7 @@ const defaultSleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** The destination herdr-core reaches a Sector at: its `target`, checked for use as an ssh argument. */
-async function sectorTarget(
+export async function sectorTarget(
   client: Pick<HcClient, "call">,
   sector: string,
 ): Promise<string> {
