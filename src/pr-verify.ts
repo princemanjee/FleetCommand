@@ -28,7 +28,6 @@ import {
   type Exec,
   type RunResult,
   type Sector,
-  CHECK_STEPS,
   otherSector,
   remoteArgv,
   resolveConfig,
@@ -309,7 +308,15 @@ export async function verifyItem(
       `${item.id} has no pull request; run fleetctl pr create first`,
     );
   const head = headCommit(root, item);
-  const steps = o.steps ?? checkSteps(root, o) ?? CHECK_STEPS;
+  const steps = o.steps ?? checkSteps(root, o);
+  if (steps === undefined)
+    return {
+      item: item.id,
+      pr,
+      head,
+      outcomes: [],
+      skipped: "the charter has no verify.check",
+    };
   const before = readFacts(root, pr, head, o);
   if (
     SECTORS.every(

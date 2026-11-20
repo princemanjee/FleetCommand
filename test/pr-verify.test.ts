@@ -238,6 +238,20 @@ describe("verification", () => {
     });
   });
 
+  test("a charter without verify.check runs nothing", async () => {
+    const work = scratch();
+    writeFileSync(
+      join(work, ".fleet", "ops.toml"),
+      'schema_version = 1\n[merge]\npolicy = "squash"\n',
+    );
+    const s = stub({});
+    const item = findItem(readPlan(work) as Plan, T);
+    const r = await verifyItem(work, item, { exec: s.exec, config: cfg });
+    expect(r.skipped).toMatch(/no verify\.check/);
+    expect(s.calls).toEqual([]);
+    expect(verdicts(work).verdicts[localSector]).toBeUndefined();
+  });
+
   test("no paired machine configured means not run", async () => {
     const work = scratch();
     const item = findItem(readPlan(work) as Plan, T);

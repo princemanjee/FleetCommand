@@ -896,3 +896,8 @@ Plan task 131. `loadProject` in `mods/fleet-view/lib.js` reads `fleetctl ship ls
 - B10: `run --secret -- <path>.cmd` threw `spawn EINVAL`; the program is now resolved and started through `programInvocation` (cmd.exe for a `.cmd` or `.bat`), and a failure to start is reported with exit 127.
 - B11: `secret set` with a value over 2560 bytes crashed on Windows; it now refuses with a clean message, and any other refusal from the OS store is reported the same way.
 - B16: `route harden` now removes inherited permissions from the secrets file with `icacls /inheritance:r` and grants only the current user on Windows (mode 0600 elsewhere). Not run on Windows here; the argument list is tested against a fake.
+
+## Fixed bugs
+
+- `pr verify` with no `verify.check` no longer runs `bun install && bun run check` (which could write a lockfile above the fleet home); the pass is skipped with "the charter has no verify.check".
+- `pr create` names a local path remote (including a Windows drive path such as `C:/...`) as "a local path, not a forge host" instead of reading the drive letter as a host.

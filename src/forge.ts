@@ -39,6 +39,19 @@ export interface Forge {
   slug?: string;
 }
 
+/** A filesystem path rather than a URL: absolute, relative, or with a Windows drive letter. */
+export function isLocalPath(url: string): boolean {
+  const u = url.trim();
+  return (
+    /^[a-zA-Z]:[\\/]/.test(u) ||
+    u.startsWith("/") ||
+    u.startsWith("\\\\") ||
+    u.startsWith("./") ||
+    u.startsWith("../") ||
+    u.startsWith("file://")
+  );
+}
+
 /** Host and path of a remote URL: https, `ssh://` and the scp-like `user@host:owner/name`. */
 export function parseRemoteUrl(
   url: string,
@@ -153,7 +166,12 @@ export function runGh(
 export function createPullRequest(r: PrRequest): string {
   const platform = r.platform ?? (process.platform as Platform);
   const remote = r.remote ?? "origin";
-  const forge = detectForge(remoteUrl(r.root, remote));
+  const remoteLoc = remoteUrl(r.root, remote);
+  if (isLocalPath(remoteLoc))
+    throw new ForgeError(
+      `the remote ${remote} is a local path, not a forge host`,
+    );
+  const forge = detectForge(remoteLoc);
   if (!forge.supported)
     throw new ForgeError(
       `the remote ${remote} is on ${forge.name === "unknown" ? forge.host : forge.name}, which is not supported yet; only GitHub is`,

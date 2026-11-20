@@ -18,6 +18,7 @@ import {
   detectForge,
   findPullRequestUrl,
   parseRemoteUrl,
+  isLocalPath,
 } from "../src/forge.ts";
 import { type Plan } from "../src/plan-store.ts";
 
@@ -172,6 +173,13 @@ describe("forge detection", () => {
       name: "unknown",
       supported: false,
     });
+  });
+  test("a Windows drive path is a local path, not a host", () => {
+    expect(isLocalPath("C:/Users/me/Temp/remote.git")).toBe(true);
+    expect(isLocalPath("C:\\Users\\me\\remote.git")).toBe(true);
+    expect(isLocalPath("/tmp/x/remote.git")).toBe(true);
+    expect(isLocalPath("git@github.com:o/r.git")).toBe(false);
+    expect(isLocalPath("https://github.com/o/r.git")).toBe(false);
   });
   test("a local path is not a URL", () => {
     expect(parseRemoteUrl("/tmp/x/remote.git")).toBeUndefined();
