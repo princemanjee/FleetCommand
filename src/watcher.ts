@@ -45,6 +45,7 @@ import {
   type StaleTracker,
   scanStale,
 } from "./stale.ts";
+import { verifySpacedock } from "./pr-verify.ts";
 import {
   deliverWakes,
   enqueueWake,
@@ -208,6 +209,8 @@ export interface WatchOptions {
   staleMs?: number;
   /** How often the Commanders' screens are read. Default 30 s. */
   staleScanMs?: number;
+  /** How often open pull requests are verified on both machines; `null` never. Default 60 s. */
+  verifyMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -356,6 +359,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastDeliver = 0;
   let lastScan = Date.now();
   const tracker: StaleTracker = new Map();
+  let lastVerify = 0;
+  let verifying: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
       pollLedgers(paths, { ...o, onRecord: sink });
@@ -366,6 +371,31 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
         await deliverQueued(wakes, o);
+      }
+      // Pull request verification runs in the background and never blocks the ledger loop;
+      // it uses no model. A spacedock without a charter check command is skipped.
+      if (
+        o.verifyMs !== null &&
+        verifying === undefined &&
+        Date.now() - lastVerify >= (o.verifyMs ?? 60_000)
+      ) {
+        lastVerify = Date.now();
+        verifying = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted) break;
+            await verifySpacedock(s.path, {
+              fleetHome: o.fleetHome,
+              log: o.log,
+            }).catch((e) =>
+              o.log?.(
+                `verify ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
+          }
+        })().finally(() => {
+          lastVerify = Date.now();
+          verifying = undefined;
+        });
       }
       if (Date.now() - lastBeat > 2000) {
         if (!ownsLock(paths, token)) {

@@ -54,6 +54,8 @@ export interface Charter {
     space_stations: Record<string, boolean>;
   };
   berth: { location: string };
+  /** The repository's check command for pull request verification; absent means none. */
+  verify: { check?: string };
   /** Model route for each rank; a rank with no route uses the Ship Class's own. */
   routes: Partial<Record<RouteRank, string>>;
 }
@@ -185,6 +187,7 @@ export function validateCharter(data: TomlTable): Charter {
       "vice_admiral",
       "berth",
       "routes",
+      "verify",
     ],
     "",
   );
@@ -289,6 +292,19 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [verify]
+  let check: string | undefined;
+  const verify = c.table(data, "verify", "verify");
+  if (verify) {
+    c.unknownKeys(verify, ["check"], "verify.");
+    const v = c.str(verify, "check", "verify.check");
+    if (v !== undefined) {
+      if (/[\r\n\0]/.test(v) || v.split("&&").some((x) => x.trim() === ""))
+        c.bad("verify.check", "one line of commands joined by &&", v);
+      else check = v.trim();
+    }
+  }
+
   // [routes]
   const routes: Partial<Record<RouteRank, string>> = {};
   const rt = c.table(data, "routes", "routes");
@@ -308,6 +324,7 @@ export function validateCharter(data: TomlTable): Charter {
     merge: { policy },
     vice_admiral: { default: viceDefault, planets, space_stations: stations },
     berth: { location },
+    verify: check === undefined ? {} : { check },
     routes,
   };
   if (name !== undefined) out.name = name;

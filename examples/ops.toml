@@ -27,6 +27,9 @@ P2 = true
 [berth]
 location = ".fleet/spacedock"   # where Commander berths are made
 
+[verify]
+check = "bun install && bun run check"   # verifies a pull request's head commit on both machines (default: none)
+
 [routes]
 first_mate = "starfleet/first-mate"
 captain = "starfleet/captain"

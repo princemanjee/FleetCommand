@@ -62,6 +62,7 @@ Only `schema_version = 1` is required, so the charter `fleetctl commission` writ
 | `merge.policy` | `fast-forward`, `squash`, `merge-commit` or `pull-request` |
 | `vice_admiral.default`, `.planets`, `.space_stations` | Vice Admiral on or off, with a setting for each Planet (`P2`) and Space Station (`P2.SS2`) |
 | `berth.location` | Where Commander berths are made (`.fleet/spacedock`) |
+| `verify.check` | The repository's check command for pull request verification, one line of commands joined by `&&` (none) |
 | `routes.first_mate`, `.captain`, `.commander`, `.lieutenant` | The model route for each rank |
 
 TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and Node. The check is one command in PowerShell and zsh: `bun test test/charter.test.ts && bun run fleetctl charter check examples/ops.toml`.
@@ -505,3 +506,13 @@ Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code i
 - It starts no core: with none running it reports that and exits 1.
 
 The check is `bun test --timeout 120000 test/hq.test.ts`, the same in PowerShell and zsh. In a private core with a stand-in harness it runs `hq` twice: one labelled terminal and one watcher after the first run, the same terminal focused and still one after the second. It skips where there is no `hc`.
+
+## Pull request verification and approved merge
+
+Nothing is checked on GitHub and nothing is read from it (the Fleet Admiral's rule of 2026-11-19). The code is `src/pr-verify.ts`.
+
+- **Verification.** The watcher (`fleetctl watch`, every 60 s, in the background, no model) runs the charter's `verify.check` on the head commit of each open pull request (a task or Ship with a stored `pr`, head = its branch tip) on Windows and on macOS, with the two-Sector runner's pieces from `src/verify-sectors.ts` (`.verify-sectors.json` names the paired machine). The local side checks the commit out in a temporary worktree; the paired side runs `git fetch origin` and a detached checkout of the commit first. Each machine gets one `pr.verify` ledger record with `result` `pass`, `fail` or `not-run`. A machine that cannot be reached, has no paired-machine file, or cannot start the check is `not-run`, never a pass; it is tried again on the next pass and a repeated `not-run` writes nothing. A spacedock without `verify.check` is skipped. `fleetctl pr verify (--task <id> | --ship <id>)` does the same pass once.
+- **Approval.** `fleetctl pr approve (--task <id> | --ship <id>)` records a `pr.approve` record for the pull request. Run it only on the Fleet Admiral's word.
+- **Merge.** `fleetctl pr merge (--task <id> | --ship <id>) [--root <path>]` merges only when the ledger holds a latest result of `pass` on both machines for the branch's current head commit and an approval for that pull request. Otherwise it exits 1 and names what is missing; a new commit on the branch needs a new pass. It then runs `gh pr merge <url> --match-head-commit <head>` with the flag for `merge.policy` (`--rebase`, `--squash` or `--merge`), records `pr.merge` and queues a wake for the First Mate.
+
+The check (`bun test test/pr-verify.test.ts`, the same in PowerShell and zsh) runs against scratch repositories with a stubbed runner, a stubbed paired machine and a fake `gh`. The machine it runs on is the local Sector and the stub answers for the other, so run it on Windows and on macOS.

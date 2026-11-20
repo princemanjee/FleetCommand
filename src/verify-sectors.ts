@@ -64,8 +64,9 @@ export function posixQuote(path: string): string {
 export function remoteArgv(
   remote: Sector,
   cfg: Config,
+  checkSteps: string[] = CHECK_STEPS,
 ): { cmd: string; args: string[] } {
-  const steps = CHECK_STEPS.join(" && ");
+  const steps = checkSteps.join(" && ");
   const base = ["exec", "--on", cfg.machine, "--timeout"];
   const t = String(REMOTE_TIMEOUT_SECONDS);
   if (remote === "macos") {
@@ -73,9 +74,9 @@ export function remoteArgv(
     return { cmd: "hc", args: [...base, t, "--", "zsh", "-lc", script] };
   }
   const quoted = `'${cfg.remotePath.replaceAll("'", "''")}'`;
-  const guarded = CHECK_STEPS.map(
-    (step) => `${step}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`,
-  ).join("; ");
+  const guarded = checkSteps
+    .map((step) => `${step}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`)
+    .join("; ");
   const script = `Set-Location -LiteralPath ${quoted}; ${guarded}; exit 0`;
   return {
     cmd: "hc",
@@ -87,9 +88,10 @@ export function remoteArgv(
 export async function runLocal(
   exec: Exec,
   repoRoot: string,
+  checkSteps: string[] = CHECK_STEPS,
 ): Promise<RunResult> {
   let output = "";
-  for (const step of CHECK_STEPS) {
+  for (const step of checkSteps) {
     const [cmd, ...args] = step.split(" ") as [string, ...string[]];
     const r = await exec(cmd, args, { cwd: repoRoot });
     output += r.output;

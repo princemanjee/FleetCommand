@@ -106,7 +106,7 @@ export interface PrRequest {
   gh?: string;
 }
 
-function ghProgram(r: PrRequest, platform: Platform): string {
+function ghProgram(r: { gh?: string }, platform: Platform): string {
   const given = r.gh ?? process.env.FLEETCTL_GH;
   const name = given !== undefined && given !== "" ? given : "gh";
   const found = resolveProgram(name, {
@@ -120,6 +120,33 @@ function ghProgram(r: PrRequest, platform: Platform): string {
       "the GitHub command line (gh) is not installed or not on PATH",
     );
   return found;
+}
+
+/** Run the GitHub command line in `root`; returns its exit status and everything it printed. */
+export function runGh(
+  root: string,
+  args: string[],
+  o: { platform?: Platform; gh?: string } = {},
+): { status: number; text: string } {
+  const platform = o.platform ?? (process.platform as Platform);
+  const gh = ghProgram(o, platform);
+  let inv: Invocation;
+  try {
+    inv = programInvocation(gh, args, platform);
+  } catch (e) {
+    throw new ForgeError(e instanceof Error ? e.message : String(e));
+  }
+  const res = spawnSync(inv.command, inv.args, {
+    cwd: root,
+    encoding: "utf8",
+    windowsVerbatimArguments: inv.windowsVerbatimArguments,
+  });
+  if (res.error)
+    throw new ForgeError(`gh failed to start: ${res.error.message}`);
+  return {
+    status: res.status ?? 1,
+    text: `${res.stdout ?? ""}\n${res.stderr ?? ""}`.trim(),
+  };
 }
 
 /** Push the branch, open the pull request and return its URL. */
