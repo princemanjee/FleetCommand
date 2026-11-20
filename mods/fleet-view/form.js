@@ -10,7 +10,7 @@ import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
 import {
-  scrollY, MOD, demo, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
+  scrollY, MOD, demo, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
 } from "./lib.js";
 
 export function toFleetRisk(risk) {
@@ -648,11 +648,15 @@ export class Form {
       case "project-new": {
         const path = s("path");
         const fleet = v.fleet || "local";
+        const before = new Set((await listProjects()).map((x) => x.slug));
         const r = await fleetctlFor(fleet, ["commission", path]);
         if (!r.ok) return r.err;
         clearSpacedockCache();
         const list = await listProjects();
-        const match = list.find((x) => x.fleet === fleet && x.path === path) ?? list.find((x) => x.fleet === fleet);
+        const mine = list.filter((x) => x.fleet === fleet);
+        // The typed path may differ from the registered one (separators, case, trailing slash, relative form):
+        // compare normalised, then fall back to the one spacedock that was not there before.
+        const match = mine.find((x) => samePath(x.path, path)) ?? mine.find((x) => !before.has(x.slug)) ?? mine[0];
         if (match) selectProject(match.slug, "overview");
         showCenter("mp-view");
         return null;
@@ -665,7 +669,12 @@ export class Form {
           name: nextName && nextName !== sd.name ? nextName : undefined,
           desc: s("desc"),
         });
-        return r.ok ? null : r.err;
+        if (!r.ok) return r.err;
+        if (nextName && nextName !== sd.name) {
+          clearSpacedockCache();
+          renameSelection(sd.slug ?? spacedockSlug(sd.fleet, sd.name), spacedockSlug(sd.fleet, nextName));
+        }
+        return null;
       }
       case "vm-add": {
         const name = s("name");
@@ -741,7 +750,10 @@ export class Form {
           if (flag === "deployed") deployed.push(svc ? `${loc}#${svc}` : loc); else plain.push(loc);
         }
         const remote = ["github", "gitlab", "bitbucket", "other-remote"].includes(v.kind);
-        const opts = { ...fleetOpts, spacedock: sd?.name ?? slug, kind: v.kind, url: remote ? s("url") : "", branch: s("branch") || "main", secret: remote ? (v.secret ?? "") : "", local: s("local"), vm: plain.join(","), deployed: deployed.length ? deployed.join(",") : undefined };
+        const opts = { ...fleetOpts, spacedock: sd?.name ?? slug, kind: v.kind, url: remote ? s("url") : "", branch: s("branch") || "main", secret: remote ? (v.secret ?? "") : "", local: s("local") };
+        // fleetctl source takes --vm <machine:/path> only: omitted when no path is given, and a "deployed" mark has no option.
+        const vmPaths = [...plain, ...deployed.map((d) => d.split("#")[0])];
+        if (vmPaths.length) opts.vm = vmPaths.join(",");
         const r = p.kind === "source-add" ? await hp(["source", "add", s("name")], opts) : await hp(["source", "set", p.source.name], opts);
         return r.ok ? null : r.err;
       }

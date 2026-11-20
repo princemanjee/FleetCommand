@@ -919,3 +919,13 @@ The check is `bun test test/alerts.test.ts` (the same in PowerShell and zsh): th
 ## Pull request list and review screens
 
 Plan task 97. `fleetctl pr list [--json] [--root <path>]` (`src/pr-list.ts`) lists a spacedock's open pull requests (tasks and Ships with a stored `pr` that are not done): the item, title, URL, branch, head commit, whether the Fleet Admiral approved it, and `verification` for `windows` and `macos`, the latest `pr.verify` result from the ledger for the head commit (`pass`, `fail`, `not-run`, or `none` when nothing is recorded). Nothing is read from GitHub. The FleetView "Pull requests" tab (`mods/fleet-view/prs.js`, data helpers in `prdata.js`) reads `--json` and shows both machines' results on each row where the old screens showed GitHub's check state; a row opens the single pull request screen. Links open with `explorer.exe`, `open` or `xdg-open` chosen from the running platform (`openArgv`), not the macOS-only `open`. The Nightdrive pull request mods (`~/.config/herdr-app/mods/nightdrive-*`) are not on this machine and their licence is unstated, so the screens are built on the existing fleet-view review screen rather than copied. The check is `bun test test/pr-list.test.ts test/fleet-view-prs.test.ts` on Windows and on macOS; by hand, `fleetctl pr list --json` in a scratch spacedock after `fleetctl pr verify --task <id>`.
+
+## FleetView forms (task 138)
+
+Fixed bugs:
+
+- Source add and edit send `--vm` only when a VM path is typed and never send `--deployed`, which `fleetctl source` does not have (the "deployed" mark on a VM line is dropped, its path kept).
+- Commissioning a spacedock selects the new one: the typed path is compared with the registered path after normalising separators, dot segments, trailing slashes and drive-letter case, and otherwise the spacedock that was not in the registry before is chosen.
+- Renaming a spacedock moves the open page, the shared selection and the task panel to the new slug.
+
+`test/fleet-view-forms.test.ts` covers all three.

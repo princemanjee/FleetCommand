@@ -54,6 +54,33 @@ export function selectProject(slug, tab) {
   const v = view();
   setShared("mp.view", { kind: "project", slug, tab: tab ?? (v.kind === "project" ? v.tab : null) ?? "overview" });
 }
+// A spacedock was renamed: every shared selection that holds its old slug follows it to the new one.
+export function renameSelection(oldSlug, newSlug) {
+  if (!oldSlug || oldSlug === newSlug) return;
+  if (shared("mp.project") === oldSlug) setShared("mp.project", newSlug);
+  const v = shared("mp.view");
+  if (v?.kind === "project" && v.slug === oldSlug) setShared("mp.view", { ...v, slug: newSlug });
+  const tp = shared("mp.taskPanel");
+  if (tp?.slug === oldSlug) setShared("mp.taskPanel", { ...tp, slug: newSlug });
+}
+// Two spacedock paths name the same folder when they agree after separators, "." / ".." segments,
+// a trailing slash and (for drive-letter paths, which are case-insensitive) case are normalised.
+export function samePath(a, b) {
+  const norm = (x) => {
+    const s = String(x ?? "").trim().replace(/\\/g, "/");
+    const drive = /^[A-Za-z]:/.test(s);
+    const unc = s.startsWith("//");
+    const out = [];
+    for (const seg of s.split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === ".." && out.length && out[out.length - 1] !== "..") out.pop(); else out.push(seg);
+    }
+    const joined = (unc ? "//" : s.startsWith("/") ? "/" : "") + out.join("/");
+    return drive ? joined.toLowerCase() : joined;
+  };
+  const x = norm(a);
+  return x !== "" && x === norm(b);
+}
 export const openTab = (tab) => setShared("mp.view", { ...view(), tab });
 
 // ------------------------------------------------------------ focus manager (overlays)
