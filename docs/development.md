@@ -391,6 +391,28 @@ By default the Commander is a stand-in harness built into the program (`fleetctl
 
 The check (`test/dev-gate.test.ts`) runs the whole gate and expects every step, `events` included, to pass and the gate to exit 0; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 240000 test/dev-gate.test.ts`. The gate itself, the same on both systems: `bun run fleetctl dev gate 1`.
 
+## The phase 2 gate
+
+Plan task 60. `fleetctl dev gate 2 [--window <seconds>]` runs the phase 2 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 2: PASS (11 of 11 steps)` or `gate 2: FAIL (n of 11 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate2.ts` and it reuses the private core, the stand-in harness and the self-command of `src/dev-gate.ts`. Like gate 1 it starts its own private herdr-core and a temporary fleet home and sample repository, never touches the default session, and costs no model tokens (the stand-in harness is the First Mate, Captain, Commanders and Lieutenant).
+
+| Step | What it checks |
+| --- | --- |
+| `core` | A private core starts (needs `hc` on PATH). |
+| `plan` | A sample spacedock is commissioned with a Ship of three Tasks and one Target. |
+| `first-mate` | A First Mate terminal (label `fleet.role=first-mate`) and the watcher are running. |
+| `ship` | `fleetctl ship launch` makes the Ship; its bridge log names a Captain (three Tasks is a big Ship). |
+| `captain` | `captain start` gives exactly one Captain terminal with the captain labels. |
+| `commanders` | Two Commanders of the Ship are dispatched into berths under `.fleet/spacedock/`. |
+| `fighter` | `fighter launch` at the Target gives a child of the Commander with the `lieutenant` rank; `fighter accept` closes it. |
+| `ship-status` | The Captain's `ship report` is read back from the ledger (`shipStatusRecords`). |
+| `zero-turn` | The First Mate's turn count is unchanged across the window while the Commanders and the Captain report only `working`, and no wake is queued. |
+| `wake` | A Commander's `blocked` report gives the First Mate a turn within 10 seconds. |
+| `teardown` | The Captain stops, the Commanders report `done` and are torn down, and no terminal or berth is left. |
+
+After every step except `core`, `first-mate` and `wake`, `git status --porcelain` is empty on the Planetary Surface. The window defaults to 12 seconds; the ten-minute acceptance window with the real First Mate is `bun run verify:zero-token` (see Zero-token measurement).
+
+The check is `bun test --timeout 240000 test/dev-gate.test.ts`, the same in PowerShell and zsh (it skips where there is no `hc`); the gate itself is `bun run fleetctl dev gate 2`. **Not covered:** the gate runs both fleets' roles on this one machine's private core, because a private core has no second Sector; the launch of the Ship from this Sector into the other Sector's fleet is `fleetctl --fleet <sector> --fleet-cwd <repo> ship launch <ship>` against the live core and is a manual run. The run on Windows is left to the Windows Sector.
+
 ## The watcher
 
 Plan task 48. `fleetctl watch` is one background process that subscribes to herdr-core events and follows the ledger of every registered spacedock, resuming from a saved position. `fleetctl watch` runs it in the foreground (Ctrl-C stops it); `fleetctl watch --background` starts it detached and returns; `fleetctl watch status` and `fleetctl watch stop` ask about it and end it. Its state is in `<fleet home>/watcher/`.

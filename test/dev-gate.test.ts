@@ -15,7 +15,9 @@ describe("fleetctl dev gate usage", () => {
     for (const args of [
       ["dev"],
       ["dev", "gate"],
-      ["dev", "gate", "2"],
+      ["dev", "gate", "3"],
+      ["dev", "gate", "2", "--nope"],
+      ["dev", "gate", "2", "--window", "x"],
       ["dev", "gate", "1", "--nope"],
       ["dev", "gate", "1", "--class"],
       ["dev", "other"],
@@ -28,7 +30,7 @@ describe("fleetctl dev gate usage", () => {
           (l) => err.push(l),
         ),
       ).toBe(1);
-      expect(err.join("\n")).toContain("Usage: fleetctl dev gate 1");
+      expect(err.join("\n")).toMatch(/Usage: fleetctl dev gate [12]/);
     }
   });
 
@@ -85,6 +87,38 @@ describe.skipIf(findHc() === undefined)(
       // a PASS line names no machine-specific path, so the output is the same on both systems
       for (const l of steps.filter((x) => x.startsWith("PASS")))
         expect(l).not.toMatch(/[A-Za-z]:\|\/Users\/|\/tmp\//);
+    });
+  },
+);
+
+describe.skipIf(findHc() === undefined)(
+  "fleetctl dev gate 2 with the stand-in harness",
+  () => {
+    test("every step passes: Ship, Captain, Commanders, Fighter, status, zero-turn window, wake", async () => {
+      const out: string[] = [];
+      const code = await main(
+        ["dev", "gate", "2", "--window", "6"],
+        (l) => out.push(l),
+        (l) => out.push(l),
+      );
+      console.log(out.join("\n"));
+      expect(out[0]).toBe("fleetctl dev gate 2");
+      const names = out.slice(1, -1).map((l) => l.split(":")[0]);
+      expect(names).toEqual([
+        "PASS core",
+        "PASS plan",
+        "PASS first-mate",
+        "PASS ship",
+        "PASS captain",
+        "PASS commanders",
+        "PASS fighter",
+        "PASS ship-status",
+        "PASS zero-turn",
+        "PASS wake",
+        "PASS teardown",
+      ]);
+      expect(out.at(-1)).toBe("gate 2: PASS (11 of 11 steps)");
+      expect(code).toBe(0);
     });
   },
 );

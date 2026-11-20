@@ -32,9 +32,11 @@ import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
+import { runGate2Command } from "./dev-gate2.ts";
 import { runZeroTokenCommand } from "./zero-token.ts";
 
-export const GATE_USAGE = "Usage: fleetctl dev gate 1 [--class <ship class>]";
+export const GATE_USAGE =
+  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]";
 
 const TASK = "E1.F1.S1.T1";
 const SHIP = "E1.F1.S1";
@@ -111,7 +113,7 @@ export async function runStandInHarness(): Promise<number> {
   });
 }
 
-function standInClass(): ShipClass {
+export function standInClass(): ShipClass {
   const [program, ...args] = [...selfCommand(), "dev", "harness"];
   return {
     name: "gate-stand-in",
@@ -127,12 +129,12 @@ function standInClass(): ShipClass {
 // ---------------------------------------------------------------------------
 // A private core
 
-interface GateCore {
+export interface GateCore {
   env: Record<string, string | undefined>;
   stop(): void;
 }
 
-function startCore(hc: string, fleetHome: string): GateCore {
+export function startCore(hc: string, fleetHome: string): GateCore {
   const parent = PLATFORM === "win32" ? tmpdir() : "/tmp"; // a short path: macOS sockets allow 104 bytes
   const stateRoot = mkdtempSync(join(parent, "fg-"));
   const session = `fg${process.pid.toString(36)}${Date.now().toString(36)}`;
@@ -710,7 +712,7 @@ export async function runGate(o: GateOptions): Promise<number> {
   return passed === total ? 0 : 1;
 }
 
-function firstLine(s: string): string {
+export function firstLine(s: string): string {
   return (s.split(/\r?\n/)[0] ?? "").trim();
 }
 
@@ -721,6 +723,8 @@ export async function runDevCommand(
 ): Promise<number> {
   if (args[0] === "harness" && args.length === 1) return runStandInHarness();
   if (args[0] === "zero-token") return runZeroTokenCommand(args.slice(1), o);
+  if (args[0] === "gate" && args[1] === "2")
+    return runGate2Command(args.slice(2), o);
   if (args[0] === "gate" && args[1] === "1") {
     const rest = args.slice(2);
     let shipClass: string | undefined;
