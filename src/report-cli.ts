@@ -2,7 +2,7 @@
 import { homedir } from "node:os";
 import { buildDailyReport, formatDaily } from "./daily-report.ts";
 import { collectStats } from "./stats.ts";
-import { buildUsage } from "./usage.ts";
+import { buildUsage, checkRealDate } from "./usage.ts";
 
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path>]";
@@ -15,8 +15,6 @@ interface Io {
   err: (line: string) => void;
   home?: string;
 }
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function parse(args: string[], values: string[]) {
   const flags = new Map<string, string | true>();
@@ -34,9 +32,9 @@ function parse(args: string[], values: string[]) {
 
 function checkDay(v: string | true | undefined): string | undefined {
   if (v === undefined) return undefined;
-  if (typeof v !== "string" || !DAY.test(v))
-    throw new Error("the date must be YYYY-MM-DD");
-  return v;
+  if (typeof v !== "string")
+    throw new Error("the date must be a real date as YYYY-MM-DD");
+  return checkRealDate(v);
 }
 
 const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`;
@@ -102,7 +100,8 @@ export async function runReportQuery(
         : cmd === "usage"
           ? USAGE_USAGE
           : STATS_USAGE;
-    io.err(`fleetctl ${cmd}: ${(e as Error).message}`);
+    const label = cmd === "daily" ? "report daily" : cmd;
+    io.err(`fleetctl ${label}: ${(e as Error).message}`);
     io.err(usage);
     return 1;
   }

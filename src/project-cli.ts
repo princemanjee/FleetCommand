@@ -236,6 +236,20 @@ function writeSources(list: SourceRecord[]): void {
 
 const OPTIONS = ["kind", "url", "branch", "secret", "local", "vm", "spacedock"];
 
+export const SOURCE_KINDS = [
+  "git",
+  "github",
+  "gitlab",
+  "bitbucket",
+  "other-remote",
+  "local",
+  "local-path",
+  "vm",
+  "vm-path",
+] as const;
+
+const SOURCE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 export function runSourceCommand(args: string[], io: IO): number {
   const { out, err } = io;
   const sub = args[0];
@@ -304,6 +318,19 @@ export function runSourceCommand(args: string[], io: IO): number {
       return 0;
     }
     if (sub === "add" || sub === "set") {
+      if (!SOURCE_NAME.test(name))
+        throw new ProjectError(`invalid source name: ${name}`);
+      const kind = f("kind");
+      if (
+        kind !== undefined &&
+        !(SOURCE_KINDS as readonly string[]).includes(kind)
+      )
+        throw new ProjectError(
+          `unknown source kind ${kind} (--kind takes ${SOURCE_KINDS.join(", ")})`,
+        );
+      const vm = f("vm");
+      if (vm !== undefined && !/^[^:/\\]+:.+/.test(vm))
+        throw new ProjectError("--vm takes <machine:/path>");
       const d = dock();
       const all = readSources();
       let r = all.find((x) => x.name === name && x.spacedock === d.name);
@@ -332,9 +359,6 @@ export function runSourceCommand(args: string[], io: IO): number {
         const v = f(k);
         if (v !== undefined) r[k] = v;
       }
-      const vm = f("vm");
-      if (vm !== undefined && !/^[^:/\\]+:.+/.test(vm))
-        throw new ProjectError("--vm takes <machine:/path>");
       writeSources(all);
       out(json ? JSON.stringify(r, null, 2) : "ok");
       return 0;

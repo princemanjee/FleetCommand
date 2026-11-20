@@ -120,6 +120,21 @@ function round(t: UsageTotals): UsageTotals {
   return t;
 }
 
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isRealDate(v: string): boolean {
+  if (!DAY_PATTERN.test(v)) return false;
+  const ms = Date.parse(`${v}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === v;
+}
+
+export function checkRealDate(v: string | undefined): string | undefined {
+  if (v === undefined) return undefined;
+  if (!isRealDate(v))
+    throw new Error("the date must be a real date as YYYY-MM-DD");
+  return v;
+}
+
 export interface UsageOptions extends LogOptions {
   /** Only days from this one (YYYY-MM-DD) on. */
   since?: string;
@@ -130,6 +145,8 @@ export interface UsageOptions extends LogOptions {
 }
 
 export function buildUsage(o: UsageOptions): UsageReport {
+  checkRealDate(o.since);
+  checkRealDate(o.day);
   const read = readSessionUsage(o);
   const rows = read.rows.filter(
     (r) =>

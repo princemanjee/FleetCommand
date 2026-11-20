@@ -118,6 +118,39 @@ function quoted(list: readonly string[]): string {
 }
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const ITEM_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/;
+
+export function isValidItemId(id: string): boolean {
+  return (
+    ITEM_ID_PATTERN.test(id) &&
+    !id.toLowerCase().endsWith(".lock") &&
+    id.length <= 64
+  );
+}
+
+/** Pattern for an item id following the plan's numbering under `parent`: `P2`, `P2.SS3`, `P2.SS3.SH2`, `.T1`, `.TG1`. */
+export function expectedIdPattern(level: Level, parent: string | null): RegExp {
+  const head = parent === null ? "" : `${parent}.`;
+  return new RegExp(
+    `^${(head + ID_PREFIX[level]).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([1-9]\\d*)$`,
+  );
+}
+
+export function checkPlanItemId(
+  id: string,
+  level: Level,
+  parent: string | null,
+): void {
+  if (!isValidItemId(id) || !expectedIdPattern(level, parent).test(id)) {
+    const sample =
+      parent === null
+        ? `${ID_PREFIX[level]}1`
+        : `${parent}.${ID_PREFIX[level]}1`;
+    throw new PlanError(
+      `invalid ${level} id "${id}": expected ${sample} (following the plan's numbering)`,
+    );
+  }
+}
 
 function validateHold(
   h: unknown,
@@ -208,10 +241,16 @@ export function validatePlan(value: unknown): string[] {
     }
     if (typeof it.id !== "string" || it.id === "")
       out.push(`${at}: id must be a non-empty string`);
+    else if (!isValidItemId(it.id))
+      out.push(
+        `${at}: invalid id "${it.id}"; use letters, digits, "-", "_" and "." (up to 64 characters)`,
+      );
     if (!oneOf(LEVELS, it.level))
       out.push(`${at}.level: expected one of ${quoted(LEVELS)}`);
-    if (typeof it.title !== "string" || it.title === "")
+    if (typeof it.title !== "string" || it.title.trim() === "")
       out.push(`${at}.title: expected a non-empty string`);
+    else if (/[\r\n]/.test(it.title))
+      out.push(`${at}.title: title must be a single line`);
     if (!oneOf(STATUSES, it.status))
       out.push(`${at}.status: expected one of ${quoted(STATUSES)}`);
     if (typeof it.desc !== "string") out.push(`${at}.desc: expected a string`);
@@ -289,6 +328,8 @@ export interface PlanOptions
   extends Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> {
   platform?: Platform;
   home?: string;
+  /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
+  strictId?: boolean;
 }
 
 function plat(o: PlanOptions): Platform {
@@ -528,6 +569,13 @@ export async function addItem(
       throw new PlanError("an epic has no parent");
     if (input.level !== "epic" && parent === null)
       throw new PlanError(`a ${input.level} needs a parent`);
+    if (/[\r\n]/.test(input.title))
+      throw new PlanError("the title must be a single line");
+    if (
+      input.id !== undefined &&
+      (o.strictId || input.level === "epic" || !isValidItemId(input.id))
+    )
+      checkPlanItemId(input.id, input.level, parent);
     const item: PlanItem = {
       id: input.id ?? nextId(current, input.level, parent),
       level: input.level,
@@ -581,6 +629,8 @@ export async function setItem(
         "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
       );
     const before = findItem(current, id);
+    if (changes.title !== undefined && /[\r\n]/.test(changes.title))
+      throw new PlanError("the title must be a single line");
     if (changes.status === "done" && before.status !== "done")
       assertCanComplete(current, before);
     const next: PlanItem = { ...before };

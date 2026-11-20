@@ -118,6 +118,10 @@ describe("plan shape", () => {
     ]);
     expect(edit("P1", "ref", 9)).toEqual(["P1.ref: only a task has this key"]);
     expect(edit("P1", "extra", 9)).toEqual(["P1.extra: unknown key"]);
+    expect(edit("P1", "title", "multi\nline")[0]).toContain("single line");
+    expect(edit("P1", "id", "P9 x/../y")[0]).toContain(
+      'invalid id "P9 x/../y"',
+    );
 
     const dup = structuredClone(fixture);
     dup.items.push(structuredClone(dup.items[0] as PlanItem));
@@ -427,6 +431,37 @@ describe("commands", () => {
     );
     await bad("unknown option --nope", "--nope", "1");
     await bad("--title needs a value", "--title");
+    await bad(
+      "following the plan's numbering",
+      "--level",
+      "epic",
+      "--title",
+      "t",
+      "--id",
+      "P9 x/../y",
+    );
+    await bad(
+      "following the plan's numbering",
+      "--level",
+      "epic",
+      "--title",
+      "t",
+      "--id",
+      "bogus",
+    );
+    await bad(
+      "following the plan's numbering",
+      "--level",
+      "feature",
+      "--parent",
+      "P1",
+      "--title",
+      "t",
+      "--id",
+      "SS2",
+    );
+    await bad("single line", "--level", "epic", "--title", "multi\nline");
+    await bad("single line", "--level", "epic", "--title", "multi\r\nline");
     expect(readPlan(repo)).toEqual(fixture);
   });
 
@@ -478,6 +513,7 @@ describe("commands", () => {
     await bad("needs at least one option", id);
     await bad("only a task has this key", "P1", "--priority", "low");
     await bad("--title cannot be empty", id, "--title", " ");
+    await bad("single line", id, "--title", "multi\nline");
     await bad("a task cannot follow itself", id, "--after", id);
     await bad("no such item: P1.SS1.SH2.T9", "P1.SS1.SH2.T9", "--title", "x");
   });

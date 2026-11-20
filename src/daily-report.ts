@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { findRepoRoot, readPlan } from "./plan-store.ts";
 import { localDay } from "./session-logs.ts";
-import { buildUsage, type UsageReport } from "./usage.ts";
+import { buildUsage, checkRealDate, type UsageReport } from "./usage.ts";
 
 export interface DailyReport {
   date: string;
@@ -35,7 +35,7 @@ export function buildDailyReport(o: {
   repo?: string;
   home?: string;
 }): DailyReport {
-  const date = o.date ?? todayLocal();
+  const date = checkRealDate(o.date) ?? todayLocal();
   const home = o.home ?? homedir();
   let root: string | null = null;
   try {

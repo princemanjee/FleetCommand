@@ -274,3 +274,41 @@ test("source add, set, ls, show, rm map to the spacedock and its berths", async 
     json(await run("source", "ls", "--json", "--spacedock", "demo")).sources,
   ).toEqual([]);
 });
+
+test("source add and set refuse unknown kinds and non-plain names", async () => {
+  const badKind = await run(
+    "source",
+    "add",
+    "bad",
+    "--kind",
+    "nope",
+    "--spacedock",
+    "demo",
+  );
+  expect(badKind.code).toBe(1);
+  expect(badKind.err.join("\n")).toContain("--kind");
+
+  for (const badName of ["../x", "a b", "..", "/abs", "a/b"]) {
+    const r = await run("source", "add", badName, "--spacedock", "demo");
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("invalid source name");
+  }
+
+  expect(
+    json(await run("source", "ls", "--json", "--spacedock", "demo")).sources,
+  ).toEqual([]);
+
+  await run("source", "add", "good", "--spacedock", "demo");
+  const badSet = await run(
+    "source",
+    "set",
+    "good",
+    "--kind",
+    "nope",
+    "--spacedock",
+    "demo",
+  );
+  expect(badSet.code).toBe(1);
+  expect(badSet.err.join("\n")).toContain("--kind");
+  await run("source", "rm", "good", "--spacedock", "demo");
+});

@@ -179,7 +179,28 @@ describe("commands", () => {
   });
 
   test("a bad date is refused", async () => {
-    const r = await run(["report", "daily", "--date", "yesterday"]);
-    expect(r.code).toBe(1);
+    for (const bad of ["yesterday", "2026-13-01", "2026-02-30"]) {
+      const r = await run(["report", "daily", "--date", bad]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(
+        "fleetctl report daily: the date must be a real date as YYYY-MM-DD",
+      );
+    }
+    const rJson = await run([
+      "report",
+      "daily",
+      "--date",
+      "2026-02-30",
+      "--json",
+    ]);
+    expect(rJson.code).toBe(1);
+    expect(rJson.err).toContain(
+      "fleetctl report daily: the date must be a real date as YYYY-MM-DD",
+    );
+    const u = await run(["usage", "--since", "2026-02-30"]);
+    expect(u.code).toBe(1);
+    expect(u.err).toContain(
+      "fleetctl usage: the date must be a real date as YYYY-MM-DD",
+    );
   });
 });

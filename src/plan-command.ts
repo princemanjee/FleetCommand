@@ -383,7 +383,7 @@ export async function runPlanCommand(
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
           },
-          so,
+          { ...so, strictId: true },
         );
         o.out(`added ${item.id}`);
         return 0;
