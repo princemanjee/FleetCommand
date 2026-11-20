@@ -47,6 +47,7 @@ export const MODES = {
   mailbox: { left: "rail", right: "hidden" },
   tokens: { left: "rail", right: "hidden" },
   map: { left: "rail", right: "hidden" },
+  topology: { left: "rail", right: "hidden" },
   clipboard: { left: "rail", right: "hidden" },
   settings: { left: "rail", right: "hidden" },
 };
@@ -58,6 +59,7 @@ export function modeOf(v) {
     case "vm": case "machines": return "vms";
     case "secrets": return "tokens";
     case "map": return "map";
+    case "topology": return "topology";
     case "mailbox": case "clipboard": case "settings": return v.kind;
     default: return "dash";
   }
@@ -371,6 +373,7 @@ export class Header {
     }
     if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
+    if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
     if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, shared("mp.mapSub") ?? null);
     return this.frame(t, crumbs(["Tokens & Access"]), act("mp-h-secret", "plus", "Add secret", () => openForm("secret-add", {})), seg, `${this.secrets.length} secret${this.secrets.length === 1 ? "" : "s"}`);
   }

@@ -21,6 +21,7 @@ import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.j
 import { mailboxView } from "./mailbox.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
+import { topologyView } from "./topologyview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens } from "./activity.js";
 import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop } from "./supervisor.js";
@@ -203,6 +204,7 @@ export class Workspace {
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
+    else if (v.kind === "topology") body = topologyView(this, t, cx);
     else body = this.projectView(t, v, cx);
     // Focus requests run from a timer task: FocusHandle.focus() throws during render, and a cx.spawn body
     // runs synchronously up to its first await (so a spawn from render is still "during render").

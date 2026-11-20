@@ -72,6 +72,7 @@ export const ACTIVITY = [
   { id: "clipboard", icon: "paperclip", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "tokens", icon: "key", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", label: "Agent map", cmd: "map" },
+  { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
 ];
 const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", shift: "Shift", alt: "Alt", "`": "`" }[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)))).join("+");
@@ -96,6 +97,7 @@ export async function openMode(mode) {
   if (mode === "mailbox" || mode === "clipboard") return go({ kind: mode });
   if (mode === "tokens") return go({ kind: "secrets" });
   if (mode === "map") return go({ kind: "map" });
+  if (mode === "topology") return go({ kind: "topology" });
   if (mode === "settings") return run("app.settings", {});
   const projects = await listProjects();
   globalThis.__fvLoose = new Set(projects.filter((p) => p.loose).map((p) => p.slug));

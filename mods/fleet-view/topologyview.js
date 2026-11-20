@@ -1,0 +1,84 @@
+// Fleet topology panel (plan task 93): one tree for each fleet (one for each Sector) with its spacedocks,
+// each spacedock's launched Ships, and each Ship's Captain or commanding Commander, its Commanders and its
+// Fighters with their Lieutenants, each with a status colour. A fleet that cannot be reached is marked.
+// Clicking an agent focuses its terminal. The data is `fleetctl topology --json`; the counts line of each
+// fleet (spacedocks, ships, captains, commanders, fighters) is what a `herdr-app shot` is checked against
+// `fleetctl spacedock ls --json`. View kind: { kind: "topology" } (shared "mp.view").
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { exec, run } from "herdr";
+import { T } from "./tokens.js";
+import { fleetctlBin, parseEngineResult, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+
+// State word (src/adapters.ts agentState) to colour.
+export const STATE_COLOR = { working: OK, blocked: WARN, error: BAD, idle: INFO, starting: "#9aa3ad", exited: "#6b6b80", unknown: "#6b6b80" };
+export const stateColor = (s) => STATE_COLOR[s] ?? STATE_COLOR.unknown;
+
+const S = (globalThis.__fvTopology ??= { at: 0, loading: 0, fleets: [], error: null });
+
+// One line of text for a fleet's counts: the figures a shot is read for.
+export const countsLine = (c) => `${c.spacedocks} spacedocks · ${c.ships} ships · ${c.captains} captains · ${c.commanders} commanders · ${c.fighters} fighters`;
+
+// Flat rows of the tree: { kind, depth, text, color?, address?, key }.
+export function topologyRows(fleets) {
+  const rows = [];
+  for (const f of arr(fleets)) {
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    for (const d of arr(f.spacedocks)) {
+      rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note: d.exists ? "" : "missing" });
+      const agent = (a, depth, role) => rows.push({
+        kind: "agent", depth, key: `a:${a.address}`, address: a.address, color: stateColor(a.state),
+        text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
+      });
+      for (const s of arr(d.ships)) {
+        rows.push({ kind: "ship", depth: 2, key: `s:${f.name}:${d.name}:${s.id}`, text: `Ship ${s.id}`, note: [s.status, `${s.commanding_officer.rank} in command`].filter(Boolean).join(" · ") });
+        if (s.captain) agent(s.captain, 3, "Captain");
+        for (const a of arr(s.commanders)) agent(a, 3, "Commander");
+        for (const a of arr(s.fighters)) agent(a, 4, "Fighter");
+      }
+      for (const a of arr(d.loose)) agent(a, 2, a.rank === "captain" ? "Captain" : a.rank === "fighter" ? "Fighter" : "Commander");
+    }
+  }
+  return rows;
+}
+
+async function refresh(cx) {
+  S.loading = Date.now();
+  // Run directly (not through hp()): the topology is a fleetctl command with no engine verb behind it.
+  let r;
+  try { r = parseEngineResult(await exec(fleetctlBin(), ["topology", "--json"], { timeout: 90000 }), { json: true }); }
+  catch (e) { r = { ok: false, json: null, err: String(e?.message ?? e), error: null }; }
+  S.loading = 0;
+  S.at = Date.now();
+  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = r.json.fleets; S.error = null; }
+  else S.error = r.error?.message ?? r.err ?? "fleetctl topology failed";
+  cx.notify();
+}
+
+export function topologyView(ws, t, cx) {
+  if (Date.now() - S.at > 8000 && (!S.loading || Date.now() - S.loading > 90000)) cx.spawn(async (cx2) => { await refresh(cx2 ?? cx); });
+  const rows = topologyRows(S.fleets);
+  const root = v_flex().id("mp-topology").gap(2).w_full().child(
+    div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"),
+  );
+  if (S.error) root.child(div().id("mp-topology-err").text_size(T.text.sm).text_color(BAD).child(S.error));
+  if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Loading…"));
+  for (const r of rows) {
+    const row = h_flex().id(`mp-topo-${r.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).pl(r.depth * 16).min_w(0);
+    if (r.kind === "agent") {
+      row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.color));
+    } else if (r.kind === "fleet") {
+      row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.ok ? OK : BAD));
+    }
+    row.child(div().flex_none().text_size(T.text.sm).font_medium().text_color(r.kind === "fleet" && !r.ok ? BAD : t.foreground).child(r.text));
+    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : t.dim).child(r.note));
+    if (r.kind === "agent") {
+      row.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx2) => {
+        try { run("pane.focus", { terminal: r.address }); } catch (e) { toast("Fleet topology", `Could not focus ${r.address}`, "error"); }
+        cx2.notify();
+      });
+    }
+    root.child(row);
+  }
+  return root;
+}
