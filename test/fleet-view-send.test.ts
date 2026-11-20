@@ -20,17 +20,17 @@ beforeEach(() => {
     calls.push({ command, args: args ?? [], options });
     return { code: 0, stdout: "", stderr: "" } as ExecResult;
   });
-  (globalThis as Record<string, unknown>).__fvSpacedocks = new Map([
-    [
-      "local:demo",
-      {
-        slug: "local:demo",
-        name: "demo",
-        fleet: "local",
-        path: joinPath(p, "work", "demo"),
-      },
-    ],
-  ]);
+  // lib.js keeps the map it first saw: fill that one, so the test also works when another file loaded it first.
+  const g = globalThis as Record<string, unknown>;
+  if (!g.__fvSpacedocks) g.__fvSpacedocks = new Map();
+  const cache = g.__fvSpacedocks as Map<string, unknown>;
+  cache.clear();
+  cache.set("local:demo", {
+    slug: "local:demo",
+    name: "demo",
+    fleet: "local",
+    path: joinPath(p, "work", "demo"),
+  });
 });
 
 describe("V24: say has fleetctl's shape", () => {
@@ -59,9 +59,12 @@ describe("V24: say has fleetctl's shape", () => {
   });
   it("goes to another fleet with --fleet before the verb", async () => {
     const lib = await load("lib.js");
-    (globalThis as Record<string, unknown>).__fvSpacedocks = new Map([
-      ["box:x", { slug: "box:x", name: "x", fleet: "box", path: "/r" }],
-    ]);
+    (
+      (globalThis as Record<string, unknown>).__fvSpacedocks as Map<
+        string,
+        unknown
+      >
+    ).set("box:x", { slug: "box:x", name: "x", fleet: "box", path: "/r" });
     await lib.say("box:x", "bob", "yo");
     expect(calls[0]?.args.slice(0, 4)).toEqual([
       "--fleet",

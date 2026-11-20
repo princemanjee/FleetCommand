@@ -3,6 +3,8 @@
 // merge go through `fleetctl pr approve` and `fleetctl pr merge`. Kept free of UI imports so a
 // test can load it on Windows and on macOS.
 
+import { openerFor } from "./lib.js";
+
 export const SECTOR_LABEL = { windows: "Windows", macos: "macOS" };
 export const SECTORS = ["windows", "macos"];
 
@@ -179,7 +181,6 @@ export function cancelMergePr(state, item) {
 /** The program and arguments that open a link or folder on this machine; platform is process.platform. */
 export function openArgv(platform, target) {
   const p = String(platform);
-  if (p === "win32" || p === "windows") return ["explorer.exe", [target]];
-  if (p === "darwin" || p === "macos") return ["open", [target]];
-  return ["xdg-open", [target]];
+  const os = p === "win32" || p === "windows" ? "windows" : p === "darwin" || p === "macos" ? "macos" : "linux";
+  return [openerFor(os), [target]];
 }

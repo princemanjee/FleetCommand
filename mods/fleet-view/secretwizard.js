@@ -1,5 +1,5 @@
 // Add Secret wizard: 1) service tile grid, 2) token type cards, 3) only the fields that type needs.
-// Values go straight to hp.ps1 (Windows Credential Manager); metadata to the fleet's secrets.json.
+// Values go to `fleetctl secret` (the fleet secret store); the screen keeps no secret itself.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
