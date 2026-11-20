@@ -14,7 +14,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys } from "herdr";
 import {
-  listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet,
+  listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
 } from "./lib.js";
@@ -243,6 +243,13 @@ export class Sidebar {
       const list = this.projects.filter((p) => !p.loose);
       count = list.length;
       const groups = buildSpacedockGroups(list, q);
+      // A sector herdr-core could not reach has no spacedocks to show: say why instead of leaving it out.
+      for (const u of unreachableFleets()) {
+        if (q && !hit(u.name)) continue;
+        const text = unreachableText(u);
+        rows.push({ key: `fl:${u.name}:unreachable`, level: 1, label: text, sec, group: true, fleet: u.name, local: false, exp: null, open: () => {},
+          icon: () => iconEl("server", WARN, 13), right: { dot: WARN, tip: text } });
+      }
       for (const g of groups) {
         const flKey = `fl:${g.fleet}`;
         const flShut = `${flKey}:shut`;

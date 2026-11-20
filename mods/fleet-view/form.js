@@ -10,7 +10,7 @@ import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
 import {
-  scrollY, MOD, demo, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
+  scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
 } from "./lib.js";
 
 export function toFleetRisk(risk) {
@@ -355,7 +355,7 @@ function spec(p, data) {
           { key: "branch", label: "Default branch", value: src.branch ?? "main" },
           { key: "secret", label: "Token (Tokens & Access)", type: "choice", optional: true, value: src.secret ?? "", show: remote,
             choices: [["", "Auto by host"], ...(data.secrets ?? []).filter((x) => /git|bitbucket|azdo/.test(`${x.provider ?? x.kind}`)).map((x) => [x.name, x.name])] },
-          { key: "local", label: "Local folder on this PC", optional: true, ph: "C:\\code\\repo", value: locs.find((l) => l.type === "local")?.path ?? "" },
+          { key: "local", label: "Local folder on this PC", optional: true, ph: hostOs() === "windows" ? "C:\\code\\repo" : "/path/to/repo", value: locs.find((l) => l.type === "local")?.path ?? "" },
           { key: "vms", label: "VM paths, one per line: machine:/path [deployed [service]]", type: "textarea", rows: 3, optional: true, value: vms, ph: "web-frontend-01:/srv/app deployed nginx" },
         ],
       };

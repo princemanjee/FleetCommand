@@ -1,6 +1,6 @@
 -- fleet-view editor: Neovim set up as a lean, VS Code-like IDE.
 -- Started by the VM "Editor" tab (editor.js) with:
---   nvim --listen \\.\pipe\hv-nvim-<vm> -u <this file> --cmd "let g:hv_host='herdr-<vm>' | let g:hv_state='<json>' | ..."
+--   nvim --listen <pipe or socket, see nvimListenAddress in editor.js> -u <this file> --cmd "let g:hv_host='herdr-<vm>' | let g:hv_state='<json>' | ..."
 -- Remote mode (g:hv_host): edits a machine's files over ssh (oil.nvim "oil-ssh://", nothing installed there).
 -- Local mode (g:hv_local, demo mode, or plain `nvim -u init.lua` in any folder): a normal local IDE.
 --

@@ -8,13 +8,11 @@ import { h_flex, v_flex, TextareaState, Textarea, Popover, InputState, Input, Sc
 import { exec, run, shared, setShared } from "herdr";
 import {
   hp, engineHas, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
-  showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus,
+  showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed } from "./toolbar.js";
-import { platform } from "process";
-import { openArgv } from "./prdata.js";
 import { relTime, relShort, skeleton } from "./ide.js";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
@@ -30,8 +28,7 @@ export const closeTaskPanel = () => setShared("mp.taskPanel", null);
 export const taskPanelOpen = (slug, id) => { const tp = shared("mp.taskPanel"); return Boolean(tp) && tp.slug === slug && String(tp.id) === String(id); };
 
 export function openUrl(url) {
-  const [cmd, args] = openArgv(platform, url);
-  exec(cmd, args).catch(() => toast("Could not open the link", url, "error"));
+  openPath(url).catch(() => toast("Could not open the link", url, "error"));
 }
 
 // Short reference for a link: commit hash (7), !MR or #PR number.
@@ -494,7 +491,7 @@ function terminalTab(host, t, p, x, w, live, events) {
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(liveWt ? t.foreground : t.dim)
         .child(liveWt ? `${w.machine ? `${w.machine}:` : ""}${w.path}` : `${w.branch} (worktree removed)`))
       .when(liveWt && !w.machine, (e) => e.child(button(t, "mp-tp-term-folder", "Open folder", () => {
-        exec("explorer.exe", [String(w.path).replace(/\//g, "\\")]).catch(() => toast("Could not open the folder", w.path, "error"));
+        openPath(w.path).catch(() => toast("Could not open the folder", w.path, "error"));
       }, { small: true, ghost: true })))))
     .child(v_flex().gap(4)
       .child(h_flex().h(24).items_center().child(div().flex_1().text_size(T.text.xs).font_medium().text_color(t.muted).child("Recent commands")))
@@ -515,7 +512,7 @@ function worktreeRow(host, t, p, x, act) {
     .child(div().id("mp-tp-wt").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(live ? t.foreground : t.muted)
       .tooltip(live ? `${w.source} · worktree ${where}` : `${w.source} · worktree removed, branch kept`).child(w.branch))
     .when(live && !w.machine, (el) => el.child(iconButton(t, "mp-tp-wt-open", "external", () => {
-      exec("explorer.exe", [String(w.path).replace(/\//g, "\\")]).catch(() => toast("Could not open the folder", w.path, "error"));
+      openPath(w.path).catch(() => toast("Could not open the folder", w.path, "error"));
     }, "Open folder", { size: 24 })))
     .when(Boolean(live) && engineHas("worktree", "prune"), (el) => el.child(iconButton(t, sure ? "mp-tp-wt-prune-sure" : "mp-tp-wt-prune", "x", (_e, cx) => {
       if (!sure) { host.wtConfirm = `${p.slug}/${x.id}`; cx.notify(); cx.timer.after(3000, (cx) => { host.wtConfirm = null; cx.notify(); }); return; }

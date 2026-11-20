@@ -43,7 +43,23 @@ export const projectsRoot = () => `${fleetHome()}/screen/projects`;
 export const projectDir = (slug) => `${projectsRoot()}/${String(slug ?? "").replace(/[^A-Za-z0-9._-]/g, "-")}`;
 export const hpCmd = () => fleetctlBin();
 export const sshAlias = (vm) => `herdr-${vm}`;
-const winPath = (p) => String(p).replace(/\//g, "\\");
+
+// The system this app runs on, read from the home folder's shape (the mod has no process object):
+// "windows" (C:\\Users\\x or \\\\server), "macos" (/Users/x) or "linux".
+export const hostOs = (h = home()) => {
+  const p = String(h ?? "");
+  if (/^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\")) return "windows";
+  return p.startsWith("/Users/") ? "macos" : "linux";
+};
+// The program that opens a folder or a link with the system's default handler.
+export const openerFor = (os) => (os === "windows" ? "explorer.exe" : os === "macos" ? "open" : "xdg-open");
+// Opens a folder or link; rejects when the opener is missing or fails.
+export async function openPath(target) {
+  const r = await exec(openerFor(hostOs()), [String(target)]);
+  // explorer.exe exits 1 even when it opened the folder.
+  if (r && r.code && hostOs() !== "windows") throw new Error(String(r.stderr || `exit ${r.code}`));
+  return r;
+}
 
 // ------------------------------------------------------------ navigation
 // shared("mp.view"): { kind: "project", slug, tab } | { kind: "vm", name, tab } | { kind: "secrets" } | { kind: "settings" }
@@ -559,19 +575,21 @@ export function buildPlanView(planItems, { ships, berths, holds, health } = {}) 
   return { tasks, spaceStations, ships: shipItems };
 }
 
-// Reachable fleets: this fleet first, then each other compatible fleet herdr-core can reach.
-// When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
-export async function listFleets() {
-  if (demo()) return [{ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true }];
-  const r = await fleetctl(["fleet", "ls"], { json: true }, 20000);
-  const raw = r.ok && Array.isArray(r.json?.fleets) ? r.json.fleets : [];
+// `fleetctl fleet ls --json` -> { fleets, unreachable }: the reachable fleets (this fleet first, then each other
+// compatible one) and the sectors that could not be reached, each with the reason fleetctl gave.
+export function parseFleetListing(json) {
+  const raw = Array.isArray(json?.fleets) ? json.fleets : [];
+  const unreachable = [];
+  const note = (name, reason) => { if (!unreachable.some((u) => u.name === name)) unreachable.push({ name, reason: String(reason ?? "").trim() || "no reason given" }); };
+  for (const u of Array.isArray(json?.unreachable) ? json.unreachable : []) if (u && typeof u === "object" && u.name) note(String(u.name), u.reason);
   const out = [];
   let hasLocal = false;
   for (const f of raw) {
     if (!f || typeof f !== "object" || !f.name) continue;
     const local = Boolean(f.local || f.name === "local");
     if (local) hasLocal = true;
-    if (!local && (f.reachable === false || f.compatible === false)) continue;
+    if (!local && f.reachable === false) { note(String(f.name), f.reason ?? f.error); continue; }
+    if (!local && f.compatible === false) continue;
     const displayName = String(f.name);
     out.push({
       name: local ? "local" : displayName,
@@ -588,7 +606,21 @@ export async function listFleets() {
   }
   const mine = out.filter((f) => f.local);
   const others = out.filter((f) => !f.local).sort((a, b) => a.name.localeCompare(b.name));
-  return [...mine, ...others];
+  return { fleets: [...mine, ...others], unreachable };
+}
+// The sectors the last listing could not reach, for the sidebar: [{ name, reason }].
+let lastUnreachable = [];
+export const unreachableFleets = () => lastUnreachable;
+export const unreachableText = (u) => `sector ${u.name} unreachable: ${u.reason}`;
+
+// Reachable fleets: this fleet first, then each other compatible fleet herdr-core can reach.
+// When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
+export async function listFleets() {
+  if (demo()) return [{ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true }];
+  const r = await fleetctl(["fleet", "ls"], { json: true }, 20000);
+  const { fleets, unreachable } = parseFleetListing(r.ok ? r.json : null);
+  lastUnreachable = unreachable;
+  return fleets;
 }
 
 // Group a flat spacedock list by fleet: this fleet first, then each other fleet in name order.

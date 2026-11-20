@@ -375,11 +375,16 @@ async function save(slug) {
 
 // ------------------------------------------------------------ polling
 const codexSeenPath = () => `${genDir()}/activity-codex-seen.json`;
-function matchCwd(cwd, projects) {
+// Agents work in the spacedock's own folder or in a berth under it (<folder>/.fleet/spacedock/...), so the
+// session logs belong to the folder a spacedock is registered at, not to a folder under the herdr home.
+export const sessionDir = (p) => String(p?.path || p?.dir || "");
+export const sessionProjects = (projects) => (projects ?? []).filter((p) => p?.slug && sessionDir(p)).map((p) => ({ slug: p.slug, dir: sessionDir(p) }));
+export function matchCwd(cwd, projects) {
   const n = String(cwd ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   let best = null;
   for (const p of projects) {
-    const d = String(p.path || projectDir(p.slug)).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const d = sessionDir(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    if (!d) continue;
     if ((n === d || n.startsWith(`${d}/`)) && (!best || d.length > best.d.length)) best = { slug: p.slug, d };
   }
   return best?.slug ?? null;
@@ -396,7 +401,7 @@ async function poll(projects, full) {
     if (f.prov === "codex" && !full && (f.mt ?? 0) < recent && f.off > 0) continue;
     known.push({ p: path, off: f.off ?? 0, prov: f.prov, slug });
   }
-  const req = { cap: CAP, full, days: KEEP_DAYS, projects: projects.map((p) => ({ slug: p.slug, dir: String(p.path || projectDir(p.slug)) })), known, seen: Object.keys(A.seen) };
+  const req = { cap: CAP, full, days: KEEP_DAYS, projects: sessionProjects(projects), known, seen: Object.keys(A.seen) };
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   const reqPath = `${genDir()}/activity-req.json`, respPath = `${genDir()}/activity-resp.txt`;
   await fs.writeFile(reqPath, JSON.stringify(req));

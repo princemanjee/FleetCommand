@@ -12,11 +12,9 @@ import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
 import * as fs from "fs/promises";
 import {
-  MOD, fleetctlBin, claimJob, repeat, icon, fleetHome, sshAlias, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
+  MOD, fleetctlBin, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
 } from "./lib.js";
 
-// Windows accepts forward slashes, and macOS needs them.
-const winPath = (p) => String(p);
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, "-");
 const safe = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "-");
 const vimStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
@@ -25,13 +23,55 @@ const termOpen = (vm) => Boolean((shared("mp.edTerm") ?? {})[vm]);
 const isLight = (t) => { const h = String(t.background ?? "#000").replace("#", ""); const n = parseInt(h.slice(0, 6), 16); return ((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 140; };
 const pluginsDir = () => `${fleetHome()}/nvim/lazy`;
 
+// The address nvim --listen takes: a named pipe on Windows, a short socket file elsewhere (a unix socket path
+// is limited to about 100 bytes, so it lives in /tmp and not under the app folder).
+export const nvimListenAddress = (os, id) => (os === "windows" ? `\\\\.\\pipe\\fv-nvim-${id}` : `/tmp/fv-nvim-${id}.sock`);
+// The command that installs what the editor needs, as an argument list, or null when this system has no
+// package manager the app knows. what: "editor" (Neovim, Git, ripgrep) or "ripgrep".
+export function installCommand(os, what) {
+  if (os === "macos") return ["brew", "install", ...(what === "ripgrep" ? ["ripgrep"] : ["neovim", "git", "ripgrep"])];
+  if (os !== "windows") return null;
+  const wg = (id) => `winget install -e --id ${id} --accept-source-agreements --accept-package-agreements`;
+  const w = (id, cmd) => `(where ${cmd} >nul 2>nul || ${wg(id)})`;
+  const script = what === "ripgrep" ? `${wg("BurntSushi.ripgrep.MSVC")} & ping -n 3 127.0.0.1 >nul`
+    : [wg("Neovim.Neovim"), w("Git.Git", "git"), w("BurntSushi.ripgrep.MSVC", "rg")].join(" & ");
+  return ["cmd.exe", "/d", "/c", script];
+}
+const installHint = (os) => (os === "windows" ? "winget install BurntSushi.ripgrep.MSVC" : os === "macos" ? "brew install ripgrep" : "your package manager's ripgrep package");
+
+// Where each tool lives on this PC (null when it is not found).
+async function locateWindows(names) {
+  const w = await exec("where.exe", names, { timeout: 10000 }).catch(() => null);
+  const lines = String(w?.stdout ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const found = {};
+  for (const n of names) found[n] = lines.find((l) => new RegExp(`[\\\\/]${n}\\.(exe|cmd|bat)$`, "i").test(l)) ?? null;
+  const links = `${String(home()).replace(/\\/g, "/")}/AppData/Local/Microsoft/WinGet/Links`;
+  const missing = ["rg", "fd", "lazygit"].filter((n) => !found[n]);
+  if (missing.length) {
+    const r = await exec("cmd.exe", ["/d", "/c", missing.map((n) => `if exist "${links}/${n}.exe" echo ${n}`).join(" & ")], { timeout: 8000 }).catch(() => null);
+    for (const n of String(r?.stdout ?? "").split(/\s+/).filter((x) => missing.includes(x))) found[n] = `${links}/${n}.exe`;
+  }
+  return found;
+}
+// macOS and Linux: `which` on the app's PATH, then the usual package-manager folders (a launched app often has a short PATH).
+async function locateUnix(names) {
+  const found = {};
+  for (const n of names) {
+    const w = await exec("which", [n], { timeout: 4000 }).catch(() => null);
+    let hit = w?.code === 0 ? String(w.stdout ?? "").split(/\r?\n/).map((s) => s.trim()).find(Boolean) ?? null : null;
+    for (const dir of hit ? [] : ["/opt/homebrew/bin", "/usr/local/bin"]) if (await fs.exists(`${dir}/${n}`).catch(() => false)) { hit = `${dir}/${n}`; break; }
+    found[n] = hit;
+  }
+  return found;
+}
+
 // Everything that differs between a real machine (ssh) and demo mode (local sample repo).
 function ctxFor(vm) {
   const d = demo();
   return {
     vm, demo: d,
     name: `${d ? "edd" : "ed"}-${slug(vm)}`.slice(0, 32),
-    pipe: `\\\\.\\pipe\\fv-nvim-${d ? "demo-" : ""}${slug(vm)}`,
+    pipe: nvimListenAddress(hostOs(), `${d ? "demo-" : ""}${slug(vm)}`),
     state: `${fleetHome()}/editor/${safe(vm)}${d ? ".demo" : ""}.json`,
     shell: d ? `edsh-${slug(vm)}`.slice(0, 32) : `vm-${slug(vm)}`.slice(0, 32),
     root: d ? `${fleetHome()}/demo-workspace/${safe(vm)}` : null,
@@ -44,18 +84,11 @@ let toolsCache = null;
 export async function findTools(force) {
   if (toolsCache && !force) return toolsCache;
   const names = ["nvim", "git", "rg", "fd", "lazygit"];
-  const w = await exec("where.exe", names, { timeout: 10000 }).catch(() => null);
-  const lines = String(w?.stdout ?? "").split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
-  const found = {};
-  for (const n of names) found[n] = lines.find((l) => new RegExp(`[\\\\/]${n}\\.(exe|cmd|bat)$`, "i").test(l)) ?? null;
-  const links = `${String(home()).replace(/\\/g, "/")}/AppData/Local/Microsoft/WinGet/Links`;
-  const missing = ["rg", "fd", "lazygit"].filter((n) => !found[n]);
-  if (missing.length) {
-    const r = await exec("cmd.exe", ["/d", "/c", missing.map((n) => `if exist "${winPath(`${links}/${n}.exe`)}" echo ${n}`).join(" & ")], { timeout: 8000 }).catch(() => null);
-    for (const n of String(r?.stdout ?? "").split(/\s+/).filter((x) => missing.includes(x))) found[n] = winPath(`${links}/${n}.exe`);
-  }
+  const os = hostOs();
+  const found = os === "windows" ? await locateWindows(names) : await locateUnix(names);
   let nvim = null;
-  for (const cand of [found.nvim, "C:\\Program Files\\Neovim\\bin\\nvim.exe"].filter(Boolean)) {
+  const fallback = os === "windows" ? ["C:\\Program Files\\Neovim\\bin\\nvim.exe"] : ["/opt/homebrew/bin/nvim", "/usr/local/bin/nvim"];
+  for (const cand of [found.nvim, ...fallback].filter(Boolean)) {
     const r = await exec(cand, ["--version"], { timeout: 8000 }).catch(() => null);
     if (r?.code === 0) { nvim = cand; found.nvimVersion = (r.stdout.match(/NVIM v([\d.]+)/) ?? [])[1] ?? null; break; }
   }
@@ -92,7 +125,7 @@ async function ensureDemoWorkspace(c, tools) {
   const files = JSON.parse(tpl.replace(/@@NAME@@/g, name).replace(/@@VM@@/g, String(c.vm).replace(/["\\]/g, "")));
   await writeTree(root, files.initial, safe(c.vm));
   if (tools.git) {
-    const git = (args) => exec(tools.git, ["-c", "user.name=Demo Dev", "-c", "user.email=dev@example.com", "-c", "core.autocrlf=false", ...args], { cwd: winPath(root), timeout: 20000 }).catch(() => null);
+    const git = (args) => exec(tools.git, ["-c", "user.name=Demo Dev", "-c", "user.email=dev@example.com", "-c", "core.autocrlf=false", ...args], { cwd: String(root), timeout: 20000 }).catch(() => null);
     await git(["init", "-q", "-b", "main"]);
     for (const [msg, paths] of files.commits) { await git(["add", "--", ...paths]); await git(["commit", "-q", "-m", msg]); }
     await git(["add", "-A"]);
@@ -124,7 +157,7 @@ async function ensureShell(c) {
   let t = await liveTerm(c.shell);
   if (t) return t.address;
   await hc(["rm", c.shell]).catch(() => {});
-  const argv = c.demo ? ["--cwd", winPath(c.root)] : ["--", "ssh", sshAlias(c.vm)];
+  const argv = c.demo ? ["--cwd", String(c.root)] : ["--", "ssh", sshAlias(c.vm)];
   const r = await hc(["run", "--bg", "--json", "--name", c.shell, "--no-parent", "--outlive-parent", ...argv]).catch(() => ({ stdout: "" }));
   t = parseJson(r.stdout);
   return t?.address ?? null;
@@ -153,6 +186,8 @@ export async function openEditor(vm) {
       }
     }
     await hc(["rm", c.name]).catch(() => {});
+    // A socket file left by an earlier editor makes nvim refuse its address (a Windows pipe vanishes with its owner).
+    if (hostOs() !== "windows") await fs.rm(c.pipe, { force: true }).catch(() => {});
     const vars = [
       c.demo ? "let g:hv_local=1" : `let g:hv_host=${vimStr(sshAlias(vm))}`,
       `let g:hv_name=${vimStr(vm)}`,
@@ -161,9 +196,9 @@ export async function openEditor(vm) {
       tools.fd ? `let g:hv_fd=${vimStr(tools.fd)}` : null,
       `set background=${isLight(theme()) ? "light" : "dark"}`,
     ].filter(Boolean).join(" | ");
-    const cwd = c.demo ? ["--cwd", winPath(c.root)] : [];
+    const cwd = c.demo ? ["--cwd", String(c.root)] : [];
     const r = await hc(["run", "--bg", "--json", "--name", c.name, "--no-parent", "--outlive-parent", ...cwd, "--",
-      tools.nvim, "--listen", c.pipe, "-u", winPath(initPath()), "--cmd", vars]).catch((e) => ({ stdout: "", stderr: String(e) }));
+      tools.nvim, "--listen", c.pipe, "-u", String(initPath()), "--cmd", vars]).catch((e) => ({ stdout: "", stderr: String(e) }));
     t = parseJson(r.stdout);
     if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, err: (r.stderr || "Could not start Neovim").trim(), at: Date.now() }); return; }
   }
@@ -207,17 +242,16 @@ export async function gotoPath(vm, path) {
   await editorAction(vm, `HvOpen([[${safeP}]])`);
 }
 
-// Installs Neovim + Git + ripgrep with winget, shown in the editor block.
+// Installs Neovim + Git + ripgrep (winget on Windows, Homebrew on macOS), shown in the editor block.
 export async function installNvim(vm) {
   setShared("mp.vmterm", { vm, state: "connecting", editor: true, label: "Installing Neovim…", at: Date.now() });
   const name = "ed-install";
   await hc(["rm", name]).catch(() => {});
-  const wg = (id) => `winget install -e --id ${id} --accept-source-agreements --accept-package-agreements`;
-  const w = (id, cmd) => `(where ${cmd} >nul 2>nul || ${wg(id)})`;
-  const script = [wg("Neovim.Neovim"), w("Git.Git", "git"), w("BurntSushi.ripgrep.MSVC", "rg")].join(" & ");
-  const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", "cmd.exe", "/d", "/c", script]).catch(() => ({ stdout: "" }));
+  const argv = installCommand(hostOs(), "editor");
+  if (!argv) { setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, err: "Install Neovim, Git and ripgrep with your package manager, then reopen the editor.", at: Date.now() }); return; }
+  const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", ...argv]).catch(() => ({ stdout: "" }));
   const t = parseJson(r.stdout);
-  if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, err: "Could not start winget.", at: Date.now() }); return; }
+  if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, err: "Could not start the installer.", at: Date.now() }); return; }
   await bindBlocks([barBlock(vm), termBlock("mp-vmterm-term", { terminal: t.address })], { gap: 8 });
   for (let i = 0; i < 300; i++) {
     await sleepMs(2000);
@@ -228,7 +262,7 @@ export async function installNvim(vm) {
   }
 }
 
-// Installs ripgrep (fast project search) with winget in the terminal slot under the editor.
+// Installs ripgrep (fast project search) with the system's package manager in the terminal slot under the editor.
 let rgInstalling = false;
 export async function installRipgrep(vm) {
   if (rgInstalling) return;
@@ -236,10 +270,11 @@ export async function installRipgrep(vm) {
   try {
     const name = "ed-rg-install";
     await hc(["rm", name]).catch(() => {});
-    const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", "cmd.exe", "/d", "/c",
-      "winget install -e --id BurntSushi.ripgrep.MSVC --accept-source-agreements --accept-package-agreements & ping -n 3 127.0.0.1 >nul"]).catch(() => ({ stdout: "" }));
+    const argv = installCommand(hostOs(), "ripgrep");
+    if (!argv) { toast("Could not install ripgrep", `Install it by hand: ${installHint(hostOs())}`, "error"); return; }
+    const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", ...argv]).catch(() => ({ stdout: "" }));
     const t = parseJson(r.stdout);
-    if (!t?.address) { toast("Could not start winget", "Install ripgrep by hand: winget install BurntSushi.ripgrep.MSVC", "error"); return; }
+    if (!t?.address) { toast("Could not start the installer", `Install ripgrep by hand: ${installHint(hostOs())}`, "error"); return; }
     const ed = await liveTerm(ctxFor(vm).name);
     await blocks(vm, ed ? { terminal: ed.address } : { mod: MOD, props: { role: "vmterm-empty" } }, t.address);
     for (let i = 0; i < 150 && await liveTerm(name); i++) await sleepMs(2000);
@@ -248,7 +283,7 @@ export async function installRipgrep(vm) {
       // Tell the running editor where rg is (its PATH is from before the install).
       await sendKeys(vm, `<Cmd>lua HvSetTool('rg', [[${tools.rg}]])<CR>`);
       toast("ripgrep installed", "Ctrl+P and project search now use it.");
-    } else toast("ripgrep is not installed", "winget did not finish; try again or install it by hand.", "error");
+    } else toast("ripgrep is not installed", "The installer did not finish; try again or install it by hand.", "error");
     await hc(["rm", name]).catch(() => {});
     const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
     await blocks(vm, ed ? { terminal: ed.address } : { mod: MOD, props: { role: "vmterm-empty" } }, sh);
@@ -436,7 +471,7 @@ export class EditorBar {
         .text_size(T.text.xs).text_color(t.muted).bg(t.raised).border_1().border_color(t.border).tooltip("First start: downloading the editor plugins (about 30 s). The editor continues by itself.")
         .child(svg(icon("loader")).size(T.icon.sm).text_color(t.accent).loop("opacity", { from: 0.35, to: 1, period: 1000 }))
         .child("Setting up editor plugins…")))
-      .when(this.rg === false, (el) => el.child(btn("mp-ed-rg", "plus", "ripgrep", () => installRipgrep(vm), { tip: "Install ripgrep (winget) for fast Ctrl+P and project search" })))
+      .when(this.rg === false, (el) => el.child(btn("mp-ed-rg", "plus", "ripgrep", () => installRipgrep(vm), { tip: "Install ripgrep for fast Ctrl+P and project search" })))
       .child(btn("mp-ed-files", "sidebar", "Files", () => editorAction(vm, "HvAction('tree')"), { tip: "Toggle the file tree (Ctrl+B) · Ctrl+P finds a file" }))
       .child(btn("mp-ed-search", "search", "Search", () => editorAction(vm, "HvAction('grep')"), { tip: "Search in all files (Ctrl+Alt+F) · Ctrl+F finds in the file" }))
       .child(btn("mp-ed-cmds", "list", "Commands", () => editorAction(vm, "HvAction('commands')"), { tip: "All editor commands: git, code, replace, go to line… (Ctrl+Alt+P)" }))

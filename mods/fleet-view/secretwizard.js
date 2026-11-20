@@ -4,7 +4,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { theme, closeOverlay, exec } from "herdr";
-import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects } from "./lib.js";
+import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, openPath } from "./lib.js";
 import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import { kbd } from "./ide.js";
 
@@ -30,7 +30,7 @@ function rowsN(id, items, n = 5) {
   return v_flex().id(id).w_full().gap(8).children(out);
 }
 export function openDocs(url) {
-  exec("explorer.exe", [url]).catch(() => toast("Could not open the link", url, "error"));
+  openPath(url).catch(() => toast("Could not open the link", url, "error"));
 }
 
 export class SecretWizard {

@@ -361,6 +361,11 @@ describe("spacedocks screen (plan task 78)", () => {
     );
     expect(built.title).toBe("Spacedocks");
     expect(built.rows.map((r) => [r.level, r.label, r.fleet])).toEqual([
+      [
+        1,
+        "sector offline-box unreachable: sector is disconnected",
+        "offline-box",
+      ],
       [1, "This fleet", "local"],
       [2, "mac-app", "local"],
       [2, "shared-repo", "local"],
@@ -556,6 +561,11 @@ describe("spacedocks screen (plan task 78)", () => {
       "projects",
     );
     expect(built.rows.map((r) => [r.level, r.label, r.fleet])).toEqual([
+      [
+        1,
+        "sector offline-box unreachable: sector is disconnected",
+        "offline-box",
+      ],
       [1, "This fleet", "local"],
       [2, "shared-repo", "local"],
       [2, "win-app", "local"],
