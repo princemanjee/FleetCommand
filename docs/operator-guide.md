@@ -1,0 +1,593 @@
+# FleetCommand Operator Guide
+
+This guide covers installing FleetCommand on Windows and macOS, commissioning a repository, daily operations, commanding another Sector's fleet, moving shared services (StarFleet Command and Memory Alpha) between Sectors, and recovering from crashes or deleted state. A fresh user account can follow only this guide to reach a dispatched Commander.
+
+---
+
+## 1. Prerequisites and Install
+
+### Requirements
+
+Install these tools on each Sector (machine) that will run a fleet:
+
+| Tool | Requirement | Check |
+| --- | --- | --- |
+| Git | 2.20 or newer | `git --version` |
+| Herdr (`herdr-app` and `hc`) | Installed, with `hc` on `PATH` | `hc --version` |
+| Agent harness | Claude Code (`claude`) or Codex (`codex`), signed in | `claude --version` or `codex --version` |
+| `fleetctl` | Release binary or source checkout with Bun | `fleetctl --version` |
+
+### Install `fleetctl`
+
+**Option A — Release binary (no Bun or Node required on the target machine):**
+
+1. Copy the release artifact for your system together with the `layouts/`, `mods/`, and `themes/` folders that sit beside it in `dist/`:
+   - **Windows x64:** `dist/fleetctl-windows-x64.exe` → rename to `fleetctl.exe` in a folder on `PATH` (for example `%LOCALAPPDATA%\Programs\fleetctl\`).
+   - **macOS arm64:** `dist/fleetctl-macos-arm64` → rename to `fleetctl` in a folder on `PATH` (for example `~/.local/bin/`) and mark executable (`chmod +x ~/.local/bin/fleetctl`).
+2. Keep `layouts/`, `mods/`, and `themes/` in the same folder as the binary so `fleetctl install ui` finds them automatically (or pass `--ui-dir <dir>`).
+
+**Option B — Build from source (requires Bun):**
+
+```sh
+bun install
+bun run release && bun run release:verify
+```
+
+To run directly from a source checkout without compiling, substitute `bun run fleetctl` wherever this guide writes `fleetctl`.
+
+### Verify `fleetctl` on `PATH`
+
+Confirm `fleetctl` resolves to FleetCommand and that no unrelated `fleetctl` precedes it on `PATH`:
+
+- **Windows (PowerShell):**
+  ```powershell
+  where.exe fleetctl
+  fleetctl --version
+  ```
+- **macOS (zsh):**
+  ```sh
+  which -a fleetctl
+  fleetctl --version
+  ```
+
+### Where FleetCommand stores its state (Fleet Home)
+
+Each Sector is its own fleet (decision D17) with a per-user fleet home:
+
+| Platform | Default Fleet Home |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\FleetCommand` (fallback `~/AppData/Local/FleetCommand`) |
+| macOS | `~/Library/Application Support/FleetCommand` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/fleetcommand` |
+
+Set `FLEET_HOME` to override this location on any platform (useful for isolated tests or a clean onboarding check). Confirm the active path at any time with:
+
+```sh
+fleetctl fleet home
+```
+
+### Start Herdr and check `herdr-core`
+
+`fleetctl` never starts or stops `herdr-core`. Open `herdr-app` (which starts `herdr-core` automatically) or start the core directly:
+
+```sh
+hc server start
+fleetctl hc status
+```
+
+`fleetctl hc status` prints the running core's version and exits `0`. If no core is running, it exits `1` with `core_not_running`.
+
+### Install the FleetView UI layout and mods
+
+Install the packaged `fleet-view` layout, mod, themes (`hyper-view-dark`, `hyper-view-light`), and keybindings into the Herdr home (`~/.config/herdr-app`, overridable via `HERDR_APP_HOME` or `--home`):
+
+```sh
+fleetctl install ui
+```
+
+- Existing layouts, mods, and themes are kept untouched unless you pass `--force`.
+- Missing keybindings are added to `keys.json`; conflicting bindings prompt before replacing (or replace automatically with `--force`).
+- `fleetctl install ui` automatically runs `herdr-app check` on the installed mod and exits non-zero if `herdr-app` is missing or the check fails. (Set `HERDR_APP_PATH` if `herdr-app` is installed in a non-standard path.)
+- Switch the open Herdr window to FleetView with `Ctrl+Shift+L` → `fleet-view`, or from the command line:
+
+```sh
+herdr-app do layout.switch --name fleet-view
+```
+
+If you are migrating from HyperView and want `hp` shims beside `fleetctl`, optionally run:
+
+```sh
+fleetctl hp install
+```
+
+---
+
+## 2. Commissioning a Repository and Dispatching Your First Commander
+
+A **spacedock** is a git repository commissioned for FleetCommand. Every repository needs at least one git commit before commissioning.
+
+### Step 1: Commission the repository
+
+From inside the repository (or pass its path):
+
+```sh
+fleetctl commission
+```
+
+This creates `.fleet/` at the repository root (`ops.toml`, `ships/`, `spacedock/`, `ledger/`, `palace/`), adds `/.fleet/` to the repository's local git exclude file (so `git status --porcelain` stays clean), registers the spacedock in the fleet home, and mirrors the charter into the fleet home.
+
+### Step 2: Review and validate the charter
+
+Check the generated `.fleet/ops.toml` (see `examples/ops.toml` for all supported keys and defaults):
+
+```sh
+fleetctl charter check
+fleetctl doctor
+fleetctl spacedock ls
+```
+
+Key settings in `.fleet/ops.toml`:
+
+- `name`, `sector`: spacedock name and hosting Sector.
+- `[ship]`: `default_class` (`claude-code` or `codex`), `default_shell`, `big_task_threshold` (default `3`; Ships at or above this task count get a Captain), `default_budget_usd`.
+- `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
+- `[berth]`: `location` (default `.fleet/spacedock`, where Commander git worktrees live).
+- `[verify]`: `check` (optional one-line verification command for pull requests).
+- `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`) and `local_down` (`fallback` or `hold`).
+
+### Step 3: Initialize a plan and add a Task
+
+Create an empty plan store and add a Planet (`epic`), Space Station (`feature`), Ship (`sprint`), and Task:
+
+```sh
+fleetctl plan init
+fleetctl plan add --level epic --title "Initial Milestone"
+fleetctl plan add --level feature --parent P1 --title "Core Setup"
+fleetctl plan add --level sprint --parent P1.SS1 --title "First Ship"
+fleetctl task add --parent P1.SS1.SH1 --title "Verify workspace" --desc "Inspect the repository and confirm tests pass."
+```
+
+(Alternatively, import an existing plan JSON file with `fleetctl plan import <file>`, or import projects from an existing firstmate home read-only first with `fleetctl import firstmate <home> --dry-run` and then `fleetctl import firstmate <home>`.)
+
+### Step 4: Launch the Ship and dispatch a Commander
+
+Launch the Ship (creates integration branch `fleet/ship/sprint-P1.SS1.SH1` without touching your checked-out working tree):
+
+```sh
+fleetctl ship launch P1.SS1.SH1
+```
+
+Dispatch a Commander for the Task:
+
+```sh
+fleetctl dispatch P1.SS1.SH1.T1
+```
+
+Useful dispatch options:
+
+- `--kind build|scout`: `build` (default) changes code; `scout` produces findings only.
+- `--class claude-code|codex`: override the charter's `ship.default_class`.
+- `--model <id>`: pick a specific model.
+- `--no-window`: skip renaming the Herdr space/tab (for headless runs).
+
+Confirm the Commander is running in its isolated berth (`.fleet/spacedock/cmd-P1.SS1.SH1.T1`) and that the main checkout (the Planetary Surface) is untouched:
+
+```sh
+fleetctl agent ls
+fleetctl berth ls
+git status --porcelain
+```
+
+---
+
+## 3. Daily Use
+
+### Starting headquarters (First Mate and watcher)
+
+Launch or focus the First Mate terminal (with `AGENTS.md` loaded) and make sure the background watcher is running:
+
+```sh
+fleetctl hq
+```
+
+You can also manage the watcher directly:
+
+```sh
+fleetctl watch --background
+fleetctl watch status
+fleetctl watch stop
+```
+
+The watcher follows herdr-core events and every registered spacedock's ledger, delivers wakes to the First Mate only on actionable reports (`blocked`, `needs-decision`, `done`, `failed`), runs Vice Admiral health checks, raises OS alerts for blocked work (disable with `FLEETCTL_NO_ALERTS=1`), and runs supervisor checks even when the Herdr window is closed.
+
+### Checking bearings and fleet status
+
+```sh
+fleetctl bearings            # open decisions, held Ships, and work across spacedocks
+fleetctl board               # tactical board: Planets, Space Stations, Ships, velocity, Targets
+fleetctl topology            # every reachable fleet, spacedock, Ship, and agent
+fleetctl ship ls             # launched Ships, commanding officers, and hold state
+fleetctl agent ls            # live Commander/Captain/Fighter terminals
+fleetctl plan health         # Vice Admiral readiness, gate status, and drift
+fleetctl report daily        # daily summary of tasks, reports, ledger, and usage
+fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, ship, rank, or task
+```
+
+### Steering Commanders, decisions, Captains, and Fighters
+
+- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts):
+  ```sh
+  fleetctl inbox send <task-id> "Keep scope to src/auth.ts only."
+  fleetctl inbox list <task-id>
+  fleetctl inbox ack <task-id> 1
+  ```
+- **Watch live core events** (read-only):
+  ```sh
+  fleetctl events --timeout 10
+  ```
+- **Commander status reports** (run by the Commander from its berth):
+  ```sh
+  fleetctl report working "Running unit tests"
+  fleetctl report blocked "Need API schema choice" --key schema-choice
+  fleetctl report resolved "Using v2 schema" --key schema-choice
+  fleetctl report done "Implemented and verified"
+  ```
+- **Hold and answer decisions for the Fleet Admiral:**
+  ```sh
+  fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --option "JSON" --reasons "Matches ops.toml"
+  fleetctl hold list
+  fleetctl hold answer <hold-id> --option 1 --words "Use TOML"
+  fleetctl hold defer <hold-id> --until 2026-12-01
+  ```
+- **Big Ships (Captains):** a Ship with at least `ship.big_task_threshold` Tasks (or launched with `--captain`) is commanded by a Captain:
+  ```sh
+  fleetctl captain start <sprint-id>
+  fleetctl captain send <sprint-id> "Prioritize T1 before T2"
+  fleetctl captain stop <sprint-id>
+  ```
+- **Fighters (Lieutenants):** a Commander can launch a child Fighter on a Target (`item`) with advisory file reservations:
+  ```sh
+  fleetctl fighter launch --target <target-id>
+  fleetctl fighter ls
+  fleetctl fighter reservations
+  fleetctl fighter accept --target <target-id>
+  ```
+
+### Landing work and tearing down berths
+
+Never merge without the Fleet Admiral's explicit word.
+
+**Local Ship landing:**
+
+```sh
+fleetctl ship merge <task-id>                      # merge Commander branch into Ship branch (no checkout)
+fleetctl ship signoff <sprint-id> "Approved to land"
+fleetctl ship land <sprint-id>                     # fast-forward lands Ship branch onto default branch
+```
+
+**Pull-request workflow (GitHub via `gh`, local verification on both Sectors):**
+
+```sh
+fleetctl pr create --ship <sprint-id>              # or --task <task-id>
+fleetctl pr verify --ship <sprint-id>
+fleetctl pr list
+fleetctl pr approve --ship <sprint-id>
+fleetctl pr merge --ship <sprint-id>
+```
+
+**Tear down a finished Commander:**
+
+```sh
+fleetctl teardown <task-id>
+```
+
+Teardown saves the Commander's report to `.fleet/reports/<task>.json`, files it to Memory Alpha if configured, closes the terminal, removes the worktree berth, and keeps the `fleet/cmd/<task>` branch. It refuses if there are uncommitted changes, unmerged commits, or no `done` report; pass `--force` only when explicitly discarding work.
+
+### Secrets without command-line exposure
+
+Secrets live in the OS secret store (Windows Credential Manager / macOS Keychain); the fleet home stores metadata only:
+
+```sh
+fleetctl secret set github-token -          # reads value from stdin
+fleetctl secret list
+fleetctl run --secret github-token=GH_TOKEN -- gh api user
+fleetctl git --secret github-token -- fetch origin
+```
+
+### Model routing (StarFleet Command) and Memory Alpha (quick reference)
+
+- **StarFleet Command (OmniRoute):**
+  ```sh
+  fleetctl route detect
+  fleetctl route harden
+  fleetctl route start
+  fleetctl route use own                     # or: fleetctl route use <sector>
+  fleetctl route sync
+  fleetctl route shield
+  fleetctl route status
+  ```
+- **Memory Alpha (MemPalace):**
+  ```sh
+  fleetctl memory designate <sector>
+  fleetctl memory adopt
+  fleetctl memory hub start
+  fleetctl memory status
+  fleetctl memory sitrep
+  fleetctl memory search <star-sector> "<phrase>"
+  ```
+
+---
+
+## 4. Commanding Another Fleet
+
+Each Sector (machine) runs its own independent fleet—with its own fleet home, spacedocks, ledger, watcher, and First Mate—so it keeps working while other Sectors are offline.
+
+### Step 1: Connect Sectors in `herdr-core`
+
+Import SSH hosts from `~/.ssh/config` into `herdr-core` (preview first with `--dry-run`):
+
+```sh
+fleetctl sector import --dry-run
+fleetctl sector import
+fleetctl sector ls
+```
+
+(Or add a machine directly with `hc machine add`.)
+
+### Step 2: List reachable fleets
+
+```sh
+fleetctl fleet ls
+```
+
+`fleetctl fleet ls` shows `local` plus every connected Sector whose own `fleetctl --version` answers. A Sector with a mismatched `fleetctl` version is listed as incompatible and is never commanded until both Sectors run the same version.
+
+### Step 3: Run any command in another fleet
+
+Prefix any `fleetctl` command with `--fleet <sector>` (and `--fleet-cwd <path>` when the command needs a remote repository directory):
+
+```sh
+fleetctl --fleet windows spacedock ls
+fleetctl --fleet windows bearings
+fleetctl --fleet windows agent ls
+fleetctl --fleet windows watch status
+fleetctl --fleet windows --fleet-cwd <remote-repo> ship launch P1.SS1.SH1
+fleetctl --fleet windows --fleet-cwd <remote-repo> dispatch P1.SS1.SH1.T1
+fleetctl --fleet windows hq
+```
+
+The command runs on the target Sector's own `fleetctl` over `herdr-core`'s `machine.exec`, returning its exact stdout, stderr, and exit code.
+
+To inspect every fleet in one tree (or view them in FleetView's sidebar and Fleet topology panel):
+
+```sh
+fleetctl topology
+```
+
+To run an arbitrary non-`fleetctl` command on a Sector without opening a terminal:
+
+```sh
+fleetctl exec --on <sector> -- git --version
+```
+
+---
+
+## 5. Moving StarFleet Command or Memory Alpha to Another Sector
+
+### Moving StarFleet Command with `fleetctl migrate`
+
+`fleetctl migrate starfleet-command --to <sector>` moves OmniRoute from its current Sector to `<sector>` with checksum and SQLite row-count verification, keeping the old copy stopped and intact until you confirm.
+
+**Prerequisites:**
+
+- Destination Sector is connected in `herdr-core` with the same `fleetctl` version.
+- `omniroute` is installed on the destination at the same or newer version (`omniroute --version`).
+- Destination disk has at least the source data folder size + 10% + 16 MiB free.
+- Source has all four access checks turned on (`fleetctl route harden`) and `API_KEY_SECRET` present.
+
+**Step 1: Dry run**
+
+```sh
+fleetctl migrate starfleet-command --to <sector> --dry-run
+```
+
+Inspect every planned step and resolve any reported blockers. `--dry-run` changes nothing and exits `1` if the move would be refused.
+
+**Step 2: Run the move**
+
+```sh
+fleetctl migrate starfleet-command --to <sector>
+```
+
+In order, `fleetctl migrate` will:
+1. Hold active Ships on every fleet using the service (`ship.held`).
+2. Stop StarFleet Command on the source Sector.
+3. Stream its data folder (`~/.omniroute` or `DATA_DIR`) in 512 KiB chunks into a staging directory on the destination.
+4. Transfer `API_KEY_SECRET` (and `STORAGE_ENCRYPTION_KEY` when set) via stdin/stdout into the destination's OS secret store and `.env`.
+5. Compare every file's SHA-256, an overall manifest checksum, and the row count of every table in every SQLite database (rolling back automatically if anything differs).
+6. Promote the staged folder (moving any pre-existing folder aside to `<data>.pre-migrate-<timestamp>`).
+7. Start StarFleet Command on the destination with access checks verified on.
+8. Update `starfleet_command_sector` (and SSH tunnel transport for remote fleets) on every reachable fleet and name any unreachable fleet that must be switched once back online.
+9. Resume the held Ships.
+
+**Step 3: Verify**
+
+```sh
+fleetctl route status
+fleetctl --fleet <other-sector> route status
+```
+
+**Step 4: Undo or finalize**
+
+- To **roll back** to the source Sector (stops the new copy, restarts the source, restores each fleet's previous settings, resumes Ships):
+  ```sh
+  fleetctl migrate --undo
+  ```
+- Once satisfied, **remove the old source data folder** (asks for confirmation unless `--yes` is passed; `--undo` is no longer available afterwards):
+  ```sh
+  fleetctl migrate --finish
+  ```
+
+**Cloning instead of moving (one StarFleet Command per Sector):**
+
+To set up a second independent StarFleet Command on `<sector>` while keeping the source running for its own fleet:
+
+```sh
+fleetctl migrate starfleet-command --copy --to <sector>
+```
+
+### Moving Memory Alpha to another Sector
+
+`fleetctl migrate` currently automates `starfleet-command` only. To move Memory Alpha (MemPalace) safely to `<dest-sector>` with zero data loss and single-writer guarantees, use the built-in `fleetctl memory` backup and designation commands:
+
+1. **Back up the archive from the current hosting Sector (`<src-sector>`) to `<dest-sector>`** (this pauses the hub, transfers changed files in chunks with SHA-256 verification into `<dest-fleet-home>/memory-alpha-backup/data/`, and restarts the hub):
+   ```sh
+   fleetctl --fleet <src-sector> memory backup --to <dest-sector>
+   fleetctl --fleet <src-sector> memory backup status
+   ```
+   (Run `fleetctl memory backup --to <dest-sector>` directly if you are already on `<src-sector>`.)
+2. **Place the verified backup into MemPalace's archive path on `<dest-sector>`** (for example `~/.mempalace/palace` or the directory named by `MEMPALACE_PALACE_PATH`) and store the shared hub bearer token on `<dest-sector>` via stdin:
+   ```sh
+   fleetctl --fleet <dest-sector> secret set memory-alpha-token -
+   ```
+3. **Stop the old hub and release the writer lock on `<src-sector>`** so two hubs never write to separate archives:
+   ```sh
+   fleetctl --fleet <src-sector> memory writer release
+   ```
+   Close the old `mempalace` hub terminal in `<src-sector>` (`fleetctl --fleet <src-sector> agent ls` / `hc kill` on the hub terminal).
+4. **Designate `<dest-sector>` on every fleet:**
+   ```sh
+   fleetctl memory designate <dest-sector>
+   fleetctl --fleet <other-sector> memory designate <dest-sector>
+   ```
+5. **Adopt the archive and start the one hub on `<dest-sector>`:**
+   ```sh
+   fleetctl --fleet <dest-sector> memory adopt --archive <dest-archive-path>
+   fleetctl --fleet <dest-sector> memory hub start
+   ```
+6. **Verify connectivity and flush any entries queued during the cutover** on every fleet:
+   ```sh
+   fleetctl memory route
+   fleetctl memory status
+   fleetctl memory sitrep
+   fleetctl memory flush
+   ```
+7. **Keep the old archive as a fallback** until confirmed healthy, and schedule reverse backups from `<dest-sector>` back to `<src-sector>`:
+   ```sh
+   fleetctl --fleet <dest-sector> memory backup schedule 12
+   ```
+
+---
+
+## 6. Recovery
+
+### After a `herdr-core` restart or machine reboot
+
+A core restart preserves terminal records and labels, but running programs stop (terminals return as `finished` with reason `server_stop`).
+
+1. Start `herdr-core` again (`herdr-app` or `hc server start`) and confirm with `fleetctl hc status`.
+2. In each commissioned spacedock, rebuild the map of Tasks to terminals and berths:
+   ```sh
+   fleetctl recover
+   ```
+   `recover` classifies every Task as `live`, `lost` (dispatched, never torn down, no live terminal), or `orphan`, shows the last report, and prints the exact next command.
+3. For each `lost` Commander, clear the finished terminal and berth (its branch `fleet/cmd/<task>` and commits stay), then dispatch it again to resume on that branch:
+   ```sh
+   fleetctl teardown <task-id> --force
+   fleetctl dispatch <task-id>
+   ```
+   (Omit `--force` if the Commander had already committed, merged, and reported `done`.)
+4. Restart the First Mate and background watcher:
+   ```sh
+   fleetctl hq
+   ```
+   The watcher automatically clears stale lock files (> 30 s old) and resumes each spacedock's ledger from its saved byte offset.
+
+### After a `git clean` or damaged `.fleet/` folder
+
+`fleetctl commission` mirrors the charter and event ledger (and bridge logs) into the fleet home. If `git clean -fdx` or a manual edit damages `.fleet/`:
+
+```sh
+fleetctl doctor
+fleetctl doctor --fix
+```
+
+`doctor --fix` restores `.fleet/ops.toml` and `.fleet/ledger/events.jsonl` byte-identically from the fleet home mirror, re-creates missing `.fleet/` subdirectories, re-adds `/.fleet/` to git's local exclude file, and prunes orphan worktree entries (`git worktree prune`) without deleting any branches.
+
+### Stuck, silent, or looping Commanders
+
+1. Check live status and supervisor state:
+   ```sh
+   fleetctl agent ls
+   fleetctl watch supervisor
+   fleetctl inbox list <task-id>
+   ```
+2. Send a course correction through the steering inbox (never type into the terminal directly):
+   ```sh
+   fleetctl inbox send <task-id> "Stop retrying that command; report blocked with the error."
+   ```
+3. If the supervisor paused auto-restarts after 3 restarts in 15 minutes, clear the counter once fixed:
+   ```sh
+   fleetctl watch reset-restarts <spacedock>/<agent>
+   ```
+4. If the Commander is wedged, tear it down (`fleetctl teardown <task-id> --force`) and re-dispatch (`fleetctl dispatch <task-id>`).
+
+### StarFleet Command outage or Ship budget shield hold
+
+- **Gateway unreachable:** check `fleetctl route status` and `fleetctl route check`. The `cause` names the fault (`sector-offline`, `tunnel-closed`, `transport-down`, or `service-down`). The First Mate stays reachable on its own login. Reopen a closed tunnel (`fleetctl route tunnel`) or restart the gateway (`fleetctl route start`); once `/api/health` answers, the watcher automatically resumes all held Ships.
+- **Budget shield reached:** `fleetctl bearings` and `fleetctl ship ls` show the held Ship, limit reached, and UTC reset time. Either wait for the UTC window reset (the watcher resumes automatically) or raise the budget and resume:
+  ```sh
+  fleetctl ship resume <sprint-id> --budget <new-usd>
+  ```
+
+### Memory Alpha unreachable
+
+Filings automatically queue in `<fleet-home>/ledger/memory-queue.jsonl` when the hub cannot be reached. Inspect and flush once the hub or SSH link is back:
+
+```sh
+fleetctl memory status
+fleetctl memory queue
+fleetctl memory flush
+```
+
+### Removing a moved or retired spacedock
+
+- If a spacedock folder was deleted or moved on disk, remove its stale registry entry and mirror:
+  ```sh
+  fleetctl spacedock rm <name-or-path>
+  ```
+- To retire a spacedock cleanly while keeping the git repository and its branches intact:
+  ```sh
+  fleetctl decommission [path]
+  ```
+  (Pass `--force` only if discarding uncommitted or unmerged berth work.)
+
+---
+
+## 7. Fresh-Account Onboarding Checklist
+
+Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP_HOME`, new git repository) to verify that following only this guide reaches a live dispatched Commander.
+
+| # | Step | Command | Expected outcome |
+| --- | --- | --- | --- |
+| 1 | Verify `fleetctl` | `fleetctl --version` | Prints semantic version (e.g. `0.1.0`), exit `0` |
+| 2 | Verify `herdr-core` | `fleetctl hc status` | Prints core version, exit `0` |
+| 3 | Install FleetView UI | `fleetctl install ui` | Installs `fleet-view` layout, mod, themes, merges `keys.json`, `herdr-app check` exits `0` |
+| 4 | Create/enter git repo | `git init` + initial commit | Clean git repository (`git status --porcelain` empty) |
+| 5 | Commission spacedock | `fleetctl commission` | Creates `.fleet/` silo, exclude entry, and fleet-home registry/mirror |
+| 6 | Validate charter & health | `fleetctl charter check && fleetctl doctor` | Prints `charter ok: ...` and `doctor ok: ...` |
+| 7 | Confirm registry | `fleetctl spacedock ls` | Lists the commissioned spacedock |
+| 8 | Build initial plan | `fleetctl plan init`, add `P1`, `P1.SS1`, `P1.SS1.SH1`, and task `P1.SS1.SH1.T1` | Plan items created; `fleetctl task show P1.SS1.SH1.T1` prints the Task |
+| 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
+| 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
+| 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`idle`/`working`), berth `in-use`, `git status --porcelain` empty |
+| 12 | Report & clean up (optional) | `fleetctl report done "..."` (in berth) + `fleetctl teardown P1.SS1.SH1.T1` | Terminal and berth removed cleanly; branch `fleet/cmd/P1.SS1.SH1.T1` retained |
+
+### Recorded Checklist Runs
+
+The automated cross-platform checklist test is `bun test test/operator-guide.test.ts` (uses a fresh temporary `FLEET_HOME`, fresh `HERDR_APP_HOME`, scratch git repository, and a private `herdr-core` session with the built-in stand-in harness so it never touches the default core or spends model tokens).
+
+| Platform | Date (UTC) | Status | Environment & Notes |
+| --- | --- | --- | --- |
+| macOS (arm64) | 2026-11-20 | PASS (12 of 12 steps) | `fleetctl 0.1.0`, `hc 0.1.21`, `herdr-app 0.1.16`, `git 2.50.1`; fresh `FLEET_HOME`, fresh `HERDR_APP_HOME`, fresh git repository, private `herdr-core` session with the built-in stand-in harness (`bun test test/operator-guide.test.ts` and `herdr-app check mods/fleet-view`) |
+| Windows (x64) | Pending | Pending | Cross-platform test `test/operator-guide.test.ts` is ready; run `bun test test/operator-guide.test.ts` on the Windows Sector (or `bun run verify:sectors`) and record the result here |
