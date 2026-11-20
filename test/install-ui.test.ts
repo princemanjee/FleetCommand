@@ -642,7 +642,7 @@ describe("install ui: pure pieces", () => {
     expect(
       findHerdrApp({
         platform: p.platform,
-        env: { PATH: dir },
+        env: { PATH: dir, PATHEXT: ".cmd" },
         includeDefault: false,
       }),
     ).toBe(file);
