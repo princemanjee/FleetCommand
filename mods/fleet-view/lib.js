@@ -673,7 +673,7 @@ export async function connectVm(vm) {
   await bindTerminalBlock({ terminal: t.address });
   run("pane.focus", { terminal: t.address });
 }
-function sleepMs(ms) { return exec("powershell.exe", ["-NoProfile", "-Command", `Start-Sleep -Milliseconds ${ms}`], { timeout: ms + 5000 }).catch(() => null); }
+function sleepMs(ms) { return exec(fleetctlBin(), ["screen", "sleep", String(ms)], { timeout: ms + 5000 }).catch(() => null); }
 
 // Installs the SSH key on a machine in the same full-size block as its terminal: you type the
 // password once, and when it succeeds the machine's terminal opens. No Herdr space needed.

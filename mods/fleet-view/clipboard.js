@@ -3,7 +3,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, readTextFile, writeTextFile } from "herdr";
+import { readTextFile, writeTextFile } from "herdr";
 import { DEMO_CLIPS } from "./demo.js";
 import { relTime, emptyLine, trackHover, hovered, kbd } from "./ide.js";
 import { demo, herdrHome, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
@@ -26,34 +26,15 @@ export async function changeClips(fn) {
   return false;
 }
 
-// Local UTF-8 base64 for the Windows-only Set-Clipboard helper below.
-const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function b64(str) {
-  const s0 = String(str);
-  const out = [];
-  for (let i = 0; i < s0.length; i++) {
-    let c = s0.charCodeAt(i);
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s0.length) {
-      const d = s0.charCodeAt(i + 1);
-      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
-    }
-    if (c < 0x80) out.push(c);
-    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-  }
-  let s = "";
-  for (let i = 0; i < out.length; i += 3) {
-    const n = (out[i] << 16) | ((out[i + 1] ?? 0) << 8) | (out[i + 2] ?? 0);
-    s += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < out.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < out.length ? B64[n & 63] : "=");
-  }
-  return s;
-}
-
-export async function copyText(text) {
-  const script = `Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(text)}')))`;
-  const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { timeout: 10000 }).catch(() => null);
-  return r?.code === 0;
+// Herdr's own clipboard: `write_to_clipboard` on a view's context. A view hands its context over
+// once (rememberCx); callers that have one of their own pass it.
+let lastCx = null;
+export const rememberCx = (cx) => { if (cx) lastCx = cx; };
+export async function copyText(text, cx) {
+  try {
+    (cx ?? lastCx).write_to_clipboard(String(text));
+    return true;
+  } catch { return false; }
 }
 
 const KIND_STYLE = { prompt: ["#8aa4c8", "bot"], note: ["#d4a35a", "list"], command: ["#79b8b0", "terminal"], link: ["#6f9fd0", "globe"] };
@@ -82,7 +63,7 @@ export function clipboardView(ws, t, openForm) {
         .child(c.text))
       // Copy is the primary action (Enter); Edit / Delete are icon buttons shown on hover.
       .child(h_flex().h(T.h.btnSm).gap(T.sp.xs).items_center()
-        .child(button(t, `mp-clip-copy-${c.id}`, "Copy", (_e, cx) => cx.spawn(async () => toast((await copyText(c.text)) ? "Copied" : "Copy failed", c.title, "success")), { small: true, iconName: "copy" }))
+        .child(button(t, `mp-clip-copy-${c.id}`, "Copy", (_e, cx) => cx.spawn(async (cx) => toast((await copyText(c.text, cx)) ? "Copied" : "Copy failed", c.title, "success")), { small: true, iconName: "copy" }))
         .when(hot, (el) => el.child(kbd(t, "Enter")))
         .child(div().flex_1())
         .when(hot, (el) => el

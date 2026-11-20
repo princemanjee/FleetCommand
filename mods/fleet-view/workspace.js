@@ -17,7 +17,7 @@ import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview } from "./vmview.js";
 import { secretsView, settingsView } from "./secrets.js";
-import { clipboardView, loadClips, changeClips } from "./clipboard.js";
+import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { mailboxView } from "./mailbox.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
@@ -172,6 +172,7 @@ export class Workspace {
   }
 
   render(cx) {
+    rememberCx(cx);
     const t = theme();
     const v = view();
     if (this.key(v) !== this.loadedKey && this.wanted !== this.key(v)) { this.wanted = this.key(v); this.reload(cx); }

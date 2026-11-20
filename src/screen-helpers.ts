@@ -1,0 +1,315 @@
+// Helpers the fleet-view screens call through `fleetctl screen ...`, so the mod needs no
+// platform-specific script (plan task 77). Standard library only; paths from the path module.
+//
+//   screen activity <request.json> <response.txt>
+//       Incremental reader of Claude Code and Codex session logs for the Activity screen. It lists
+//       the logs of every project and writes only the bytes appended since the offsets the screen
+//       sent. Request: { cap, full, days, projects: [{slug, dir}], known: [{p, off, prov, slug}],
+//       seen: [path] }. Response: text, one header line per item, then the raw JSON lines:
+//         @@HVD {"slug","dir"}   a Claude folder matched to a project
+//         @@HVA {"p","prov","slug","off","next","size","mt","reset"}  followed by the new lines
+//         @@HVC {"p","cwd"}      a Codex rollout not seen before and its working folder
+//         @@HVU {"dir"}          a Claude folder of a herdr project that is not listed
+//         @@HVE {"more"}         end; more = some logs still have unread bytes
+//   screen write-tree <bundle.json> <root>
+//       Writes the files of a JSON object {relative/path: text} under root (UTF-8, no BOM).
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { dirname, relative, resolve, sep } from "node:path";
+import { claudeLogDir, codexLogDir } from "./session-logs.ts";
+
+interface Known {
+  p: string;
+  off: number;
+  prov: string;
+  slug: string;
+}
+interface Request {
+  cap: number;
+  full?: boolean;
+  days?: number;
+  projects?: { slug: string; dir: string }[];
+  known?: Known[];
+  seen?: string[];
+}
+
+export interface ActivityOptions {
+  home?: string;
+  claudeDir?: string;
+  codexDir?: string;
+  now?: number;
+}
+
+function listJsonl(dir: string, accept: (name: string) => boolean): string[] {
+  const out: string[] = [];
+  const visit = (d: string): void => {
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const p = resolve(d, e.name);
+      if (e.isDirectory()) visit(p);
+      else if (e.isFile() && accept(e.name)) out.push(p);
+    }
+  };
+  visit(dir);
+  return out;
+}
+
+const folderKey = (p: string): string =>
+  resolve(p)
+    .replace(/[\\/]+$/, "")
+    .replace(/[^a-zA-Z0-9]/g, "-")
+    .toLowerCase();
+
+/** Build the response text for a request (pure apart from reading the logs). */
+export function readActivity(req: Request, o: ActivityOptions = {}): string {
+  const home = o.home ?? homedir();
+  const now = o.now ?? Date.now();
+  const cap = Number(req.cap) || 0;
+  let budget = cap;
+  let more = false;
+  const out: string[] = [];
+  const known = new Map<string, Known>();
+  for (const k of req.known ?? []) if (k?.p) known.set(String(k.p), k);
+  const seen = new Set((req.seen ?? []).map(String));
+  const done = new Set<string>();
+
+  // Reads from off up to the last complete line, within the budget.
+  const readChunk = (
+    path: string,
+    off: number,
+    size: number,
+  ): { text: string; next: number } => {
+    const fd = openSync(path, "r");
+    try {
+      const want = Math.min(size - off, budget);
+      if (want <= 0) return { text: "", next: off };
+      const buf = Buffer.alloc(want);
+      let n = 0;
+      while (n < want) {
+        const k = readSync(fd, buf, n, want - n, off + n);
+        if (k <= 0) break;
+        n += k;
+      }
+      if (n <= 0) return { text: "", next: off };
+      const last = buf.subarray(0, n).lastIndexOf(10);
+      if (last < 0) {
+        // Still being written, or the budget is used up.
+        if (off + n >= size || want < cap) return { text: "", next: off };
+        // One line longer than the whole budget (a huge tool output): skip it.
+        let pos = off + n;
+        const one = Buffer.alloc(65536);
+        for (;;) {
+          const k = readSync(fd, one, 0, one.length, pos);
+          if (k <= 0) return { text: "", next: off };
+          const i = one.subarray(0, k).indexOf(10);
+          if (i >= 0) return { text: "", next: pos + i + 1 };
+          pos += k;
+        }
+      }
+      budget -= last + 1;
+      return {
+        text: buf.toString("utf8", 0, last + 1),
+        next: off + last + 1,
+      };
+    } finally {
+      closeSync(fd);
+    }
+  };
+
+  const processFile = (path: string, prov: string, slug: string): void => {
+    if (done.has(path)) return;
+    done.add(path);
+    let st: import("node:fs").Stats;
+    try {
+      st = statSync(path);
+    } catch {
+      return;
+    }
+    const size = st.size;
+    const k = known.get(path);
+    let off = k ? Number(k.off) || 0 : 0;
+    let reset = 0;
+    if (size < off) {
+      off = 0;
+      reset = 1;
+    }
+    if (k && size === off) return;
+    if (budget <= 0) {
+      more = true;
+      return;
+    }
+    const res = readChunk(path, off, size);
+    if (res.next < size) more = true;
+    out.push(
+      `@@HVA ${JSON.stringify({ p: path, prov, slug, off, next: res.next, size, mt: Math.trunc(st.mtimeMs), reset })}\n`,
+    );
+    if (res.text) out.push(res.text);
+  };
+
+  // Claude Code: <home>/.claude/projects/<project folder, non-alphanumerics as '-'>
+  const cands = (req.projects ?? [])
+    .filter((p) => p?.dir)
+    .map((p) => ({ slug: String(p.slug), esc: folderKey(String(p.dir)) }));
+  const croot = o.claudeDir ?? claudeLogDir({ home });
+  if (cands.length) {
+    let dirs: import("node:fs").Dirent[] = [];
+    try {
+      dirs = readdirSync(croot, { withFileTypes: true }).filter((d) =>
+        d.isDirectory(),
+      );
+    } catch {}
+    for (const d of dirs) {
+      const n = d.name.toLowerCase();
+      let best: { slug: string; esc: string } | undefined;
+      for (const c of cands)
+        if (
+          (n === c.esc || n.startsWith(`${c.esc}-`)) &&
+          (!best || c.esc.length > best.esc.length)
+        )
+          best = c;
+      if (!best) {
+        if (n.includes("-herdr-projects-"))
+          out.push(`@@HVU ${JSON.stringify({ dir: d.name })}\n`);
+        continue;
+      }
+      const full = resolve(croot, d.name);
+      out.push(`@@HVD ${JSON.stringify({ slug: best.slug, dir: full })}\n`);
+      for (const f of listJsonl(full, (x) => x.endsWith(".jsonl")))
+        processFile(f, "claude", best.slug);
+    }
+  }
+
+  // Codex: <codex home>/sessions/YYYY/MM/DD/rollout-*.jsonl
+  const xroot =
+    o.codexDir ??
+    (process.env.CODEX_HOME
+      ? resolve(process.env.CODEX_HOME, "sessions")
+      : codexLogDir({ home }));
+  let list: string[] = [];
+  const isRollout = (x: string) =>
+    x.startsWith("rollout-") && x.endsWith(".jsonl");
+  if (req.full) {
+    const since = now - (Number(req.days) || 400) * 86400000;
+    list = listJsonl(xroot, isRollout).filter((f) => {
+      try {
+        return statSync(f).mtimeMs > since;
+      } catch {
+        return false;
+      }
+    });
+  } else {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    for (const i of [-1, 0, 1]) {
+      const d = new Date(now + i * 86400000);
+      const dd = resolve(
+        xroot,
+        String(d.getFullYear()),
+        pad(d.getMonth() + 1),
+        pad(d.getDate()),
+      );
+      list.push(...listJsonl(dd, isRollout));
+    }
+  }
+  for (const k of known.values())
+    if (k.prov === "codex") processFile(String(k.p), "codex", String(k.slug));
+  for (const p of list) {
+    if (known.has(p) || seen.has(p)) continue;
+    let first = "";
+    try {
+      const fd = openSync(p, "r");
+      try {
+        const buf = Buffer.alloc(65536);
+        const n = readSync(fd, buf, 0, buf.length, 0);
+        first = buf.toString("utf8", 0, n).split("\n")[0] ?? "";
+      } finally {
+        closeSync(fd);
+      }
+    } catch {
+      continue;
+    }
+    if (!first) continue; // still empty: look again next time
+    const m = /"cwd"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(first);
+    let cwd = "";
+    if (m?.[1] !== undefined) {
+      try {
+        cwd = JSON.parse(`"${m[1]}"`) as string;
+      } catch {
+        cwd = m[1];
+      }
+    }
+    out.push(`@@HVC ${JSON.stringify({ p, cwd })}\n`);
+  }
+  out.push(`@@HVE ${JSON.stringify({ more })}\n`);
+  return out.join("");
+}
+
+/** Write {relative/path: text} under root; a path that leaves root is refused. */
+export function writeTree(
+  bundle: Record<string, string>,
+  root: string,
+): number {
+  const base = resolve(root);
+  let n = 0;
+  for (const [rel, text] of Object.entries(bundle)) {
+    const target = resolve(base, ...rel.split("/"));
+    const back = relative(base, target);
+    if (back === "" || back.startsWith(`..${sep}`) || back === "..")
+      throw new Error(`path leaves the folder: ${rel}`);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, String(text), "utf8");
+    n++;
+  }
+  return n;
+}
+
+export function runScreenCommand(
+  args: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): number | Promise<number> {
+  if (args[0] === "sleep" && args.length === 2) {
+    const ms = Number(args[1]);
+    if (!Number.isFinite(ms) || ms < 0 || ms > 600000) {
+      err("fleetctl screen sleep: milliseconds from 0 to 600000");
+      return 1;
+    }
+    return new Promise((done) => setTimeout(() => done(0), ms));
+  }
+  try {
+    if (args[0] === "activity" && args.length === 3) {
+      const req = JSON.parse(
+        readFileSync(args[1] as string, "utf8"),
+      ) as Request;
+      writeFileSync(args[2] as string, readActivity(req), "utf8");
+      return 0;
+    }
+    if (args[0] === "write-tree" && args.length === 3) {
+      const bundle = JSON.parse(
+        readFileSync(args[1] as string, "utf8"),
+      ) as Record<string, string>;
+      out(String(writeTree(bundle, args[2] as string)));
+      return 0;
+    }
+  } catch (e) {
+    err(`fleetctl screen: ${(e as Error).message}`);
+    return 1;
+  }
+  err(
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen sleep <ms>",
+  );
+  return 1;
+}

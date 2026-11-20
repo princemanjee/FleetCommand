@@ -1,7 +1,7 @@
 // Machine import: parses pasted text or a file into rows for the "vm-import" form.
 // Formats (auto-detected): CSV with a header, a JSON array, ~/.ssh/config blocks,
 // or one `[name] user@host[:port]` per line.
-import { exec } from "herdr";
+import { pickFolder, readTextFile } from "herdr";
 
 export const IMPORT_PH = "CSV, JSON, ~/.ssh/config or user@host:port lines\nname,host,user,port,password,sudo,os,desc,projects\nweb-01,10.0.1.11,ubuntu,22,secret,yes,Ubuntu 24.04,,shop;api";
 
@@ -113,12 +113,16 @@ export function parseMachines(input) {
   return { format, rows, error: rows.length ? "" : "No machines found" };
 }
 
-// Windows file picker (no picker in the mod API). Resolves a path or null.
+// File picking with Herdr's folder picker (the mod API has no file picker): choose the folder,
+// then the first machines file in it is loaded (an SSH config first). Resolves a path, "" when the folder has none, or null when cancelled.
+const MACHINE_FILES = ["config", "machines.csv", "machines.json", "machines.txt", "hosts.txt", "machines.conf", "hosts.conf"];
 export async function pickFile() {
-  const ps = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; $o=New-Object System.Windows.Forms.Form; $o.TopMost=$true; "
-    + "$d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Import machines'; $d.Filter='Machines (*.csv;*.json;*.txt;*.conf;config)|*.csv;*.json;*.txt;*.conf;config|All files (*.*)|*.*'; "
-    + "if ($d.ShowDialog($o) -eq 'OK') { [Console]::Out.Write($d.FileName) }";
-  const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", ps], { timeout: 600000 }).catch(() => null);
-  const path = (r?.stdout ?? "").trim();
-  return path || null;
+  const dir = await pickFolder({ prompt: "Import machines" }).catch(() => null);
+  if (!dir) return null;
+  const base = String(dir).replace(/[\\/]+$/, "");
+  for (const name of MACHINE_FILES) {
+    const path = `${base}/${name}`;
+    if ((await readTextFile(path).catch(() => null)) != null) return path;
+  }
+  return "";
 }

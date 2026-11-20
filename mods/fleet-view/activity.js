@@ -2,7 +2,7 @@
 // (~/.claude/projects/<cwd with non-alphanumerics as '-'>/*.jsonl) and Codex rollouts
 // (~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl whose session_meta cwd is the project folder).
 //
-// Every ~5 s while the center view is shown, activity.ps1 lists those files and returns only the bytes
+// Every ~5 s while the center view is shown, `fleetctl screen activity` lists those files and returns only the bytes
 // appended since the last read (the app has no stat/seek API); this module parses the new lines into:
 //   items   timeline events per agent (prompt, read, edit, write, bash, test, search, web, mcp, agent,
 //           error, compact, commit), with duration and outcome when the tool result arrives
@@ -13,13 +13,11 @@
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
-import { demo, projectDir, readJson, centerShown, view, MOD, repeat } from "./lib.js";
+import { demo, fleetctlBin, projectDir, readJson, centerShown, view, MOD, repeat } from "./lib.js";
 import { demoActivity } from "./demo.js";
 
 const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 1;
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/.gen`;
-const helper = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/activity.ps1`;
-const winPath = (p) => String(p).replace(/\//g, "\\");
 const A = (globalThis.__fvActivity ??= { P: {}, seen: null, busy: 0, lastFull: 0, polls: 0, err: null, ver: 0, savedAt: {}, dirty: {}, dirs: {}, agents: {} });
 
 // ------------------------------------------------------------ helpers
@@ -97,7 +95,7 @@ function claudeTool(name, input = {}) {
     case "MultiEdit": return ["edit", `Edit ${shortPath(fp)}${Array.isArray(input.edits) ? ` (${input.edits.length} changes)` : ""}`];
     case "NotebookEdit": return ["edit", `Edit ${shortPath(fp)}`];
     case "Write": return ["write", `Write ${shortPath(fp)}`];
-    case "Bash": case "PowerShell": return shellKind(input.command);
+    case "Bash": return shellKind(input.command);
     case "BashOutput": case "KillShell": case "KillBash": return null;
     case "Grep": return ["search", `Grep "${clip(input.pattern, 50)}"${input.path ? ` in ${shortPath(input.path)}` : ""}`];
     case "Glob": return ["search", `Glob ${clip(input.pattern, 60)}`];
@@ -107,6 +105,7 @@ function claudeTool(name, input = {}) {
     case "Task": case "Agent": return ["agent", `Subagent: ${clip(input.description ?? input.subagent_type ?? "", 70)}`];
     case "TodoWrite": case "ExitPlanMode": case "EnterPlanMode": return null;
   }
+  if (/^(?:power)?shell$/i.test(String(name))) return shellKind(input.command);
   if (name?.startsWith("mcp__")) { const [, server, tool] = name.split("__"); return ["mcp", `MCP ${server}: ${tool ?? ""}`]; }
   return ["tool", String(name ?? "tool")];
 }
@@ -120,7 +119,7 @@ function codexTool(name, args) {
     if (Array.isArray(cmd)) {
       if (cmd[0] === "apply_patch") return patchKind(cmd[1]);
       const bin = String(cmd[0] ?? "").split(/[\\/]/).pop().toLowerCase();
-      cmd = cmd.length >= 2 && /^(bash|sh|zsh|pwsh(\.exe)?|powershell(\.exe)?|cmd(\.exe)?)$/.test(bin) ? cmd[cmd.length - 1] : cmd.join(" ");
+      cmd = cmd.length >= 2 && /^(bash|sh|zsh|pwsh(\.exe)?|(power)?shell(\.exe)?|cmd(\.exe)?)$/.test(bin) ? cmd[cmd.length - 1] : cmd.join(" ");
     }
     if (/^\s*apply_patch\b/.test(cmd)) return patchKind(cmd);
     return shellKind(cmd);
@@ -376,11 +375,11 @@ async function save(slug) {
 // ------------------------------------------------------------ polling
 const codexSeenPath = () => `${genDir()}/activity-codex-seen.json`;
 function matchCwd(cwd, projects) {
-  const n = String(cwd ?? "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  const n = String(cwd ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
   let best = null;
   for (const p of projects) {
-    const d = winPath(projectDir(p.slug)).replace(/\\+$/, "").toLowerCase();
-    if ((n === d || n.startsWith(`${d}\\`)) && (!best || d.length > best.d.length)) best = { slug: p.slug, d };
+    const d = String(projectDir(p.slug)).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    if ((n === d || n.startsWith(`${d}/`)) && (!best || d.length > best.d.length)) best = { slug: p.slug, d };
   }
   return best?.slug ?? null;
 }
@@ -396,11 +395,11 @@ async function poll(projects, full) {
     if (f.prov === "codex" && !full && (f.mt ?? 0) < recent && f.off > 0) continue;
     known.push({ p: path, off: f.off ?? 0, prov: f.prov, slug });
   }
-  const req = { cap: CAP, full, days: KEEP_DAYS, projects: projects.map((p) => ({ slug: p.slug, dir: winPath(projectDir(p.slug)) })), known, seen: Object.keys(A.seen) };
+  const req = { cap: CAP, full, days: KEEP_DAYS, projects: projects.map((p) => ({ slug: p.slug, dir: String(projectDir(p.slug)) })), known, seen: Object.keys(A.seen) };
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   const reqPath = `${genDir()}/activity-req.json`, respPath = `${genDir()}/activity-resp.txt`;
   await fs.writeFile(reqPath, JSON.stringify(req));
-  const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", winPath(helper()), winPath(reqPath), winPath(respPath)], { timeout: 90000 });
+  const r = await exec(fleetctlBin(), ["screen", "activity", reqPath, respPath], { timeout: 90000 });
   if (r.code !== 0) { A.err = `helper: ${(r.stderr || r.stdout || `exit ${r.code}`).trim().slice(0, 300)}`; return { changed: false, more: false }; }
   const text = await fs.readFile(respPath, "utf8");
   let changed = false, more = false, seenNew = false, cur = null;
@@ -470,7 +469,7 @@ export function startActivity(cx, getProjects) {
     if (A.owner !== owner || demo()) return;
     if (A.busy && Date.now() - A.busy < 120000) return;
     if (!force && !visible()) return;
-    // One PowerShell helper at a time (A.busy), and back off while nothing changes: 5 s, 10 s, 20 s …
+    // One reader at a time (A.busy), and back off while nothing changes: 5 s, 10 s, 20 s …
     // up to 15 s while an agent runs and the window is active, 60 s otherwise.
     if (!force && A.quietAt) {
       let active = true;

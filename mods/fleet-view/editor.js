@@ -4,7 +4,7 @@
 // Files · Search · Commands · Terminal buttons. The Terminal toggle opens the machine's SSH shell under it.
 // Demo mode (shared "mp.demo"): machines are fake, so the editor opens a local sample repo in
 // ~/.herdr/demo-workspace/<vm>/ (from nvim/demo-repo.json, created once, git-initialized when git exists) and the terminal
-// under it is a local PowerShell in that folder.
+// under it is a local shell in that folder.
 // Layout: the "mp-vmterm" column gets [header bar, nvim terminal, (shell terminal)].
 import { T } from "./tokens.js";
 import { div, svg } from "gpui-kit";
@@ -12,10 +12,11 @@ import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
 import * as fs from "fs/promises";
 import {
-  MOD, claimJob, repeat, icon, herdrHome, sshAlias, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
+  MOD, fleetctlBin, claimJob, repeat, icon, herdrHome, sshAlias, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
 } from "./lib.js";
 
-const winPath = (p) => String(p).replace(/\//g, "\\");
+// Windows accepts forward slashes, and macOS needs them.
+const winPath = (p) => String(p);
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, "-");
 const safe = (s) => String(s).replace(/[^A-Za-z0-9_.-]/g, "-");
 const vimStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
@@ -71,22 +72,17 @@ export async function findTools(force) {
 export const pluginsReady = async () => Boolean(await readTextFile(`${pluginsDir()}/snacks.nvim/README.md`).catch(() => null));
 
 // ------------------------------------------------------------ demo workspace
-// Mods may only write inside their own folder, so the files go to .gen/ as JSON and PowerShell
-// writes them out (UTF-8, no BOM); git runs in the new folder.
+// Mods may only write inside their own folder, so the files go to .gen/ as JSON and
+// `fleetctl screen write-tree` writes them out (UTF-8, no BOM); git runs in the new folder.
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/.gen`;
 async function writeTree(root, files, tag) {
   const bundle = `${genDir()}/demo-ws-${tag}.json`;
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   await fs.writeFile(bundle, JSON.stringify(files));
-  const ps = `$ErrorActionPreference='Stop'; $root=${psStr(winPath(root))}; $enc=New-Object System.Text.UTF8Encoding $false; `
-    + `$b=[System.IO.File]::ReadAllText(${psStr(winPath(bundle))}, $enc) | ConvertFrom-Json; `
-    + `foreach ($p in $b.PSObject.Properties) { $f=Join-Path $root ($p.Name -replace '/', '\\'); `
-    + `[void](New-Item -ItemType Directory -Force -Path (Split-Path $f)); [System.IO.File]::WriteAllText($f, $p.Value, $enc) }`;
-  const r = await exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { timeout: 30000 });
+  const r = await exec(fleetctlBin(), ["screen", "write-tree", bundle, root], { timeout: 30000 });
   fs.unlink(bundle).catch(() => {});
-  if (r.code !== 0) throw new Error((r.stderr || r.stdout || "PowerShell failed").trim().split(/\r?\n/)[0]);
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout || "write failed").trim().split(/\r?\n/)[0]);
 }
-const psStr = (s) => `'${String(s).replace(/'/g, "''")}'`;
 async function ensureDemoWorkspace(c, tools) {
   const root = c.root;
   if (await readTextFile(`${root}/.fv-demo`).catch(() => null)) return;
@@ -123,12 +119,12 @@ async function liveTerm(name) {
   return g && g.state === "live" ? g : null;
 }
 
-// The shell under the editor: the machine's SSH shell, or (demo) a local PowerShell in the workspace.
+// The shell under the editor: the machine's SSH shell, or (demo) a local shell in the workspace.
 async function ensureShell(c) {
   let t = await liveTerm(c.shell);
   if (t) return t.address;
   await hc(["rm", c.shell]).catch(() => {});
-  const argv = c.demo ? ["--cwd", winPath(c.root), "--", "powershell.exe", "-NoLogo"] : ["--", "ssh", sshAlias(c.vm)];
+  const argv = c.demo ? ["--cwd", winPath(c.root)] : ["--", "ssh", sshAlias(c.vm)];
   const r = await hc(["run", "--bg", "--json", "--name", c.shell, "--no-parent", "--outlive-parent", ...argv]).catch(() => ({ stdout: "" }));
   t = parseJson(r.stdout);
   return t?.address ?? null;
@@ -183,7 +179,7 @@ export async function toggleTerminal(vm) {
   setShared("mp.edTerm", { ...(shared("mp.edTerm") ?? {}), [vm]: next });
   const ed = await liveTerm(c.name);
   const sh = next ? await ensureShell(c) : null;
-  if (next && !sh) toast(c.demo ? "Could not open PowerShell" : `Could not open a shell on ${vm}`, c.demo ? "" : "Check the machine's SSH access.", "error");
+  if (next && !sh) toast(c.demo ? "Could not open a shell" : `Could not open a shell on ${vm}`, c.demo ? "" : "Check the machine's SSH access.", "error");
   await blocks(vm, ed ? { terminal: ed.address } : { mod: MOD, props: { role: "vmterm-empty" } }, sh);
   if (sh) run("pane.focus", { terminal: sh });
   else if (ed) run("pane.focus", { terminal: ed.address });
@@ -216,9 +212,10 @@ export async function installNvim(vm) {
   setShared("mp.vmterm", { vm, state: "connecting", editor: true, label: "Installing Neovim…", at: Date.now() });
   const name = "ed-install";
   await hc(["rm", name]).catch(() => {});
-  const w = (id, cmd) => `if (-not (Get-Command ${cmd} -ErrorAction SilentlyContinue)) { winget install -e --id ${id} --accept-source-agreements --accept-package-agreements }`;
-  const script = ["winget install -e --id Neovim.Neovim --accept-source-agreements --accept-package-agreements", w("Git.Git", "git"), w("BurntSushi.ripgrep.MSVC", "rg")].join("; ");
-  const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", "powershell.exe", "-NoProfile", "-Command", script]).catch(() => ({ stdout: "" }));
+  const wg = (id) => `winget install -e --id ${id} --accept-source-agreements --accept-package-agreements`;
+  const w = (id, cmd) => `(where ${cmd} >nul 2>nul || ${wg(id)})`;
+  const script = [wg("Neovim.Neovim"), w("Git.Git", "git"), w("BurntSushi.ripgrep.MSVC", "rg")].join(" & ");
+  const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", "cmd.exe", "/d", "/c", script]).catch(() => ({ stdout: "" }));
   const t = parseJson(r.stdout);
   if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, err: "Could not start winget.", at: Date.now() }); return; }
   await bindBlocks([barBlock(vm), termBlock("mp-vmterm-term", { terminal: t.address })], { gap: 8 });
@@ -239,8 +236,8 @@ export async function installRipgrep(vm) {
   try {
     const name = "ed-rg-install";
     await hc(["rm", name]).catch(() => {});
-    const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", "powershell.exe", "-NoProfile", "-Command",
-      "winget install -e --id BurntSushi.ripgrep.MSVC --accept-source-agreements --accept-package-agreements; Start-Sleep -Seconds 2"]).catch(() => ({ stdout: "" }));
+    const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--", "cmd.exe", "/d", "/c",
+      "winget install -e --id BurntSushi.ripgrep.MSVC --accept-source-agreements --accept-package-agreements & ping -n 3 127.0.0.1 >nul"]).catch(() => ({ stdout: "" }));
     const t = parseJson(r.stdout);
     if (!t?.address) { toast("Could not start winget", "Install ripgrep by hand: winget install BurntSushi.ripgrep.MSVC", "error"); return; }
     const ed = await liveTerm(ctxFor(vm).name);
@@ -443,7 +440,7 @@ export class EditorBar {
       .child(btn("mp-ed-files", "sidebar", "Files", () => editorAction(vm, "HvAction('tree')"), { tip: "Toggle the file tree (Ctrl+B) · Ctrl+P finds a file" }))
       .child(btn("mp-ed-search", "search", "Search", () => editorAction(vm, "HvAction('grep')"), { tip: "Search in all files (Ctrl+Alt+F) · Ctrl+F finds in the file" }))
       .child(btn("mp-ed-cmds", "list", "Commands", () => editorAction(vm, "HvAction('commands')"), { tip: "All editor commands: git, code, replace, go to line… (Ctrl+Alt+P)" }))
-      .child(btn("mp-ed-term", "terminal", "Terminal", () => toggleTerminal(vm), { active: on, tip: on ? "Hide the terminal (Ctrl+`)" : c.demo ? "Show PowerShell in the workspace (Ctrl+`)" : "Show the machine's shell (Ctrl+`)" }));
+      .child(btn("mp-ed-term", "terminal", "Terminal", () => toggleTerminal(vm), { active: on, tip: on ? "Hide the terminal (Ctrl+`)" : c.demo ? "Show a shell in the workspace (Ctrl+`)" : "Show the machine's shell (Ctrl+`)" }));
     this.items = items;
     if (this.sel >= items.length) this.sel = items.length - 1;
     return row;

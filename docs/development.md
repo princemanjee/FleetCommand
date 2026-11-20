@@ -836,3 +836,13 @@ Plan task 92 (`src/dev-gate4.ts`). `fleetctl dev gate 4` runs the phase 4 gate a
 | `clean` | No Commander terminal or berth is left (`agent ls --all`, `berth ls`, `git worktree list`) and the Planetary Surface is clean. |
 
 The check is `bun test --timeout 240000 test/dev-gate4.test.ts`, the same in PowerShell and zsh (the full gate test skips where there is no `hc`); the gate itself is `bun run fleetctl dev gate 4`. **Not covered here:** live OmniRoute, live oMLX, live MemPalace and a real cross-machine SSH link between the macOS and Windows Sectors (all exercised here against local-port fakes and local TCP forwarders), and running `fleetctl dev gate 4` on the Windows Sector.
+
+## FleetView screen helpers
+
+Plan task 77. The fleet-view mod holds no platform-specific script: its file picker, clipboard, activity reader and demo workspace writer use Herdr or `fleetctl`, and a search for `powershell` in `mods/fleet-view/*.js` finds nothing.
+
+- `fleetctl screen activity <request.json> <response.txt>` (`src/screen-helpers.ts`) replaces `activity.ps1`: it lists the Claude Code and Codex session logs of the projects in the request and writes only the bytes appended since the offsets the Activity screen sent (the response format is documented in the module header).
+- `fleetctl screen write-tree <bundle.json> <root>` writes a `{relative/path: text}` object under a folder (UTF-8, no BOM) and refuses a path that leaves it; the editor's demo workspace uses it. `fleetctl screen sleep <ms>` waits (the mod has no timer outside a view).
+- The clipboard uses Herdr's `write_to_clipboard`. The Sector import dialog's "Load File…" uses Herdr's `pickFolder` and then reads the first machines file it finds in the chosen folder (`config`, `machines.csv`, `machines.json`, `machines.txt`, `hosts.txt`, `*.conf`). Dropping a file onto the dialog still works. The askpass batch file is gone: git credentials go through `fleetctl git --secret`.
+
+The check is `bun test test/screen-helpers.test.ts`, the same in PowerShell and zsh, plus `herdr-app shot` of the Sector import dialog and the Activity screen on each system.

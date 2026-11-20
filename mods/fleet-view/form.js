@@ -430,8 +430,8 @@ export class Form {
     const res = this.results ?? {};
     const cell = (w, el, color) => (w ? div().w(w).flex_none() : div().flex_1()).min_w(0).truncate().text_size(T.text.xs).text_color(color ?? t.foreground).child(el);
     const tools = h_flex().pt(8).gap(8).items_center()
-      .child(button(t, "mp-imp-load", "Load File…", (_e, cx) => cx.spawn(async (cx) => { const path = await pickFile(); if (path) await this.loadFile(path, cx); }), { small: true, iconName: "paperclip" }))
-      .child(button(t, "mp-imp-ex", "Copy Example", (_e, cx) => cx.spawn(async () => { const ok = await copyText(IMPORT_EXAMPLE); toast(ok ? "Example copied" : "Copy failed", ok ? "CSV with every column" : "", ok ? "success" : "error"); }), { small: true, iconName: "copy" }))
+      .child(button(t, "mp-imp-load", "Load File…", (_e, cx) => cx.spawn(async (cx) => { const path = await pickFile(); if (path) await this.loadFile(path, cx); else if (path === "") { this.error = "No machines file in that folder (config, machines.csv, machines.json, machines.txt or hosts.txt)."; cx.notify(); } }), { small: true, iconName: "paperclip" }))
+      .child(button(t, "mp-imp-ex", "Copy Example", (_e, cx) => cx.spawn(async (cx) => { const ok = await copyText(IMPORT_EXAMPLE, cx); toast(ok ? "Example copied" : "Copy failed", ok ? "CSV with every column" : "", ok ? "success" : "error"); }), { small: true, iconName: "copy" }))
       .child(div().flex_1())
       .when(Boolean(imp.format), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`${imp.format} · ${n} row${n === 1 ? "" : "s"}`)));
     if (!n) return v_flex().child(tools).when(Boolean(imp.error), (el) => el.child(div().pt(12).text_size(T.text.xs).text_color(BAD).child(imp.error)));
