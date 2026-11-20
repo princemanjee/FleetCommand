@@ -1,6 +1,6 @@
 // Tactical bridge colour setting (plan task 101, decision D11).
 // One setting in the fleet home (`settings.json`: `bridge_colors`) choosing between
-// Nightdrive (`fleet-view-nightdrive`), LCARS (`fleet-view-lcars`) or neither (`none`).
+// Nightdrive (`fleet-view-nightdrive`), LCARS (`lcars-colours`) or neither (`none`).
 // No panel or feature depends on either colour set. Standard library only.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -28,7 +28,7 @@ export const BRIDGE_COLOR_THEMES: Readonly<
 > = {
   none: null,
   nightdrive: "fleet-view-nightdrive",
-  lcars: "fleet-view-lcars",
+  lcars: "lcars-colours",
 };
 
 export const DEFAULT_BRIDGE_THEME = {

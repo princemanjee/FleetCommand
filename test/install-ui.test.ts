@@ -621,10 +621,10 @@ describe("install ui: pure pieces", () => {
         .map((e) => e.name)
         .sort(),
     ).toEqual([
-      "fleet-view-lcars.json",
       "fleet-view-nightdrive.json",
       "hyper-view-dark.json",
       "hyper-view-light.json",
+      "lcars-colours.json",
     ]);
     const mod = plan.find((e) => e.category === "mods") as UiCopyEntry;
     expect(mod.to).toBe(
