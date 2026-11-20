@@ -20,7 +20,11 @@ interface LibEngineModule {
     positional: unknown[],
     options?: Record<string, unknown>,
   ) => string[];
-  parseEngineResult: (r: ExecResult, opts?: { json?: boolean }) => EngineResult;
+  parseEngineResult: (
+    r: ExecResult,
+    opts?: { json?: boolean; command?: string[] },
+  ) => EngineResult;
+  engineHas: (...positional: string[]) => boolean;
   hp: (
     positional: unknown[],
     options?: Record<string, unknown>,
@@ -191,6 +195,51 @@ describe("fleet-view layout and mod", () => {
       "",
     ]);
     for (const a of args) expect(a.startsWith("b64:")).toBe(false);
+  });
+
+  it("a usage block from an unknown command is reported by command name", async () => {
+    const lib = await loadLib();
+    const r = lib.parseEngineResult(
+      {
+        code: 1,
+        stdout: "Usage: fleetctl --version | commission\n",
+        stderr: "",
+      },
+      { command: ["lock", "vm1", "why"] },
+    );
+    expect(r.ok).toBe(false);
+    expect(r.err).toBe("fleetctl lock is not a fleetctl command");
+    expect(r.err).not.toContain("exit code");
+  });
+
+  it("commands fleetctl lacks are answered without running it, and the existing ones are kept", async () => {
+    const lib = await loadLib();
+    const calls: string[][] = [];
+    setExecHandler(async (_cmd, args) => {
+      calls.push(args ?? []);
+      return { code: 0, stdout: "ok", stderr: "" };
+    });
+    for (const c of [
+      ["lock", "vm1", "r"],
+      ["unlock", "vm1"],
+      ["vm", "rm", "vm1"],
+      ["worktree", "merge", "T1"],
+      ["mr", "show", "u"],
+      ["limits"],
+      ["maintain"],
+      ["nudges", "flush"],
+      ["install"],
+      ["task", "rm", "T1"],
+      ["project", "attach", "m"],
+    ]) {
+      const r = await lib.hp(c);
+      expect(r.ok).toBe(false);
+      expect(r.err).toContain("not available in fleetctl yet");
+    }
+    expect(calls).toEqual([]);
+    expect(lib.engineHas("lock")).toBe(false);
+    expect(lib.engineHas("task", "set")).toBe(true);
+    expect(lib.engineHas("task", "done")).toBe(true);
   });
 
   it("engine function parses fleetctl JSON output and both error shapes", async () => {

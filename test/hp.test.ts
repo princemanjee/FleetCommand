@@ -157,3 +157,63 @@ test("hp task list --json and fleetctl task list --json print the same output", 
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("hp project rm refuses when no spacedock is named and never reaches decommission", async () => {
+  const calls: string[][] = [];
+  const errs: string[] = [];
+  const deps = {
+    run: (a: string[]) => {
+      calls.push(a);
+      return 0;
+    },
+    out: () => {},
+    err: (l: string) => errs.push(l),
+  };
+  expect(await runHpCommand(["project", "rm"], deps)).toBe(1);
+  expect(await runHpCommand(["project", "rm", "--confirm", "x"], deps)).toBe(1);
+  expect(await runHpCommand(["project", "rm", "--force"], deps)).toBe(1);
+  expect(calls).toEqual([]);
+  expect(errs[0]).toContain("name the spacedock");
+  // A named spacedock goes through, with hp's --p/--confirm spelling mapped.
+  expect(
+    await runHpCommand(
+      ["project", "rm", "--p", "demo", "--confirm", "demo"],
+      deps,
+    ),
+  ).toBe(0);
+  expect(await runHpCommand(["project", "rm", "some-path"], deps)).toBe(0);
+  expect(calls).toEqual([
+    ["decommission", "demo"],
+    ["decommission", "some-path"],
+  ]);
+});
+
+test("fleetctl hp project rm with no name leaves the current folder commissioned", () => {
+  const root = mkdtempSync(join(tmpdir(), "fc-hp-rm-"));
+  const home = mkdtempSync(join(tmpdir(), "fc-hp-home-"));
+  try {
+    const env = {
+      ...process.env,
+      FLEET_HOME: home,
+      HOME: home,
+      USERPROFILE: home,
+    };
+    const git = (...a: string[]) =>
+      execFileSync("git", a, { cwd: root, env, stdio: "ignore" });
+    git("init", "-q");
+    const [prog, ...base] = selfCommand();
+    const run = (...a: string[]) =>
+      spawnSync(prog as string, [...base, ...a], {
+        cwd: root,
+        env,
+        encoding: "utf8",
+      });
+    expect(run("commission").status).toBe(0);
+    const r = run("hp", "project", "rm");
+    expect(r.status).toBe(1);
+    expect(existsSync(join(root, ".fleet"))).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});

@@ -7,7 +7,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, TextareaState, Textarea, Popover, InputState, Input, ScrollHandle } from "gpui-base";
 import { exec, run, shared, setShared } from "herdr";
 import {
-  hp, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
+  hp, engineHas, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
   showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus,
 } from "./lib.js";
 import { openForm } from "./form.js";
@@ -148,13 +148,13 @@ export function taskPanel(host, t, tp) {
       .tooltip("Task actions").child(svg(icon("more")).size(T.icon.toolbar)),
     [
       { key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) },
-      { key: "rm", label: host.tpConfirm === key ? "Click again to delete" : "Delete task", danger: true, lead: iconEl("x", BAD, 13), keepOpen: host.tpConfirm !== key,
+      ...(!engineHas("task", "rm") ? [] : [{ key: "rm", label: host.tpConfirm === key ? "Click again to delete" : "Delete task", danger: true, lead: iconEl("x", BAD, 13), keepOpen: host.tpConfirm !== key,
         pick: (_e, cx) => {
           if (host.tpConfirm !== key) { host.tpConfirm = key; cx.notify(); return; }
           host.tpConfirm = null; host.tpMenu = null;
           closeTaskPanel();
           act(cx, ["task", "rm", String(x.id)], { p: p.slug }, `Deleted #${x.id}`);
-        } },
+        } }]),
     ], 200, "top_right");
 
   const live = x.agent ? liveAgent(p, x.agent) : null;
@@ -215,7 +215,7 @@ function headerActions(host, t, p, x, w, ws, key) {
   let mergeEl = null;
   if (w?.merged) mergeEl = h_flex().id("mp-tp-merged").h(24).px(6).gap(6).items_center().text_size(T.text.sm).text_color(OK)
     .tooltip(`${w.branch} merged ${fmtDate(w.merged)}${w.merge_sha ? ` (${w.merge_sha})` : ""}`).child(div().size(T.dot).rounded_full().bg(OK)).child("Merged");
-  else if (liveWt && !w.machine) {
+  else if (liveWt && !w.machine && engineHas("worktree", "merge")) {
     const why = !(x.status === "review" || x.status === "done") ? "Merge when the task is in Review or Done"
       : ws && ws.dirty > 0 ? `${ws.dirty} uncommitted change(s) in the worktree: the agent should commit first`
       : ws && !ws.ahead ? "Nothing to merge: the branch has no new commits" : "";
@@ -248,7 +248,7 @@ function headerActions(host, t, p, x, w, ws, key) {
         toast(`Archived #${x.id}`, "Demo mode: nothing was changed.", "success"); cx.notify(); return;
       }
       const steps = [];
-      if (liveWt) steps.push([["worktree", "prune", String(x.id)], {}]);
+      if (liveWt && engineHas("worktree", "prune")) steps.push([["worktree", "prune", String(x.id)], {}]);
       if (x.status !== "done") steps.push([["task", "done", String(x.id)], { note: "archived" }]);
       run2(cx, steps, `Archived #${x.id}`);
     })
@@ -517,7 +517,7 @@ function worktreeRow(host, t, p, x, act) {
     .when(live && !w.machine, (el) => el.child(iconButton(t, "mp-tp-wt-open", "external", () => {
       exec("explorer.exe", [String(w.path).replace(/\//g, "\\")]).catch(() => toast("Could not open the folder", w.path, "error"));
     }, "Open folder", { size: 24 })))
-    .when(live, (el) => el.child(iconButton(t, sure ? "mp-tp-wt-prune-sure" : "mp-tp-wt-prune", "x", (_e, cx) => {
+    .when(Boolean(live) && engineHas("worktree", "prune"), (el) => el.child(iconButton(t, sure ? "mp-tp-wt-prune-sure" : "mp-tp-wt-prune", "x", (_e, cx) => {
       if (!sure) { host.wtConfirm = `${p.slug}/${x.id}`; cx.notify(); cx.timer.after(3000, (cx) => { host.wtConfirm = null; cx.notify(); }); return; }
       host.wtConfirm = null;
       if (demo()) { w.pruned = new Date().toISOString(); toast("Worktree removed (branch kept)", "Demo mode: nothing was changed.", "success"); cx.notify(); return; }

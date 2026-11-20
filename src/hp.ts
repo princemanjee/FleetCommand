@@ -9,6 +9,36 @@ import { joinPath, type Platform } from "./paths.ts";
 
 type Rewrite = (rest: string[]) => string[];
 
+/** An hp command that must not run as typed; the message says why. */
+export class HpRefusal extends Error {}
+
+/**
+ * `project rm` names its spacedock (a path or `--p <name>`); without one, `decommission` would act on
+ * the current folder, so it is refused. The `--confirm <name>` hp asks for is dropped.
+ */
+function spacedockToRemove(rest: string[]): string[] {
+  const out: string[] = [];
+  let named = false;
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] as string;
+    if (a === "--p" || a === "--confirm") {
+      const v = rest[++i];
+      if (a === "--p" && v !== undefined && !v.startsWith("--")) {
+        out.push(v);
+        named = true;
+      }
+    } else {
+      out.push(a);
+      if (!a.startsWith("--")) named = true;
+    }
+  }
+  if (!named)
+    throw new HpRefusal(
+      "fleetctl hp project rm: name the spacedock to remove (a path or --p <name>); it never acts on the current folder",
+    );
+  return out;
+}
+
 /** hp commands whose fleetctl form is a different word or a status move. */
 const REWRITES: Record<string, Rewrite> = {
   "secret rm": (r) => ["secret", "remove", ...r],
@@ -46,7 +76,7 @@ const REWRITES: Record<string, Rewrite> = {
   "worktree diff": (r) => ["berth", "diff", ...r],
   "worktree merge": (r) => ["berth", "merge", ...r],
   "project new": (r) => ["commission", ...r],
-  "project rm": (r) => ["decommission", ...r],
+  "project rm": (r) => ["decommission", ...spacedockToRemove(r)],
   "project docs": (r) => ["brief", "render", ...r],
   "nudges flush": (r) => ["nudge", "flush", ...r],
   "mr approve": (r) => ["mr", "approve", ...r],
@@ -164,5 +194,15 @@ export async function runHpCommand(
     );
     return 0;
   }
-  return deps.run(mapHpArgs(args));
+  let mapped: string[];
+  try {
+    mapped = mapHpArgs(args);
+  } catch (e) {
+    if (e instanceof HpRefusal) {
+      deps.err(e.message);
+      return 1;
+    }
+    throw e;
+  }
+  return deps.run(mapped);
 }

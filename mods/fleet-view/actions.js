@@ -6,7 +6,7 @@
 import { setShared, shared, run } from "herdr";
 import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
-  openDashboard, startAgent, installKey, projectSpace, TASK_EN, PRIO, leadOf,
+  openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -65,14 +65,14 @@ async function machineActions({ name }) {
       { id: "term", title: "Terminal under editor", icon: "terminal", sub: "toggle", go: () => ed().then(async (e) => { await e.openEditor(name); await e.toggleTerminal(name); }) },
       { id: "access", title: "Access", icon: "shield", go: () => { openVm(name, "access"); center(); } },
       { id: "edit", title: "Edit", icon: "settings", go: () => openForm("vm-edit", { machine: m.name, host: m.host, user: m.user, port: String(m.port ?? 22), desc: m.desc ?? "" }) },
-      { id: "key", title: "Install SSH key", icon: "key", go: () => installKey(name) },
-      locked
+      ...(!engineHas("vm", "trust") ? [] : [{ id: "key", title: "Install SSH key", icon: "key", go: () => installKey(name) }]),
+      ...(!engineHas("lock") ? [] : [locked
         ? { id: "unlock", title: "Unlock", icon: "lock", sub: lockOf(name)?.owner ? `locked by ${lockOf(name).owner}` : "", go: async () => { await change(["unlock", name], { as: "ty" }, `Unlocked ${name}`); loadLocks().catch(() => {}); } }
-        : { id: "lock", title: "Lock", icon: "lock", sub: "60 min, for everyone", go: async () => { await change(["lock", name, "Locked by the human"], { as: "ty", ttl: 60 }, `Locked ${name}`); loadLocks().catch(() => {}); } },
-      { id: "rm", title: "Delete", icon: "x", danger: true, sub: "the server itself is untouched", go: async () => {
+        : { id: "lock", title: "Lock", icon: "lock", sub: "60 min, for everyone", go: async () => { await change(["lock", name, "Locked by the human"], { as: "ty", ttl: 60 }, `Locked ${name}`); loadLocks().catch(() => {}); } }]),
+      ...(!engineHas("vm", "rm") ? [] : [{ id: "rm", title: "Delete", icon: "x", danger: true, sub: "the server itself is untouched", go: async () => {
         if (!(await change(["vm", "rm", name], {}, `Deleted ${name}`))) return;
         openDashboard(); center();
-      } },
+      } }]),
     ],
   };
 }
@@ -168,9 +168,9 @@ async function taskActions({ slug, id }) {
       }) },
       { id: "assign", title: "Reassign", icon: "users", sub: x.agent ?? "unassigned", go: () => openForm("task-assign", { project: slug, task: x.id }) },
       ...(w ? [{ id: "wt", title: "Open worktree", icon: "git-merge", sub: w.branch, go: () => { selectProject(slug, "tasks"); center(); tp().then((m) => m.openTaskPanel(slug, x.id, "changes")); } }] : []),
-      ...(canMerge ? [{ id: "merge", title: "Merge", icon: "git-merge", danger: true, sub: `${w.branch} → default branch`, go: () => change(["worktree", "merge", String(x.id)], { p: slug, as: "ty" }, `Merged #${x.id}`) }] : []),
+      ...(canMerge && engineHas("worktree", "merge") ? [{ id: "merge", title: "Merge", icon: "git-merge", danger: true, sub: `${w.branch} → default branch`, go: () => change(["worktree", "merge", String(x.id)], { p: slug, as: "ty" }, `Merged #${x.id}`) }] : []),
       ...(x.status === "done" && !liveWt ? [] : [{ id: "archive", title: "Archive", icon: "box", danger: true, sub: liveWt ? "remove worktree, mark done" : "mark done", go: async () => {
-        if (liveWt && !(await change(["worktree", "prune", String(x.id)], { p: slug, as: "ty" }))) return;
+        if (liveWt && engineHas("worktree", "prune") && !(await change(["worktree", "prune", String(x.id)], { p: slug, as: "ty" }))) return;
         if (x.status !== "done") await change(["task", "done", String(x.id)], { p: slug, as: "ty", note: "archived" }, `Archived #${x.id}`);
       } }]),
     ],

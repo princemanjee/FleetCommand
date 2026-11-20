@@ -213,7 +213,34 @@ export function buildEngineArgs(positional, options = {}) {
   return args;
 }
 
-export function parseEngineResult(r, { json: expectJson = false } = {}) {
+// Engine commands the screens call that fleetctl has no command for (docs/verb-map.md: planned or
+// dropped). hp() answers these without running fleetctl, and screens hide the control with
+// engineHas(). Matched on the first word, or on the first two for the grouped ones.
+const NO_ENGINE_COMMAND = new Set([
+  "lock", "unlock", "limits", "maintain", "install",
+  "vm add", "vm set", "vm sudo", "vm password", "vm rm", "vm trust",
+  "project attach", "project detach", "project docs", "project rm",
+  "worktree merge", "worktree prune", "worktree diff",
+  "mr show", "mr approve", "mr comment",
+  "task note", "task assign", "task release", "task handoff", "task rm",
+  "nudges flush",
+]);
+const engineKey = (positional) => {
+  const [a, b] = (positional ?? []).map(String);
+  if (NO_ENGINE_COMMAND.has(a)) return a;
+  return b !== undefined && NO_ENGINE_COMMAND.has(`${a} ${b}`) ? `${a} ${b}` : null;
+};
+export const engineHas = (...positional) => engineKey(positional) === null;
+export const engineMissing = (positional) => {
+  const key = engineKey(positional);
+  if (key === null) return null;
+  const message = `"${key}" is not available in fleetctl yet`;
+  return { ok: false, out: "", json: null, err: message, error: { kind: "unavailable", message } };
+};
+
+const GROUPED = new Set(["vm", "project", "worktree", "mr", "task", "nudges", "agent", "berth", "ship", "secret", "source", "spacedock", "plan"]);
+// A fleetctl that does not know a command prints its usage; name the command that failed.
+export function parseEngineResult(r, { json: expectJson = false, command } = {}) {
   const out = stripBom(r?.stdout).trim();
   const rawErr = stripBom(r?.stderr).trim();
   if (r?.code === 0) {
@@ -233,7 +260,11 @@ export function parseEngineResult(r, { json: expectJson = false } = {}) {
     return { ok: false, out, json: null, err, error };
   }
   const cleaned = cleanFleetctlErr(rawErr);
-  const err = cleaned || (r?.code != null ? `exit code ${r.code}` : "fleetctl failed");
+  const usage = /^usage:/i.test(cleaned) || (!cleaned && /^usage:/i.test(out));
+  const named = command ? `fleetctl ${command.slice(0, GROUPED.has(command[0]) ? 2 : 1).join(" ")}` : "the command";
+  const err = usage
+    ? `${named} is not a fleetctl command`
+    : cleaned || (r?.code != null ? `exit code ${r.code}` : "fleetctl failed");
   return { ok: false, out, json: null, err, error: null };
 }
 
@@ -293,10 +324,12 @@ export async function hp(positional, options = {}, timeout = 60000) {
   return last;
 }
 async function runFleetctl(positional, options, timeout) {
+  const missing = engineMissing(positional);
+  if (missing) return missing;
   const args = buildEngineArgs(positional, options);
   try {
     const r = await exec(fleetctlBin(), args, { timeout });
-    return parseEngineResult(r, { json: Boolean(options?.json) });
+    return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
   } catch (e) {
     const msg = String(e?.message ?? e);
     return { ok: false, out: "", json: null, err: msg, error: { kind: "exec_failed", message: msg } };
@@ -1115,6 +1148,7 @@ function sleepMs(ms) { return exec(fleetctlBin(), ["screen", "sleep", String(ms)
 // Installs the SSH key on a machine in the same full-size block as its terminal: you type the
 // password once, and when it succeeds the machine's terminal opens. No Herdr space needed.
 export async function installKey(vm) {
+  if (!engineHas("vm", "trust")) { toast("Not available yet", engineMissing(["vm", "trust"]).err, "error"); return; }
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
   setShared("mp.vmterm", { vm, state: "connecting", label: `Installing SSH key on ${vm}…`, at: Date.now() });
   await bindTerminalBlock({ mod: MOD, props: { role: "vmterm-empty" } });

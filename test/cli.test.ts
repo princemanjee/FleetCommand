@@ -25,3 +25,17 @@ test("--help, -h and no arguments print the usage line and exit 0", () => {
     expect(lines).toEqual(emptyLines);
   }
 });
+
+test("an unknown command prints its usage on stderr, not stdout", () => {
+  const out: string[] = [];
+  const err: string[] = [];
+  expect(
+    main(
+      ["lock", "a", "b"],
+      (l) => out.push(l),
+      (l) => err.push(l),
+    ),
+  ).toBe(1);
+  expect(out).toEqual([]);
+  expect(err.join("\n")).toContain("Usage: fleetctl");
+});
