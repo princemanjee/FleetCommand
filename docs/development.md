@@ -269,11 +269,14 @@ The integration test (`test/terminal.test.ts`, helper `test/private-core.ts`) st
 
 ## Sectors, remote exec and remote files
 
+Plan task 74: herdr-core's machines are the only machine list. FleetCommand reads no machines file of its own (HyperView's `machines.json` is not read anywhere).
+
 FleetCommand calls each herdr-core machine a Sector. `src/sector.ts` wraps, over the typed client, the machine list, run on a machine (`terminal.run` with `on`), exec on a machine (`machine.exec`) and the file read, write and edit methods (`file.read`, `file.write`, `file.edit`), each taking the Sector's name as `on`.
 
 | Command | What it does |
 | --- | --- |
 | `fleetctl sector ls [--json]` | List the Sectors the core knows. `--json` prints what `hc machine ls --json` prints. |
+| `fleetctl sector import [--file <ssh-config>] [--dry-run] [--json]` | Read an OpenSSH config (default `.ssh/config` in the home folder; plain `Include` files are followed) and list its hosts (wildcard and negated patterns are not hosts). `--dry-run` only lists and needs no core. Without it each host not already a Sector is added through herdr-core (`machine.add`, name and target are the Host alias) and the rows say `added`, `exists` or `failed: <why>`. |
 | `fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]` | Run the program on that Sector without a terminal, print exactly what it wrote, and exit with its code (128 plus the signal when a signal ended it, 124 on a timeout). `--line` joins the words into one line for that machine's shell. |
 
 Neither command creates, signals or removes a terminal; with no core running they exit 1 with `core_not_running`. The unit tests use a fake core; the live tests ask the real core read-only and skip themselves when no core runs or no Sector is connected. The check, the same command in PowerShell and zsh: `bun test test/sector.test.ts`. By hand, on either machine: `bun run fleetctl sector ls --json` should equal `hc machine ls --json`, and `bun run fleetctl exec --on <sector> -- git --version` should print that Sector's git version.

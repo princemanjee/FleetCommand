@@ -392,3 +392,92 @@ describe("main routing", () => {
     }
   });
 });
+
+describe("sector import", () => {
+  const config = [
+    "Host *",
+    "  User nobody",
+    "Host alpha beta",
+    "  HostName alpha.example",
+    "  User me",
+    "Host !skip gamma*",
+    "Host delta",
+    "  Port 2222",
+    "",
+  ].join("\n");
+
+  test("parses hosts, skipping patterns", async () => {
+    const { parseSshConfig } = await import("../src/ssh-config.ts");
+    const hosts = parseSshConfig(config);
+    expect(hosts.map((h) => h.name)).toEqual(["alpha", "beta", "delta"]);
+    expect(hosts[0]?.hostname).toBe("alpha.example");
+    expect(hosts[2]?.port).toBe("2222");
+  });
+
+  test("--dry-run lists the hosts of a file with no core", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "fc-ssh-"));
+    try {
+      const file = join(dir, "config");
+      writeFileSync(file, config);
+      const out: string[] = [];
+      const code = await runSectorCommand(
+        ["import", "--dry-run", "--json", "--file", file],
+        {
+          out: (l) => out.push(l),
+          err: () => {},
+          connect: async () => {
+            throw new Error("no core needed");
+          },
+        },
+      );
+      expect(code).toBe(0);
+      const body = JSON.parse(out[0] as string);
+      expect(body.hosts.map((h: { name: string }) => h.name)).toEqual([
+        "alpha",
+        "beta",
+        "delta",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("import adds only hosts that are not Sectors yet", async () => {
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "fc-ssh-"));
+    try {
+      const file = join(dir, "config");
+      writeFileSync(file, config);
+      const { calls, transport } = fake({
+        "machine.list": {
+          machines: [{ ...machines.machines[0], name: "beta" }],
+        },
+        "machine.add": {},
+      });
+      const out: string[] = [];
+      const code = await runSectorCommand(
+        ["import", "--json", "--file", file],
+        {
+          out: (l) => out.push(l),
+          err: () => {},
+          connect: async () => ({ ...transport, close() {} }) as HcSession,
+        },
+      );
+      expect(code).toBe(0);
+      const adds = calls.filter((c) => c.method === "machine.add");
+      expect(adds.map((c) => c.params.name)).toEqual(["alpha", "delta"]);
+      expect(
+        JSON.parse(out[0] as string).hosts.map(
+          (h: { action: string }) => h.action,
+        ),
+      ).toEqual(["added", "exists", "added"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

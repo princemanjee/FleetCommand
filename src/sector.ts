@@ -25,8 +25,10 @@ import type {
   MachineListResult,
   RunResult,
 } from "./herdr/types.ts";
+import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
-export const SECTOR_USAGE = "Usage: fleetctl sector ls [--json]";
+export const SECTOR_USAGE =
+  "Usage: fleetctl sector ls [--json] | sector import [--file <ssh-config>] [--dry-run] [--json]";
 export const EXEC_USAGE =
   "Usage: fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]";
 
@@ -217,6 +219,7 @@ export async function runSectorCommand(
   args: string[],
   o: SectorCommandOptions,
 ): Promise<number> {
+  if (args[0] === "import") return runSectorImport(args.slice(1), o);
   if (args[0] !== "ls") {
     o.err(SECTOR_USAGE);
     return 1;
@@ -238,6 +241,73 @@ export async function runSectorCommand(
         o.out(`${m.name.padEnd(24)} ${m.state.padEnd(12)} ${m.target}`);
     return 0;
   });
+}
+
+/** `fleetctl sector import`: list the hosts of an SSH config, or add them as Sectors. */
+async function runSectorImport(
+  args: string[],
+  o: SectorCommandOptions,
+): Promise<number> {
+  let file: string | undefined;
+  let dry = false;
+  let json = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--dry-run") dry = true;
+    else if (a === "--json") json = true;
+    else if (a === "--file") file = args[++i];
+    else if (a.startsWith("--file=")) file = a.slice(7);
+    else {
+      o.err(`unknown option ${a}`);
+      o.err(SECTOR_USAGE);
+      return 1;
+    }
+  }
+  if (args.includes("--file") && file === undefined) {
+    o.err(SECTOR_USAGE);
+    return 1;
+  }
+  const path = file ?? defaultSshConfig();
+  let hosts: SshHost[];
+  try {
+    hosts = readSshConfig(path);
+  } catch (e) {
+    const message = `cannot read ${path}: ${e instanceof Error ? e.message : String(e)}`;
+    if (json)
+      o.err(JSON.stringify({ error: { kind: "config_unreadable", message } }));
+    else o.err(`config_unreadable: ${message}`);
+    return 1;
+  }
+  const rows = hosts.map((h) => ({ ...h, action: "add" as string }));
+  if (!dry) {
+    const code = await withClient(o, json, async (client) => {
+      const have = new Set(
+        (await listSectors(client)).machines.map((m) => m.name),
+      );
+      for (const r of rows) {
+        if (have.has(r.name)) {
+          r.action = "exists";
+          continue;
+        }
+        try {
+          await client.call("machine.add", { name: r.name, target: r.name });
+          r.action = "added";
+        } catch (e) {
+          r.action = `failed: ${errorBody(e).message}`;
+        }
+      }
+      return 0;
+    });
+    if (code !== 0) return code;
+  }
+  if (json) o.out(JSON.stringify({ file: path, dry_run: dry, hosts: rows }));
+  else if (rows.length === 0) o.out(`no hosts in ${path}`);
+  else
+    for (const r of rows)
+      o.out(
+        `${r.name.padEnd(24)} ${(r.hostname ?? "").padEnd(24)} ${r.action}`,
+      );
+  return rows.some((r) => r.action.startsWith("failed")) ? 1 : 0;
 }
 
 /** `fleetctl exec --on <sector> -- <program> [args...]`: print what it wrote, exit with its code. */
