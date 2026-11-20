@@ -9,6 +9,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { reportFiler } from "./memory-filing.ts";
 import {
   rebuildTaskMap,
   TeardownError,
@@ -136,7 +137,10 @@ export async function runTeardownCommand(
     const r = await teardownTask(
       client,
       { task: positional[0] as string, repo, force: flags.has("force") },
-      { home: o.home },
+      {
+        home: o.home,
+        fileReport: reportFiler({ home: o.home }),
+      },
     );
     for (const w of r.warnings) o.err(`fleetctl teardown: ${w}`);
     if (json) o.out(JSON.stringify(r, null, 2));

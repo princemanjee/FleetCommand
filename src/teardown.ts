@@ -195,6 +195,15 @@ export interface TeardownDeps {
   ledger?: LedgerOptions;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
+  /**
+   * Files the finished Task's reports (Memory Alpha, plan task 89) once it is torn down. A
+   * failure is a warning, never a failed teardown.
+   */
+  fileReport?: (info: {
+    root: string;
+    task: string;
+    reports: KeptReport[];
+  }) => Promise<void>;
 }
 
 function popts(deps: TeardownDeps): { platform: Platform; home?: string } {
@@ -565,6 +574,14 @@ export async function teardownTask(
       "ledger",
       `${task} was torn down (${closed.length} terminal(s) closed, berth removed) but the ledger record could not be written: ${problem(e)}`,
     );
+  }
+
+  if (deps.fileReport !== undefined && history.reports.length > 0) {
+    try {
+      await deps.fileReport({ root, task, reports: history.reports });
+    } catch (e) {
+      warnings.push(`the report was not filed in Memory Alpha: ${problem(e)}`);
+    }
   }
 
   return {

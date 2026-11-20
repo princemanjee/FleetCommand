@@ -197,7 +197,7 @@ export function starSectorName(spacedock: string, planet: string): string {
   return nameFor(spacedock, planet);
 }
 
-function nameFor(spacedock: string, id: string): string {
+export function nameFor(spacedock: string, id: string): string {
   return `${spacedock}-${id}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")

@@ -646,6 +646,15 @@ Plan task 87. Memory Alpha is the one MemPalace archive for every fleet, held in
 
 The check is `bun test test/memory-alpha.test.ts` against a sample archive and a fake hub on a local port, the same in PowerShell and zsh. `MEMORY_ALPHA_LIVE_HEALTH=http://<hub>:8765 bun test test/memory-alpha.test.ts` adds one read-only call to the real `/healthz`.
 
+### Filing reports and decisions
+
+Plan task 89. Code: `src/memory-filing.ts`. Each finished Task's report and each answered decision is sent to the hub (the one writer) as an MCP tool call over HTTP (`POST <hub>/mcp`, `mempalace_add_drawer` and `mempalace_search`, with the token from the secret `memory-alpha-token` when one is stored). An entry goes to its Planet's Star Sector (the wing), on the Deck of its Space Station (the room), and its text names its Log Channel: a report is a Captain's Log, a decision an Engineering Spec with the date it was answered. A Task with no Space Station above it goes to the Planet's `-general` Deck, and one with no Planet to the spacedock's `-general` Star Sector. An entry has a stable key (`report:<task>`, `decision:<id>`), so filing it twice stores it once.
+
+- `fleetctl teardown <task>` files the Task's reports after the teardown; `fleetctl hold answer` files the answer. With no hub recorded nothing is sent; a hub that fails is a warning and never fails the teardown or the answer.
+- `fleetctl memory file report <task> [--repo DIR]` and `fleetctl memory file decision <id> [--repo DIR]` file one by hand (the report from `.fleet/reports/<task>.json`), and `fleetctl memory search <star-sector> <phrase>` searches one Star Sector.
+
+The check is `bun test test/memory-filing.test.ts` against a fake hub on a local port, the same in PowerShell and zsh: after a teardown, a search of the Star Sector for a phrase from the report returns the entry. The hub's tool names and arguments follow MemPalace's tools and have only been run against the fake; they are not yet confirmed against the real hub.
+
 ## Rank routes and key provisioning
 
 Plan task 83 (`src/route-sync.ts`). `fleetctl route sync [--dry-run] [--root <path>] [--url <address>] [--json]` makes StarFleet Command match the charter. For each of Captain, Commander and Lieutenant that has a route in the charter's `[routes]`, it creates one combo `fleet-<rank>` (a route may be one model or a comma-separated fallback chain). For each launched Ship it creates one API key per rank, `fleet-<sprint>-<rank>`, allowed only that rank's combo (`allowedModels`). The Vice Admiral calls no model and the First Mate's route is the Fleet Admiral's, so neither gets one. A rank with no route is reported and the command exits 1.

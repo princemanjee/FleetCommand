@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import { BEARINGS_SCHEMA, type SpacedockWork, planWork } from "./bearings.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
+import { fileDecision } from "./memory-filing.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -389,6 +390,17 @@ export async function runHoldCommand(
       if (words === undefined) throw new PlanError("answer needs --words");
       const item = await answerHold(root, { id: target, option, words }, po);
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
+      // Plan task 89: the answered decision goes to Memory Alpha as an Engineering Spec; a
+      // hub that cannot be reached is a warning, the answer itself stands.
+      try {
+        const plan = readPlan(root, po);
+        if (plan !== undefined)
+          await fileDecision(root, plan, item.id, { home: o.home });
+      } catch (e) {
+        o.err(
+          `${name}: the decision was not filed in Memory Alpha: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
     } else if (verb === "defer") {
       const until = one(f, "until");
       if (until === undefined) throw new PlanError("defer needs --until");

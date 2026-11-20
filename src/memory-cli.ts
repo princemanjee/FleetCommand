@@ -1,5 +1,16 @@
 // `fleetctl memory` (plan task 87): designate, adopt, hub start, writer and status for
 // Memory Alpha. The logic is in src/memory-alpha.ts.
+import { existsSync, readFileSync } from "node:fs";
+import { SILO_DIR } from "./commission.ts";
+import { joinPath, type Platform } from "./paths.ts";
+import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
+import { REPORTS_DIR } from "./teardown.ts";
+import {
+  fileDecision,
+  type FilingResult,
+  fileTaskReport,
+  searchStarSector,
+} from "./memory-filing.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import {
   connectHc,
@@ -23,7 +34,10 @@ export const MEMORY_USAGE = `Usage: fleetctl memory status [--json]
        fleetctl memory designate <sector>
        fleetctl memory adopt [--archive <path>]
        fleetctl memory hub start [--port N] [--public-address URL]
-       fleetctl memory writer claim <name> | release`;
+       fleetctl memory writer claim <name> | release
+       fleetctl memory file report <task> [--repo DIR]
+       fleetctl memory file decision <id> [--repo DIR]
+       fleetctl memory search <star-sector> <phrase>`;
 
 export interface MemoryCommandOptions extends MemoryOptions {
   out: (line: string) => void;
@@ -33,6 +47,7 @@ export interface MemoryCommandOptions extends MemoryOptions {
   /** Tests pass a fake runner instead of the core. */
   run?: RunKept;
   fetchFn?: typeof fetch;
+  token?: string;
 }
 
 function flag(args: string[], name: string): string | undefined | null {
@@ -106,8 +121,59 @@ export async function runMemoryCommand(
       o.out(releaseWriter(o) ? "writer released" : "no writer was held");
       return 0;
     }
+    if (sub === "search" && rest.length === 2) {
+      const text = await searchStarSector(
+        rest[0] as string,
+        rest[1] as string,
+        o,
+      );
+      o.out(text === "" ? "no entries" : text);
+      return 0;
+    }
+    if (
+      sub === "file" &&
+      (rest[0] === "report" || rest[0] === "decision") &&
+      rest.length >= 2 &&
+      (rest.length === 2 || (rest.length === 4 && rest[2] === "--repo"))
+    ) {
+      const root = findRepoRoot(rest[3] ?? ".", {});
+      const id = rest[1] as string;
+      const plan = readPlan(root, {});
+      let r: FilingResult;
+      if (rest[0] === "decision") {
+        if (plan === undefined)
+          throw new MemoryError("no plan in this repository");
+        r = await fileDecision(root, plan, id, o);
+      } else {
+        const kept = joinPath(
+          { platform: process.platform as Platform },
+          root,
+          SILO_DIR,
+          REPORTS_DIR,
+          `${id}.json`,
+        );
+        if (!existsSync(kept))
+          throw new MemoryError(`no kept report for ${id} (${kept})`);
+        const body = JSON.parse(readFileSync(kept, "utf8")) as {
+          reports?: { ts: string; state: string; line: string }[];
+        };
+        r = await fileTaskReport(root, id, body.reports ?? [], { ...o, plan });
+      }
+      o.out(
+        r === "skipped"
+          ? "nothing filed: no hub is recorded or no report to file"
+          : r === "already"
+            ? `already filed: ${id}`
+            : `filed ${rest[0]} ${id}`,
+      );
+      return 0;
+    }
   } catch (e) {
-    if (e instanceof MemoryError || e instanceof HcError) {
+    if (
+      e instanceof MemoryError ||
+      e instanceof HcError ||
+      e instanceof PlanError
+    ) {
       o.err(`fleetctl memory: ${e.message}`);
       return 1;
     }
