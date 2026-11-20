@@ -448,3 +448,16 @@ Plan task 50. The watcher classifies each ledger record with the rules in `src/w
 - **Claude Code stop hook.** For a Claude Code First Mate, add `fleetctl wake hook` as a Stop hook command in its settings. When its turn ends with wakes queued the hook prints `{"decision":"block","reason":...}`, which makes Claude Code carry on with the wake text and nothing is typed. While such a First Mate is working the watcher leaves its wakes to the hook; once it is idle there is no turn to end, so the watcher types to it like any other harness.
 
 The check is `bun test --timeout 120000 test/wake-queue.test.ts`, the same in PowerShell and zsh. Unit tests cover the queue, the hook and delivery against a scripted client. The timing test starts a real watcher and a fake harness as the First Mate in a private core and checks that a routine working line produces no message and a blocked report produces exactly one within 10 seconds; it skips where there is no `hc`.
+
+## Other fleets
+
+Plan task 58. Each Sector that has FleetCommand is its own fleet, with its own ledger, watcher and First Mate (decision D17). `src/fleets.ts` lists them and commands them from here through herdr-core, so a fleet goes on working while this machine is off.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl fleet ls [--json]` | This machine's fleet (`local`) and one fleet for each connected Sector whose own fleetctl answers `--version`, with its version, that it is reachable, and whether it matches this version. `--json` prints `{fleets, unreachable}`; `unreachable` holds the Sectors that did not answer and why. |
+| `fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]` | Run any fleetctl command in that fleet: that Sector's own fleetctl runs it through herdr-core's `machine.exec`, and its output and exit code come back unchanged (so `--json` output is its JSON). `--fleet-cwd` is the folder it runs in there, such as a spacedock's repository. It first asks the Sector's `fleetctl --version` and refuses, running nothing, a fleet that does not answer or whose version differs from this one. |
+
+The fleetctl program on the other Sector is `fleetctl` on its PATH; set `FLEETCTL_REMOTE_PROGRAM` to name another. A remote command may run up to 600 seconds, the core's limit. `fleetctl --fleet <sector> hq`, `status` and the like need no code of their own: the route carries whatever the other fleet's fleetctl offers, `dispatch`, `inbox list`, `plan`, `watch status` and `agent ls` today and its First Mate commands as they land. Neither command creates, signals or removes a terminal here.
+
+The check is `bun test test/fleets.test.ts`, the same in PowerShell and zsh: a fake core with Sectors that answer for their own fleetctl, and a private core that lists only the local fleet. The live check across both machines needs a Sector added with `hc machine`: `bun run fleetctl fleet ls --json` lists both fleets, and `bun run fleetctl --fleet <sector> --fleet-cwd <repo> dispatch <task>` starts a Commander in a spacedock of the other fleet.

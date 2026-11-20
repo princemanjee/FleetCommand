@@ -1,0 +1,249 @@
+// Plan task 58: other fleets. The unit tests run `fleetctl fleet ls` and
+// `fleetctl --fleet <sector>` against a fake core whose Sectors answer for their
+// own fleetctl; the live test asks a private core (never the default session).
+// The same command on macOS and Windows: bun test test/fleets.test.ts
+import { describe, expect, test } from "bun:test";
+import { main } from "../src/cli.ts";
+import {
+  extractFleetFlag,
+  runFleetCommand,
+  runInFleet,
+} from "../src/fleets.ts";
+import type { HcTransport } from "../src/herdr/client.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
+import { getVersion } from "../src/version.ts";
+import { findHc, startPrivateCore } from "./private-core.ts";
+
+const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
+
+interface Sector {
+  name: string;
+  state?: string;
+  /** What its fleetctl prints for --version; null: no answer (not installed). */
+  version: string | null;
+  /** Reply of its fleetctl to any other command. */
+  stdout?: string;
+  code?: number;
+}
+
+function core(sectors: Sector[]) {
+  const execs: { on: string; argv: string[]; cwd: unknown }[] = [];
+  const transport: HcTransport = {
+    request: async (method, params) => {
+      const p = params as Record<string, unknown>;
+      if (method === "hello") return { generation: 1 };
+      if (method === "machine.list")
+        return {
+          machines: sectors.map((s) => ({
+            host: s.name,
+            id: s.name,
+            name: s.name,
+            state: s.state ?? "connected",
+            target: s.name,
+          })),
+        };
+      if (method === "machine.exec") {
+        const argv = p.argv as string[];
+        const s = sectors.find((x) => x.name === p.on) as Sector;
+        execs.push({ on: s.name, argv, cwd: p.cwd });
+        const reply = (stdout: string, code: number) => ({
+          code,
+          signal: null,
+          ms: 1,
+          stdout: b64(stdout),
+          stderr: b64(""),
+          timed_out: false,
+          truncated: false,
+        });
+        if (argv[1] === "--version")
+          return s.version === null
+            ? reply("", 127)
+            : reply(`${s.version}\n`, 0);
+        return reply(s.stdout ?? "{}", s.code ?? 0);
+      }
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+  const session: HcSession = {
+    request: (m, p) => transport.request(m, p ?? {}),
+    close: () => {},
+  };
+  return { execs, connect: async () => session };
+}
+
+function capture() {
+  const out: string[] = [];
+  const err: string[] = [];
+  const stdout: string[] = [];
+  return {
+    out,
+    err,
+    stdout,
+    opts: {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      writeOut: (b: Uint8Array) => stdout.push(Buffer.from(b).toString()),
+      writeErr: () => {},
+    },
+  };
+}
+
+const V = getVersion();
+
+describe("fleetctl fleet ls", () => {
+  test("lists this fleet and each Sector whose fleetctl answers", async () => {
+    const c = core([
+      { name: "windows-pc", version: V },
+      { name: "old-box", version: "0.0.1" },
+      { name: "bare", version: null },
+      { name: "asleep", state: "disconnected", version: V },
+    ]);
+    const cap = capture();
+    const code = await runFleetCommand(["ls", "--json"], {
+      ...cap.opts,
+      connect: c.connect,
+    });
+    expect(code).toBe(0);
+    const listing = JSON.parse(cap.out[0] as string);
+    expect(listing.fleets.map((f: { name: string }) => f.name)).toEqual([
+      "local",
+      "windows-pc",
+      "old-box",
+    ]);
+    expect(listing.fleets[1]).toMatchObject({
+      version: V,
+      reachable: true,
+      compatible: true,
+    });
+    expect(listing.fleets[2]).toMatchObject({
+      version: "0.0.1",
+      compatible: false,
+    });
+    expect(listing.unreachable.map((u: { name: string }) => u.name)).toEqual([
+      "bare",
+      "asleep",
+    ]);
+    // the disconnected Sector is never asked
+    expect(c.execs.some((e) => e.on === "asleep")).toBe(false);
+  });
+
+  test("plain output says which fleet is not commanded", async () => {
+    const c = core([{ name: "old-box", version: "0.0.1" }]);
+    const cap = capture();
+    await runFleetCommand(["ls"], { ...cap.opts, connect: c.connect });
+    expect(cap.out.join("\n")).toContain("version differs");
+  });
+
+  test("bad usage exits 1", async () => {
+    const cap = capture();
+    expect(await runFleetCommand(["rm"], cap.opts)).toBe(1);
+    expect(cap.err[0]).toContain("Usage: fleetctl fleet ls");
+  });
+});
+
+describe("--fleet", () => {
+  test("extractFleetFlag leaves words after -- alone", () => {
+    expect(
+      extractFleetFlag(["--fleet", "m", "dispatch", "t1", "--json"]),
+    ).toEqual({
+      fleet: "m",
+      cwd: undefined,
+      rest: ["dispatch", "t1", "--json"],
+    });
+    expect(
+      extractFleetFlag(["exec", "--on", "x", "--", "prog", "--fleet", "y"])
+        .fleet,
+    ).toBeUndefined();
+    expect(extractFleetFlag(["--fleet"]).error).toBeDefined();
+  });
+
+  test("runs the command in that fleet and returns its output and code unchanged", async () => {
+    const reply = '{"task":"t1","state":"running"}\n';
+    const c = core([
+      { name: "windows-pc", version: V, stdout: reply, code: 3 },
+    ]);
+    const cap = capture();
+    const code = await runInFleet("windows-pc", ["dispatch", "t1", "--json"], {
+      ...cap.opts,
+      connect: c.connect,
+      cwd: "R:/repo",
+    });
+    expect(code).toBe(3);
+    expect(cap.stdout.join("")).toBe(reply);
+    const last = c.execs.at(-1);
+    expect(last?.argv).toEqual(["fleetctl", "dispatch", "t1", "--json"]);
+    expect(last?.cwd).toBe("R:/repo");
+  });
+
+  test("carries any command, hq and status included", async () => {
+    const c = core([{ name: "windows-pc", version: V, stdout: "ok\n" }]);
+    for (const cmd of [["hq"], ["status", "--json"]]) {
+      const cap = capture();
+      expect(
+        await runInFleet("windows-pc", cmd, {
+          ...cap.opts,
+          connect: c.connect,
+        }),
+      ).toBe(0);
+    }
+    expect(
+      c.execs.filter((e) => e.argv[1] !== "--version").map((e) => e.argv[1]),
+    ).toEqual(["hq", "status"]);
+  });
+
+  test("refuses a fleet whose version differs, without running the command", async () => {
+    const c = core([{ name: "old-box", version: "0.0.1" }]);
+    const cap = capture();
+    expect(
+      await runInFleet("old-box", ["dispatch", "t1"], {
+        ...cap.opts,
+        connect: c.connect,
+      }),
+    ).toBe(1);
+    expect(cap.err[0]).toContain("refusing to command");
+    expect(c.execs.every((e) => e.argv[1] === "--version")).toBe(true);
+  });
+
+  test("refuses a fleet that does not answer", async () => {
+    const c = core([{ name: "bare", version: null }]);
+    const cap = capture();
+    expect(
+      await runInFleet("bare", ["hq"], { ...cap.opts, connect: c.connect }),
+    ).toBe(1);
+    expect(cap.err[0]).toContain("not reachable");
+  });
+
+  test("main routes --fleet and rejects a missing sector name", async () => {
+    const err: string[] = [];
+    expect(
+      await main(
+        ["--fleet"],
+        () => {},
+        (l) => err.push(l),
+      ),
+    ).toBe(1);
+    expect(err[0]).toContain("--fleet needs a sector name");
+  });
+});
+
+// Live: a private core has no Sectors, so only this machine's own fleet is listed.
+const hc = findHc();
+describe("fleet ls against a private core", () => {
+  test.skipIf(hc === undefined)("lists only this machine's fleet", async () => {
+    const pc = startPrivateCore(hc as string);
+    try {
+      const cap = capture();
+      const code = await runFleetCommand(["ls", "--json"], {
+        ...cap.opts,
+        connectOptions: { env: pc.env },
+      });
+      expect(code).toBe(0);
+      const listing = JSON.parse(cap.out[0] as string);
+      expect(listing.fleets).toHaveLength(1);
+      expect(listing.fleets[0]).toMatchObject({ name: "local", version: V });
+      expect(listing.unreachable).toEqual([]);
+    } finally {
+      pc.stop();
+    }
+  });
+});

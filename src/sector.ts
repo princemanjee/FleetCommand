@@ -191,7 +191,7 @@ function errorBody(e: unknown): { kind: string; message: string } {
   return { kind: "error", message: e instanceof Error ? e.message : String(e) };
 }
 
-async function withClient(
+export async function withClient(
   o: SectorCommandOptions,
   json: boolean,
   fn: (client: HcClient) => Promise<number>,

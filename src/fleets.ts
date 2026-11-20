@@ -1,0 +1,214 @@
+// Other fleets (plan task 58). Each Sector that has FleetCommand is its own fleet
+// with its own ledger, watcher and First Mate. This machine lists them
+// (`fleetctl fleet ls`) and commands one by having that Sector's own fleetctl run
+// the command through herdr-core's exec (`fleetctl --fleet <sector> <command>`),
+// so the other fleet keeps working while this machine is off. A fleet whose
+// version differs from this one is listed but never commanded. Nothing here
+// creates, signals or removes a terminal. Standard library only.
+import {
+  execOnSector,
+  listSectors,
+  type SectorCommandOptions,
+  withClient,
+} from "./sector.ts";
+import { getVersion } from "./version.ts";
+
+export const FLEET_USAGE = "Usage: fleetctl fleet ls [--json]";
+export const FLEET_FLAG_USAGE =
+  "Usage: fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]";
+
+/** The fleetctl program on the other Sector; FLEETCTL_REMOTE_PROGRAM overrides the name. */
+function remoteProgram(env: Record<string, string | undefined>): string {
+  const v = env.FLEETCTL_REMOTE_PROGRAM;
+  return v === undefined || v === "" ? "fleetctl" : v;
+}
+
+export interface FleetsOptions extends SectorCommandOptions {
+  /** This fleetctl's version; default: the package's. */
+  version?: string;
+  env?: Record<string, string | undefined>;
+  /** Seconds a remote command may run (core limit 600). */
+  commandTimeout?: number;
+}
+
+export interface FleetEntry {
+  /** `local` for this machine's own fleet, else the Sector's name. */
+  name: string;
+  local: boolean;
+  version: string;
+  reachable: true;
+  /** Same version as this fleetctl: only a compatible fleet is commanded. */
+  compatible: boolean;
+}
+
+export interface FleetListing {
+  fleets: FleetEntry[];
+  /** Sectors the core knows whose own fleetctl did not answer. */
+  unreachable: { name: string; reason: string }[];
+}
+
+/** What a Sector's `fleetctl --version` printed, or why it did not answer. */
+async function askVersion(
+  client: Parameters<typeof execOnSector>[0],
+  sector: string,
+  program: string,
+): Promise<{ version: string } | { reason: string }> {
+  try {
+    const r = await execOnSector(client, [program, "--version"], {
+      on: sector,
+      timeout: 20,
+    });
+    const text = Buffer.from(r.stdout).toString("utf8").trim();
+    if (r.timedOut) return { reason: "timed out" };
+    if (r.code !== 0 || text === "")
+      return { reason: `fleetctl exited ${r.code ?? "abnormally"}` };
+    return { version: text.split(/\r?\n/)[0] as string };
+  } catch (e) {
+    return { reason: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** This machine's fleet plus one for each connected Sector whose fleetctl answers. */
+export async function listFleets(
+  client: Parameters<typeof execOnSector>[0] &
+    Parameters<typeof listSectors>[0],
+  o: { version?: string; env?: Record<string, string | undefined> } = {},
+): Promise<FleetListing> {
+  const mine = o.version ?? getVersion();
+  const program = remoteProgram(o.env ?? process.env);
+  const fleets: FleetEntry[] = [
+    {
+      name: "local",
+      local: true,
+      version: mine,
+      reachable: true,
+      compatible: true,
+    },
+  ];
+  const unreachable: FleetListing["unreachable"] = [];
+  const { machines } = await listSectors(client);
+  const answers = await Promise.all(
+    machines.map(async (m) =>
+      m.state === "connected"
+        ? askVersion(client, m.name, program)
+        : { reason: `sector is ${m.state}` },
+    ),
+  );
+  machines.forEach((m, i) => {
+    const a = answers[i] as Awaited<ReturnType<typeof askVersion>>;
+    if ("version" in a)
+      fleets.push({
+        name: m.name,
+        local: false,
+        version: a.version,
+        reachable: true,
+        compatible: a.version === mine,
+      });
+    else unreachable.push({ name: m.name, reason: a.reason });
+  });
+  return { fleets, unreachable };
+}
+
+/** `fleetctl fleet ls [--json]`. */
+export async function runFleetCommand(
+  args: string[],
+  o: FleetsOptions,
+): Promise<number> {
+  if (args[0] !== "ls" || args.slice(1).some((a) => a !== "--json")) {
+    o.err(FLEET_USAGE);
+    return 1;
+  }
+  const json = args.includes("--json");
+  return withClient(o, json, async (client) => {
+    const listing = await listFleets(client, o);
+    if (json) o.out(JSON.stringify(listing));
+    else {
+      for (const f of listing.fleets)
+        o.out(
+          `${f.name.padEnd(24)} ${f.version.padEnd(12)} reachable${f.compatible ? "" : " (version differs: not commanded)"}`,
+        );
+      for (const u of listing.unreachable)
+        o.out(
+          `${u.name.padEnd(24)} ${"-".padEnd(12)} not reachable: ${u.reason}`,
+        );
+    }
+    return 0;
+  });
+}
+
+export interface FleetFlag {
+  fleet?: string;
+  cwd?: string;
+  /** The words left for the command, the `--` part untouched. */
+  rest: string[];
+  error?: string;
+}
+
+/** Take `--fleet <sector>` and `--fleet-cwd <dir>` out of the words before any `--`. */
+export function extractFleetFlag(args: string[]): FleetFlag {
+  const stop = args.indexOf("--");
+  const own = stop < 0 ? args : args.slice(0, stop);
+  const tail = stop < 0 ? [] : args.slice(stop);
+  const rest: string[] = [];
+  let fleet: string | undefined;
+  let cwd: string | undefined;
+  for (let i = 0; i < own.length; i++) {
+    const a = own[i] as string;
+    const take = (name: string): string | undefined =>
+      a === name ? own[++i] : a.slice(name.length + 1);
+    if (a === "--fleet" || a.startsWith("--fleet=")) {
+      fleet = take("--fleet");
+      if (fleet === undefined || fleet === "")
+        return { rest, error: "--fleet needs a sector name" };
+    } else if (a === "--fleet-cwd" || a.startsWith("--fleet-cwd=")) {
+      cwd = take("--fleet-cwd");
+      if (cwd === undefined || cwd === "")
+        return { rest, error: "--fleet-cwd needs a folder" };
+    } else rest.push(a);
+  }
+  return { fleet, cwd, rest: [...rest, ...tail] };
+}
+
+/**
+ * Run a fleetctl command in another fleet: that Sector's own fleetctl runs it
+ * through herdr-core, its output and exit code come back unchanged. Refuses a
+ * fleet that does not answer or whose version differs from this one.
+ */
+export async function runInFleet(
+  fleet: string,
+  args: string[],
+  o: FleetsOptions & { cwd?: string },
+): Promise<number> {
+  if (args.length === 0 || args[0] === "fleet") {
+    o.err(FLEET_FLAG_USAGE);
+    return 1;
+  }
+  const mine = o.version ?? getVersion();
+  const program = remoteProgram(o.env ?? process.env);
+  return withClient(o, false, async (client) => {
+    const asked = await askVersion(client, fleet, program);
+    if ("reason" in asked) {
+      o.err(`fleet ${fleet} is not reachable: ${asked.reason}`);
+      return 1;
+    }
+    if (asked.version !== mine) {
+      o.err(
+        `fleet ${fleet} runs fleetctl ${asked.version}, this is ${mine}: refusing to command it`,
+      );
+      return 1;
+    }
+    const r = await execOnSector(client, [program, ...args], {
+      on: fleet,
+      cwd: o.cwd ?? null,
+      timeout: o.commandTimeout ?? 600,
+    });
+    (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
+    (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
+    if (r.timedOut) {
+      o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
+      return 124;
+    }
+    if (r.code != null) return r.code;
+    return r.signal != null ? 128 + r.signal : 1;
+  });
+}
