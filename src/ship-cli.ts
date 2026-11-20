@@ -1,0 +1,95 @@
+// Command line for `fleetctl ship launch|ls|show` (plan task 104).
+import { homedir } from "node:os";
+import { BridgeLogError } from "./bridge-log.ts";
+import { BerthError } from "./berth.ts";
+import { LedgerError } from "./ledger.ts";
+import { PlanError } from "./plan-store.ts";
+import { launchShip, listShips, ShipError } from "./ship.ts";
+
+const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--repo <path>]
+       fleetctl ship ls [--json] [--repo <path>]
+       fleetctl ship show <sprint-id> [--repo <path>]`;
+
+interface Io {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  home?: string;
+}
+
+function parse(args: string[], values: string[], bools: string[]) {
+  const positional: string[] = [];
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (!a.startsWith("--")) {
+      positional.push(a);
+      continue;
+    }
+    const name = a.slice(2);
+    if (bools.includes(name)) flags.set(name, true);
+    else if (values.includes(name)) {
+      const v = args[++i];
+      if (v === undefined || v.startsWith("--"))
+        throw new ShipError(`--${name} needs a value`);
+      flags.set(name, v);
+    } else throw new ShipError(`unknown option ${a}`);
+  }
+  return { positional, repo: (flags.get("repo") as string) ?? ".", flags };
+}
+
+/** Run `fleetctl ship ...` and return the exit code. */
+export async function runShipCommand(args: string[], io: Io): Promise<number> {
+  const [sub, ...rest] = args;
+  const home = io.home ?? homedir();
+  try {
+    if (sub === "launch") {
+      const p = parse(rest, ["class", "budget", "repo"], []);
+      if (p.positional.length !== 1) throw new ShipError(USAGE);
+      const budget = p.flags.get("budget");
+      if (budget !== undefined && !/^\d+(\.\d+)?$/.test(budget as string))
+        throw new ShipError("--budget must be a number of dollars");
+      const r = await launchShip(p.repo, p.positional[0] as string, {
+        home,
+        shipClass: p.flags.get("class") as string | undefined,
+        budgetUsd: budget === undefined ? undefined : Number(budget),
+      });
+      if (r.mirrorError !== undefined)
+        io.err(
+          `fleetctl ship: the bridge log mirror was not written: ${r.mirrorError}`,
+        );
+      io.out(
+        `launched Ship ${r.log.sprint}: branch ${r.log.branch}, bridge log ${r.file}`,
+      );
+      return 0;
+    }
+    if (sub === "ls" || sub === "show") {
+      const p = parse(rest, ["repo"], sub === "ls" ? ["json"] : []);
+      if (p.positional.length !== (sub === "ls" ? 0 : 1))
+        throw new ShipError(USAGE);
+      const { ships, problems } = listShips(p.repo, { home });
+      for (const m of problems) io.err(`fleetctl ship: ${m}`);
+      if (sub === "ls") {
+        io.out(JSON.stringify(ships));
+        return problems.length > 0 ? 1 : 0;
+      }
+      const one = ships.find((s) => s.sprint === p.positional[0]);
+      if (one === undefined)
+        throw new ShipError(`Ship ${p.positional[0]} is not launched`);
+      io.out(JSON.stringify(one));
+      return 0;
+    }
+    throw new ShipError(USAGE);
+  } catch (e) {
+    if (
+      e instanceof ShipError ||
+      e instanceof PlanError ||
+      e instanceof BerthError ||
+      e instanceof BridgeLogError ||
+      e instanceof LedgerError
+    ) {
+      for (const l of e.message.split("\n")) io.err(`fleetctl ship: ${l}`);
+      return 1;
+    }
+    throw e;
+  }
+}

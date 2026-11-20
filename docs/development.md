@@ -130,6 +130,18 @@ The check runs it against throwaway repositories with berths in a temporary dire
 
 The check imports a small hand-written plan file (`test/fixtures/plan-sample.json`), exports it, and requires the same tree value for value and key for key; it also has 6 processes add 25 tasks each. It is the same command in PowerShell and zsh: `bun test test/plan-store.test.ts`.
 
+## Ships and bridge logs
+
+`fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--repo <path>]` launches a Ship (a `sprint` item of the plan). `fleetctl ship ls [--json]` and `fleetctl ship show <sprint-id>` print JSON. The code is in `src/ship.ts`, `src/ship-cli.ts` and `src/bridge-log.ts`. The repository must be commissioned and hold the Ship in its plan.
+
+Launch checks everything first (the Ship exists and is not done, the class is known, the id is a plain name, no bridge log yet, and no branch beneath or above `fleet/ship/sprint-<id>`; git cannot hold both `a` and `a/b`), then: makes the branch `fleet/ship/sprint-<id>` at the default branch's commit with `git branch`, so nothing is checked out and `git status --porcelain` stays empty; writes the bridge log; moves the Ship to `doing` in the plan store; appends a `ship.launch` record to the ledger. A failure after the branch is made removes the branch and the log again.
+
+The bridge log is `.fleet/ships/sprint-<id>.toml`, mirrored to `ships/` in the spacedock's folder of the fleet home (decision D14). Keys: `schema_version` (1), `sprint`, `branch`, `base` (the commit the branch was made at), `ship_class` (`--class`, else the charter's `ship.default_class`), `launched_at`, `active_commanders` (task ids), `[commanding_officer]` with `rank` (`captain` when the Ship has at least `ship.big_task_threshold` Tasks, else `commander`) and, for a Commander, the `task` it holds (the Ship's first Task), and `[budget] shield_usd` (`--budget`, else the charter's `ship.default_budget_usd`; the table is absent when neither is set). `bridge-log.ts` checks the schema on every read and refuses a file with an unknown key or a wrong value.
+
+A berth for a task of a launched Ship starts at the Ship's branch: `berth get <task>` takes the Ship from the stored plan when `--ship` is not given (`dispatch` already passes it), and lists the task in `active_commanders`; `berth return` (and so `teardown`) takes it off again. `ship ls` adds the Ship's plan `status` and the branch's current `head` to each log.
+
+The check (`test/ship.test.ts`) runs in throwaway repositories, the same command in PowerShell and zsh: `bun test --timeout 120000 test/ship.test.ts`.
+
 ## Steering inbox
 
 `.fleet/ledger/inbox/<task>/` holds the steering messages the supervisor sends to a Commander: one file per message, numbered in order (`0001.msg`, `0002.msg`, ...), inside the repository's `.fleet/` next to the ledger. A message file is a small header (`from`, `sent`) and a single line of body. Messages are files, so they survive restarts. The repository must be commissioned.

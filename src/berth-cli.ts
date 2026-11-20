@@ -6,6 +6,8 @@ import {
   listBerths,
   returnBerth,
 } from "./berth.ts";
+import { shipOf } from "./dispatch.ts";
+import { findItem, findRepoRoot, readPlan } from "./plan-store.ts";
 
 const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [--json]
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
@@ -46,6 +48,17 @@ function parse(args: string[], allowed: string[]): Parsed {
   return p;
 }
 
+/** The Ship a Task belongs to in the stored plan, when there is a plan and the Task is in it. */
+function shipFromPlan(repo: string, task: string): string | undefined {
+  try {
+    const plan = readPlan(findRepoRoot(repo));
+    if (plan === undefined) return undefined;
+    return shipOf(plan, findItem(plan, task)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function line(b: Berth): string {
   return `${b.task}\t${b.state}\t${b.branch ?? "(detached)"}\t${b.path}`;
 }
@@ -61,7 +74,10 @@ export function berthMain(
     if (sub === "get") {
       const p = parse(rest, ["--ship", "--repo", "--json"]);
       if (p.positional.length !== 1) throw new BerthError(USAGE);
-      const r = getBerth(p.repo, p.positional[0] as string, { ship: p.ship });
+      const task = p.positional[0] as string;
+      const r = getBerth(p.repo, task, {
+        ship: p.ship ?? shipFromPlan(p.repo, task),
+      });
       if (r.note !== undefined) err(`fleetctl berth: ${r.note}`);
       if (p.json) out(JSON.stringify(r));
       else

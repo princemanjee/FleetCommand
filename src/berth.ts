@@ -14,6 +14,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import {
+  addActiveCommander,
+  removeActiveCommander,
+  SHIP_BRANCH_PREFIX,
+} from "./bridge-log.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   isAbsolutePath,
@@ -26,7 +31,7 @@ import {
 
 export const BERTH_PREFIX = "cmd-";
 export const BERTH_BRANCH_PREFIX = "fleet/cmd/";
-export const SHIP_BRANCH_PREFIX = "fleet/ship/sprint-";
+export { SHIP_BRANCH_PREFIX };
 export const BERTH_LOCATION_KEY = "[berth] location";
 const MARKER = "fleet-berth";
 
@@ -459,12 +464,30 @@ export interface GetOptions extends BerthOptions {
   ship?: string;
 }
 
-/** Create a berth for `task`, reuse a returned one, or report the one already held. */
+/**
+ * Create a berth for `task`, reuse a returned one, or report the one already held. A task of
+ * a launched Ship is listed as an active Commander in the Ship's bridge log.
+ */
 export function getBerth(
   repo: string,
   task: string,
   opts: GetOptions = {},
 ): GetResult {
+  const r = takeBerth(repo, task, opts);
+  if (opts.ship !== undefined) {
+    try {
+      const c = context(repo, opts);
+      const l = addActiveCommander(c.root, opts.ship, task, ctxOptions(c));
+      if (l.mirrorError !== undefined)
+        r.note = `${r.note === undefined ? "" : `${r.note}; `}the bridge log mirror was not written: ${l.mirrorError}`;
+    } catch (e) {
+      r.note = `${r.note === undefined ? "" : `${r.note}; `}the bridge log was not updated: ${(e as Error).message}`;
+    }
+  }
+  return r;
+}
+
+function takeBerth(repo: string, task: string, opts: GetOptions): GetResult {
   checkTaskName(task);
   if (opts.ship !== undefined) checkTaskName(opts.ship);
   const c = context(repo, opts);
@@ -540,6 +563,22 @@ export function returnBerth(
   repo: string,
   task: string,
   opts: ReturnOptions = {},
+): ReturnResult {
+  const r = freeBerth(repo, task, opts);
+  // The Commander has left: take it off its Ship's active list.
+  try {
+    const c = context(repo, opts);
+    removeActiveCommander(c.root, task, ctxOptions(c));
+  } catch {
+    // the berth is already returned; a log that cannot be updated shows in `ship ls`
+  }
+  return r;
+}
+
+function freeBerth(
+  repo: string,
+  task: string,
+  opts: ReturnOptions,
 ): ReturnResult {
   checkTaskName(task);
   const c = context(repo, opts);

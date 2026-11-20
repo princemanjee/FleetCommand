@@ -1,0 +1,377 @@
+// The Ship's bridge log (plan task 104): one TOML file per launched Ship at
+// `.fleet/ships/sprint-<id>.toml`, mirrored into the spacedock's folder in the fleet home
+// (decision D14). It records the sprint id, the integration branch, the Ship Class, the
+// commanding officer (a Captain for a big Ship, a Commander for a small one), the active
+// Commanders and the budget shield. This module reads, checks and writes the file and
+// knows nothing of git or the plan, so the berth code can keep the active list current.
+// Standard library only; every path goes through ./paths.ts.
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { SILO_DIR } from "./commission.ts";
+import { SHIP_CLASSES } from "./charter.ts";
+import { spacedockMirrorDir } from "./fleet-home.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
+
+export const BRIDGE_LOG_SCHEMA_VERSION = 1;
+export const SHIP_BRANCH_PREFIX = "fleet/ship/sprint-";
+export const SHIP_LOG_PREFIX = "sprint-";
+export const OFFICER_RANKS = ["captain", "commander"] as const;
+export type OfficerRank = (typeof OFFICER_RANKS)[number];
+
+export class BridgeLogError extends Error {
+  readonly problems: string[];
+  constructor(message: string, problems: string[] = []) {
+    super(message);
+    this.problems = problems;
+  }
+}
+
+export interface BridgeLog {
+  schema_version: 1;
+  /** The Ship's id in the plan. */
+  sprint: string;
+  /** The integration branch, `fleet/ship/sprint-<sprint>`. */
+  branch: string;
+  /** The commit the branch was made at. */
+  base: string;
+  ship_class: (typeof SHIP_CLASSES)[number];
+  /** UTC time of the launch, ISO 8601. */
+  launched_at: string;
+  commanding_officer: {
+    rank: OfficerRank;
+    /** For a Commander in command: the Task it holds; absent when the Ship has no Task yet. */
+    task?: string;
+  };
+  /** Tasks whose Commanders hold a berth now. */
+  active_commanders: string[];
+  /** The budget shield in US dollars; absent means none. */
+  budget?: { shield_usd: number };
+}
+
+export interface LogOptions {
+  platform?: Platform;
+  home?: string;
+}
+
+export function shipBranchOf(sprint: string): string {
+  return `${SHIP_BRANCH_PREFIX}${sprint}`;
+}
+
+function p(o: LogOptions) {
+  return {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  };
+}
+
+/** `<repo>/.fleet/ships`. */
+export function shipsDir(root: string, o: LogOptions = {}): string {
+  return joinPath(p(o), normalizePath(root, p(o)), SILO_DIR, "ships");
+}
+
+/** `<repo>/.fleet/ships/sprint-<id>.toml`. */
+export function bridgeLogPath(
+  root: string,
+  sprint: string,
+  o: LogOptions = {},
+): string {
+  return joinPath(p(o), shipsDir(root, o), `${SHIP_LOG_PREFIX}${sprint}.toml`);
+}
+
+/** The mirror of a bridge log in the fleet home. */
+export function bridgeLogMirrorPath(
+  root: string,
+  sprint: string,
+  o: LogOptions = {},
+): string {
+  return joinPath(
+    { platform: process.platform as Platform, home: o.home },
+    spacedockMirrorDir(root, o),
+    "ships",
+    `${SHIP_LOG_PREFIX}${sprint}.toml`,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Schema check
+
+const TOP_KEYS = [
+  "schema_version",
+  "sprint",
+  "branch",
+  "base",
+  "ship_class",
+  "launched_at",
+  "commanding_officer",
+  "active_commanders",
+  "budget",
+];
+
+function isTable(v: unknown): v is TomlTable {
+  return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+
+function stringKey(t: TomlTable, k: string, at: string, out: string[]): void {
+  if (typeof t[k] !== "string" || t[k] === "")
+    out.push(`${at}${k}: expected a non-empty string`);
+}
+
+/** Check a parsed bridge log; one line per problem (empty when valid). */
+export function validateBridgeLog(data: TomlTable): string[] {
+  const out: string[] = [];
+  for (const k of Object.keys(data))
+    if (!TOP_KEYS.includes(k)) out.push(`${k}: unknown key`);
+  if (data.schema_version !== BRIDGE_LOG_SCHEMA_VERSION)
+    out.push(`schema_version: expected ${BRIDGE_LOG_SCHEMA_VERSION}`);
+  for (const k of ["sprint", "branch", "base", "launched_at"])
+    stringKey(data, k, "", out);
+  if (
+    typeof data.sprint === "string" &&
+    typeof data.branch === "string" &&
+    data.branch !== shipBranchOf(data.sprint)
+  )
+    out.push(`branch: expected ${shipBranchOf(data.sprint)}`);
+  if (
+    typeof data.ship_class !== "string" ||
+    !(SHIP_CLASSES as readonly string[]).includes(data.ship_class)
+  )
+    out.push(
+      `ship_class: expected one of ${SHIP_CLASSES.map((c) => `"${c}"`).join(", ")}`,
+    );
+  const co = data.commanding_officer;
+  if (!isTable(co)) out.push("commanding_officer: expected a table");
+  else {
+    for (const k of Object.keys(co))
+      if (k !== "rank" && k !== "task")
+        out.push(`commanding_officer.${k}: unknown key`);
+    if (!(OFFICER_RANKS as readonly string[]).includes(co.rank as string))
+      out.push('commanding_officer.rank: expected "captain" or "commander"');
+    if (
+      co.task !== undefined &&
+      (typeof co.task !== "string" || co.task === "")
+    )
+      out.push("commanding_officer.task: expected a non-empty string");
+    if (co.rank === "captain" && co.task !== undefined)
+      out.push("commanding_officer.task: a Captain holds no Task");
+  }
+  const ac = data.active_commanders;
+  if (!Array.isArray(ac)) out.push("active_commanders: expected an array");
+  else {
+    const seen = new Set<string>();
+    for (const t of ac) {
+      if (typeof t !== "string" || t === "")
+        out.push("active_commanders: expected task ids (strings)");
+      else if (seen.has(t)) out.push(`active_commanders: duplicate ${t}`);
+      else seen.add(t);
+    }
+  }
+  if (data.budget !== undefined) {
+    const b = data.budget;
+    if (!isTable(b)) out.push("budget: expected a table");
+    else {
+      for (const k of Object.keys(b))
+        if (k !== "shield_usd") out.push(`budget.${k}: unknown key`);
+      if (
+        typeof b.shield_usd !== "number" ||
+        !Number.isFinite(b.shield_usd) ||
+        b.shield_usd <= 0
+      )
+        out.push("budget.shield_usd: a number of dollars above 0");
+    }
+  }
+  return out;
+}
+
+/** Parse and check the text of a bridge log. */
+export function parseBridgeLog(text: string, file = "bridge log"): BridgeLog {
+  let data: TomlTable;
+  try {
+    data = parseToml(text);
+  } catch (e) {
+    throw new BridgeLogError(
+      `${file} is not valid TOML: ${(e as Error).message}`,
+    );
+  }
+  const problems = validateBridgeLog(data);
+  if (problems.length > 0)
+    throw new BridgeLogError(`${file} is not a valid bridge log`, problems);
+  return data as unknown as BridgeLog;
+}
+
+/** The text of a bridge log, in a fixed key order. */
+export function serializeBridgeLog(log: BridgeLog): string {
+  const t: TomlTable = {
+    schema_version: log.schema_version,
+    sprint: log.sprint,
+    branch: log.branch,
+    base: log.base,
+    ship_class: log.ship_class,
+    launched_at: log.launched_at,
+    active_commanders: log.active_commanders,
+    commanding_officer: log.commanding_officer,
+  };
+  if (log.budget !== undefined) t.budget = log.budget;
+  const problems = validateBridgeLog(t);
+  if (problems.length > 0)
+    throw new BridgeLogError(
+      "refusing to write an invalid bridge log",
+      problems,
+    );
+  return stringifyToml(t);
+}
+
+// ---------------------------------------------------------------------------
+// Files
+
+function writeAtomic(file: string, text: string): void {
+  mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
+    recursive: true,
+  });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, text);
+  renameSync(tmp, file);
+}
+
+/** Read one Ship's log; undefined when the Ship has none. */
+export function readBridgeLog(
+  root: string,
+  sprint: string,
+  o: LogOptions = {},
+): BridgeLog | undefined {
+  const file = bridgeLogPath(root, sprint, o);
+  return existsSync(file)
+    ? parseBridgeLog(readFileSync(file, "utf8"), file)
+    : undefined;
+}
+
+/** Write the log and its mirror; returns why the mirror was not written, if so. */
+export function writeBridgeLog(
+  root: string,
+  log: BridgeLog,
+  o: LogOptions = {},
+): { mirrorError?: string } {
+  const text = serializeBridgeLog(log);
+  writeAtomic(bridgeLogPath(root, log.sprint, o), text);
+  try {
+    writeAtomic(bridgeLogMirrorPath(root, log.sprint, o), text);
+    return {};
+  } catch (e) {
+    return { mirrorError: (e as Error).message };
+  }
+}
+
+/** Remove the log and its mirror (used to undo a launch). */
+export function removeBridgeLog(
+  root: string,
+  sprint: string,
+  o: LogOptions = {},
+): void {
+  rmSync(bridgeLogPath(root, sprint, o), { force: true });
+  rmSync(bridgeLogMirrorPath(root, sprint, o), { force: true });
+}
+
+/** Ids of the Ships that have a log, in order. */
+export function listLoggedShips(root: string, o: LogOptions = {}): string[] {
+  const dir = shipsDir(root, o);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.startsWith(SHIP_LOG_PREFIX) && f.endsWith(".toml"))
+    .map((f) => f.slice(SHIP_LOG_PREFIX.length, -".toml".length))
+    .sort();
+}
+
+// ---------------------------------------------------------------------------
+// Updates under a small lock (berths of one Ship can be taken at the same moment)
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function withShipLock<T>(
+  root: string,
+  sprint: string,
+  o: LogOptions,
+  fn: () => T,
+): T {
+  const lock = `${bridgeLogPath(root, sprint, o)}.lock`;
+  mkdirSync(shipsDir(root, o), { recursive: true });
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    try {
+      writeFileSync(lock, String(process.pid), { flag: "wx" });
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 15_000)
+          rmSync(lock, { force: true });
+      } catch {
+        // the holder just released it
+      }
+      if (Date.now() > deadline)
+        throw new BridgeLogError(`timed out waiting for ${lock}`);
+      sleepSync(10);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    rmSync(lock, { force: true });
+  }
+}
+
+function change(
+  root: string,
+  sprint: string,
+  o: LogOptions,
+  edit: (log: BridgeLog) => boolean,
+): { found: boolean; changed: boolean; mirrorError?: string } {
+  return withShipLock(root, sprint, o, () => {
+    const log = readBridgeLog(root, sprint, o);
+    if (log === undefined) return { found: false, changed: false };
+    if (!edit(log)) return { found: true, changed: false };
+    return { found: true, changed: true, ...writeBridgeLog(root, log, o) };
+  });
+}
+
+/** List `task` as an active Commander of the Ship; false when the Ship has no log. */
+export function addActiveCommander(
+  root: string,
+  sprint: string,
+  task: string,
+  o: LogOptions = {},
+): { found: boolean; changed: boolean; mirrorError?: string } {
+  return change(root, sprint, o, (log) => {
+    if (log.active_commanders.includes(task)) return false;
+    log.active_commanders = [...log.active_commanders, task];
+    return true;
+  });
+}
+
+/** Take `task` off every Ship's active list (its berth was returned or removed). */
+export function removeActiveCommander(
+  root: string,
+  task: string,
+  o: LogOptions = {},
+): void {
+  for (const sprint of listLoggedShips(root, o)) {
+    try {
+      change(root, sprint, o, (log) => {
+        if (!log.active_commanders.includes(task)) return false;
+        log.active_commanders = log.active_commanders.filter((t) => t !== task);
+        return true;
+      });
+    } catch {
+      // a log that cannot be read is reported by `ship ls`; a berth return goes on
+    }
+  }
+}
