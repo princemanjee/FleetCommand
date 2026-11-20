@@ -9,7 +9,8 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets } from "./lib.js";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, fleetctlFor, isLocalFleet } from "./lib.js";
+import { DEFAULT_LABELS, LEVELS } from "./planmodel.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 const EVERY = 60000;
@@ -57,6 +58,28 @@ async function listHome(h) {
   }
   return list;
 }
+// Each commissioned spacedock's own plan (`fleetctl plan list --json`), listed first: its tree and map
+// need no report or conversion. Its body is built here, so loadBody never reads a file for it.
+export function spacedockPlanEntry(sd, items) {
+  const tree = arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
+    .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" }));
+  const counts = LEVELS.map((l) => [l, tree.filter((x) => x.level === l).length]).filter(([, n]) => n > 0)
+    .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
+  const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
+  const tasks = tree.filter((x) => x.level === "task").length;
+  const text = `# ${sd.name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}`;
+  return { key: `sd|${sd.slug}`, id: sd.name, h: { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet) }, mtime: "", hasTree: tree.length > 0, hasTasks: false,
+    title: `${sd.name} plan`, project: sd.name, planOf: sd.name, spacedock: true, body: { text, tree, labels: null, project: sd.name, at: Date.now() } };
+}
+async function spacedockPlans() {
+  const out = [];
+  for (const sd of await listProjects().catch(() => [])) {
+    if (!sd || sd.loose || !sd.path) continue;
+    const r = await fleetctlFor(sd.fleet, ["plan", "list"], { json: true, root: sd.path }, 20000).catch(() => null);
+    if (r?.ok && Array.isArray(r.json)) out.push(spacedockPlanEntry(sd, r.json));
+  }
+  return out.sort((a, b) => a.title.localeCompare(b.title));
+}
 export async function loadArtifacts(force = false) {
   if (demo()) return;
   if (!force && Date.now() - A.at < EVERY) return;
@@ -65,12 +88,13 @@ export async function loadArtifacts(force = false) {
   try {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
-    A.list = all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
+    A.list = [...(await spacedockPlans()), ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
     if (!A.sel && A.list.length) A.sel = A.list[0].key;
   } catch {}
   A.at = Date.now(); A.busy = 0;
 }
 async function loadBody(a) {
+  if (a.spacedock) return a.body;
   const id = safe(a.id);
   const local = async (d) => {
     const x = `${d}/data/${id}`;
@@ -378,7 +402,7 @@ export function artifactsView(ws, t, cx) {
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;
-  if (!list.length) return empty(t, A.at ? "No plans or reports yet. A plan appears here when a worker finishes one." : "Loading plans…");
+  if (!list.length) return empty(t, A.at ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     let w = null;

@@ -82,6 +82,15 @@ export function runCommand(c) {
   if (cm) { applyBridgeColour(cm[1].trim()); return; }
   if (c === "lcars-frame-on") { setLcarsFrame(true); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
+  // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab, without switching terminal spaces.
+  const gm = /^go:(project:(.+?)|[a-z]+)(?:@([a-z]+))?$/.exec(String(c));
+  if (gm) {
+    const kind = gm[2] ? "project" : gm[1];
+    setShared("mp.view", kind === "project" ? { kind, slug: gm[2], tab: gm[3] ?? "overview" } : { kind, ...(gm[3] ? { tab: gm[3] } : {}), at: Date.now() });
+    if (kind === "project") setShared("mp.project", gm[2]);
+    showCenter("mp-view");
+    return;
+  }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);

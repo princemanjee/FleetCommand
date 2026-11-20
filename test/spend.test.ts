@@ -895,3 +895,29 @@ describe("fleetctl spend --by spacedock|ship|rank|task --json and reconciliation
     expect(bad.err.join("\n")).toContain("--by must be one of");
   });
 });
+
+describe("fleetctl spend when StarFleet Command is not running", () => {
+  test("says plainly that it is not reachable and how to start it", async () => {
+    const err: string[] = [];
+    const code = await runSpendCommand(
+      ["--url", "http://127.0.0.1:9", "--json"],
+      {
+        out: () => {},
+        err: (l) => err.push(l),
+        home,
+        fleetHome,
+        env: {},
+        secrets: sopts,
+        fetch: (async () => {
+          throw new Error("Unable to connect");
+        }) as unknown as typeof fetch,
+      },
+    );
+    expect(code).not.toBe(0);
+    const text = err.join("\n");
+    expect(text).toContain(
+      "StarFleet Command is not reachable at http://127.0.0.1:9",
+    );
+    expect(text).toContain("fleetctl route start");
+  });
+});

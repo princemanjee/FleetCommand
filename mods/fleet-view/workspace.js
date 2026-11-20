@@ -14,7 +14,7 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, engineHas, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlBanner, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview } from "./vmview.js";
@@ -240,6 +240,7 @@ export class Workspace {
         if (Math.abs(size.width - this.width) > 8) { this.width = size.width; cx.notify(); } else if (dh && view().tab === "activity") cx.notify();
       })
       // The agent map fills the center edge to edge (no page scroll, no gutter).
+      .when(Boolean(fleetctlBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(fleetctlBanner(t))))
       .child(v.kind === "map" ? body : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
   }
 

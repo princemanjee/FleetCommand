@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, run } from "herdr";
 import { T } from "./tokens.js";
-import { fleetctlBin, parseEngineResult, isLocalFleet, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -74,7 +74,7 @@ async function refresh(cx) {
   S.loading = Date.now();
   // Run directly (not through hp()): the topology is a fleetctl command with no engine verb behind it.
   let r;
-  try { r = parseEngineResult(await exec(fleetctlBin(), ["topology", "--json"], { timeout: 90000 }), { json: true }); }
+  try { r = parseEngineResult(await execFleetctl(["topology", "--json"], { timeout: 90000 }), { json: true }); }
   catch (e) { r = { ok: false, json: null, err: String(e?.message ?? e), error: null }; }
   S.loading = 0;
   S.at = Date.now();

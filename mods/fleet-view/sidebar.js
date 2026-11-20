@@ -19,7 +19,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
-  agentMachine, machineChip, engineHas, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage } from "./toolbar.js";
@@ -259,6 +259,19 @@ export class Sidebar {
       const list = filterByFleet(this.projects.filter((p) => !p.loose), selectedFleet());
       count = list.length;
       const groups = buildSpacedockGroups(list, q);
+      // fleetctl cannot be started, or could not list a fleet's spacedocks: say so and how to fix it, never an empty list.
+      const fp = fleetctlProblem();
+      if (fp) {
+        const text = fleetctlProblemText(fp);
+        rows.push({ key: "fl:fleetctl-missing", level: 1, label: "fleetctl not found: hover for the fix", sec, group: true, fleet: "local", local: true, exp: null, open: () => {},
+          icon: () => iconEl("alert", BAD, 13), right: { dot: BAD, tip: text } });
+      } else {
+        for (const e of spacedockListErrors()) {
+          const text = `spacedock list failed on ${e.label}: ${e.err}`;
+          rows.push({ key: `fl:${e.fleet}:listerr`, level: 1, label: text, sec, group: true, fleet: e.fleet, local: e.local, exp: null, open: () => {},
+            icon: () => iconEl("alert", WARN, 13), right: { dot: WARN, tip: text } });
+        }
+      }
       // A sector herdr-core could not reach has no spacedocks to show: say why instead of leaving it out.
       for (const u of unreachableFleets()) {
         if (q && !hit(u.name)) continue;

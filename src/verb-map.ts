@@ -287,9 +287,10 @@ function sitesIn(name: string, file: string): Site[] {
     if (site !== null) sites.push(site);
   }
   // run2(cx, steps) elsewhere: the steps are pushed with steps.push([[..], {..}]) above.
-  // The direct invocations: [... "-File", hpScript(), <command words>] or [..., "--", fleetctlBin(), <command words>].
+  // The direct invocations: [... "-File", hpScript(), <command words>] or [..., "--", fleetctlBin(), <command words>]
+  // (with the recorded program's leading arguments, ...fleetctlArgv(), between them).
   const direct =
-    /(?:"-File",\s*(?:winPath\()?hpScript\(\)\)?|"--",\s*fleetctlBin\(\))\s*,?/g;
+    /(?:"-File",\s*(?:winPath\()?hpScript\(\)\)?|"--",\s*fleetctlBin\(\)(?:\s*,\s*\.\.\.fleetctlArgv\(\))?)\s*,?/g;
   for (let m = direct.exec(file); m !== null; m = direct.exec(file)) {
     let end = m.index + m[0].length;
     let depth = 0;

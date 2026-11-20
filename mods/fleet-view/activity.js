@@ -14,7 +14,7 @@
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
-import { demo, fleetctlBin, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome } from "./lib.js";
+import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome } from "./lib.js";
 import { demoActivity } from "./demo.js";
 
 // VER 2 rebuilds every cache once, so sessions stored as "unknown" are read again with the
@@ -461,8 +461,10 @@ async function poll(projects, full) {
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   const reqPath = `${genDir()}/activity-req.json`, respPath = `${genDir()}/activity-resp.txt`;
   await fs.writeFile(reqPath, JSON.stringify(req));
-  const r = await exec(fleetctlBin(), ["screen", "activity", reqPath, respPath], { timeout: 90000 });
+  const r = await execFleetctl(["screen", "activity", reqPath, respPath], { timeout: 90000 });
   if (r.code !== 0) { A.err = `helper: ${(r.stderr || r.stdout || `exit ${r.code}`).trim().slice(0, 300)}`; return { changed: false, more: false }; }
+  // The helper ran: an earlier failure to run it (fleetctl missing, a helper error) is over.
+  if (A.err && !/^(parse|save):/.test(A.err)) A.err = null;
   const text = await fs.readFile(respPath, "utf8");
   let changed = false, more = false, seenNew = false, cur = null;
   const flush = () => {

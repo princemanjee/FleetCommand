@@ -18,7 +18,68 @@ export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 // The disk the status bar measures: the one holding the user's home folder (not fleetctl's current folder).
 export const statsPath = () => String(home() ?? "") || undefined;
-export const fleetctlBin = () => "fleetctl";
+// The fleetctl program the screens run. `fleetctl install ui` writes the full path of the fleetctl that installed
+// the mod into the mod's own folder (fleetctl.json: { "command": <program>, "args": [<leading arguments>] }), so
+// the app finds it even when it is not on the PATH the app was started with. Without that file, "fleetctl" on
+// the PATH is used. The file is read again every 15 s, so a new install is picked up without a restart.
+const FB = (globalThis.__fvFleetctl ??= { command: null, args: [], at: 0, p: null, problem: null });
+export const fleetctlFile = () => `${slash(appHome())}/mods/${MOD}/fleetctl.json`;
+export function parseFleetctlFile(text) {
+  if (!text) return null;
+  let j;
+  try { j = JSON.parse(String(text).replace(/^﻿/, "")); } catch { return null; }
+  if (!j || typeof j !== "object" || typeof j.command !== "string" || !j.command.trim()) return null;
+  const args = Array.isArray(j.args) ? j.args.filter((a) => typeof a === "string") : [];
+  return { command: j.command, args };
+}
+export function primeFleetctl(now = Date.now()) {
+  if (FB.p && now - FB.at < 15000) return FB.p;
+  FB.at = now;
+  FB.p = readTextFile(fleetctlFile()).then((t) => {
+    const c = parseFleetctlFile(t);
+    FB.command = c?.command ?? null;
+    FB.args = c?.args ?? [];
+  }).catch(() => {}).finally(() => { FB.read = true; });
+  return FB.p;
+}
+export function resetFleetctl() { FB.command = null; FB.args = []; FB.at = 0; FB.p = null; FB.problem = null; FB.read = false; }
+export const fleetctlBin = () => FB.command ?? "fleetctl";
+// The whole argument list for one fleetctl call (the recorded leading arguments, then the call's own).
+export const fleetctlArgv = (args = []) => [...FB.args, ...args.map(String)];
+// What went wrong the last time fleetctl could not be started, or null: { reason, command }.
+export const fleetctlProblem = () => FB.problem;
+export function noteFleetctl(error) {
+  FB.problem = error == null ? null : { reason: String(error?.message ?? error).trim() || "it could not be started", command: [fleetctlBin(), ...FB.args].join(" ") };
+}
+// The plain sentence every screen shows while fleetctl cannot be started.
+export function fleetctlProblemText(problem = FB.problem) {
+  if (!problem) return "";
+  return `FleetView cannot run fleetctl (${problem.command}): ${problem.reason}. `
+    + "Fix: run `fleetctl install ui` once more from the fleetctl you use (it records that program's full path for FleetView), "
+    + "or put fleetctl on your PATH and restart Herdr.";
+}
+// Runs fleetctl with an argument list; notes on screen when it cannot be started.
+// The call starts at once. Until fleetctl.json has been read, "fleetctl" on the PATH is tried; if that
+// cannot start, the call waits for the file and runs again with the program it names.
+export async function execFleetctl(args, options) {
+  const read = primeFleetctl();
+  const known = Boolean(FB.read);
+  const run1 = () => exec(fleetctlBin(), fleetctlArgv(args), options);
+  try {
+    let r;
+    try { r = await run1(); } catch (e) {
+      if (known) throw e;
+      await read;
+      if (!FB.command) throw e;
+      r = await run1();
+    }
+    noteFleetctl(null);
+    return r;
+  } catch (e) {
+    noteFleetctl(e);
+    throw e;
+  }
+}
 // The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
 // FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
 const FH = (globalThis.__fvFleetHome ??= { dir: null, p: null });
@@ -41,7 +102,7 @@ export function resetFleetHome() { FH.dir = null; FH.p = null; }
 // Files the screens keep for one spacedock (activity cache, nudges, handoff notes, status), in the fleet home.
 export const projectsRoot = () => `${fleetHome()}/screen/projects`;
 export const projectDir = (slug) => `${projectsRoot()}/${String(slug ?? "").replace(/[^A-Za-z0-9._-]/g, "-")}`;
-export const hpCmd = () => fleetctlBin();
+export const hpCmd = () => [fleetctlBin(), ...FB.args].join(" ");
 export const sshAlias = (vm) => `herdr-${vm}`;
 
 // The system this app runs on, read from the home folder's shape (the mod has no process object):
@@ -392,7 +453,7 @@ async function runFleetctl(positional, options, timeout, input) {
   if (missing) return missing;
   const args = buildEngineArgs(positional, options);
   try {
-    const r = await exec(fleetctlBin(), args, input === undefined ? { timeout } : { timeout, stdin: String(input) });
+    const r = await execFleetctl(args, input === undefined ? { timeout } : { timeout, stdin: String(input) });
     return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
   } catch (e) {
     const msg = String(e?.message ?? e);
@@ -1213,6 +1274,9 @@ export function groupSpacedocksByFleet(spacedocks) {
   return groups;
 }
 
+// The fleets whose `spacedock ls` failed at the last listing: [{ fleet, label, local, err }].
+let lastListErrors = [];
+export const spacedockListErrors = () => lastListErrors;
 // Read spacedocks from each reachable fleet's registry (`fleetctl spacedock ls --json`),
 // grouped by fleet with this fleet first, then each other fleet.
 export async function listSpacedockGroups() {
@@ -1262,6 +1326,7 @@ export async function listSpacedockGroups() {
     }),
   );
   cacheSpacedocks(groups.flatMap((g) => g.spacedocks));
+  lastListErrors = groups.filter((g) => !g.ok).map((g) => ({ fleet: g.fleet, label: g.label, local: g.local, err: String(g.err || "fleetctl failed") }));
   return groups;
 }
 
@@ -1753,6 +1818,15 @@ export function scrollY(id, el, { grow = true } = {}) {
       .child(div().absolute().top(0).bottom(0).right(1).w(hot ? 6 : 3)
         .child(Scrollbar.vertical(id).mode(hot ? "always" : "scrolling").size_full())));
 }
+// The notice every screen shows above its content while fleetctl cannot be started (null when it can).
+export function fleetctlBanner(t) {
+  const text = fleetctlProblemText();
+  if (!text || demo()) return null;
+  return h_flex().id("mp-fleetctl-missing").gap(10).items_start().px(T.pad.card).py(10).rounded(T.r.panel)
+    .bg(t.surface).border_1().border_color(BAD)
+    .child(div().flex_none().pt(1).child(iconEl("alert", BAD, 14)))
+    .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(text));
+}
 export function empty(t, text) {
   return div().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(text);
 }
@@ -1946,7 +2020,7 @@ export async function connectVm(vm) {
   await bindTerminalBlock({ terminal: t.address });
   run("pane.focus", { terminal: t.address });
 }
-function sleepMs(ms) { return exec(fleetctlBin(), ["screen", "sleep", String(ms)], { timeout: ms + 5000 }).catch(() => null); }
+function sleepMs(ms) { return execFleetctl(["screen", "sleep", String(ms)], { timeout: ms + 5000 }).catch(() => null); }
 
 // Installs the SSH key on a machine in the same full-size block as its terminal.
 export async function installKey(vm) {
@@ -1958,7 +2032,7 @@ export async function installKey(vm) {
   const name = `vmkey-${vm}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 32);
   await hc(["rm", name]).catch(() => {});
   const r = await hc(["run", "--bg", "--json", "--name", name, "--no-parent", "--outlive-parent", "--",
-    fleetctlBin(), "vm", "trust", vm]).catch((e) => ({ stdout: "", stderr: String(e) }));
+    fleetctlBin(), ...fleetctlArgv(), "vm", "trust", vm]).catch((e) => ({ stdout: "", stderr: String(e) }));
   const t = parseJson(r.stdout);
   if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", err: (r.stderr || "Could not start").trim(), retry: "key", at: Date.now() }); return; }
   await bindTerminalBlock({ terminal: t.address });

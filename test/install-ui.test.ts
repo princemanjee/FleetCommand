@@ -22,7 +22,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
 import {
+  FLEETCTL_FILE,
   findHerdrApp,
+  fleetctlInvocation,
   herdrHomeDir,
   type InstallOptions,
   type KeyMap,
@@ -816,5 +818,71 @@ describe("install ui: the real herdr-app (skips where there is none)", () => {
         // Temporary home may still be releasing a file handle briefly.
       }
     }
+  });
+});
+
+describe("fleetctl install ui tells the mod which fleetctl installed it", () => {
+  it("a compiled binary names itself; a source run names the runtime and cli.ts", () => {
+    const files = new Set(["/repo/src/cli.ts"]);
+    const isFile = (f: string) => files.has(f);
+    expect(
+      fleetctlInvocation({
+        platform: "darwin",
+        home: "/Users/x",
+        srcDir: "/$bunfs/root/src",
+        execPath: "/Users/x/bin/fleetctl",
+        isFile,
+      }),
+    ).toEqual({ command: "/Users/x/bin/fleetctl", args: [] });
+    expect(
+      fleetctlInvocation({
+        platform: "darwin",
+        home: "/Users/x",
+        srcDir: "/repo/src",
+        execPath: "/Users/x/.bun/bin/bun",
+        isFile,
+      }),
+    ).toEqual({ command: "/Users/x/.bun/bin/bun", args: ["/repo/src/cli.ts"] });
+    expect(
+      fleetctlInvocation({ platform: "darwin", home: "/Users/x", isFile }),
+    ).toBeUndefined();
+  });
+
+  it("writes fleetctl.json into the installed mod, and into a kept one on a second run", () => {
+    const home = tempDir("home-");
+    const exe = join(tempDir("bin-"), "fleetctl");
+    const first = runUi(home, { execPath: exe, srcDir: "/$bunfs/root/src" });
+    expect(first.code).toBe(0);
+    expect(first.out).toContain(`fleetctl: the screens run ${exe}`);
+    const file = join(home, "mods", "fleet-view", FLEETCTL_FILE);
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+      command: exe,
+      args: [],
+    });
+
+    // A second run keeps the mod and its keys, and names the fleetctl that ran this time.
+    const exe2 = join(tempDir("bin2-"), "fleetctl");
+    const second = runUi(home, { execPath: exe2, srcDir: "/$bunfs/root/src" });
+    expect(second.code).toBe(0);
+    expect(second.out).toContain(
+      "mod fleet-view: already present, kept (use --force to replace it)",
+    );
+    expect(JSON.parse(readFileSync(file, "utf8")).command).toBe(exe2);
+  });
+
+  it("never copies a package's own fleetctl.json, and says what to do when it cannot tell", () => {
+    const pkg = tempDir("pkg-");
+    cpSync(join(root, "mods"), join(pkg, "mods"), { recursive: true });
+    writeFileSync(
+      join(pkg, "mods", "fleet-view", FLEETCTL_FILE),
+      '{"command":"/somewhere/else/fleetctl","args":[]}',
+    );
+    const home = tempDir("home-");
+    const r = runUi(home, { uiDir: pkg });
+    expect(r.code).toBe(0);
+    expect(existsSync(join(home, "mods", "fleet-view", FLEETCTL_FILE))).toBe(
+      false,
+    );
+    expect(r.out.join(" ")).toContain("put it on PATH and restart Herdr");
   });
 });
