@@ -17,6 +17,7 @@ import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
 import { main } from "../src/cli.ts";
 import {
   askpassEnv,
+  childInvocation,
   createAskpass,
   defaultEnvName,
   runApiWithSecret,
@@ -296,5 +297,58 @@ describe("fleetctl git", () => {
     );
     expect(code).toBe(1);
     expect(lines.join("\n")).toContain("fleetctl git");
+  });
+});
+
+describe("secret output masking and program start (B9, B10)", () => {
+  test("a value printed in two pieces is masked", async () => {
+    const { r, o } = capture();
+    const code = await runWithSecrets(
+      [
+        "--secret",
+        "scratch-token=MY_TOKEN",
+        "--",
+        process.execPath,
+        "-e",
+        `process.stdout.write(${JSON.stringify(TOKEN.slice(0, 5))});setTimeout(()=>process.stdout.write(${JSON.stringify(TOKEN.slice(5))}+"\\nx"+process.env.MY_TOKEN+"\\n"),300)`,
+      ],
+      o,
+    );
+    expect(code).toBe(0);
+    expect(r.out).not.toContain(TOKEN);
+    expect(r.out).toBe("***\nx***\n");
+  });
+
+  test("held text that is not a value is still written at the end", async () => {
+    const { r, o } = capture();
+    await runWithSecrets(
+      [
+        "--secret",
+        "scratch-token=MY_TOKEN",
+        "--",
+        process.execPath,
+        "-e",
+        `process.stderr.write(${JSON.stringify(TOKEN.slice(0, 4))})`,
+      ],
+      o,
+    );
+    expect(r.err).toBe(TOKEN.slice(0, 4));
+  });
+
+  test("a .cmd target is started through cmd.exe on Windows", () => {
+    const inv = childInvocation("C:\\t\\shim.cmd", ["a b"], "win32", {});
+    expect(inv.command.toLowerCase()).toContain("cmd");
+    expect(inv.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
+    expect(inv.windowsVerbatimArguments).toBe(true);
+  });
+
+  test("a failure to start is reported, not thrown", async () => {
+    const { r, o } = capture();
+    const code = await runWithSecrets(
+      ["--secret", "scratch-token", "--", "bad\0name"],
+      o,
+    );
+    expect(code).toBe(127);
+    expect(r.err).toContain("bad");
   });
 });

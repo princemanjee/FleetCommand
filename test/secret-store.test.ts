@@ -18,6 +18,7 @@ import {
   osSecretBackend,
   readSecret,
   readSecretRegistry,
+  runSecretCommand,
   SecretError,
   secretKey,
   shareSecret,
@@ -402,4 +403,51 @@ describe("the operating system's own store (opt-in)", () => {
       }
     },
   );
+});
+
+describe("value size limit (B11)", () => {
+  test("a value over the Windows store limit is refused cleanly", async () => {
+    const values = new Map<string, string>();
+    const backend = {
+      set: async (k: { name: string }, v: string) => void values.set(k.name, v),
+      get: async (k: { name: string }) => values.get(k.name) ?? null,
+      remove: async (k: { name: string }) => values.delete(k.name),
+    };
+    const home = mkdtempSync(join(tmpdir(), "fc-big-"));
+    const o = {
+      out: () => {},
+      err: (l: string) => void errs.push(l),
+      home,
+      platform: "win32" as const,
+      backend,
+    };
+    const errs: string[] = [];
+    const code = await runSecretCommand(["set", "big", "a".repeat(3000)], o);
+    expect(code).toBe(1);
+    expect(errs.join("\n")).toContain(
+      "fleetctl secret set: the value is longer than the OS store allows (2560 bytes)",
+    );
+    expect(values.size).toBe(0);
+    expect(await runSecretCommand(["set", "ok", "a".repeat(2400)], o)).toBe(0);
+  });
+
+  test("a backend error becomes a clean message", async () => {
+    const backend = {
+      set: async () => {
+        throw new Error("stub failed");
+      },
+      get: async () => null,
+      remove: async () => false,
+    };
+    const errs: string[] = [];
+    const home = mkdtempSync(join(tmpdir(), "fc-big-"));
+    const code = await runSecretCommand(["set", "x", "v"], {
+      out: () => {},
+      err: (l) => void errs.push(l),
+      home,
+      backend,
+    });
+    expect(code).toBe(1);
+    expect(errs.join("")).toContain("stub failed");
+  });
 });

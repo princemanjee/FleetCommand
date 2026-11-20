@@ -17,7 +17,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, userInfo } from "node:os";
+import { spawnSync } from "node:child_process";
 import { joinPath, type Platform } from "./paths.ts";
 
 /** The dashboard password a fresh install ships with. */
@@ -145,6 +146,34 @@ export interface HardenOptions {
   /** Replace secrets that are already strong. */
   rotate?: boolean;
   random?: () => string;
+  platform?: Platform;
+  /** Runs a program with an argument list (for `icacls`); defaults to a real run. */
+  run?: (program: string, args: string[]) => void;
+}
+
+/** Make `file` readable by its owner only: mode 0600, or on Windows no inherited entries and one grant to the current user. */
+export function restrictToOwner(
+  file: string,
+  o: Pick<HardenOptions, "platform" | "run"> = {},
+): void {
+  const platform = o.platform ?? (process.platform as Platform);
+  if (platform !== "win32") {
+    chmodSync(file, 0o600);
+    return;
+  }
+  const user = process.env.USERDOMAIN
+    ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+    : (process.env.USERNAME ?? userInfo().username);
+  const run =
+    o.run ??
+    ((program, args) => {
+      const r = spawnSync(program, args, { encoding: "utf8" });
+      if (r.error || r.status !== 0)
+        throw new Error(
+          `icacls failed: ${r.error?.message ?? (r.stderr || r.stdout || `exit ${r.status}`).trim()}`,
+        );
+    });
+  run("icacls", [file, "/inheritance:r", "/grant:r", `${user}:(F)`]);
 }
 export interface HardenResult {
   file: string;
@@ -230,11 +259,7 @@ export function hardenDataFolder(
   for (const [k, v] of Object.entries(next))
     if (!done.has(k)) merged.push(`${k}=${v}`);
   writeFileSync(file, `${merged.join("\n")}\n`, { mode: 0o600 });
-  try {
-    chmodSync(file, 0o600);
-  } catch {
-    // Windows keeps the folder's own permissions.
-  }
+  restrictToOwner(file, o);
   return { file, set, kept, bind };
 }
 

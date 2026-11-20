@@ -127,6 +127,11 @@ function writeSecretRegistry(homeDir: string, records: SecretRecord[]): void {
 // ---------------------------------------------------------------------------
 // The store
 
+/** Windows Credential Manager holds a blob of at most 2560 bytes. */
+function valueLimit(platform: Platform): number | undefined {
+  return platform === "win32" ? 2560 : undefined;
+}
+
 export interface StoreSecretOptions extends SecretOptions {
   /** What the secret is; defaults to `token`. */
   kind?: string;
@@ -168,7 +173,18 @@ export async function storeSecret(
     rec.kind = kind;
     rec.owned_by = agent;
   }
-  await (o.backend ?? osSecretBackend).set(key, value);
+  const limit = valueLimit(o.platform ?? (process.platform as Platform));
+  if (limit !== undefined && Buffer.byteLength(value, "utf8") > limit)
+    throw new SecretError(
+      `the value is longer than the OS store allows (${limit} bytes)`,
+    );
+  try {
+    await (o.backend ?? osSecretBackend).set(key, value);
+  } catch (e) {
+    throw new SecretError(
+      `the OS store refused the value: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
   writeSecretRegistry(homeDir, records);
   return { created: i === -1 };
 }

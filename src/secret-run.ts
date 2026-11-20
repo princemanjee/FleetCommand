@@ -7,7 +7,13 @@
 import { spawn } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { joinPath, type Platform } from "./paths.ts";
+import {
+  fsIsFile,
+  joinPath,
+  type Platform,
+  programInvocation,
+  resolveProgram,
+} from "./paths.ts";
 import {
   readSecret,
   type SecretBackend,
@@ -93,6 +99,61 @@ function opts(o: SecretRunOptions): SecretOptions {
   return { home: o.home, platform: o.platform, backend: o.backend };
 }
 
+/**
+ * Masks secret values in a stream of chunks. A value can arrive in two pieces, so the
+ * tail of the text that could still be the start of a value is held back until the
+ * next chunk (or `flush`) shows whether it is one.
+ */
+export class StreamMasker {
+  private held = "";
+  constructor(private readonly secrets: string[]) {}
+
+  private replace(s: string): string {
+    let r = s;
+    for (const v of this.secrets) if (v !== "") r = r.split(v).join("***");
+    return r;
+  }
+
+  push(chunk: string): string {
+    const text = this.replace(this.held + chunk);
+    let keep = 0;
+    for (const v of this.secrets) {
+      const max = Math.min(v.length - 1, text.length);
+      for (let n = max; n > keep; n--) {
+        if (text.endsWith(v.slice(0, n))) {
+          keep = n;
+          break;
+        }
+      }
+    }
+    this.held = text.slice(text.length - keep);
+    return text.slice(0, text.length - keep);
+  }
+
+  flush(): string {
+    const r = this.replace(this.held);
+    this.held = "";
+    return r;
+  }
+}
+
+/** How to start a program given on the command line: a name is looked up on PATH, a .cmd/.bat shim goes through cmd.exe. */
+export function childInvocation(
+  command: string,
+  args: string[],
+  platform: Platform,
+  env: NodeJS.ProcessEnv = process.env,
+): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  const resolved =
+    resolveProgram(command, {
+      platform,
+      pathEnv: env.PATH ?? env.Path ?? "",
+      pathExt: env.PATHEXT,
+      isFile: fsIsFile(platform),
+    }) ?? command;
+  return programInvocation(resolved, args, platform);
+}
+
 /** Run a child, forwarding its output with every secret value masked. */
 function runChild(
   command: string,
@@ -102,25 +163,42 @@ function runChild(
   secrets: string[],
   o: SecretRunOptions,
 ): Promise<number> {
-  const mask = (s: string): string => {
-    let r = s;
-    for (const v of secrets) if (v !== "") r = r.split(v).join("***");
-    return r;
-  };
   const writeOut = o.writeOut ?? ((c) => void process.stdout.write(c));
   const writeErr = o.writeErr ?? ((c) => void process.stderr.write(c));
+  const platform = o.platform ?? (process.platform as Platform);
   return new Promise((resolve) => {
-    const child = spawn(command, args, {
-      env,
-      cwd,
-      stdio: ["inherit", "pipe", "pipe"],
-    });
-    child.stdout
-      ?.setEncoding("utf8")
-      .on("data", (c: string) => writeOut(mask(c)));
-    child.stderr
-      ?.setEncoding("utf8")
-      .on("data", (c: string) => writeErr(mask(c)));
+    let child: ReturnType<typeof spawn>;
+    try {
+      const inv = childInvocation(command, args, platform, env);
+      child = spawn(inv.command, inv.args, {
+        env,
+        cwd,
+        stdio: ["inherit", "pipe", "pipe"],
+        windowsVerbatimArguments: inv.windowsVerbatimArguments,
+      });
+    } catch (e) {
+      o.err(`${command}: ${e instanceof Error ? e.message : String(e)}`);
+      resolve(127);
+      return;
+    }
+    const forward = (
+      stream: NodeJS.ReadableStream | null,
+      write: (c: string) => void,
+    ) => {
+      if (stream === null) return;
+      const m = new StreamMasker(secrets);
+      stream.setEncoding("utf8");
+      stream.on("data", (c: string) => {
+        const t = m.push(c);
+        if (t !== "") write(t);
+      });
+      stream.on("end", () => {
+        const t = m.flush();
+        if (t !== "") write(t);
+      });
+    };
+    forward(child.stdout, writeOut);
+    forward(child.stderr, writeErr);
     child.on("error", (e) => {
       o.err(`${command}: ${e.message}`);
       resolve(127);

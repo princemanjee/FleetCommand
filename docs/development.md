@@ -889,3 +889,10 @@ Plan task 131. `loadProject` in `mods/fleet-view/lib.js` reads `fleetctl ship ls
 ## Fixed bugs
 
 - **V10 (plan task 132): FleetView read HyperView's `~/.herdr` layout.** `mods/fleet-view/lib.js` now takes machines from `fleetctl sector ls --json`, secrets from `fleetctl secret list --json` (`shared_with` is shown as the agents a secret is shared with), and locks, secret uses and the screens' own files (clipboard, mailbox state, teams, daily report, editor state, and per spacedock: activity cache, nudges, handoff notes, status under `screen/projects/<slug>/`) from the fleet home that `fleetctl fleet home --json` names (platform default until it answers). The data watch follows the fleet home. The Activity screen matches session logs by the spacedock's own folder. The text that said data lives in `~/.herdr` or that deleted projects go to `~/.herdr/trash` is gone. The check is `bun test test/fleet-view-data.test.ts`. A live look at the screens on Windows is still to do, as the owner's own `~/.herdr` may hold HyperView data.
+
+## Fixed bugs
+
+- B9: `run|api|git --secret` masked each output chunk alone, so a value split across two chunks leaked; `StreamMasker` in `src/secret-run.ts` holds back a tail that could start a value.
+- B10: `run --secret -- <path>.cmd` threw `spawn EINVAL`; the program is now resolved and started through `programInvocation` (cmd.exe for a `.cmd` or `.bat`), and a failure to start is reported with exit 127.
+- B11: `secret set` with a value over 2560 bytes crashed on Windows; it now refuses with a clean message, and any other refusal from the OS store is reported the same way.
+- B16: `route harden` now removes inherited permissions from the secrets file with `icacls /inheritance:r` and grants only the current user on Windows (mode 0600 elsewhere). Not run on Windows here; the argument list is tested against a fake.

@@ -391,3 +391,20 @@ describe("a shared StarFleet Command", () => {
     expect(body.access_checks_on).toBe(false);
   });
 });
+
+describe("owner-only file (B16)", () => {
+  test("on Windows the inherited permissions are removed with icacls", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fc-acl-"));
+    const calls: [string, string[]][] = [];
+    const r = hardenDataFolder(dir, {
+      platform: "win32",
+      run: (p, a) => void calls.push([p, a]),
+    });
+    expect(calls.length).toBe(1);
+    expect(calls[0]?.[0]).toBe("icacls");
+    expect(calls[0]?.[1][0]).toBe(r.file);
+    expect(calls[0]?.[1]).toContain("/inheritance:r");
+    expect(calls[0]?.[1]).toContain("/grant:r");
+    rmSync(dir, { recursive: true, force: true });
+  });
+});
