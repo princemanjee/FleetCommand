@@ -43,13 +43,22 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.trim();
 }
 
-function fakeGh(dir: string): { program: string; log: string } {
+function fakeGh(
+  dir: string,
+  exitCode = 0,
+): { program: string; log: string; stdin: string } {
   mkdirSync(dir, { recursive: true });
   const log = join(dir, "gh-args.txt");
+  const stdin = join(dir, "gh-stdin.txt");
   const js = join(dir, "gh.js");
   writeFileSync(
     js,
-    `require("node:fs").appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n`,
+    `const fs = require("node:fs");\n` +
+      `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + "\\n");\n` +
+      `if (!process.stdin.isTTY) { try { fs.appendFileSync(${JSON.stringify(stdin)}, fs.readFileSync(0, "utf8")); } catch {} }\n` +
+      (exitCode === 0
+        ? ""
+        : `console.error("gh rejected"); process.exit(${exitCode});\n`),
   );
   const exe = JSON.stringify(process.execPath);
   let program: string;
@@ -61,7 +70,16 @@ function fakeGh(dir: string): { program: string; log: string } {
     writeFileSync(program, `#!/bin/sh\nexec ${exe} "${js}" "$@"\n`);
     chmodSync(program, 0o755);
   }
-  return { program, log };
+  return { program, log, stdin };
+}
+
+function ghCalls(log: string): string[][] {
+  if (!existsSync(log)) return [];
+  return readFileSync(log, "utf8")
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as string[]);
 }
 
 let n = 0;
@@ -273,8 +291,8 @@ describe("verification", () => {
   });
 });
 
-describe("fleetctl pr merge", () => {
-  test("merges with a pass on both machines and an approval; refuses without either", async () => {
+describe("fleetctl pr approve and merge", () => {
+  test("approves through the forge review interface and merges with passes on both machines; refuses without either", async () => {
     const work = scratch();
     const gh = fakeGh(join(base, `gh${n}`));
     const item = findItem(readPlan(work) as Plan, T);
@@ -284,15 +302,17 @@ describe("fleetctl pr merge", () => {
     let r = await cli(["pr", "merge", "--task", T, "--root", work], gh.program);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toMatch(/no recorded pass/);
+    expect(ghCalls(gh.log)).toEqual([]);
 
-    // Approval but no pass: refused.
-    r = await cli(["pr", "approve", "--task", T, "--root", work]);
+    // Approval submits an approving review via gh and writes pr.approve; merge still refuses without passes.
+    r = await cli(["pr", "approve", "--task", T, "--root", work], gh.program);
     expect(r.code).toBe(0);
+    expect(ghCalls(gh.log)).toEqual([["pr", "review", PR, "--approve"]]);
     r = await cli(["pr", "merge", "--task", T, "--root", work], gh.program);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toMatch(/no recorded pass/);
 
-    // A pass on one machine only: refused.
+    // A pass on one machine only: merge is still refused, no merge call sent to gh.
     await verifyItem(work, item, {
       exec: stub({ reach: 1 }).exec,
       config: cfg,
@@ -300,27 +320,72 @@ describe("fleetctl pr merge", () => {
     r = await cli(["pr", "merge", "--task", T, "--root", work], gh.program);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain(remoteSector);
-    expect(existsSync(gh.log)).toBe(false);
+    expect(ghCalls(gh.log)).toEqual([["pr", "review", PR, "--approve"]]);
 
     // Both pass: merged.
     await verifyItem(work, item, { exec: stub({}).exec, config: cfg });
     r = await cli(["pr", "merge", "--task", T, "--root", work], gh.program);
     expect(r.code).toBe(0);
     expect(r.out.join("\n")).toContain(PR);
-    const args = JSON.parse(readFileSync(gh.log, "utf8").trim()) as string[];
-    expect(args).toEqual([
-      "pr",
-      "merge",
-      PR,
-      "--squash",
-      "--match-head-commit",
-      head,
+    expect(ghCalls(gh.log)).toEqual([
+      ["pr", "review", PR, "--approve"],
+      ["pr", "merge", PR, "--squash", "--match-head-commit", head],
     ]);
     const kinds = readLedger(ledgerPath(work)).records.map((x) => x.kind);
+    expect(kinds).toContain("pr.approve");
     expect(kinds).toContain("pr.merge");
+    // A second merge is refused without calling gh again.
+    const again = await cli(
+      ["pr", "merge", "--task", T, "--root", work],
+      gh.program,
+    );
+    expect(again.code).toBe(1);
+    expect(again.err.join("\n")).toMatch(/already merged/);
+    expect(ghCalls(gh.log)).toHaveLength(2);
     // The First Mate is woken.
     const pending = join(fleetHome, "watcher", "wake", "pending");
     expect(readdirSync(pending).length).toBe(1);
+  });
+
+  test("pr approve passes an optional body on stdin and writes nothing when gh or the forge refuses", async () => {
+    const work = scratch();
+    const okGh = fakeGh(join(base, `gh-body-${n}`));
+    const ok = await cli(
+      ["pr", "approve", "--task", T, "--body", "Looks good", "--root", work],
+      okGh.program,
+    );
+    expect(ok.code).toBe(0);
+    expect(ghCalls(okGh.log)).toEqual([
+      ["pr", "review", PR, "--approve", "--body-file", "-"],
+    ]);
+    expect(readFileSync(okGh.stdin, "utf8")).toBe("Looks good");
+
+    const badWork = scratch();
+    const failGh = fakeGh(join(base, `gh-fail-${n}`), 1);
+    const failed = await cli(
+      ["pr", "approve", "--task", T, "--root", badWork],
+      failGh.program,
+    );
+    expect(failed.code).toBe(1);
+    expect(failed.err.join("\n")).toMatch(/gh pr review failed/);
+    expect(existsSync(ledgerPath(badWork))).toBe(false);
+
+    // Unsupported forge URL: refused before calling gh and nothing recorded.
+    const gitlabWork = scratch();
+    const planFile = join(gitlabWork, ".fleet", "ledger", "plan.json");
+    const plan = JSON.parse(readFileSync(planFile, "utf8")) as Plan;
+    const taskItem = plan.items.find((i) => i.id === T);
+    if (taskItem) taskItem.pr = "https://gitlab.com/o/r/-/merge_requests/3";
+    writeFileSync(planFile, JSON.stringify(plan));
+    const untouchedGh = fakeGh(join(base, `gh-gl-${n}`));
+    const gl = await cli(
+      ["pr", "approve", "--task", T, "--root", gitlabWork],
+      untouchedGh.program,
+    );
+    expect(gl.code).toBe(1);
+    expect(gl.err.join("\n")).toMatch(/not supported/);
+    expect(ghCalls(untouchedGh.log)).toEqual([]);
+    expect(existsSync(ledgerPath(gitlabWork))).toBe(false);
   });
 
   test("refuses with passes but no approval", async () => {
@@ -346,7 +411,7 @@ describe("fleetctl pr merge", () => {
       exec: stub({}).exec,
       config: cfg,
     });
-    await cli(["pr", "approve", "--task", T, "--root", work]);
+    await cli(["pr", "approve", "--task", T, "--root", work], gh.program);
     // Move the branch to a new commit.
     git(work, "checkout", "-q", `fleet/cmd/${T}`);
     writeFileSync(join(work, "b.txt"), "b\n");
@@ -359,7 +424,7 @@ describe("fleetctl pr merge", () => {
     );
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toMatch(/no recorded pass/);
-    expect(existsSync(gh.log)).toBe(false);
+    expect(ghCalls(gh.log)).toEqual([["pr", "review", PR, "--approve"]]);
   });
 
   test("the rule itself", () => {
@@ -369,6 +434,13 @@ describe("fleetctl pr merge", () => {
         approved: true,
       }),
     ).toBeUndefined();
+    expect(
+      mergeRefusal({
+        verdicts: { windows: "pass", macos: "pass" },
+        approved: true,
+        merged: true,
+      }),
+    ).toMatch(/already merged/);
     expect(
       mergeRefusal({
         verdicts: { windows: "pass", macos: "not-run" },

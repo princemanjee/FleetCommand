@@ -1,9 +1,10 @@
-// Pull request verification on the two machines and approved merge (plan task 62).
+// Pull request verification on the two machines and approved merge (plan tasks 62 and 98).
 // Nothing runs on GitHub and nothing is read from it: the watcher runs the check command
 // from the charter (`verify.check`) on the pull request's head commit on Windows and on macOS
 // with the two-Sector runner (src/verify-sectors.ts) and writes one `pr.verify` record for
 // each machine to the ledger (`pass`, `fail` or `not-run`; a machine that cannot be reached
-// is never a pass). `fleetctl pr approve` records the Fleet Admiral's approval as `pr.approve`.
+// is never a pass). `fleetctl pr approve` submits the Fleet Admiral's approving review through
+// the forge's review interface (`gh pr review --approve`) and records `pr.approve`.
 // `fleetctl pr merge` merges only when the ledger holds a pass on both machines for the head
 // commit and an approval for the pull request, then records `pr.merge` and wakes the First Mate.
 // Standard library only; every path goes through ./paths.ts. No model is used anywhere here.
@@ -12,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { BERTH_BRANCH_PREFIX, SHIP_BRANCH_PREFIX } from "./berth.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
 import { getFleetHome } from "./fleet-home.ts";
-import { ForgeError, runGh } from "./forge.ts";
+import { approvePullRequest, ForgeError, runGh } from "./forge.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
@@ -89,6 +90,8 @@ export interface VerifyFacts {
   /** The latest verdict for each machine for one head commit. */
   verdicts: Partial<Record<Sector, Verdict>>;
   approved: boolean;
+  /** True once a `pr.merge` record exists for this pull request. */
+  merged?: boolean;
 }
 
 /** Latest `pr.verify` verdicts for a pull request's head commit and whether it is approved. */
@@ -98,13 +101,14 @@ export function readFacts(
   head: string,
   o: PrOptions = {},
 ): VerifyFacts {
-  const facts: VerifyFacts = { verdicts: {}, approved: false };
+  const facts: VerifyFacts = { verdicts: {}, approved: false, merged: false };
   const file = ledgerPath(root, o);
   if (!existsSync(file)) return facts;
   for (const rec of readLedger(file).records) {
     const d = rec.data;
     if (d === undefined || d.pr !== pr) continue;
     if (rec.kind === APPROVE_KIND) facts.approved = true;
+    else if (rec.kind === MERGE_KIND) facts.merged = true;
     else if (
       rec.kind === VERIFY_KIND &&
       d.head === head &&
@@ -118,6 +122,7 @@ export function readFacts(
 
 /** Why a merge is refused, or undefined when the ledger allows it. */
 export function mergeRefusal(facts: VerifyFacts): string | undefined {
+  if (facts.merged === true) return "this pull request is already merged";
   const missing = SECTORS.filter((s) => facts.verdicts[s] !== "pass");
   if (missing.length > 0)
     return `no recorded pass for the head commit on ${missing
@@ -416,23 +421,46 @@ function resolveItem(
   return item;
 }
 
-/** Record the Fleet Admiral's approval of an item's pull request. */
+/**
+ * Submit the Fleet Admiral's approving review through the forge's review interface and record
+ * `pr.approve` in the ledger.
+ */
 export async function approveItem(
-  t: { task?: string; ship?: string; root?: string },
+  t: { task?: string; ship?: string; root?: string; body?: string },
   o: PrOptions = {},
-): Promise<{ item: string; pr: string }> {
+): Promise<{ item: string; pr: string; head: string | null }> {
   const root = findRepoRoot(t.root ?? ".", o);
   const item = resolveItem(root, t, o);
+  const pr = item.pr as string;
+  let head: string | null = null;
+  try {
+    head = headCommit(root, item);
+  } catch {
+    head = null;
+  }
+  approvePullRequest({
+    root,
+    pr,
+    body: t.body,
+    platform: o.platform,
+    gh: o.gh,
+  });
+  const body = t.body?.trim();
   await appendEvent(
     root,
     {
       kind: APPROVE_KIND,
       actor: "fleet-admiral",
-      data: { pr: item.pr, item: item.id },
+      data: {
+        pr,
+        item: item.id,
+        ...(head === null ? {} : { head }),
+        ...(body !== undefined && body !== "" ? { body } : {}),
+      },
     },
     { platform: o.platform, home: o.home },
   );
-  return { item: item.id, pr: item.pr as string };
+  return { item: item.id, pr, head };
 }
 
 const MERGE_FLAG: Record<MergePolicy, string> = {
@@ -492,20 +520,21 @@ export async function mergeItem(
 }
 
 export const PR_VERIFY_USAGE = `Usage: fleetctl pr verify (--task <id> | --ship <id>) [--root <path>]
-       fleetctl pr approve (--task <id> | --ship <id>) [--root <path>]
+       fleetctl pr approve (--task <id> | --ship <id>) [--body <text>] [--root <path>]
        fleetctl pr merge (--task <id> | --ship <id>) [--root <path>]`;
 
 function parseTarget(rest: string[]): {
   task?: string;
   ship?: string;
   root?: string;
+  body?: string;
 } {
   const t: Record<string, string> = {};
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
     const eq = a.indexOf("=");
     const name = a.slice(2, eq === -1 ? undefined : eq);
-    if (!a.startsWith("--") || !["task", "ship", "root"].includes(name))
+    if (!a.startsWith("--") || !["task", "ship", "root", "body"].includes(name))
       throw new PrVerifyError(`unexpected argument ${a}`);
     let value: string;
     if (eq !== -1) value = a.slice(eq + 1);
@@ -530,6 +559,8 @@ export async function runPrVerifyCommand(
 ): Promise<number> {
   try {
     const t = parseTarget(args);
+    if (t.body !== undefined && sub !== "approve")
+      throw new PrVerifyError("unexpected argument --body");
     if (sub === "approve") {
       const r = await approveItem(t, o);
       o.out(`approved ${r.pr}`);

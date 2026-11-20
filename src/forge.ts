@@ -139,7 +139,7 @@ function ghProgram(r: { gh?: string }, platform: Platform): string {
 export function runGh(
   root: string,
   args: string[],
-  o: { platform?: Platform; gh?: string } = {},
+  o: { platform?: Platform; gh?: string; input?: string } = {},
 ): { status: number; text: string } {
   const platform = o.platform ?? (process.platform as Platform);
   const gh = ghProgram(o, platform);
@@ -152,6 +152,7 @@ export function runGh(
   const res = spawnSync(inv.command, inv.args, {
     cwd: root,
     encoding: "utf8",
+    ...(o.input === undefined ? {} : { input: o.input }),
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
   });
   if (res.error)
@@ -160,6 +161,42 @@ export function runGh(
     status: res.status ?? 1,
     text: `${res.stdout ?? ""}\n${res.stderr ?? ""}`.trim(),
   };
+}
+
+export interface ReviewRequest {
+  /** The repository root. */
+  root: string;
+  /** Full pull request URL (e.g. `https://github.com/owner/repo/pull/7`). */
+  pr: string;
+  /** Optional review comment body; sent on stdin so line breaks survive a .cmd shim. */
+  body?: string;
+  platform?: Platform;
+  /** The program that is the GitHub command line; default: `$FLEETCTL_GH`, else `gh` on PATH. */
+  gh?: string;
+}
+
+/** Submit an approving review for a pull request through the forge's review interface. */
+export function approvePullRequest(r: ReviewRequest): void {
+  const platform = r.platform ?? (process.platform as Platform);
+  const forge = detectForge(r.pr);
+  if (!forge.supported)
+    throw new ForgeError(
+      `the pull request is on ${forge.name === "unknown" ? forge.host : forge.name}, which is not supported yet; only GitHub is`,
+    );
+  const body = r.body?.trim();
+  const hasBody = body !== undefined && body !== "";
+  const args = hasBody
+    ? ["pr", "review", r.pr, "--approve", "--body-file", "-"]
+    : ["pr", "review", r.pr, "--approve"];
+  const res = runGh(r.root, args, {
+    platform,
+    gh: r.gh,
+    ...(hasBody ? { input: body } : {}),
+  });
+  if (res.status !== 0)
+    throw new ForgeError(
+      `gh pr review failed: ${res.text || `exit ${res.status}`}`,
+    );
 }
 
 /** Push the branch, open the pull request and return its URL. */

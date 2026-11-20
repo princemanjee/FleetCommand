@@ -1000,3 +1000,13 @@ Fixed bugs:
 - V26: supervisor nudges told agents to run `hp ...` commands; now the `fleetctl` commands above. The live check in a running Herdr is still open. The supervisor's `nudges flush` and `task release` calls (V3) are unchanged.
 
 The check is `bun test test/fleet-view-send.test.ts`, the same in PowerShell and zsh.
+
+## Sign off and merge from the panel
+
+Plan task 98. Extends pull request approval and the FleetView Pull requests panel (`src/forge.ts`, `src/pr-verify.ts`, `src/pr-list.ts`, `mods/fleet-view/prdata.js`, `mods/fleet-view/prs.js`):
+
+- **Approve through the forge review interface.** `approvePullRequest` (`src/forge.ts`) submits an approving review through `gh pr review <url> --approve` (with optional `--body` sent on stdin via `--body-file -` so line breaks survive Windows `.cmd` shims, and refusing unsupported forges). `fleetctl pr approve (--task <id> | --ship <id>) [--body <text>] [--root <path>]` runs the forge review first and appends `pr.approve` (`actor: "fleet-admiral"`) only after it succeeds.
+- **Commanding officer sign-off.** `fleetctl pr list --json` now includes `merged` (true once `pr.merge` is recorded) and `signoff` (`ship`, `officer` of `captain` or `commander`, optional `task`, `signed_off`, `line`, `actor`, `ts`), read from the Ship's bridge log and its latest non-`resolved` `ship.status` record (`fleetctl ship report done`). The FleetView single pull request panel (`mods/fleet-view/prs.js`) displays `Ship sign-off` beside `Fleet Admiral` approval.
+- **Two-step merge.** The panel keeps merge as a two-step action (`clickMergePr` / `cancelMergePr` in `mods/fleet-view/prdata.js`): the first click arms confirmation ("Confirm merge" with a Cancel control and a 5 s disarm timer) without calling `fleetctl`; the second click runs `fleetctl pr merge`, which calls `gh pr merge` with `--match-head-commit` and appends `pr.merge`.
+
+The check is `bun test test/pr-verify.test.ts test/pr-list.test.ts test/fleet-view-prs.test.ts` (and `herdr-app check mods/fleet-view`), the same in PowerShell and zsh: it runs real `fleetctl` commands through the panel helpers against throwaway repositories and a stateful fake `gh`, verifying that approving and confirming merge changes the fake GitHub pull request state from `OPEN` to `MERGED` with an `APPROVED` review and writes two ledger records (`pr.approve` and `pr.merge`). **Not covered here:** a live scratch pull request on GitHub and running the check on Windows (left for the cross-machine check and the Windows Sector).

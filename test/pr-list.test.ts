@@ -9,11 +9,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent } from "../src/ledger.ts";
 import type { Plan } from "../src/plan-store.ts";
 import { listPullRequests } from "../src/pr-list.ts";
+import { launchShip } from "../src/ship.ts";
+import { shipReport } from "../src/ship-report.ts";
 import { otherSector, sectorOf } from "../src/verify-sectors.ts";
 
 setDefaultTimeout(120_000);
@@ -190,5 +193,68 @@ describe("pr list", () => {
     const bad = await cli(["pr", "list", "--nope"]);
     expect(bad.code).toBe(1);
     expect(bad.err[0]).toContain("unexpected argument");
+  });
+
+  test("reports the commanding officer's sign-off for a Captain and for a Commander, and merged state", async () => {
+    // Big Ship: Captain signs off via `ship report done`.
+    const bigRepo = scratch();
+    await launchShip(bigRepo, "P1.SS1.SH1", { captain: true });
+    expect(listPullRequests(bigRepo)[0]?.signoff).toEqual({
+      ship: "P1.SS1.SH1",
+      officer: "captain",
+      signed_off: false,
+    });
+    await shipReport(
+      { state: "done", line: "all checks green", ship: "P1.SS1.SH1" },
+      { cwd: bigRepo },
+    );
+    expect(listPullRequests(bigRepo)[0]?.signoff).toMatchObject({
+      ship: "P1.SS1.SH1",
+      officer: "captain",
+      signed_off: true,
+      line: "all checks green",
+      actor: "captain-P1.SS1.SH1",
+    });
+    // Closing a keyed alert does not clear the sign-off.
+    await shipReport(
+      { state: "resolved", line: "closed note", key: "k1", ship: "P1.SS1.SH1" },
+      { cwd: bigRepo },
+    );
+    expect(listPullRequests(bigRepo)[0]?.signoff.signed_off).toBe(true);
+    // Moving back to working clears signed_off until the officer signs off again.
+    await shipReport(
+      { state: "working", line: "reopened", ship: "P1.SS1.SH1" },
+      { cwd: bigRepo },
+    );
+    expect(listPullRequests(bigRepo)[0]?.signoff.signed_off).toBe(false);
+
+    // Small Ship: commanding Commander signs off from its berth.
+    const smallRepo = scratch();
+    git(smallRepo, "branch", "-D", `fleet/cmd/${T}`);
+    await launchShip(smallRepo, "P1.SS1.SH1");
+    const berth = getBerth(smallRepo, T, { ship: "P1.SS1.SH1" }).berth.path;
+    expect(listPullRequests(smallRepo)[0]?.signoff).toEqual({
+      ship: "P1.SS1.SH1",
+      officer: "commander",
+      task: T,
+      signed_off: false,
+    });
+    await shipReport({ state: "done", line: "ready to land" }, { cwd: berth });
+    expect(listPullRequests(smallRepo)[0]?.signoff).toMatchObject({
+      ship: "P1.SS1.SH1",
+      officer: "commander",
+      task: T,
+      signed_off: true,
+      line: "ready to land",
+    });
+
+    // Recording pr.merge marks the row as merged.
+    const head = git(smallRepo, "rev-parse", `refs/heads/fleet/cmd/${T}`);
+    await appendEvent(smallRepo, {
+      kind: "pr.merge",
+      actor: "fleetctl",
+      data: { pr: PR, item: T, head },
+    });
+    expect(listPullRequests(smallRepo)[0]?.merged).toBe(true);
   });
 });

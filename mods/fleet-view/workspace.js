@@ -95,7 +95,7 @@ export class Workspace {
     this.agentPickState();
     try { this.paScroll = VirtualListScrollHandle.new(); } catch {}
     repeat(cx, 250, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "activity" && pinnedStale()) cx.notify(); }, claimJob("view.pinned"));
-    repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && !prsLoaded(v.slug)) { loadPrs(cx, { slug: v.slug }); cx.notify(); } }, claimJob("view.prs"));
+    repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && this.project?.slug === v.slug && !prsLoaded(v.slug)) { loadPrs(cx, this.project); cx.notify(); } }, claimJob("view.prs"));
     startDailyReport(cx);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
