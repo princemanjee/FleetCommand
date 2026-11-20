@@ -9,8 +9,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip,
-  machineOnline,
-} from "./lib.js";
+  machineOnline, engineHas, } from "./lib.js";
 import { shared } from "herdr";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
@@ -118,12 +117,12 @@ export function vmView(ws, t, v) {
         .child(v_flex().px(12).pb(12).gap(12)
           // The login user's sudo rights: on/off per machine. Agents still need sudo granted per machine.
           .child(h_flex().gap(8).items_center()
-            .child(switchEl(t, "mp-vm-sudo-sw", Boolean(m.sudo), (cx) => ws.act(cx, ["vm", "set", m.name], { sudo: m.sudo ? "off" : "on" }, m.sudo ? "Sudo turned off" : "Sudo turned on")))
+            .when(engineHas("vm", "set"), (el) => el.child(switchEl(t, "mp-vm-sudo-sw", Boolean(m.sudo), (cx) => ws.act(cx, ["vm", "set", m.name], { sudo: m.sudo ? "off" : "on" }, m.sudo ? "Sudo turned off" : "Sudo turned on"))))
             .child(div().text_size(T.text.sm).child(`Sudo access${m.sudo ? ` — ${m.user} can use sudo` : " is off"}`)))
           .child(h_flex().gap(8).items_center().child(div().size(T.dot).rounded_full().bg(st?.ok ? OK : st ? BAD : t.dim))
             .child(div().text_size(T.text.sm).child(st?.ok ? "Key-based login works." : st ? `Key login failed: ${st.err ?? ""}` : "Checking…")))
           .child(h_flex().gap(8).flex_wrap()
-            .child(button(t, "mp-vm-ssh-pw", "Change SSH Password", () => openForm("vm-password", { machine: m.name, user: m.user }), { small: true, iconName: "key" }))
+            .when(engineHas("vm", "password"), (el) => el.child(button(t, "mp-vm-ssh-pw", "Change SSH Password", () => openForm("vm-password", { machine: m.name, user: m.user }), { small: true, iconName: "key" })))
             .child(button(t, "mp-vm-trust", "Install SSH Key", () => installKey(m.name), { small: true, iconName: "terminal" }))))))
       .child(card(t, "mp-vm-proj").child(cardHeader(t, "Attached to"))
         .child(h_flex().px(12).pb(12).gap(8).flex_wrap()
@@ -269,7 +268,7 @@ export function machinesOverview(ws, t, cx) {
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
       .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${offline ? ` · ${offline} offline` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
-    .child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" }));
+    .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
   const heatRows = G.flatMap(([, rs]) => rs).concat(rows.filter((r) => !shown.includes(r)));

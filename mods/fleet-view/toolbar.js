@@ -9,8 +9,7 @@ import {
   MOD, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo,
-  showTerminalsFor,
-} from "./lib.js";
+  showTerminalsFor, engineHas, } from "./lib.js";
 import { openForm } from "./form.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
@@ -358,8 +357,8 @@ export class Header {
       const sure = this.confirmRemove === `vm:${v.name}`;
       const actions = m ? h_flex().gap(T.sp.xs).items_center()
         .child(act("mp-h-vssh", "terminal", "Open editor + terminal  (Alt+2)", () => pickTab("editor")))
-        .child(act("mp-h-vedit", "pencil", "Edit machine", () => openForm("vm-edit", { machine: m.name, host: m.host, user: m.user, port: String(m.port ?? 22), desc: m.desc ?? "" })))
-        .child(sure
+        .when(engineHas("vm", "set"), (el) => el.child(act("mp-h-vedit", "pencil", "Edit machine", () => openForm("vm-edit", { machine: m.name, host: m.host, user: m.user, port: String(m.port ?? 22), desc: m.desc ?? "" }))))
+        .when(engineHas("vm", "rm"), (el) => el.child(sure
           ? button(t, "mp-h-vrm-sure", "Delete?", (_e, cx) => {
             this.confirmRemove = null;
             cx.spawn(async () => {
@@ -370,7 +369,7 @@ export class Header {
               toast(`Deleted ${m.name}`, "The server itself is untouched.", "success");
             });
           }, { small: true, danger: true, iconName: "x" })
-          : act("mp-h-vrm", "x", "Delete machine (asks again)", (_e, cx) => { this.confirmRemove = `vm:${v.name}`; cx.notify(); cx.timer.after(3000, (cx) => { this.confirmRemove = null; cx.notify(); }); })) : null;
+          : act("mp-h-vrm", "x", "Delete machine (asks again)", (_e, cx) => { this.confirmRemove = `vm:${v.name}`; cx.notify(); cx.timer.after(3000, (cx) => { this.confirmRemove = null; cx.notify(); }); }))) : null;
       return this.frame(t, crumbs([["Machines", reveal("vms")], [v.name, () => pickTab("overview")], tabLabel(VM_TABS)], tile(v.name, { kind: "vm", size: 16, radius: 4 }), pill(t, label, color)),
         actions, seg, sub);
     }
@@ -394,7 +393,7 @@ export class Header {
     if (v.kind === "clipboard") {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
     }
-    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
+    if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
     if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, shared("mp.mapSub") ?? null);
@@ -476,11 +475,11 @@ export class ProjectMenu {
     return v_flex().id("mp-pmenu").size_full().py(6).gap(2).bg(t.popover).text_color(t.foreground)
       .child(item("mp-pm-rename", "settings", "Rename & description", () => { close(); openForm("project-edit", { project: p.project, name: p.name, desc: p.desc }); }))
       .child(item("mp-pm-creds", "key", "Project access", () => { close(); openForm("project-secrets", { project: p.project }); }))
-      .child(item("mp-pm-docs", "loader", "Regenerate AGENTS.md", (_e, cx) => cx.spawn(async () => {
+      .when(engineHas("project", "docs"), (el) => el.child(item("mp-pm-docs", "loader", "Regenerate AGENTS.md", (_e, cx) => cx.spawn(async () => {
         const r = await hp(["project", "docs"], { p: p.project });
         toast(r.ok ? "AGENTS.md regenerated" : "Could not regenerate", r.ok ? "" : r.err, r.ok ? "success" : "error");
         close();
-      })))
+      }))))
       .child(div().h(1).mx(12).my(4).bg(t.border))
       .child(item("mp-pm-delete", "x", this.confirm ? "Click again to delete" : "Delete project", (_e, cx) => {
         if (!this.confirm) { this.confirm = true; cx.notify(); return; }

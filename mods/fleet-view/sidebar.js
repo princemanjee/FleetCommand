@@ -19,8 +19,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
-  agentMachine, machineChip,
-} from "./lib.js";
+  agentMachine, machineChip, engineHas, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage } from "./toolbar.js";
@@ -127,7 +126,7 @@ export async function openMode(mode) {
     const cur = view();
     if (last?.kind === "machines" && ms.length) return go(last);
     if (last?.kind === "vm" && ms.some((m) => m.name === last.name)) return go({ ...last, tab: last.tab === "editor" ? "overview" : last.tab ?? "overview" });
-    if (!ms.length) return openForm("vm-add", {});
+    if (!ms.length) return engineHas("vm", "add") ? openForm("vm-add", {}) : go({ kind: "machines" });
     return go({ kind: "vm", name: cur.kind === "vm" ? cur.name : ms[0].name, tab: "overview" });
   }
   if (mode === "agents") {
@@ -222,6 +221,7 @@ export class Sidebar {
 
   // Claude Code and Codex usage limits (hp limits). Stored shared so every copy sees them.
   loadLimits(cx) {
+    if (!engineHas("limits")) return;
     cx.spawn(async (cx) => {
       const r = await hp(["limits"], {}, 30000);
       try { if (r.ok) setSharedIf("mp.limits", { ...JSON.parse(r.out), checked: Date.now() }, ["checked"]); } catch {}
@@ -242,7 +242,7 @@ export class Sidebar {
     if (cx && this.expanded.has(slug)) this.reload(cx);
   }
   addOf(sec) {
-    return { projects: ["Commission spacedock", () => openForm("project-new")], vms: ["Add machine", () => openForm("vm-add", {})], agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
+    return { projects: ["Commission spacedock", () => openForm("project-new")], vms: engineHas("vm", "add") ? ["Add machine", () => openForm("vm-add", {})] : null, agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
   }
 
   // The explorer section of the mode: { sec, title, count, rows }; each row

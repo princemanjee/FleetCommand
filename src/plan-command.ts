@@ -63,7 +63,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   show: [],
   start: [],
   done: [],
-  block: [],
+  block: ["reason"],
   import: [],
   export: [],
   health: [],
@@ -82,7 +82,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan export [file]",
   "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
-  "       fleetctl plan show|start|done|block <id>",
+  "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
   "       fleetctl task add|list|show|set|start|done|block ...   (the same verbs, tasks only; task add takes --parent but no --level)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
@@ -423,7 +423,10 @@ export async function runPlanCommand(
         const id = p.positional[0] as string;
         if (group === "task")
           requireTask(findItem(requirePlan(root, so), id), group);
-        const r = await moveItem(root, id, verb as StatusVerb, so);
+        const r = await moveItem(root, id, verb as StatusVerb, {
+          ...so,
+          reason: verb === "block" ? str(p, "reason") : undefined,
+        });
         o.out(
           r.changed
             ? `${id}: ${r.from} -> ${r.item.status}`

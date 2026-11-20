@@ -14,8 +14,7 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip,
-} from "./lib.js";
+  agentMachine, machineChip, engineHas, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview } from "./vmview.js";
@@ -455,7 +454,7 @@ export class Workspace {
         .child(iconEl("users", t.dim, 13)).child(div().text_size(T.text.xs).text_color(t.muted).child(`${who.length} agent${who.length === 1 ? "" : "s"}`))))
       .when(full, (el) => el.child(h_flex().flex_none().gap(4)
         .child(iconButton(t, `mp-pm-ssh-${n}`, "terminal", () => openSsh(n, p), "Open editor", { filled: true }))
-        .child(p.herdr && (p.base ?? p.machines).includes(n)
+        .when(p.herdr || engineHas("project", "detach"), (el) => el.child(p.herdr && (p.base ?? p.machines).includes(n)
           ? iconButton(t, rm, "unlink", () => toast(`${n} is where ${p.name} runs`, "It is not attached from here, so it cannot be detached.", "info"), `${n} is where it runs; nothing to detach`, { filled: true, color: t.dim })
           : this.confirm === rm
           ? iconButton(t, `${rm}-sure`, "unlink", (_e, cx) => {
@@ -463,17 +462,17 @@ export class Workspace {
             if (!p.herdr) return this.act(cx, ["project", "detach", n], { p: p.slug }, `Detached ${n}`);
             cx.spawn(async (cx) => { try { await setLocalAttach(p.slug, n, false); toast(`Detached ${n}`, "", "success"); } catch (e) { toast(`Could not detach ${n}`, String(e?.message ?? e), "error"); } this.reload(cx); });
           }, "Click again to detach", { filled: true, color: BAD })
-          : iconButton(t, rm, "unlink", (_e, cx) => { this.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (this.confirm === rm) { this.confirm = null; cx.notify(); } }); }, "Detach from project (the machine stays)", { filled: true }))));
+          : iconButton(t, rm, "unlink", (_e, cx) => { this.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (this.confirm === rm) { this.confirm = null; cx.notify(); } }); }, "Detach from project (the machine stays)", { filled: true })))));
   }
 
   machinesCard(t, p, full) {
     return card(t, full ? "mp-pm" : "mp-ov-vms").overflow_hidden()
       .child(cardHeader(t, `Machines (${p.machines.length})`, full
         ? h_flex().gap(8)
-          .child(button(t, "mp-pm-attach", "Attach Existing", () => openForm("vm-attach", { project: p.slug, attached: p.machines }), { small: true, ghost: true, iconName: "unlink" }))
-          .child(button(t, "mp-pm-new", "New Machine", () => openForm("vm-add", { project: p.slug }), { small: true, ghost: true, iconName: "plus" }))
+          .when(p.herdr || engineHas("project", "attach"), (el) => el.child(button(t, "mp-pm-attach", "Attach Existing", () => openForm("vm-attach", { project: p.slug, attached: p.machines }), { small: true, ghost: true, iconName: "unlink" })))
+          .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-pm-new", "New Machine", () => openForm("vm-add", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
         : null))
-      .when(p.machines.length === 0, (el) => el.child(emptyLine(t, "mp-pm-empty", "No machines attached.", ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })])))
+      .when(p.machines.length === 0, (el) => el.child(emptyLine(t, "mp-pm-empty", "No machines attached.", (p.herdr || engineHas("project", "attach")) ? ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })] : null)))
       .children(p.machines.map((n) => this.machineRow(t, p, n, full)));
   }
 
@@ -502,8 +501,8 @@ export class Workspace {
       const acc = this.agentAccess;
       const on = Object.keys(acc).filter((m) => acc[m].on);
       cx.spawn(async (cx) => {
-        for (const m of on.filter((m) => !p.machines.includes(m))) await hp(["project", "attach", m], { p: p.slug });
-        for (const m of p.machines.filter((m) => !on.includes(m))) await hp(["project", "detach", m], { p: p.slug });
+        if (engineHas("project", "attach")) for (const m of on.filter((m) => !p.machines.includes(m))) await hp(["project", "attach", m], { p: p.slug });
+        if (engineHas("project", "detach")) for (const m of p.machines.filter((m) => !on.includes(m))) await hp(["project", "detach", m], { p: p.slug });
         const r = await hp(["agent", "set", name], { p: p.slug, machines: on.join(","), sudo: on.filter((m) => acc[m].sudo).join(",") });
         if (!r.ok) toast("Could not update access", r.err, "error");
         this.reload(cx);
@@ -660,7 +659,7 @@ export class Workspace {
     const names = Object.keys(acc);
     const stats = vmStats();
     if (!names.length) return card(t, "mp-ag-acc").child(emptyLine(t, "mp-ag-acc-empty", p.loose ? "No machines yet." : "This project has no machines yet.",
-      p.loose ? ["Add a machine", () => openForm("vm-add", {})] : ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })]));
+      p.loose ? (engineHas("vm", "add") ? ["Add a machine", () => openForm("vm-add", {})] : null) : (p.herdr || engineHas("project", "attach")) ? ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })] : null));
     return card(t, "mp-ag-acc").overflow_hidden().py(T.sp.xs).children(names.map((n, i) => {
       const x = acc[n];
       const m = this.machines.find((y) => y.name === n);
@@ -1088,7 +1087,7 @@ export class Workspace {
             toast(`Deleted ${p.name}`, "Removed from the fleet.", "success");
           });
         }, { small: true, iconName: "x" }).tooltip("Stops its agents and removes the project from the fleet. Machines and secrets stay."))))
-      .child(card(t, "mp-ps-agents").child(cardHeader(t, "Agent instructions", button(t, "mp-ps-docs", "Regenerate AGENTS.md", (_e, cx) => this.act(cx, ["project", "docs"], { p: p.slug }, "AGENTS.md regenerated"), { small: true })))
-        .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${p.dir}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md"))));
+      .when(engineHas("project", "docs"), (el) => el.child(card(t, "mp-ps-agents").child(cardHeader(t, "Agent instructions", button(t, "mp-ps-docs", "Regenerate AGENTS.md", (_e, cx) => this.act(cx, ["project", "docs"], { p: p.slug }, "AGENTS.md regenerated"), { small: true })))
+        .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${p.dir}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md")))));
   }
 }

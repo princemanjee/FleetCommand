@@ -15,7 +15,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
-  askFirstmateStart,
+  askFirstmateStart, engineHas,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -42,7 +42,7 @@ export const ACTIONS = [
   { cmd: "new-project", title: "New project", icon: "plus", words: "create", go: () => openForm("project-new") },
   { cmd: "new-agent", title: "New agent", icon: "bot", words: "create add", go: async () => { const s = await firstProject(); if (s) openForm("agent-new", { project: s }); else openForm("loose-agent", {}); } },
   { cmd: "new-task", title: "New task", icon: "check-square", words: "create add todo issue", go: async () => { const s = await firstProject(); if (s) openForm("task-add", { project: s }); else openForm("project-new"); } },
-  { cmd: "add-machine", title: "Add machine", icon: "server", words: "vm ssh host", go: () => openForm("vm-add", {}) },
+  ...(engineHas("vm", "add") ? [{ cmd: "add-machine", title: "Add machine", icon: "server", words: "vm ssh host", go: () => openForm("vm-add", {}) }] : []),
   { cmd: "add-secret", title: "Add secret", icon: "key", words: "token password credential", go: () => openForm("secret-add", {}) },
   { cmd: "chat-full", title: "Toggle chat full width", icon: "maximize", words: "conversation expand", go: () => setShared("mp.chatFull", !shared("mp.chatFull")) },
   { cmd: "focus-sidebar", title: "Explorer: Projects", icon: "layers", words: "focus sidebar tree navigate", go: () => runNav("focus-sidebar") },

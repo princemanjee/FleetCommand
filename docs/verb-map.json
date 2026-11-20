@@ -10,6 +10,15 @@
       "note": "the roster entry behind the screen's agent page (role, class, risk), kept in the fleet home's agents.json; agent launch still starts the terminal"
     },
     {
+      "hp": "agent ls",
+      "args": "",
+      "hpOutput": "text: the terminals of the agents",
+      "fleetctl": "fleetctl agent ls --json",
+      "output": "json: [{ address, name, class, state, cwd }]",
+      "status": "implemented",
+      "note": "the terminals the screens attribute usage to: an agent's own figures are the sessions that ran in its terminal's folder"
+    },
+    {
       "hp": "agent rm",
       "args": "<name>",
       "hpOutput": "text: ok",
@@ -226,15 +235,6 @@
       "note": "edits a registered source"
     },
     {
-      "hp": "stats",
-      "args": "",
-      "hpOutput": "text: cpu%|ram_used|ram_total|disk_used|disk_total (bytes)",
-      "fleetctl": "fleetctl stats --json --path <home folder>",
-      "output": "json: { cpu, ram_used, ram_total, disk_used, disk_total }",
-      "status": "planned",
-      "note": "the machine numbers of the status bar; for this machine, or a sector through exec"
-    },
-    {
       "hp": "spend",
       "args": "<subcommand>",
       "hpOutput": "error: the legacy engine records no gateway spend (exit 1)",
@@ -242,6 +242,15 @@
       "output": "json: { day, period, total: { requests, input, output, cost_usd, cost_cents, local_requests, local_tokens }, by: { spacedock, ship, rank, task: [{ id, attributed, ...total }] }, ships: [{ ship, shield_usd, spent_usd, remaining_usd, local_requests, local_tokens }], agents: [{ agent, log_tokens, log_cost_usd, gateway_tokens, outside_tokens, outside_gateway }] }",
       "status": "implemented",
       "note": "the Spend and usage view (plan task 95): one day of StarFleet Command spend, each Ship's shield, and Claude Code and Codex usage from the session logs; hp() runs fleetctl directly, so the legacy case only refuses"
+    },
+    {
+      "hp": "stats",
+      "args": "",
+      "hpOutput": "text: cpu%|ram_used|ram_total|disk_used|disk_total (bytes)",
+      "fleetctl": "fleetctl stats --json --path <home folder>",
+      "output": "json: { cpu, ram_used, ram_total, disk_used, disk_total }",
+      "status": "planned",
+      "note": "the machine numbers of the status bar; for this machine, or a sector through exec"
     },
     {
       "hp": "task add",
@@ -319,8 +328,8 @@
       "hp": "usage",
       "args": "",
       "hpOutput": "json: { project, at, agents: { <name>: { engine, input, output, cache_read, cache_write, sessions, last } } }",
-      "fleetctl": "fleetctl usage --json --repo <spacedock folder>",
-      "output": "json: { days: [{ day, input, output, cacheRead, cacheWrite, tokens, costUsd, unpriced, agents: { <provider>: { input, output, cacheRead, cacheWrite, tokens, costUsd } } }], total }; per day and provider, not per agent name",
+      "fleetctl": "fleetctl usage --json --repo <spacedock folder> --under <spacedock folder>",
+      "output": "json: { days: [{ day, input, output, cacheRead, cacheWrite, tokens, costUsd, unpriced, agents: { <provider>: { input, output, cacheRead, cacheWrite, tokens, costUsd } } }], total }; per day and provider, not per agent name; with --under: only the sessions that ran in that folder, `total.sessions`, and `folders` (provider, folder, tokens, sessions)",
       "status": "planned",
       "note": "the per-agent token usage of the workspace panel, from the provider session logs"
     },

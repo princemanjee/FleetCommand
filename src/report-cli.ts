@@ -7,7 +7,7 @@ import { buildUsage, checkRealDate } from "./usage.ts";
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path>]";
 export const USAGE_USAGE =
-  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>]";
+  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>]";
 export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
 
 interface Io {
@@ -66,9 +66,10 @@ export async function runReportQuery(
       return 0;
     }
     if (cmd === "usage") {
-      const f = parse(args, ["since", "repo"]);
+      const f = parse(args, ["since", "repo", "under"]);
       const u = buildUsage({
         home,
+        under: f.get("under") as string | undefined,
         since: checkDay(f.get("since")),
         repo: f.get("repo") as string | undefined,
       });

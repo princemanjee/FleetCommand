@@ -27,6 +27,8 @@ export interface UsageRow {
   /** Local calendar day, YYYY-MM-DD. */
   day: string;
   model: string;
+  /** The folder the session ran in ("" when the log does not say). */
+  cwd: string;
   input: number;
   output: number;
   cacheRead: number;
@@ -50,6 +52,8 @@ interface FileState {
   /** Bytes of complete lines already read. */
   offset: number;
   agent: AgentKind;
+  /** The folder the session ran in, from the first line that names one. */
+  cwd?: string;
   /** Codex: the model last named and the last running total, to skip repeated reports. */
   model?: string;
   lastTotal?: number;
@@ -59,11 +63,11 @@ interface FileState {
 }
 
 interface Cache {
-  v: 1;
+  v: typeof CACHE_VERSION;
   files: Record<string, FileState>;
 }
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 function plat(o: LogOptions): Platform {
   return o.platform ?? (process.platform as Platform);
@@ -143,6 +147,7 @@ function addRow(
       agent: st.agent,
       day,
       model,
+      cwd: st.cwd ?? "",
       input: 0,
       output: 0,
       cacheRead: 0,
@@ -159,6 +164,8 @@ function addRow(
 }
 
 function applyClaudeLine(st: FileState, rec: Record<string, unknown>): void {
+  if (st.cwd === undefined && typeof rec.cwd === "string" && rec.cwd !== "")
+    st.cwd = rec.cwd;
   if (rec.type !== "assistant" || !isObj(rec.message)) return;
   const m = rec.message;
   if (!isObj(m.usage)) return;
@@ -183,6 +190,8 @@ function applyClaudeLine(st: FileState, rec: Record<string, unknown>): void {
 function applyCodexLine(st: FileState, rec: Record<string, unknown>): void {
   const p = rec.payload;
   if (!isObj(p)) return;
+  if (st.cwd === undefined && typeof p.cwd === "string" && p.cwd !== "")
+    st.cwd = p.cwd;
   if (rec.type === "turn_context" && typeof p.model === "string") {
     st.model = p.model;
     return;
@@ -258,6 +267,8 @@ function readNewLines(
 
 export interface ReadResult {
   rows: UsageRow[];
+  /** One entry per log that holds usage: who wrote it and where it ran. */
+  sessions: { agent: AgentKind; cwd: string }[];
   /** Logs found, and how many had to be read again from the start or from an offset. */
   files: number;
   filesRead: number;
@@ -316,9 +327,12 @@ export function readSessionUsage(o: LogOptions): ReadResult {
   if (changed) writeCache(cacheFile, cache);
   // Different logs can hold the same day and model; merge them.
   const merged = new Map<string, UsageRow>();
-  for (const st of Object.values(cache.files))
+  const sessions: ReadResult["sessions"] = [];
+  for (const st of Object.values(cache.files)) {
+    if (Object.keys(st.rows).length > 0)
+      sessions.push({ agent: st.agent, cwd: st.cwd ?? "" });
     for (const r of Object.values(st.rows)) {
-      const key = `${r.agent}\u0000${r.day}\u0000${r.model}`;
+      const key = `${r.agent}\u0000${r.day}\u0000${r.model}\u0000${r.cwd}`;
       const m = merged.get(key);
       if (m === undefined) merged.set(key, { ...r });
       else {
@@ -329,11 +343,12 @@ export function readSessionUsage(o: LogOptions): ReadResult {
         m.messages += r.messages;
       }
     }
+  }
   const rows = [...merged.values()].sort(
     (a, b) =>
       a.day.localeCompare(b.day) ||
       a.agent.localeCompare(b.agent) ||
       a.model.localeCompare(b.model),
   );
-  return { rows, files: found.length, filesRead };
+  return { rows, sessions, files: found.length, filesRead };
 }

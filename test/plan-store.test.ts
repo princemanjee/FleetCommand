@@ -313,7 +313,10 @@ describe("commands", () => {
     ).toEqual(["added P1.SS1.SH2.T3"]);
     const plan = readPlan(repo) as Plan;
     expect(validatePlan(plan)).toEqual([]);
-    expect(plan.items.at(-1)).toEqual({
+    const added = plan.items.at(-1) as { created?: string };
+    expect(Number.isNaN(Date.parse(added.created ?? ""))).toBe(false);
+    const { created: _created, ...rest } = added as Record<string, unknown>;
+    expect(rest).toEqual({
       id: "P1.SS1.SH2.T3",
       level: "task",
       parent: "P1.SS1.SH2",
@@ -640,4 +643,40 @@ describe("concurrency across processes", () => {
     ).toBe(3 + 150);
     expect(existsSync(`${planPath(repo)}.lock`)).toBe(false);
   }, 120_000);
+});
+
+describe("dates and the block reason", () => {
+  test("created, started and completed are recorded, and block takes a reason", async () => {
+    const repo = await loaded();
+    const id = "P1.SS1.SH2.T3";
+    await ok(
+      repo,
+      "task",
+      "add",
+      "--parent",
+      "P1.SS1.SH2",
+      "--id",
+      id,
+      "--title",
+      "Dated",
+    );
+    const item = () =>
+      (readPlan(repo) as Plan).items.find((i) => i.id === id) as PlanItem;
+    expect(Number.isNaN(Date.parse(item().created ?? ""))).toBe(false);
+    expect(item().started).toBeUndefined();
+    await ok(repo, "task", "start", id);
+    const started = item().started;
+    expect(Number.isNaN(Date.parse(started ?? ""))).toBe(false);
+    await ok(repo, "task", "block", id, "--reason", "waiting for the licence");
+    expect(item().blocked_reason).toBe("waiting for the licence");
+    await ok(repo, "task", "start", id);
+    expect(item().blocked_reason).toBeUndefined();
+    expect(item().started).toBe(started);
+    expect(item().completed).toBeUndefined();
+    await ok(repo, "task", "done", id);
+    expect(Number.isNaN(Date.parse(item().completed ?? ""))).toBe(false);
+    expect(validatePlan(readPlan(repo) as Plan)).toEqual([]);
+    const bad = await fleetctl(repo, "task", "start", id, "--reason", "x");
+    expect(bad.code).not.toBe(0);
+  });
 });

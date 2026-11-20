@@ -214,4 +214,59 @@ describe("fleet-view plan fields (plan task 131)", () => {
     expect(sd.holds.length).toBe(1);
     expect(sd.health?.items?.length).toBe(3);
   });
+
+  it("V8r: task rows carry created, started, completed, the block reason, machine, links and evidence", async () => {
+    const lib2 = lib as unknown as {
+      hp: (
+        pos: string[],
+        opts: Record<string, unknown>,
+      ) => Promise<{ ok: boolean; err: string }>;
+    };
+    must(["task", "add", "--parent", "P1.SS1.SH1", "--title", "Stuck"]);
+    const id = "P1.SS1.SH1.T4";
+    const blocked = await lib2.hp(["task", "block", id], {
+      p: slug(),
+      as: "ty",
+      reason: "waiting for the licence",
+    });
+    expect(blocked.err).toBe("");
+    expect(blocked.ok).toBe(true);
+    const sd = (await lib.loadProject(slug())) as Loaded;
+    const byId = new Map(sd.tasks.map((t) => [t.id, t]));
+    const stuck = byId.get(id) as Row;
+    expect(stuck.blocked_reason).toBe("waiting for the licence");
+    expect(Number.isNaN(Date.parse(stuck.created))).toBe(false);
+    expect(stuck.started).toBeUndefined();
+    const one = byId.get("P1.SS1.SH1.T1") as Row;
+    expect(Number.isNaN(Date.parse(one.started))).toBe(false);
+    expect(one.completed).toBeUndefined();
+    const three = byId.get("P1.SS1.SH1.T3") as Row;
+    expect(Number.isNaN(Date.parse(three.completed))).toBe(false);
+    // A pull request is a link, its verification the evidence, a live reservation the lease, a Sector the machine.
+    const later = new Date(Date.now() + 3600_000).toISOString();
+    const built = (
+      lib as unknown as {
+        buildPlanView: (items: Row[], extra: Row) => { tasks: Row[] };
+      }
+    ).buildPlanView(
+      [
+        {
+          id: "T1",
+          level: "task",
+          title: "t",
+          status: "review",
+          pr: "https://example.invalid/pr/1",
+          verification: { windows: "pass", macos: "not-run" },
+        },
+      ],
+      {
+        machine: "sector-a",
+        reservations: [{ task: "T1", owner: "alice", expires: later }],
+      },
+    ).tasks[0] as Row;
+    expect(built.links[0].url).toBe("https://example.invalid/pr/1");
+    expect(built.evidence).toBe("windows: pass, macos: not-run");
+    expect(built.lease).toEqual({ by: "alice", until: later });
+    expect(built.machine).toBe("sector-a");
+  });
 });

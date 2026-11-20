@@ -67,7 +67,7 @@ async function machineActions({ name }) {
       { id: "editor", title: "Editor", icon: "file-text", go: () => ed().then((e) => e.openEditor(name)) },
       { id: "term", title: "Terminal under editor", icon: "terminal", sub: "toggle", go: () => ed().then(async (e) => { await e.openEditor(name); await e.toggleTerminal(name); }) },
       { id: "access", title: "Access", icon: "shield", go: () => { openVm(name, "access"); center(); } },
-      { id: "edit", title: "Edit", icon: "settings", go: () => openForm("vm-edit", { machine: m.name, host: m.host, user: m.user, port: String(m.port ?? 22), desc: m.desc ?? "" }) },
+      ...(!engineHas("vm", "set") ? [] : [{ id: "edit", title: "Edit", icon: "settings", go: () => openForm("vm-edit", { machine: m.name, host: m.host, user: m.user, port: String(m.port ?? 22), desc: m.desc ?? "" }) }]),
       ...(!engineHas("vm", "trust") ? [] : [{ id: "key", title: "Install SSH key", icon: "key", go: () => installKey(name) }]),
       ...(!engineHas("lock") ? [] : [locked
         ? { id: "unlock", title: "Unlock", icon: "lock", sub: lockOf(name)?.owner ? `locked by ${lockOf(name).owner}` : "", go: async () => { await change(["unlock", name], { as: "ty" }, `Unlocked ${name}`); loadLocks().catch(() => {}); } }
@@ -227,7 +227,7 @@ async function taskActions({ slug, id }) {
         items: Object.keys(PRIO).map((k) => ({ id: k, title: PRIO[k][0], on: k === (x.priority ?? "normal"), icon: "chevron-right",
           go: () => { if (k !== (x.priority ?? "normal")) change(["task", "set", String(x.id)], { p: slug, as: "ty", priority: k }, `#${x.id}: ${PRIO[k][0]} priority`); } })),
       }) },
-      { id: "assign", title: "Reassign", icon: "users", sub: x.agent ?? "unassigned", go: () => openForm("task-assign", { project: slug, task: x.id }) },
+      ...(!engineHas("task", "assign") ? [] : [{ id: "assign", title: "Reassign", icon: "users", sub: x.agent ?? "unassigned", go: () => openForm("task-assign", { project: slug, task: x.id }) }]),
       ...(w ? [{ id: "wt", title: "Open worktree", icon: "git-merge", sub: w.branch, go: () => { selectProject(slug, "tasks"); center(); tp().then((m) => m.openTaskPanel(slug, x.id, "changes")); } }] : []),
       ...(canMerge && engineHas("worktree", "merge") ? [{ id: "merge", title: "Merge", icon: "git-merge", danger: true, sub: `${w.branch} → default branch`, go: () => change(["worktree", "merge", String(x.id)], { p: slug, as: "ty" }, `Merged #${x.id}`) }] : []),
       ...(x.status === "done" && !liveWt ? [] : [{ id: "archive", title: "Archive", icon: "box", danger: true, sub: liveWt ? "remove worktree, mark done" : "mark done", go: async () => {

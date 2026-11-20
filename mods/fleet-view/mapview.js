@@ -17,8 +17,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt,
-} from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, } from "./lib.js";
 import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
@@ -314,6 +313,7 @@ function drop(G, f, d, cx) {
     if (other.p.slug !== f.p.slug) say("Different projects", `${f.a.name} and ${other.a.name} are not in the same project.`, "info");
     else if (cannotHandOver(f)) say("No hand-over here", cannotHandOver(f), "info");
     else if (!f.cur) say(`${f.a.name} has no current task`, "Nothing to hand over.", "info");
+    else if (!engineHas("task", "handoff")) say("No hand-over here", "fleetctl has no hand-over command yet.", "info");
     else ask(`Hand #${f.cur.id} ${f.cur.title} to ${other.a.name}?`, `${f.a.name} → ${other.a.name} · with a handoff note, ack requested`, "Hand over", (cx) =>
       cx.spawn(async (cx) => { await hpDo(["task", "handoff", String(f.cur.id)], { p: f.p.slug, to: other.a.name, as: "ty", note: `Handed over from ${f.a.name} by the human (Agent map).` }, `#${f.cur.id} handed to ${other.a.name}`); refresh(cx); }));
   } else if (zone === "idle") {

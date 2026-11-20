@@ -258,7 +258,7 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
     expect(r.ok).toBe(true);
   });
 
-  it("V1: no fleetctl call carries --p, --as, --reason, --note, --to or --confirm for these commands", () => {
+  it("V1: no fleetctl call carries --p, --as, --note, --to or --confirm, nor --reason except on task block", () => {
     const sd = {
       name: "app",
       path: "/r",
@@ -286,8 +286,12 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
     expect(out[1]).toEqual([
       { positional: ["say", "bob", "hi"], options: { from: "ty", root: "/r" } },
     ]);
+    // `task block` keeps its reason: fleetctl stores it.
     expect(out[2]).toEqual([
-      { positional: ["task", "block", "T1"], options: { root: "/r" } },
+      {
+        positional: ["task", "block", "T1"],
+        options: { reason: "r", root: "/r" },
+      },
     ]);
     const remote = lib.toFleetctlCalls(
       ["task", "done", "T1"],
