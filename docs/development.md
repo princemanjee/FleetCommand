@@ -384,7 +384,7 @@ Plan task 54. A decision is a task held for the Fleet Admiral (`src/hold.ts`). A
 | `fleetctl hold answer <id> --option <text\|number> --words <words>` | Store the option chosen and the Fleet Admiral's exact words (kept byte for byte) and release the hold. |
 | `fleetctl hold defer <id> --until <YYYY-MM-DD>` | Put the question off to a date. A deferred hold still gates its origin. |
 | `fleetctl hold list [--json]` | The open holds of the repository. |
-| `fleetctl bearings [--json] [--root <path>]` | The open holds under `decisions`, by spacedock (every registered spacedock, or the one `--root` names), each with the work it gates. A deferred hold shows as `deferred` with its date until that day, then as `open`. |
+| `fleetctl bearings [--json\|--schema] [--root <path>]` | The open holds under `decisions`, by spacedock (every registered spacedock, or the one `--root` names), each with the work it gates. A deferred hold shows as `deferred` with its date until that day, then as `open`. |
 
 Completing work is refused (`task done`, `plan done`, `plan set --status done`) while a hold that came from it is open or deferred, and a hold itself can only be finished by answering it. The check is `assertCanComplete` in `src/plan-store.ts`. The check is `bun test test/hold.test.ts`, the same in PowerShell and zsh: a held task appears under `decisions` in `fleetctl bearings --json`, completing its origin is refused, and answering releases it.
 
@@ -485,3 +485,11 @@ Plan task 52. `fleetctl dev zero-token [--class <ship class>] [--window <seconds
 **The command the phase 2 gate script calls is `bun run verify:zero-token`** (add `-- --window <seconds>` to shorten the window). Run it from the First Mate's folder, on each Sector, while Commanders are working and the watcher is running; the acceptance run is the ten-minute window on Windows and on macOS. Every path comes from the path module.
 
 The check (`test/zero-token.test.ts`) runs against transcripts written to a temporary home, the same command in PowerShell and zsh: `bun test test/zero-token.test.ts`. It needs no model and starts no core.
+
+## Skills
+
+Plan task 55. The skills `/ahoy`, `/bearings` and `/stow` live in `skills/<name>/SKILL.md` (front matter with `name` and `description`, then the instructions). They read `fleetctl bearings --json` and write only through `fleetctl` commands (`hold answer`, `hold defer`, `hold`, `task add`, `inbox send`, `report resolved`): `/ahoy` opens a session with the state of the fleet, `/bearings` answers where things stand for one project or all, `/stow` records the Fleet Admiral's answers and new work.
+
+`fleetctl bearings --json` prints `{decisions, work}`. `decisions` is by spacedock, each hold with its `prompt`, `options`, `recommendation` (the first option), `reasons`, `state` (`open` or `deferred` with `until`) and the work it `gates`. `work` is by spacedock with `inFlight` (doing, review or blocked tasks), `queued` (todo and backlog, by priority) and `recent` (the last five done tasks); held decisions are not work. `fleetctl bearings --schema` prints the JSON Schema (`BEARINGS_SCHEMA` in `src/bearings.ts`, with `validateBearings`).
+
+`fleetctl lint skills [folder|file]` (default `skills` in the current folder, code in `src/skills-lint.ts`) checks each skill: front matter that opens and closes with `---`, a `name` of lower-case words joined by `-` that matches its folder, a `description` of at most 1024 characters, a body, and that every `fleetctl` command named in code exists (the table of `fleetctl lint agents`). Line endings are normalized, so a CRLF checkout passes. The check is `bun test test/skills.test.ts && bun run fleetctl lint skills`, the same in PowerShell, Git Bash and zsh: a bearings document validates against its schema and each skill passes the lint.

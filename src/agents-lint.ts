@@ -47,7 +47,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   watch: ["stop", "status"],
   wake: ["ls", "hook", "deliver"],
   dev: ["gate"],
-  lint: ["agents"],
+  lint: ["agents", "skills"],
   ship: ["launch", "ls", "show"],
   fighter: ["launch", "accept", "ls", "reservations"],
   fleet: ["ls"],
@@ -88,16 +88,9 @@ function commandWords(rest: string): string[] {
   return words;
 }
 
-/** Lint AGENTS.md text. An empty list means it passes. */
-export function lintAgentsText(text: string): LintProblem[] {
+/** Problems with the `fleetctl` commands named in code spans and fenced blocks of a text. */
+export function lintFleetctlCommands(text: string): LintProblem[] {
   const problems: LintProblem[] = [];
-  text.split("\n").forEach((raw, i) => {
-    if (raw.includes("bin/fm-"))
-      problems.push({
-        line: i + 1,
-        message: "names a firstmate script (bin/fm-)",
-      });
-  });
   for (const { line, code } of codeSegments(text)) {
     for (const m of code.matchAll(/(?<![\w/.-])fleetctl((?:\s+[^\s`]+)*)/g)) {
       const words = commandWords(m[1] as string);
@@ -124,6 +117,19 @@ export function lintAgentsText(text: string): LintProblem[] {
     }
   }
   return problems;
+}
+
+/** Lint AGENTS.md text. An empty list means it passes. */
+export function lintAgentsText(text: string): LintProblem[] {
+  const problems: LintProblem[] = [];
+  text.split("\n").forEach((raw, i) => {
+    if (raw.includes("bin/fm-"))
+      problems.push({
+        line: i + 1,
+        message: "names a firstmate script (bin/fm-)",
+      });
+  });
+  return [...problems, ...lintFleetctlCommands(text)];
 }
 
 /** The `fleetctl lint agents [file]` command (default `AGENTS.md` in the current folder). */

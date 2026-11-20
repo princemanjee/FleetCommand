@@ -4,6 +4,7 @@
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
 import { homedir } from "node:os";
+import { BEARINGS_SCHEMA, type SpacedockWork, planWork } from "./bearings.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
@@ -200,6 +201,8 @@ export interface BearingHold {
   id: string;
   prompt: string;
   options: string[];
+  /** The recommended option: the first one. */
+  recommendation: string;
   reasons: string;
   /** `open`, or `deferred` while its date is still ahead. */
   state: "open" | "deferred";
@@ -232,6 +235,7 @@ export function openHolds(
       id: i.id,
       prompt: h.prompt,
       options: h.options,
+      recommendation: h.options[0] as string,
       reasons: h.reasons,
       state: waiting ? "deferred" : "open",
       ...(waiting ? { until: h.until } : {}),
@@ -265,18 +269,20 @@ export const HOLD_USAGE = [
 ];
 
 export const BEARINGS_USAGE =
-  "Usage: fleetctl bearings [--json] [--root <path>]";
+  "Usage: fleetctl bearings [--json | --schema] [--root <path>]";
 
 interface Flags {
   values: Map<string, string[]>;
   positional: string[];
   json: boolean;
+  schema: boolean;
 }
 
 function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   const values = new Map<string, string[]>();
   const positional: string[] = [];
   let json = false;
+  let schema = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -288,6 +294,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
     if (bools.includes(name)) {
       if (eq !== -1) throw new PlanError(`--${name} takes no value`);
       if (name === "json") json = true;
+      if (name === "schema") schema = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -300,7 +307,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       values.set(name, [...(values.get(name) ?? []), v]);
     } else throw new PlanError(`unknown option --${name}`);
   }
-  return { values, positional, json };
+  return { values, positional, json, schema };
 }
 
 function one(f: Flags, name: string): string | undefined {
@@ -409,7 +416,11 @@ export async function runBearingsCommand(
   o: HoldCommandOptions & { fleetHome?: string },
 ): Promise<number> {
   try {
-    const f = parseFlags(args, ["root"], ["json"]);
+    const f = parseFlags(args, ["root"], ["json", "schema"]);
+    if (f.schema) {
+      o.out(JSON.stringify(BEARINGS_SCHEMA, null, 2));
+      return 0;
+    }
     if (f.positional.length > 0)
       throw new PlanError("bearings takes no arguments");
     const po = pathOpts(o);
@@ -425,10 +436,17 @@ export async function runBearingsCommand(
       for (const s of listSpacedocks({ ...po, fleetHome: o.fleetHome }))
         if (s.exists) docks.push({ name: s.name, path: s.path });
     const decisions: SpacedockBearings[] = [];
+    const work: SpacedockWork[] = [];
     for (const d of docks) {
       let holds: BearingHold[];
       try {
         holds = openHolds(d.path, po);
+        const plan = readPlan(d.path, po);
+        if (plan !== undefined) {
+          const w = planWork(plan);
+          if (w.inFlight.length + w.queued.length + w.recent.length > 0)
+            work.push({ spacedock: d.name, path: d.path, ...w });
+        }
       } catch (e) {
         if (e instanceof PlanError) continue; // a repository with an unreadable plan has no bearings
         throw e;
@@ -436,9 +454,9 @@ export async function runBearingsCommand(
       if (holds.length > 0)
         decisions.push({ spacedock: d.name, path: d.path, holds });
     }
-    if (f.json) o.out(JSON.stringify({ decisions }, null, 2));
-    else if (decisions.length === 0) o.out("no decisions waiting");
-    else
+    if (f.json) o.out(JSON.stringify({ decisions, work }, null, 2));
+    else {
+      if (decisions.length === 0) o.out("no decisions waiting");
       for (const d of decisions) {
         o.out(`${d.spacedock}:`);
         for (const h of d.holds)
@@ -446,6 +464,11 @@ export async function runBearingsCommand(
             `  ${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  gates ${h.gates.id} (${h.gates.title})  ${h.prompt}`,
           );
       }
+      for (const w of work)
+        o.out(
+          `${w.spacedock}: ${w.inFlight.length} in flight, ${w.queued.length} queued, ${w.recent.length} recent`,
+        );
+    }
     return 0;
   } catch (e) {
     return fail(o, "fleetctl bearings", e);
