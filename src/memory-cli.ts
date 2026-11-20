@@ -17,6 +17,7 @@ import {
   type ConnectOptions,
   type HcSession,
 } from "./herdr/transport.ts";
+import { createConduit, listConduits, removeConduit } from "./conduit.ts";
 import {
   HARNESSES,
   HookError,
@@ -44,7 +45,8 @@ export const MEMORY_USAGE = `Usage: fleetctl memory status [--json]
        fleetctl memory file report <task> [--repo DIR]
        fleetctl memory file decision <id> [--repo DIR]
        fleetctl memory search <star-sector> <phrase>
-       fleetctl memory hooks install --harness claude-code|codex [--file <path>] [--hub <url>] [--agent <name>]`;
+       fleetctl memory hooks install --harness claude-code|codex [--file <path>] [--hub <url>] [--agent <name>]
+       fleetctl memory conduit create <deck> <deck> [--label L] | ls <deck> [--json] | rm <id>`;
 
 export interface MemoryCommandOptions extends MemoryOptions {
   out: (line: string) => void;
@@ -142,6 +144,45 @@ export async function runMemoryCommand(
       o.out(
         `installed ${r.events.join(", ")} hooks in ${r.file} (hub ${r.hub})`,
       );
+      return 0;
+    }
+    if (sub === "conduit" && rest[0] === "create") {
+      const lab = flag(rest, "--label");
+      const pos = rest
+        .slice(1)
+        .filter((a, i, l) => a !== "--label" && l[i - 1] !== "--label");
+      if (lab === null || pos.length !== 2) return usage(o);
+      const c = await createConduit(pos[0] as string, pos[1] as string, lab, {
+        ...o,
+        fetchFn: o.fetchFn,
+      });
+      o.out(
+        `conduit ${c.id}: ${c.source.star_sector}/${c.source.deck} <-> ${c.target.star_sector}/${c.target.deck}`,
+      );
+      return 0;
+    }
+    if (
+      sub === "conduit" &&
+      rest[0] === "ls" &&
+      rest.length >= 2 &&
+      rest.slice(2).every((a) => a === "--json")
+    ) {
+      const list = await listConduits(rest[1] as string, {
+        ...o,
+        fetchFn: o.fetchFn,
+      });
+      if (rest.includes("--json")) o.out(JSON.stringify(list));
+      else if (list.length === 0) o.out("no Subspace Conduits");
+      else
+        for (const c of list)
+          o.out(
+            `conduit ${c.id}: ${c.source.star_sector}/${c.source.deck} <-> ${c.target.star_sector}/${c.target.deck}${c.label ? ` (${c.label})` : ""}`,
+          );
+      return 0;
+    }
+    if (sub === "conduit" && rest[0] === "rm" && rest.length === 2) {
+      await removeConduit(rest[1] as string, { ...o, fetchFn: o.fetchFn });
+      o.out(`conduit ${rest[1]} removed`);
       return 0;
     }
     if (sub === "writer" && rest[0] === "claim" && rest.length === 2) {
