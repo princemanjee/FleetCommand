@@ -844,6 +844,7 @@ Plan task 77. The fleet-view mod holds no platform-specific script: its file pic
 
 - `fleetctl screen activity <request.json> <response.txt>` (`src/screen-helpers.ts`) replaces `activity.ps1`: it lists the Claude Code and Codex session logs of the projects in the request and writes only the bytes appended since the offsets the Activity screen sent (the response format is documented in the module header).
 - `fleetctl screen write-tree <bundle.json> <root>` writes a `{relative/path: text}` object under a folder (UTF-8, no BOM) and refuses a path that leaves it; the editor's demo workspace uses it. `fleetctl screen sleep <ms>` waits (the mod has no timer outside a view).
+- `fleetctl screen events [--root <path>] [--limit N]` prints the last N (default 2000) ledger records of a spacedock as a JSON array. The screens use it for a spacedock of another fleet (`--fleet <name> screen events --root <path>`); `loadEvents` in `mods/fleet-view/lib.js` maps every ledger record (`kind`, `actor`, `data.*`) to the event shape the screens read (`type`, `from`, `to`, `text`, `thread`, `task`; the Fleet Admiral's `admiral` is `ty`). The check is `bun test test/fleet-view-events.test.ts`.
 - The clipboard uses Herdr's `write_to_clipboard`. The Sector import dialog's "Load File…" uses Herdr's `pickFolder` and then reads the first machines file it finds in the chosen folder (`config`, `machines.csv`, `machines.json`, `machines.txt`, `hosts.txt`, `*.conf`). Dropping a file onto the dialog still works. The askpass batch file is gone: git credentials go through `fleetctl git --secret`.
 
 The check is `bun test test/screen-helpers.test.ts`, the same in PowerShell and zsh, plus `herdr-app shot` of the Sector import dialog and the Activity screen on each system.
@@ -873,3 +874,6 @@ Plan task 128. The screens (`mods/fleet-view/*.js`) now pass only options and ve
 - **V11.** `agentPrompt` in `lib.js` names real commands (`fleetctl task list`, `fleetctl mailbox inbox <name>`, `fleetctl agent list`, `fleetctl report`), as do the chat nudges, the pause message and the resume message. `startAgent` still launches `claude` or `codex` in the spacedock folder rather than through `fleetctl dispatch`, so a started agent still has no berth; that is not changed here, and the live check with a real agent is still to be done.
 
 The check is `bun test test/fleet-view-fleetctl-options.test.ts`, which runs the real `fleetctl` against a throwaway repository.
+## Fixed bugs
+
+- FleetView events (plan task 130, V6 and V7): the Chat, Mailbox, Dashboard activity and Search screens read HyperView-shaped event records and only for a local spacedock. Both reproduced on current main and are fixed (see FleetView screen helpers).

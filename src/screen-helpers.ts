@@ -11,6 +11,9 @@
 //         @@HVC {"p","cwd"}      a Codex rollout not seen before and its working folder
 //         @@HVU {"dir"}          a Claude folder of a herdr project that is not listed
 //         @@HVE {"more"}         end; more = some logs still have unread bytes
+//   screen events [--root <path>] [--limit N]
+//       Prints the last N (default 2000) ledger records of the spacedock at root (default `.`) as a
+//       JSON array, so another fleet's screens read them through `--fleet`.
 //   screen write-tree <bundle.json> <root>
 //       Writes the files of a JSON object {relative/path: text} under root (UTF-8, no BOM).
 import {
@@ -25,6 +28,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
+import { ledgerPath, readLedger } from "./ledger.ts";
 import { claudeLogDir, codexLogDir } from "./session-logs.ts";
 
 interface Known {
@@ -290,6 +294,22 @@ export function runScreenCommand(
     return new Promise((done) => setTimeout(() => done(0), ms));
   }
   try {
+    if (args[0] === "events") {
+      let root = ".";
+      let limit = 2000;
+      for (let i = 1; i < args.length; i += 2) {
+        const v = args[i + 1];
+        if (args[i] === "--json") {
+          i--; // a flag with no value; the output is always JSON
+        } else if (args[i] === "--root" && v !== undefined) root = v;
+        else if (args[i] === "--limit" && v !== undefined)
+          limit = Math.max(0, Math.floor(Number(v)) || 0);
+        else throw new Error(`unexpected argument: ${args[i]}`);
+      }
+      const { records } = readLedger(ledgerPath(resolve(root)));
+      out(JSON.stringify(limit > 0 ? records.slice(-limit) : []));
+      return 0;
+    }
     if (args[0] === "activity" && args.length === 3) {
       const req = JSON.parse(
         readFileSync(args[1] as string, "utf8"),
@@ -309,7 +329,7 @@ export function runScreenCommand(
     return 1;
   }
   err(
-    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen sleep <ms>",
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] | screen sleep <ms>",
   );
   return 1;
 }

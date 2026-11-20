@@ -534,12 +534,38 @@ export async function loadProject(slug) {
 }
 export const loadSpacedock = loadProject;
 
+// The screens read HyperView event records ({type, from, to, text, thread, task}); the ledger
+// writes {v, id, ts, kind, actor, data}. The Fleet Admiral is "admiral" in the ledger and "ty" on the screens.
+const HUMAN = new Set(["admiral", "fleet-admiral"]);
+const who = (n) => (HUMAN.has(n) ? "ty" : n);
+export function mapLedgerEvent(rec) {
+  if (!rec || typeof rec !== "object") return null;
+  const d = rec.data && typeof rec.data === "object" && !Array.isArray(rec.data) ? rec.data : {};
+  const base = { id: rec.id, ts: rec.ts, kind: rec.kind };
+  const from = who(String(d.from ?? d.officer ?? rec.actor ?? ""));
+  const task = d.task ?? null;
+  if (rec.kind === "message.say") {
+    return { ...base, type: "message", from, to: who(String(d.to ?? "all")), text: String(d.text ?? ""), thread: d.thread ?? rec.id, task };
+  }
+  if (rec.kind === "approval.ask") {
+    return { ...base, type: "approval", from, to: who(String(d.to ?? "all")), text: String(d.prompt ?? ""), thread: d.thread ?? rec.id, task };
+  }
+  if (rec.kind === "ship.report" || rec.kind === "ship.status") {
+    return { ...base, type: "task", from, to: "all", text: String(d.line ?? ""), task: d.task ?? null };
+  }
+  return { ...base, type: "system", from, to: "all", text: String(d.line ?? d.text ?? rec.kind ?? ""), task };
+}
+export const mapLedgerEvents = (records) => arr(records).map(mapLedgerEvent).filter(Boolean);
+
 export async function loadEvents(slug) {
   if (!slug) return [];
   if (demo()) return slug === DEMO_PROJECT.slug ? DEMO_EVENTS : DEMO_LOOSE_EVENTS[slug] ?? [];
   const sd = cachedSpacedock(slug);
-  if (!sd || !sd.local || !sd.path) return [];
-  return jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`));
+  if (!sd || !sd.path) return [];
+  if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
+  // A spacedock of another fleet: that fleet reads its own ledger.
+  const r = await fleetctlFor(sd.fleet, ["screen", "events"], { json: true, root: sd.path }, 20000).catch(() => ({ ok: false, json: null }));
+  return r.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
 }
 // ------------------------------------------------------------ background work (leak guards)
 // A hot reload builds the script again while globalThis (and, for kept views, their timers) can
