@@ -76,6 +76,8 @@ export interface FleetSettings {
   starfleet_command: string | null;
   /** The Sector that runs StarFleet Command, when it is not this machine. */
   starfleet_command_sector?: string;
+  /** How another Sector reaches it: an ssh forward (the default) or a listening address. */
+  starfleet_command_transport?: "ssh" | "listen";
   memory_alpha_sector: string;
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
@@ -117,6 +119,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       starfleet_command: parsed.starfleet_command ?? null,
       ...(typeof parsed.starfleet_command_sector === "string"
         ? { starfleet_command_sector: parsed.starfleet_command_sector }
+        : {}),
+      ...(parsed.starfleet_command_transport === "ssh" ||
+      parsed.starfleet_command_transport === "listen"
+        ? { starfleet_command_transport: parsed.starfleet_command_transport }
         : {}),
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
       ...(parsed.memory_alpha === undefined

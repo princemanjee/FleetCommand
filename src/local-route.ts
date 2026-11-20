@@ -169,6 +169,8 @@ export interface TunnelDeps extends LaunchDeps {
   accepts?: (port: number) => Promise<boolean>;
   /** How long to wait for the tunnel to accept connections. Default 20000 ms. */
   tunnelTimeoutMs?: number;
+  /** Labels to add to the tunnel's terminal, from its local port. */
+  extraLabels?: (port: number) => Record<string, string>;
 }
 
 function defaultFreePort(): Promise<number> {
@@ -253,7 +255,11 @@ export async function openTunnel(
       `127.0.0.1:${port}:127.0.0.1:${remotePort}`,
       target,
     ],
-    labels: { "fleet.role": "tunnel", "fleet.sector": route.on as string },
+    labels: {
+      "fleet.role": "tunnel",
+      "fleet.sector": route.on as string,
+      ...(deps.extraLabels?.(port) ?? {}),
+    },
     no_parent: true,
     no_notify: true,
   });

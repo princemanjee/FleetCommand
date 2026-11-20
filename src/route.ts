@@ -9,12 +9,28 @@
 // `fleetctl --fleet <sector> route status`. Standard library only.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { HcError } from "./herdr/client.ts";
+import { HcError, createHcClient, type HcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
+import { openTunnel } from "./local-route.ts";
+import {
+  type AccessCheck,
+  allOn,
+  checksFromEnv,
+  hardenDataFolder,
+  listensBeyondLoopback,
+  mergeChecks,
+  type Probes,
+  probeAccess,
+  readServiceEnv,
+} from "./route-access.ts";
+import { readSecret, type SecretOptions } from "./secret-store.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import {
+  ensureFleetHome,
   type FleetHomeOptions,
   getFleetHome,
   readFleetSettings,
+  writeFleetSettings,
 } from "./fleet-home.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { type SectorCommandOptions, withClient } from "./sector.ts";
@@ -22,7 +38,7 @@ import { sectorOf } from "./verify-sectors.ts";
 import { syncRoutes } from "./route-sync.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--json] | route detect [--json] | route start [--on <sector>] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json]";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json]";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -80,6 +96,46 @@ export function resolveTarget(
       sector = sectorOf(platform) ?? settings?.fleet_name ?? null;
   }
   return { url, source, sector };
+}
+
+export type Transport = "loopback" | "ssh" | "listen";
+/** The name of the Ship key in the secret store that `route status` tries, unless `--key` names another. */
+export const DEFAULT_KEY_NAME = "starfleet-ship-key";
+/** Labels on the kept terminal that carries the forwarded port. */
+export const TUNNEL_SERVICE_LABEL = "fleet.service";
+export const TUNNEL_PORT_LABEL = "fleet.tunnel_port";
+
+export interface Route extends RouteTarget {
+  transport: Transport;
+}
+
+/**
+ * Where this fleet's StarFleet Command is and how it is reached. Its own, or one in
+ * this machine's Sector: the address as written, on the loopback address. Another
+ * Sector's: an ssh forward (the default, over the connection herdr-core uses), or
+ * its listening address when the settings ask for `listen`.
+ */
+export function resolveRoute(
+  o: { url?: string; sector?: string } & FleetHomeOptions,
+  platform: Platform = process.platform as Platform,
+): Route {
+  const t = resolveTarget(o, platform);
+  const settings = readFleetSettings(getFleetHome(o));
+  const own = new Set(
+    [sectorOf(platform), settings?.fleet_name].filter(
+      (x): x is string => typeof x === "string",
+    ),
+  );
+  const shared =
+    (o.sector ?? settings?.starfleet_command_sector) !== undefined &&
+    t.sector !== null &&
+    !own.has(t.sector);
+  const transport: Transport = !shared
+    ? "loopback"
+    : settings?.starfleet_command_transport === "listen"
+      ? "listen"
+      : "ssh";
+  return { ...t, transport };
 }
 
 export interface Health {
@@ -174,12 +230,25 @@ interface Flags {
   program?: string;
   dryRun?: boolean;
   root?: string;
+  key?: string;
+  transport?: string;
+  dataDir?: string;
+  listen?: string;
+  shared: boolean;
+  rotate: boolean;
   rest: string[];
+  positional: string[];
   error?: string;
 }
 
 function parseFlags(args: string[]): Flags {
-  const f: Flags = { json: false, rest: [] };
+  const f: Flags = {
+    json: false,
+    shared: false,
+    rotate: false,
+    rest: [],
+    positional: [],
+  };
   const dash = args.indexOf("--");
   const own = dash < 0 ? args : args.slice(0, dash);
   if (dash >= 0) f.rest = args.slice(dash + 1);
@@ -196,11 +265,31 @@ function parseFlags(args: string[]): Flags {
     else if (a === "--on" || a.startsWith("--on=")) f.on = take("--on");
     else if (a === "--program" || a.startsWith("--program="))
       f.program = take("--program");
-    else f.error = `unknown option ${a}`;
+    else if (a === "--key" || a.startsWith("--key=")) f.key = take("--key");
+    else if (a === "--transport" || a.startsWith("--transport="))
+      f.transport = take("--transport");
+    else if (a === "--data-dir" || a.startsWith("--data-dir="))
+      f.dataDir = take("--data-dir");
+    else if (a === "--listen" || a.startsWith("--listen="))
+      f.listen = take("--listen");
+    else if (a === "--shared") f.shared = true;
+    else if (a === "--rotate") f.rotate = true;
+    else if (a.startsWith("--")) f.error = `unknown option ${a}`;
+    else f.positional.push(a);
   }
-  for (const k of ["url", "sector", "on", "program", "root"] as const)
+  for (const k of [
+    "url",
+    "sector",
+    "on",
+    "program",
+    "key",
+    "transport",
+    "dataDir",
+    "listen",
+    "root",
+  ] as const)
     if (k in f && (f[k] === undefined || f[k] === ""))
-      f.error = `--${k} needs a value`;
+      f.error = `--${k === "dataDir" ? "data-dir" : k} needs a value`;
   return f;
 }
 
@@ -210,27 +299,321 @@ export interface RouteCommandOptions extends SectorCommandOptions {
   fetch?: typeof fetch;
   /** How long `route start` waits for the health endpoint, in ms. Default 10000. */
   startWaitMs?: number;
+  /** Where Ship keys are read from; tests pass a fake store. */
+  secrets?: SecretOptions;
+  /** Where the service's own data folder is, when it is not found by `detect`. */
+  dataDir?: string;
+}
+
+/** One short connection to the core; the caller's function gets a client. */
+async function withCore<T>(
+  o: RouteCommandOptions,
+  fn: (client: HcClient) => Promise<T>,
+): Promise<T> {
+  const session = await (o.connect ?? connectHc)(o.connectOptions);
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    return await fn(client);
+  } finally {
+    session.close();
+  }
+}
+
+/** The live terminal that carries the forwarded port to a Sector's StarFleet Command. */
+async function findTunnel(
+  client: HcClient,
+  sector: string,
+): Promise<{ address: string; port: number } | null> {
+  const { terminals } = await client.call("terminal.list", {});
+  for (const t of terminals) {
+    const l = t.labels ?? {};
+    if (
+      l[TUNNEL_SERVICE_LABEL] === ROLE_VALUE &&
+      l["fleet.sector"] === sector &&
+      t.state !== "finished" &&
+      /^\d+$/.test(l[TUNNEL_PORT_LABEL] ?? "")
+    )
+      return { address: t.address, port: Number(l[TUNNEL_PORT_LABEL]) };
+  }
+  return null;
+}
+
+function remoteLoopbackUrl(r: Route): string {
+  return r.url;
 }
 
 async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
-  const target = resolveTarget({ ...f, home: o.home, env: o.env });
-  const health = await checkHealth(target.url, { fetch: o.fetch });
+  const route = resolveRoute({ ...f, home: o.home, env: o.env });
+  const remote = route.url;
+  let url = remote;
+  let tunnel: string | null = null;
+  let note: string | null = null;
+  if (route.transport === "ssh") {
+    try {
+      const found = await withCore(o, (c) =>
+        findTunnel(c, route.sector as string),
+      );
+      if (found === null)
+        note = `no forwarded port is open to ${route.sector}; run: fleetctl route tunnel`;
+      else {
+        tunnel = found.address;
+        const u = new URL(remote);
+        u.hostname = "127.0.0.1";
+        u.port = String(found.port);
+        url = u.toString().replace(/\/$/, "");
+      }
+    } catch (e) {
+      note = `could not reach herdr-core: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+  const health =
+    note !== null
+      ? { reachable: false, http_status: null, ms: 0, detail: note }
+      : await checkHealth(url, { fetch: o.fetch });
+  let probes: Probes | null = null;
+  let keyName: string | null = null;
+  if (health.reachable) {
+    let key: string | undefined;
+    keyName = f.key ?? DEFAULT_KEY_NAME;
+    try {
+      key = await readSecret(keyName, {
+        ...o.secrets,
+        home: o.home,
+        env: o.env,
+      });
+    } catch {
+      key = undefined;
+    }
+    probes = await probeAccess(url, { key, fetch: o.fetch });
+  }
+  // The service's own settings can be read only on the machine that runs it.
+  const dataFolder =
+    route.transport === "loopback"
+      ? (o.dataDir ?? detectProgram({ env: o.env }).data_folder)
+      : null;
+  const fromEnv =
+    dataFolder === null ? null : checksFromEnv(readServiceEnv(dataFolder));
+  const checks: AccessCheck[] = mergeChecks(fromEnv, probes);
+  let listening: boolean | null = null;
+  if (route.transport === "loopback" && health.reachable) {
+    const port = Number(new URL(url).port || 80);
+    listening = (await listensBeyondLoopback(port)).listening;
+  }
+  const access: Record<string, { on: boolean | null; detail: string }> = {};
+  for (const c of checks) access[c.name] = { on: c.on, detail: c.detail };
   const body = {
     reachable: health.reachable,
-    url: target.url,
-    health_url: new URL(HEALTH_PATH, target.url).toString(),
-    sector: target.sector,
-    source: target.source,
+    url,
+    health_url: new URL(HEALTH_PATH, url).toString(),
+    sector: route.sector,
+    transport: route.transport,
+    remote_url: remoteLoopbackUrl(route),
+    tunnel,
+    source: route.source,
     http_status: health.http_status,
     ms: health.ms,
     detail: health.detail,
+    access,
+    access_checks_on: allOn(checks),
+    key_accepted: probes?.key_accepted ?? null,
+    key_name: keyName,
+    listens_beyond_loopback: listening,
   };
   if (f.json) o.out(JSON.stringify(body));
-  else
+  else {
     o.out(
-      `StarFleet Command ${health.reachable ? "reachable" : "unreachable"} at ${target.url}${target.sector ? ` (Sector ${target.sector})` : ""}: ${health.detail}`,
+      `StarFleet Command ${health.reachable ? "reachable" : "unreachable"} at ${url}${route.sector ? ` (Sector ${route.sector}, ${route.transport})` : ""}: ${health.detail}`,
     );
+    for (const c of checks)
+      o.out(
+        `  ${c.name}: ${c.on === null ? "unknown" : c.on ? "on" : "OFF"} (${c.detail})`,
+      );
+    if (probes?.key_accepted != null)
+      o.out(
+        `  ship key ${keyName}: ${probes.key_accepted ? "accepted" : "refused"}`,
+      );
+    if (listening === true)
+      o.out(
+        "  it answers beyond the loopback address; run: fleetctl route harden",
+      );
+  }
   return health.reachable ? 0 : 1;
+}
+
+async function runUse(f: Flags, o: RouteCommandOptions): Promise<number> {
+  const choice = f.positional[0];
+  if (choice === undefined || f.positional.length > 1) {
+    o.err(ROUTE_USAGE);
+    return 1;
+  }
+  const transport = f.transport ?? "ssh";
+  if (transport !== "ssh" && transport !== "listen") {
+    o.err('--transport is "ssh" or "listen"');
+    return 1;
+  }
+  const { homeDir, settings } = ensureFleetHome({
+    ...o,
+    ...(o.home === undefined ? {} : { home: o.home }),
+  });
+  const next = { ...settings };
+  delete next.starfleet_command_sector;
+  delete next.starfleet_command_transport;
+  if (choice === "own") {
+    next.starfleet_command = f.url ?? null;
+  } else {
+    if (f.url !== undefined) {
+      let host = "";
+      try {
+        host = new URL(f.url).hostname;
+      } catch {
+        o.err(`"${f.url}" is not an address`);
+        return 1;
+      }
+      const loop = LOOPBACK.has(host) || LOOPBACK.has(`[${host}]`);
+      if (transport === "ssh" && !loop) {
+        o.err(
+          "through ssh only an address on the Sector's own loopback is reached; use --transport listen for a listening address",
+        );
+        return 1;
+      }
+      if (transport === "listen" && loop) {
+        o.err(
+          "--transport listen needs the Sector's listening address in --url",
+        );
+        return 1;
+      }
+    } else if (transport === "listen") {
+      o.err("--transport listen needs --url, the Sector's listening address");
+      return 1;
+    }
+    next.starfleet_command = f.url ?? null;
+    next.starfleet_command_sector = choice;
+    next.starfleet_command_transport = transport;
+  }
+  writeFleetSettings(homeDir, next);
+  const body = {
+    use: choice,
+    transport: choice === "own" ? "loopback" : transport,
+    url: next.starfleet_command ?? DEFAULT_STARFLEET_URL,
+  };
+  if (f.json) o.out(JSON.stringify(body));
+  else {
+    o.out(
+      choice === "own"
+        ? `this fleet uses its own StarFleet Command at ${body.url}`
+        : `this fleet uses the StarFleet Command in Sector ${choice}, over ${transport === "ssh" ? "an ssh forward" : "its listening address"}`,
+    );
+    if (choice !== "own")
+      o.out(
+        `turn its access checks on first, in that Sector: fleetctl --fleet ${choice} route harden`,
+      );
+  }
+  return 0;
+}
+
+async function runHarden(f: Flags, o: RouteCommandOptions): Promise<number> {
+  const folder =
+    f.dataDir ?? o.dataDir ?? detectProgram({ env: o.env }).data_folder;
+  if (folder == null) {
+    o.err(
+      "StarFleet Command's data folder was not found; name it with --data-dir",
+    );
+    return 1;
+  }
+  const r = hardenDataFolder(folder, {
+    listen: f.listen,
+    rotate: f.rotate,
+  });
+  const checks = checksFromEnv(readServiceEnv(folder));
+  if (f.json)
+    o.out(
+      JSON.stringify({
+        file: r.file,
+        set: r.set,
+        kept: r.kept,
+        bind: r.bind,
+        access: Object.fromEntries(checks.map((c) => [c.name, c.on])),
+      }),
+    );
+  else {
+    o.out(`access checks written to ${r.file} (owner only)`);
+    o.out(`  set: ${r.set.join(", ") || "nothing"}`);
+    o.out(`  kept: ${r.kept.join(", ") || "nothing"}`);
+    o.out(
+      `  the service listens on ${r.bind}; restart it for the settings to apply. Create a Ship key in its dashboard with the dashboard password kept in that file.`,
+    );
+  }
+  return allOn(checks) ? 0 : 1;
+}
+
+async function runTunnel(f: Flags, o: RouteCommandOptions): Promise<number> {
+  const route = resolveRoute({ ...f, home: o.home, env: o.env });
+  if (route.transport !== "ssh" || route.sector === null) {
+    o.err(
+      "this fleet's settings do not name another Sector over ssh; see: fleetctl route use <sector>",
+    );
+    return 1;
+  }
+  const sector = route.sector;
+  return withClient(o, f.json, async (client) => {
+    if (f.positional[0] === "stop") {
+      const { terminals } = await client.call("terminal.list", { all: true });
+      const mine = terminals.filter(
+        (t) =>
+          t.labels?.[TUNNEL_SERVICE_LABEL] === ROLE_VALUE &&
+          t.labels?.["fleet.sector"] === sector,
+      );
+      const ops = createTerminalOps(client);
+      for (const t of mine) {
+        const k = await ops.kill(t.address);
+        if (k.state === "finished") await ops.remove(t.address);
+      }
+      o.out(
+        mine.length === 0
+          ? "no forwarded port is open"
+          : `closed the forwarded port to ${sector}`,
+      );
+      return 0;
+    }
+    const found = await findTunnel(client, sector);
+    let address: string;
+    let port: number;
+    if (found !== null) {
+      ({ address, port } = found);
+    } else {
+      let opened = 0;
+      const t = await openTunnel(
+        client,
+        { server: route.url, model: "", keyName: "", on: sector },
+        {
+          extraLabels: (p) => {
+            opened = p;
+            return {
+              [TUNNEL_SERVICE_LABEL]: ROLE_VALUE,
+              [TUNNEL_PORT_LABEL]: String(p),
+            };
+          },
+        },
+      );
+      address = t.address;
+      port = opened;
+    }
+    if (f.json)
+      o.out(
+        JSON.stringify({
+          sector,
+          tunnel: address,
+          port,
+          reused: found !== null,
+        }),
+      );
+    else
+      o.out(
+        `${found !== null ? "forwarded port already open" : "opened a forwarded port"} to StarFleet Command in ${sector}: 127.0.0.1:${port}`,
+      );
+    return 0;
+  });
 }
 
 async function runDetect(f: Flags, o: RouteCommandOptions): Promise<number> {
@@ -255,6 +638,25 @@ async function runDetect(f: Flags, o: RouteCommandOptions): Promise<number> {
 }
 
 async function runStart(f: Flags, o: RouteCommandOptions): Promise<number> {
+  if (f.shared || f.listen !== undefined) {
+    if (f.on !== undefined) {
+      o.err(
+        `the access checks are read where the service runs: fleetctl --fleet ${f.on} route start --shared`,
+      );
+      return 1;
+    }
+    const folder = o.dataDir ?? detectProgram({ env: o.env }).data_folder;
+    const checks =
+      folder === null ? null : checksFromEnv(readServiceEnv(folder));
+    if (checks === null || !allOn(checks)) {
+      o.err(
+        "refusing to start a StarFleet Command that other Sectors can reach with its access checks off; run: fleetctl route harden",
+      );
+      for (const c of checks ?? [])
+        if (c.on !== true) o.err(`  ${c.name}: ${c.detail}`);
+      return 1;
+    }
+  }
   const found = detectProgram({ env: o.env });
   // On another Sector the program name is looked up on that Sector's own PATH.
   const program =
@@ -369,6 +771,9 @@ export async function runRouteCommand(
         return 1;
       }
     }
+    if (verb === "use") return await runUse(f, o);
+    if (verb === "harden") return await runHarden(f, o);
+    if (verb === "tunnel") return await runTunnel(f, o);
   } catch (e) {
     if (e instanceof HcError) {
       o.err(`fleetctl route: ${e.message}`);
