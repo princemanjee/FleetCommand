@@ -8,7 +8,8 @@ import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverla
 import {
   MOD, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
-  say,
+  say, isEngineProject, projectKind, demo,
+  showTerminalsFor,
 } from "./lib.js";
 import { openForm } from "./form.js";
 
@@ -50,6 +51,8 @@ export const MODES = {
   map: { left: "rail", right: "hidden" },
   topology: { left: "rail", right: "hidden" },
   clipboard: { left: "rail", right: "hidden" },
+  artifacts: { left: "rail", right: "hidden" },
+  decisions: { left: "rail", right: "hidden" },
   settings: { left: "rail", right: "hidden" },
 };
 // Loose agents are projects of their own (slug agent-<name>); the sidebar keeps the exact set.
@@ -61,7 +64,7 @@ export function modeOf(v) {
     case "secrets": return "tokens";
     case "map": return "map";
     case "topology": return "topology";
-    case "mailbox": case "clipboard": case "settings": return v.kind;
+    case "mailbox": case "clipboard": case "settings": case "artifacts": case "decisions": return v.kind;
     default: return "dash";
   }
 }
@@ -275,9 +278,9 @@ export class Header {
         const on = centerShown() === child || (child === "mp-view" && centerShown() === "mp-vmterm");
         return h_flex().id(`mp-seg-${child}`).size(22).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .bg(on ? t.surface : clear).text_color(on ? t.foreground : t.dim).hover((s) => s.text_color(t.foreground))
-          .tooltip(`${label}  Ctrl+\``)
+          .tooltip(child === "mp-terms" && v.kind === "project" && v.tab === "agent" && v.agent ? `${v.agent}'s terminal  Ctrl+\`` : `${label}  Ctrl+\``)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click(() => showCenter(child))
+          .on_click(() => { if (child === "mp-terms") showTerminalsFor(); else showCenter(child); })
           .child(svg(icon(ic)).size(13));
       }));
     const crumbs = (items, lead, status) => h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)
@@ -315,12 +318,25 @@ export class Header {
       const paused = p.status === "paused";
       const status = paused ? pill(t, "Paused", "#9aa3ad") : working ? pill(t, `${working} working`, OK) : pill(t, "Idle", "#9aa3ad");
       const fleetOpts = isLocalFleet(p.fleet) ? {} : { fleet: p.fleet };
+      if (!isEngineProject(p)) {
+        const fm = projectKind(p).startsWith("fm-");
+        const sp = projectSpace(p);
+        const other = h_flex().gap(T.sp.xs).items_center()
+          .child(act("mp-h-msg", "send", fm ? "Message a worker (typed into its terminal)" : "Message an agent (typed into its terminal)", () => import("./actions.js").then((m) => m.chatWith(p.slug))))
+          .when(Boolean(sp), (el) => el.child(act("mp-h-terms", "terminal", `Show its terminals (${sp?.name ?? ""})`, () => { run("space.select", { id: sp.id }); showCenter("mp-terms"); })))
+          .when(fm, (el) => el.child(act("mp-h-dec", "check-circle", "Decisions: what firstmate asks you", () => { setShared("mp.view", { kind: "decisions", slug: p.slug }); showCenter("mp-view"); })))
+          .child(act("mp-h-more", "more", `Project actions  (${fm ? "tasks and workers are firstmate's" : "a plain Herdr space"})`, () => import("./actions.js").then((m) => m.openActions({ kind: "project", slug: p.slug, label: p.name }))));
+        return this.frame(t, crumbs([["Projects", reveal("projects")], [p.name, () => pickTab("overview")], tabLabel(PROJECT_TABS)], tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }),
+          working ? pill(t, `${working} working`, OK) : pill(t, fm ? "firstmate" : "Herdr space", "#9aa3ad")), other, seg, p.desc || null);
+      }
       const actions = h_flex().gap(T.sp.xs).items_center()
         .child(act("mp-h-pause", paused ? "play" : "pause", paused ? "Resume spacedock" : "Pause spacedock", (_e, cx) => {
           cx.spawn(async (cx) => {
+            if (demo()) { toast(paused ? "Resumed" : "Paused", "Demo mode: nothing was changed.", "info"); return; }
             const r = await hp(["project", "set"], { ...fleetOpts, p: p.name, status: paused ? "active" : "paused" });
-            if (!r.ok) toast("Could not update spacedock", r.err, "error");
-            await say(p.slug, "all", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the project to resume.");
+            if (!r.ok) { toast("Could not update spacedock", r.err, "error"); return; }
+            const s = await say(p.slug, "all", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the project to resume.");
+            toast(paused ? `Resumed ${p.name}` : `Paused ${p.name}`, s.ok ? "" : `The agents were not told: ${s.err}`, s.ok ? "success" : "info");
           });
         }))
         .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug, fleet: p.fleet })))
@@ -369,6 +385,8 @@ export class Header {
       const n = shared("mp.mailboxN") ?? 0;
       return this.frame(t, crumbs(["Mailbox"]), null, seg, n ? `${n} open` : "All clear");
     }
+    if (v.kind === "decisions") return this.frame(t, crumbs(["Decisions"]), null, seg, (shared("mp.decisions")?.n ?? 0) ? `${shared("mp.decisions").n} waiting on you` : "Nothing waiting");
+    if (v.kind === "artifacts") return this.frame(t, crumbs(["Artifacts"]), null, seg, "Plans to review and convert");
     if (v.kind === "clipboard") {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
     }
@@ -467,7 +485,7 @@ export class ProjectMenu {
           if (!r.ok) { toast("Could not delete project", r.err, "error"); close(); return; }
           const sp = projectSpace({ name: p.name });
           if (sp) run("space.close", { id: sp.id, confirmed: true });
-          const rest = (await listProjects()).filter((x) => x.slug !== p.project);
+          const rest = (await listProjects()).filter((x) => x.slug !== p.project && !x.loose);
           selectProject(rest[0]?.slug ?? null, "overview");
           toast(`Deleted ${p.name}`, "Removed from the fleet.", "success");
           close();

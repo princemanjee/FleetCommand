@@ -4,20 +4,25 @@ import { cardHead as cardHeader, emptyLine, skeleton, relTime, relShort, kbd, se
 import { T } from "./tokens.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, run, hc, shared, setShared } from "herdr";
+import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import {
-  view, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listProjects, watchData, claimJob, repeat,
+  view, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
+  isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
+  askFirstmateStart, reqTime,
+  agentMachine, machineChip,
 } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview } from "./vmview.js";
 import { secretsView, settingsView } from "./secrets.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
+import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
+import { decisionsView, loadDecisions } from "./decisions.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId } from "./counts.js";
 import { dashboardView, dashKey } from "./dashboard.js";
@@ -115,7 +120,7 @@ export class Workspace {
     return cx.spawn(async (cx) => {
       const v = view();
       this.machines = await loadMachines();
-      this.projects = await listProjects();
+      this.projects = await listAllProjects();
       if (v.kind === "project") {
         const p = await loadProject(v.slug);
         if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; }
@@ -125,6 +130,8 @@ export class Workspace {
       }
       if (v.kind !== "project") { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
       if (v.kind === "clipboard") this.clips = (await loadClips()).items;
+      if (v.kind === "artifacts") await loadArtifacts();
+      if (v.kind === "decisions") await loadDecisions();
       this.loadedKey = this.key(v);
       cx.notify();
     });
@@ -133,6 +140,7 @@ export class Workspace {
   loadUsage(cx, force) {
     const slug = this.project?.slug;
     if (!slug || demo()) return;
+    if (!isEngineProject(slug)) return;
     if (!force && this.usage[slug]) return;
     if (actHasData(slug)) return; // activity.js reads the same logs incrementally
     const project = this.project;
@@ -154,7 +162,7 @@ export class Workspace {
   act(cx, positional, options, ok) {
     cx.spawn(async (cx) => {
       const r = await hp(positional, options);
-      if (!r.ok) toast("Something went wrong", r.err, "error");
+      if (!r.ok) toast(r.refused ? "Not available for this project" : ok ? `Failed: ${ok}` : "That did not work", r.err || "The engine gave no reason.", r.refused ? "info" : "error");
       else if (ok) toast(ok, "", "success");
       this.reload(cx);
     });
@@ -207,6 +215,8 @@ export class Workspace {
     else if (v.kind === "secrets") body = secretsView(this, t);
     else if (v.kind === "settings") body = settingsView(this, t);
     else if (v.kind === "clipboard") body = clipboardView(this, t, openForm);
+    else if (v.kind === "artifacts") body = artifactsView(this, t, cx);
+    else if (v.kind === "decisions") body = decisionsView(this, t, cx, openForm);
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
@@ -315,7 +325,7 @@ export class Workspace {
       case "activity": return activityView(this, t, p);
       case "prs": return prsView(t, p);
       case "tasks": return this.tasksTab(t, p);
-      case "epics": return this.epicsTab(t, p);
+      case "epics": return p.tree?.length ? planTree(t, p.tree, `p:${p.slug}`, p.labels) : this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);
       case "board": return boardTab(this, t, p);
       case "resources": // old name (code sources + machines); sources have no UI any more
@@ -363,7 +373,7 @@ export class Workspace {
   }
 
   // Width available to content inside the scroll area (padding and scrollbar removed).
-  contentW() { return Math.max(320, Math.floor(this.width) - 40 - 1); }
+  contentW() { let zm = 1; try { zm = Number(settings()?.zoom) || 1; } catch {} return Math.max(320, Math.floor(this.width / zm) - 40 - 1); }
 
   // ------------------------------------------------------------ agents
   // The Agents tab (sortable table + bulk actions) and Overview's summary live in agentsview.js.
@@ -386,7 +396,7 @@ export class Workspace {
     const open = (x) => () => openTaskPanel(p.slug, x.id);
     const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
     const items = [];
-    for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { run("agent.focus", { terminal: live.address }); showCenter("mp-terms"); } }); }
+    for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
     for (const e of this.events.filter((e) => e.to === "ty" && recent(e.ts)).slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
@@ -443,8 +453,14 @@ export class Workspace {
         .child(iconEl("users", t.dim, 13)).child(div().text_size(T.text.xs).text_color(t.muted).child(`${who.length} agent${who.length === 1 ? "" : "s"}`))))
       .when(full, (el) => el.child(h_flex().flex_none().gap(4)
         .child(iconButton(t, `mp-pm-ssh-${n}`, "terminal", () => openSsh(n, p), "Open editor", { filled: true }))
-        .child(this.confirm === rm
-          ? iconButton(t, `${rm}-sure`, "unlink", (_e, cx) => { this.confirm = null; this.act(cx, ["project", "detach", n], { p: p.slug }, `Detached ${n}`); }, "Click again to detach", { filled: true, color: BAD })
+        .child(p.herdr && (p.base ?? p.machines).includes(n)
+          ? iconButton(t, rm, "unlink", () => toast(`${n} is where ${p.name} runs`, "It is not attached from here, so it cannot be detached.", "info"), `${n} is where it runs; nothing to detach`, { filled: true, color: t.dim })
+          : this.confirm === rm
+          ? iconButton(t, `${rm}-sure`, "unlink", (_e, cx) => {
+            this.confirm = null;
+            if (!p.herdr) return this.act(cx, ["project", "detach", n], { p: p.slug }, `Detached ${n}`);
+            cx.spawn(async (cx) => { try { await setLocalAttach(p.slug, n, false); toast(`Detached ${n}`, "", "success"); } catch (e) { toast(`Could not detach ${n}`, String(e?.message ?? e), "error"); } this.reload(cx); });
+          }, "Click again to detach", { filled: true, color: BAD })
           : iconButton(t, rm, "unlink", (_e, cx) => { this.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (this.confirm === rm) { this.confirm = null; cx.notify(); } }); }, "Detach from project (the machine stays)", { filled: true }))));
   }
 
@@ -479,6 +495,7 @@ export class Workspace {
       this.agentAccess = Object.fromEntries(names.map((m) => [m, { on: p.machines.includes(m) && (all || a.machines.includes(m)), sudo: (a.sudo ?? []).includes(m) }]));
     }
     const saveAccess = (cx) => {
+      if (!isEngineProject(p)) { toast("Machine access: not available here", engineRefusal(p, p.name), "info"); return; }
       if (!p.loose) return this.act(cx, ["agent", "set", name], { p: p.slug, ...accessArgs(this.agentAccess) });
       const acc = this.agentAccess;
       const on = Object.keys(acc).filter((m) => acc[m].on);
@@ -497,7 +514,26 @@ export class Workspace {
       : h_flex().id("mp-ag-proj").flex_none().h(18).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(t.raised).cursor_pointer()
         .hover((s) => s.bg(t.hover)).tooltip(`Open ${p.name}`).on_click(() => { selectProject(p.slug, "overview"); showCenter("mp-view"); })
         .child(div().size(T.dot).rounded(2).bg(p.color ?? colorFor(`project:${p.name}`))).child(div().text_size(T.text.xs).text_color(t.muted).child(p.name));
-    const actions = h_flex().flex_none().gap(T.sp.sm).items_center()
+    if (!isEngineProject(p)) {
+      const fm = projectKind(p).startsWith("fm-");
+      const otherActs = h_flex().flex_none().gap(T.sp.sm).items_center()
+        .child(live
+          ? this.confirmButton(t, "mp-ag-stop", "Stop", (_e, cx) => cx.spawn(async (cx) => {
+            const err = await stopAgentTerminal(p, name, live);
+            if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+            this.reload(cx);
+          }), { small: true, iconName: "square" }).tooltip(`Ends its terminal${live.remote ? ` ${hcAddress(p, name, live)}` : ""}`)
+          : fm ? button(t, "mp-ag-start", a.startReq?.state === "pending" ? `Start requested ${reqTime(a.startReq)}` : "Ask firstmate to start",
+            (_e, cx) => cx.spawn(async (cx) => { await askFirstmateStart(p, a, "pressed Start on the agent page"); this.reload(cx); }), { small: true, ghost: true, iconName: "play" })
+            .tooltip(a.startReq?.state === "pending" ? "The request is with firstmate; it has not answered yet" : a.startReq?.state === "refused" ? `firstmate refused: ${a.startReq.reason}` : "Writes a start request firstmate reads; firstmate starts it")
+          : button(t, "mp-ag-start", "Start", () => toast(`${name} has ended`, `Open the Herdr space ${p.name} and start an agent in a new tab.`, "info"), { small: true, ghost: true, iconName: "play" })
+            .tooltip("Start it in its Herdr space"))
+        .when(Boolean(live), (el) => el.child(button(t, "mp-ag-term", "Terminal", () => { if (showAgentTerminal(p, name, live) && !live.remote) showCenter("mp-terms"); }, { small: true, ghost: true, iconName: "terminal" })))
+        .when(Boolean(live), (el) => el.child(button(t, "mp-ag-chat", "Message", () => setShared("mp.chatGo", { name, text: `@${name} `, at: Date.now() }), { small: true, ghost: true, iconName: "messages" }).tooltip("Typed into its terminal")))
+        .child(iconButton(t, "mp-ag-more", "more", () => openActions(ref), "More  (.)", { size: T.h.btnSm }));
+      this._otherActs = otherActs;
+    } else this._otherActs = null;
+    const actions = this._otherActs ?? h_flex().flex_none().gap(T.sp.sm).items_center()
       .child(live
         ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); run("terminal.kill", { terminal: live.address }); }, { small: true, iconName: "square" })
         : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
@@ -511,6 +547,7 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
+            .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
             .child(live ? pill(t, STATUS_EN[live.status] ?? live.status, statusColor(t, live.status)) : pill(t, "Stopped", t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
@@ -534,12 +571,14 @@ export class Workspace {
     const machinesN = Object.values(this.agentAccess ?? {}).filter((x) => x.on).length;
     const cells = [
       cell("mp-ag-p-risk", "Risk", riskSeg(t, "mp-ag-risk", riskOf(a), (cx, val) => {
+        if (!isEngineProject(p)) { toast("Risk level: not available here", engineRefusal(p, p.name), "info"); return; }
         a.risk = val;
         this.act(cx, ["agent", "set", name], { p: p.slug, risk: val }, `${name}: ${RISKS.find((r) => r[0] === val)[1]}`);
         cx.notify();
       }), null, false),
       cell("mp-ag-p-auto", "Auto-restart", h_flex().h(T.h.btnSm).gap(T.sp.md).items_center()
         .child(switchEl(t, "mp-ag-auto-sw", autoOn, (cx) => {
+          if (!isEngineProject(p)) { toast("Auto-restart: not available here", engineRefusal(p, p.name), "info"); return; }
           a.autorestart = !autoOn;
           this.act(cx, ["agent", "set", name], { p: p.slug, autorestart: a.autorestart ? "on" : "off" });
           cx.notify();
@@ -1029,6 +1068,9 @@ export class Workspace {
 
   // ------------------------------------------------------------ project settings
   settingsTab(t, p) {
+    if (!isEngineProject(p)) return v_flex().gap(16).child(card(t, "mp-ps-main").child(cardHeader(t, "Project", null))
+      .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "Folder", p.dir || "—")).child(this.metaRow(t, "Description", p.desc || "—"))
+        .child(div().pt(8).text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(engineRefusal(p, p.name)))));
     return v_flex().gap(16)
       .child(card(t, "mp-ps-main").child(cardHeader(t, "Project", button(t, "mp-ps-edit", "Edit", () => openForm("project-edit", { project: p.slug, name: p.name, desc: p.desc ?? "" }), { small: true })))
         .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "ID", p.slug)).child(this.metaRow(t, "Folder", p.dir))

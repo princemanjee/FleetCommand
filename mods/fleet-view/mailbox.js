@@ -194,12 +194,12 @@ function toggleSnoozeMenu(cx, it) {
 
 function say(cx, it, text) {
   if (demo()) toast(`Sent to ${it.from}`, "Demo mode: nothing was sent.", "success");
-  else cx.spawn(async () => {
+  else cx.spawn(async (cx) => {
     const p = it.proj;
     const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
     const r = await sayTo(it.slug, to, text, it.task);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
-    if (!r.ok) toast("Message not sent", r.err, "error");
+    if (!r.ok) { toast("Message not sent", r.err, "error"); setDone(cx, it, false); }
   });
   setDone(cx, it, true);
 }
@@ -209,9 +209,9 @@ function say(cx, it, text) {
 // and sends it back to the lead (hp reject --note).
 function decide(cx, it, verb, note) {
   if (demo()) toast(verb === "approve" ? `Approved #${it.approvalId}` : it.epicPlan ? `Plan #${it.approvalId} sent back` : `Rejected #${it.approvalId}`, "Demo mode: nothing was sent.", "success");
-  else cx.spawn(async () => {
+  else cx.spawn(async (cx) => {
     const r = await hp([verb, String(it.approvalId)], { p: it.slug, as: "ty", note: note || undefined });
-    if (!r.ok) toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error");
+    if (!r.ok) { toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error"); setDone(cx, it, false); }
   });
   setDone(cx, it, true);
 }

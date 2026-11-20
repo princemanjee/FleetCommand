@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, v_virtual_list, Scrollbar } from "gpui-base";
 import { cardHead, emptyLine, kbd } from "./ide.js";
 import { setShared } from "herdr";
-import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, BAD, OK, popFocus, restoreFocus } from "./lib.js";
+import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, BAD, OK, popFocus, restoreFocus, agentMachine, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
 import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -38,7 +38,7 @@ export function openProjectActivity(ws, slug, { agent = null, run = null } = {})
 }
 // Runs of the project (newest first); agent: only that agent's.
 export function projectRuns(ws, p, agent) {
-  const runs = buildRuns(projectItems(ws, p), p, (n) => liveAgent(p, n));
+  const runs = buildRuns(projectItems(ws, p), p, (n) => liveAgent(p, n)).map((r) => ({ ...r, mach: agentMachine(p, (p.agents ?? []).find((x) => x.name === r.a), liveAgent(p, r.a)), machOn: r.a && r.a !== "ty" && ((p.agents ?? []).some((x) => x.name === r.a) || Boolean(liveAgent(p, r.a))) }));
   return agent ? runs.filter((r) => r.a === agent) : runs;
 }
 // Expanded runs (ids) live on the Workspace.
@@ -89,7 +89,8 @@ function agentPicker(ws, t, p, all, agent, idp) {
       .child(div().text_color(t.dim).child("Agent")).child(div().max_w(160).truncate().child(agent ? who(agent) : "All")).child(iconEl("chevron-down", t.dim, 11)))
     .content(v_flex().id(`${idp}-ag-l`).w(240).max_h(320).overflow_y_scroll().py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md()
       .child(item("all", "All agents", all.length, !agent, pick(null)))
-      .children(names.map((n) => item(n, who(n), counts.get(n) ?? 0, agent === n, pick(n), n === "ty" ? null : agentAvatar(t, n, liveAgent(p, n), 14)))));
+      .children(names.map((n) => item(n, n === "ty" || !(p.agents ?? []).some((x) => x.name === n) ? who(n) : `${who(n)} · ${machineShort(agentMachine(p, (p.agents ?? []).find((x) => x.name === n), liveAgent(p, n)))}`, counts.get(n) ?? 0,
+ agent === n, pick(n), n === "ty" ? null : agentAvatar(t, n, liveAgent(p, n), 14)))));
 }
 
 // One timeline row (as activityview.timelineRow, plus the agent). Inside the virtual list no handlers or
@@ -156,7 +157,7 @@ export function activityView(ws, t, p) {
   const onTask = (id) => openTaskPanel(p.slug, Number(id) || id);
   // Keyboard rows (no navMark: the virtual list allows no handlers; the highlight is drawn here).
   const selKey = ws.navSelKey?.();
-  rows.forEach((r, idx) => { if (r.x) ws.navPush({ key: `pa:${r.i}`, idx, open: () => { if (r.x.task) onTask(r.x.task); } }); });
+  rows.forEach((r, idx) => { if (r.x) ws.navPush?.({ key: `pa:${r.i}`, idx, open: () => { if (r.x.task) onTask(r.x.task); } }); });
   ws.navKeys = Object.fromEntries(FILTERS.map(([k], i) => [String(i + 1), () => { ws.paFilter = k; ws.paLimit = PAGE; }]));
   const selIdx = rows.findIndex((r) => r.x && `pa:${r.i}` === selKey);
   if (selIdx >= 0 && selIdx !== ws.paScrolledTo && ws.paScroll) { ws.paScrolledTo = selIdx; try { ws.paScroll.scroll_to_item(selIdx, "center"); } catch {} }

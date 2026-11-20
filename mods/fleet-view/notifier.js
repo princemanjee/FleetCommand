@@ -6,7 +6,7 @@
 // seeded silently on the first run (and after demo mode), so old items never pop up.
 // Off with the bell in the Mailbox (mailbox.json "notify"); nothing in demo mode.
 import { notify, nextCommand } from "herdr";
-import { demo, openMailbox, showCenter, claimJob, repeat } from "./lib.js";
+import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction } from "./lib.js";
 import { loadMailbox, notifyOn } from "./mailbox.js";
 
 const EVERY = 10000;
@@ -59,6 +59,6 @@ async function check() {
       : [...new Set(news.map(name))].join(", "),
     level: news.some((it) => it.kind !== "msg") ? "warning" : "info",
     timeout: 10000,
-    action: { name: "fleet-view.mailbox" },
+    action: (one && termAction(one.proj ? liveAgent(one.proj, one.from) : null)) || { name: "fleet-view.mailbox" },
   });
 }

@@ -1,9 +1,29 @@
 import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { type ExecResult, setExecHandler } from "./herdr-mod-mock.ts";
+import {
+  type ExecResult,
+  notifyCalls,
+  resetHcHandler,
+  resetReadTextFileHandler,
+  setAgentsList,
+  setExecHandler,
+  setHcHandler,
+  setReadTextFileHandler,
+  setTerminalsList,
+  setZoom,
+  sharedStore,
+  writeTextFileCalls,
+} from "./herdr-mod-mock.ts";
 
 interface EngineResult {
   ok: boolean;
@@ -421,5 +441,833 @@ describe("fleet-view layout and mod", () => {
       });
       expect(res.status).toBe(0);
     }
+  });
+
+  it("every fleet-view module loads, uses only supported runtime APIs, and NOTICE paths exist", async () => {
+    const files = readdirSync(modDir).filter((n) => n.endsWith(".js"));
+    for (const f of files) {
+      const src = readFileSync(joinPath(p, modDir, f), "utf8");
+      // gpui-kit.d.ts does not expose fs.appendFile or a global Buffer in herdr-app.
+      expect(src).not.toMatch(/\bfs\.appendFile\b/);
+      expect(src).not.toMatch(/\bBuffer\.from\b/);
+      if (f === "main.js" || f === "demo.js") continue;
+      await import(pathToFileURL(joinPath(p, modDir, f)).href);
+    }
+    expect(files.length).toBeGreaterThan(30);
+
+    // Every fleet-view file listed in NOTICE must exist on disk.
+    const noticeText = readFileSync(noticePath, "utf8");
+    const listed = [
+      ...noticeText.matchAll(/^\s*-\s+(mods\/fleet-view\/\S+)/gm),
+    ].map((m) => m[1] ?? "");
+    expect(listed.length).toBeGreaterThan(50);
+    for (const rel of listed) {
+      expect(existsSync(joinPath(p, root, ...rel.split("/")))).toBe(true);
+    }
+  });
+
+  it("carry-over record lists every changed file and every non-applicable repair", () => {
+    const docPath = joinPath(p, root, "docs", "fleet-view-carry-over.md");
+    expect(existsSync(docPath)).toBe(true);
+    const doc = readFileSync(docPath, "utf8");
+    const expectedFiles = [
+      "layouts/fleet-view.json",
+      "mods/fleet-view/actions.js",
+      "mods/fleet-view/activity.js",
+      "mods/fleet-view/activityview.js",
+      "mods/fleet-view/agentsview.js",
+      "mods/fleet-view/artifacts.js",
+      "mods/fleet-view/attention.js",
+      "mods/fleet-view/charts.js",
+      "mods/fleet-view/chat.js",
+      "mods/fleet-view/clipboard.js",
+      "mods/fleet-view/dashboard.js",
+      "mods/fleet-view/decisions.js",
+      "mods/fleet-view/editor.js",
+      "mods/fleet-view/extusage.js",
+      "mods/fleet-view/form.js",
+      "mods/fleet-view/lib.js",
+      "mods/fleet-view/mailbox.js",
+      "mods/fleet-view/main.js",
+      "mods/fleet-view/mapview.js",
+      "mods/fleet-view/notifier.js",
+      "mods/fleet-view/palette.js",
+      "mods/fleet-view/projectactivity.js",
+      "mods/fleet-view/search.js",
+      "mods/fleet-view/secrets.js",
+      "mods/fleet-view/secretwizard.js",
+      "mods/fleet-view/shortcuts.js",
+      "mods/fleet-view/sidebar.js",
+      "mods/fleet-view/status.js",
+      "mods/fleet-view/supervisor.js",
+      "mods/fleet-view/taskpanel.js",
+      "mods/fleet-view/toast.js",
+      "mods/fleet-view/toolbar.js",
+      "mods/fleet-view/vmview.js",
+      "mods/fleet-view/workspace.js",
+    ];
+    for (const f of expectedFiles) {
+      expect(doc).toContain(f);
+    }
+    expect(doc).toContain("hp.ps1");
+    expect(doc).toContain("b64:");
+    expect(doc).toContain("activity.ps1");
+    expect(doc).toContain("Set-Clipboard");
+    expect(doc).toContain("writeTree");
+    expect(doc).toContain("REMOTE_PY");
+  });
+
+  it("67-action audit fixes: projectKind, hp refusal guard, formRefusal, attachState, writeHerdrFile, and clickable toasts", async () => {
+    const layout = JSON.parse(readFileSync(layoutPath, "utf8")) as {
+      toast?: string;
+    };
+    expect(layout.toast).toBe("fleet-view");
+
+    type Mod = Record<string, (...args: unknown[]) => unknown>;
+    const lib = (await import(pathToFileURL(libJsPath).href)) as Mod;
+    const formMod = (await import(
+      pathToFileURL(joinPath(p, modDir, "form.js")).href
+    )) as Mod;
+    const vmviewMod = (await import(
+      pathToFileURL(joinPath(p, modDir, "vmview.js")).href
+    )) as Mod;
+    const toastMod = (await import(
+      pathToFileURL(joinPath(p, modDir, "toast.js")).href
+    )) as Mod;
+
+    expect(lib.projectKind?.({ slug: "demo-api" })).toBe("real");
+    expect(
+      lib.projectKind?.({
+        slug: "herdr-fm-local-alpha",
+        fm: true,
+        herdr: true,
+      }),
+    ).toBe("fm-local");
+    expect(
+      lib.projectKind?.({
+        slug: "herdr-fm-mac-beta",
+        fm: true,
+        fmMachine: "mac",
+        herdr: true,
+      }),
+    ).toBe("fm-remote");
+    expect(lib.projectKind?.({ slug: "herdr-space", herdr: true })).toBe(
+      "herdr",
+    );
+    expect(lib.isEngineProject?.("demo-api")).toBe(true);
+    expect(lib.isEngineProject?.("herdr-fm-local-alpha")).toBe(false);
+
+    // hp() refuses engine writes on herdr-* projects without spawning fleetctl
+    let spawned = false;
+    setExecHandler(async () => {
+      spawned = true;
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    const refused = (await lib.hp?.(["task", "add", "Test"], {
+      p: "herdr-fm-local-alpha",
+    })) as { ok: boolean; refused?: boolean; err: string };
+    expect(spawned).toBe(false);
+    expect(refused.ok).toBe(false);
+    expect(refused.refused).toBe(true);
+    expect(refused.err).toContain("firstmate");
+
+    // formRefusal blocks engine-only dialogs on non-engine projects
+    expect(
+      formMod.formRefusal?.("task-add", { project: "herdr-fm-local-alpha" }),
+    ).toContain("firstmate");
+    expect(
+      formMod.formRefusal?.("task-add", { project: "demo-api" }),
+    ).toBeNull();
+    expect(
+      formMod.formRefusal?.("vm-attach", { project: "herdr-fm-local-alpha" }),
+    ).toBeNull();
+
+    // attachState marks a project's home machine and Herdr-only SSH constraints as fixed
+    const fmProj = {
+      slug: "herdr-fm-mac-beta",
+      name: "Beta",
+      fm: true,
+      herdr: true,
+      fmMachine: "mac",
+      machines: ["mac"],
+    };
+    expect(vmviewMod.attachState?.(fmProj, { name: "mac" })).toEqual({
+      on: true,
+      fixed: "lives here",
+      why: expect.stringContaining("lives on mac"),
+    });
+    expect(vmviewMod.attachState?.(fmProj, { name: "worker-01" })).toEqual({
+      on: false,
+      fixed: null,
+      why: "",
+    });
+    const realProj = {
+      slug: "demo-api",
+      name: "Demo API",
+      machines: ["mac"],
+    };
+    expect(
+      vmviewMod.attachState?.(realProj, { name: "mac", herdr: true }),
+    ).toEqual({
+      on: true,
+      fixed: "not in SSH list",
+      why: expect.stringContaining("not in Fleet-View's SSH list"),
+    });
+
+    // setLocalAttach / writeHerdrFile write through writeTextFile
+    writeTextFileCalls.length = 0;
+    setReadTextFileHandler(async () => null);
+    try {
+      await lib.setLocalAttach?.("herdr-fm-local-alpha", "worker-01", true);
+    } finally {
+      resetReadTextFileHandler();
+    }
+    expect(writeTextFileCalls).toHaveLength(1);
+    expect(writeTextFileCalls[0]?.path).toContain("attached-machines.json");
+    expect(JSON.parse(writeTextFileCalls[0]?.text ?? "{}")).toEqual({
+      "herdr-fm-local-alpha": ["worker-01"],
+    });
+
+    // toast() calls notify() with a clickable terminal action; toastClick routes local vs remote
+    notifyCalls.length = 0;
+    lib.toast?.("Done", "Worker finished", "success", {
+      live: { address: "mac-studio/t54", remote: true },
+    });
+    expect(notifyCalls).toHaveLength(1);
+    expect(notifyCalls[0]?.title).toBe("Done");
+    expect(notifyCalls[0]?.action).toEqual({
+      name: "terminal.peek",
+      args: { terminal: "mac-studio/t54" },
+    });
+
+    const ranLocal: Array<[string, unknown]> = [];
+    const localResult = toastMod.toastClick?.(
+      { action: { name: "agent.focus", args: { terminal: "t19" } } },
+      (name: unknown, args: unknown) => {
+        ranLocal.push([String(name), args]);
+      },
+      [{ address: "t19" }],
+    );
+    expect(localResult).toEqual([
+      ["agent.focus", { terminal: "t19" }],
+      ["layout.select", { stack: "mp-center", child: "mp-terms" }],
+      ["pane.focus", { terminal: "t19" }],
+    ]);
+
+    setTerminalsList([{ address: "mac-studio/t54", state: "live" }]);
+    const peekResult = toastMod.toastClick?.({
+      action: { name: "agent.focus", args: { terminal: "mac-studio/t54" } },
+    }, () => {}, [{ address: "t19" }]);
+    expect(peekResult).toEqual([
+      ["terminal.peek", { terminal: "mac-studio/t54" }],
+    ]);
+
+    setTerminalsList([]);
+    const deadResult = toastMod.toastClick?.({
+      action: { name: "agent.focus", args: { terminal: "mac-studio/t99" } },
+    }, () => {}, [{ address: "t19" }]);
+    expect(deadResult).toEqual([
+      ["unreachable", { terminal: "mac-studio/t99" }],
+    ]);
+  });
+
+  it("zones, unified counting, data age, Mac/PC labels, and start requests in lib.js", async () => {
+    type Mod = Record<string, (...args: unknown[]) => unknown>;
+    const lib = (await import(pathToFileURL(libJsPath).href)) as Mod;
+
+    const nowIso = new Date().toISOString();
+    const oldIso = new Date(Date.now() - 5 * 86400000).toISOString();
+    setAgentsList([]);
+    sharedStore.delete("mp.pastShipsDays");
+    sharedStore.delete("mp.waiting");
+
+    const proj = {
+      slug: "herdr-fm-mac-alpha",
+      name: "Alpha (mac)",
+      dir: "/repos/Alpha",
+      fm: true,
+      herdr: true,
+      fmMachine: "mac-studio",
+      agents: [
+        { name: "cmd-1", app: "claude" },
+        { name: "cmd-2", app: "codex" },
+        { name: "cmd-3", app: "gemini" },
+        {
+          name: "cmd-req",
+          app: "claude",
+          startReq: { state: "pending", at: nowIso },
+        },
+        { name: "cmd-old", app: "antigravity" },
+        { name: "cmd-recent", app: "claude" },
+      ],
+      tasks: [
+        { id: "E1", title: "Epic", kind: "epic", status: "blocked" },
+        { id: 2, title: "Build UI", status: "doing", agent: "cmd-1" },
+        {
+          id: 3,
+          title: "Need API key",
+          status: "blocked",
+          agent: "cmd-2",
+          blocked_reason: "Waiting on credentials",
+        },
+        { id: 4, title: "Write tests", status: "todo", agent: "cmd-3" },
+        {
+          id: 5,
+          title: "Old shipped",
+          status: "done",
+          agent: "cmd-old",
+          completed: oldIso,
+        },
+        {
+          id: 6,
+          title: "Fresh shipped",
+          status: "done",
+          agent: "cmd-recent",
+          completed: nowIso,
+        },
+      ],
+    };
+
+    // shipState maps each ship to its legend zone with a deciding reason
+    expect(
+      (
+        lib.shipState?.(proj, proj.agents[0], {
+          status: "working",
+          address: "mac-studio/t1",
+          remote: true,
+        }) as { state: string }
+      ).state,
+    ).toBe("working");
+    expect(
+      (lib.shipState?.(proj, proj.agents[1], null) as { state: string }).state,
+    ).toBe("blocked");
+    expect(
+      (lib.shipState?.(proj, proj.agents[2], null) as { state: string }).state,
+    ).toBe("stopped");
+    expect(
+      (lib.shipState?.(proj, proj.agents[3], null) as { state: string }).state,
+    ).toBe("waiting");
+    expect(
+      (lib.shipState?.(proj, proj.agents[4], null) as { state: string }).state,
+    ).toBe("gone");
+    expect(
+      (lib.shipState?.(proj, proj.agents[5], null) as { state: string }).state,
+    ).toBe("review");
+
+    // stripPast moves past ships (state === "gone") into p.pastAgents
+    const stripped = lib.stripPast?.(proj) as {
+      agents: Array<{ name: string }>;
+      pastAgents?: Array<{ name: string }>;
+    };
+    expect(stripped.agents.map((a) => a.name)).toEqual([
+      "cmd-1",
+      "cmd-2",
+      "cmd-3",
+      "cmd-req",
+      "cmd-recent",
+    ]);
+    expect(stripped.pastAgents?.map((a) => a.name)).toEqual(["cmd-old"]);
+
+    // shipCounts and workingAgents match shipState
+    const sc = lib.shipCounts?.([stripped]) as Record<string, number>;
+    expect(sc).toEqual({
+      working: 0,
+      waiting: 1,
+      blocked: 1,
+      review: 1,
+      stopped: 2,
+      gone: 0,
+    });
+    expect(lib.workingAgents?.([stripped])).toBe(0);
+
+    // taskSets deduplicates across machine copies of the same projectBase and skips epics
+    const projDup = {
+      ...proj,
+      slug: "herdr-fm-local-alpha",
+      name: "Alpha",
+      fmMachine: null,
+    };
+    expect(lib.projectBase?.(proj)).toBe("fm:Alpha");
+    expect(lib.projectBase?.(projDup)).toBe("fm:Alpha");
+    const ts = lib.taskSets?.([proj, projDup]) as {
+      open: number;
+      board: number;
+      doing: unknown[];
+      blocked: unknown[];
+      review: unknown[];
+      todo: unknown[];
+    };
+    expect(ts.open).toBe(3);
+    expect(ts.board).toBe(3);
+    expect(ts.doing).toHaveLength(1);
+    expect(ts.blocked).toHaveLength(1);
+    expect(ts.todo).toHaveLength(1);
+    expect(ts.review).toHaveLength(0);
+
+    // machineOnline prefers herdr-core live sync over a failing stats probe
+    setHcHandler(async () => ({
+      code: 0,
+      stdout: JSON.stringify({
+        terminals: [
+          {
+            address: "mac-studio/t54",
+            name: "cmd-1",
+            agent: "claude-code",
+            state: "live",
+            status: "working",
+          },
+        ],
+        machines: [{ name: "mac-studio", state: "connected" }],
+      }),
+      stderr: "",
+    }));
+    try {
+      lib.fmRefresh?.();
+      await lib.fmProjects?.();
+    } finally {
+      resetHcHandler();
+    }
+    expect(
+      lib.machineOnline?.(
+        { name: "mac-studio" },
+        { "mac-studio": { ok: false } },
+      ),
+    ).toBe(true);
+    expect(
+      (lib.liveSync?.() as Array<{ machine: string | null; ok: boolean }>).some(
+        (r) => r.machine === "mac-studio" && r.ok,
+      ),
+    ).toBe(true);
+    expect(lib.machineOnline?.({ name: "local", local: true }, {})).toBe(true);
+    expect(lib.machineOnline?.({ name: "vm1" }, { vm1: { ok: true } })).toBe(
+      true,
+    );
+    expect(lib.machineOnline?.({ name: "vm2" }, { vm2: { ok: false } })).toBe(
+      false,
+    );
+
+    // Mac and PC labels + tool names
+    expect(
+      lib.agentMachine?.(proj, proj.agents[0], { address: "mac-studio/t5" }),
+    ).toBe("mac-studio");
+    expect(lib.machineShort?.("mac-studio")).toBe("Mac");
+    expect(lib.machineShort?.(null)).toBe("PC");
+    expect(lib.toolName?.("claude-code")).toBe("Claude Code");
+    expect(lib.toolName?.("antigravity")).toBe("Antigravity");
+
+    // Data age formatting
+    expect(lib.hms?.(0)).toBe("never");
+    expect(lib.hms?.(new Date("2026-11-20T09:05:07").getTime())).toBe(
+      "09:05:07",
+    );
+
+    // Start requests to firstmate: append one JSONL line to <home>/data/hyperview-requests.jsonl
+    const tmpHome = mkdtempSync(joinPath(p, tmpdir(), "fv-fm-"));
+    try {
+      setReadTextFileHandler(async (filePath) => {
+        if (filePath.endsWith("firstmate-homes.json")) {
+          return JSON.stringify([{ machine: null, home: tmpHome }]);
+        }
+        return null;
+      });
+      const localProj = {
+        slug: "herdr-fm-local-alpha",
+        name: "Alpha",
+        dir: `${tmpHome}/projects/Alpha`,
+        fm: true,
+        herdr: true,
+        fmMachine: null,
+        agents: [{ name: "worker-1", app: "claude" }],
+        tasks: [],
+      };
+      const sendRes = (await lib.sendStartRequest?.(
+        localProj,
+        localProj.agents[0],
+        "unit test start request",
+      )) as { ok: boolean; req?: { id: string; at: string; worker: string } };
+      expect(sendRes.ok).toBe(true);
+      const reqFile = joinPath(p, tmpHome, "data", "hyperview-requests.jsonl");
+      expect(existsSync(reqFile)).toBe(true);
+      const raw = readFileSync(reqFile, "utf8");
+      expect(raw.endsWith("\n")).toBe(true);
+      const parsed = lib.fmRequests?.(raw) as Array<{
+        id: string;
+        worker: string;
+        state: string;
+        project: string;
+        action: string;
+      }>;
+      expect(parsed).toHaveLength(1);
+      expect(parsed[0]?.action).toBe("start-worker");
+      expect(parsed[0]?.project).toBe("Alpha");
+      expect(parsed[0]?.worker).toBe("worker-1");
+      expect(parsed[0]?.state).toBe("pending");
+      expect(lib.reqTime?.(parsed[0])).toMatch(/^\d{2}:\d{2}$/);
+
+      // Duplicate while pending is refused without writing a second line
+      const dupRes = (await lib.sendStartRequest?.(
+        {
+          ...localProj,
+          agents: [{ name: "worker-1", startReq: parsed[0] }],
+        },
+        { name: "worker-1" },
+        "second try",
+      )) as { ok: boolean; pending?: { id: string } };
+      expect(dupRes.ok).toBe(false);
+      expect(dupRes.pending?.id).toBe(parsed[0]?.id);
+      expect(readFileSync(reqFile, "utf8").trim().split("\n")).toHaveLength(1);
+
+      // Refused and done lines close pending requests in fmRequests
+      const withRefused = lib.fmRequests?.(
+        `${raw}${JSON.stringify({ id: parsed[0]?.id, refused: "paused by owner", at: nowIso })}\n`,
+      ) as Array<{ state: string; reason: string }>;
+      expect(withRefused[0]?.state).toBe("refused");
+      expect(withRefused[0]?.reason).toBe("paused by owner");
+
+      const withDone = lib.fmRequests?.(
+        `${raw}${JSON.stringify({ id: parsed[0]?.id, done: true, at: nowIso })}\n`,
+      ) as Array<{ state: string }>;
+      expect(withDone[0]?.state).toBe("done");
+    } finally {
+      resetReadTextFileHandler();
+      rmSync(tmpHome, { recursive: true, force: true });
+    }
+  });
+
+  it("mapview: blocked objects in Ion Nebula, denser non-overlapping zones, and zoom pointer math", async () => {
+    const mapMod = (await import(
+      pathToFileURL(joinPath(p, modDir, "mapview.js")).href
+    )) as {
+      ZONES: Record<string, { place: string; meaning: string }>;
+      STATE_EN: Record<string, string>;
+      appZoom: () => number;
+      toMap: (ev: { local_position: { x: number; y: number } }) => {
+        lx: number;
+        ly: number;
+      };
+      geo: () => {
+        W: number;
+        H: number;
+        ox: number;
+        oy: number;
+        iw: number;
+        ih: number;
+        g: number;
+        gh: number;
+        lw: number;
+      };
+      packZones: (
+        G: ReturnType<typeof mapMod.geo>,
+        shown: Array<{
+          key: string;
+          zone: string;
+          state: string;
+          a: { name: string };
+        }>,
+      ) => boolean;
+      blockedObjects: (
+        t: Record<string, string>,
+        G: ReturnType<typeof mapMod.geo>,
+        list: Array<{
+          x: {
+            id: number;
+            title: string;
+            blocked_reason?: string;
+            hold?: string | null;
+          };
+          p: { slug: string; name: string };
+        }>,
+      ) => unknown[];
+    };
+
+    expect(mapMod.ZONES.blocked?.place).toBe("Ion Nebula");
+    expect(mapMod.ZONES.blocked?.meaning).toBe("Blocked · waits on you");
+    expect(mapMod.STATE_EN.blocked).toBe("Blocked · waits on you");
+    expect(mapMod.ZONES.waiting?.place).toBe("Federation Space");
+    expect(mapMod.ZONES.working?.place).toBe("Neutral Zone");
+    expect(mapMod.ZONES.review?.place).toBe("Spacedock");
+    expect(mapMod.ZONES.idle?.place).toBe("Mothball Yard");
+
+    // Pointer conversion at 100%, 160%, and 60% zoom
+    setZoom(1);
+    expect(mapMod.appZoom()).toBe(1);
+    const pt100 = mapMod.toMap({ local_position: { x: 500, y: 300 } });
+
+    setZoom(1.6);
+    expect(mapMod.appZoom()).toBe(1.6);
+    const pt160 = mapMod.toMap({
+      local_position: { x: 500 * 1.6, y: 300 * 1.6 },
+    });
+    expect(pt160.lx).toBeCloseTo(pt100.lx, 5);
+    expect(pt160.ly).toBeCloseTo(pt100.ly, 5);
+
+    setZoom(0.6);
+    expect(mapMod.appZoom()).toBe(0.6);
+    const pt60 = mapMod.toMap({
+      local_position: { x: 500 * 0.6, y: 300 * 0.6 },
+    });
+    expect(pt60.lx).toBeCloseTo(pt100.lx, 5);
+    expect(pt60.ly).toBeCloseTo(pt100.ly, 5);
+    setZoom(1);
+
+    // packZones assigns non-overlapping slotted positions in each zone
+    const G = mapMod.geo();
+    const ships = Array.from({ length: 12 }, (_, i) => ({
+      key: `p/s-${i}`,
+      zone: i < 4 ? "working" : i < 8 ? "waiting" : "idle",
+      state: i < 4 ? "working" : i < 8 ? "waiting" : "stopped",
+      a: { name: `ship-${i}` },
+    }));
+    mapMod.packZones(G, ships);
+    const mapState = (
+      globalThis as unknown as {
+        __fvMap?: {
+          pos: Record<string, { u: number; v: number; next: number }>;
+        };
+      }
+    ).__fvMap;
+    expect(mapState).toBeDefined();
+    for (let i = 0; i < ships.length; i++) {
+      const pi = mapState?.pos[ships[i]?.key ?? ""];
+      expect(pi).toBeDefined();
+      expect(pi?.next).toBe(Number.POSITIVE_INFINITY);
+      for (let j = i + 1; j < ships.length; j++) {
+        if (ships[i]?.zone !== ships[j]?.zone) continue;
+        const pj = mapState?.pos[ships[j]?.key ?? ""];
+        const dx = ((pi?.u ?? 0) - (pj?.u ?? 0)) * G.iw;
+        const dy = ((pi?.v ?? 0) - (pj?.v ?? 0)) * G.ih;
+        expect(Math.hypot(dx, dy)).toBeGreaterThan(40);
+      }
+    }
+
+    // blockedObjects renders one Ion Nebula object per blocked task
+    const objs = mapMod.blockedObjects(
+      { surface: "#111", border: "#333", foreground: "#fff", muted: "#aaa" },
+      G,
+      [
+        {
+          x: {
+            id: 10,
+            title: "Approve schema",
+            blocked_reason: "Needs human sign-off",
+          },
+          p: { slug: "p1", name: "Alpha" },
+        },
+        {
+          x: {
+            id: 11,
+            title: "Choose CDN",
+            hold: "fm-hold-v1:dGVzdA==",
+          },
+          p: { slug: "herdr-fm-local-alpha", name: "Alpha" },
+        },
+      ],
+    );
+    expect(objs).toHaveLength(2);
+  });
+
+  it("decisions and artifacts: blocked plan tasks merge into decisions and render on planMap", async () => {
+    const decMod = (await import(
+      pathToFileURL(joinPath(p, modDir, "decisions.js")).href
+    )) as {
+      coveringDecision: (
+        g: {
+          project: string;
+          items: Array<{
+            key: string;
+            title: string;
+            options: string[];
+            links: string[];
+            held?: boolean;
+          }>;
+        },
+        x: { id: string; title: string },
+      ) => { key: string } | null;
+      build: (projects: unknown[]) => Array<{
+        project: string;
+        waiting: number;
+        items: Array<{ key: string; also: unknown[] }>;
+        plan: Array<{ x: { id: string } }>;
+      }>;
+      openDecisionCount: (projects: unknown[]) => number;
+    };
+    const artMod = (await import(
+      pathToFileURL(joinPath(p, modDir, "artifacts.js")).href
+    )) as {
+      planTree: (
+        t: Record<string, string>,
+        items: unknown[],
+        ns: string,
+      ) => unknown;
+      planMap: (
+        t: Record<string, string>,
+        items: unknown[],
+        ns: string,
+        labels?: Record<string, string> | null,
+        W?: number,
+        extra?: { held?: unknown[]; readAt?: string; src?: string } | null,
+      ) => unknown;
+    };
+
+    const decGroup = {
+      project: "Alpha",
+      items: [
+        {
+          key: "D1",
+          title: "Choose storage backend for Alpha",
+          options: ["SQLite", "Postgres"],
+          links: ["E1.T1"],
+        },
+      ],
+    };
+
+    // coveringDecision matches explicit links and word overlap, and returns null for unrelated tasks
+    expect(
+      decMod.coveringDecision(decGroup, {
+        id: "E1.T1",
+        title: "Storage selection",
+      })?.key,
+    ).toBe("D1");
+    expect(
+      decMod.coveringDecision(decGroup, {
+        id: "E1.T9",
+        title: "Choose storage backend",
+      })?.key,
+    ).toBe("D1");
+    expect(
+      decMod.coveringDecision(decGroup, {
+        id: "E1.T2",
+        title: "Staging token credentials",
+      }),
+    ).toBeNull();
+
+    // build() and openDecisionCount() include blocked plan tasks not covered by a decision file
+    const gState = (
+      globalThis as unknown as {
+        __fvDec3?: { raw: unknown[] };
+      }
+    ).__fvDec3;
+    if (gState) {
+      gState.raw = [
+        {
+          project: "Alpha",
+          h: { machine: null, home: "/tmp/fm" },
+          source: "plan",
+          tasks: [],
+          items: [
+            {
+              project: "Alpha",
+              key: "D1",
+              title: "Choose storage backend",
+              options: ["SQLite", "Postgres"],
+              recommended: true,
+              blocking: true,
+              note: "",
+              why: "",
+              answer: null,
+              links: ["E1.T1"],
+            },
+          ],
+        },
+      ];
+    }
+    const projects = [
+      {
+        slug: "herdr-fm-local-alpha",
+        name: "Alpha",
+        dir: "/repos/Alpha",
+        fm: true,
+        tasks: [
+          {
+            id: "E1.T1",
+            title: "Choose storage backend",
+            status: "blocked",
+            blocked_reason: "SQLite vs Postgres",
+          },
+          {
+            id: "E1.T2",
+            title: "Staging token credentials",
+            status: "blocked",
+            blocked_reason: "Need staging token",
+          },
+        ],
+      },
+    ];
+    const groups = decMod.build(projects);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.waiting).toBe(2);
+    expect(groups[0]?.items[0]?.also).toHaveLength(1);
+    expect(groups[0]?.plan.map((it) => it.x.id)).toEqual(["E1.T2"]);
+    expect(decMod.openDecisionCount(projects)).toBe(2);
+    if (gState) gState.raw = [];
+
+    // planTree and planMap render 5-level and 2-level trees with blocked targets and held items
+    const fiveLevel = [
+      { id: "P1", level: "epic", parent: null, title: "Core", status: "doing" },
+      {
+        id: "P1.SS1",
+        level: "feature",
+        parent: "P1",
+        title: "Auth",
+        status: "blocked",
+      },
+      {
+        id: "P1.SS1.SH1",
+        level: "sprint",
+        parent: "P1.SS1",
+        title: "OAuth",
+        status: "blocked",
+      },
+      {
+        id: "P1.SS1.SH1.T1",
+        level: "task",
+        parent: "P1.SS1.SH1",
+        title: "Need OAuth client ID",
+        status: "blocked",
+      },
+    ];
+    const twoLevel = [
+      {
+        id: "E1",
+        level: "epic",
+        parent: null,
+        title: "Launch",
+        status: "doing",
+      },
+      {
+        id: "E1.T1",
+        level: "task",
+        parent: "E1",
+        title: "Upload static build",
+        status: "blocked",
+      },
+    ];
+    const tStub = {
+      foreground: "#fff",
+      muted: "#aaa",
+      dim: "#666",
+      surface: "#111",
+      raised: "#222",
+      border: "#333",
+      hover: "#444",
+      accent: "#58a6ff",
+      selected: "#223",
+    };
+    expect(artMod.planTree(tStub, fiveLevel, "test-tree")).toBeDefined();
+    expect(
+      artMod.planMap(tStub, fiveLevel, "test-map-5", null, 1000, {
+        held: [
+          {
+            x: { id: "h1", title: "Held decision" },
+            p: { slug: "herdr-fm-local-alpha", name: "Alpha" },
+          },
+        ],
+        readAt: "09:15:00",
+        src: "Alpha's plan",
+      }),
+    ).toBeDefined();
+    expect(
+      artMod.planMap(tStub, twoLevel, "test-map-2", null, 900),
+    ).toBeDefined();
   });
 });

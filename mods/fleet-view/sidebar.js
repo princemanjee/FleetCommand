@@ -13,11 +13,12 @@ import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, shared, setShared, run, settings, keys } from "herdr";
+import { theme, shared, setShared, run, settings, keys, agents } from "herdr";
 import {
-  listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
+  agentMachine, machineChip,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
@@ -71,6 +72,8 @@ export const ACTIVITY = [
   { id: "agents", icon: "bot", label: "Agents", cmd: "explorer-agents" },
   { id: "mailbox", icon: "inbox", label: "Mailbox", cmd: "mailbox" },
   { id: "clipboard", icon: "paperclip", label: "Clipboard", cmd: "clipboard", g: "G C" },
+  { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
+  { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
   { id: "tokens", icon: "key", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
@@ -87,6 +90,15 @@ const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "age
 export const allAgents = (projects) => fleetAgents(projects)
   .sort((x, y) => x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
 
+export const herdrAgents = (projects) => {
+  let live = [];
+  try { live = agents() ?? []; } catch { return []; }
+  const claimed = new Set();
+  for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
+  return live.filter((a) => !claimed.has(a.address));
+};
+const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
+
 // The last view of each mode (shared "mp.modeView"): clicking the mode's icon goes back there.
 const modeViews = () => (globalThis.__fvModeView ??= { ...(shared("mp.modeView") ?? {}) });
 // Switches to a mode: back to its last view if it still exists, else its first item (Projects: the first
@@ -95,12 +107,12 @@ export async function openMode(mode) {
   const go = (v) => { setShared("mp.view", v); showCenter("mp-view"); };
   const last = modeViews()[mode];
   if (mode === "dash") return go({ kind: "dashboard" });
-  if (mode === "mailbox" || mode === "clipboard") return go({ kind: mode });
+  if (mode === "mailbox" || mode === "clipboard" || mode === "artifacts" || mode === "decisions") return go({ kind: mode });
   if (mode === "tokens") return go({ kind: "secrets" });
   if (mode === "map") return go({ kind: "map" });
   if (mode === "topology") return go({ kind: "topology" });
   if (mode === "settings") return run("app.settings", {});
-  const projects = await listProjects();
+  const projects = await listAllProjects();
   globalThis.__fvLoose = new Set(projects.filter((p) => p.loose).map((p) => p.slug));
   if (mode === "projects") {
     const list = projects.filter((p) => !p.loose);
@@ -121,6 +133,7 @@ export async function openMode(mode) {
     const all = allAgents(projects);
     const ok = (v) => v?.kind === "project" && all.some(({ p, a }) => p.slug === v.slug && (p.loose || a.name === v.agent));
     if (ok(last)) return go(last);
+    if (!all.length && herdrAgents(projects).length) return revealSection("agents");
     if (!all.length) return openForm("loose-agent", {});
     openAgentPage(all[0].p.slug, all[0].a.name, "agents");
     showCenter("mp-view");
@@ -188,8 +201,9 @@ export class Sidebar {
 
   reload(cx) {
     cx.spawn(async (cx) => {
-      this.projects = await listProjects();
+      this.projects = await listAllProjects();
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose).map((p) => p.slug));
+      import("./decisions.js").then((m) => m.loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
       await loadLocks().catch(() => {});
       await loadMailbox().then((r) => publishCount(r.open)).catch(() => {});
@@ -300,7 +314,7 @@ export class Sidebar {
               key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la), exp: null, sel: onAgent && v.agent === a.name,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-              right: { dot: dotOf(la), lead: a.name === leadOf(p), tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"}` },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this PC"}` },
             });
           }
           child("tasks", "Tasks", "check-square", d?.tasks ?? null);
@@ -368,7 +382,32 @@ export class Sidebar {
           rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, sec, exp: null, sel,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"}` } });
+            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this PC"}` } });
+        }
+      }
+    }
+    if (sec !== "vms") {
+      const extra = herdrAgents(this.projects)
+        .filter((a) => !q || hit(`${herdrLabel(a)} ${a.space_name ?? ""} ${a.program?.name ?? ""}`));
+      if (sec === "agents") count += extra.length;
+      const spaces = [...new Set(extra.map((a) => a.space_name || "Herdr"))];
+      for (const s of spaces) {
+        const ag = extra.filter((a) => (a.space_name || "Herdr") === s);
+        const key = `agh:${s}`;
+        const shut = `${key}:shut`;
+        const open = !this.isOpen(shut) || Boolean(q);
+        const working = ag.filter((a) => a.status === "working").length;
+        const toggle = () => this.toggleOpen(shut);
+        rows.push({ key, level: 1, label: `${s} · running`, sec, group: true, exp: open, sel: false, toggle, open: toggle, ref: null,
+          icon: () => iconEl("terminal", t.muted, 13),
+          right: { count: ag.length, tip: `${s} · ${ag.length} live Herdr agent${ag.length === 1 ? "" : "s"}${working ? ` · ${working} working` : ""}` } });
+        if (!open) continue;
+        for (const a of ag) {
+          const name = herdrLabel(a);
+          rows.push({ key: `agh:${a.address}`, parent: key, level: 2, label: name, sec, exp: null, sel: Boolean(a.focused), ref: null,
+            icon: () => this.agentIcon(t, name, a),
+            open: () => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); },
+            right: { dot: dotOf(a), tip: `${name} · ${s}${a.program?.name ? ` · ${a.program.name}` : ""} · ${a.status ?? "idle"}` } });
         }
       }
     }
@@ -414,6 +453,7 @@ export class Sidebar {
       .when(Boolean(r?.lock), (e) => e.child(iconEl("lock", WARN, 11)))
       // Team lead (answers team messages, gets epics): a quiet "lead" after the name.
       .when(Boolean(r?.lead), (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")))
+      .when(Boolean(r?.machOn), (e) => e.child(machineChip(t, r.mach)))
       .when(r?.count != null && r?.count !== 0, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(r.count))))
       .when(r?.text != null, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(r.text)))
       // Project badge (Agents section): the project's colour dot + its name, quiet.
@@ -431,17 +471,22 @@ export class Sidebar {
     const lit = modeOf(v);
     const aFocus = Boolean(K(this).fhA?.is_focused?.());
     const mailN = shared("mp.mailboxN") ?? 0;
+    const dec = shared("mp.decisions") ?? {};
+    const decColor = dec.level === "red" ? BAD : dec.level === "yellow" ? WARN : null;
     const cell = (a) => {
       const active = a.id === lit, kb = aFocus && this.actSel === a.id;
       const key = keyOf(a.cmd);
-      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}`;
+      const alert = a.id === "decisions" ? decColor : null;
+      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : ", work continues"}` : ""}`;
       return h_flex().id(`mp-act-${a.id}`).relative().flex_none().w(RAIL).h(CELL).items_center().justify_center().cursor_pointer().tooltip(tip)
         .on_mouse_down("left", (_e, cx) => { this.actSel = a.id; globalThis.__fvZone = "activity"; cx.stop_propagation(); })
         .on_click((_e, cx) => this.activate(a, cx))
         .child(div().absolute().left(0).top(T.sp.md).bottom(T.sp.md).w(2).rounded_full().bg(active ? t.accent : clear))
         .child(h_flex().size(32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
-          .bg(active ? t.hover : clear).hover((s) => s.bg(t.hover))
-          .child(iconEl(a.icon, active ? t.foreground : t.dim, 18)))
+          .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
+          .child(iconEl(a.icon, alert ?? (active ? t.foreground : t.dim), 18)))
+        .when(Boolean(alert) && dec.n > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
+          .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, dec.n)))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, mailN)))));
     };

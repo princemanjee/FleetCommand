@@ -10,7 +10,8 @@ import { theme, run, shared, setShared, exec, layout, settings } from "herdr";
 import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
-measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view,   say,
+  measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
+  isEngineProject, sendToAgent, logLocalChat,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -344,6 +345,7 @@ export class Chat {
     // Team by default; exactly one @agent or a reply: a direct message (several @: a team message they answer).
     const to = this.target();
     const task = this.replyTo && this.replyTo.from === to ? this.replyTo.task : null;
+    if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
     this.input.set_value("");
     this.draft = "";
     this.atShut = null;
@@ -438,8 +440,35 @@ export class Chat {
     cx.notify();
   }
 
+  sendDirect(cx, to, text) {
+    const p = this.project;
+    const live = p.agents.map((a) => ({ a, l: liveAgent(p, a.name) })).filter((x) => x.l);
+    const name = to && to !== "all" ? to : live.length === 1 ? live[0].a.name : null;
+    if (!name) {
+      toast("Who should get it?", live.length ? `Start with @name: ${live.map((x) => x.a.name).join(", ")}.${p.fm ? " firstmate itself listens in its own space." : ""}`
+        : `Nothing in ${p.name} is running, so there is no terminal to type into.${p.fm ? " firstmate itself listens in its own space." : ""}`, "info");
+      return;
+    }
+    const l = liveAgent(p, name);
+    if (!l) { toast(`${name} is not running`, "There is no terminal to type into; the message is still in the box.", "info"); return; }
+    this.input.set_value("");
+    this.draft = "";
+    this.atShut = null;
+    this.replyTo = null;
+    const slug = p.slug;
+    cx.spawn(async (cx) => {
+      const err = await sendToAgent(p, name, l, text);
+      if (err) {
+        toast(`Not delivered to ${name}`, err, "error", { live: l });
+        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+      } else logLocalChat(slug, { to: name, text });
+      this.reload(cx);
+    });
+  }
+
   sendTo(cx, to, text, task) {
     if (!this.project) return;
+    if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
     cx.spawn(async (cx) => {
       const r = await say(this.project.slug, to, text, task);
       if (!r.ok) toast("Message not sent", r.err, "error");
@@ -565,7 +594,8 @@ export class Chat {
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         .when(list.length === 0 && Boolean(p), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child("No messages yet. Write below to brief the team, or @name to ask one agent.")))
+          .child(isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
+            : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
         .when(!p, (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1]))))))
       .when(Boolean(p), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))

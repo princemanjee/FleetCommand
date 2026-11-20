@@ -4,7 +4,7 @@
 // (only when it changes), so avatars get an amber ring (lib.agentAvatar), project rows a count badge,
 // and Ctrl+J / the palette "Jump to next waiting" cycles through them (cmux-style "jump to latest").
 import { shared, setShared, run } from "herdr";
-import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat } from "./lib.js";
+import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal } from "./lib.js";
 import { loadMailbox } from "./mailbox.js";
 
 let started = false;
@@ -22,7 +22,7 @@ export function startAttention(cx) {
     try {
       // Live statuses are cheap (every 3 s); the mailbox reads every project's files (every 9 s).
       if (tick++ % 3 === 0) {
-        projects = await listProjects();
+        projects = await listAllProjects();
         const { items, done } = await loadMailbox();
         mail = items.filter((it) => !it.auto && !done.has(it.id) && (it.kind === "ask" || it.kind === "approval"));
       }
@@ -40,7 +40,7 @@ export function waitingNow() {
   const out = new Map();
   for (const p of projects) for (const a of p.agents ?? []) {
     const live = liveAgent(p, a.name);
-    if (live?.status === "blocked") out.set(`${p.slug}:${a.name}`, { k: `${p.slug}:${a.name}`, slug: p.slug, project: p.loose ? a.name : p.name, name: a.name, why: "blocked", text: "Waiting for your input", address: live.address, ts: "~" });
+    if (live?.status === "blocked") out.set(`${p.slug}:${a.name}`, { k: `${p.slug}:${a.name}`, slug: p.slug, project: p.loose ? a.name : p.name, name: a.name, why: "blocked", text: "Waiting for your input", address: live.address, remote: Boolean(live.remote), ts: "~" });
   }
   for (const it of mail) {
     const k = `${it.slug}:${it.from}`;
@@ -59,7 +59,7 @@ function publish() {
 // agent's detail (demo: no real terminal).
 export function openWaiting(w) {
   if (!w) return;
-  if (w.why === "blocked" && w.address && !demo()) { run("agent.focus", { terminal: w.address }); showCenter("mp-terms"); return; }
+  if (w.why === "blocked" && w.address && !demo()) { if (w.remote || String(w.address).includes("/")) { showAgentTerminal(null, w.name, { address: w.address, remote: true }); return; } run("agent.focus", { terminal: w.address }); showCenter("mp-terms"); return; }
   if (w.why !== "blocked") { openMailbox(); showCenter("mp-view"); return; }
   selectProject(w.slug, "agents");
   setShared("mp.openAgent", { slug: w.slug, name: w.name, at: Date.now() });

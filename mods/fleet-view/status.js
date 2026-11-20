@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD } from "./lib.js";
+import { demo, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -26,6 +26,18 @@ const VM_PROBE = [
   "echo cores $(nproc 2>/dev/null || echo 1)",
   "echo up $(cut -d. -f1 /proc/uptime)",
 ].join("; ");
+
+const MAC_PROBE = [
+  "echo cpu 0 0 0 0; echo net 0 0; echo net 0 0",
+  "top -l 2 -n 0 -s 1 | awk '/CPU usage/ {u=$3; s=$5; i=$7} END {print \"cpu\", int(u*100), 0, int(s*100), int(i*100)}'",
+  "echo MemTotal: $(( $(sysctl -n hw.memsize) / 1024 ))",
+  "vm_stat | awk '/page size of/ {ps=$8} /Pages free/ {f=$3} /Pages inactive/ {n=$3} /Pages speculative/ {sp=$3} /Pages purgeable/ {pu=$3} END {print \"MemAvailable:\", int((f+n+sp+pu)*ps/1024)}'",
+  "df -Pk /System/Volumes/Data 2>/dev/null | tail -1 | awk '{print \"disk\", $2, $3, $4}'",
+  "echo os $(sw_vers -productName) $(sw_vers -productVersion)",
+  "echo cores $(sysctl -n hw.ncpu)",
+  "echo up $(( $(date +%s) - $(sysctl -n kern.boottime | awk '{gsub(\",\",\"\"); print $4}') ))",
+].join("; ");
+const ANY_PROBE = `if [ "$(uname)" = Darwin ]; then ${MAC_PROBE}; else ${VM_PROBE}; fi`;
 
 export function parseProbe(out) {
   const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -69,7 +81,7 @@ export class Status {
     watchData(cx, (cx) => cx.spawn(async (cx) => {
       const before = this.machines.map((m) => m.name).join(",");
       this.machines = await loadMachines();
-      this.projects = await listProjects().catch(() => []);
+      this.projects = await listAllProjects().catch(() => []);
       if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
       cx.notify();
@@ -123,8 +135,15 @@ export class Status {
     for (const m of this.machines) {
       cx.spawn(async (cx) => {
         let st;
+        if (m.local) {
+          const s = this.s;
+          st = s ? { ok: true, cpu: s.cpu, rx: 0, tx: 0, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
+            disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: "Windows", cores: null, uptime: null }
+            : { ok: false, err: "Measuring…" };
+        } else
         try {
-          const r = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });
+          const r = m.herdr ? await exec("sh", ["-c", ANY_PROBE], { on: m.name, timeout: 14000 })
+            : await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });
           st = r.code === 0 ? { ...parseProbe(r.stdout), ok: true } : { ok: false, err: (r.stderr || "").trim().split("\n").pop() || `exit code ${r.code}` };
         } catch (e) {
           st = { ok: false, err: String(e?.message ?? e) };
@@ -153,19 +172,19 @@ export class Status {
     const name = p ? (p.loose ? p.agents?.[0]?.name ?? p.name : p.name) : null;
     let branch = null;
     try {
-      const sp = spaces().find((x) => x.named && x.name === p?.name);
+      const sp = (p ? projectSpace(p) : null) ?? spaces().find((x) => x.named && x.name === p?.name);
       const ps = panes().filter((x) => sp?.tabs?.some((tb) => tb.id === x.tab));
       branch = (ps.find((x) => x.focused) ?? ps.find((x) => x.branch))?.branch ?? null;
     } catch {}
     const working = p ? p.agents.map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
-    const waiting = (shared("mp.waiting") ?? []).length;
+    const waiting = shipCounts(this.projects ?? []).waiting;
     const stats = demo() ? vmStats() : this.stats;
-    const offline = this.machines.filter((m) => { const x = stats[m.name]; return x && !x.ok; }).map((m) => m.name);
+    const offline = this.machines.filter((m) => machineOnline(m, stats) === false).map((m) => m.name);
     const out = [];
     out.push({ id: "proj", side: "l", icon: "git-branch", text: name ? `${name}${branch ? ` · ${branch}` : ""}` : "No project", tip: name ? `${name}${branch ? `\nBranch ${branch}` : ""}\nEnter: open project` : "Open a project",
       go: () => { if (p) { selectProject(p.slug, p.loose ? "overview" : undefined); showCenter("mp-view"); } } });
     if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
-    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting` : "0 waiting", tip: "Agents waiting for you · Enter: jump (Ctrl+J)",
+    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting for orders` : "0 waiting for orders", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => import("./attention.js").then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));

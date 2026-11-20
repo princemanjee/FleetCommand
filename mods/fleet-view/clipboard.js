@@ -63,7 +63,7 @@ export function clipboardView(ws, t, openForm) {
         .child(c.text))
       // Copy is the primary action (Enter); Edit / Delete are icon buttons shown on hover.
       .child(h_flex().h(T.h.btnSm).gap(T.sp.xs).items_center()
-        .child(button(t, `mp-clip-copy-${c.id}`, "Copy", (_e, cx) => cx.spawn(async (cx) => toast((await copyText(c.text, cx)) ? "Copied" : "Copy failed", c.title, "success")), { small: true, iconName: "copy" }))
+        .child(button(t, `mp-clip-copy-${c.id}`, "Copy", (_e, cx) => cx.spawn(async (cx) => { const ok = await copyText(c.text, cx); toast(ok ? "Copied" : "Copy failed", c.title, ok ? "success" : "error"); }), { small: true, iconName: "copy" }))
         .when(hot, (el) => el.child(kbd(t, "Enter")))
         .child(div().flex_1())
         .when(hot, (el) => el

@@ -1,0 +1,447 @@
+// Artifacts. The plans and reports firstmate's workers have written (data/<id>/report.md in each
+// firstmate home of firstmate-homes.json in the fleet home), to read and to convert into a project's plan.
+// A plan's breakdown is a five-level tree: epic > feature > sprint > task > item (plan-tree.json beside
+// the report; an older tasks.json gives epic > task). "Convert" makes that breakdown the project's plan:
+// it writes data/project-tasks/<Project>.from naming the artifact, which lib.js then loads for the
+// project's Tasks and Epics pages. planTree() draws the branching tree, here and on the Epics page.
+import * as fs from "fs/promises";
+import { T } from "./tokens.js";
+import { div, image } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { settings, setShared } from "herdr";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets } from "./lib.js";
+
+const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
+const EVERY = 60000;
+const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
+const where = (h) => h.machine ?? "this computer";
+
+// ------------------------------------------------------------ data
+async function listHome(h) {
+  const local = async (d) => {
+    const rows = [];
+    for (const ent of await fs.readdir(`${d}/data`, { withFileTypes: true }).catch(() => [])) {
+      if (!ent.isDirectory()) continue;
+      const x = `${d}/data/${ent.name}`, r = `${x}/report.md`;
+      const body = await fs.readFile(r, "utf8").catch(() => null);
+      if (body == null) continue;
+      const files = new Set(await fs.readdir(x).catch(() => []));
+      const first = body.split(/\r?\n/)[0] ?? "";
+      const a = files.has("plan-tree.json") ? 1 : 0;
+      const b = files.has("tasks.json") ? 1 : 0;
+      const st = typeof fs.stat === "function" ? await fs.stat(r).catch(() => null) : null;
+      const mt = st?.mtime ? st.mtime.toISOString().replace(/\.\d+Z$/, "Z") : "";
+      rows.push(`@@ ${ent.name}|${mt}|${a}|${b}|${first}`);
+    }
+    const froms = [];
+    for (const f of await fs.readdir(`${d}/data/project-tasks`).catch(() => [])) {
+      if (!f.endsWith(".from")) continue;
+      froms.push(`${f.slice(0, -5)}|${(await fs.readFile(`${d}/data/project-tasks/${f}`, "utf8").catch(() => "")).trim()}`);
+    }
+    const bl = await fs.readFile(`${d}/data/backlog.md`, "utf8").catch(() => "");
+    return `${rows.join("\n")}\n@@FROM\n${froms.join("\n")}\n@@BACKLOG\n${bl}`;
+  };
+  const sh = `for r in "$d"/data/*/report.md; do [ -f "$r" ] || continue; x=$(dirname "$r"); m=$(date -u -r "$r" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null); a=0; b=0; [ -f "$x/plan-tree.json" ] && a=1; [ -f "$x/tasks.json" ] && b=1; echo "@@ $(basename "$x")|$m|$a|$b|$(head -n 1 "$r")"; done; echo @@FROM; for f in "$d"/data/project-tasks/*.from; do [ -f "$f" ] && echo "$(basename "$f" .from)|$(cat "$f")"; done; echo @@BACKLOG; cat "$d/data/backlog.md" 2>/dev/null; true`;
+  const out = await fmExec(h, local, sh, 20000);
+  const [head, rest = ""] = out.split(/^@@FROM\n/m);
+  const [fromPart, backlog = ""] = rest.split(/^@@BACKLOG\n/m);
+  const repoOf = new Map(fmBacklog(backlog).map((x) => [x.id, x]));
+  const used = new Map(fromPart.split("\n").map((l) => l.trim().split("|")).filter((x) => x.length === 2).map(([proj, id]) => [id, proj]));
+  const list = [];
+  for (const line of head.split("\n")) {
+    if (!line.startsWith("@@ ")) continue;
+    const [id, mtime, tree, tasks, ...title] = line.slice(3).split("|");
+    const row = repoOf.get(id);
+    list.push({ key: `${h.machine ?? ""}|${id}`, id, h, mtime, hasTree: tree === "1", hasTasks: tasks === "1",
+      title: title.join("|").replace(/^#+\s*/, "").trim() || row?.title || id, project: row?.repo ?? "", planOf: used.get(id) ?? null });
+  }
+  return list;
+}
+export async function loadArtifacts(force = false) {
+  if (demo()) return;
+  if (!force && Date.now() - A.at < EVERY) return;
+  if (A.busy && Date.now() - A.busy < 30000) return;
+  A.busy = Date.now();
+  try {
+    const all = [];
+    for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
+    A.list = all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)));
+    if (!A.sel && A.list.length) A.sel = A.list[0].key;
+  } catch {}
+  A.at = Date.now(); A.busy = 0;
+}
+async function loadBody(a) {
+  const id = safe(a.id);
+  const local = async (d) => {
+    const x = `${d}/data/${id}`;
+    const rep = await fs.readFile(`${x}/report.md`, "utf8");
+    const tree = await fs.readFile(`${x}/plan-tree.json`, "utf8").catch(() => fs.readFile(`${x}/tasks.json`, "utf8").catch(() => ""));
+    return `${rep}\n@@TREE\n${tree}`;
+  };
+  const dir = `$d/data/${id}`;
+  const sh = `cat "${dir}/report.md"; echo; echo @@TREE; cat "${dir}/plan-tree.json" 2>/dev/null || cat "${dir}/tasks.json" 2>/dev/null; true`;
+  const out = await fmExec(a.h, local, sh, 20000);
+  const [text, plan = ""] = out.split(/^@@TREE\n/m);
+  const p = fmPlan(plan);
+  return { text, tree: p.tree, labels: p.labels ?? null, project: p.project || a.project, at: Date.now() };
+}
+function ensureBody(a, cx) {
+  const b = A.body[a.key];
+  if (b && (b.loading || Date.now() - b.at < EVERY)) return b;
+  A.body[a.key] = { ...(b ?? { text: "", tree: [] }), loading: true };
+  cx.spawn(async (cx) => {
+    try { A.body[a.key] = await loadBody(a); } catch (e) { A.body[a.key] = { text: "", tree: [], err: String(e?.message ?? e), at: Date.now() }; }
+    cx.notify();
+  });
+  return A.body[a.key];
+}
+async function convert(a, project) {
+  const proj = safe(project), id = safe(a.id);
+  if (!proj || !id) throw new Error("no project to convert into");
+  if (proj !== String(project)) throw new Error(`the project name "${project}" has characters a plan file name cannot hold; rename it in firstmate's project list (letters, digits, . _ -)`);
+  const local = async (d) => {
+    await fs.mkdir(`${d}/data/project-tasks`, { recursive: true });
+    await fs.writeFile(`${d}/data/project-tasks/${proj}.from`, id);
+    return "ok";
+  };
+  const sh = `mkdir -p "$d/data/project-tasks" && printf %s '${id}' > "$d/data/project-tasks/${proj}.from" && echo ok`;
+  await fmExec(a.h, local, sh, 15000);
+  fmRefresh();
+  A.at = 0;
+}
+
+// ------------------------------------------------------------ the branching tree
+const LEVEL = { epic: ["Epic", INFO], feature: ["Feature", "#b48ead"], sprint: ["Sprint", WARN], task: ["Task", OK], item: ["Work item", "#9aa3ad"] };
+const STATE = { done: ["Done", OK], doing: ["Working", OK], review: ["In review", INFO], blocked: ["Blocked", BAD], todo: ["Ready", INFO], backlog: ["Not started", "#9aa3ad"] };
+const PLURAL = { epic: "epics", feature: "features", sprint: "sprints", task: "tasks", item: "work items" };
+// Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
+// open/closed rows apart. Epics and features start open; click a row to open or close its branch.
+export function planTree(t, items, ns, labels = null) {
+  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
+  const plural = (l) => (labels?.[l] ? `${labels[l].toLowerCase()}s` : PLURAL[l]);
+  const kids = new Map();
+  const ids = new Set(items.map((x) => x.id));
+  for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
+  const open = (A.open[ns] ??= {});
+  const isOpen = (x) => open[x.id] ?? (x.level === "epic");
+  const roll = new Map();
+  const count = (x) => {
+    const c = kids.get(x.id) ?? [];
+    let r;
+    if (x.level === "task" || !c.length) r = { n: 1, d: x.status === "done" ? 1 : 0 };
+    else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
+    roll.set(x.id, r);
+    return r;
+  };
+  const roots = kids.get("") ?? [];
+  roots.forEach(count);
+  if (kids.size) for (const x of items) if (x.level === "item") count(x);
+  const rows = [];
+  const walk = (x, guides, last, depth) => {
+    rows.push({ x, lead: depth ? `${guides}${last ? "└─ " : "├─ "}` : "", depth });
+    if (!isOpen(x)) return;
+    const c = kids.get(x.id) ?? [];
+    c.forEach((y, i) => walk(y, depth ? `${guides}${last ? "   " : "│  "}` : "", i === c.length - 1, depth + 1));
+  };
+  roots.forEach((x) => walk(x, "", true, 0));
+  const totals = Object.fromEntries(Object.keys(LEVEL).map((l) => [l, items.filter((x) => x.level === l).length]));
+  const all = roots.reduce((s, x) => ({ n: s.n + (roll.get(x.id)?.n ?? 0), d: s.d + (roll.get(x.id)?.d ?? 0) }), { n: 0, d: 0 });
+  const setAll = (v) => (_e, cx) => { for (const x of items) open[x.id] = v; cx.notify(); };
+  const toLevel = (lv) => (_e, cx) => { const cut = Object.keys(LEVEL).indexOf(lv); for (const x of items) open[x.id] = Object.keys(LEVEL).indexOf(x.level) < cut; cx.notify(); };
+  const row = ({ x, lead }) => {
+    const c = kids.get(x.id) ?? [];
+    const color = LEVEL[x.level]?.[1] ?? t.dim, label = name(x.level);
+    const [stLabel, stColor] = STATE[x.status] ?? STATE.backlog;
+    const r = roll.get(x.id) ?? { n: 0, d: 0 };
+    const has = c.length > 0;
+    return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
+      .hover((s) => s.bg(t.hover)).when(has, (el) => el.cursor_pointer().on_click((_e, cx) => { open[x.id] = !isOpen(x); cx.notify(); }))
+      .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
+      .child(div().flex_none().w(T.icon.row).child(has ? iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row) : div()))
+      .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(x.level === "epic" ? T.text.base : T.text.sm)
+        .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
+        .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
+      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
+      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
+      .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
+        .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
+  };
+  return v_flex().gap(T.sp.md)
+    .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => `${totals[l]} ${plural(l)}`).join(" · ")))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} tasks done`))
+      .child(div().flex_1())
+      .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
+      .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
+      .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
+    .child(card(t, `mp-pt-${ns}`).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)));
+}
+
+// ------------------------------------------------------------ the plan as a map
+// A tactical map of a plan, drawn with the pictures from icons/plan/. Each top-level item is a ringed
+// Planet, its features are Space Stations in orbit, and every task is an Enemy Target ship beside its station:
+// untouched while not started, in a dogfight while it is being worked on, on a pulsing magenta ring with "!"
+// while blocked, and debris once it is done. Pressing a target lists its Ship's tasks.
+const ATTACK = BAD;
+const BLK = "#f062b0"; // blocked, waiting on the owner (its own colour; red is "under attack" here)
+const PIC = (n) => `mods/${MOD}/icons/plan/${n}.png`;
+const HULL = [[34, 29], [44, 31], [50, 26], [34, 36]];
+export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
+  const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
+  const kids = new Map();
+  const ids = new Set(items.map((x) => x.id));
+  const byId = new Map(items.map((x) => [x.id, x]));
+  for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
+  const tasksOf = (x) => (x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap(tasksOf));
+  const hot = (s) => s === "doing" || s === "review";
+  const sum = (x) => {
+    const ts = tasksOf(x);
+    const d = ts.filter((y) => y.status === "done").length, a = ts.filter((y) => hot(y.status)).length, b = ts.filter((y) => y.status === "blocked").length;
+    const state = a ? "attack" : b ? "blocked" : ts.length && d === ts.length ? "done" : d ? "part" : "idle";
+    return { n: ts.length, d, a, b, state };
+  };
+  const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
+  const S = (A.map ??= {});
+  const sel = S[ns] ?? null;
+  const short = (x) => { const m = /(\d+)$/.exec(String(x.id)); return m ? m[1] : ""; };
+  const path = (x) => { const out = []; for (let p = byId.get(x.parent); p; p = byId.get(p.parent)) out.unshift(`${name(p.level)} ${short(p)}`); return out.join(" \u203a "); };
+  const roots = kids.get("") ?? [];
+  const allTasks = items.filter((x) => x.level === "task");
+  const attacked = allTasks.filter((x) => hot(x.status));
+  const done = allTasks.filter((x) => x.status === "done").length;
+  const selShip = sel ? byId.get(byId.get(sel)?.parent) : null;
+
+  // ---- geometry: one cell for each Planet
+  // The real width comes from the probe below (sizes arrive in window units: divide by the app zoom).
+  const SW = (A.mapW ??= {});
+  W = Math.max(360, Math.floor(SW[ns] ?? W * 0.85));
+  const cols = W >= 1560 ? 3 : W >= 900 ? 2 : 1;
+  const cw = Math.floor(W / cols), ch = 520;
+  const H = Math.ceil(roots.length / cols) * ch;
+  const rx = Math.min(cw * 0.33, 250), ry = 150;
+  const els = [];
+  const at = (el, x, y, w, h) => el.absolute().left(Math.round(x - w / 2)).top(Math.round(y - h / 2)).w(w).h(h);
+
+  // One target, whatever level its parent is (a station's task, or a planet's own task in a plan
+  // with only epics and tasks). A blocked task is its own object: the hull on a pulsing magenta ring with a "!".
+  const target = (x, tx, ty, ti) => {
+    const n = (kids.get(x.id) ?? []).length;
+    const hull = n >= 6 ? 3 : n === 5 ? 2 : n === 4 ? 1 : 0;
+    const isDone = x.status === "done", isHot = hot(x.status), isBlk = x.status === "blocked", isSel = sel === x.id;
+    const [w, h] = isHot ? [58, 42] : isDone ? [36, 32] : HULL[hull];
+    const stl = isHot ? "Under attack" : isBlk ? "Blocked: waiting on you" : (STATE[x.status] ?? STATE.backlog)[0];
+    if (isBlk) els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, w + 18, h + 16));
+    if (isSel || isHot) els.push(at(div().rounded_full().border_1().border_color(isSel ? "#ffffff" : ATTACK).bg(isHot ? `${ATTACK}26` : "#ffffff14"), tx, ty, w + 12, h + 12));
+    els.push(at(div().id(`mp-pm-${ns}-t-${x.id}`).cursor_pointer()
+      .tooltip(`${x.title}\n${stl} \u00b7 ${path(x)}${n ? ` \u00b7 ${n} ${n === 1 ? "target" : "targets"}` : ""}`)
+      .on_click((_e, cx) => { S[ns] = isSel ? null : x.id; cx.notify(); })
+      .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
+      .child(div().absolute().left(0).top(0).w(w).h(h)
+        .when(isHot, (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 }))
+        .child(image(PIC(isHot ? "dogfight" : isDone ? "debris" : `enemy-${hull}`)).w(w).h(h))), tx, ty, w, h));
+    if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
+      .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
+  };
+  roots.forEach((p, pi) => {
+    const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
+    const r = sum(p), [label, color] = LOOK[r.state];
+    els.push(at(div().rounded_full().border_1().border_color("#ffffff12"), cx0, cy0, Math.round(rx * 2), ry * 2));
+    els.push(at(div().id(`mp-pm-${ns}-p-${p.id}`).tooltip(`${p.title}\n${label}: ${r.d} of ${r.n} tasks done${r.a ? `, ${r.a} being worked on` : ""}${r.b ? `, ${r.b} blocked (waiting on you)` : ""}`)
+      .child(image(PIC("planet")).w(138).h(96)), cx0, cy0, 138, 96));
+    els.push(at(v_flex().items_center()
+      .child(div().max_w(cw - 40).truncate().text_size(T.text.sm).font_semibold().text_color("#e8eef7").child(p.title))
+      .child(div().text_size(T.text.xs).text_color(color).child(`${label} \u00b7 ${r.d}/${r.n}`))
+      .when(r.b > 0, (e) => e.child(div().px(T.sp.sm).rounded(T.r.chip).bg(`${BLK}33`).border_1().border_color(BLK).text_size(T.text.xs).font_medium().text_color("#ffd6ec")
+        .child(`! ${r.b} blocked \u00b7 waiting on you`))), cx0, cy0 + (r.b > 0 ? 80 : 70), cw - 40, r.b > 0 ? 56 : 36));
+    const direct = (kids.get(p.id) ?? []).filter((x) => x.level === "task");
+    const ringA = (kids.get(p.id) ?? []).some((x) => x.level !== "task") ? 0.6 : 1;
+    direct.forEach((x, ti) => {
+      const span = ringA < 1 ? 200 : 360, a0d = ringA < 1 ? -190 : -90;
+      const ta = ((a0d + ((ti + (ringA < 1 ? 0.5 : 0)) * span) / Math.max(1, direct.length)) * Math.PI) / 180;
+      target(x, cx0 + rx * ringA * Math.cos(ta), cy0 + ry * ringA * Math.sin(ta), ti);
+    });
+    const st = (kids.get(p.id) ?? []).filter((x) => x.level !== "task");
+    let a0 = -90;
+    const near = (a) => Math.abs((((a - 90) % 360) + 540) % 360 - 180) < 28;
+    for (let k = 0; k < 6 && st.some((_s, i) => near(a0 + (i * 360) / st.length)); k++) a0 += 180 / Math.max(2, st.length) / 1.5;
+    st.forEach((s, si) => {
+      const ang = ((a0 + (si * 360) / st.length) * Math.PI) / 180;
+      const sx = cx0 + rx * Math.cos(ang), sy = cy0 + ry * Math.sin(ang);
+      const sr = sum(s), [slabel, scolor] = LOOK[sr.state];
+      const ts = tasksOf(s);
+      const ring = ts.length > 8 ? 66 : 54;
+      ts.forEach((x, ti) => {
+        const ta = ((-90 + (ti * 360) / ts.length) * Math.PI) / 180;
+        target(x, sx + ring * Math.cos(ta), sy + ring * 0.82 * Math.sin(ta), ti);
+      });
+      els.push(at(div().id(`mp-pm-${ns}-s-${s.id}`).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC("station")).w(46).h(43)), sx, sy, 46, 43));
+      els.push(at(h_flex().justify_center().child(h_flex().max_w(190).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
+        .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
+        .child(div().truncate().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
+        .child(div().flex_none().text_size(T.text.xs).text_color(scolor).child(`${sr.d}/${sr.n}`))
+        .when(sr.b > 0, (e) => e.child(div().flex_none().text_size(T.text.xs).font_medium().text_color(BLK).child(`! ${sr.b} blocked`)))), sx, sy + ring + 30, 230, 18));
+    });
+  });
+
+  // Items firstmate holds for the owner's call that are not in this plan (its work queue): drawn as
+  // blocked targets in a strip under the sky, so this map's blocked count is the project's, as on the dashboard.
+  const held = arr(extra?.held);
+  let HH = 0;
+  if (held.length) {
+    HH = 150;
+    els.push(div().absolute().left(16).top(H + 10).text_size(T.text.xs).font_medium().text_color("#ffd6ec")
+      .child(`Held by firstmate for your call \u00b7 not in this plan \u00b7 ${held.length}`));
+    const step = Math.max(150, Math.min(240, Math.floor((W - 32) / held.length)));
+    held.forEach(({ x, p }, i) => {
+      const tx = 16 + step * i + step / 2, ty = H + 70;
+      els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, 52, 46));
+      els.push(at(div().id(`mp-pm-${ns}-h-${i}`).cursor_pointer().tooltip(`${x.title}\nBlocked: held by firstmate for your call (${p.name})\nClick to open Decisions`)
+        .on_click(() => setShared("mp.view", { kind: "decisions", slug: p.slug }))
+        .child(image(PIC("enemy-0")).w(34).h(29)), tx, ty, 34, 29));
+      els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + 19, ty - 15, 16, 16));
+      els.push(at(h_flex().justify_center().child(div().max_w(step - 12).truncate().px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").text_size(T.text.xs).text_color("#ffd6ec").child(x.title)), tx, ty + 36, step - 8, 18));
+    });
+  }
+  const nBlk = allTasks.filter((x) => x.status === "blocked").length + held.length;
+  const legendItem = (pic, w, h, label) => h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(image(PIC(pic)).w(w).h(h)).child(label);
+  const legend = h_flex().gap(T.sp.lg).items_center().flex_wrap()
+    .child(legendItem("planet", 30, 21, name("epic")))
+    .child(legendItem("station", 22, 21, name("feature")))
+    .child(legendItem("enemy-1", 28, 20, "Target not reached"))
+    .child(legendItem("dogfight", 34, 25, "Under attack"))
+    .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted)
+      .child(div().relative().w(30).h(24).child(div().absolute().left(0).top(0).w(30).h(24).rounded_full().border_2().border_color(BLK).bg(`${BLK}40`))
+        .child(div().absolute().left(2).top(2).child(image(PIC("enemy-0")).w(26).h(20))))
+      .child("Blocked: waiting on you"))
+    .child(legendItem("debris", 24, 21, "Destroyed (done)"));
+
+  const taskRow = (x, withPath) => {
+    const [stLabel, stColor] = hot(x.status) ? ["Under attack", ATTACK] : STATE[x.status] ?? STATE.backlog;
+    return h_flex().id(`mp-pm-${ns}-r-${x.id}`).min_h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
+      .when(sel === x.id, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { S[ns] = sel === x.id ? null : x.id; cx.notify(); })
+      .child(div().flex_none().size(T.dot).rounded_full().bg(stColor))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(x.title))
+      .when(withPath, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(path(x))))
+      .child(div().flex_none().w(96).text_size(T.text.xs).text_color(stColor).child(stLabel));
+  };
+
+  return v_flex().gap(T.sp.lg)
+    .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} targets destroyed`))
+      .child(div().text_size(T.text.sm).font_medium().text_color(nBlk ? BLK : t.dim).child(nBlk ? `${nBlk} blocked, waiting on you${held.length ? ` (${nBlk - held.length} in this plan, ${held.length} held by firstmate)` : ""}` : "Nothing blocked"))
+      .when(Boolean(extra?.readAt), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`read ${extra.readAt}${extra.src ? ` \u00b7 ${extra.src}` : ""}`)))
+      .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : "Nothing under attack right now"))
+      .child(div().flex_1())
+      .child(legend))
+    .child(div().id(`mp-pm-${ns}-probe`).w_full().h(1).on_size_change((size, cx) => {
+      const w = Math.floor(size.width / (settings().zoom || 1));
+      if (Math.abs(w - (SW[ns] ?? 0)) > 6) { SW[ns] = w; cx.notify(); }
+    }))
+    .child(div().id(`mp-pm-${ns}-sky`).relative().flex_none().w(W).h(H + HH).rounded(T.r.panel).overflow_hidden().bg("#060a14").border_1().border_color(t.border).children(els))
+    .when(Boolean(selShip), (el) => el.child(card(t, `mp-pm-${ns}-sel`).py(T.sp.sm).px(T.sp.xs)
+      .child(div().px(T.sp.md).py(T.sp.xs).text_size(T.text.xs).font_medium().text_color(t.muted).child(`${path(byId.get(sel))} \u00b7 ${selShip.title}`))
+      .children(tasksOf(selShip).map((y) => taskRow(y, false)))))
+    .when(attacked.length > 0, (el) => el.child(card(t, `mp-pm-${ns}-now`).py(T.sp.sm).px(T.sp.xs)
+      .child(div().px(T.sp.md).py(T.sp.xs).text_size(T.text.xs).font_medium().text_color(ATTACK).child("UNDER ATTACK NOW"))
+      .children(attacked.map((y) => taskRow(y, true)))));
+}
+
+// ------------------------------------------------------------ the report, as plain reading text
+function reportText(t, text) {
+  const lines = String(text ?? "").split("\n").slice(0, 1500);
+  const out = [];
+  for (const [i, raw] of lines.entries()) {
+    const l = raw.replace(/\s+$/, "");
+    const id = `mp-art-l-${i}`;
+    if (!l) { out.push(div().id(id).h(T.sp.sm)); continue; }
+    const hd = /^(#{1,4})\s+(.*)$/.exec(l);
+    if (hd) { out.push(div().id(id).pt(T.sp.md).text_size(hd[1].length === 1 ? T.text.xl : hd[1].length === 2 ? T.text.lg : T.text.base).font_semibold().whitespace_normal().child(hd[2])); continue; }
+    if (/^\s*\|/.test(l)) {
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue;
+      out.push(div().id(id).pl(T.sp.md).font_family("JetBrains Mono").text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(l.replace(/^\s*\|\s*|\s*\|\s*$/g, "").replace(/\s*\|\s*/g, "  ·  ")));
+      continue;
+    }
+    const b = /^(\s*)(?:[-*]|\d+\.)\s+(.*)$/.exec(l);
+    const clean = (s) => s.replace(/\*\*(.+?)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+    if (b) { out.push(h_flex().id(id).pl(T.sp.md + Math.min(3, Math.floor(b[1].length / 2)) * T.sp.lg).gap(T.sp.md).items_start()
+      .child(div().flex_none().text_size(T.text.sm).text_color(t.dim).child("•")).child(div().flex_1().min_w(0).text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().child(clean(b[2])))); continue; }
+    out.push(div().id(id).text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().child(clean(l)));
+  }
+  return v_flex().gap(T.sp.xxs).children(out);
+}
+
+// ------------------------------------------------------------ view
+export function artifactsView(ws, t, cx) {
+  if (!A.at && !A.busy) cx.spawn(async (cx) => { await loadArtifacts(); cx.notify(); });
+  const v = view();
+  if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
+  const list = A.list;
+  if (!list.length) return empty(t, A.at ? "No plans or reports yet. A plan appears here when a worker finishes one." : "Loading plans…");
+  if (A.wantPlan) {
+    const want = A.wantPlan; A.wantPlan = false;
+    let w = null;
+    if (typeof want === "string") {
+      const [nm, mc] = want.toLowerCase().split("@");
+      const of = list.filter((x) => String(x.planOf ?? "").toLowerCase() === nm);
+      w = of.find((x) => (mc ? String(x.h.machine ?? "").toLowerCase().includes(mc) : !x.h.machine)) ?? of[0] ?? null;
+    }
+    w ??= list.find((x) => x.planOf) ?? list.find((x) => x.hasTree);
+    if (w) A.sel = w.key;
+  }
+  const a = list.find((x) => x.key === A.sel) ?? list[0];
+  const body = ensureBody(a, cx);
+  const wide = ws.contentW() >= 900;
+  const pick = (x) => (_e, cx) => { A.sel = x.key; A.tab = "plan"; cx.notify(); };
+  const item = (x) => v_flex().id(`mp-art-i-${x.key.replace(/[^A-Za-z0-9]/g, "-")}`).px(T.sp.md).py(T.sp.sm).gap(T.sp.xxs).rounded(T.r.ctrl).cursor_pointer()
+    .when(x.key === a.key, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover)).on_click(pick(x))
+    .child(div().text_size(T.text.sm).font_medium().truncate().child(x.title))
+    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child([x.project || null, where(x.h), String(x.mtime).slice(0, 10),
+      x.planOf ? `plan of ${x.planOf}` : x.hasTree || x.hasTasks ? "has a breakdown" : "no breakdown"].filter(Boolean).join(" · ")));
+  const project = body.project || a.project;
+  if (!demo() && Date.now() - (A.fmpAt ?? 0) > 3000) { A.fmpAt = Date.now(); cx.spawn(async (cx) => { try { A.fmp = await fmProjects(); A.fmpRead = Date.now(); } catch {} cx.notify(); }); }
+  const base = (p) => String(p?.dir ?? "").split("/").pop();
+  const projs = project ? arr(A.fmp).filter((p) => p.fm && base(p) === project) : [];
+  const own = a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
+  const tree = own ? own.tree : arr(body.tree);
+  const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
+  const extra = { held: projs.length ? taskSets(projs).blocked.filter(({ x }) => x.hold != null) : [],
+    readAt: own ? hms(A.fmpRead) : hms(body.at), src: own ? `${project}'s plan, as the dashboard counts it` : "this report's breakdown file" };
+  const n = tree.length;
+  const busy = A.converting === a.key;
+  const doConvert = (_e, cx) => {
+    if (busy) return;
+    A.converting = a.key; cx.notify();
+    cx.spawn(async (cx) => {
+      try { await convert(a, project); a.planOf = project; toast("Converted", `${project} now uses this plan's breakdown. Its Tasks and Epics pages update within a minute.`, "success"); }
+      catch (e) { toast("Could not convert", String(e?.message ?? e), "error"); }
+      A.converting = null; cx.notify();
+    });
+  };
+  const tab = (key, label) => div().id(`mp-art-tab-${key}`).px(T.sp.md).h(T.h.btnSm).rounded(T.r.ctrl).cursor_pointer().text_size(T.text.sm).font_medium()
+    .when(A.tab === key, (el) => el.bg(t.hover).text_color(t.foreground)).when(A.tab !== key, (el) => el.text_color(t.muted))
+    .child(h_flex().h_full().items_center().child(label)).on_click((_e, cx) => { A.tab = key; cx.notify(); });
+  const detail = v_flex().flex_1().min_w(0).gap(T.sp.lg)
+    .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([project ? `Project ${project}` : "No project named", where(a.h), a.id].join(" · "))))
+      .child(tab("plan", "Plan"))
+      .child(tab("tree", n ? `Breakdown · ${n}` : "Breakdown"))
+      .child(tab("map", "Map"))
+      .when(n > 0 && Boolean(project), (el) => el.child(a.planOf === project
+        ? h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK).child(iconEl("check-circle", OK, T.icon.row)).child(`This is ${project}'s plan`)
+        : button(t, "mp-art-convert", busy ? "Converting…" : body.labels?.epic ? `Convert to ${body.labels.epic.toLowerCase()}s and tasks` : "Convert to epics and tasks", doConvert, { primary: true, small: true }))))
+    .when(Boolean(body.err), (el) => el.child(empty(t, `Could not read this plan: ${body.err}`)))
+    .when(!body.err && body.loading && !body.text, (el) => el.child(empty(t, "Loading…")))
+    .when(!body.err && A.tab === "plan" && Boolean(body.text), (el) => el.child(card(t, "mp-art-text").p(T.pad.cardRoomy).child(reportText(t, body.text))))
+    .when(!body.err && !body.loading && n === 0, (el) => el.child(h_flex().px(T.pad.card).py(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(`${WARN}1f`).border_1().border_color(WARN)
+      .child(iconEl("alert", WARN, T.icon.row)).child(div().text_size(T.text.sm).child(`This report has no breakdown (no plan-tree.json or tasks.json in data/${a.id} on ${where(a.h)}), so it has no tree and no map.`))))
+    .when(!body.err && A.tab === "map" && n > 0, (el) => el.child(planMap(t, tree, `m:${a.key}`, own?.labels ?? body.labels, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
+    .when(!body.err && A.tab === "map" && n === 0 && extra.held.length > 0, (el) => el.child(planMap(t, [], `m:${a.key}`, null, wide ? ws.contentW() - 344 : ws.contentW(), extra)))
+    .when(!body.err && A.tab === "tree", (el) => el.child(n ? planTree(t, tree, `a:${a.key}`, own?.labels ?? body.labels)
+      : empty(t, "This one has no breakdown yet. Ask firstmate to break it into epics, features, sprints, tasks and work items.")));
+  const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
+  return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
+}

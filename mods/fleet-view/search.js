@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, run } from "herdr";
 import {
-  listProjects, loadProject, loadEvents, loadMachines, loadSecrets, selectProject, openVm, openSecrets, openClipboard, showCenter,
+  listAllProjects, listProjects, loadProject, loadEvents, loadMachines, loadSecrets, selectProject, openVm, openSecrets, openClipboard, showCenter,
   tile, iconEl, TASK_EN, TASK_COLOR, fmtTime, clear, colorFor, scrollY,
 } from "./lib.js";
 import { loadClips } from "./clipboard.js";
@@ -17,7 +17,7 @@ let cache = null;
 export async function buildIndex() {
   if (cache && Date.now() - cache.at < TTL) return cache.items;
   const items = [];
-  const projects = await listProjects();
+  const projects = await listAllProjects();
   for (const p of projects) {
     items.push({ kind: "project", title: p.name, sub: p.desc || `${p.machines.length} machines · ${p.agents.length} agents`, hay: `${p.name} ${p.desc ?? ""}`, p });
     const full = await loadProject(p.slug);

@@ -8,16 +8,20 @@
 //           error, compact, commit), with duration and outcome when the tool result arrives
 //   days    tokens per local day, per agent and provider ([input, output, cache read, cache write])
 //   models  tokens per agent and model; tools: tool use counts; errors per day
-// Sessions are attributed to agents by the first prompt (startAgent writes `You are agent "<name>"`).
-// A bounded summary is kept per project in <fleet home>/screen/projects/<slug>/activity-cache.json, so a restart
+// Sessions are attributed to agents by the first prompt (startAgent writes `You are agent "<name>"`)
+// or by their `fm/<worker>` branch.
+// A bounded summary is kept per project in .gen/activity-cache-<slug>.json, so a restart
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
-import { demo, fleetctlBin, projectDir, readJson, centerShown, view, MOD, repeat } from "./lib.js";
+import { demo, fleetctlBin, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome } from "./lib.js";
 import { demoActivity } from "./demo.js";
 
-const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 1;
+// VER 2 rebuilds every cache once, so sessions stored as "unknown" are read again with the
+// firstmate branch rule below (claudeLine).
+const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 2;
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/.gen`;
+const normDir = (p) => String(p ?? "").replace(/\\/g, "/").replace(/^\/([a-zA-Z])\//, (_m, d) => `${d.toUpperCase()}:/`).replace(/\/+$/, "");
 const A = (globalThis.__fvActivity ??= { P: {}, seen: null, busy: 0, lastFull: 0, polls: 0, err: null, ver: 0, savedAt: {}, dirty: {}, dirs: {}, agents: {} });
 
 // ------------------------------------------------------------ helpers
@@ -154,7 +158,23 @@ function agentOf(P, f) {
   if (f.agent) return f.agent;
   if (f.parent) { const par = Object.values(P.files).find((x) => x.sid === f.parent && x.agent); if (par) return (f.agent = par.agent); }
   const list = A.agents[f.slug] ?? [];
-  return list.length === 1 ? list[0] : "unknown";
+  // Not for a firstmate project: its one listed worker is just the one running now, and older
+  // sessions in its folders are named from their branch instead (claudeLine).
+  return list.length === 1 && !String(f.slug).startsWith("herdr-fm-") ? list[0] : "unknown";
+}
+// A firstmate worker works on the branch fm/<worker id>, and Claude Code writes the branch on every
+// log line, so a session is named after its worker from the log itself.
+const FM_BRANCH = /^fm\/([A-Za-z0-9][A-Za-z0-9_.-]*)$/;
+function branchAgent(P, f, branch) {
+  if (f.parent || f.agentBy === "branch" || typeof branch !== "string") return;
+  const m = FM_BRANCH.exec(branch);
+  if (!m || f.agent === m[1]) { if (m) f.agentBy = "branch"; return; }
+  const old = f.agent ?? null;
+  f.agent = m[1]; f.agentBy = "branch";
+  if (f.sid) {
+    for (const it of P.items) if (it.s === f.sid && (it.a === old || it.a === "unknown")) it.a = m[1];
+    if (P.sessions[f.sid]) P.sessions[f.sid].a = m[1];
+  }
 }
 function push(P, f, item) {
   item.a = agentOf(P, f);
@@ -204,7 +224,6 @@ function startTool(P, f, t, kl, id, name) {
     item._pid = id;
     const pend = (f.pending ??= {});
     pend[id] = item;
-    // Tool calls that never got a result (interrupted sessions) must not pile up: keep the newest 100.
     const ids = Object.keys(pend);
     if (ids.length > 100) for (const k of ids.slice(0, ids.length - 100)) delete pend[k];
   }
@@ -214,6 +233,7 @@ function claudeLine(P, f, j) {
   const t = Date.parse(j.timestamp);
   if (!Number.isFinite(t)) return;
   if (j.sessionId && !f.sid) f.sid = j.sessionId;
+  if (j.gitBranch && f.agentBy !== "branch") branchAgent(P, f, j.gitBranch);
   if (j.type === "user" && j.message) {
     const c = j.message.content;
     if (typeof c === "string" || (Array.isArray(c) && c.some((b) => b?.type === "text"))) {
@@ -327,7 +347,7 @@ function codexLine(P, f, j) {
     }
   }
 }
-const codexToolName = (name, args) => {
+const codexToolName = (name, _args) => {
   if (["shell", "shell_command", "exec_command", "local_shell", "container.exec", "unified_exec"].includes(name)) return "shell";
   return String(name).includes("__") ? "MCP" : name;
 };
@@ -342,9 +362,11 @@ function ingestLine(P, f, line) {
 const ingest = (P, f, text) => { for (const line of String(text).split("\n")) ingestLine(P, f, line); };
 
 // ------------------------------------------------------------ cache (per project)
-const cachePath = (slug) => `${projectDir(slug)}/activity-cache.json`;
+// Every project's cache lives in .gen (fs writes into project folders are outside the mod's granted write root).
+const cachePath = (slug) => `${genDir()}/activity-cache-${String(slug).replace(/[^A-Za-z0-9._-]+/g, "-")}.json`;
 async function project(slug) {
-  if (A.P[slug]) return A.P[slug];
+  if (A.P[slug] && A.P[slug].v === VER) return A.P[slug];
+  if (A.P[slug]) delete A.P[slug];
   const c = await readJson(cachePath(slug), null);
   const P = c && c.v === VER ? { ...newProject(), ...c } : newProject();
   // Running tools keep their place in the timeline: re-link them to their files.
@@ -365,12 +387,16 @@ function trim(P) {
 async function save(slug) {
   const P = A.P[slug];
   if (!P) return;
-  // Pending tool calls remember their file so they can be finished after a restart.
   for (const [path, f] of Object.entries(P.files)) for (const it of Object.values(f.pending ?? {})) it._f = path;
   const files = Object.fromEntries(Object.entries(P.files).map(([k, f]) => [k, { ...f, pending: undefined, lastPrompt: undefined }]));
   const out = { ...P, files };
-  await fs.mkdir(projectDir(slug), { recursive: true }).catch(() => {});
-  await fs.writeFile(cachePath(slug), JSON.stringify(out)).then(() => { A.savedAt[slug] = Date.now(); A.dirty[slug] = false; }).catch((e) => { A.err = `save: ${e?.message ?? e}`; });
+  try {
+    let text;
+    try { text = JSON.stringify(out); } catch (e) { A.savedAt[slug] = Date.now(); A.err = `save: ${e?.message ?? e}`; return; }
+    await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
+    await fs.writeFile(cachePath(slug), text);
+    A.savedAt[slug] = Date.now(); A.dirty[slug] = false;
+  } catch (e) { A.savedAt[slug] = Date.now(); A.err = `save: ${e?.message ?? e}`; }
 }
 
 // ------------------------------------------------------------ polling
@@ -401,7 +427,37 @@ async function poll(projects, full) {
     if (f.prov === "codex" && !full && (f.mt ?? 0) < recent && f.off > 0) continue;
     known.push({ p: path, off: f.off ?? 0, prov: f.prov, slug });
   }
-  const req = { cap: CAP, full, days: KEEP_DAYS, projects: sessionProjects(projects), known, seen: Object.keys(A.seen) };
+  // A firstmate project's workers run in the project's own clone and in separate working copies,
+  // so those folders are watched too and each worker's sessions are named after it.
+  const wtAgent = {};
+  const fmLocal = (await fmHomes().catch(() => [])).filter((h) => !h.machine).map((h) => h.home);
+  const reqProjects = projects.flatMap((p) => {
+    if (!p.fm && !p.herdr) return sessionProjects([p]);
+    const out = p.path ? [{ slug: p.slug, dir: String(p.path) }] : [];
+    if (p.fmMachine) return out;
+    const seenDir = new Set(out.map((x) => normDir(x.dir).toLowerCase()));
+    const add = (d) => { const w = normDir(d); if (w && !seenDir.has(w.toLowerCase())) { seenDir.add(w.toLowerCase()); out.push({ slug: p.slug, dir: w }); } };
+    if (p.fm) add(p.dir);
+    else {
+      const home = fmLocal.find((h) => h.split("/").pop().toLowerCase() === String(p.name ?? "").toLowerCase());
+      if (home) add(home);
+      else if (p.dir && !/^(?:[a-zA-Z]:)?[\\/](?:users|home)[\\/][^\\/]+[\\/]?$/i.test(normDir(p.dir))) add(p.dir);
+    }
+    for (const a of p.agents ?? []) {
+      if (!a.wt) continue;
+      const w = normDir(a.wt);
+      wtAgent[w.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()] = a.name;
+      add(w.split("/").slice(0, -2).join("/"));
+    }
+    return out;
+  });
+  const esc = (x) => String(x ?? "").replace(/[^a-zA-Z0-9]/g, "-").toLowerCase();
+  for (const r of (await readJson(`${fleetHome()}/fm-remote-workers.json`, [])) ?? []) {
+    const p = projects.find((x) => x.fm && !x.fmMachine && String(x.dir ?? "").split("/").pop() === r.project);
+    if (!p || !r.machine || !r.cwd) continue;
+    wtAgent[esc(r.cwd)] = r.name;
+  }
+  const req = { cap: CAP, full, days: KEEP_DAYS, projects: reqProjects, known, seen: Object.keys(A.seen) };
   await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
   const reqPath = `${genDir()}/activity-req.json`, respPath = `${genDir()}/activity-resp.txt`;
   await fs.writeFile(reqPath, JSON.stringify(req));
@@ -432,7 +488,8 @@ async function poll(projects, full) {
           f = P.files[h.p] = { off: 0, prov: h.prov, slug: h.slug, sid: h.prov === "claude" && !parent ? String(h.p).split(/[\\/]/).pop().replace(/\.jsonl$/, "") : null, parent };
         }
         f.slug = h.slug;
-        if ((f.off ?? 0) !== h.off) continue; // stale answer: read again next time
+        if (!f.agent && !f.parent) { const dn = String(h.p).split(/[\\/]/).slice(-2, -1)[0]?.toLowerCase(); if (dn && wtAgent[dn]) { f.agent = wtAgent[dn]; f.agentBy = "wt"; } }
+        if ((f.off ?? 0) !== h.off) continue;
         cur = { P, f, h };
       } else if (tag === "@@HVC") {
         A.seen[h.p] = h.cwd; seenNew = true;
@@ -467,7 +524,6 @@ async function writeDebug(ms) {
 
 const visible = () => { const k = view().kind; return centerShown() === "mp-view" && (k === "project" || k === "dashboard"); };
 // Started once by the center view. getProjects() returns the project list it already loads.
-// The newest caller owns the timer (a reloaded view replaces the old one; state in globalThis may outlive it).
 export function startActivity(cx, getProjects) {
   const owner = (A.owner = {});
   A.lastFull = 0;
@@ -497,18 +553,16 @@ export function startActivity(cx, getProjects) {
         if (res.changed) { A.ver++; A.err = A.err?.startsWith("helper") ? null : A.err; }
         for (const slug of Object.keys(A.P)) if (A.dirty[slug] && (!res.more || Date.now() - (A.savedAt[slug] ?? 0) > 60000) && Date.now() - (A.savedAt[slug] ?? 0) > 30000) await save(slug);
         if (A.polls <= 3 || res.changed || full) await writeDebug(Date.now() - t0);
-      } catch (e) { A.err = String(e?.message ?? e); }
+      } catch (e) { A.err = String(e?.message ?? e); fs.writeFile(`${genDir()}/activity-error.txt`, `${new Date().toISOString()}\n${String(e?.stack ?? e)}`).catch(() => {}); }
       A.busy = 0;
       const quiet = !(res.changed || res.more);
       A.quietAt = quiet ? Date.now() : 0;
       A.quietN = quiet ? (A.quietN ?? 0) + 1 : 0;
       if (res.changed) cx.notify();
-      // Backfilling a long history: continue right away instead of waiting for the next tick.
       if (res.more && A.owner === owner && visible()) cx.timer.after(600, (cx) => tick(cx, true));
     });
   };
   cx.timer.after(1500, (cx) => tick(cx, true));
-  // The old owner's timer cancels itself (it used to keep ticking, returning early, for ever).
   repeat(cx, 5000, (cx) => tick(cx, false), () => A.owner === owner);
 }
 export const activityVersion = () => A.ver;
@@ -516,7 +570,6 @@ export const activityError = () => A.err;
 
 // ------------------------------------------------------------ queries (UI)
 const projOf = (slug) => (demo() ? demoActivity(slug) : A.P[slug] ?? null);
-// Timeline items of an agent (or all agents with name null), newest first.
 export function actItems(slug, agent) {
   const P = projOf(slug);
   if (!P) return [];
@@ -526,7 +579,6 @@ export function actItems(slug, agent) {
 }
 export function actSession(slug, sid) { return projOf(slug)?.sessions?.[sid] ?? null; }
 const VERB = { read: "Reading", edit: "Editing", write: "Writing", search: "Searching", web: "Browsing", mcp: "Using", agent: "Running", tool: "Using", commit: "Committing" };
-// What the agent is doing right now: its latest tool call still waiting for a result (fresh).
 export function actCurrent(slug, agent) {
   const P = projOf(slug);
   if (!P) return null;
@@ -550,7 +602,6 @@ export function actCurrent(slug, agent) {
   }
   return null;
 }
-// Tokens of an agent (null = whole project): today, last 7 days, total (kept days), per model, per day.
 export function actTokens(slug, agent) {
   const P = projOf(slug);
   const res = { today: [0, 0, 0, 0], d7: [0, 0, 0, 0], total: [0, 0, 0, 0], models: {}, byDay: {}, prov: null, errorsToday: 0, has: false };
@@ -570,7 +621,6 @@ export function actTokens(slug, agent) {
   for (const [a, n] of Object.entries(P.errors[today] ?? {})) if (!agent || a === agent) res.errorsToday += n;
   return res;
 }
-// Usage in the shape `hp usage` returns (engine, input, output, cache_read, cache_write, sessions), or null.
 export function actUsage(slug, agent) {
   const P = projOf(slug);
   if (!P) return null;
@@ -580,7 +630,6 @@ export function actUsage(slug, agent) {
   return { engine: tk.prov === "codex" ? "codex" : "claude", input: tk.total[0], output: tk.total[1], cache_read: tk.total[2], cache_write: tk.total[3], sessions };
 }
 export const actHasData = (slug) => { const P = projOf(slug); return Boolean(P && (Object.keys(P.days).length || P.items.length)); };
-// Per-agent usage rows of a project (dashboard).
 export function actUsageRows(slug) {
   const P = projOf(slug);
   if (!P) return [];
@@ -588,7 +637,6 @@ export function actUsageRows(slug) {
   for (const by of Object.values(P.days)) for (const key of Object.keys(by)) names.add(key.split("\t")[0]);
   return [...names].map((n) => actUsage(slug, n)).filter(Boolean);
 }
-// Tokens per day over the last n days across projects, split by provider: [{ day, claude, codex }].
 export function actDays(slugs, n = 30) {
   const out = [];
   for (let i = n - 1; i >= 0; i--) out.push({ day: dayOf(Date.now() - i * 86400000), claude: 0, codex: 0 });
@@ -604,7 +652,6 @@ export function actDays(slugs, n = 30) {
   }
   return out;
 }
-// Most used tools over the last n days across projects: [[name, count]].
 export function actTools(slugs, n = 30, top = 6) {
   const since = dayOf(Date.now() - (n - 1) * 86400000), m = {};
   for (const slug of slugs) {

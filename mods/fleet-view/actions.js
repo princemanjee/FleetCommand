@@ -7,25 +7,27 @@ import { setShared, shared, run } from "herdr";
 import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
-  say,
+  say, openPath,
+  isEngineProject, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
+  askFirstmateStart, reqTime,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
 const center = () => showCenter("mp-view");
 
-// Runs an hp change (nothing in demo mode) and tells the result.
+// Runs an engine change (nothing in demo mode) and tells the result.
 async function change(args, opts, ok) {
   if (demo()) { toast(ok ?? "Done", "Demo mode: nothing was changed.", "success"); return true; }
   const r = await hp(args, opts);
-  if (!r.ok) { toast("Something went wrong", r.err, "error"); return false; }
+  // Say what failed instead of "Something went wrong"; a refusal (not this project kind) is info.
+  if (!r.ok) { toast(r.refused ? "Not available for this project" : ok ? `Failed: ${ok}` : "That did not work", r.err || "The engine gave no reason.", r.refused ? "info" : "error"); return false; }
   if (ok) toast(ok, "", "success");
   return true;
 }
 
 // Opens the chat composer of a project; with a name: filter to that agent and prefill "@name ".
 export function chatWith(slug, name) {
-  // Stay on the project's page you are on (an agent page keeps its agent).
   if (!(shared("mp.view")?.kind === "project" && shared("mp.view")?.slug === slug)) selectProject(slug);
   center();
   setShared("mp.chatGo", { name: name ?? null, text: name ? `@${name} ` : "", at: Date.now() });
@@ -79,9 +81,66 @@ async function machineActions({ name }) {
 }
 
 // ------------------------------------------------------------ project
+// Firstmate projects and Herdr spaces: their menus list what works for them, plus one line saying where the rest is done.
+const whyItem = (p) => ({ id: "why", title: projectKind(p).startsWith("fm-") ? "Tasks and workers are firstmate's" : "A plain Herdr space", icon: "alert",
+  sub: projectKind(p).startsWith("fm-") ? "why there is no New task, Pause, Rename…" : "no tasks or team here", go: () => toast(p.name, engineRefusal(p, p.name), "info") });
+const openDecisions = () => { setShared("mp.view", { kind: "decisions" }); center(); };
+function otherProjectActions(p) {
+  const slug = p.slug, fm = projectKind(p).startsWith("fm-");
+  const tab = (k, label, icon) => ({ id: `tab-${k}`, title: `Open ${label}`, icon, go: () => { selectProject(slug, k); center(); } });
+  const sp = projectSpace(p);
+  return {
+    title: p.name,
+    items: [
+      tab("overview", "overview", "layout"), tab("agents", "agents", "bot"),
+      ...(fm ? [tab("tasks", "tasks", "check-square"), tab("epics", "plan", "layers")] : []),
+      tab("machines", "machines", "server"), tab("activity", "activity", "activity"),
+      { id: "chat", title: fm ? "Message a worker" : "Message an agent", icon: "send", sub: "typed into its terminal", go: () => chatWith(slug) },
+      ...(sp ? [{ id: "space", title: "Show its terminals", icon: "terminal", sub: sp.name, go: () => { run("space.select", { id: sp.id }); showCenter("mp-terms"); } }] : []),
+      ...(fm ? [{ id: "decisions", title: "Decisions", icon: "check-circle", sub: "what firstmate asks you", go: openDecisions }] : []),
+      whyItem(p),
+    ],
+  };
+}
+function otherAgentActions(p, a) {
+  const slug = p.slug, name = a.name, live = liveAgent(p, name), fm = projectKind(p).startsWith("fm-");
+  const where = live?.remote ? hcAddress(p, name, live) : "";
+  return {
+    title: name,
+    items: [
+      { id: "open", title: "Open", icon: "bot", go: () => { selectProject(slug, "agents"); setShared("mp.openAgent", { slug, name, at: Date.now() }); center(); } },
+      ...(live ? [
+        { id: "term", title: "Show its terminal", icon: "terminal", sub: where || "in this window", go: () => { if (showAgentTerminal(p, name, live) && !live.remote) showCenter("mp-terms"); } },
+        { id: "chat", title: "Message it", icon: "send", sub: `@${name}, typed into its terminal`, go: () => chatWith(slug, name) },
+        { id: "stop", title: "Stop", icon: "square", danger: true, sub: `ends its terminal${where ? ` ${where}` : ""}`, go: async () => {
+          const err = await stopAgentTerminal(p, name, live);
+          if (err) toast(`Could not stop ${name}`, err, "error"); else { toast(`Stopped ${name}`, fm ? "firstmate sees it as finished." : "", "success"); fmRefresh(); }
+        } },
+      ] : fm ? [{ id: "start", title: "Ask firstmate to start it", icon: "play",
+        sub: a.startReq?.state === "pending" ? `requested ${reqTime(a.startReq)}, waiting` : "sends a start request", go: () => askFirstmateStart(p, a, "chose Start in the agent menu") }]
+        : [{ id: "start", title: "Start", icon: "play", sub: "not from here", go: () => toast(`${name} has ended`, `Open the Herdr space ${p.name} and start an agent in a new tab.`, "info") }]),
+      whyItem(p),
+    ],
+  };
+}
+function otherTaskActions(p, x) {
+  const slug = p.slug;
+  const pr = (x.links ?? []).find((l) => l.kind === "pr" && l.url);
+  return {
+    title: `#${x.id} ${x.title}`,
+    items: [
+      { id: "open", title: "Open", icon: "check-square", go: () => { selectProject(slug, "tasks"); center(); import("./taskpanel.js").then((m) => m.openTaskPanel(slug, x.id)); } },
+      ...(pr ? [{ id: "pr", title: "Open pull request", icon: "git-merge", sub: pr.url.replace(/^https?:\/\//, ""), go: () => openPath(pr.url).catch(() => toast("Could not open the link", pr.url, "error")) }] : []),
+      ...(x.hold || x.status === "blocked" ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
+      whyItem(p),
+    ],
+  };
+}
+
 async function projectActions({ slug }) {
   const p = await loadProject(slug);
   if (!p) return { title: slug, items: [] };
+  if (!isEngineProject(p)) return otherProjectActions(p);
   if (p.loose) return looseActions({ slug });
   const paused = p.status === "paused";
   const tab = (k, label, icon) => ({ id: `tab-${k}`, title: `Open ${label}`, icon, go: () => { selectProject(slug, k); center(); } });
@@ -114,6 +173,7 @@ async function agentActions({ slug, name }) {
   const p = await loadProject(slug);
   const a = p?.agents?.find((x) => x.name === name);
   if (!p || !a) return { title: name, items: [] };
+  if (!isEngineProject(p)) return otherAgentActions(p, a);
   if (p.loose) return looseActions({ slug });
   const live = liveAgent(p, name);
   const risk = riskOf(a);
@@ -126,19 +186,18 @@ async function agentActions({ slug, name }) {
       live
         ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => import("./supervisor.js").then((m) => { m.markManualStop(slug, name); run("terminal.kill", { terminal: live.address }); }) }
         : { id: "start", title: "Start", icon: "play", go: () => startAgent(p, a) },
-      ...(live ? [{ id: "term", title: "Jump to terminal", icon: "terminal", go: () => { run("agent.focus", { terminal: live.address }); showCenter("mp-terms"); } }] : []),
+      ...(live ? [{ id: "term", title: "Jump to terminal", icon: "terminal", go: () => showAgentTerminal(p, name, live) }] : []),
       { id: "risk", title: "Risk level", icon: "shield", sub: RISKS.find((r) => r[0] === risk)?.[1] ?? risk, children: async () => ({
         title: "Risk level",
         items: RISKS.map(([val, short, full]) => ({ id: val, title: short, sub: full, on: val === risk, icon: "shield",
           go: () => { if (val !== risk) change(["agent", "set", name], { p: slug, risk: val }, `${name}: ${full}`); } })),
       }) },
-      // Team lead: answers team messages, gets new epics to plan, "Lead" in the task form. One per project.
       leadOf(p) === name
         ? { id: "lead", title: "Team lead", icon: "users", sub: "this agent", on: true, go: () => toast(`${name} is the team lead`, "Set another agent as lead to change it.", "info") }
         : { id: "lead", title: "Set as lead", icon: "users", sub: `now ${leadOf(p) ?? "none"}`, go: () => change(["agent", "set", name], { p: slug, lead: "on" }, `${name} is now the team lead`) },
       { id: "rm", title: "Remove", icon: "x", danger: true, go: async () => {
-        if (live && !demo()) run("terminal.kill", { terminal: live.address });
-        await change(["agent", "rm", name], { p: slug }, `Removed ${name}`);
+        if (!(await change(["agent", "rm", name], { p: slug }, `Removed ${name}`)) || demo()) return;
+        if (live) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: live.address }); }
       } },
     ],
   };
@@ -149,6 +208,7 @@ async function taskActions({ slug, id }) {
   const p = await loadProject(slug);
   const x = p?.tasks?.find((y) => String(y.id) === String(id));
   if (!p || !x) return { title: `#${id}`, items: [] };
+  if (!isEngineProject(p)) return otherTaskActions(p, x);
   const tp = () => import("./taskpanel.js");
   const w = x.worktree?.branch ? x.worktree : null;
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
@@ -216,11 +276,11 @@ async function looseActions({ slug }) {
     items: [
       { id: "chat", title: "Chat", icon: "send", go: () => chatWith(slug) },
       { id: "access", title: "Machine access", icon: "server", go: () => { selectProject(slug, "overview"); center(); } },
-      ...(live ? [{ id: "stop", title: "Stop", icon: "square", danger: true, go: () => run("terminal.kill", { terminal: live.address }) }] : []),
+      ...(live ? [{ id: "stop", title: "Stop", icon: "square", danger: true, go: () => import("./supervisor.js").then((m) => { m.markManualStop(slug, a.name); run("terminal.kill", { terminal: live.address }); }) }] : []),
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rm", title: "Delete", icon: "x", danger: true, go: async () => {
-        if (live && !demo()) run("terminal.kill", { terminal: live.address });
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${a.name}`)) || demo()) return;
+        if (live) { import("./supervisor.js").then((m) => m.markManualStop(slug, a.name)); run("terminal.kill", { terminal: live.address }); }
         const rest = (await listProjects()).filter((x) => !x.loose);
         selectProject(rest[0]?.slug ?? null, "overview");
       } },

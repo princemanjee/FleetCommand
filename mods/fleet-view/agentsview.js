@@ -10,7 +10,10 @@ import { run } from "herdr";
 import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
   liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
-  STATUS_EN, statusColor, OK, WARN, BAD, popFocus, restoreFocus, leadOf,
+  ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, popFocus, restoreFocus, leadOf,
+  isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
+  sendStartRequest,
+  agentMachine, machineChip,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
@@ -36,7 +39,7 @@ export function agentFacts(ws, p, a) {
   const machines = (a.machines ?? []).length ? a.machines.filter((m) => p.machines.includes(m)) : p.machines;
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
-    engine: a.app === "codex" ? "Codex" : "Claude Code",
+    engine: ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
     status: live ? STATUS_EN[live.status] ?? live.status : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines: !(a.machines ?? []).length,
@@ -94,6 +97,36 @@ async function bulk(ws, cx, p, names, what, val) {
   if (!list.length) return;
   const label = { start: "Started", stop: "Stopped", restart: "Restarted", risk: "Risk set", auto: "Auto-restart" }[what];
   if (demo()) { toast(`${label}: ${list.length} agent${list.length === 1 ? "" : "s"}`, "Demo mode: nothing was changed.", "success"); return; }
+  if (!isEngineProject(p)) {
+    if (what === "start" && p.fm) {
+      let n = 0, waiting = 0;
+      const errs = [];
+      for (const a of list) {
+        if (liveAgent(p, a.name)) continue;
+        const r = await sendStartRequest(p, a, "bulk Start on the Agents page");
+        if (r.ok) n++; else if (r.pending) waiting++; else errs.push(`${a.name}: ${r.err}`);
+      }
+      if (errs.length) toast(`Sent ${n} start request${n === 1 ? "" : "s"}, ${errs.length} failed`, errs.join("\n"), "error");
+      else toast(n ? `Start request${n === 1 ? "" : "s"} sent to firstmate: ${n}` : "No start request sent", n ? `Nothing is started yet: firstmate reads the requests and starts the workers.${waiting ? ` ${waiting} already had one waiting.` : ""}`
+        : waiting ? `${waiting} already had a request waiting for firstmate.` : "All of them are running.", n ? "success" : "info");
+      ws.reload(cx);
+      return;
+    }
+    if (what !== "stop") { toast(`${label === "Started" ? "Start" : label === "Restarted" ? "Restart" : label}: not available here`, engineRefusal(p, p.name), "info"); return; }
+    const errs = [];
+    let n = 0;
+    for (const a of list) {
+      const live = liveAgent(p, a.name);
+      if (!live) continue;
+      const err = await stopAgentTerminal(p, a.name, live);
+      if (err) errs.push(`${a.name}: ${err}`); else n++;
+    }
+    fmRefresh();
+    if (errs.length) toast(`Stopped ${n}, ${errs.length} failed`, errs.join("\n"), "error");
+    else toast(n ? `Stopped ${n} agent${n === 1 ? "" : "s"}` : "Nothing to stop", n ? "" : "None of them is running.", n ? "success" : "info");
+    ws.reload(cx);
+    return;
+  }
   let bad = 0;
   for (const a of list) {
     const live = liveAgent(p, a.name);
@@ -108,7 +141,7 @@ async function bulk(ws, cx, p, names, what, val) {
       else if (what === "risk") a.risk = val; else a.autorestart = val;
     }
   }
-  if (bad) toast(`${bad} of ${list.length} not changed`, "hp agent set failed; see hp agent list.", "error");
+  if (bad) toast(`${bad} of ${list.length} not changed`, "fleetctl agent set failed; see fleetctl agent list.", "error");
   else toast(`${label}${what === "risk" ? `: ${RISKS.find((r) => r[0] === val)?.[1]}` : what === "auto" ? (val ? " on" : " off") : ""}`, `${list.length} agent${list.length === 1 ? "" : "s"}`, "success");
   ws.reload(cx);
 }
@@ -139,7 +172,7 @@ function bulkBar(ws, t, p, sel) {
     .child(act("stop", "Stop", "square", go("stop")))
     .child(act("restart", "Restart", "loop", go("restart")))
     .child(sep())
-    .child(menu("risk", "Set risk", RISKS.map(([val, short, full, color]) => ({ key: val, label: short, sub: "", lead: div().size(T.dot).rounded_full().bg(color), go: go("risk", val) }))))
+    .child(menu("risk", "Set risk", RISKS.map(([val, short, _full, color]) => ({ key: val, label: short, sub: "", lead: div().size(T.dot).rounded_full().bg(color), go: go("risk", val) }))))
     .child(menu("auto", "Auto-restart", [{ key: "on", label: "On", sub: "restart while work is open", go: go("auto", true) }, { key: "off", label: "Off", go: go("auto", false) }]))
     .child(div().flex_1())
     .child(h_flex().id("mp-agb-clear").flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
@@ -156,7 +189,6 @@ export function agentsTab(ws, t, p) {
   const s = ws.agSort ?? { key: "status", dir: 1 };
   const all = facts.length > 0 && facts.every((f) => sel.has(f.a.name));
   const some = facts.some((f) => sel.has(f.a.name));
-  // List-level keys (workspace.js onKey falls back to these): 1-8 sort, a = select all / none, Esc clears.
   ws.navKeys = {
     a: () => { if (all) sel.clear(); else for (const f of facts) sel.add(f.a.name); },
     ...Object.fromEntries(cols.map((c, i) => [String(i + 1), () => setSort(ws, c[0])])),
@@ -201,6 +233,7 @@ function row(ws, t, p, f, cols, on, toggle) {
       case "name": return h_flex().gap(T.sp.md).items_center().min_w(0)
         .child(agentAvatar(t, a.name, f.live, 18))
         .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
+        .child(machineChip(t, agentMachine(p, a, f.live)))
         .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")));
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
@@ -242,7 +275,6 @@ function row(ws, t, p, f, cols, on, toggle) {
 }
 
 // ------------------------------------------------------------ overview summary
-// Compact: counts by status, tokens this week, one line per agent that needs you; "Open table" → the tab.
 export function agentsSummary(ws, t, p) {
   const facts = p.agents.map((a) => agentFacts(ws, p, a));
   const by = (k) => facts.filter((f) => (k === "stopped" ? !f.live : f.live?.status === k)).length;
@@ -261,13 +293,12 @@ export function agentsSummary(ws, t, p) {
           .child(div().size(T.dot).rounded_full().bg(c)).child(div().text_size(T.text.sm).child(String(n))).child(div().text_size(T.text.xs).text_color(t.muted).child(label))))
         .child(div().flex_1())
         .when(tok > 0, (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`${fmtTok(tok)} tokens · 7d`))))
-      // Avatars (click → the agent), then the ones that need you.
       .child(h_flex().px(T.pad.card).pb(waiting.length ? T.sp.sm : T.pad.card).gap(T.sp.xs).flex_wrap()
         .children(sortAgents({ agSort: { key: "status", dir: 1 } }, p, facts).map((f) => ws.navMark(h_flex().id(`mp-ag-chip-${f.a.name}`).h(T.h.btnSm).pl(T.sp.xs).pr(T.sp.md).gap(T.sp.sm).items_center()
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
           .on_click((_e, cx) => { openAgentPage(p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16)).child(div().text_size(T.text.sm).child(f.a.name))
+          .child(agentAvatar(t, f.a.name, f.live, 16)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live)))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
         { key: `a:${f.a.name}`, open: () => openAgentPage(p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)

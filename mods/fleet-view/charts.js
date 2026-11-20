@@ -168,8 +168,8 @@ function svgSpark(key, values, color, w, h, opts = {}) {
     if (!written.has(name)) {
       written.add(name);
       (async () => {
-        if (!made) { await fs.mkdir(dirAbs(), { recursive: true }).catch(() => {}); made = true; }
-        await fs.writeFile(`${dirAbs()}/${name}`, text).catch(() => {});
+        if (!made) { await fs.mkdir(dirAbs(), { recursive: true }).then(() => { made = true; }).catch(() => {}); }
+        await fs.writeFile(`${dirAbs()}/${name}`, text).catch(() => { written.delete(name); });
         if (prev) { written.delete(prev); fs.unlink(`${dirAbs()}/${prev}`).catch(() => {}); }
       })();
     }
@@ -198,8 +198,8 @@ export function svgImage(key, text, w, h) {
     if (!written.has(name)) {
       written.add(name);
       (async () => {
-        if (!made) { await fs.mkdir(dirAbs(), { recursive: true }).catch(() => {}); made = true; }
-        await fs.writeFile(`${dirAbs()}/${name}`, text).catch(() => {});
+        if (!made) { await fs.mkdir(dirAbs(), { recursive: true }).then(() => { made = true; }).catch(() => {}); }
+        await fs.writeFile(`${dirAbs()}/${name}`, text).catch(() => { written.delete(name); });
         if (prev) { written.delete(prev); fs.unlink(`${dirAbs()}/${prev}`).catch(() => {}); }
       })();
     }

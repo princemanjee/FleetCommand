@@ -43,15 +43,18 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/activity.js
   - mods/fleet-view/activityview.js
   - mods/fleet-view/agentsview.js
+  - mods/fleet-view/artifacts.js
   - mods/fleet-view/attention.js
   - mods/fleet-view/charts.js
   - mods/fleet-view/chat.js
   - mods/fleet-view/clipboard.js
   - mods/fleet-view/dailyreport.js
   - mods/fleet-view/dashboard.js
+  - mods/fleet-view/decisions.js
   - mods/fleet-view/demo.js
   - mods/fleet-view/devbridge.js
   - mods/fleet-view/editor.js
+  - mods/fleet-view/extusage.js
   - mods/fleet-view/form.js
   - mods/fleet-view/gpui-kit.d.ts
   - mods/fleet-view/icons/activity.svg
@@ -140,6 +143,14 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/icons/pause.svg
   - mods/fleet-view/icons/pencil.svg
   - mods/fleet-view/icons/pin.svg
+  - mods/fleet-view/icons/plan/debris.png
+  - mods/fleet-view/icons/plan/dogfight.png
+  - mods/fleet-view/icons/plan/enemy-0.png
+  - mods/fleet-view/icons/plan/enemy-1.png
+  - mods/fleet-view/icons/plan/enemy-2.png
+  - mods/fleet-view/icons/plan/enemy-3.png
+  - mods/fleet-view/icons/plan/planet.png
+  - mods/fleet-view/icons/plan/station.png
   - mods/fleet-view/icons/play.svg
   - mods/fleet-view/icons/plus.svg
   - mods/fleet-view/icons/rocket.svg
@@ -149,6 +160,14 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/icons/settings.svg
   - mods/fleet-view/icons/shield.svg
   - mods/fleet-view/icons/shield-check.svg
+  - mods/fleet-view/icons/ships/ship-0-awake.png
+  - mods/fleet-view/icons/ships/ship-0-sleep.png
+  - mods/fleet-view/icons/ships/ship-1-awake.png
+  - mods/fleet-view/icons/ships/ship-1-sleep.png
+  - mods/fleet-view/icons/ships/ship-2-awake.png
+  - mods/fleet-view/icons/ships/ship-2-sleep.png
+  - mods/fleet-view/icons/ships/ship-3-awake.png
+  - mods/fleet-view/icons/ships/ship-3-sleep.png
   - mods/fleet-view/icons/shopping.svg
   - mods/fleet-view/icons/sidebar.svg
   - mods/fleet-view/icons/splash/arm-a.svg
@@ -159,6 +178,7 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/icons/splash/mouth.svg
   - mods/fleet-view/icons/splash/mouth-smile.svg
   - mods/fleet-view/icons/square.svg
+  - mods/fleet-view/icons/starfleet-map.jpg
   - mods/fleet-view/icons/terminal.svg
   - mods/fleet-view/icons/unlink.svg
   - mods/fleet-view/icons/users.svg
@@ -194,6 +214,7 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/supervisor.js
   - mods/fleet-view/taskpanel.js
   - mods/fleet-view/teams.js
+  - mods/fleet-view/toast.js
   - mods/fleet-view/tokens.js
   - mods/fleet-view/toolbar.js
   - mods/fleet-view/tour.js

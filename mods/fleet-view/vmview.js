@@ -6,7 +6,10 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
   vmStats, selectProject, button, meter, pill, card, empty, tile, iconEl,
   fmtBytes, pct, hpCmd, installKey, grid, gridCols, sshAlias, OK, WARN, BAD, INFO, colorFor, agentAvatar, liveAgent,
-  splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo,
+  splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
+  hp, loadProject, projectKind,
+  agentMachine, machineChip,
+  machineOnline,
 } from "./lib.js";
 import { shared } from "herdr";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
@@ -19,6 +22,47 @@ function uptime(s) {
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
 }
 const rate = (b) => (Number.isFinite(b) ? `${fmtBytes(b)}/s` : "–");
+
+// A firstmate project (or a Herdr space) is listed on the machine it lives on (its firstmate home, its space),
+// which no file records as an attachment, so the click could only answer "Cannot detach" while the chip looked
+// like every other toggle. The same held for an engine project attached to a machine that is not in the engine's
+// SSH list. Such chips are now fixed and labelled; the rest toggle.
+// Returns { on, fixed: null | short label, why }.
+export function attachState(p, m) {
+  const k = projectKind(p);
+  if (k === "real") {
+    const on = arr(p.machines).includes(m.name);
+    if (m.herdr && on) return { on, fixed: "not in SSH list", why: `${m.name} is connected through Herdr, not in Fleet-View's SSH list, and the engine only detaches machines in that list. Add ${m.name} with Add Machine, then detach it here.` };
+    return { on, fixed: null, why: "" };
+  }
+  const home = k === "herdr" ? (arr(p.base ?? p.machines)[0] ?? null) : (p.fmMachine ?? null); // null: this computer
+  if (home === null ? Boolean(m.local) : home === m.name) {
+    return { on: true, fixed: "lives here", why: k === "herdr" ? `${p.name} is a Herdr space on ${m.name}; a space cannot be detached from the machine it runs on.`
+      : `${p.name} lives on ${m.name}: its firstmate home is there and firstmate runs its workers there, so it cannot be detached from it.` };
+  }
+  return { on: arr(p.machines).includes(m.name), fixed: null, why: "" };
+}
+// One click on an "Attached to" chip. Engine projects go through hp (project attach/detach);
+// firstmate projects and Herdr spaces through attached-machines.json in the fleet home. Either way the project is read back
+// (what the page will show) before the toast, so the toast reports the real state, not the intent.
+// Returns { title, body, level } for a toast.
+export async function toggleAttach(p, m) {
+  const st = attachState(p, m), on = st.on, verb = on ? "detach" : "attach", rel = on ? "from" : "to";
+  if (st.fixed) return { title: `${p.name} stays on ${m.name}`, body: st.why, level: "info" };
+  if (demo()) return { title: `Not ${on ? "detached" : "attached"}`, body: "Demo mode: nothing was changed.", level: "info" };
+  const real = projectKind(p) === "real";
+  if (real && m.herdr && !on) return { title: `Cannot attach ${m.name} to ${p.name}`, body: `${m.name} is connected through Herdr, not in Fleet-View's SSH list. Add it with Add Machine first.`, level: "info" };
+  try {
+    if (real) {
+      const r = await hp(["project", on ? "detach" : "attach", m.name], { p: p.slug });
+      if (!r.ok) throw new Error(r.err || "The engine gave no reason.");
+    } else await setLocalAttach(p.slug, m.name, !on);
+  } catch (e) { return { title: `Could not ${verb} ${m.name} ${rel} ${p.name}`, body: String(e?.message ?? e), level: "error" }; }
+  const q = await loadProject(p.slug).catch(() => null);
+  const now = q ? arr(q.machines).includes(m.name) : null;
+  if (now === !on) return { title: on ? "Detached" : "Attached", body: `${m.name} ${on ? "detached from" : "attached to"} ${p.name}.`, level: "success" };
+  return { title: `Could not ${verb} ${m.name} ${rel} ${p.name}`, body: q ? `The change was written, but reading ${p.name} back shows ${m.name} ${now ? "still attached" : "not attached"}.` : `The change was written, but ${p.name} could not be read back.`, level: "error" };
+}
 
 // Metric cell of a stat strip (no card of its own): label + value on one line, chart or meter, a dim note.
 function metric(ws, t, id, iconName, color, label, value, sub, v, history, n = 4) {
@@ -64,8 +108,13 @@ export function vmView(ws, t, v) {
   }
 
   if (tab === "access") {
+    const herdrOnly = Boolean(m.herdr);
     return v_flex().gap(16)
-      .child(card(t, "mp-vm-ssh").child(cardHeader(t, "SSH & sudo"))
+      .when(herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "Connection"))
+        .child(div().px(12).pb(12).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
+          .child(m.local ? "This computer. Fleet-View reads its stats directly; there is no SSH login to manage."
+            : `${m.name} is connected through Herdr (hc machine), not through Fleet-View's SSH list, so SSH key, password and sudo settings do not apply here. Manage it in Herdr's Settings → Machines, or add it with Add Machine to use them.`))))
+      .when(!herdrOnly, (el) => el.child(card(t, "mp-vm-ssh").child(cardHeader(t, "SSH & sudo"))
         .child(v_flex().px(12).pb(12).gap(12)
           // The login user's sudo rights: on/off per machine. Agents still need sudo granted per machine.
           .child(h_flex().gap(8).items_center()
@@ -75,26 +124,34 @@ export function vmView(ws, t, v) {
             .child(div().text_size(T.text.sm).child(st?.ok ? "Key-based login works." : st ? `Key login failed: ${st.err ?? ""}` : "Checking…")))
           .child(h_flex().gap(8).flex_wrap()
             .child(button(t, "mp-vm-ssh-pw", "Change SSH Password", () => openForm("vm-password", { machine: m.name, user: m.user }), { small: true, iconName: "key" }))
-            .child(button(t, "mp-vm-trust", "Install SSH Key", () => installKey(m.name), { small: true, iconName: "terminal" })))))
+            .child(button(t, "mp-vm-trust", "Install SSH Key", () => installKey(m.name), { small: true, iconName: "terminal" }))))))
       .child(card(t, "mp-vm-proj").child(cardHeader(t, "Attached to"))
         .child(h_flex().px(12).pb(12).gap(8).flex_wrap()
           .when(ws.projects.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child("No projects yet.")))
           .children([...ws.projects.filter((p) => !p.loose), ...ws.projects.filter((p) => p.loose)].map((p) => {
-            const on = p.machines.includes(m.name);
-            return h_flex().id(`mp-vm-p-${p.slug}`).h(T.h.btnSm).px(T.sp.md).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer().text_size(T.text.sm)
+            const st = attachState(p, m), on = st.on;
+            return h_flex().id(`mp-vm-p-${p.slug}`).h(T.h.btnSm).px(T.sp.md).gap(6).rounded(T.r.ctrl).items_center().text_size(T.text.sm)
+              .when(!st.fixed, (el) => el.cursor_pointer())
               .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : t.raised).text_color(on ? t.foreground : t.muted)
-              .tooltip(on ? "Click to detach" : "Click to attach")
-              .on_click((_e, cx) => ws.act(cx, ["project", on ? "detach" : "attach", m.name], { p: p.slug }))
+              .tooltip(st.fixed ? st.why : on ? "Click to detach" : "Click to attach")
+              .on_click((_e, cx) => {
+                cx.spawn(async (cx) => {
+                  const r = await toggleAttach(p, m).catch((e) => ({ title: "That did not work", body: String(e?.message ?? e), level: "error" }));
+                  toast(r.title, r.body, r.level);
+                  ws.reload(cx);
+                });
+              })
               .child(p.loose ? tile(p.name, { size: 14, glyph: "bot", radius: 7 }) : tile(p.name, { kind: "project", size: 14, color: p.color }))
               .child(p.loose ? `${p.agents[0]?.name ?? p.name} (agent)` : p.name)
-            .when(on, (el) => el.child(iconEl("check", t.accent, 12)));
+            .when(on, (el) => el.child(iconEl("check", t.accent, 12)))
+            .when(Boolean(st.fixed), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(st.fixed)));
           }))))
       .child(card(t, "mp-vm-agents").child(cardHeader(t, `Agents with access (${agents.length})`))
         .child(v_flex().px(12).pb(12)
           .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-vm-a-empty", "No agent can use this machine.")))
           .children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-a-${i}`).h(T.h.rowDense).gap(8).items_center()
             .child(agentAvatar(t, a.name, liveAgent(p, a.name), 18))
-            .child(div().flex_1().text_size(T.text.sm).child(a.name))
+            .child(div().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name)))).child(div().flex_1())
             .when((a.sudo ?? []).includes(m.name), (el) => el.child(div().text_size(T.text.xs).text_color(WARN).child("sudo")))
             .child(div().text_size(T.text.xs).text_color(t.muted).child(p.loose ? "loose agent" : p.name))))));
   }
@@ -112,7 +169,7 @@ export function vmView(ws, t, v) {
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
           .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
           .child(ws.metaRow(t, "Address", `${m.user}@${m.host}:${m.port ?? 22}`))
-          .child(ws.metaRow(t, "SSH alias", sshAlias(m.name)))
+          .child(m.herdr ? ws.metaRow(t, "Connection", "Herdr machine (added in Herdr)") : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
           .when(Boolean(m.desc), (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
@@ -123,7 +180,7 @@ export function vmView(ws, t, v) {
             .child(tile(p.name, { kind: "project", size: 16, color: p.color })).child(div().flex_1().text_size(T.text.sm).child(p.name)))))
         .child(div().px(12).child(section(t, "Agents with access", { count: agents.length })))
         .child(v_flex().px(12).pb(12).children(agents.map(({ a, p }, i) => h_flex().id(`mp-vm-ov-a-${i}`).h(T.h.rowDense).px(T.sp.sm).gap(8).items_center()
-          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name))
+          .child(agentAvatar(t, a.name, liveAgent(p, a.name), 16)).child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(a.name)).child(machineChip(t, agentMachine(p, a, liveAgent(p, a.name))))
           .child(div().text_size(T.text.xs).text_color(t.dim).child(p.loose ? "loose" : p.name)))))));
 }
 
@@ -151,8 +208,8 @@ const prefixOf = (name) => String(name).replace(/[-_]?\d+$/, "") || name;
 const HOT = 80;
 const STATUS = [
   ["all", "All", () => true],
-  ["online", "Online", (r) => r.st?.ok],
-  ["offline", "Offline", (r) => r.st && !r.st.ok],
+  ["online", "Online", (r) => r.on],
+  ["offline", "Offline", (r) => r.on === false],
   ["hot", "High CPU", (r) => r.st?.ok && r.st.cpu >= HOT],
   ["locked", "Locked", (r) => Boolean(r.lock)],
 ];
@@ -175,7 +232,7 @@ export function machinesOverview(ws, t, cx) {
   const rows = machines.map((m) => {
     const st = stats[m.name];
     const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && p.machines.includes(m.name)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
-    return { m, st, health: vmHealth(st), projects, lock: lockOf(m.name) };
+    return { m, st, on: machineOnline(m, stats), health: vmHealth(st), projects, lock: lockOf(m.name) };
   });
   const counts = Object.fromEntries(STATUS.map(([k, , f]) => [k, rows.filter(f).length]));
   const q = MS.q;

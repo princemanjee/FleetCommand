@@ -152,10 +152,12 @@ export class SecretWizard {
     if (!r.ok) return r.err;
     const real = r.out.split(/\r?\n/).pop().trim() || name;
     const had = new Set(this.p.edit?.projects ?? []);
-    for (const s of this.share) if (!had.has(s)) await hp(["secret", "share", real], { p: s });
-    for (const s of had) if (!this.share.has(s)) await hp(["secret", "unshare", real], { p: s });
+    const failed = [];
+    for (const s of this.share) if (!had.has(s)) { const x = await hp(["secret", "share", real], { p: s }); if (!x.ok) failed.push(`${s}: ${x.err}`); }
+    for (const s of had) if (!this.share.has(s)) { const x = await hp(["secret", "unshare", real], { p: s }); if (!x.ok) failed.push(`${s}: ${x.err}`); }
+    if (failed.length) toast(`Secret ${real} saved, sharing incomplete`, failed.join("\n"), "error");
     const n = this.share.size;
-    toast(`Secret ${real} saved`, n ? `Shared with ${n} project${n > 1 ? "s" : ""}` : "Not shared with any project yet", "success");
+    if (!failed.length) toast(`Secret ${real} saved`, n ? `Shared with ${n} project${n > 1 ? "s" : ""}` : "Not shared with any project yet", "success");
     return null;
   }
 

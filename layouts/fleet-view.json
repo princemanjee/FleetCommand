@@ -213,6 +213,7 @@
     10
   ],
   "titlebar": "none",
+  "toast": "fleet-view",
   "traffic_lights": [
     14,
     18

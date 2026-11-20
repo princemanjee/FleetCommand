@@ -17,38 +17,98 @@ export type ExecHandler = (
   options?: { timeout?: number },
 ) => Promise<ExecResult>;
 
-let currentExecHandler: ExecHandler = async () => ({
+export type ReadTextFileHandler = (path: string) => Promise<string | null>;
+export type HcHandler = (args: string[]) => Promise<ExecResult>;
+
+const defaultReadTextFile: ReadTextFileHandler = async (path: string) =>
+  readFile(path, "utf8").catch(() => null);
+
+const defaultHcHandler: HcHandler = async () => ({
   code: 0,
   stdout: "",
   stderr: "",
 });
 
-const sharedStore = new Map<string, unknown>();
+let currentExecHandler: ExecHandler = async () => ({
+  code: 0,
+  stdout: "",
+  stderr: "",
+});
+let currentReadTextFileHandler: ReadTextFileHandler = defaultReadTextFile;
+let currentHcHandler: HcHandler = defaultHcHandler;
+let currentAgentsList: Array<Record<string, unknown>> = [];
+let currentTerminalsList: Array<Record<string, unknown>> = [];
+let currentZoom = 1;
+
+export const sharedStore = new Map<string, unknown>();
+export const notifyCalls: Array<Record<string, unknown>> = [];
+export const runCalls: Array<{ name: string; args: unknown }> = [];
+export const writeTextFileCalls: Array<{
+  path: string;
+  text: string;
+  snapshot: string | null;
+}> = [];
 
 export function setExecHandler(fn: ExecHandler): void {
   currentExecHandler = fn;
+}
+
+export function setReadTextFileHandler(fn: ReadTextFileHandler): void {
+  currentReadTextFileHandler = fn;
+}
+
+export function resetReadTextFileHandler(): void {
+  currentReadTextFileHandler = defaultReadTextFile;
+}
+
+export function setHcHandler(fn: HcHandler): void {
+  currentHcHandler = fn;
+}
+
+export function resetHcHandler(): void {
+  currentHcHandler = defaultHcHandler;
+}
+
+export function setAgentsList(list: Array<Record<string, unknown>>): void {
+  currentAgentsList = list;
+}
+
+export function setTerminalsList(list: Array<Record<string, unknown>>): void {
+  currentTerminalsList = list;
+}
+
+export function setZoom(zoom: number): void {
+  currentZoom = zoom;
 }
 
 export function resetSharedStore(): void {
   sharedStore.clear();
 }
 
-const chain = (): unknown =>
-  new Proxy(() => chain(), {
-    get: () => chain,
+const chain = (): object =>
+  new Proxy(function chainStub() {}, {
+    get: (_t, prop) => {
+      if (prop === Symbol.toPrimitive) return () => "";
+      if (prop === "then") return undefined;
+      return () => chain();
+    },
     apply: () => chain(),
+    construct: () => chain(),
   });
 
 mock.module("gpui-kit", () => ({
   View: class {},
+  PathBuilder: chain(),
   div: () => chain(),
   svg: () => chain(),
   image: () => chain(),
+  canvas: () => chain(),
 }));
 
 mock.module("gpui-base", () => ({
   h_flex: () => chain(),
   v_flex: () => chain(),
+  v_virtual_list: () => chain(),
   Scrollbar: { vertical: () => chain() },
   InputState: {
     new: () => ({
@@ -81,20 +141,31 @@ mock.module("herdr", () => ({
   appHome: () => homedir(),
   pickFolder: async () => null,
   nextCommand: async () => null,
-  readTextFile: async (path: string) =>
-    readFile(path, "utf8").catch(() => null),
-  writeTextFile: async () => {},
+  readTextFile: (path: string) => currentReadTextFileHandler(path),
+  writeTextFile: async (
+    path: string,
+    text: string,
+    snapshot: string | null = null,
+  ) => {
+    writeTextFileCalls.push({ path, text, snapshot });
+  },
   shared: (k: string) => sharedStore.get(k),
   setShared: (k: string, v: unknown) => {
     sharedStore.set(k, v);
   },
-  agents: () => [],
+  agents: () => currentAgentsList,
+  terminals: () => currentTerminalsList,
+  machines: () => [],
   spaces: () => [],
   panes: () => [],
-  run: () => {},
-  notify: () => {},
+  run: (name: string, args?: unknown) => {
+    runCalls.push({ name, args });
+  },
+  notify: (payload: Record<string, unknown>) => {
+    notifyCalls.push(payload);
+  },
   watchFolder: async () => [],
-  hc: async () => ({ code: 0, stdout: "", stderr: "" }),
+  hc: (args: string[]) => currentHcHandler(args),
   layout: () => ({}),
   theme: () => ({
     foreground: "#fff",
@@ -116,7 +187,7 @@ mock.module("herdr", () => ({
   props: () => ({}),
   openOverlay: () => {},
   closeOverlay: () => {},
-  settings: () => ({}),
+  settings: () => ({ zoom: currentZoom }),
   keys: () => [],
   window: () => ({
     buttons: false,

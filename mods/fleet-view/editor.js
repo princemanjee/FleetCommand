@@ -13,6 +13,7 @@ import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, 
 import * as fs from "fs/promises";
 import {
   MOD, fleetctlBin, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
+  loadMachines,
 } from "./lib.js";
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, "-");
@@ -172,6 +173,15 @@ export async function openEditor(vm) {
     setShared("mp.vmterm", { vm, state: "connecting", editor: true, at: Date.now(),
       label: c.demo ? `Preparing the demo workspace for ${vm}…` : `Opening the editor on ${vm}…` });
     await bindBlocks([barBlock(vm), emptyBlock()], { gap: 8 });
+    if (!c.demo) {
+      const m = (await loadMachines().catch(() => [])).find((x) => x.name === vm);
+      if (m?.herdr) {
+        setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(),
+          err: m.local ? "This is this computer: the editor works over SSH to the machines in Fleet-View's list. Open your files here with any local editor."
+            : `${vm} is connected through Herdr, not through Fleet-View's SSH list, so the editor (nvim over SSH) cannot reach it. Open a Herdr space on ${vm} for a terminal there, or add it with Add Machine (host and user) to use the editor.` });
+        return;
+      }
+    }
     const tools = await findTools();
     if (!tools.nvim) {
       setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, at: Date.now(),

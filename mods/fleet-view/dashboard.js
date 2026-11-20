@@ -1,5 +1,5 @@
 // Dashboard (full-width view, shared("mp.view") = { kind: "dashboard" }): a row of stat tiles (big number +
-// sparkline), then "Needs you" (left: one list grouped by state — Needs you → Working → Ready → Done today)
+// sparkline), then "Needs you" (left: one list grouped by state — Needs you → Working → Ready → Done · 7 days)
 // beside the charts (activity by project, tokens per day, task throughput), then a short cross-project
 // board and the machines heat grid + limits. Stacks below 1100 px.
 // Keys (the center view's focus, workspace.js → dashKey): j/k or ↓/↑ move, Enter opens, → actions, a approves, Esc clears.
@@ -7,38 +7,40 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, fleetAgents, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, fleetAgents, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
-  say,
+  say, taskSets, taskKey, isEpic,
+  showAgentTerminal, agentMachine, machineChip,
+  machineOnline, shipCounts, liveSync, hms, fmDataAt,
 } from "./lib.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
+import { openDecisionCount } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
+import { extDays, extAt } from "./extusage.js";
 import { T } from "./tokens.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 
 const DAY = 86400000;
-const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
+const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2";
 const GROUPS = [
   ["needs", "Needs you", WARN, "need you"],
   ["working", "Working", OK, "working"],
   ["ready", "Ready", INFO, "ready"],
-  ["done", "Done today", OK, "done today"],
+  ["done", "Done · 7 days", OK, "done in 7 days"],
 ];
 const S = {
   at: 0, loading: false, projects: [], machines: [], mail: [], gone: new Set(),
-  filter: null, doneOpen: false, whoW: 232, sel: -1, fh: null, replyId: null, input: null, flat: [], hover: null,
+  filter: null, doneOpen: true, whoW: 232, sel: -1, fh: null, replyId: null, input: null, flat: [], hover: null,
 };
 
 // ------------------------------------------------------------ data
 async function load() {
   const out = [];
-  for (const p0 of await listProjects()) {
+  for (const p0 of await listAllProjects()) {
     const full = await loadProject(p0.slug).catch(() => null);
-    // Only the timestamps of the last 30 days are kept (the sparkline): whole event logs of every
-    // project, reloaded every few seconds, were the dashboard's biggest allocation.
     const since = Date.now() - 31 * DAY;
     const events = arr(await loadEvents(p0.slug).catch(() => [])).filter((e) => ms(e.ts) >= since).map((e) => ({ ts: e.ts }));
     out.push({ ...(full ?? {}), ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(full?.tasks), events });
@@ -71,7 +73,7 @@ function rel(ts) {
   return `${Math.floor(s / 86400)}d`;
 }
 const who = (p) => (p.loose ? "loose" : p.name);
-const jump = (live) => () => { run("agent.focus", { terminal: live.address }); showCenter("mp-terms"); };
+const jump = (p, name, live) => () => showAgentTerminal(p, name, live);
 const openTask = (slug, id) => () => { selectProject(slug, "tasks"); openTaskPanel(slug, id); showCenter("mp-view"); };
 function openAgent(p, name) {
   return () => {
@@ -81,7 +83,7 @@ function openAgent(p, name) {
   };
 }
 
-// Answers go through hp like the Mailbox does (approve for approval requests, say otherwise).
+// Answers go through the engine like the Mailbox does (approve for approval requests, say otherwise).
 function send(cx, it, text) {
   S.gone.add(it.id); S.replyId = null; cx.notify();
   if (demo()) { toast("Demo mode", "Nothing was sent.", "info"); return; }
@@ -125,7 +127,7 @@ function rows() {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [], done = [];
   const RANK = { approval: 0, ask: 1, wait: 2, blocked: 3, review: 4, msg: 5 };
-  const asked = new Set();
+  const asked = new Set(), seenT = new Set();
   for (const it of S.mail) {
     if (S.gone.has(it.id)) continue;
     const p = bySlug.get(it.slug) ?? it.proj;
@@ -151,21 +153,23 @@ function rows() {
       if (live.status === "blocked") {
         if (asked.has(`${p.slug}\t${a.name}`)) continue; // its question is already a row
         needs.push({ key: `w:${p.slug}:${a.name}`, waiting: true, rank: RANK.wait, dot: WARN, name: a.name, p, live, ts: null,
-          text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(live)] });
+          text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(p, a.name, live)] });
       } else if (live.status === "working") {
         const now = actCurrent(p.slug, a.name);
         const doing = now && !now.done ? now.text : null;
         const parts = [doing, task ? `#${task.id} ${task.title}` : null].filter(Boolean);
         working.push({ key: `a:${p.slug}:${a.name}`, dot: OK, name: a.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
-          text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(live)], open: openAgent(p, a.name) });
+          text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: openAgent(p, a.name) });
       }
     }
     for (const x of p.tasks) {
+      if (isEpic(x) || seenT.has(taskKey(p, x))) continue;
+      seenT.add(taskKey(p, x));
       if (x.status === "todo") {
         const live = x.agent ? liveAgent(p, x.agent) : null;
         ready.push({ key: `t:${p.slug}:${x.id}`, dot: INFO, name: x.agent || "unassigned", p, live, ts: x.created, prio: x.priority,
           text: `#${x.id} ${x.title}${live ? " · queued" : ""}`, act: ["Open", openTask(p.slug, x.id)] });
-      } else if (x.status === "done" && x.completed && Date.now() - ms(x.completed) < DAY) {
+      } else if (x.status === "done" && x.completed && Date.now() - ms(x.completed) < 7 * DAY) {
         done.push({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
           text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
       }
@@ -181,9 +185,6 @@ function rows() {
 }
 
 // ------------------------------------------------------------ list
-// Calm, Linear-Inbox-like: filter tabs, then groups (11px dim header + count) of 36px rows with no
-// boxes around them. A row: status dot, 18px avatar, agent · project, text, time; its one action
-// (Approve / Answer / Open …) appears on hover or keyboard selection, as a ghost button.
 const txt = (size, color) => div().text_size(size).text_color(color);
 function ghost(t, id, [label, fn]) {
   return h_flex().id(id).flex_none().h(24).px(T.sp.md).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -200,15 +201,13 @@ function row(t, r, i) {
     .on_click((_e, cx) => { S.sel = i; (r.open ?? r.act[1])(cx); cx.notify(); })
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot))
     .child(agentAvatar(t, r.name, r.live, 18))
-    // Fixed-width "agent · project" column, so every row's text starts at the same x.
     .child(h_flex().flex_none().w(S.whoW).min_w(0).gap(T.sp.xs).items_center().overflow_hidden()
-      .child(div().flex_none().max_w(Math.round(S.whoW * 0.62)).truncate().text_size(T.text.sm).font_medium().child(r.name))
+      .child(div().flex_none().max_w(Math.round(S.whoW * 0.52)).truncate().text_size(T.text.sm).font_medium().child(r.name))
+      .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(r.text))
     .when(r.prio === "urgent" || r.prio === "high", (e) => e.child(txt(T.text.xs, r.prio === "urgent" ? BAD : WARN).flex_none().child(r.prio)))
     .child(relTime(t, `${k}-ts`, r.ts, { text: rel(r.ts) }))
-    // Fixed slot so the text does not jump when the action appears; the action shows its key
-    // (A approves, ↵ opens) — Raycast's action panel / Linear's hover hints.
     .child(h_flex().flex_none().w(104).justify_end().when(hot, (e) => e.child(hoverAction(t, `${k}-a`, r.act[0], (cx) => r.act[1](cx), r.approve ? "A" : "Enter"))));
   if (!(r.item && S.replyId === r.item.id)) return el;
   return v_flex().child(el).child(h_flex().pl(38).pr(T.sp.md).pb(T.sp.sm).gap(T.sp.sm).items_center()
@@ -218,8 +217,6 @@ function row(t, r, i) {
     .when(Boolean(r.approve), (e) => e.child(ghost(t, `${k}-ok`, ["Approve", r.approve])))
     .child(hoverAction(t, `${k}-x`, "Cancel", () => { S.replyId = null; }, "Esc")));
 }
-// Text segmented filter: Needs you · Working · Ready · Done today, counts as dim numbers. Nothing
-// picked = every group; clicking the picked one again clears the filter.
 function tabs(t, G) {
   const all = GROUPS.map(([g, label]) => [g, label, G[g].length]);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
@@ -241,7 +238,6 @@ function list(t, G) {
     const items = G[g];
     if (!items.length && g !== "needs") continue;
     const folded = g === "done" && !S.doneOpen && S.filter !== "done";
-    // Counts live in the filter tabs above; a filtered list (one group) needs no header at all.
     if (!S.filter) out.child(h_flex().id(`mp-dk-g-${g}`).h(T.h.rowDense).mt(first ? 0 : T.sp.lg).px(T.sp.md).gap(T.sp.sm).items_center()
       .when(g === "done", (e) => e.cursor_pointer().on_click((_e, cx) => { S.doneOpen = !S.doneOpen; cx.notify(); }))
       .child(txt(T.text.xs, t.muted).font_medium().child(label))
@@ -249,7 +245,6 @@ function list(t, G) {
     first = false;
     if (g === "needs" && !items.length) { out.child(emptyLine(t, "mp-dk-empty", "Nothing needs you right now.", ["Open mailbox", () => import("./lib.js").then((l) => l.openMailbox()), "G M"])); continue; }
     if (folded) continue;
-    // Unfiltered, each group shows its first rows (Needs you 8, others 5); "Show all" filters to the group.
     const cap = S.filter ? Infinity : g === "needs" ? 8 : 5;
     for (const r of items.slice(0, cap)) { out.child(row(t, r, flat.length)); flat.push(r); }
     if (items.length > cap) out.child(h_flex().id(`mp-dk-more-${g}`).h(T.h.rowDense).px(T.sp.md).pl(38).items_center().cursor_pointer()
@@ -261,7 +256,6 @@ function list(t, G) {
   if (S.sel >= flat.length) S.sel = flat.length - 1;
   return out;
 }
-// The entity a row is about (→ opens its actions in the palette).
 function refOf(r) {
   if (!r?.p) return null;
   const m = /^[td]:(.+):([^:]+)$/.exec(r.key);
@@ -288,9 +282,6 @@ export function dashKey(e, cx) {
 }
 
 // ------------------------------------------------------------ insights: stat tiles, charts, board, machines
-// Patterns: Grafana stat panels (big number + sparkline of the same metric), Vercel / Linear Insights
-// (flat panels, 3 quiet y ticks, sparse x labels, hover tooltips per column), Datadog host map (one
-// square per machine, colored by load). Charts are native paths + divs (charts.js): no files per tick.
 const head = (t, title, meta, right) => h_flex().h(T.h.rowDense).gap(T.sp.sm).items_center()
   .child(txt(T.text.xs, t.muted).font_medium().flex_none().child(title))
   .when(Boolean(meta), (e) => e.child(txt(T.text.xs, t.dim).min_w(0).truncate().child(meta)))
@@ -305,24 +296,21 @@ const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "O
 const label = (d) => `${MONTH[d.getMonth()]} ${d.getDate()}`;
 const N = 30;
 const projColor = (p) => p.color ?? colorFor(`project:${p.name}`);
-// Live samples (agents working, needs you) taken on every refresh, for the tiles' sparklines.
 const HIST = (globalThis.__fvDashHist ??= { working: [], needs: [], at: 0 });
 function sample(G) {
   if (Date.now() - HIST.at < 5000) return;
   HIST.at = Date.now();
   for (const [k, v] of [["working", G.working.length], ["needs", G.needs.filter((r) => !r.waiting).length]]) { HIST[k].push(v); if (HIST[k].length > 48) HIST[k].shift(); }
 }
-// 30-day series, recomputed once per data refresh (not per frame).
 let SER = { at: -1 };
 function series() {
-  if (SER.at === S.at && SER.demo === demo()) return SER;
+  if (SER.at === S.at && SER.demo === demo() && SER.ext === extAt()) return SER;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const days = Array.from({ length: N }, (_, i) => new Date(today.getTime() - (N - 1 - i) * DAY));
   const idx = new Map(days.map((d, i) => [dayKey(d), i]));
   const at = (ts) => { const d = new Date(ts); return isNaN(d) ? -1 : idx.get(dayKey(d)) ?? -1; };
   const D = demo();
   const wave = (i, seed, base, amp) => { const d = days[i], wk = d.getDay() === 0 || d.getDay() === 6; return Math.max(0, Math.round((wk ? base * 0.35 : base) + amp * Math.sin((i + seed * 3) / 4.2) + amp * 0.6 * Math.sin(i * 1.7 + seed))); };
-  // Activity by project (top 5 + other); loose agents count as one series.
   const real = S.projects.filter((p) => !p.loose);
   const per = real.map((p, pi) => {
     const v = new Array(N).fill(0);
@@ -338,12 +326,12 @@ function series() {
   const other = per.slice(5).reduce((acc, x) => acc.map((n, i) => n + x.v[i]), new Array(N).fill(0));
   if (other.some(Boolean)) act.push({ name: "Other", color: "#6b6b80", v: other });
   if (loose.some(Boolean)) act.push({ name: "Loose agents", color: "#5f7f76", v: loose });
-  // Tasks: done per day, created per day, open over time. (Demo projects share one task list: count it once.)
   const seen = new Set(), done = new Array(N).fill(0), created = new Array(N).fill(0);
   let openNow = 0;
   const tasks = [];
   for (const p of real) for (const x of p.tasks) {
-    const k = D ? `${x.id}\t${x.title}` : `${p.slug}\t${x.id}`;
+    if (isEpic(x)) continue;
+    const k = taskKey(p, x);
     if (seen.has(k)) continue; seen.add(k); tasks.push(x);
     if (x.status === "done") { const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
     const c = at(x.created); if (c >= 0) created[c]++;
@@ -352,16 +340,15 @@ function series() {
   const open = new Array(N).fill(0);
   open[N - 1] = openNow;
   for (let i = N - 2; i >= 0; i--) open[i] = Math.max(0, open[i + 1] - created[i + 1] + done[i + 1]);
-  // Tokens per day by provider.
   const tok = actDays(S.projects.map((p) => p.slug), N);
   const claude = tok.map((x) => x.claude ?? 0), codex = tok.map((x) => x.codex ?? 0);
   if (D && !claude.some(Boolean) && !codex.some(Boolean)) for (let i = 0; i < N; i++) { claude[i] = wave(i, 2, 9, 4) * 61000 + (i === N - 1 ? 180000 : 0); codex[i] = wave(i, 4, 5, 3) * 47000; }
-  SER = { at: S.at, demo: D, days, labels: days.map(label), act, done, created, open, openNow, claude, codex, tasks };
+  const ext = D ? { gemini: new Array(N).fill(0), agy: new Array(N).fill(0) } : extDays(tok.map((x) => x.day));
+  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, claude, codex, gemini: ext.gemini, agy: ext.agy, tasks };
   return SER;
 }
 const sum = (a, from = 0, to = a.length) => a.slice(from, to).reduce((s, x) => s + x, 0);
 
-// Stat tile: label, big number, delta/sub line, sparkline of the same metric (Grafana stat panel).
 function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
   return v_flex().id(id).flex_1().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
@@ -370,27 +357,41 @@ function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onC
     .child(txt(T.text.xs, t.dim).h(T.lh.xs).truncate().child(sub ?? ""))
     .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
+function needsSub(needs) {
+  const n = (f) => needs.filter(f).length;
+  const wait = n((r) => r.key?.startsWith("w:")), blk = n((r) => r.taskId != null && /^Blocked/.test(r.text ?? "")), rev = n((r) => r.taskId != null && /^Review/.test(r.text ?? ""));
+  const ask = needs.length - wait - blk - rev;
+  return [wait && `${wait} waiting`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`].filter(Boolean).join(" · ") || "questions, approvals, reviews";
+}
+function blockedBy(list) {
+  const m = new Map();
+  for (const { p } of list) { const k = String(p.name ?? "").replace(/ \([^)]*\)$/, ""); m.set(k, (m.get(k) ?? 0) + 1); }
+  return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
+}
 function tiles(t, G, X, cw) {
   const agentsAll = fleetAgents(S.projects).length;
   const stats = vmStats(), M = S.machines;
-  const up = M.filter((m) => stats[m.name]?.ok);
-  const avgCpu = up.length ? Math.round(up.reduce((s, m) => s + (stats[m.name].cpu ?? 0), 0) / up.length) : null;
-  const cpuHist = (() => { const hs = up.map((m) => stats[m.name].cpuHistory ?? []).filter((h) => h.length); const n = Math.min(30, ...hs.map((h) => h.length)); return hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : []; })();
+  const up = M.filter((m) => machineOnline(m, stats));
+  const cpuHist = (() => { const hs = up.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length); const n = Math.min(30, ...hs.map((h) => h.length)); return hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : []; })();
   const d7 = sum(X.done, N - 7), p7 = sum(X.done, N - 14, N - 7);
   const delta = d7 - p7;
-  const { blocked, review } = S.blockedReview ?? { blocked: 0, review: 0 };
+  const TSd = taskSets(S.projects);
+  const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
+  const blocked = TSd.blocked.length || mbBlocked, review = TSd.review.length || mbReview;
   const needsN = G.needs.filter((r) => !r.waiting).length; // same rule as the badge: mailbox items only
-  const tokToday = X.claude[N - 1] + X.codex[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2];
+  const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
-    { label: "Agents working", value: G.working.length, sub: `of ${agentsAll} agents`, values: pad(HIST.working, G.working.length), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
-    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? "questions, approvals, reviews" : "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Agents working", value: G.working.length, sub: ((c) => `of ${agentsAll} · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`)(shipCounts(S.projects)), values: pad(HIST.working, G.working.length), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
+    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(G.needs) : "all clear", (() => { try { const d = openDecisionCount(S.projects); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
+      onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
     { label: "Tasks done · 7d", value: d7, sub: `${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, values: X.done, spark: INFO },
-    { label: "Open tasks", value: X.openNow, sub: `${blocked} blocked · ${review} in review`, values: X.open, spark: "#9aa3ad" },
-    { label: "Machines online", value: M.length ? `${up.length}/${M.length}` : "0", color: up.length < M.length ? WARN : null, sub: avgCpu != null ? `avg CPU ${avgCpu}%` : "no machines", values: cpuHist, spark: t.accent, onClick: () => setShared("mp.view", { kind: "machines" }) },
-    { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : "Claude + Codex", values: X.claude.map((c, i) => c + X.codex[i]), spark: CLAUDE },
+    { label: "Open tasks", value: TSd.open, sub: `${blocked} blocked · ${review} in review · ${TSd.open - TSd.board} backlog · read ${hms(fmDataAt())}`, values: X.open, spark: "#9aa3ad" },
+    { label: "Machines online", value: M.length ? `${up.length}/${M.length}` : "0", color: up.length < M.length ? WARN : null, sub: `read ${liveSync().map((r) => `${r.machine ? "Mac" : "PC"} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpuHist, spark: t.accent, onClick: () => setShared("mp.view", { kind: "machines" }) },
+    { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.gemini[i]), spark: CLAUDE },
   ];
-  const per = cw >= 1000 ? 6 : cw >= 640 ? 3 : 2;
+  const per = cw >= 1000 ? 7 : cw >= 640 ? 4 : 2;
   const rowsOut = [];
   for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x))));
   return v_flex().w_full().gap(T.sp.lg).children(rowsOut);
@@ -407,10 +408,10 @@ function activityPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-actc", cols, { h }));
 }
 function tokensPanel(t, X, h) {
-  const total = sum(X.claude) + sum(X.codex);
-  const cols = X.labels.map((l, i) => ({ label: l, segs: [[X.claude[i], CLAUDE], [X.codex[i], CODEX]], tip: `${l} · ${fmtNum(X.claude[i] + X.codex[i])} tokens\nClaude ${fmtNum(X.claude[i])} · Codex ${fmtNum(X.codex[i])}` }));
+  const total = sum(X.claude) + sum(X.codex) + sum(X.gemini), agy = sum(X.agy);
+  const cols = X.labels.map((l, i) => ({ label: l, segs: [[X.claude[i], CLAUDE], [X.codex[i], CODEX], [X.gemini[i], GEMINI]], tip: `${l} · ${fmtNum(X.claude[i] + X.codex[i] + X.gemini[i])} tokens\nClaude ${fmtNum(X.claude[i])} · Codex ${fmtNum(X.codex[i])} · Gemini ${fmtNum(X.gemini[i])}${X.agy[i] ? ` · Antigravity ${X.agy[i]} prompts` : ""}` }));
   return panel(t, "mp-dk-tok").flex_1()
-    .child(head(t, "Tokens per day", `${fmtNum(total)} · 30 days`, legend(t, [["Claude", CLAUDE], ["Codex", CODEX]])))
+    .child(head(t, "Tokens per day", `${fmtNum(total)} · 30 days${agy ? ` · Antigravity ${agy} prompts` : ""}`, legend(t, [["Claude", CLAUDE], ["Codex", CODEX], ["Gemini", GEMINI]])))
     .child(columnChart(t, "mp-dk-tokc", cols, { h, xEvery: 7 }));
 }
 function throughputPanel(t, X, h) {
@@ -420,20 +421,10 @@ function throughputPanel(t, X, h) {
     .child(head(t, "Tasks throughput", `${total} done · ${(total / N).toFixed(1)}/day`, legend(t, [["Done", OK], ["Created", "#9aa3ad"]])))
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
-// Board: a short cross-project kanban (top 4 per column, "+N more" opens that project's Tasks).
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
 const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
 function boardPanel(t, cw) {
-  const seen = new Set(), by = Object.fromEntries(BOARD.map(([s]) => [s, []]));
-  for (const p of S.projects) {
-    if (p.loose) continue;
-    for (const x of p.tasks) {
-      if (!by[x.status]) continue;
-      const k = demo() ? `${x.id}\t${x.title}` : `${p.slug}\t${x.id}`;
-      if (seen.has(k)) continue; seen.add(k);
-      by[x.status].push({ x, p });
-    }
-  }
+  const TSb = taskSets(S.projects), by = Object.fromEntries(BOARD.map(([s]) => [s, [...TSb[s]]]));
   const card = ({ x, p }) => {
     const live = x.agent ? liveAgent(p, x.agent) : null;
     const [, pc] = PRIO[x.priority] ?? PRIO.normal;
@@ -464,23 +455,23 @@ function boardPanel(t, cw) {
   });
   const total = BOARD.reduce((n, [s]) => n + by[s].length, 0);
   return panel(t, "mp-dk-board").flex_1()
-    .child(head(t, "Board", `${total} open across ${S.projects.filter((p) => !p.loose).length} projects`))
+    .child(head(t, "Board", `${total} on the board · ${taskSets(S.projects).open} open with backlog · ${S.projects.filter((p) => !p.loose).length} projects`))
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
 function machinesPanel(t) {
   const stats = vmStats(), M = S.machines;
-  const rows = M.map((m) => ({ m, st: stats[m.name] }));
-  const online = rows.filter((r) => r.st?.ok).length;
+  const rows = M.map((m) => ({ m, st: stats[m.name], on: machineOnline(m, stats) }));
+  const online = rows.filter((r) => r.on).length;
   const hot = rows.filter((r) => r.st?.ok).sort((a, b) => b.st.cpu - a.st.cpu).slice(0, 3);
-  const off = rows.filter((r) => r.st && !r.st.ok);
-  const cells = rows.map((r) => ({ key: r.m.name, color: !r.st ? t.raised : r.st.ok ? loadColor(r.st.cpu, t) : `${BAD}33`, outline: r.st && !r.st.ok ? BAD : null,
-    tip: `${r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}`,
+  const off = rows.filter((r) => r.on === false);
+  const cells = rows.map((r) => ({ key: r.m.name, color: r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.on === false ? BAD : null,
+    tip: `${r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? "Offline" : "Checking"}`,
     onClick: () => import("./lib.js").then((l) => l.openVm(r.m.name)) }));
   const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
     .on_click(() => import("./lib.js").then((l) => l.openVm(r.m.name)))
-    .child(div().flex_none().size(T.dot).rounded_full().bg(r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : BAD))
+    .child(div().flex_none().size(T.dot).rounded_full().bg(r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
     .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.m.name))
-    .child(txt(T.text.xs, r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : BAD).flex_none().child(r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : "Offline"));
+    .child(txt(T.text.xs, r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : "Offline"));
   return v_flex().gap(T.sp.md)
     .child(head(t, "Machines", M.length ? `${online}/${M.length} online` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))
@@ -524,11 +515,9 @@ export function dashboardView(ws, t, cx) {
   const X = series();
   const cw = ws.contentW();
   const wide = cw >= 1000;
-  // Needs-you column: ~42% of the page (480-760 px) beside the charts; full width when narrow.
   const leftW = wide ? Math.max(480, Math.min(760, Math.round(cw * 0.42))) : cw;
   S.whoW = leftW >= 640 ? 200 : 150;
   const needs = panel(t, "mp-dk-main").gap(T.sp.sm)
-    // Keys come from the center view's focus handle (workspace.js onKey → dashKey).
     .child(tabs(t, G))
     .child(list(t, G));
   const chartH = cw >= 1800 ? 220 : 170;
@@ -537,7 +526,7 @@ export function dashboardView(ws, t, cx) {
     .child(activityPanel(t, X, chartH))
     .child((cw >= 760 ? h_flex() : v_flex()).w_full().gap(T.sp.lg).items_start().child(tokensPanel(t, X, small)).child(throughputPanel(t, X, small)));
   const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
-  const skip = Number(shared("mp.devDashSkip")) || 0; // design previews only: hide the first rows to see the rest
+  const skip = Number(shared("mp.devDashSkip")) || 0;
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw)))
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))

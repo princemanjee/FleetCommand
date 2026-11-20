@@ -10,9 +10,16 @@ import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
 import {
-  scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
-  say,
+  ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
+  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach,
 } from "./lib.js";
+
+const ENGINE_FORMS = new Set(["project-edit", "project-secrets", "task-add", "task-assign", "agent-new", "message", "source-add", "source-edit"]);
+const FORM_EN = { "project-edit": "Rename", "project-secrets": "Project access", "task-add": "New task", "task-assign": "Reassign", "agent-new": "Add agent", message: "Message", "source-add": "Add source", "source-edit": "Edit source" };
+export function formRefusal(kind, extra = {}) {
+  if (!ENGINE_FORMS.has(kind) || !extra?.project || extra.tour || isEngineProject(extra.project)) return null;
+  return engineRefusal(extra.project);
+}
 
 export function toFleetRisk(risk) {
   if (risk === "low" || risk === "careful") return "low";
@@ -181,6 +188,8 @@ function spacedockChoices(projects) {
 }
 
 export function openForm(kind, extra = {}) {
+  const no = formRefusal(kind, extra);
+  if (no) { toast(`${FORM_EN[kind] ?? "This"}: not available here`, no, "info"); return; }
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)
   openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" ? 640 : kind === "task-add" ? 520 : 480, modal: true });
 }
@@ -257,13 +266,14 @@ function spec(p, data) {
       fields: [{ key: "password", label: "Password", type: "masked" }],
     };
     case "vm-attach": {
-      const free = machines.filter(([n]) => !(p.attached ?? []).includes(n));
+      const herdrOnly = new Set(isEngineProject(p.project) ? data.machines.filter((m) => m.herdr).map((m) => m.name) : []);
+      const free = machines.filter(([n]) => !(p.attached ?? []).includes(n) && !herdrOnly.has(n));
       return { title: "Attach Machines", submit: "Attach", icon: "server", fields: [{ key: "machines", label: "Machines", type: "multi", choices: free, value: [] }] };
     }
     case "loose-agent": return {
       title: "New Loose Agent", submit: "Create", icon: "bot",
       fields: [
-        { key: "app", label: "Engine", type: "choice", value: "claude", choices: [["claude", "Claude Code"], ["codex", "Codex"]], big: true },
+        { key: "app", label: "Engine", type: "choice", value: "claude", choices: ENGINE_CHOICES, big: true },
         { key: "name", label: "Name", ph: "architect" },
         { key: "role", label: "Role", optional: true, ph: "Helps plan architecture" },
         { key: "access", label: "Machine access", type: "access", optional: true },
@@ -276,6 +286,18 @@ function spec(p, data) {
         value: (data.secrets ?? []).filter((x) => (x.projects ?? []).includes(p.project)).map((x) => x.name),
         choices: (data.secrets ?? []).map((x) => [x.name, x.name]) }],
     };
+    case "decision": {
+      const d = p.decision ?? {};
+      const opts = (d.options ?? []).map((o, i) => [String(i), i === 0 && d.recommended ? `${o}  (recommended)` : o]);
+      return {
+        title: `${String(d.key ?? "").length <= 4 ? `${d.key} · ` : ""}${d.project ?? "Decision"}`, submit: "Record decision", icon: "check-circle",
+        fields: [
+          ...(opts.length ? [{ key: "choice", label: d.title ?? "Decision", type: "choice", dropdown: true, value: String(Math.max(0, (d.options ?? []).indexOf(d.answer?.choice ?? ""))), choices: [...opts, ["__custom", "None of these: use my instruction below"]] }] : []),
+          ...(d.why ? [{ key: "why", label: "Why this is recommended", type: "note", optional: true, text: d.why }] : []),
+          { key: "text", label: opts.length ? "Custom instruction or decision (optional)" : d.title ?? "Your decision", type: "textarea", rows: opts.length ? 4 : 7, optional: opts.length > 0, value: d.answer?.text ?? "", ph: opts.length ? "Leave empty to go with the option chosen above" : "Write your decision or instruction" },
+        ],
+      };
+    }
     case "snippet": {
       const e = p.edit;
       return {
@@ -321,7 +343,7 @@ function spec(p, data) {
         fields: [
           { key: "spacedock", label: "Spacedock", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, data.project?.name ?? defaultDock, data.project?.name ?? defaultDock]] },
           { key: "mode", label: "Launch", type: "choice", value: "single", choices: [["single", "One agent"], ["team", "A team"]] },
-          { key: "app", label: "Engine", type: "choice", value: "claude", choices: [["claude", "Claude Code"], ["codex", "Codex"]], big: true, show: single },
+          { key: "app", label: "Engine", type: "choice", value: "claude", choices: ENGINE_CHOICES, big: true, show: single },
           { key: "name", label: "Name", ph: "deploy-agent", show: single },
           { key: "role", label: "Role", optional: true, ph: "Handles deployments and CI/CD", show: single },
           { key: "team", label: "Team", type: "team", optional: true, show: (v) => !single(v) },
@@ -406,7 +428,7 @@ export class Form {
     let first = null;
     for (const f of this.spec.fields) {
       const type = f.type ?? "text";
-      if (["choice", "multi", "seg", "team", "access", "switch", "import"].includes(type)) { this.values[f.key] = f.value; continue; }
+      if (["choice", "multi", "seg", "team", "access", "switch", "import", "note"].includes(type)) { this.values[f.key] = f.value; continue; }
       this.values[f.key] = f.value ?? "";
       const st = type === "textarea"
         ? TextareaState.new({ value: f.value ?? "", placeholder: f.ph ?? "", rows: f.rows ?? 3 })
@@ -487,7 +509,7 @@ export class Form {
             .when(a.on, (el) => el.child(iconEl("check", t.accent_foreground, 12))))
           .child(input(a.name, 140)).child(input(a.role))
           .child(h_flex().flex_none().p(2).gap(2).rounded(T.r.panel).bg(t.background).border_1().border_color(t.border)
-            .child(engine(a, i, "claude", "Claude")).child(engine(a, i, "codex", "Codex")))
+            .children(Object.entries(ENGINES).map(([k, e]) => engine(a, i, k, e.short))))
           .child(h_flex().id(`mp-team-rm-${i}`).flex_none().size(22).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .on_click((_e, cx) => { this.teamAgents.splice(i, 1); cx.notify(); })
@@ -524,7 +546,8 @@ export class Form {
     if (miss) { this.error = `Required: ${miss.label}`; cx.notify(); return; }
     this.busy = true; this.error = ""; cx.notify();
     cx.spawn(async (cx) => {
-      const err = await this.save();
+      let err = null;
+      try { err = await this.save(); } catch (e) { err = String(e?.message ?? e) || "Could not save."; }
       this.busy = false;
       if (err) { this.error = err; cx.notify(); return; }
       this.close();
@@ -573,10 +596,12 @@ export class Form {
       for (const [i, r] of todo.entries()) {
         this.progress = `${i + 1}/${todo.length}`;
         this.results[r.name] = [null, "Adding…"]; cx.notify();
-        const res = await hp(["vm", "add", r.name], { p: this.p.project || undefined, host: r.host, user: r.user, port: r.port, os: r.os || undefined, desc: r.desc || undefined, sudo: r.sudo ? "on" : "off" }, 90000, r.password || undefined);
+        const herdrP = isHerdrSlug(this.p.project);
+        const res = await hp(["vm", "add", r.name], { p: (!herdrP && this.p.project) || undefined, host: r.host, user: r.user, port: r.port, os: r.os || undefined, desc: r.desc || undefined, sudo: r.sudo ? "on" : "off" }, 90000, r.password || undefined);
         if (!res.ok) { this.results[r.name] = [BAD, res.err || "Failed"]; cx.notify(); continue; }
         done++;
         const missed = [...r.unknown];
+        if (herdrP) await setLocalAttach(this.p.project, r.name, true).catch(() => missed.push(this.p.project));
         for (const slug of r.slugs) if (!(await hp(["project", "attach", r.name], { p: slug })).ok) missed.push(slug);
         const trusted = res.out.split(/\r?\n/).pop().trim() === "trusted";
         this.results[r.name] = missed.length ? [WARN, `Added · no project ${missed.join(", ")}`]
@@ -668,6 +693,7 @@ export class Form {
         showCenter("mp-view");
         return null;
       }
+      case "decision": return (await import("./decisions.js")).saveDecision(p.decision ?? {}, v.choice === "__custom" || v.choice == null ? "__custom" : (p.decision?.options ?? [])[Number(v.choice)] ?? "__custom", s("text"));
       case "project-edit": {
         const sd = await this.resolveSpacedock();
         if (!sd) return "Spacedock not found.";
@@ -685,11 +711,13 @@ export class Form {
       }
       case "vm-add": {
         const name = s("name");
-        const r = await hp(["vm", "add", name], { p: slug, host: s("host"), user: s("user"), port: s("port") || "22", desc: s("desc") || undefined, sudo: v.sudo ? "on" : "off" }, 90000, v.password);
+        const herdrP = isHerdrSlug(slug);
+        const r = await hp(["vm", "add", name], { p: herdrP ? undefined : slug, host: s("host"), user: s("user"), port: s("port") || "22", desc: s("desc") || undefined, sudo: v.sudo ? "on" : "off" }, 90000, v.password);
         if (!r.ok) return r.err;
         // Same slug rules as hp (Polish letters mapped, everything else to "-").
         const map = { ą: "a", ć: "c", ę: "e", ł: "l", ń: "n", ó: "o", ś: "s", ź: "z", ż: "z" };
         const real = [...name.toLowerCase()].map((c) => map[c] ?? c).join("").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
+        if (herdrP) await setLocalAttach(slug, real, true);
         // No key yet: install it right away in the machine's view (password typed once there).
         if (r.out.includes("needs-trust")) installKey(real);
         else { toast(`Machine ${real} is ready`, "Key-based login works.", "success"); if (!slug) openVm(real); }
@@ -710,6 +738,7 @@ export class Form {
       }
       case "vm-attach": {
         for (const m of v.machines ?? []) {
+          if (String(slug).startsWith("herdr-")) { await (await import("./lib.js")).setLocalAttach(slug, m, true); continue; }
           const r = await hp(["project", "attach", m], { p: slug });
           if (!r.ok) return r.err;
         }
@@ -745,6 +774,48 @@ export class Form {
       case "message": {
         const r = await say(slug, v.to, s("text"), p.task);
         return r.ok ? null : r.err;
+      }
+      case "loose-agent": {
+        // A loose agent is an engine project of its own (loose: yes, slug agent-<name>) with one agent.
+        const name = s("name");
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)) return "Name: letters, digits, - and _ (it is also the agent's handle, @name).";
+        if (demo()) { toast("Demo mode", "Nothing was created.", "info"); return null; }
+        const on = Object.entries(this.access ?? {}).filter(([, a]) => a.on).map(([n]) => n);
+        const r = await hp(["project", "new", looseSlug(name)], { loose: "yes", desc: s("role") || undefined, machines: on.length ? on.join(",") : undefined });
+        if (!r.ok) return r.err;
+        const lslug = r.out.split(/\r?\n/).pop().trim();
+        const j = await hp(["agent", "join", name], { p: lslug, role: s("role") || undefined, app: v.app, risk: "balanced", ...accessArgs(this.access) });
+        if (!j.ok) return `The agent's project was made (${lslug}) but the agent was not added: ${j.err}`;
+        const missed = [];
+        for (const c of v.creds ?? []) if (!(await hp(["secret", "share", c], { p: lslug })).ok) missed.push(c);
+        selectProject(lslug, "overview");
+        showCenter("mp-view");
+        toast(`Created ${name}`, missed.length ? `Not shared: ${missed.join(", ")}. Write to it in the chat to start it.` : "Write to it in the chat to start it.", missed.length ? "info" : "success");
+        return null;
+      }
+      case "project-secrets": {
+        if (!isEngineProject(slug)) return engineRefusal(slug);
+        if (demo()) { toast("Demo mode", "Nothing was changed.", "info"); return null; }
+        const want = new Set(v.creds ?? []);
+        const fails = [];
+        for (const x of await loadSecrets()) {
+          const has = (x.projects ?? []).includes(slug);
+          if (want.has(x.name) === has) continue;
+          const r = await hp(["secret", want.has(x.name) ? "share" : "unshare", x.name], { p: slug });
+          if (!r.ok) fails.push(`${x.name}: ${r.err}`);
+        }
+        return fails.length ? fails.join("\n") : null;
+      }
+      case "snippet": {
+        const title = s("title"), text = String(v.text ?? "");
+        if (!title && !text.trim()) return "Write a title or some content.";
+        const { changeClips } = await import("./clipboard.js");
+        const now = new Date().toISOString(), e = p.edit;
+        const item = { id: e?.id ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind: v.kind ?? "prompt", title, text, pinned: Boolean(e?.pinned), updated: now };
+        const ok = await changeClips((all) => (e && all.some((x) => x.id === e.id) ? all.map((x) => (x.id === e.id ? { ...x, ...item } : x)) : [item, ...all]));
+        if (!ok) return "Could not save the clipboard file (clipboard.json in the fleet home); try again.";
+        setShared("mp.clipsAt", Date.now()); // the Clipboard view reloads on it
+        return null;
       }
       case "source-add":
       case "source-edit": {
@@ -856,7 +927,7 @@ export class Form {
       .items_center().cursor_pointer().text_size(f.big ? T.text.sm : T.text.xs).font_medium()
       .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : clear).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { onClick(); cx.notify(); })
-      .when(f.big, (el) => el.child(iconEl(val === "codex" ? "terminal" : "bot", on ? t.accent : t.dim, T.icon.row)))
+      .when(f.big, (el) => el.child(iconEl(f.key === "app" ? engineOf(val).glyph : val === "codex" ? "terminal" : "bot", on ? t.accent : t.dim, T.icon.row)))
       .child(text)
       .when(Boolean(check && on), (el) => el.child(iconEl("check", t.accent, 12)));
     const field = (f) => {
@@ -865,6 +936,7 @@ export class Form {
       if (type === "team") {
         return v_flex().child(label(f)).child(this.teamEditor(t));
       }
+      if (type === "note") return v_flex().child(label(f)).child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""));
       if (type === "import") return this.importPanel(t);
       if (type === "access") {
         return v_flex().child(label(f)).child(accessEditor(t, this.access ?? {}, this.data.machines, "mp-f-acc"));
@@ -881,7 +953,9 @@ export class Form {
           .child(h_flex().child(segmented(t, `mp-f-seg-${f.key}`, f.choices, val, (cx, x) => { this.values[f.key] = x; cx.notify(); }, { dots: f.dots })))
           .when(Boolean(f.hint), (el) => el.child(div().pt(T.sp.xs).text_size(T.text.xs).text_color(t.dim).truncate().child(f.hint(val))));
       }
-      if (type === "choice") {
+      if (type === "choice" && f.dropdown) {
+        control = this.dropdown(t, f, 430);
+      } else if (type === "choice") {
         control = h_flex().flex_wrap().gap(6).children(f.choices.map(([val, text]) => chip(f, val, text, this.values[f.key] === val, () => { this.values[f.key] = val; })));
       } else if (type === "multi") {
         const set = new Set(this.values[f.key] ?? []);

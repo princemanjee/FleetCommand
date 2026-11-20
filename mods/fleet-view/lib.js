@@ -3,7 +3,7 @@
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
-import { exec, home, appHome, readTextFile, shared, setShared, agents, spaces, panes, run, notify, watchFolder, hc, layout } from "herdr";
+import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, agents, spaces, panes, run, notify, watchFolder, hc, layout, machines as herdrMachineStates, terminals } from "herdr";
 import * as fs from "fs/promises";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -71,6 +71,10 @@ export function selectProject(slug, tab) {
   setShared("mp.project", slug);
   const v = view();
   setShared("mp.view", { kind: "project", slug, tab: tab ?? (v.kind === "project" ? v.tab : null) ?? "overview" });
+  // The terminals always follow the selected project. Several places select a project without
+  // switching the window to its space, which left the terminal area on the last space shown (for example
+  // a firstmate worker's tab while "firstmate" was selected), so typing went to the wrong agent.
+  if (slug) loadProject(slug).then((p) => { if (p && shared("mp.project") === slug) openProjectSpace(p); }).catch(() => {});
 }
 // A spacedock was renamed: every shared selection that holds its old slug follows it to the new one.
 export function renameSelection(oldSlug, newSlug) {
@@ -179,6 +183,7 @@ export const openVm = (name, tab = "overview") => setShared("mp.view", { kind: "
 export const openSecrets = () => setShared("mp.view", { kind: "secrets" });
 export const openSettings = () => setShared("mp.view", { kind: "settings" });
 export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
+export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
@@ -190,6 +195,30 @@ export function showCenter(child) {
   setShared("mp.center", child);
 }
 export const centerShown = () => shared("mp.center") ?? "mp-view";
+
+// ------------------------------------------------------------ base64 (UTF-8, for remote shell calls)
+const B64_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+export const b64 = (str) => {
+  const s0 = String(str);
+  const b = [];
+  for (let i = 0; i < s0.length; i++) {
+    let c = s0.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s0.length) {
+      const d = s0.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) { c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00); i++; }
+    }
+    if (c < 0x80) b.push(c);
+    else if (c < 0x800) b.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) b.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else b.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  let out = "";
+  for (let i = 0; i < b.length; i += 3) {
+    const n = (b[i] << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    out += B64_ALPHA[(n >> 18) & 63] + B64_ALPHA[(n >> 12) & 63] + (i + 1 < b.length ? B64_ALPHA[(n >> 6) & 63] : "=") + (i + 2 < b.length ? B64_ALPHA[n & 63] : "=");
+  }
+  return out;
+};
 
 // ------------------------------------------------------------ fleetctl engine
 const stripBom = (s) => String(s ?? "").replace(/^\uFEFF/, "");
@@ -330,6 +359,14 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
 
 // `input`: text for the command's standard input (a secret goes here, never into the arguments).
 export async function hp(positional, options = {}, timeout = 60000, input = undefined) {
+  // Safety net: the engine only knows its own spacedocks; for a firstmate project or a plain Herdr
+  // space it would fail with an unknown-spacedock error. Callers handle these kinds themselves;
+  // anything that still slips through gets a plain sentence instead of an engine error, and
+  // fleetctl is not started for nothing.
+  if (options && isHerdrSlug(options.p)) {
+    const err = engineRefusal(options.p);
+    return { ok: false, out: "", json: null, err, error: { kind: "refused", message: err }, refused: true };
+  }
   let calls;
   try { calls = toFleetctlCalls(positional, options); } catch (e) {
     const msg = String(e?.message ?? e);
@@ -380,14 +417,14 @@ export function say(slug, to, text, task, timeout, from) {
 // ------------------------------------------------------------ data
 const parse = (text, fallback) => {
   if (!text) return fallback;
-  try { return JSON.parse(text.replace(/^﻿/, "")); } catch { return fallback; }
+  try { return JSON.parse(text.replace(/^\uFEFF/, "")); } catch { return fallback; }
 };
 // readTextFile reads at most 1 MiB: a bigger file (or one near that size) is read again with fs.
-// hp keeps the files it writes below that (compact tasks.json, trimmed events.jsonl); this is the safety net.
+// The engine keeps the files it writes below that (compact tasks.json, trimmed events.jsonl); this is the safety net.
 export async function readBig(path) {
   const t = await readTextFile(path).catch(() => undefined);
   if (t === null) return null;
-  // Complete when short, or when it ends like a whole file (hp ends jsonl with "\n", JSON with } or ]).
+  // Complete when short, or when it ends like a whole file (jsonl ends with "\n", JSON with } or ]).
   if (t !== undefined && (t.length < 340000 || /[\n}\]]\s*$/.test(t.slice(-4)))) return t;
   return fs.readFile(path, "utf8").catch(() => t ?? null);
 }
@@ -396,7 +433,7 @@ export const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 function jsonl(text) {
   const out = [];
   if (!text) return out;
-  for (const line of text.replace(/^﻿/, "").split("\n")) {
+  for (const line of text.replace(/^\uFEFF/, "").split("\n")) {
     if (!line.trim()) continue;
     try { out.push(JSON.parse(line)); } catch {}
   }
@@ -412,6 +449,25 @@ export async function loadMachines() {
     const at = target.lastIndexOf("@");
     return { ...m, name: String(m?.name ?? ""), user: m?.user ?? (at > 0 ? target.slice(0, at) : ""), host: m?.host ?? (at >= 0 ? target.slice(at + 1) : target) };
   }).sort((a, b) => a.name.localeCompare(b.name));
+}
+// Herdr's own machines that Fleet-View has no entry for, shaped like machine rows.
+// `herdr: true` marks them: probed through Herdr's connection (status.js) instead of the ssh alias.
+export async function herdrMachines(own = []) {
+  const have = new Set(own.map((m) => m.name));
+  let list = [];
+  try { list = arr(JSON.parse((await hc(["machine", "ls"])).stdout || "{}").machines); } catch {}
+  if (!list.length) { try { list = herdrMachineStates().filter((m) => m.name).map((m) => ({ name: m.name, state: m.layout })); } catch {} }
+  const out = list.filter((m) => m?.name && !have.has(m.name)).map((m) => {
+    const [user, host] = String(m.target ?? "").includes("@") ? String(m.target).split("@") : ["", m.target || m.host || m.name];
+    return { name: m.name, host, user, port: 22, sudo: false, os: "", desc: `Herdr machine · ${m.state ?? "unknown"}`, herdr: true, state: m.state ?? null };
+  });
+  // This computer too (its Herdr name), with the stats the status bar already measures (local: true).
+  let me = "this-computer";
+  try { me = JSON.parse((await hc(["server", "status"])).stdout || "{}").core?.name || me; } catch {}
+  if (!have.has(me) && !out.some((m) => m.name === me)) {
+    out.push({ name: me, host: "localhost", user: String(home()).replace(/\\/g, "/").split("/").pop() || "", port: 22, sudo: false, os: "Windows", desc: "This computer", herdr: true, local: true, state: "connected" });
+  }
+  return out;
 }
 // Secrets come from `fleetctl secret list --json` (never a value): { name, kind, owned_by, shared_with, created_at }.
 export async function loadSecrets() {
@@ -469,9 +525,491 @@ export function cachedSpacedock(slug) {
   return all.find((s) => s.local && s.name === slug) ?? all.find((s) => s.name === slug) ?? null;
 }
 
+// Every Herdr space with live agents that no Fleet-View project owns, shaped like a project
+// (slug "herdr-…", herdr: true), one agent per tab. So an agent started in any layout shows here too.
+const HERDR_APPS = { "claude-code": "claude", claude: "claude", codex: "codex", gemini: "gemini", antigravity: "antigravity", agy: "antigravity" };
+export const isHerdrSlug = (slug) => String(slug ?? "").startsWith("herdr-");
+// The kinds of project every list mixes. "real" (and loose agents) are the engine's own; the others
+// are read from elsewhere and the engine refuses them. Accepts a project or a slug.
+export function projectKind(p) {
+  const s = String((typeof p === "string" ? p : p?.slug) ?? "");
+  const o = typeof p === "string" ? null : p;
+  if (o?.fm || s.startsWith("herdr-fm-")) return o ? (o.fmMachine ? "fm-remote" : "fm-local") : s.startsWith("herdr-fm-local-") ? "fm-local" : "fm-remote";
+  if (o?.herdr || s.startsWith("herdr-")) return "herdr";
+  return "real";
+}
+export const isEngineProject = (p) => projectKind(p) === "real";
+// One sentence saying why an engine action does not apply to this kind, and where to go instead.
+export function engineRefusal(p, what = "This project") {
+  const k = projectKind(p);
+  if (k === "fm-local" || k === "fm-remote") return `${what} is run by firstmate${k === "fm-remote" ? " on another machine" : ""}, not by Fleet-View's engine: firstmate starts its workers and plans their tasks. Answer what it asks under Decisions, or tell firstmate in its own space.`;
+  if (k === "herdr") return `${what} is a plain Herdr space, not a Fleet-View project: it has no tasks, team chat or settings here. Use its terminals, or make a Fleet-View project for it.`;
+  return "";
+}
+export function herdrProjects(real = [], fm = []) {
+  if (demo()) return [];
+  let live = [], sps = [];
+  try { live = agents() ?? []; sps = spaces() ?? []; } catch { return []; }
+  const owned = new Set(real.map((p) => p.name));
+  const taken = new Set(fm.flatMap((p) => (p.agents ?? []).map((x) => `${x.machine ?? p.fmMachine ?? ""}|${x.address}`)));
+  const out = [];
+  for (const a of live) {
+    const sp = sps.find((s) => s.id === a.space);
+    if (sp?.named && owned.has(a.space_name)) continue; // a real project's space
+    if (taken.has(`${sp?.machine ?? ""}|${a.address}`)) continue; // a firstmate worker: listed under its registered project
+    const slug = `herdr-${String(a.space).replace(/[^A-Za-z0-9]+/g, "-")}`;
+    let p = out.find((x) => x.slug === slug);
+    if (!p) {
+      p = { name: a.space_name || "Herdr", slug, herdr: true, space: a.space, desc: `Herdr space${sp?.machine ? ` on ${sp.machine}` : ""}`, status: "active", color: "#5f7f76",
+        dir: sp?.folder ?? "", machines: sp?.machine ? [sp.machine] : [], tasks: [], agents: [], memory: null };
+      out.push(p);
+    }
+    const name = a.tab_name || String(a.tab_index ?? a.address);
+    if (p.agents.some((x) => x.name === name)) continue; // one row per tab (liveAgent matches on the tab)
+    const app = HERDR_APPS[a.app] ?? HERDR_APPS[a.program?.key] ?? a.program?.key ?? a.app ?? "agent";
+    p.agents.push({ name, app, role: [a.program?.name, a.title].filter(Boolean).join(" · "), machines: [], sudo: [], herdr: true, address: a.address, autorestart: false });
+  }
+  return out;
+}
+// Projects registered with firstmate, from each home listed in <fleet home>/firstmate-homes.json
+// ([{ "machine": null | "<Herdr machine name>", "home": "<firstmate folder>" }]; null = this computer).
+// Shown read-only like Herdr spaces (slug "herdr-fm-…", herdr: true, fm: true); the workers firstmate
+// runs for a project are its agents. Its epics and tasks come from <home>/data/project-tasks/<name>.json
+// ({ "tasks": [...] }, Fleet-View's task shape), which firstmate keeps. Answers from memory; reloads in
+// the background every minute.
+const FM = (globalThis.__fvFm ??= { at: 0, busy: false, byHome: {} });
+const FM_EVERY = 60000;
+const fmKey = (s) => String(s ?? "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+// A project's recorded plan: either Fleet-View's flat shape ({ tasks: [...] }) or the five-level tree
+// ({ items: [...] }: epic > feature > sprint > task > item, each with id, level, parent). Returns the native
+// task list the Tasks / Epics pages use plus the tree the branching view draws.
+const LEVELS = ["epic", "feature", "sprint", "task", "item"];
+export function fmPlan(text) {
+  let j = null;
+  try { j = JSON.parse(String(text ?? "").replace(/^\uFEFF/, "")); } catch {}
+  if (!j) return { tasks: [], tree: [] };
+  if (Array.isArray(j.items)) {
+    const items = j.items.filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level)).map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" }));
+    const by = new Map(items.map((x) => [x.id, x]));
+    const top = (x) => { let n = x, i = 0; while (n?.parent && by.get(n.parent) && i++ < 8) n = by.get(n.parent); return n; };
+    const native = items.filter((x) => x.level === "epic" || x.level === "task").map((x) => (x.level === "epic"
+      ? { id: x.id, title: x.title, kind: "epic", plan: "approved", status: x.status, desc: x.desc ?? "" }
+      : { id: x.id, title: x.title, epic: top(x)?.id, after: arr(x.after).map(String), priority: x.priority, status: x.status, desc: x.desc ?? "", agent: x.agent ?? "" }));
+    // labels: the plan's own names for the five levels, e.g. { epic: "Planet", sprint: "Ship", item: "Target" }.
+    return { tasks: fmNorm(native), tree: items, title: j.title ?? "", project: j.project ?? "", labels: j.labels ?? null };
+  }
+  const flat = arr(j.tasks).filter((x) => x && x.id != null && x.title);
+  const tree = flat.map((x) => ({ id: String(x.id), level: x.kind === "epic" ? "epic" : "task", parent: x.kind === "epic" || x.epic == null ? null : String(x.epic), title: x.title, status: x.status ?? "backlog", desc: x.desc ?? "", after: arr(x.after).map(String), priority: x.priority }));
+  return { tasks: fmNorm(flat), tree, title: j.title ?? "", project: j.project ?? "" };
+}
+const fmTasks = (text) => fmPlan(text).tasks;
+const fmNorm = (list) => {
+  return list.filter((x) => x && x.id != null && x.title).map((x) => ({ agent: "", machine: "", created: null, ...x, status: x.status ?? "backlog",
+    notes: arr(x.notes), history: arr(x.history), after: arr(x.after), priority: x.priority ?? "normal", progress: x.progress ?? (x.status === "done" ? 100 : 0) }));
+};
+// firstmate's work queue (data/backlog.md) as tasks: In flight = doing (review once it has a pull request),
+// Queued = todo (blocked while it waits on a decision), Done = done. The worker of a task carries its id.
+export function fmBacklog(text) {
+  const out = [];
+  let status = null, cur = null;
+  const day = (d) => (/^\d{4}-\d{2}-\d{2}/.test(d ?? "") ? `${d.slice(0, 10)}T12:00:00Z` : null);
+  for (const raw of String(text ?? "").split("\n")) {
+    const hd = /^## (.+)$/.exec(raw);
+    if (hd) { status = /flight/i.test(hd[1]) ? "doing" : /queue/i.test(hd[1]) ? "todo" : /done/i.test(hd[1]) ? "done" : null; cur = null; continue; }
+    const m = /^- \[[ xX]\] (\S+) - (.*)$/.exec(raw);
+    if (m && status) {
+      const tag = {};
+      const title = m[2].replace(/\s*\((repo|kind|pr|hold-kind|hold|priority|report|blocked-by): ?([^)]*)\)|\s*\((since|done|reported|merged) ([^)]*)\)/g,
+        (_, k1, v1, k2, v2) => { tag[k1 ?? k2] = String(v1 ?? v2).trim(); return ""; })
+        .replace(/\s*(https?:\/\/\S+\/(?:pull|merge_requests)\/\d+)\s*$/, (_, u) => { tag.pr ??= u; return ""; }).trim();
+      const held = tag.hold != null;
+      const when = day(tag.done ?? tag.merged ?? tag.reported);
+      cur = { id: m[1], title, repo: tag.repo ?? "", agent: status === "doing" ? m[1] : "", status: held ? "blocked" : status === "doing" && tag.pr ? "review" : status,
+        created: day(tag.since) ?? when, started: status === "todo" ? null : day(tag.since) ?? when, completed: status === "done" ? when : null,
+        blocked_reason: held ? "waiting on your decision" : undefined, hold: tag.hold ?? null, desc: tag.kind ? `firstmate ${tag.kind}` : "",
+        links: tag.pr ? [{ url: tag.pr, kind: "pr", title: "Pull request", by: m[1], ts: day(tag.since) ?? when }] : [] };
+      out.push(cur);
+      continue;
+    }
+    if (cur && /^\s+\S/.test(raw) && !/^\s+Captain hold (set|origin):/.test(raw)) cur.desc = `${cur.desc}${cur.desc ? "\n" : ""}${raw.trim()}`.slice(0, 1500);
+  }
+  return out;
+}
+function fmParse(h, text, metas, tasks = {}, backlog = "") {
+  const queue = fmNorm(fmBacklog(backlog));
+  const out = [], where = h.machine ?? "this computer", short = String(h.machine ?? "").split("-")[0];
+  for (const line of String(text ?? "").split("\n")) {
+    const m = /^- (.+?)(?: \[([^\]]*)\])? - (.*)$/.exec(line.trim());
+    if (!m) continue;
+    const name = m[1].trim(), desc = m[3].replace(/\s*\(added [^)]*\)\s*$/, "").trim();
+    const list = metas.filter((x) => x.project.split("/").pop() === name).map((x) => ({
+      name: x.id, app: HERDR_APPS[x.harness] ?? x.harness ?? "agent", role: ["firstmate worker", x.kind].filter(Boolean).join(" · "),
+      machines: [], sudo: [], herdr: true, address: String(x.window ?? "").split(":").pop(), autorestart: false, wt: x.worktree || null }));
+    out.push({ name: h.machine ? `${name} (${short})` : name, slug: `herdr-fm-${fmKey(h.machine ?? "local")}-${fmKey(name)}`, herdr: true, fm: true,
+      fmMachine: h.machine ?? null, space: null, desc: `${desc} · firstmate on ${where}`, status: "active", color: "#6f8fb0",
+      dir: `${h.home}/projects/${name}`, machines: h.machine ? [h.machine] : [], tasks: [...queue.filter((x) => x.repo === name), ...fmTasks(tasks[name])], tree: fmPlan(tasks[name]).tree, labels: fmPlan(tasks[name]).labels ?? null, agents: list, memory: null });
+  }
+  return out;
+}
+const fmMeta = (id, text) => {
+  const get = (k) => (new RegExp(`^${k}=(.*)$`, "m").exec(text)?.[1] ?? "").trim();
+  return { id, project: slash(get("project")), window: get("window"), harness: get("harness"), kind: get("kind"), worktree: get("worktree") };
+};
+const localPath = (p) => String(p ?? "").replace(/^~(?=\/|$)/, slash(home()));
+async function fmLoadLocal(h) {
+  const d = localPath(h.home);
+  const text = (await fs.readFile(`${d}/data/projects.md`, "utf8")).replace(/\r\n/g, "\n");
+  const metas = [];
+  for (const f of (await fs.readdir(`${d}/state`).catch(() => [])).filter((x) => x.endsWith(".meta")).sort()) {
+    const raw = await fs.readFile(`${d}/state/${f}`, "utf8").catch(() => null);
+    if (raw != null) metas.push(fmMeta(f.slice(0, -5), raw.replace(/\r\n/g, "\n")));
+  }
+  const tasks = {};
+  const tFiles = (await fs.readdir(`${d}/data/project-tasks`).catch(() => [])).sort();
+  for (const f of tFiles.filter((x) => x.endsWith(".json"))) {
+    const raw = await fs.readFile(`${d}/data/project-tasks/${f}`, "utf8").catch(() => null);
+    if (raw != null) tasks[f.slice(0, -5)] = raw.replace(/\r\n/g, "\n");
+  }
+  for (const f of tFiles.filter((x) => x.endsWith(".from"))) {
+    const a = (await fs.readFile(`${d}/data/project-tasks/${f}`, "utf8").catch(() => "")).trim();
+    if (!a) continue;
+    const raw = await fs.readFile(`${d}/data/${a}/plan-tree.json`, "utf8")
+      .catch(() => fs.readFile(`${d}/data/${a}/tasks.json`, "utf8").catch(() => null));
+    if (raw != null) tasks[f.slice(0, -5)] = raw.replace(/\r\n/g, "\n");
+  }
+  const backlog = (await fs.readFile(`${d}/data/backlog.md`, "utf8").catch(() => "")).replace(/\r\n/g, "\n");
+  const reqFull = (await fs.readFile(`${d}/data/hyperview-requests.jsonl`, "utf8").catch(() => "")).replace(/\r\n/g, "\n");
+  const reqText = reqFull.split("\n").slice(-400).join("\n");
+  const reqs = fmRequests(reqText);
+  return fmParse(h, text, metas, tasks, backlog).map((p) => ({ ...p, fmReqs: reqs }));
+}
+async function fmLoad(h) {
+  if (!h.machine && (await fs.readdir(localPath(h.home)).then(() => true, () => false))) {
+    return fmLoadLocal(h);
+  }
+  const metas = [];
+  // Local homes on disk are read directly above; remote machines (or stubbed test paths) use sh over Herdr.
+  const sh = `d=${h.home}; cat "$d/data/projects.md" || exit 3; echo @@META; for f in "$d"/state/*.meta; do [ -f "$f" ] && { echo "@@ $(basename "$f" .meta)"; cat "$f"; }; done; echo; echo @@TASKS; for f in "$d"/data/project-tasks/*.json; do [ -f "$f" ] && { echo "@@ $(basename "$f" .json)"; cat "$f"; echo; }; done; for f in "$d"/data/project-tasks/*.from; do [ -f "$f" ] && { a=$(cat "$f"); echo "@@ $(basename "$f" .from)"; cat "$d/data/$a/plan-tree.json" 2>/dev/null || cat "$d/data/$a/tasks.json" 2>/dev/null; echo; }; done; echo @@BACKLOG; cat "$d/data/backlog.md" 2>/dev/null; echo; echo @@REQ; tail -n 400 "$d/data/hyperview-requests.jsonl" 2>/dev/null; true`;
+  const r = await exec("sh", ["-c", sh], h.machine ? { on: h.machine, timeout: 14000 } : { timeout: 14000 });
+  if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
+  const [text, rest = ""] = r.stdout.replace(/\r\n/g, "\n").split(/^@@META\n/m);
+  const [metaPart, rest2 = ""] = rest.split(/^@@TASKS\n/m);
+  const [taskPart, rest3 = ""] = rest2.split(/^@@BACKLOG\n/m);
+  const [backlog = "", reqText = ""] = rest3.split(/^@@REQ\n/m);
+  const tasks = {};
+  for (const part of metaPart.split(/^@@ /m)) {
+    const nl = part.indexOf("\n");
+    if (nl > 0) metas.push(fmMeta(part.slice(0, nl).trim(), part.slice(nl + 1)));
+  }
+  for (const part of taskPart.split(/^@@ /m)) {
+    const nl = part.indexOf("\n");
+    if (nl > 0) tasks[part.slice(0, nl).trim()] = part.slice(nl + 1);
+  }
+  const reqs = fmRequests(reqText);
+  return fmParse(h, text, metas, tasks, backlog).map((p) => ({ ...p, fmReqs: reqs }));
+}
+async function fmReload(onlyLocal = false) {
+  if (FM.busy && Date.now() - FM.busy < 30000) return; // a load cut short by a mod reload must not block the next
+  FM.busy = Date.now();
+  try {
+    const homes = arr(await readJson(`${fleetHome()}/firstmate-homes.json`, [])).filter((h) => h?.home).map((h) => ({ machine: h.machine || null, home: slash(h.home) }));
+    // Workers this computer's firstmate runs on another machine (<fleet home>/fm-remote-workers.json:
+    // [{ project, name, machine, address, app }]); shown under the project like its local workers.
+    FM.remote = arr(await readJson(`${fleetHome()}/fm-remote-workers.json`, []));
+    // Those terminals are not tabs of this window, so the window does not list them; their state is
+    // read from the terminal manager ("<machine>/<address>" -> { status }).
+    if (FM.remote.length || homes.length) {
+      try {
+        const ls = JSON.parse((await hc(["ls", "--json"])).stdout || "{}");
+        FM.remoteLive = Object.fromEntries(arr(ls.terminals).filter((x) => x.state === "live").map((x) => [x.address, x]));
+        FM.liveAt = Date.now();
+      } catch { FM.remoteLive = FM.remoteLive ?? {}; }
+    } else FM.remoteLive = {};
+    const keys = new Set(homes.map((h) => `${h.machine ?? ""}|${h.home}`));
+    for (const k of Object.keys(FM.byHome)) if (!keys.has(k)) delete FM.byHome[k];
+    // A home that cannot be read right now (machine offline) keeps what it showed last.
+    await Promise.all(homes.filter((h) => !(onlyLocal && h.machine)).map(async (h) => {
+      try { FM.byHome[`${h.machine ?? ""}|${h.home}`] = await fmLoad(h); } catch {}
+    }));
+  } catch {}
+  if (!onlyLocal) FM.at = Date.now();
+  FM.busy = 0;
+}
+// The firstmate homes Fleet-View reads, and one action run in a home (direct fs locally, sh on other machines).
+export async function fmHomes() {
+  return arr(await readJson(`${fleetHome()}/firstmate-homes.json`, [])).filter((h) => h?.home).map((h) => ({ machine: h.machine || null, home: slash(h.home) }));
+}
+export async function fmExec(h, localFn, sh, timeout = 14000) {
+  const dir = localPath(h.home);
+  if (!h.machine && typeof localFn === "function" && (await fs.readdir(dir).then(() => true, () => false))) {
+    try { return String((await localFn(dir)) ?? "").replace(/\r\n/g, "\n"); } catch (e) { if (typeof sh !== "string") throw e; }
+  }
+  const cmd = typeof sh === "string" ? sh : String(localFn ?? "");
+  const r = await exec("sh", ["-c", `d=${h.home}; ${cmd}`], h.machine ? { on: h.machine, timeout } : { timeout });
+  if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
+  return r.stdout.replace(/\r\n/g, "\n");
+}
+export function fmRefresh() { FM.at = 0; FM.busy = 0; FM.liveAt = 0; }
+// What is running is read from herdr-core every 3 s (hc ls --all --json, ~50 ms), not with the
+// slow per-home reload (every 60 s). Each machine's last good read is kept ({ machine, at, ok, err });
+// a machine that cannot be read is said to be so, its workers are not shown as if their state were current.
+const machOfAddr = (addr) => (String(addr ?? "").includes("/") ? String(addr).split("/")[0] : null);
+async function fmLiveSync() {
+  if (demo() || Date.now() - (FM.liveAt ?? 0) < 3000) return;
+  if (FM.liveBusy && Date.now() - FM.liveBusy < 15000) return;
+  FM.liveBusy = Date.now();
+  try {
+    FM.remote = arr(await readJson(`${fleetHome()}/fm-remote-workers.json`, FM.remote ?? []));
+    const homes = await fmHomes();
+    const want = new Set([...homes.map((h) => h.machine), ...arr(FM.remote).map((r) => r.machine)].filter(Boolean));
+    const sync = { ...(FM.sync ?? {}) }, now = Date.now();
+    let ls = null, err = "";
+    try { ls = JSON.parse((await hc(["ls", "--all", "--json"])).stdout || "{}"); } catch (e) { err = String(e?.message ?? e).slice(0, 200); }
+    if (ls && Array.isArray(ls.terminals)) {
+      FM.terms = ls.terminals;
+      FM.remoteLive = Object.fromEntries(ls.terminals.filter((x) => x.state === "live").map((x) => [x.address, x]));
+      const ms = Object.fromEntries(arr(ls.machines).filter((m) => !m.temporary).map((m) => [m.name, m.state]));
+      sync[""] = { machine: null, at: now, ok: true };
+      for (const m of new Set([...want, ...Object.keys(ms)])) {
+        sync[m] = ms[m] === "connected" ? { machine: m, at: now, ok: true }
+          : { machine: m, at: sync[m]?.at ?? null, ok: false, err: ms[m] ? `herdr-core: ${ms[m]}` : "not connected to this PC" };
+      }
+    } else {
+      sync[""] = { machine: null, at: sync[""]?.at ?? null, ok: false, err: err || "hc ls gave no answer" };
+      for (const m of want) sync[m] = { machine: m, at: sync[m]?.at ?? null, ok: false, err: "hc ls gave no answer" };
+    }
+    FM.sync = sync;
+    FM.liveAt = now;
+  } catch {} finally { FM.liveBusy = 0; }
+}
+// One definition of "online" for the status bar, the dashboard and the Machines page: herdr-core reads
+// the machine now (its live-sync row). Only a machine Herdr does not know falls back to the stats probe.
+export function machineOnline(m, stats) {
+  const name = typeof m === "string" ? m : m?.name;
+  const sync = FM.sync ?? {};
+  if (m?.local && sync[""]) return sync[""].ok;
+  if (sync[name]) return sync[name].ok;
+  const x = (stats ?? {})[name];
+  return x ? Boolean(x.ok) : (m?.local ? true : null);
+}
+// Ships by zone, the map's rule (shipState) over every agent of every project.
+export function shipCounts(projects) {
+  const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0 };
+  for (const p of projects ?? []) for (const a of p.agents ?? []) { const s = shipState(p, a, liveAgent(p, a.name)).state; by[s] = (by[s] ?? 0) + 1; }
+  return by;
+}
+// When firstmate's records (projects, plans, tasks, queue: every home) were last read (every 60 s).
+export const fmDataAt = () => FM.at || 0;
+// [{ machine (null = this PC), at (ms of the last good read), ok, err }], this PC first.
+export function liveSync() { return Object.values(FM.sync ?? {}).sort((a, b) => (a.machine ? 1 : 0) - (b.machine ? 1 : 0) || String(a.machine).localeCompare(String(b.machine))); }
+export const hms = (ms) => { const d = new Date(ms || NaN); return isNaN(d.getTime()) ? "never" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
+// The tool a terminal runs, by name ("claude-code" -> Claude Code).
+export function toolName(app) {
+  const a = String(app ?? "").toLowerCase();
+  if (!a) return "";
+  if (/claude/.test(a)) return "Claude Code";
+  if (/antigravity|^agy$/.test(a)) return "Antigravity";
+  if (/codex/.test(a)) return "Codex";
+  if (/gemini/.test(a)) return "Gemini";
+  if (SHELL_RE.test(a)) return "shell";
+  return String(app);
+}
+// Which zone a ship is in, the legend's words exactly, and the fact that decides it. One function
+// for the map's zones, its counts bar and the dashboard:
+//   working  = Neutral Zone: its terminal is working now.
+//   blocked  = Ion Nebula: its task is blocked (waits on the owner's decision).
+//   waiting  = Federation Space: live and not working, and its work is not recorded as finished (or it has none), or it
+//              stopped at a question/prompt/approval; or no terminal but a start request is pending.
+//   review   = Spacedock: its work is recorded finished (its tasks done or in review, none open).
+//   stopped  = Mothball Yard: no terminal, work not finished.
+//   gone     = past ships: no terminal, work finished and landed (done) longer ago than the "past ships" setting.
+export const PAST_DEFAULT_DAYS = 1;
+export const pastShipsDays = () => { const d = Number(shared("mp.pastShipsDays")); return Number.isFinite(d) && d !== 0 ? d : PAST_DEFAULT_DAYS; }; // -1 = never
+export function shipState(p, a, live) {
+  const mine = arr(p?.tasks).filter((x) => x && !isEpic(x) && (x.agent === a.name || (p?.fm && x.id === a.name)));
+  const open = mine.filter((x) => x.status === "doing" || x.status === "todo");
+  const blk = mine.find((x) => x.status === "blocked");
+  const fin = mine.filter((x) => x.status === "done" || x.status === "review");
+  const T = (x) => `#${x.id} ${x.title}`;
+  const lastFin = fin[fin.length - 1];
+  if (live?.status === "working") return { state: "working", why: "its terminal is working now" };
+  if (blk) return { state: "blocked", why: `${T(blk)} is blocked: ${blk.blocked_reason || "waits on your decision"}` };
+  if (live) {
+    if (isWaiting(a.name, live)) return { state: "waiting", why: "it stopped at a question, prompt or approval" };
+    if (fin.length && !open.length) return { state: "review", why: `finished ${T(lastFin)} (${lastFin.status === "review" ? "in review" : "done"})` };
+    return { state: "waiting", why: open.length ? `its turn ended; ${T(open[0])} is not finished` : "its turn ended; no finished work is recorded for it" };
+  }
+  if (a.startReq?.state === "pending") return { state: "waiting", why: `start requested ${reqTime(a.startReq)}, waiting for firstmate` };
+  if (fin.length && !open.length) {
+    const at = Math.max(...fin.map((x) => Date.parse(x.completed ?? x.updated ?? "")).filter((n) => !isNaN(n)), 0);
+    const days = pastShipsDays();
+    if (fin.every((x) => x.status === "done") && at && days > 0 && Date.now() - at > days * 86400000) return { state: "gone", why: `finished and landed ${String(new Date(at).toISOString()).slice(0, 10)}; no terminal` };
+    return { state: "review", why: `finished ${T(lastFin)}; its terminal is closed` };
+  }
+  return { state: "stopped", why: open.length ? `no terminal; ${T(open[0])} is not finished` : "no terminal" };
+}
+// Starting a finished or stopped firstmate worker. Fleet-View never starts it itself; it appends one JSON line to
+// <firstmate home>/data/hyperview-requests.jsonl (the home that registers the project):
+//   {"id","at","action":"start-worker","project","worker","machine","note"}
+// firstmate later appends a line with the same id and "done":true or "refused":"<reason>", which closes it.
+// The file is read back with each firstmate reload (last 400 lines) to show "start requested 01:40" on the worker.
+export function fmRequests(text) {
+  const open = new Map(), close = new Map();
+  for (const l of String(text ?? "").split("\n")) {
+    let j = null;
+    try { j = JSON.parse(l.trim().replace(/^\uFEFF/, "")); } catch {}
+    if (!j || typeof j !== "object" || j.id == null) continue;
+    const id = String(j.id);
+    if (j.done === true || j.refused != null) close.set(id, j);
+    else if (j.action) open.set(id, j);
+  }
+  return [...open.values()].map((r) => {
+    const c = close.get(String(r.id));
+    return { id: String(r.id), at: r.at ?? null, action: r.action, project: r.project ?? "", worker: r.worker ?? "", machine: r.machine ?? null, note: r.note ?? "",
+      state: c ? (c.refused != null ? "refused" : "done") : "pending", reason: c && c.refused != null ? String(c.refused) : "", closedAt: c?.at ?? null };
+  }).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+}
+// Each worker's latest start request (pending, or refused in the last 12 hours) as a.startReq.
+function withReqs(p) {
+  const base = String(p.dir ?? "").split("/").pop();
+  const reqs = arr(p.fmReqs).filter((r) => r.action === "start-worker" && r.project === base);
+  const local = FM.reqLocal ?? {};
+  const agents = arr(p.agents).map((a) => {
+    let r = reqs.filter((x) => x.worker === a.name).pop() ?? null;
+    const l = local[`${p.slug}\t${a.name}`];
+    if (l && reqs.some((x) => x.id === l.id)) delete local[`${p.slug}\t${a.name}`]; // read back: the file decides from now on
+    else if (l && (!r || String(r.at) < String(l.at))) r = l; // just sent, not read back yet
+    const fresh = r && (r.state === "pending" || (r.state === "refused" && Date.now() - Date.parse(r.closedAt ?? r.at ?? 0) < 12 * 3600000));
+    return fresh ? { ...a, startReq: r } : a;
+  });
+  return { ...p, agents };
+}
+export const reqTime = (r) => {
+  const d = new Date(r?.at ?? NaN);
+  return isNaN(d.getTime()) ? "" : `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+// Writes the request; no toast. Returns { ok, req } or { ok: false, err } or { ok: false, pending: req }.
+export async function sendStartRequest(p, a, note) {
+  const k = projectKind(p);
+  if (k !== "fm-local" && k !== "fm-remote") return { ok: false, err: engineRefusal(p, p?.name ?? "This project") };
+  const name = a?.name ?? String(a ?? "");
+  const ag = arr(p.agents).find((x) => x.name === name);
+  const prev = ag ? ag.startReq : FM.reqLocal?.[`${p.slug}\t${name}`];
+  if (prev?.state === "pending") return { ok: false, pending: prev };
+  const h = (await fmHomes()).find((x) => (x.machine ?? null) === (p.fmMachine ?? null));
+  if (!h) return { ok: false, err: `No firstmate home is listed for ${p.fmMachine ?? "this computer"} in firstmate-homes.json.` };
+  const project = String(p.dir ?? p.name ?? "").split("/").pop();
+  const req = { id: `hv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, at: new Date().toISOString(), action: "start-worker",
+    project, worker: name, machine: a?.machine ?? p.fmMachine ?? null, note: String(note ?? "") };
+  const e = b64(JSON.stringify(req));
+  try {
+    const out = await fmExec(h,
+      async (d) => {
+        const f = `${d}/data/hyperview-requests.jsonl`;
+        await fs.mkdir(`${d}/data`, { recursive: true });
+        const cur = await fs.readFile(f, "utf8").catch(() => "");
+        await fs.writeFile(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}${JSON.stringify(req)}\n`);
+        return "ok";
+      },
+      `mkdir -p "$d/data" && printf '%s\\n' "$(printf %s '${e}' | base64 -d)" >> "$d/data/hyperview-requests.jsonl" && echo ok`);
+    if (!/\bok\b/.test(out)) throw new Error(out.trim() || "no answer from the firstmate home");
+  } catch (err) { return { ok: false, err: String(err?.message ?? err) }; }
+  (FM.reqLocal ??= {})[`${p.slug}\t${name}`] = { ...req, state: "pending" };
+  fmRefresh();
+  return { ok: true, req };
+}
+// The same with a toast that says plainly what happened: the request went to firstmate; nothing started here.
+export async function askFirstmateStart(p, a, note) {
+  const name = a?.name ?? String(a ?? "");
+  if (demo()) { toast(`Start request for ${name}`, "Demo mode: nothing was sent.", "success"); return false; }
+  const r = await sendStartRequest(p, a, note);
+  const who = `firstmate${p?.fmMachine ? ` on ${p.fmMachine}` : ""}`;
+  const o = r.pending ? { title: `Start already requested for ${name}`, body: `Sent to ${who} at ${reqTime(r.pending)}; it has not answered yet.`, level: "info" }
+    : !r.ok ? { title: `Could not send the start request for ${name}`, body: r.err, level: "error" }
+    : { title: `Start request sent to ${who} at ${reqTime(r.req)}`, body: `${name} is not started yet: firstmate reads the request and starts it. Until it answers, the worker shows "start requested ${reqTime(r.req)}".`, level: "success" };
+  toast(o.title, o.body, o.level);
+  return { ok: r.ok, ...o };
+}
+
+export async function fmProjects() {
+  if (demo()) return [];
+  if (!FM.at && !Object.keys(FM.byHome).length) await fmReload(true); // first view: this computer at once, other machines follow
+  if (Date.now() - FM.at > FM_EVERY) fmReload();
+  await fmLiveSync();
+  const remote = arr(FM.remote);
+  const out = Object.values(FM.byHome).flat().map((p) => {
+    if (p.fmMachine || !remote.length) return p;
+    const base = String(p.dir ?? "").split("/").pop();
+    const extra = remote.filter((r) => r.project === base && !p.agents.some((a) => a.name === r.name)).map((r) => ({
+      name: r.name, app: r.app ?? "Claude Code", role: `firstmate worker · on ${r.machine}`, machines: [r.machine], sudo: [], herdr: true,
+      address: r.address, machine: r.machine, autorestart: false }));
+    return extra.length ? { ...p, agents: [...p.agents, ...extra] } : p;
+  }).map(withReqs);
+  // A live agent terminal (on any machine) whose name is in none of firstmate's lists is still a
+  // worker: it goes under the project whose workers share its name's prefix, on that
+  // machine's copy of the project if there is one, else this PC's. Shells and unnamed terminals are left out.
+  const names = new Set(out.flatMap((p) => arr(p.agents).map((a) => a.name)));
+  const pre = (n) => (/^([a-z0-9]+)-/i.exec(String(n ?? ""))?.[1] ?? "").toLowerCase();
+  const byPre = new Map();
+  out.forEach((p, i) => { for (const a of arr(p.agents)) { const k = pre(a.name); if (k) (byPre.get(k) ?? byPre.set(k, new Set()).get(k)).add(i); } });
+  for (const t of Object.values(FM.remoteLive ?? {})) {
+    if (!t?.name || names.has(t.name) || !t.agent || SHELL_RE.test(String(t.agent))) continue;
+    const idx = [...(byPre.get(pre(t.name)) ?? [])];
+    if (!idx.length) continue;
+    const mach = machOfAddr(t.address);
+    const i = idx.length === 1 ? idx[0] : idx.find((j) => (out[j].fmMachine ?? null) === mach) ?? idx.find((j) => !out[j].fmMachine);
+    if (i == null) continue;
+    out[i] = { ...out[i], agents: [...arr(out[i].agents), { name: t.name, app: toolName(t.agent), role: `firstmate worker · seen live on ${mach ?? "this PC"}, not in firstmate's lists`,
+      machines: mach ? [mach] : [], sudo: [], herdr: true, address: String(t.address).split("/").pop(), machine: mach, autorestart: false, seen: true }] };
+    names.add(t.name);
+  }
+  FM.names = names;
+  return out;
+}
+// Real projects plus the Herdr spaces above: what the views list. (listProjects stays "real only" for
+// everything that writes through the engine: forms, supervisor, mailbox, secrets.)
+// Machines attached to a firstmate project or a Herdr space are kept in
+// <fleet home>/attached-machines.json ({ "<slug>": ["<machine>", ...] }) and added to the project's machines.
+const attachPath = () => `${fleetHome()}/attached-machines.json`;
+export async function localAttached() { return (await readJson(attachPath(), {})) ?? {}; }
+export async function setLocalAttach(slug, machine, on) {
+  // Written with writeTextFile. Read-modify-write with the snapshot check, 3 tries.
+  for (let i = 0; i < 3; i++) {
+    const text = await readTextFile(attachPath()).catch(() => null);
+    const all = parse(text, {}) ?? {};
+    const cur = new Set(arr(all[slug]));
+    if (on) cur.add(machine); else cur.delete(machine);
+    if (cur.size) all[slug] = [...cur]; else delete all[slug];
+    try { await writeTextFile(attachPath(), JSON.stringify(all, null, 1), text ?? null); return; } catch (e) { if (i === 2) throw e; }
+  }
+}
+// Overwrite a small file in the fleet home via writeTextFile (takes the current content as its snapshot).
+export async function writeHerdrFile(path, text) {
+  for (let i = 0; i < 3; i++) {
+    const cur = await readTextFile(path).catch(() => null);
+    try { await writeTextFile(path, text, cur ?? null); return; } catch (e) { if (i === 2) throw e; }
+  }
+}
+const withAttached = (p, att) => (p && arr(att[p.slug]).length ? { ...p, base: p.machines ?? [], machines: [...new Set([...(p.machines ?? []), ...arr(att[p.slug])])] } : p);
+// A ship whose work is finished and landed and whose terminal is gone (lib.shipState "gone",
+// after the "past ships" setting) leaves every list here, so the sidebar, dashboard, agent pages and map count the
+// same agents; it stays reachable as p.pastAgents (the map's "Past ships" list).
+export function stripPast(p) {
+  if (!p || !arr(p.agents).length) return p;
+  const keep = [], past = [];
+  for (const a of p.agents) { let s = "x"; try { s = shipState(p, a, liveAgent(p, a.name)).state; } catch {} (s === "gone" ? past : keep).push(a); }
+  return past.length ? { ...p, agents: keep, pastAgents: past } : p;
+}
+export async function listAllProjects() {
+  const real = await listProjects();
+  const fm = await fmProjects();
+  const att = await localAttached();
+  return [...real, ...[...fm, ...herdrProjects(real, fm)].map((p) => withAttached(p, att))].map(stripPast);
+}
+
 function normalizeAgent(a, fleet) {
   const cls = a?.class ?? a?.app ?? "claude-code";
-  const app = cls === "codex" ? "codex" : "claude";
+  const app = HERDR_APPS[cls] ?? (cls === "codex" ? "codex" : "claude");
   return {
     ...a,
     name: String(a?.name ?? ""),
@@ -719,6 +1257,8 @@ export async function listProjects() {
 export async function loadProject(slug) {
   if (!slug) return null;
   if (demo()) return slug === DEMO_PROJECT.slug ? (shared("mp.demoBig") ? demoBigProject() : DEMO_PROJECT) : DEMO_LOOSE.find((x) => x.slug === slug) ?? { ...DEMO_PROJECT, slug, name: slug, agents: [], tasks: [] };
+  if (String(slug).startsWith("herdr-fm-")) return stripPast(withAttached((await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached()));
+  if (isHerdrSlug(slug)) return withAttached(herdrProjects(await listProjects(), await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached());
   let sd = cachedSpacedock(slug);
   if (!sd) {
     await listProjects();
@@ -800,6 +1340,7 @@ export const mapLedgerEvents = (records) => arr(records).map(mapLedgerEvent).fil
 export async function loadEvents(slug) {
   if (!slug) return [];
   if (demo()) return slug === DEMO_PROJECT.slug ? DEMO_EVENTS : DEMO_LOOSE_EVENTS[slug] ?? [];
+  if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
   if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
@@ -807,11 +1348,15 @@ export async function loadEvents(slug) {
   const r = await fleetctlFor(sd.fleet, ["screen", "events"], { json: true, root: sd.path }, 20000).catch(() => ({ ok: false, json: null }));
   return r.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
 }
+// Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
+// its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
+const LOCAL_CHAT = (globalThis.__fvLocalChat ??= {});
+export function logLocalChat(slug, ev) {
+  const list = (LOCAL_CHAT[slug] ??= []);
+  list.push({ type: "message", from: "ty", ts: new Date().toISOString(), ...ev });
+  if (list.length > 200) list.splice(0, list.length - 200);
+}
 // ------------------------------------------------------------ background work (leak guards)
-// A hot reload builds the script again while globalThis (and, for kept views, their timers) can
-// survive, so every background job is claimed by key: starting it again supersedes the old one,
-// whose timers cancel themselves on their next tick and whose loops exit. Module-level "started"
-// flags are not enough (they reset with each build while the old build's timers keep running).
 const JOBS = (globalThis.__fvJobs ??= {});
 export function claimJob(key) {
   const tok = {};
@@ -835,7 +1380,7 @@ export function herdrRelevant(paths) {
   const root = fleetHome().toLowerCase();
   for (const raw of paths ?? []) {
     const p = slash(raw).toLowerCase();
-    if (p === root || !p.startsWith(`${root}/`)) return true; // root = "refresh everything"
+    if (p === root || !p.startsWith(`${root}/`)) return true;
     const parts = p.slice(root.length + 1).split("/");
     const data = (n) => /\.(json|jsonl|md)$/.test(n) && !/^activity-cache|\.tmp$/.test(n);
     if (parts.length === 1) { if (data(parts[0])) return true; continue; } // secrets.json, spacedocks.json, locks.json, mailbox.json…
@@ -870,9 +1415,8 @@ export function watchData(cx, reload, every = 4000, key = null) {
   cx.spawn(async (cx) => {
     let at = 0;
     for (;;) {
-      try { await herdrChanged(); } catch { return; }
+      try { await herdrChanged(); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
       if (!alive()) return;
-      // A burst of writes = one reload, and at most one watch reload per 1.5 s per view.
       await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
       if (!alive()) return;
       at = Date.now();
@@ -885,10 +1429,129 @@ export function watchData(cx, reload, every = 4000, key = null) {
 export function liveAgent(project, name) {
   if (!project) return null;
   if (demo()) return DEMO_LIVE[name] && project.slug === DEMO_PROJECT.slug ? { address: `demo-${name}`, status: DEMO_LIVE[name] } : null;
+  if (project.fm) {
+    const ag = (project.agents ?? []).find((x) => x.name === name);
+    const mach = ag?.machine ?? project.fmMachine ?? null;
+    if (!ag) return null;
+    const inWindow = ag.address ? agents().find((a) => a.address === ag.address && (spaces().find((s) => s.id === a.space)?.machine ?? null) === mach) : null;
+    if (inWindow) return inWindow;
+    const pool = FM.remoteLive ?? {};
+    let live = ag.address ? pool[mach ? `${mach}/${ag.address}` : ag.address] : null;
+    // firstmate's list can lag a restart: a terminal there that carries another worker's name is not this one,
+    // and the worker is found by its name on its machine.
+    if (live?.name && live.name !== ag.name && (FM.names ?? new Set()).has(live.name)) live = null;
+    if (!live) live = Object.values(pool).find((x) => x.name === ag.name && machOfAddr(x.address) === (mach ?? null)) ?? null;
+    return live ? { address: live.address, status: hcStatus(live), name: live.name, app: live.agent, remote: true, machine: mach } : null;
+  }
+  if (project.herdr) return agents().find((a) => a.space === project.space && (a.tab_name || String(a.tab_index ?? a.address)) === name) ?? null;
   return agents().find((a) => a.space_name === project.name && a.tab_name === name) ?? null;
 }
-// Team lead (answers team messages; same rule as hp's Lead-Of): flagged lead, else name/role says
-// lead/architect/coordinator, else the first agent.
+// A terminal's state as the terminal manager reports it. A job started as a shell reports no agent status at all;
+// while it is live it is running its job, so it counts as working.
+const SHELL_RE = /(^|[\\/])(zsh|bash|sh|dash|ksh|fish|nu|pwsh|(?:power)?shell|cmd)(\.exe)?$/i;
+export function hcStatus(t) {
+  const s = String(t?.status ?? "");
+  if (s && s !== "unknown") return s;
+  return SHELL_RE.test(String(t?.agent ?? "")) ? "working" : "idle";
+}
+// Which machine an agent runs on, shown next to it everywhere ("Mac", "PC", or the machine's first word).
+export function agentMachine(p, a, live) {
+  let m = live?.machine ?? null;
+  if (!m && live?.address && String(live.address).includes("/")) m = String(live.address).split("/")[0];
+  if (!m && live?.space) { try { m = spaces().find((s) => s.id === live.space)?.machine ?? null; } catch {} }
+  if (!m) m = a?.machine ?? p?.fmMachine ?? null;
+  if (!m && p?.herdr && p.space) { try { m = spaces().find((s) => s.id === p.space)?.machine ?? null; } catch {} }
+  return m || null;
+}
+export const machineShort = (m) => (!m ? "PC" : /mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
+export function machineChip(t, m, size = 10) {
+  const mac = Boolean(m) && /mac/i.test(m);
+  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(mac ? "#3b4a63" : "#3d5345").text_color("#e8edf3").child(machineShort(m));
+}
+// The address hc understands for a live agent ("t7" here, "<machine>/t7" on another machine).
+export function hcAddress(project, name, live) {
+  if (!live?.address) return null;
+  const addr = String(live.address);
+  if (live.remote || addr.includes("/")) return addr;
+  const ag = (project?.agents ?? []).find((x) => x.name === name);
+  let mach = null;
+  try { mach = spaces().find((s) => s.id === live.space)?.machine ?? null; } catch {}
+  mach = mach ?? ag?.machine ?? project?.fmMachine ?? null;
+  return mach ? `${mach}/${addr}` : addr;
+}
+// Typing to and stopping an agent's terminal.
+export async function sendToAgent(project, name, live, text) {
+  const addr = hcAddress(project, name, live);
+  if (!addr) return `${name} has no live terminal to type into.`;
+  try {
+    const r = await hc(["send", addr, String(text)]);
+    return r.code === 0 ? null : (r.stderr || r.stdout || `hc send exited ${r.code}`).trim();
+  } catch (e) { return String(e?.message ?? e); }
+}
+export async function stopAgentTerminal(project, name, live) {
+  if (!live?.address) return `${name} is not running.`;
+  if (!live.remote && !String(live.address).includes("/")) {
+    try { run("terminal.kill", { terminal: live.address }); return null; } catch (e) { return String(e?.message ?? e); }
+  }
+  try {
+    const r = await hc(["kill", hcAddress(project, name, live)]);
+    return r.code === 0 ? null : (r.stderr || r.stdout || `hc kill exited ${r.code}`).trim();
+  } catch (e) { return String(e?.message ?? e); }
+}
+// The one way every control shows a worker's terminal, and it never shows another one.
+export function showAgentTerminal(project, name, live) {
+  if (demo()) { showCenter("mp-terms"); return true; }
+  if (!live?.address) { toast(`${name} has no running terminal`, "It is stopped or finished, so there is nothing to show. Nothing else was opened.", "info"); return false; }
+  if (!live.remote && live.space) { run("agent.focus", { terminal: live.address }); showCenter("mp-terms"); return true; }
+  const addr = hcAddress(project, name, live);
+  const mach = addr.includes("/") ? addr.split("/")[0] : null;
+  let seen = true;
+  try { seen = terminals().some((x) => x.address === addr && x.state === "live"); } catch {}
+  if (!seen) {
+    toast(`Cannot show ${name}'s terminal`, `${addr} is not reachable now (${mach ? `${mach} is offline or restarting, or ` : ""}the terminal has ended). Nothing else was opened.`, "error");
+    return false;
+  }
+  run("terminal.peek", { terminal: addr });
+  return true;
+}
+// The header's Terminals control and Ctrl+` on an agent's page mean that agent's terminal.
+export async function showTerminalsFor(v = view()) {
+  if (v?.kind === "project" && v.slug && (v.tab === "agent" || (globalThis.__fvLoose?.has?.(v.slug) ?? String(v.slug).startsWith("agent-")))) {
+    const p = await loadProject(v.slug).catch(() => null);
+    const name = v.tab === "agent" && v.agent ? v.agent : p?.loose ? p.agents?.[0]?.name : null;
+    if (p && name) { showAgentTerminal(p, name, liveAgent(p, name)); return; }
+  }
+  showCenter("mp-terms");
+}
+
+// The one definition of the task counts every screen shows (dashboard tiles and Board, agent map
+// header, legend and Ion Nebula). Tasks of every project except loose agents, each counted once.
+export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.slug);
+export const taskKey = (p, x) => (demo() ? `${x.id}\t${x.title}` : `${projectBase(p)}\t${x.id}`);
+export const isEpic = (x) => x?.kind === "epic";
+export function taskSets(projects) {
+  const seen = new Set(), out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
+  for (const p of projects ?? []) {
+    if (p.loose) continue;
+    for (const x of p.tasks ?? []) {
+      if (isEpic(x)) continue;
+      const k = taskKey(p, x);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (x.status !== "done") out.open++;
+      if (Array.isArray(out[x.status])) { out[x.status].push({ x, p }); out.board++; } // board = To Do, In Progress, Review, Blocked
+    }
+  }
+  return out;
+}
+// Agents working right now, one definition (dashboard "Agents working", map header): live status working.
+export function workingAgents(projects) {
+  let n = 0;
+  for (const p of projects ?? []) for (const a of p.agents ?? []) if (liveAgent(p, a.name)?.status === "working") n++;
+  return n;
+}
+
+// Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator, else the first agent.
 export function leadOf(project) {
   const list = project?.agents ?? [];
   return (list.find((a) => a.lead === true) ?? list.find((a) => /lead|architect|coordinator/i.test(`${a.name} ${a.role ?? ""}`)) ?? list[0])?.name ?? null;
@@ -903,7 +1566,7 @@ export function mentionsOf(project, text) {
   }
   return out;
 }
-export const projectSpace = (project) => spaces().find((s) => s.named && s.name === project?.name) ?? null;
+export const projectSpace = (project) => (project?.fm ? spaces().find((s) => s.id === (project.agents ?? []).map((x) => liveAgent(project, x.name)).find((l) => l?.space)?.space) : project?.herdr ? spaces().find((s) => s.id === project.space) : spaces().find((s) => s.named && s.name === project?.name)) ?? null;
 export function openProjectSpace(project) {
   const sp = projectSpace(project);
   if (sp) run("space.select", { id: sp.id });
@@ -916,6 +1579,15 @@ export function nextTask(project, name) {
   const order = { urgent: 0, high: 1, normal: 2, low: 3 };
   return project.tasks.filter((x) => x.agent === name && x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
 }
+// The engines an agent can run on. `argv` starts it, `login` signs it in.
+export const ENGINES = {
+  claude: { name: "Claude Code", short: "Claude", argv: ["claude"], login: ["claude"], color: "#c98a6c", glyph: "bot" },
+  codex: { name: "Codex", short: "Codex", argv: ["codex", "--no-daemon"], login: ["codex", "login"], color: "#6aa58f", glyph: "terminal" },
+  gemini: { name: "Gemini", short: "Gemini", argv: ["gemini"], login: ["gemini"], color: "#8e75b2", glyph: "zap" },
+  antigravity: { name: "Antigravity", short: "Antigravity", argv: ["agy"], login: ["agy"], color: "#5f8fd0", glyph: "zap" },
+};
+export const engineOf = (app) => ENGINES[app] ?? ENGINES.claude;
+export const ENGINE_CHOICES = Object.entries(ENGINES).map(([k, e]) => [k, e.name]);
 // The instructions a started agent gets. Only real fleetctl commands: the agent runs in the spacedock
 // folder, so fleetctl finds the spacedock from the current folder and `--from`/`mailbox inbox` name the agent.
 export function agentPrompt(project, agent, goal) {
@@ -929,13 +1601,19 @@ export function agentPrompt(project, agent, goal) {
   ].filter(Boolean).join(" ");
 }
 export function startAgent(project, agent, goal) {
-  if (project?.local === false) return;
-  const argv = agent.app === "codex" ? ["codex", "--no-daemon"] : ["claude"];
+  // Only the engine's own projects have a folder and a contract to start an agent in.
+  if (!isEngineProject(project)) {
+    toast(`Not started: ${agent?.name ?? "agent"}`, engineRefusal(project, project?.name ?? "This project"), "info");
+    return false;
+  }
+  if (project?.local === false) return false;
+  const argv = engineOf(agent.app).argv;
   const task = agentPrompt(project, agent, goal);
   const folder = project?.path || projectDir(project.slug);
   const sp = projectSpace(project);
   if (sp) run("tab.new", { space: sp.id, name: agent.name, folder, argv, task });
   else run("space.new", { name: project.name, folder, tab: agent.name, argv, task });
+  return true;
 }
 // Opening a machine = its view, Editor tab (nvim + optional terminal underneath).
 export function openSsh(vm, _project) {
@@ -974,8 +1652,7 @@ export const TASK_COLOR = { backlog: "#6b6b80", todo: "#9aa3ad", doing: "#8aa4c8
 export const PRIO = { urgent: ["Urgent", "#d57c74"], high: ["High", "#d4a35a"], normal: ["Normal", "#9aa3ad"], low: ["Low", "#6b6b80"] };
 export const statusColor = (t, s) => (s === "working" ? OK : s === "blocked" ? WARN : s === "done" ? INFO : s === "idle" ? "#9aa3ad" : t.dim);
 
-// Waiting for you: a thin amber ring 2 px outside the avatar (offset, so it reads on any avatar color;
-// absolute, so nothing shifts). Static: no pulsing.
+// Waiting for you: a thin amber ring 2 px outside the avatar.
 export const waitRing = (size, on = true) => (el) => on ? el.child(div().absolute().top(-3).left(-3).size(size + 6).rounded_full().border_color(WARN).when(size >= 24, (d) => d.border_2()).when(size < 24, (d) => d.border_1())) : el;
 export function agentAvatar(t, name, live, size = 28) {
   return div().relative().flex_none()
@@ -1045,11 +1722,6 @@ export function cardHeader(t, title, right, sub) {
       .when(Boolean(sub), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(sub))))
     .when(Boolean(right), (el) => el.child(right));
 }
-// A vertical scroll area with a slim, always-grabbable scrollbar on its right edge.
-// `el` is the content column (it gets the id + overflow_y_scroll). grow: the area fills the
-// remaining height of its flex column; otherwise it keeps its own height (h / max_h / content).
-// Scroll areas: the bar is invisible (it only flashes thinly while you scroll); move the pointer to
-// the right edge and a slim, grabbable bar appears. Hover state per area id.
 const SB_HOVER = (globalThis.__fvSbHover ??= {});
 export function scrollY(id, el, { grow = true } = {}) {
   const area = el.id(id).overflow_y_scroll();
@@ -1094,7 +1766,15 @@ export function ago(iso) {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 }
-export function toast(title, body, level = "info") { notify({ title, body, level, timeout: 5000 }); }
+// opts.live (a liveAgent result) or opts.action makes the toast clickable: it takes you to that terminal
+// (toast.js shows the terminal area and focuses it; a terminal outside this window opens as a peek).
+export const termAction = (live) => (live?.address
+  ? (live.remote || String(live.address).includes("/") ? { name: "terminal.peek", args: { terminal: live.address } } : { name: "agent.focus", args: { terminal: live.address } })
+  : undefined);
+export function toast(title, body, level = "info", opts = {}) {
+  const action = opts?.action ?? termAction(opts?.live);
+  notify({ title, body, level, timeout: 5000, ...(action ? { action } : {}) });
+}
 export function vmHealth(st) {
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
@@ -1102,9 +1782,7 @@ export function vmHealth(st) {
   return ["Online", OK];
 }
 
-// Balanced responsive grid: as many columns as fit (each at least `min` px), then rows are
-// evened out (6 items that fit 5 per row become 3 + 3, never 5 + 1). Every cell gets the
-// same width, so tiles line up and wrap cleanly as the window narrows.
+// Balanced responsive grid: as many columns as fit (each at least `min` px), then rows are evened out.
 export function gridCols(n, width, { min = 220, gap = 12, max = Infinity } = {}) {
   const fit = Math.max(1, Math.min(n, max, Math.floor((width + gap) / (min + gap))));
   const rows = Math.ceil(n / fit);
@@ -1119,8 +1797,6 @@ export function grid(id, items, width, opts = {}) {
   const out = [];
   for (let r = 0; r < rows; r++) {
     const slice = items.slice(r * cols, r * cols + cols);
-    // Cells share the row exactly (flex 1 each); a short last row is padded with empty
-    // cells so its tiles keep the same width as the rows above.
     const cells = slice.map((el, i) => v_flex().id(`${id}-c${r}-${i}`).flex_1().flex_basis(0).min_w(0).child(el.flex_1()));
     for (let k = slice.length; k < cols; k++) cells.push(div().id(`${id}-pad${r}-${k}`).flex_1().flex_basis(0));
     out.push(h_flex().id(`${id}-r${r}`).w_full().gap(gap).items_stretch().children(cells));
@@ -1130,7 +1806,6 @@ export function grid(id, items, width, opts = {}) {
 
 // Main + side panel: side by side on wide views, stacked when narrow.
 export const STACK_BELOW = 920;
-// Side by side, both columns stretch to the same height so cards line up.
 export const splitRow = (width) => (width < STACK_BELOW ? v_flex().gap(16) : h_flex().gap(16).items_stretch());
 export const sideCol = (el, width, w) => (width < STACK_BELOW ? el.w_full() : el.w(w).flex_none());
 
@@ -1191,12 +1866,8 @@ export function agentUsageFrom(byEngine, agents, name) {
 export const usageTotal = (u) => (u ? (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write || 0) : 0);
 
 // ------------------------------------------------------------ machine terminal (VM view → Terminal tab)
-// Each machine gets one background ssh terminal in herdr-core (named vm-<machine>, not in any tab),
-// shown full-size in the layout block "mp-vmterm-term" under the machine's header.
 const termName = (vm) => `vm-${vm}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 32);
 function parseJson(text) { try { return JSON.parse(text); } catch { return null; } }
-// Herdr drops a layout block whose terminal has ended, so the blocks are rebuilt every time.
-// bindBlocks(children) replaces everything in the "mp-vmterm" column (editor: path bar, nvim, terminal).
 export function bindBlocks(children, { gap = 0 } = {}) {
   const tree = JSON.parse(JSON.stringify(layout()));
   const walk = (n) => { if (!n || typeof n !== "object") return null; if (n.id === "mp-vmterm") return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return null; };
@@ -1206,7 +1877,6 @@ export function bindBlocks(children, { gap = 0 } = {}) {
   if (key(col.children) === key(children) && (col.gap ?? 0) === gap) return true;
   col.children = children;
   col.gap = gap;
-  // run("layout.set") from a mod did not apply the change; the CLI does.
   return exec("herdr-app", ["do", "layout.set", "--layout", JSON.stringify(tree)], { timeout: 20000 }).then(() => true).catch(() => { run("layout.set", { layout: tree }); return true; });
 }
 export const termBlock = (id, content, size) => ({ id, type: "block", radius: 10, border: { width: 1, color: "border" }, background: "background", content, ...(size ? { size: { px: size } } : {}) });
@@ -1224,7 +1894,6 @@ export async function connectVm(vm) {
     t = parseJson(r.stdout);
     if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", err: (r.stderr || "Could not start ssh").trim(), at: Date.now() }); return; }
   }
-  // ssh that fails (unknown host, no key) exits within a second or two: show why instead of a dead terminal.
   for (let i = 0; i < 6; i++) {
     const g = parseJson((await hc(["get", name, "--json"]).catch(() => ({ stdout: "" }))).stdout);
     if (g && g.state !== "live") {
@@ -1242,8 +1911,7 @@ export async function connectVm(vm) {
 }
 function sleepMs(ms) { return exec(fleetctlBin(), ["screen", "sleep", String(ms)], { timeout: ms + 5000 }).catch(() => null); }
 
-// Installs the SSH key on a machine in the same full-size block as its terminal: you type the
-// password once, and when it succeeds the machine's terminal opens. No Herdr space needed.
+// Installs the SSH key on a machine in the same full-size block as its terminal.
 export async function installKey(vm) {
   if (!engineHas("vm", "trust")) { toast("Not available yet", engineMissing(["vm", "trust"]).err, "error"); return; }
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
@@ -1258,7 +1926,6 @@ export async function installKey(vm) {
   if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", err: (r.stderr || "Could not start").trim(), retry: "key", at: Date.now() }); return; }
   await bindTerminalBlock({ terminal: t.address });
   run("pane.focus", { terminal: t.address });
-  // Wait for it to finish (password prompt included), up to 10 minutes.
   for (let i = 0; i < 300; i++) {
     await sleepMs(2000);
     const g = parseJson((await hc(["get", name, "--json"]).catch(() => ({ stdout: "" }))).stdout);
@@ -1295,10 +1962,11 @@ export async function runInBlock(view, name, argv, afterStart) {
   return t.address;
 }
 
-// Log in to Claude Code or Codex: their own login flow opens the provider's page in the browser.
+// Log in to an engine provider: its own login flow opens the provider's page in the browser.
 export async function loginProvider(provider) {
   const claude = provider === "claude";
-  await runInBlock({ kind: "login", provider, title: claude ? "Claude Code" : "Codex", label: `Starting ${claude ? "Claude Code" : "Codex"} login…` },
-    `login-${provider}`, claude ? ["claude"] : ["codex", "login"],
+  const eng = engineOf(provider);
+  await runInBlock({ kind: "login", provider, title: eng.name, label: `Starting ${eng.name} login…` },
+    `login-${provider}`, eng.login,
     claude ? async (addr) => { await sleepMs(2500); await hc(["send", addr, "/login"]).catch(() => {}); } : null);
 }

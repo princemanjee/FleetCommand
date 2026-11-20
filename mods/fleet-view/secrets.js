@@ -83,7 +83,7 @@ export function settingsView(ws, t) {
     setShared("mp.themePick", k);
     if (k === "light") run("app.theme", { name: "hyper-view-light" });
     else if (k === "dark") run("app.theme", { name: "hyper-view-dark" });
-    else run("layout.reset", { name: "fleet-view" });
+    else { run("app.theme", { name: "hyper-view-light" }); run("app.theme", { name: "hyper-view-dark" }); }
   };
   return v_flex().gap(16)
     .child(card(t, "mp-set-look").child(cardHeader(t, "Appearance"))

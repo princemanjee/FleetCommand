@@ -4,7 +4,7 @@ import { cardHead as cardHeader } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO } from "./lib.js";
+import { iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip } from "./lib.js";
 import { actItems, actTokens, actSession, dayOf, activityError } from "./activity.js";
 
 // kind -> [icon, color, name]
@@ -160,7 +160,7 @@ export function runRow(t, r, opts) {
         .child(div().flex_none().w(40).text_right().text_size(T.text.xs).text_color(t.dim).child(fmtTime(r.last))))
       .child(h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.xs)
         .when(showAgent, (e) => e.child(h_flex().flex_none().gap(T.sp.xs).items_center()
-          .child(div().size(T.dot).rounded_full().bg(colorFor(`agent:${r.a}`))).child(div().text_color(t.muted).child(r.a))).child(div().text_color(t.dim).child("·")))
+          .child(div().size(T.dot).rounded_full().bg(colorFor(`agent:${r.a}`))).child(div().text_color(t.muted).child(r.a)).when(Boolean(r.machOn), (e) => e.child(machineChip(t, r.mach)))).child(div().text_color(t.dim).child("·")))
         .child(div().flex_none().text_color(oColor ?? t.muted).child(oLabel))
         .when(Boolean(r.lastMsg), (e) => e.child(div().text_color(t.dim).child("·")).child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(String(r.lastMsg))))))
     .child(div().flex_none().mt(2).child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 12)));
@@ -205,7 +205,7 @@ export function usageCard(t, p, a, fallback) {
   const tk = actTokens(p.slug, a.name);
   const tot = (v) => v[0] + v[1] + v[2] + v[3];
   const total = tk.has ? tot(tk.total) : fallback ?? 0;
-  const color = a.app === "codex" ? "#6aa58f" : "#c98a6c";
+  const color = ({ codex: "#6aa58f", gemini: "#8e75b2", antigravity: "#5f8fd0" })[a.app] ?? "#c98a6c";
   const days = Array.from({ length: 14 }, (_, i) => { const d = dayOf(Date.now() - (13 - i) * 86400000); return { d, n: tk.byDay[d] ? tot(tk.byDay[d]) : 0 }; });
   const max = Math.max(1, ...days.map((x) => x.n));
   const stat = (label, v, tip) => v_flex().id(`mp-ad-u-${label}`).flex_1().min_w(0).gap(1).when(Boolean(tip), (el) => el.tooltip(tip))

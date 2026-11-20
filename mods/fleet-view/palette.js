@@ -12,8 +12,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, shared, setShared, keys, run, window as win } from "herdr";
 import {
-  listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openClipboard, openMailbox, openDashboard,
+  listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openClipboard, openMailbox, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
+  isEngineProject, toast, stopAgentTerminal, fmRefresh,
+  askFirstmateStart,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { jumpNextWaiting, openWaiting } from "./attention.js";
@@ -28,7 +30,11 @@ export const PALETTE_H = 8 + 36 + 6 + LIST_H + 4 + 26;
 
 // ------------------------------------------------------------ actions (also mod commands)
 const goView = (fn) => () => { fn(); showCenter("mp-view"); };
-const firstProject = async () => currentSlug() ?? (await listProjects()).find((p) => !p.loose)?.slug ?? null;
+const firstProject = async () => {
+  const cur = currentSlug();
+  if (cur && isEngineProject(cur) && !(await loadProject(cur).catch(() => null))?.loose) return cur;
+  return (await listProjects()).find((p) => !p.loose)?.slug ?? null;
+};
 export const ACTIONS = [
   { cmd: "waiting", title: "Jump to next waiting agent", icon: "bell", words: "attention blocked question approval inbox", go: () => jumpNextWaiting() },
   { cmd: "new-project", title: "New project", icon: "plus", words: "create", go: () => openForm("project-new") },
@@ -55,11 +61,17 @@ const VIEWS = [
   { cmd: "topology", title: "Fleet topology", icon: "layers", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
   { cmd: "clipboard", title: "Clipboard", icon: "paperclip", words: "notes snippets", go: goView(openClipboard) },
+  { cmd: "artifacts", title: "Artifacts", icon: "file-text", words: "plans reports epics features sprints tasks convert", go: goView(() => setShared("mp.view", { kind: "artifacts" })) },
+  { cmd: "decisions", title: "Decisions", icon: "alert", words: "decide choose options waiting owner approve", go: goView(() => setShared("mp.view", { kind: "decisions" })) },
+  { cmd: "plan-map", title: "Artifacts map", icon: "layers", words: "plan map planets stations ships attack worked on where progress", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "map", at: Date.now() })) },
+  { cmd: "plan-tree", title: "Plan breakdown", icon: "layers", words: "epics features sprints tasks work items tree hierarchy", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "tree", at: Date.now() })) },
   { cmd: "settings", title: "Settings", icon: "settings", words: "preferences", key: "ctrl-,", go: () => run("app.settings", {}) },
 ];
 // Runs a palette action / view by its command name (Ctrl+K etc. arrive here via notifier.js).
 export function runCommand(c) {
   if (c === "palette") return openPaletteToggle();
+  const pm = /^plan-map[:=](.+)$/.exec(String(c));
+  if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);
   if (a) { a.go(); return; }
   runNav(c);
@@ -173,7 +185,7 @@ export class Palette {
   // Each entity carries a ref: → shows its actions (actions.js).
   async load() {
     const out = [];
-    const projects = await listProjects();
+    const projects = await listAllProjects();
     for (const p of projects) {
       if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: `${(p.agents ?? []).length} agents`, tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
@@ -183,8 +195,13 @@ export class Palette {
         out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: p.loose ? "loose agent" : p.name, words: a.role ?? "", agent: { name: a.name, live },
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
-        if (!p.loose && full) out.push(live
-          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: p.name, icon: "square", words: "kill", go: () => import("./supervisor.js").then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); }) }
+        const own = isEngineProject(p);
+        if (!p.loose && full && (own || live || full.fm)) out.push(live
+          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: p.name, icon: "square", words: "kill", go: () => {
+            if (own) return import("./supervisor.js").then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
+            return stopAgentTerminal(full, a.name, live).then((err) => { if (err) toast(`Could not stop ${a.name}`, err, "error"); else { toast(`Stopped ${a.name}`, "", "success"); fmRefresh(); } });
+          } }
+          : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${p.name} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
           : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${a.name}`, sub: p.name, icon: "play", words: "run launch", go: () => startAgent(full, a) });
       }
       for (const x of full?.tasks ?? []) {
@@ -395,7 +412,7 @@ export class Palette {
       .when(Boolean(ctx), (el) => el.key_context(ctx))
       .child(iconEl(f ? "chevron-left" : "search", t.dim, 14))
       .children(crumbs.map((c, i) => h_flex().id(`hv-pal-crumb-${i}`).flex_none().max_w(170).h(22).px(6).gap(4).items_center().rounded(T.r.chip).bg(t.raised ?? t.hover).cursor_pointer()
-        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { while (this.stack.length > i + 1) this.stack.pop(); this.back(cx); })
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { while (this.stack.length > i + 2) this.stack.pop(); if (this.stack.length > i + 1) this.back(cx); })
         .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(t.foreground).child(c)).child(div().text_size(T.text.xs).text_color(t.dim).child("›"))))
       .child(Input.new(this.input).flex_1().h_full().text_size(T.text.base).text_color(t.foreground))
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(f ? "Esc back" : "Esc"));

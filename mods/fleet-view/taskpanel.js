@@ -9,8 +9,10 @@ import { exec, run, shared, setShared } from "herdr";
 import {
   hp, engineHas, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
   showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
-  say,
+  say, isEngineProject, sendToAgent, showAgentTerminal,
+  askFirstmateStart, reqTime,
 } from "./lib.js";
+const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed } from "./toolbar.js";
@@ -55,10 +57,16 @@ function sendChat(host, cx) {
   const c = host.tpCtx, text = host.tpInput?.value().trim();
   if (!c || !text || host.tpSending) return;
   const { p, x } = c, to = x.agent || "all";
+  const own = isEngineProject(p);
+  const live = !own && x.agent ? liveAgent(p, x.agent) : null;
+  if (!own && !live) { toast(x.agent ? `${x.agent} is not running` : "No worker on this task", "There is no terminal to type into. firstmate itself listens in its own space.", "info"); return; }
   host.tpSending = true;
   cx.spawn(async (cx) => {
     if (demo()) toast(`Sent to ${x.agent || "the team"}`, "Demo mode: nothing was sent.", "success");
-    else {
+    else if (!own) {
+      const err = await sendToAgent(p, x.agent, live, `About task ${x.id} (${x.title}): ${text}`);
+      if (err) { host.tpSending = false; toast(`Not delivered to ${x.agent}`, err, "error"); cx.notify(); return; }
+    } else {
       const r = await say(p.slug, to, text, x.id);
       if (!r.ok) { host.tpSending = false; toast("Message not sent", r.err, "error"); cx.notify(); return; }
     }
@@ -105,7 +113,7 @@ export function taskPanel(host, t, tp) {
 
   const act = (cx, positional, options, ok) => cx.spawn(async (cx) => {
     const r = await hp(positional, options);
-    if (!r.ok) toast("Something went wrong", r.err, "error");
+    if (!r.ok) toast(r.refused ? "Not available for this project" : ok ? `Failed: ${ok}` : "That did not work", r.err || "The engine gave no reason.", r.refused ? "info" : "error");
     else if (ok) toast(ok, "", "success");
     host.reload(cx);
   });
@@ -132,6 +140,7 @@ export function taskPanel(host, t, tp) {
     COLS.map((s) => ({ key: s, label: TASK_EN[s], on: s === x.status, lead: div().size(T.dot).rounded_full().bg(TASK_COLOR[s]),
       pick: (_e, cx) => {
         if (s === x.status) return;
+        if (!isEngineProject(p)) return notHere("Status");
         x.status = s; // optimistic
         act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", status: s });
       } })));
@@ -140,7 +149,7 @@ export function taskPanel(host, t, tp) {
     h_flex().id("mp-tp-prio").h(24).px(6).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
       .child(div().size(T.dot).rounded_full().bg(pcolor)).child(div().text_size(T.text.sm).text_color(t.foreground).child(plabel)).child(chevron()),
     Object.keys(PRIO).map((k) => ({ key: k, label: PRIO[k][0], on: k === (x.priority ?? "normal"), lead: div().size(T.dot).rounded_full().bg(PRIO[k][1]),
-      pick: (_e, cx) => { if (k === x.priority) return; x.priority = k; act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
+      pick: (_e, cx) => { if (k === x.priority) return; if (!isEngineProject(p)) return notHere("Priority"); x.priority = k; act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
   const moreDd = dropdown("more",
     h_flex().id("mp-tp-more").size(28).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Task actions").child(svg(icon("more")).size(T.icon.toolbar)),
@@ -148,6 +157,7 @@ export function taskPanel(host, t, tp) {
       { key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) },
       ...(!engineHas("task", "rm") ? [] : [{ key: "rm", label: host.tpConfirm === key ? "Click again to delete" : "Delete task", danger: true, lead: iconEl("x", BAD, 13), keepOpen: host.tpConfirm !== key,
         pick: (_e, cx) => {
+          if (!isEngineProject(p)) return notHere("Delete task");
           if (host.tpConfirm !== key) { host.tpConfirm = key; cx.notify(); return; }
           host.tpConfirm = null; host.tpMenu = null;
           closeTaskPanel();
@@ -238,6 +248,7 @@ function headerActions(host, t, p, x, w, ws, key) {
     .tooltip(liveWt ? "Remove the worktree folder (the branch stays) and mark the task done" : "Mark the task done")
     .on_click((_e, cx) => {
       if (busy) return;
+      if (!isEngineProject(p)) return notHere("Archive");
       if (!sure("arch")) { arm("arch", cx); return; }
       host.tpSure = null;
       if (demo()) {
@@ -346,6 +357,7 @@ function descSection(host, t, p, x, section, act) {
   const save = (_e, cx) => {
     const text = host.descState.value().trim();
     host.descEdit = null;
+    if (!isEngineProject(p)) { notHere("Description"); cx.notify(); return; }
     x.desc = text;
     act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", desc: text });
     cx.notify();
@@ -482,11 +494,14 @@ function terminalTab(host, t, p, x, w, live, events) {
         .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(x.agent ?? "Unassigned"))
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))
           .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
-      .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { run("agent.focus", { terminal: live.address }); showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
-      .when(!live && Boolean(agent), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
-        startAgent(p, agent, `Continue task #${x.id}: ${x.title}`);
-        toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
-      }, { small: true, iconName: "play" }))))
+      .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, x.agent, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
+      .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
+        if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`)) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
+      }, { small: true, iconName: "play" })))
+      .when(!live && Boolean(agent) && !isEngineProject(p) && Boolean(p.fm), (el) => el.child(agent.startReq?.state === "pending"
+        ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)
+        : button(t, "mp-tp-term-req", "Ask firstmate to start it", () => { askFirstmateStart(p, agent, `asked from task #${x.id}`); }, { small: true, iconName: "play" })))
+      .when(!live && Boolean(agent) && !isEngineProject(p) && !p.fm, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Ended. Start it in its Herdr space."))))
     .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Assign an agent to work on this task (… → Reassign).")))
     .when(Boolean(w), (el) => el.child(h_flex().min_h(T.h.rowDense).gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
@@ -517,7 +532,7 @@ function worktreeRow(host, t, p, x, act) {
       openPath(w.path).catch(() => toast("Could not open the folder", w.path, "error"));
     }, "Open folder", { size: 24 })))
     .when(Boolean(live) && engineHas("worktree", "prune"), (el) => el.child(iconButton(t, sure ? "mp-tp-wt-prune-sure" : "mp-tp-wt-prune", "x", (_e, cx) => {
-      if (!sure) { host.wtConfirm = `${p.slug}/${x.id}`; cx.notify(); cx.timer.after(3000, (cx) => { host.wtConfirm = null; cx.notify(); }); return; }
+      if (!sure) { const k = `${p.slug}/${x.id}`; host.wtConfirm = k; cx.notify(); cx.timer.after(3000, (cx) => { if (host.wtConfirm === k) { host.wtConfirm = null; cx.notify(); } }); return; }
       host.wtConfirm = null;
       if (demo()) { w.pruned = new Date().toISOString(); toast("Worktree removed (branch kept)", "Demo mode: nothing was changed.", "success"); cx.notify(); return; }
       act(cx, ["worktree", "prune", String(x.id)], { p: p.slug, as: "ty" }, "Worktree removed (branch kept)");

@@ -18,8 +18,9 @@ import { startNotifier } from "./notifier.js";
 import { Palette } from "./palette.js";
 import { startAttention } from "./attention.js";
 import { startMaintenance } from "./maintenance.js";
+import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
 
-const ROLES = { pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty, "editor-bar": EditorBar, splash: Splash, tour: Tour, sidebar: Sidebar, view: Workspace, chat: Chat, status: Status, form: Form, palette: Palette };
+const ROLES = { toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty, "editor-bar": EditorBar, splash: Splash, tour: Tour, sidebar: Sidebar, view: Workspace, chat: Chat, status: Status, form: Form, palette: Palette };
 
 // Overlay roles: they take the keyboard; their close() gives it back to the zone that had it (lib.js focus manager).
 const OVERLAY_ROLES = new Set(["form", "palette", "pmenu", "tour"]);
@@ -27,7 +28,8 @@ const OVERLAY_ROLES = new Set(["form", "palette", "pmenu", "tour"]);
 export default class MacProjects extends View {
   init(p, cx) {
     const pr = p ?? props() ?? {};
-    const role = pr.role ?? "view";
+    // A notification overlay has toast props and no role (it used to fall to "view").
+    const role = pr.role ?? (isToastProps(pr) ? "toast" : "view");
     if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
     const Role = ROLES[role];
     this.part = Role ? new Role() : null;
