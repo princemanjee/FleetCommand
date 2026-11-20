@@ -74,6 +74,8 @@ export interface FleetSettings {
   fleet_name: string;
   name?: string;
   starfleet_command: string | null;
+  /** The Sector that runs StarFleet Command, when it is not this machine. */
+  starfleet_command_sector?: string;
   memory_alpha_sector: string;
 }
 
@@ -111,6 +113,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       fleet_name,
       name: fleet_name,
       starfleet_command: parsed.starfleet_command ?? null,
+      ...(typeof parsed.starfleet_command_sector === "string"
+        ? { starfleet_command_sector: parsed.starfleet_command_sector }
+        : {}),
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
     };
   } catch {

@@ -587,3 +587,14 @@ Plan task 70. Three read-only commands, each with `--json`, none of which needs 
 `src/session-logs.ts` reads Claude Code logs (`~/.claude/projects/**/*.jsonl`) and Codex logs (`~/.codex/sessions/**/*.jsonl`) incrementally. A cache in the fleet home (`usage-cache.json`) holds, for each log, the bytes already read and their totals, so a later run reads only what was appended; a log that shrank is read again from the start, and a half-written last line waits for the next run.
 
 The check is `bun test test/reports.test.ts`, the same in PowerShell and zsh: it runs against fixture logs and a scratch repository.
+
+## StarFleet Command service check
+
+Plan task 82 (`src/route.ts`). StarFleet Command is the OmniRoute gateway (decision D9). Nothing here installs, configures or reads keys from it.
+
+- `fleetctl route status [--url <address>] [--sector <name>] [--json]` reads `/api/health` at the address the fleet's `settings.json` names (`starfleet_command`; default `http://127.0.0.1:20128`, OmniRoute's own) and reports reachable (an HTTP 2xx answer) or unreachable, naming the Sector that runs it (`starfleet_command_sector`, else this machine's Sector when the address is loopback). Exit code 0 reachable, 1 unreachable; `--json` prints `reachable`, `url`, `health_url`, `sector`, `source`, `http_status`, `ms` and `detail`.
+- `fleetctl route detect [--json]` looks, read-only, for the `omniroute` program on PATH, its data folder (`DATA_DIR`, `~/.omniroute`, `%APPDATA%\omniroute`) and an answering health endpoint, and prints the install steps when none is found.
+- `fleetctl route start [--on <sector>] [--program <path>] [-- <args...>]` runs it as one kept terminal (name and label `fleet.role=starfleet-command`, `keep`, `outlive_parent`) in the core's Sector, so it outlives the window; it refuses a second one. `route stop [--on <sector>]` ends and removes that terminal.
+- To check or run it in another Sector's own fleet: `fleetctl --fleet <sector> route status`.
+
+The check is `bun test test/route.test.ts`, the same in PowerShell and zsh: a fake server on a local port for status, a scripted core for start and stop, and a private herdr-core (skipped without `hc`) that keeps the fake as a terminal and reads reachable, then unreachable once it is stopped. Detection on the Mac Studio found OmniRoute installed and running there (loopback, port 20128, data in `~/.omniroute`); its program is not on PATH, so `route start` there needs `--program`.
