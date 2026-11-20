@@ -13,6 +13,8 @@ import {
 import { openForm } from "./form.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed } from "./toolbar.js";
+import { platform } from "process";
+import { openArgv } from "./prdata.js";
 import { relTime, relShort, skeleton } from "./ide.js";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
@@ -28,7 +30,8 @@ export const closeTaskPanel = () => setShared("mp.taskPanel", null);
 export const taskPanelOpen = (slug, id) => { const tp = shared("mp.taskPanel"); return Boolean(tp) && tp.slug === slug && String(tp.id) === String(id); };
 
 export function openUrl(url) {
-  exec("explorer.exe", [url]).catch(() => exec("open", [url]).catch(() => exec("xdg-open", [url]).catch(() => toast("Could not open the link", url, "error"))));
+  const [cmd, args] = openArgv(platform, url);
+  exec(cmd, args).catch(() => toast("Could not open the link", url, "error"));
 }
 
 // Short reference for a link: commit hash (7), !MR or #PR number.

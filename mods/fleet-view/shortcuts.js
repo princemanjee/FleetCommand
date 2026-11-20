@@ -77,7 +77,7 @@ export const SHORTCUTS = [
   ]],
 ];
 
-const PROJECT_TABS = ["overview", "agents", "tasks", "epics", "machines", "activity", "plan"];
+const PROJECT_TABS = ["overview", "agents", "tasks", "epics", "machines", "activity", "plan", "prs"];
 const VM_TABS = ["overview", "editor", "access"];
 
 // Asks a part to take the keyboard: "activity", "sidebar" (explorer), "header" (tab bar), "view", "chat",

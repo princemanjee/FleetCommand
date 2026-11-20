@@ -159,7 +159,7 @@ export class Lights {
 // (Projects › E-commerce › Tasks) + status + icon actions. Keyboard (F6 zone "header"): ←/→ previous / next
 // sub-view of the project or machine (the explorer's children), Home/End, 1–6, Enter/↓ into the view,
 // "." the entity's actions (palette), Esc back to the view.
-export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"]];
+export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"], ["prs", "Pull requests"]];
 export const VM_TABS = [["overview", "Overview"], ["editor", "Editor"], ["access", "Access"]];
 // Opens a sub-view of the current project / machine (the machine Editor starts the editor).
 export function pickTab(k) {

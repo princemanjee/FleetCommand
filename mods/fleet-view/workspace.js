@@ -32,6 +32,7 @@ import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
 import { startDailyReport } from "./dailyreport.js";
+import { prsView, prsLoaded, loadPrs } from "./prs.js";
 import { VirtualListScrollHandle, Popover } from "gpui-base";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
@@ -92,6 +93,7 @@ export class Workspace {
     this.agentPickState();
     try { this.paScroll = VirtualListScrollHandle.new(); } catch {}
     repeat(cx, 250, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "activity" && pinnedStale()) cx.notify(); }, claimJob("view.pinned"));
+    repeat(cx, 500, (cx) => { const v = view(); if (v.kind === "project" && v.tab === "prs" && v.slug && !prsLoaded(v.slug)) { loadPrs(cx, { slug: v.slug }); cx.notify(); } }, claimJob("view.prs"));
     startDailyReport(cx);
   }
   // Rows of a keyboard list that draws its own highlight (virtual lists allow no handlers per row).
@@ -307,6 +309,7 @@ export class Workspace {
       case "agents": return agentsTab(this, t, p);
       // Runs of every agent (Overview's "Open full activity", the explorer, the palette, a daily report).
       case "activity": return activityView(this, t, p);
+      case "prs": return prsView(t, p);
       case "tasks": return this.tasksTab(t, p);
       case "epics": return this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);
