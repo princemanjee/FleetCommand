@@ -1,15 +1,9 @@
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-
-interface ExecResult {
-  code: number;
-  stdout: string;
-  stderr: string;
-}
+import { type ExecResult, setExecHandler } from "./herdr-mod-mock.ts";
 
 interface EngineResult {
   ok: boolean;
@@ -34,46 +28,6 @@ interface LibEngineModule {
   ) => Promise<EngineResult>;
   fleetctl: LibEngineModule["hp"];
 }
-
-let execHandler: (
-  command: string,
-  args?: string[],
-  options?: { timeout?: number },
-) => Promise<ExecResult> = async () => ({
-  code: 0,
-  stdout: "",
-  stderr: "",
-});
-
-mock.module("gpui-kit", () => ({
-  div: () => ({}),
-  svg: () => ({}),
-  image: () => ({}),
-}));
-
-mock.module("gpui-base", () => ({
-  h_flex: () => ({}),
-  v_flex: () => ({}),
-  Scrollbar: { vertical: () => ({}) },
-}));
-
-mock.module("herdr", () => ({
-  exec: (command: string, args?: string[], options?: { timeout?: number }) =>
-    execHandler(command, args, options),
-  home: () => homedir(),
-  appHome: () => homedir(),
-  readTextFile: async () => null,
-  shared: () => undefined,
-  setShared: () => {},
-  agents: () => [],
-  spaces: () => [],
-  panes: () => [],
-  run: () => {},
-  notify: () => {},
-  watchFolder: async () => [],
-  hc: async () => ({ code: 0, stdout: "", stderr: "" }),
-  layout: () => ({}),
-}));
 
 const p = { platform: process.platform as Platform };
 
@@ -325,10 +279,10 @@ describe("fleet-view layout and mod", () => {
       args?: string[];
       options?: { timeout?: number };
     }> = [];
-    execHandler = async (command, args, options) => {
+    setExecHandler(async (command, args, options) => {
       seen.push({ command, args, options });
       return { code: 0, stdout: '[{"name":"alpha"}]\n', stderr: "" };
-    };
+    });
 
     const ok = await lib.hp(["spacedock", "ls"], { json: true }, 12345);
     expect(seen).toEqual([
@@ -341,9 +295,9 @@ describe("fleet-view layout and mod", () => {
     expect(ok.ok).toBe(true);
     expect(ok.json).toEqual([{ name: "alpha" }]);
 
-    execHandler = async () => {
+    setExecHandler(async () => {
       throw new Error("spawn fleetctl ENOENT");
-    };
+    });
     const failed = await lib.hp(["--version"]);
     expect(failed.ok).toBe(false);
     expect(failed.err).toBe("spawn fleetctl ENOENT");
@@ -359,7 +313,7 @@ describe("fleet-view layout and mod", () => {
       version: string;
     };
     let extraEnv: Record<string, string> = {};
-    execHandler = async (command, args = []) => {
+    setExecHandler(async (command, args = []) => {
       expect(command).toBe("fleetctl");
       const res = spawnSync(process.execPath, [cliPath, ...args], {
         encoding: "utf8",
@@ -371,7 +325,7 @@ describe("fleet-view layout and mod", () => {
         stdout: res.stdout ?? "",
         stderr: res.stderr ?? "",
       };
-    };
+    });
 
     const ver = await lib.hp(["--version"]);
     expect(ver.ok).toBe(true);

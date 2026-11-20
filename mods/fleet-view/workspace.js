@@ -295,7 +295,7 @@ export class Workspace {
     const p = this.project;
     if (!p || p.slug !== v.slug) {
       if (v.slug) return v_flex().gap(16).child(div().h(56).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)).child(skeleton(t, 6));
-      return emptyLine(t, "mp-new-proj", "No project yet.", ["New project", () => openForm("project-new")]);
+      return emptyLine(t, "mp-new-proj", "No spacedock yet.", ["Commission spacedock", () => openForm("project-new")]);
     }
     // Loose agents are projects of their own: their page (and its full Activity).
     if (p.loose) return v.tab === "activity" ? activityView(this, t, p) : this.agentPage(t, p, p.agents[0]?.name ?? p.name);

@@ -136,15 +136,6 @@
       "note": "regenerates the agent contract; the per-task brief replaces the project-wide AGENTS.md, and dispatch renders it for each Commander"
     },
     {
-      "hp": "project new",
-      "args": "<name>",
-      "hpOutput": "text: the project slug",
-      "fleetctl": "fleetctl commission [path]",
-      "output": "text: the list of changes",
-      "status": "implemented",
-      "note": "a new project is a git repository commissioned as a spacedock; hp made a fresh project folder instead"
-    },
-    {
       "hp": "project rm",
       "args": "",
       "hpOutput": "text: the trash path the project folder was moved to",
@@ -254,7 +245,7 @@
     },
     {
       "hp": "task add",
-      "args": "<title>",
+      "args": "",
       "hpOutput": "text: #<id> (with the routed owner when --for auto or an epic lead)",
       "fleetctl": "fleetctl task add --title <text> [--parent <id>] [--desc <text>] [--status <s>] [--priority <p>] [--after <ids>]",
       "output": "text: added <id>",

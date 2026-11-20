@@ -7,7 +7,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
   MOD, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
-  pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast,
+  pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
 } from "./lib.js";
 import { openForm } from "./form.js";
 
@@ -295,14 +295,14 @@ export class Header {
 
     if (v.kind === "project") {
       const p = this.project;
-      if (!p) return this.frame(t, crumbs([["Projects", reveal("projects")]]), null, seg, null);
+      if (!p) return this.frame(t, crumbs([["Spacedocks", reveal("projects")]]), null, seg, null);
       // Agent page (loose agents, or an agent opened from Agents / a project's Agents): its actions are on the page.
       if (p.loose || (v.tab === "agent" && v.agent)) {
         const a = p.loose ? p.agents[0] ?? { name: p.name } : p.agents.find((x) => x.name === v.agent) ?? { name: v.agent };
         const la = liveAgent(p, a.name);
         const lead = tile(a.name, { size: 16, glyph: "bot", color: "#5f7f76", radius: 8 });
         const items = p.loose || v.via === "agents" ? [["Agents", reveal("agents")], a.name]
-          : [["Projects", reveal("projects")], [p.name, () => pickTab("overview")], ["Agents", () => pickTab("agents")], a.name];
+          : [["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], ["Agents", () => pickTab("agents")], a.name];
         return this.frame(t, crumbs(items, p.loose || v.via === "agents" ? lead : tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), agentPill(la)),
           h_flex().gap(T.sp.xs).items_center().child(act("mp-h-amore", "more", "Agent actions  (.)", () => { const ref = this.ref(v); if (ref) import("./actions.js").then((m) => m.openActions(ref)); })),
           seg, null);
@@ -311,22 +311,24 @@ export class Header {
       const working = live.filter((a) => a.status === "working").length;
       const paused = p.status === "paused";
       const status = paused ? pill(t, "Paused", "#9aa3ad") : working ? pill(t, `${working} working`, OK) : pill(t, "Idle", "#9aa3ad");
+      const fleetOpts = isLocalFleet(p.fleet) ? {} : { fleet: p.fleet };
       const actions = h_flex().gap(T.sp.xs).items_center()
-        .child(act("mp-h-pause", paused ? "play" : "pause", paused ? "Resume project" : "Pause project", (_e, cx) => {
+        .child(act("mp-h-pause", paused ? "play" : "pause", paused ? "Resume spacedock" : "Pause spacedock", (_e, cx) => {
           cx.spawn(async (cx) => {
-            const r = await hp(["project", "set"], { p: p.slug, status: paused ? "active" : "paused" });
-            if (!r.ok) toast("Could not update project", r.err, "error");
-            await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait (hp wait)."], { p: p.slug, as: "ty" });
+            const r = await hp(["project", "set"], { ...fleetOpts, p: p.name, status: paused ? "active" : "paused" });
+            if (!r.ok) toast("Could not update spacedock", r.err, "error");
+            await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait (hp wait)."], { ...fleetOpts, p: p.slug, as: "ty" });
           });
         }))
-        .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug })))
-        .child(act("mp-h-agent", "bot", "Add agent  (palette: New agent)", () => openForm("agent-new", { project: p.slug }), { color: t.accent }))
-        .child(act("mp-h-more", "more", "Project actions  (. on the header)", () => openProjectMenu(p)));
+        .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug, fleet: p.fleet })))
+        .child(act("mp-h-agent", "bot", "Add agent  (palette: New agent)", () => openForm("agent-new", { project: p.slug, fleet: p.fleet }), { color: t.accent }))
+        .child(act("mp-h-more", "more", "Spacedock actions  (. on the header)", () => openProjectMenu(p)));
       // Design previews only (dev bridge): shared "mp.devMenu" = { at } opens the "…" menu once.
       const dm = shared("mp.devMenu");
       if (dm && dm.at !== this.devMenuAt && Date.now() - dm.at < 10000) { this.devMenuAt = dm.at; cx.timer.after(1, () => openProjectMenu(p)); }
-      return this.frame(t, crumbs([["Projects", reveal("projects")], [p.name, () => pickTab("overview")], tabLabel(PROJECT_TABS)], tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), status),
-        actions, seg, p.desc || null);
+      const sub = [p.fleetLabel, p.desc || p.path || null].filter(Boolean).join(" · ") || null;
+      return this.frame(t, crumbs([["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], tabLabel(PROJECT_TABS)], tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), status),
+        actions, seg, sub);
     }
     if (v.kind === "vm") {
       const m = this.machines.find((x) => x.name === v.name);

@@ -1,6 +1,7 @@
 // `fleetctl plan ...` and `fleetctl task ...` (plan task P2.SS3.SH2.T1): the command line over
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 import { readFileSync, writeFileSync } from "node:fs";
+import { repoName } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 import {
@@ -24,12 +25,14 @@ import {
   type PlanItem,
   PRIORITIES,
   type Priority,
+  readPlan,
   requirePlan,
   STATUSES,
   type Status,
   type StatusVerb,
   serializePlan,
   setItem,
+  updatePlan,
 } from "./plan-store.ts";
 
 export interface PlanCommandOptions {
@@ -64,15 +67,18 @@ const VALUE_FLAGS: Record<string, string[]> = {
   import: [],
   export: [],
   health: [],
+  init: ["title", "project"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   import: ["replace"],
   health: ["json", "record"],
   list: ["json"],
+  init: [],
 };
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
+  "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
   "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
   "       fleetctl plan list [--level <l>] [--status <s>] [--parent <id>] [--json]",
@@ -219,7 +225,8 @@ export async function runPlanCommand(
     group === "plan"
       ? Object.keys(VALUE_FLAGS)
       : Object.keys(VALUE_FLAGS).filter(
-          (v) => v !== "import" && v !== "export" && v !== "health",
+          (v) =>
+            v !== "import" && v !== "export" && v !== "health" && v !== "init",
         );
   if (verb === undefined || !allowed.includes(verb)) {
     for (const l of PLAN_USAGE) o.err(l);
@@ -238,6 +245,33 @@ export async function runPlanCommand(
         : joinPath(pathOpts, normalizePath(cwd, pathOpts), file);
 
     switch (verb) {
+      case "init": {
+        expectPositional(p, verb, 0);
+        if (readPlan(root, so) !== undefined) {
+          o.out("already initialized");
+          return 0;
+        }
+        const name = repoName(root, platform);
+        const title = str(p, "title") ?? `${name} plan`;
+        const project = str(p, "project") ?? name;
+        await updatePlan(root, so, (cur) => ({
+          plan: cur ?? {
+            title,
+            project,
+            labels: {
+              epic: "Planet",
+              feature: "Space Station",
+              sprint: "Ship",
+              task: "Task",
+              item: "Target",
+            },
+            items: [],
+          },
+          result: null,
+        }));
+        o.out("initialized plan");
+        return 0;
+      }
       case "import": {
         expectPositional(p, verb, 1);
         const file = resolve(p.positional[0] as string);

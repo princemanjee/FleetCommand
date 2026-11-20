@@ -1,5 +1,5 @@
-// Dialogs. hp.ps1 does all writes; passwords and tokens go straight to the
-// Windows Credential Manager and never stay in app state.
+// Dialogs. fleetctl does all writes (routed to the fleet that owns the chosen spacedock);
+// passwords and tokens go straight to the OS secret store and never stay in app state.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, Popover } from "gpui-base";
@@ -10,8 +10,168 @@ import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
 import {
-  scrollY, MOD, demo, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
+  scrollY, MOD, demo, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
 } from "./lib.js";
+
+export function toFleetRisk(risk) {
+  if (risk === "low" || risk === "careful") return "low";
+  if (risk === "high" || risk === "autonomous") return "high";
+  return "medium";
+}
+
+export function toShipClass(app) {
+  if (app === "codex") return "codex";
+  if (app === "claude" || !app) return "claude-code";
+  return String(app);
+}
+
+function parseAddedId(out) {
+  const line = String(out ?? "").trim().split(/\r?\n/).pop()?.trim() ?? "";
+  return line.replace(/^added\s+/i, "").trim();
+}
+
+// Ensure the spacedock's plan store has a Ship (sprint) that can own a new task.
+export async function ensurePlanSprint(sd, preferredParent = "") {
+  if (!sd?.path) return { ok: false, err: "Choose a spacedock with a repository path first." };
+  const chosen = String(preferredParent ?? "").trim();
+  if (chosen) return { ok: true, id: chosen };
+  const fleet = sd.fleet;
+  let items = Array.isArray(sd.planItems) && sd.planItems.length ? sd.planItems : null;
+  if (!items) {
+    const ls = await fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000);
+    if (ls.ok && Array.isArray(ls.json)) items = ls.json;
+  }
+  if (items) {
+    const sprints = items.filter((x) => x.level === "sprint");
+    const open = sprints.find((x) => x.status !== "done") ?? sprints[sprints.length - 1];
+    if (open?.id) return { ok: true, id: String(open.id) };
+  } else {
+    const init = await fleetctlFor(fleet, ["plan", "init"], { root: sd.path }, 20000);
+    if (!init.ok) return { ok: false, err: init.err || "Could not initialize plan." };
+    items = [];
+  }
+  let epicId = items.find((x) => x.level === "epic")?.id ?? null;
+  if (!epicId) {
+    const e = await fleetctlFor(fleet, ["plan", "add"], { level: "epic", title: sd.name || "Project", root: sd.path }, 20000);
+    if (!e.ok) return { ok: false, err: e.err || "Could not create Planet." };
+    epicId = parseAddedId(e.out);
+  }
+  let featureId = items.find((x) => x.level === "feature" && x.parent === epicId)?.id ?? items.find((x) => x.level === "feature")?.id ?? null;
+  if (!featureId) {
+    const f = await fleetctlFor(fleet, ["plan", "add"], { level: "feature", parent: epicId, title: "General", root: sd.path }, 20000);
+    if (!f.ok) return { ok: false, err: f.err || "Could not create Space Station." };
+    featureId = parseAddedId(f.out);
+  }
+  const s = await fleetctlFor(fleet, ["plan", "add"], { level: "sprint", parent: featureId, title: "Backlog", root: sd.path }, 20000);
+  if (!s.ok) return { ok: false, err: s.err || "Could not create Ship." };
+  return { ok: true, id: parseAddedId(s.out) };
+}
+
+function resolveAfterIds(raw, tasks = []) {
+  const parts = String(raw ?? "").split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  for (const token of parts) {
+    const num = token.replace(/^#/, "");
+    if (/^\d+$/.test(num)) {
+      const hit = (tasks ?? []).find((t) => String(t.ref) === num || String(t.id) === num);
+      out.push(hit ? String(hit.id) : num);
+    } else {
+      out.push(token);
+    }
+  }
+  return out;
+}
+
+// Create a task (or Planet/epic) in the chosen spacedock through the fleet that owns it.
+export async function createTaskInSpacedock(sd, values = {}, extra = {}) {
+  if (!sd?.path) return { ok: false, err: "Choose a spacedock first." };
+  const title = String(values.title ?? "").trim();
+  if (!title) return { ok: false, err: "Required: Title" };
+  const fleet = sd.fleet;
+  const fleetOpts = isLocalFleet(fleet) ? {} : { fleet };
+  const desc = [String(values.desc ?? "").trim(), values.source ? `Source: ${values.source}` : ""].filter(Boolean).join("\n\n");
+  const epic = values.kind === "epic" && extra.epic == null;
+  if (epic) {
+    const ls = await fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000);
+    if (!ls.ok) {
+      const init = await fleetctlFor(fleet, ["plan", "init"], { root: sd.path }, 20000);
+      if (!init.ok) return { ok: false, err: init.err || "Could not initialize plan." };
+    }
+    const r = await fleetctlFor(fleet, ["plan", "add"], { level: "epic", title, desc: desc || undefined, status: "backlog", root: sd.path }, 20000);
+    if (!r.ok) return { ok: false, err: r.err };
+    return { ok: true, id: parseAddedId(r.out), fleet, spacedock: sd.name, path: sd.path, epic: true };
+  }
+  const sprint = await ensurePlanSprint(sd, values.parent || extra.parent);
+  if (!sprint.ok) return { ok: false, err: sprint.err };
+  const afterIds = resolveAfterIds(values.after, sd.tasks);
+  const r = await hp(["task", "add"], {
+    ...fleetOpts,
+    root: sd.path,
+    parent: sprint.id,
+    title,
+    priority: values.priority || "normal",
+    status: values.status || "todo",
+    desc: desc || undefined,
+    after: afterIds.length ? afterIds.join(",") : undefined,
+  });
+  if (!r.ok) return { ok: false, err: r.err };
+  return { ok: true, id: parseAddedId(r.out), parent: sprint.id, fleet, spacedock: sd.name, path: sd.path, epic: false };
+}
+
+// Join one agent (or a team) into the fleet that owns the chosen spacedock.
+export async function createAgentInSpacedock(sd, values = {}, teamRows = null) {
+  if (!sd) return { ok: false, err: "Choose a spacedock first." };
+  const fleet = sd.fleet;
+  const fleetOpts = isLocalFleet(fleet) ? {} : { fleet };
+  const risk = toFleetRisk(values.risk);
+  if ((values.mode ?? "single") === "team") {
+    const chosen = (teamRows ?? [])
+      .map((a) => ({
+        on: a.on !== false,
+        name: String(typeof a.name === "string" ? a.name : a.name?.value?.() ?? "").trim(),
+        role: String(typeof a.role === "string" ? a.role : a.role?.value?.() ?? "").trim(),
+        app: a.app ?? "claude",
+        prompt: a.prompt ?? "",
+      }))
+      .filter((a) => a.on && a.name);
+    if (!chosen.length) return { ok: false, err: "Pick at least one agent with a name." };
+    const joined = [];
+    for (const a of chosen) {
+      const r = await hp(["agent", "join", a.name], {
+        ...fleetOpts,
+        role: a.role || undefined,
+        class: toShipClass(a.app),
+        risk,
+      });
+      if (!r.ok) return { ok: false, err: r.err };
+      const joinedName = r.out.split(/\r?\n/).pop().trim() || a.name;
+      joined.push({ ...a, risk, name: joinedName });
+    }
+    return { ok: true, joined, fleet, spacedock: sd.name };
+  }
+  const name = String(values.name ?? "").trim();
+  if (!name) return { ok: false, err: "Required: Name" };
+  const role = String(values.role ?? "").trim();
+  const r = await hp(["agent", "join", name], {
+    ...fleetOpts,
+    role: role || undefined,
+    class: toShipClass(values.app),
+    risk,
+  });
+  if (!r.ok) return { ok: false, err: r.err };
+  const joinedName = r.out.split(/\r?\n/).pop().trim() || name;
+  return { ok: true, joined: [{ name: joinedName, role, app: values.app ?? "claude", risk }], fleet, spacedock: sd.name };
+}
+
+function spacedockChoices(projects) {
+  const out = [];
+  for (const g of groupSpacedocksByFleet(projects)) {
+    for (const s of g.spacedocks) {
+      out.push([s.slug, `${s.name} · ${g.label}`, s.name]);
+    }
+  }
+  return out;
+}
 
 export function openForm(kind, extra = {}) {
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)
@@ -35,17 +195,19 @@ function spec(p, data) {
   const machines = data.machines.map((m) => [m.name, m.name]);
   const projMachines = (data.project?.machines ?? []).map((n) => [n, n]);
   const agents = (data.project?.agents ?? p.agents ?? []).map((a) => [a.name, a.name]);
+  const docks = spacedockChoices(data.projects ?? []);
+  const fleets = (data.fleets ?? [{ name: "local", label: "This fleet" }]).map((f) => [f.name, f.label ?? f.name]);
+  const defaultDock = p.project ?? docks[0]?.[0] ?? "";
   switch (p.kind) {
     case "project-new": return {
-      title: "New Project", submit: "Create", icon: "layout",
+      title: "Commission Spacedock", submit: "Commission", icon: "layout",
       fields: [
-        { key: "name", label: "Name", ph: "E-commerce Platform" },
-        { key: "desc", label: "Description", type: "textarea", optional: true, ph: "Goal, stack…" },
-        { key: "machines", label: "Machines", type: "multi", optional: true, choices: machines, value: [] },
+        { key: "fleet", label: "Fleet", type: "choice", value: p.fleet ?? "local", choices: fleets },
+        { key: "path", label: "Repository path", ph: "/path/to/repo" },
       ],
     };
     case "project-edit": return {
-      title: "Edit Project", submit: "Save",
+      title: "Edit Spacedock", submit: "Save",
       fields: [
         { key: "name", label: "Name", value: p.name },
         { key: "desc", label: "Description", type: "textarea", optional: true, value: p.desc },
@@ -122,20 +284,21 @@ function spec(p, data) {
     // the rest under "More options". Opened with { for } (Assign Task) the agent is fixed: a header chip.
     case "task-add": {
       const sources = (data.project?.sources ?? []).map((x) => [x.name, x.name]);
+      const sprints = (data.project?.sprints ?? []).map((s) => [s.id, `${s.id} · ${s.title}`, s.id]);
       return {
         title: "New Task", submit: "Create Task", icon: "plus",
         fields: [
-          // Task or Epic (a big goal the lead breaks into tasks); opened from an epic ({ epic }) it is always a task of it.
-          { key: "kind", label: "Kind", type: "seg", value: p.asEpic ? "epic" : "task", choices: [["task", "Task"], ["epic", "Epic"]] },
+          { key: "spacedock", label: "Spacedock", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, data.project?.name ?? defaultDock, data.project?.name ?? defaultDock]] },
+          // Task or Epic (Planet); opened from an epic ({ epic }) it is always a task of it.
+          { key: "kind", label: "Kind", type: "seg", value: p.asEpic ? "epic" : "task", choices: [["task", "Task"], ["epic", "Planet"]] },
           { key: "title", label: "Title", ph: "Deploy API to staging" },
           { key: "desc", label: "Description", type: "textarea", rows: 3, optional: true, ph: "Details, links, what done looks like" },
-          // Who: "Any" (--for team: unassigned, the first free agent takes it from hp ready), "Lead (<name>)"
-          // (resolved to the lead's name on submit), or one agent (the lead marked). Task → Any, Epic → Lead.
-          { key: "for", label: "Agent", type: "choice", value: p.for ?? (p.asEpic ? "@lead" : "team"), choices: forChoices(data.project, agents) },
+          { key: "for", label: "Agent", type: "choice", optional: true, value: p.for ?? (p.asEpic ? "@lead" : "team"), choices: forChoices(data.project, agents) },
           { key: "priority", label: "Priority", type: "seg", value: "normal", choices: [["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"]] },
           { key: "status", label: "Column", type: "seg", value: "todo", choices: [["backlog", "Backlog"], ["todo", "To Do"]] },
+          { key: "parent", label: "Ship", type: "choice", optional: true, value: p.parent ?? "", choices: [["", "Auto"], ...sprints] },
           { key: "machine", label: "Machine", type: "choice", optional: true, value: "", choices: [["", "Any"], ...projMachines] },
-          { key: "after", label: "Waits for", optional: true, ph: "#2, #5" },
+          { key: "after", label: "Waits for", optional: true, ph: "P1.SS1.SH1.T1 or #2" },
           { key: "source", label: "Source", type: "choice", optional: true, value: "", choices: [["", "None"], ...sources] },
         ],
       };
@@ -149,6 +312,7 @@ function spec(p, data) {
       return {
         title: "New Agent", submit: "Launch", icon: "bot", wide: true,
         fields: [
+          { key: "spacedock", label: "Spacedock", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, data.project?.name ?? defaultDock, data.project?.name ?? defaultDock]] },
           { key: "mode", label: "Launch", type: "choice", value: "single", choices: [["single", "One agent"], ["team", "A team"]] },
           { key: "app", label: "Engine", type: "choice", value: "claude", choices: [["claude", "Claude Code"], ["codex", "Codex"]], big: true, show: single },
           { key: "name", label: "Name", ph: "deploy-agent", show: single },
@@ -199,7 +363,7 @@ export class Form {
     this.p = props() ?? {};
     // Add/edit secret has its own multi-step wizard (secretwizard.js).
     if (this.p.kind === "secret-add") { this.wiz = new SecretWizard(this.p); this.wiz.init(cx); return; }
-    this.data = { machines: [], projects: [], project: null, secrets: [] };
+    this.data = { machines: [], projects: [], fleets: [{ name: "local", label: "This fleet", local: true }], project: null, secrets: [] };
     this.values = {};
     this.inputs = {};
     this.error = "";
@@ -213,11 +377,13 @@ export class Form {
     this.build(cx);
     cx.spawn(async (cx) => {
       this.data.machines = await loadMachines();
+      this.data.fleets = await listFleets();
       this.data.projects = await listProjects();
       this.data.secrets = await loadSecrets();
-      if (this.p.project) this.data.project = await loadProject(this.p.project);
+      const targetSlug = this.values.spacedock || this.p.project || this.data.projects[0]?.slug || "";
+      if (targetSlug) this.data.project = await loadProject(targetSlug);
       this.spec = spec(this.p, this.data);
-      for (const f of this.spec.fields) if ((f.type === "choice" || f.type === "multi" || f.type === "seg") && this.values[f.key] === undefined) this.values[f.key] = f.value;
+      for (const f of this.spec.fields) if ((f.type === "choice" || f.type === "multi" || f.type === "seg") && (this.values[f.key] === undefined || this.values[f.key] === "")) this.values[f.key] = f.value;
       if (this.p.mode) this.values.mode = this.p.mode;
       const accessNames = this.p.kind === "loose-agent" ? this.data.machines.map((m) => m.name) : (this.data.project?.machines ?? []);
       this.access = Object.fromEntries(accessNames.map((n) => [n, { on: this.p.kind !== "loose-agent", sudo: false }]));
@@ -464,20 +630,41 @@ export class Form {
           })), { grow: false })));
   }
 
+  async resolveSpacedock() {
+    const slug = this.values.spacedock || this.p.project;
+    if (this.data.project && (!slug || this.data.project.slug === slug)) return this.data.project;
+    if (slug) {
+      const loaded = await loadProject(slug);
+      if (loaded) { this.data.project = loaded; return loaded; }
+    }
+    return this.data.projects?.[0] ?? null;
+  }
+
   // Returns an error message or null.
   async save() {
-    const v = this.values, p = this.p, slug = p.project;
+    const v = this.values, p = this.p, slug = v.spacedock || p.project;
     const s = (k) => String(v[k] ?? "").trim();
     switch (p.kind) {
       case "project-new": {
-        const r = await hp(["project", "new", s("name")], { desc: s("desc") || undefined, machines: v.machines?.length ? v.machines : undefined });
+        const path = s("path");
+        const fleet = v.fleet || "local";
+        const r = await fleetctlFor(fleet, ["commission", path]);
         if (!r.ok) return r.err;
-        selectProject(r.out.split(/\r?\n/).pop().trim(), "overview");
+        clearSpacedockCache();
+        const list = await listProjects();
+        const match = list.find((x) => x.fleet === fleet && x.path === path) ?? list.find((x) => x.fleet === fleet);
+        if (match) selectProject(match.slug, "overview");
         showCenter("mp-view");
         return null;
       }
       case "project-edit": {
-        const r = await hp(["project", "set"], { p: slug, name: s("name"), desc: s("desc") });
+        const sd = await this.resolveSpacedock();
+        if (!sd) return "Spacedock not found.";
+        const nextName = s("name");
+        const r = await fleetctlFor(sd.fleet, ["spacedock", "set", sd.name], {
+          name: nextName && nextName !== sd.name ? nextName : undefined,
+          desc: s("desc"),
+        });
         return r.ok ? null : r.err;
       }
       case "vm-add": {
@@ -513,18 +700,10 @@ export class Form {
         return null;
       }
       case "task-add": {
-        if (!v.for) return "Add an agent to the project first.";
-        const after = s("after").split(/[\s,;]+/).map((x) => x.replace(/^#/, "")).filter(Boolean);
-        if (after.some((x) => !/^\d+$/.test(x))) return "Waits for: task numbers, e.g. 2, 5";
-        // hp has no --source on add: the agent starts the task in that source (hp task start <id> --source <name>).
-        const desc = [s("desc"), v.source ? `Source: ${v.source} (hp task start <id> --source ${v.source})` : ""].filter(Boolean).join("\n\n");
         if (this.p.tour || demo()) { toast("Demo mode", "Nothing was created.", "info"); return null; }
-        // Epic: owned by the lead (it gets "break it into tasks"), no column (its status follows its tasks).
-        const epic = v.kind === "epic" && this.p.epic == null;
-        const who = v.for === "@lead" ? leadOf(this.data.project) ?? "team" : v.for;
-        const r = await hp(["task", "add", s("title")], { p: slug, as: "ty", for: who, priority: v.priority, status: epic ? undefined : v.status, machine: v.machine || undefined,
-          after: after.length ? after.join(",") : undefined, desc: desc || undefined, kind: epic ? "epic" : undefined, epic: this.p.epic != null ? String(this.p.epic) : undefined });
-        if (r.ok && epic) toast(`Epic created`, `${who === "team" ? "The lead" : who} will break it into tasks; you approve the plan in the Mailbox.`, "success");
+        const sd = await this.resolveSpacedock();
+        const r = await createTaskInSpacedock(sd, v, { epic: this.p.epic, parent: this.p.parent });
+        if (r.ok && r.epic) toast("Planet created", `${r.id} in ${sd.name}`, "success");
         return r.ok ? null : r.err;
       }
       case "task-assign": {
@@ -532,28 +711,19 @@ export class Form {
         return r.ok ? null : r.err;
       }
       case "agent-new": {
-        if ((v.mode ?? "single") === "team") {
-          const chosen = this.teamAgents.filter((a) => a.on && a.name.value().trim())
-            .map((a) => ({ name: a.name.value().trim(), role: a.role.value().trim(), app: a.app, prompt: a.prompt || `Your role: ${a.role.value().trim() || "team member"}. ${COMMON_PROMPT}` }));
-          if (!chosen.length) return "Pick at least one agent with a name.";
-          const joined = [];
-          for (const a of chosen) {
-            const r = await hp(["agent", "join", a.name], { p: slug, role: a.role, app: a.app, risk: v.risk ?? "balanced", ...accessArgs(this.access) });
-            if (!r.ok) return r.err;
-            joined.push({ ...a, risk: v.risk ?? "balanced", name: r.out.split(/\r?\n/).pop().trim() });
-          }
-          const project = await loadProject(slug);
-          const goal = s("goal");
-          for (const a of joined) startAgent(project, a, `${a.prompt}${goal ? ` Team goal: ${goal}` : ""} Team: ${joined.map((x) => `${x.name} (${x.role})`).join(", ")}.`);
-          toast(`${(this.allTeams().find((x) => x.id === this.teamId) ?? {}).name ?? "Team"} launched`, joined.map((a) => a.name).join(", "), "success");
-          showCenter("mp-terms");
-          return null;
-        }
-        const r = await hp(["agent", "join", s("name")], { p: slug, role: s("role") || undefined, app: v.app, risk: v.risk ?? "balanced", ...accessArgs(this.access) });
+        if (this.p.tour || demo()) { toast("Demo mode", "Nothing was created.", "info"); return null; }
+        const sd = await this.resolveSpacedock();
+        const r = await createAgentInSpacedock(sd, v, this.teamAgents);
         if (!r.ok) return r.err;
-        const project = await loadProject(slug);
-        startAgent(project, { name: r.out.split(/\r?\n/).pop().trim(), role: s("role"), app: v.app, risk: v.risk ?? "balanced" }, s("goal"));
-        showCenter("mp-terms");
+        const project = await loadProject(sd.slug);
+        const goal = s("goal");
+        if ((v.mode ?? "single") === "team") {
+          for (const a of r.joined) startAgent(project ?? sd, a, `${a.prompt || `Your role: ${a.role || "team member"}. ${COMMON_PROMPT}`}${goal ? ` Team goal: ${goal}` : ""} Team: ${r.joined.map((x) => `${x.name} (${x.role})`).join(", ")}.`);
+          toast(`${(this.allTeams().find((x) => x.id === this.teamId) ?? {}).name ?? "Team"} launched`, r.joined.map((a) => a.name).join(", "), "success");
+        } else if (r.joined[0]) {
+          startAgent(project ?? sd, r.joined[0], goal);
+        }
+        if (sd.local !== false) showCenter("mp-terms");
         return null;
       }
       case "message": {
@@ -562,6 +732,8 @@ export class Form {
       }
       case "source-add":
       case "source-edit": {
+        const sd = await this.resolveSpacedock();
+        const fleetOpts = sd && !isLocalFleet(sd.fleet) ? { fleet: sd.fleet } : {};
         // "machine:/path deployed service" lines -> --vm a,b and --deployed c#service,d
         const plain = [], deployed = [];
         for (const line of s("vms").split(/\r?\n/).map((x) => x.trim()).filter(Boolean)) {
@@ -569,7 +741,7 @@ export class Form {
           if (flag === "deployed") deployed.push(svc ? `${loc}#${svc}` : loc); else plain.push(loc);
         }
         const remote = ["github", "gitlab", "bitbucket", "other-remote"].includes(v.kind);
-        const opts = { p: slug, kind: v.kind, url: remote ? s("url") : "", branch: s("branch") || "main", secret: remote ? (v.secret ?? "") : "", local: s("local"), vm: plain.join(","), deployed: deployed.length ? deployed.join(",") : undefined };
+        const opts = { ...fleetOpts, spacedock: sd?.name ?? slug, kind: v.kind, url: remote ? s("url") : "", branch: s("branch") || "main", secret: remote ? (v.secret ?? "") : "", local: s("local"), vm: plain.join(","), deployed: deployed.length ? deployed.join(",") : undefined };
         const r = p.kind === "source-add" ? await hp(["source", "add", s("name")], opts) : await hp(["source", "set", p.source.name], opts);
         return r.ok ? null : r.err;
       }
@@ -587,10 +759,18 @@ export class Form {
         .border_1().border_color(open ? t.accent : t.input).bg(t.background).text_size(T.text.sm)
         .child(div().flex_1().min_w(0).truncate().text_color(this.values[key] ? t.foreground : t.muted).child(cur?.[2] ?? cur?.[1] ?? ""))
         .child(iconEl("chevron-down", t.dim, 11)))
-      .content(v_flex().id(`mp-f-ddl-${key}`).w(Math.max(w, 180)).max_h(240).overflow_y_scroll().py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md()
+      .content(v_flex().id(`mp-f-ddl-${key}`).w(Math.max(w, 200)).max_h(240).overflow_y_scroll().py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md()
         .children(f.choices.map(([val, text]) => h_flex().id(`mp-f-dd-${key}-${val || "none"}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
           .text_size(T.text.sm).hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => { this.values[key] = val; this.menu = null; cx.notify(); })
+          .on_click((_e, cx) => {
+            this.values[key] = val;
+            this.menu = null;
+            if (key === "spacedock" && val) {
+              this.values.parent = "";
+              cx.spawn(async (cx) => { this.data.project = await loadProject(val); this.spec = spec(this.p, this.data); cx.notify(); });
+            }
+            cx.notify();
+          })
           .child(div().flex_1().min_w(0).truncate().child(text))
           .child(this.values[key] === val ? iconEl("check", t.accent, 12) : div().w(12)))));
   }
@@ -602,12 +782,13 @@ export class Form {
       .bg(t.background).text_size(T.text.sm).text_color(t.foreground);
     const seg = (key) => segmented(t, `mp-f-seg-${key}`, F[key].choices, this.values[key], (cx, x) => { this.values[key] = x; cx.notify(); }, { compact: true });
     const more = Boolean(this.moreOpen);
-    const extra = [this.values.machine, String(this.values.after ?? "").trim(), this.values.source].filter(Boolean).length;
+    const extra = [this.values.parent, this.values.machine, String(this.values.after ?? "").trim(), this.values.source].filter(Boolean).length;
     const inEpic = this.p.epic != null ? (this.data.project?.tasks ?? []).find((x) => String(x.id) === String(this.p.epic)) ?? { id: this.p.epic, title: "" } : null;
     const isEpic = !inEpic && this.values.kind === "epic";
     const lead = leadOf(this.data.project);
     return v_flex().id("mp-form-body").px(24).pt(fixed ? 0 : T.sp.lg).gap(T.sp.lg)
-      // Task / Epic switch (compact, top); an epic goes to the lead by default, a task to "Any".
+      .when(Boolean(F.spacedock?.choices?.length), (el) => el.child(block("Spacedock", this.dropdown(t, F.spacedock, 260))))
+      // Task / Planet switch (compact, top)
       .when(!inEpic, (el) => el.child(h_flex().gap(T.sp.md).items_center()
         .child(segmented(t, "mp-f-seg-kind", F.kind.choices, this.values.kind ?? "task", (cx, x) => {
           this.values.kind = x;
@@ -636,9 +817,9 @@ export class Form {
           .child("More options")
           .when(!more && extra > 0, (el) => el.child(div().text_color(t.dim).child(`· ${extra} set`))))
         .when(more, (el) => el.child(h_flex().pt(T.sp.md).gap(T.sp.lg).items_start()
-          .child(block("Machine", this.dropdown(t, F.machine, 140)).flex_none())
-          .child(block("Waits for", box("after", Input.new(this.inputs.after)).h(T.h.input)).w(96).flex_none())
-          .child(block("Source / worktree", this.dropdown(t, F.source, 140)).flex_none())))))
+          .when(Boolean(F.parent), (e) => e.child(block("Ship", this.dropdown(t, F.parent, 140)).flex_none()))
+          .child(block("Waits for", box("after", Input.new(this.inputs.after)).h(T.h.input)).w(120).flex_none())
+          .child(block("Source", this.dropdown(t, F.source, 140)).flex_none())))))
       .when(Boolean(this.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.blocked ?? BAD).whitespace_normal().child(this.error)));
   }
 
@@ -743,7 +924,12 @@ export const RISKS = [
   ["balanced", "Balanced", "Asks only on production machines", "#8aa4c8"],
   ["autonomous", "Autonomous", "Deploys and merges on its own", WARN],
 ];
-export const riskOf = (a) => (RISKS.some((r) => r[0] === a?.risk) ? a.risk : "balanced");
+export const riskOf = (a) => {
+  const r = a?.risk;
+  if (r === "low" || r === "careful") return "careful";
+  if (r === "high" || r === "autonomous") return "autonomous";
+  return "balanced";
+};
 // Text segmented control, 28 px. choices: [[value, label]]; onPick(cx, value).
 // dots: { value: color } puts a status dot before the selected label; tips: { value: tooltip }.
 export function segmented(t, id, choices, value, onPick, { dots = null, tips = null, compact = false } = {}) {

@@ -18,7 +18,7 @@ export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
 export const herdrHome = () => `${slash(home())}/.herdr`;
 export const projectsRoot = () => `${herdrHome()}/projects`;
-export const projectDir = (slug) => `${projectsRoot()}/${slug}`;
+export const projectDir = (slug) => `${projectsRoot()}/${String(slug ?? "").replace(/[^A-Za-z0-9._-]/g, "-")}`;
 export const fleetctlBin = () => "fleetctl";
 export const hpCmd = () => fleetctlBin();
 export const sshAlias = (vm) => `herdr-${vm}`;
@@ -202,6 +202,11 @@ export async function hp(positional, options = {}, timeout = 60000) {
   }
 }
 export const fleetctl = hp;
+export const isLocalFleet = (fleet) => !fleet || fleet === "local";
+export function fleetctlFor(fleet, positional, options = {}, timeout = 60000) {
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  return fleetctl([...prefix, ...(positional ?? [])], options, timeout);
+}
 let installing = null;
 export function ensureInstalled() { installing ??= hp(["install"]); return installing; }
 
@@ -261,39 +266,225 @@ export async function loadSecretUses() {
   if (demo()) return DEMO_USES;
   return jsonl(await readBig(`${herdrHome()}/secret-uses.jsonl`)).slice(-500);
 }
-export async function listProjects() {
-  if (demo()) return [...DEMO_LOOSE, DEMO_PROJECT, { ...DEMO_PROJECT, name: "AI Research", slug: "demo-ai", color: "#6f9fd0", status: "active", agents: [] }, { ...DEMO_PROJECT, name: "DevOps Tools", slug: "demo-devops", color: "#c98a62", agents: [] }, { ...DEMO_PROJECT, name: "Data Pipeline", slug: "demo-data", color: "#5fa89a", agents: [] }];
-  let names = [];
-  try { names = await fs.readdir(projectsRoot()); } catch { return []; }
-  const out = [];
-  for (const n of names.sort()) {
-    const dir = projectDir(n);
-    const p = await readJson(`${dir}/project.json`, null);
-    if (!p) continue;
-    const agentList = arr(await readJson(`${dir}/agents.json`, []));
-    out.push({ ...p, slug: n, machines: arr(p.machines), agents: agentList });
-  }
-  return out;
+export function spacedockSlug(fleet, name) {
+  return `${isLocalFleet(fleet) ? "local" : String(fleet)}:${String(name)}`;
 }
-export async function loadProject(slug) {
+export function parseSpacedockSlug(slug) {
+  const s = String(slug ?? "");
+  const i = s.indexOf(":");
+  if (i <= 0) return { fleet: "local", name: s };
+  return { fleet: s.slice(0, i), name: s.slice(i + 1) };
+}
+
+const SPACEDOCK_CACHE = (globalThis.__fvSpacedocks ??= new Map());
+export function clearSpacedockCache() { SPACEDOCK_CACHE.clear(); }
+function cacheSpacedocks(list) {
+  SPACEDOCK_CACHE.clear();
+  for (const s of list ?? []) {
+    if (s?.slug) SPACEDOCK_CACHE.set(s.slug, s);
+  }
+}
+export function cachedSpacedock(slug) {
   if (!slug) return null;
-  if (demo()) return slug === DEMO_PROJECT.slug ? (shared("mp.demoBig") ? demoBigProject() : DEMO_PROJECT) :DEMO_LOOSE.find((x) => x.slug === slug) ?? { ...DEMO_PROJECT, slug, name: slug, agents: [], tasks: [] };
-  const dir = projectDir(slug);
-  const p = await readJson(`${dir}/project.json`, null);
-  if (!p) return null;
-  const tasks = await readJson(`${dir}/tasks.json`, { tasks: [] });
-  const agentList = arr(await readJson(`${dir}/agents.json`, [])).map((a) => ({ ...a, machines: arr(a.machines) }));
-  // Team memory summary written by hp (counts per kind + newest titles); null until something is remembered.
-  const memory = await readJson(`${dir}/memory.json`, null);
+  if (SPACEDOCK_CACHE.has(slug)) return SPACEDOCK_CACHE.get(slug);
+  const all = [...SPACEDOCK_CACHE.values()];
+  return all.find((s) => s.local && s.name === slug) ?? all.find((s) => s.name === slug) ?? null;
+}
+
+function normalizeAgent(a, fleet) {
+  const cls = a?.class ?? a?.app ?? "claude-code";
+  const app = cls === "codex" ? "codex" : "claude";
   return {
-    ...p, slug, dir, machines: arr(p.machines), agents: agentList, memory,
-    tasks: arr(tasks.tasks).map((x) => ({ ...x, notes: arr(x.notes), history: arr(x.history), priority: x.priority ?? "normal", progress: x.progress ?? 0 })),
+    ...a,
+    name: String(a?.name ?? ""),
+    role: a?.role ?? "",
+    class: cls,
+    app,
+    risk: a?.risk ?? "medium",
+    lead: Boolean(a?.lead),
+    autorestart: Boolean(a?.autorestart),
+    machines: arr(a?.machines),
+    fleet: isLocalFleet(fleet) ? "local" : String(fleet),
   };
 }
+
+export function normalizePlanItem(item) {
+  return {
+    ...item,
+    id: String(item.id),
+    title: String(item.title ?? ""),
+    status: item.status ?? "backlog",
+    priority: item.priority ?? "normal",
+    desc: item.desc ?? "",
+    level: item.level ?? "task",
+    kind: item.level === "epic" ? "epic" : "task",
+    parent: item.parent ?? null,
+    ref: item.ref,
+    after: arr(item.after),
+    notes: arr(item.notes),
+    history: arr(item.history),
+    progress: item.progress ?? 0,
+  };
+}
+
+// Reachable fleets: this fleet first, then each other compatible fleet herdr-core can reach.
+// When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
+export async function listFleets() {
+  if (demo()) return [{ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true }];
+  const r = await fleetctl(["fleet", "ls"], { json: true }, 20000);
+  const raw = r.ok && Array.isArray(r.json?.fleets) ? r.json.fleets : [];
+  const out = [];
+  let hasLocal = false;
+  for (const f of raw) {
+    if (!f || typeof f !== "object" || !f.name) continue;
+    const local = Boolean(f.local || f.name === "local");
+    if (local) hasLocal = true;
+    if (!local && (f.reachable === false || f.compatible === false)) continue;
+    const displayName = String(f.name);
+    out.push({
+      name: local ? "local" : displayName,
+      displayName,
+      label: local ? (displayName !== "local" ? `${displayName} (this fleet)` : "This fleet") : displayName,
+      local,
+      version: f.version ?? null,
+      reachable: true,
+      compatible: f.compatible !== false,
+    });
+  }
+  if (!hasLocal) {
+    out.unshift({ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true });
+  }
+  const mine = out.filter((f) => f.local);
+  const others = out.filter((f) => !f.local).sort((a, b) => a.name.localeCompare(b.name));
+  return [...mine, ...others];
+}
+
+// Group a flat spacedock list by fleet: this fleet first, then each other fleet in name order.
+export function groupSpacedocksByFleet(spacedocks) {
+  const byFleet = new Map();
+  for (const s of spacedocks ?? []) {
+    if (!s || s.loose) continue;
+    const fleet = isLocalFleet(s.fleet) ? "local" : String(s.fleet);
+    let g = byFleet.get(fleet);
+    if (!g) {
+      const local = isLocalFleet(fleet);
+      g = { fleet, label: s.fleetLabel ?? (local ? "This fleet" : fleet), local, spacedocks: [] };
+      byFleet.set(fleet, g);
+    }
+    g.spacedocks.push(s);
+  }
+  const groups = [...byFleet.values()];
+  groups.sort((a, b) => (a.local !== b.local ? (a.local ? -1 : 1) : a.fleet.localeCompare(b.fleet)));
+  for (const g of groups) g.spacedocks.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  return groups;
+}
+
+// Read spacedocks from each reachable fleet's registry (`fleetctl spacedock ls --json`),
+// grouped by fleet with this fleet first, then each other fleet.
+export async function listSpacedockGroups() {
+  if (demo()) {
+    const items = [...DEMO_LOOSE, DEMO_PROJECT, { ...DEMO_PROJECT, name: "AI Research", slug: "demo-ai", color: "#6f9fd0", status: "active", agents: [] }, { ...DEMO_PROJECT, name: "DevOps Tools", slug: "demo-devops", color: "#c98a62", agents: [] }, { ...DEMO_PROJECT, name: "Data Pipeline", slug: "demo-data", color: "#5fa89a", agents: [] }];
+    return [{ fleet: "local", displayName: "local", label: "This fleet", local: true, ok: true, err: "", spacedocks: items }];
+  }
+  const fleets = await listFleets();
+  const groups = await Promise.all(
+    fleets.map(async (f) => {
+      const [sdRes, agRes] = await Promise.all([
+        fleetctlFor(f.name, ["spacedock", "ls"], { json: true }, 20000),
+        fleetctlFor(f.name, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
+      ]);
+      const rawList = sdRes.ok && Array.isArray(sdRes.json) ? sdRes.json : [];
+      const fleetAgents = agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, f.name)) : [];
+      const spacedocks = rawList
+        .filter((s) => s && typeof s === "object" && s.name)
+        .map((s) => ({
+          name: String(s.name),
+          slug: spacedockSlug(f.name, s.name),
+          path: String(s.path ?? ""),
+          dir: String(s.path ?? ""),
+          fleet: f.name,
+          fleetName: f.displayName,
+          fleetLabel: f.label,
+          local: f.local,
+          exists: s.exists !== false,
+          missing: Boolean(s.missing || s.gone || s.exists === false),
+          status: s.status ?? "active",
+          desc: s.desc ?? "",
+          registered_at: s.registered_at ?? null,
+          writable: true,
+          machines: [],
+          agents: fleetAgents,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        fleet: f.name,
+        displayName: f.displayName,
+        label: f.label,
+        local: f.local,
+        ok: sdRes.ok,
+        err: sdRes.ok ? "" : sdRes.err,
+        spacedocks,
+      };
+    }),
+  );
+  cacheSpacedocks(groups.flatMap((g) => g.spacedocks));
+  return groups;
+}
+
+export async function listProjects() {
+  if (demo()) return [...DEMO_LOOSE, DEMO_PROJECT, { ...DEMO_PROJECT, name: "AI Research", slug: "demo-ai", color: "#6f9fd0", status: "active", agents: [] }, { ...DEMO_PROJECT, name: "DevOps Tools", slug: "demo-devops", color: "#c98a62", agents: [] }, { ...DEMO_PROJECT, name: "Data Pipeline", slug: "demo-data", color: "#5fa89a", agents: [] }];
+  const groups = await listSpacedockGroups();
+  return groups.flatMap((g) => g.spacedocks);
+}
+
+export async function loadProject(slug) {
+  if (!slug) return null;
+  if (demo()) return slug === DEMO_PROJECT.slug ? (shared("mp.demoBig") ? demoBigProject() : DEMO_PROJECT) : DEMO_LOOSE.find((x) => x.slug === slug) ?? { ...DEMO_PROJECT, slug, name: slug, agents: [], tasks: [] };
+  let sd = cachedSpacedock(slug);
+  if (!sd) {
+    await listProjects();
+    sd = cachedSpacedock(slug);
+  }
+  if (!sd) return null;
+  const fleet = sd.fleet;
+  const [planRes, showRes, agRes] = await Promise.all([
+    sd.path ? fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000) : Promise.resolve({ ok: false, json: null }),
+    fleetctlFor(fleet, ["spacedock", "show", sd.name], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
+    fleetctlFor(fleet, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
+  ]);
+  let rawPlan = planRes.ok && Array.isArray(planRes.json) ? planRes.json : null;
+  if (rawPlan === null && sd.path) {
+    const taskRes = await fleetctlFor(fleet, ["task", "list"], { json: true, root: sd.path }, 20000).catch(() => ({ ok: false, json: null }));
+    if (taskRes.ok && Array.isArray(taskRes.json)) rawPlan = taskRes.json;
+  }
+  const planItems = arr(rawPlan).filter((x) => x && typeof x === "object");
+  const sprints = planItems.filter((x) => x.level === "sprint");
+  const tasks = planItems.filter((x) => !x.level || x.level === "task" || x.level === "epic").map(normalizePlanItem);
+  const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
+  const agentList = agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents);
+  return {
+    ...sd,
+    dir: sd.path,
+    status: show?.status ?? sd.status ?? "active",
+    desc: show?.desc ?? sd.desc ?? "",
+    berths: arr(show?.berths),
+    sources: arr(show?.sources),
+    machines: arr(sd.machines),
+    agents: agentList,
+    planItems,
+    sprints,
+    tasks,
+    memory: null,
+  };
+}
+export const loadSpacedock = loadProject;
+
 export async function loadEvents(slug) {
   if (!slug) return [];
   if (demo()) return slug === DEMO_PROJECT.slug ? DEMO_EVENTS : DEMO_LOOSE_EVENTS[slug] ?? [];
-  return jsonl(await readBig(`${projectDir(slug)}/events.jsonl`));
+  const sd = cachedSpacedock(slug);
+  if (!sd || !sd.local || !sd.path) return [];
+  return jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`));
 }
 // ------------------------------------------------------------ background work (leak guards)
 // A hot reload builds the script again while globalThis (and, for kept views, their timers) can
@@ -405,6 +596,7 @@ export function nextTask(project, name) {
   return project.tasks.filter((x) => x.agent === name && x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
 }
 export function startAgent(project, agent, goal) {
+  if (project?.local === false) return;
   const argv = agent.app === "codex" ? ["codex", "--no-daemon"] : ["claude"];
   const task = [
     `You are agent "${agent.name}" in project "${project.name}".`,
@@ -413,7 +605,7 @@ export function startAgent(project, agent, goal) {
     `First run: hp recall "${String((project.tasks ? currentTask(project, agent.name)?.title ?? nextTask(project, agent.name)?.title : null) ?? (goal && String(goal).length <= 160 ? goal : "my next task")).replace(/["\r\n`$]+/g, " ").trim().slice(0, 80)}" --as ${agent.name} (your tasks, team decisions, gotchas, your last session note).`,
     goal ? `Task from the human: ${goal}` : `Then: hp agent list, hp task list, hp inbox --as ${agent.name}.`,
   ].filter(Boolean).join(" ");
-  const folder = winPath(projectDir(project.slug));
+  const folder = project?.path || projectDir(project.slug);
   const sp = projectSpace(project);
   if (sp) run("tab.new", { space: sp.id, name: agent.name, folder, argv, task });
   else run("space.new", { name: project.name, folder, tab: agent.name, argv, task });

@@ -14,7 +14,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys } from "herdr";
 import {
-  listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter,
+  listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf,
 } from "./lib.js";
@@ -60,12 +60,12 @@ export const RAIL = 48;   // activity bar width
 const CELL = 40;          // activity bar cell height
 const ROW = 24;           // tree row height
 const INDENT = 12;        // per tree level
-const SECTIONS = [["projects", "Projects"], ["vms", "Machines"], ["agents", "Agents"]];
+const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "Agents"]];
 
 // Activity bar: one mode per icon (toolbar.js MODES). Keys: keys.json commands.
 export const ACTIVITY = [
   { id: "dash", icon: "activity", label: "Dashboard", cmd: "dashboard" },
-  { id: "projects", icon: "layers", label: "Projects", cmd: "focus-sidebar" },
+  { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
   { id: "vms", icon: "server", label: "Machines", cmd: "explorer-machines" },
   { id: "agents", icon: "bot", label: "Agents", cmd: "explorer-agents" },
   { id: "mailbox", icon: "inbox", label: "Mailbox", cmd: "mailbox" },
@@ -127,6 +127,24 @@ export async function openMode(mode) {
 // Focuses the explorer on a section (switching to its mode when another one is shown).
 export function revealSection(sec) {
   setShared("mp.focus", { to: "sidebar", reveal: sec, at: Date.now() });
+}
+
+// Group and filter spacedocks for the sidebar tree: this fleet first, then each other fleet.
+export function buildSpacedockGroups(projects, q = "") {
+  const query = String(q ?? "").trim().toLowerCase();
+  const hit = (s) => !query || String(s ?? "").toLowerCase().includes(query);
+  const out = [];
+  for (const g of groupSpacedocksByFleet(projects)) {
+    const fleetHit = Boolean(query) && (hit(g.label) || hit(g.fleet));
+    const spacedocks = [];
+    for (const p of g.spacedocks) {
+      const agentHit = query ? (p.agents ?? []).filter((a) => hit(a.name)) : [];
+      if (query && !fleetHit && !hit(p.name) && !hit(p.path) && !agentHit.length) continue;
+      spacedocks.push({ p, agentHit });
+    }
+    if (spacedocks.length) out.push({ ...g, items: spacedocks });
+  }
+  return out;
 }
 
 export class Sidebar {
@@ -206,7 +224,7 @@ export class Sidebar {
     if (cx && this.expanded.has(slug)) this.reload(cx);
   }
   addOf(sec) {
-    return { projects: ["New project", () => openForm("project-new")], vms: ["Add machine", () => openForm("vm-add", {})], agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
+    return { projects: ["Commission spacedock", () => openForm("project-new")], vms: ["Add machine", () => openForm("vm-add", {})], agents: ["New loose agent", () => openForm("loose-agent", {})] }[sec];
   }
 
   // The explorer section of the mode: { sec, title, count, rows }; each row
@@ -222,40 +240,64 @@ export class Sidebar {
     if (sec === "projects") {
       const list = this.projects.filter((p) => !p.loose);
       count = list.length;
-      for (const p of list) {
-        const agentHit = q ? p.agents.filter((a) => hit(a.name)) : [];
-        if (q && !hit(p.name) && !agentHit.length) continue;
-        const key = `p:${p.slug}`;
-        const open = this.expanded.has(p.slug) || agentHit.length > 0;
-        const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
-        const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
-        const working = live.filter((a) => a.status === "working").length;
-        const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
-        const offline = p.machines.some((n) => stats[n] && !stats[n].ok);
-        const openP = (tb) => () => { selectProject(p.slug, tb); openProjectSpace(p); showCenter("mp-view"); };
-        rows.push({ key, level: 1, label: p.name, sec, icon: () => tile(p.name, { kind: "project", size: 14, color: p.color, radius: 3 }), exp: open,
-          sel: here && !open, open: openP(here && tab !== "agent" ? tab : "overview"), toggle: (cx) => this.toggleProject(p.slug, cx), ref: { kind: "project", slug: p.slug, label: p.name },
-          right: needN ? { badge: needN, tip: `${needN} waiting for you · Ctrl+J` } : { dot: offline ? BAD : working ? OK : null, tip: offline ? "A machine is offline" : working ? `${working} working` : "" } });
-        if (!open) continue;
-        const d = this.detail?.[p.slug];
-        const agKey = `${key}/agents`;
-        const agOpen = this.isOpen(agKey) || agentHit.length > 0;
-        const onAgent = here && tab === "agent";
-        const child = (k, label, icon, count, extra = {}) => rows.push({ key: `${key}/${k}`, parent: key, level: 2, label, sec, icon: () => iconEl(icon, t.muted, 13),
-          exp: null, sel: here && (tab === k || (k === "machines" && tab === "resources") || (k === "agents" && onAgent && !agOpen)), open: openP(k), right: count != null ? { count } : null, ...extra });
-        child("overview", "Overview", "compass");
-        child("agents", "Agents", "users", p.agents.length, p.agents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
-        if (agOpen) for (const a of q && agentHit.length ? agentHit : p.agents) {
-          const la = liveAgent(p, a.name);
-          rows.push({ key: `a:${p.slug}:${a.name}`, parent: agKey, level: 3, label: a.name, sec, ref: { kind: "agent", slug: p.slug, name: a.name },
-            icon: () => this.agentIcon(t, a.name, la), exp: null, sel: onAgent && v.agent === a.name,
-            open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: a.name === leadOf(p), tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"}` } });
+      const groups = buildSpacedockGroups(list, q);
+      for (const g of groups) {
+        const flKey = `fl:${g.fleet}`;
+        const flShut = `${flKey}:shut`;
+        const flOpen = !this.isOpen(flShut) || Boolean(q);
+        const selIn = g.items.some(({ p }) => v.kind === "project" && v.slug === p.slug && v.via !== "agents");
+        const toggleFleet = () => this.toggleOpen(flShut);
+        rows.push({
+          key: flKey, level: 1, label: g.label, sec, group: true, fleet: g.fleet, local: g.local,
+          exp: flOpen, sel: selIn && !flOpen, toggle: toggleFleet, open: toggleFleet,
+          icon: () => iconEl(g.local ? "hard-drive" : "server", t.muted, 13),
+          right: { count: g.items.length, tip: `${g.label} · ${g.items.length} spacedock${g.items.length === 1 ? "" : "s"}` },
+        });
+        if (!flOpen) continue;
+        for (const { p, agentHit } of g.items) {
+          const key = `p:${p.slug}`;
+          const open = this.expanded.has(p.slug) || agentHit.length > 0;
+          const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
+          const live = (p.agents ?? []).map((a) => liveAgent(p, a.name)).filter(Boolean);
+          const working = live.filter((a) => a.status === "working").length;
+          const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
+          const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
+          const openP = (tb) => () => { selectProject(p.slug, tb); if (p.local !== false) openProjectSpace(p); showCenter("mp-view"); };
+          const tip = [p.name, p.fleetLabel, p.path, p.missing ? "missing folder" : null, offline ? "a machine is offline" : null, working ? `${working} working` : null].filter(Boolean).join(" · ");
+          rows.push({
+            key, parent: flKey, level: 2, label: p.name, sec, fleet: p.fleet, local: p.local, path: p.path, writable: p.writable !== false,
+            icon: () => tile(p.name, { kind: "project", size: 14, color: p.color, radius: 3 }), exp: open,
+            sel: here && !open, open: openP(here && tab !== "agent" ? tab : "overview"), toggle: (cx) => this.toggleProject(p.slug, cx),
+            ref: { kind: "project", slug: p.slug, label: p.name, fleet: p.fleet },
+            right: needN
+              ? { badge: needN, tip: `${needN} waiting for you · Ctrl+J` }
+              : { dot: p.missing ? WARN : offline ? BAD : working ? OK : null, text: p.missing ? "missing" : null, tip },
+          });
+          if (!open) continue;
+          const d = this.detail?.[p.slug];
+          const agKey = `${key}/agents`;
+          const agOpen = this.isOpen(agKey) || agentHit.length > 0;
+          const onAgent = here && tab === "agent";
+          const child = (k, label, icon, c, extra = {}) => rows.push({
+            key: `${key}/${k}`, parent: key, level: 3, label, sec, icon: () => iconEl(icon, t.muted, 13),
+            exp: null, sel: here && (tab === k || (k === "machines" && tab === "resources") || (k === "agents" && onAgent && !agOpen)), open: openP(k), right: c != null ? { count: c } : null, ...extra,
+          });
+          child("overview", "Overview", "compass");
+          child("agents", "Agents", "users", (p.agents ?? []).length, (p.agents ?? []).length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
+          if (agOpen) for (const a of q && agentHit.length ? agentHit : (p.agents ?? [])) {
+            const la = liveAgent(p, a.name);
+            rows.push({
+              key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, sec, ref: { kind: "agent", slug: p.slug, name: a.name },
+              icon: () => this.agentIcon(t, a.name, la), exp: null, sel: onAgent && v.agent === a.name,
+              open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"}` },
+            });
+          }
+          child("tasks", "Tasks", "check-square", d?.tasks ?? null);
+          child("epics", "Epics", "layers", d?.epics || null);
+          child("machines", "Machines", "server", (p.machines ?? []).length || null);
+          child("activity", "Activity", "activity");
         }
-        child("tasks", "Tasks", "check-square", d?.tasks ?? null);
-        child("epics", "Epics", "layers", d?.epics || null);
-        child("machines", "Machines", "server", p.machines.length || null);
-        child("activity", "Activity", "activity");
       }
     } else if (sec === "vms") {
       count = this.machines.length;
