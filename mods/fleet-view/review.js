@@ -85,7 +85,7 @@ async function decide(host, cx, s, p, x, l, approve, text) {
   const r = await hp(["mr", approve ? "approve" : "comment", l.url, ...(approve ? [] : [text])], { p: p.slug, as: "ty", task: String(x.id) }, 90000);
   if (!r.ok) { s.busy = false; toast("Review not sent", r.err, "error"); cx.notify(); return; }
   if (x.agent) {
-    const r2 = await hp(["say", `${msg} (${l.url})`], { p: p.slug, as: "ty", to: x.agent, task: String(x.id) });
+    const r2 = await say(p.slug, x.agent, `${msg} (${l.url})`, x.id);
     if (!r2.ok) toast(`${x.agent} was not told`, r2.err, "warning");
   }
   s.busy = false; s.asking = false; s.verdict = approve ? "approved" : "changes";
@@ -453,7 +453,7 @@ function wtSend(host, cx, s, p, x) {
   cx.spawn(async (cx) => {
     if (demo()) toast("Comment sent", "Demo mode: nothing was sent.", "success");
     else {
-      const r = await hp(["say", msg], { p: p.slug, as: "ty", to: x.agent || "all", task: String(x.id) });
+      const r = await say(p.slug, x.agent || "all", msg, x.id);
       if (!r.ok) { s.busy = false; toast("Comment not sent", r.err, "error"); cx.notify(); return; }
       const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty" });
       if (!r2.ok) toast("Not saved as a task note", r2.err, "warning");

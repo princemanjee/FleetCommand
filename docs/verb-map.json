@@ -154,15 +154,6 @@
       "note": "the daily summary as a mailbox message; the ledger already holds the reports and events, so the command composes and sends"
     },
     {
-      "hp": "say",
-      "args": "<message>",
-      "hpOutput": "text: ok (ok m<id> with a thread, reply or ack request)",
-      "fleetctl": "fleetctl inbox send <task> <line>",
-      "output": "text: sent <n>",
-      "status": "implemented",
-      "note": "a chat message to an agent becomes the steering inbox, a durable per-task message; the team chat and mentions are screen behaviour over the events and the inbox"
-    },
-    {
       "hp": "secret rm",
       "args": "<name>",
       "hpOutput": "text: ok",
@@ -173,7 +164,7 @@
     },
     {
       "hp": "secret set",
-      "args": "<name>",
+      "args": "<name> <value|->",
       "hpOutput": "text: the secret name",
       "fleetctl": "fleetctl secret set <name> <value|-> [--kind <kind>] [--agent <agent>]",
       "output": "text: set <name>",

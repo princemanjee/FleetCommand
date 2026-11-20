@@ -8,6 +8,7 @@ import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverla
 import {
   MOD, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
+  say,
 } from "./lib.js";
 import { openForm } from "./form.js";
 
@@ -319,7 +320,7 @@ export class Header {
           cx.spawn(async (cx) => {
             const r = await hp(["project", "set"], { ...fleetOpts, p: p.name, status: paused ? "active" : "paused" });
             if (!r.ok) toast("Could not update spacedock", r.err, "error");
-            await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the next message in your inbox."], { ...fleetOpts, p: p.slug, as: "ty" });
+            await say(p.slug, "all", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the project to resume.");
           });
         }))
         .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug, fleet: p.fleet })))

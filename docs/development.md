@@ -988,3 +988,15 @@ Plan task 140. `mods/fleet-view/counts.js` (no GUI import, tested by `test/fleet
 - V21, counts that disagreed between screens: open tasks (Planets counted on their own, never as tasks), "Needs you" (open mailbox items, the same rule as the badge; a live agent waiting in its terminal stays a row but is not counted), blocked and in review (mailbox tasks that are not snoozed or done) and agents (each fleet-wide agent once, not once per spacedock). The sidebar, project overview, task search note and dashboard now use them. Reproduced on current main; the snoozed item in "Needs you" already followed the mailbox rule and only the blocked/review tile was wrong.
 - V22, dotted task ids: sort comparators and the task search compare ids as strings (numeric parts in order) or by `ref`, and list rows show `ref` as the short number. Reproduced on current main.
 - V23, HyperView leftovers: `mods/fleet-view/hp.ps1`, `ensureInstalled()` and its `fleetctl install` call, the "Reinstall" button, and the text about `~/.herdr/trash`, `hp.ps1` and the Windows Credential Manager are removed or re-pointed; `src/verb-map.ts` no longer reads the engine script. Reproduced on current main.
+
+## FleetView sending, secrets and supervisor commands
+
+Plan task 141. Every FleetView "send" (chat, mailbox, dashboard, task panel, review note, pause/resume, ghost resume) goes through `say(slug, to, text, task)` in `mods/fleet-view/lib.js`, which runs `fleetctl [--fleet <f>] say <to> <text> --from <human> [--thread <task>] --root <spacedock path>` (`to` is `all` when nobody is named). The Tokens wizard saves with `secret set <name> - --kind <kind>`, and the screens pass a secret or machine password as the `input` argument of `hp(...)`, which becomes the child's standard input (`exec`'s `stdin` option) and is never an argument. What the supervisor types into an agent's terminal is built in `mods/fleet-view/nudgetext.js` and names only `fleetctl task show|list|start|add`, `fleetctl report` and `fleetctl say`.
+
+Fixed bugs:
+
+- V24: send used `say <text> --to ...`; now the shape above.
+- V25: secret save used unknown options and `--value`; now standard input. The wizard's provider, type, host, user, fields, scopes, expiry and notes are no longer sent, because `secret set` does not store them. The Herdr host must pass `stdin` through `exec`; where it does not, `secret set` receives an empty value and refuses. The `vm add|sudo|password` commands take their password the same way (they remain `hp` verbs, not `fleetctl` ones).
+- V26: supervisor nudges told agents to run `hp ...` commands; now the `fleetctl` commands above. The live check in a running Herdr is still open. The supervisor's `nudges flush` and `task release` calls (V3) are unchanged.
+
+The check is `bun test test/fleet-view-send.test.ts`, the same in PowerShell and zsh.

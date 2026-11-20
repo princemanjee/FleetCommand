@@ -9,6 +9,7 @@ import { shared, setShared, run } from "herdr";
 import {
   demo, fleetAgents, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
+  say,
 } from "./lib.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
@@ -87,7 +88,7 @@ function send(cx, it, text) {
   cx.spawn(async (cx) => {
     const p = it.proj;
     const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
-    const r = await hp(["say", text], { p: it.slug, as: "ty", to, task: it.task ? String(it.task) : undefined });
+    const r = await say(it.slug, to, text, it.task);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
     if (!r.ok) { S.gone.delete(it.id); toast("Message not sent", r.err, "error"); cx.notify(); }
   });

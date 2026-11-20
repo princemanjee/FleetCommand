@@ -10,7 +10,8 @@ import { theme, run, shared, setShared, exec, layout, settings } from "herdr";
 import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
-measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, } from "./lib.js";
+measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view,   say,
+} from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
@@ -349,7 +350,7 @@ export class Chat {
     cx.spawn(async (cx) => {
       this.replyTo = null;
       const p = this.project;
-      const r = await hp(["say", text], { p: p.slug, as: "ty", to, task: task ? String(task) : undefined });
+      const r = await say(p.slug, to, text, task);
       // A loose agent starts on the first message: the message becomes its first prompt.
       if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
       if (!r.ok) toast("Message not sent", r.err, "error");
@@ -440,7 +441,7 @@ export class Chat {
   sendTo(cx, to, text, task) {
     if (!this.project) return;
     cx.spawn(async (cx) => {
-      const r = await hp(["say", text], { p: this.project.slug, as: "ty", to, task: task ? String(task) : undefined });
+      const r = await say(this.project.slug, to, text, task);
       if (!r.ok) toast("Message not sent", r.err, "error");
       this.reload(cx);
     });

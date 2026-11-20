@@ -14,6 +14,7 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
+  say as sayTo,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
@@ -196,7 +197,7 @@ function say(cx, it, text) {
   else cx.spawn(async () => {
     const p = it.proj;
     const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
-    const r = await hp(["say", text], { p: it.slug, as: "ty", to, task: it.task ? String(it.task) : undefined });
+    const r = await sayTo(it.slug, to, text, it.task);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
     if (!r.ok) toast("Message not sent", r.err, "error");
   });

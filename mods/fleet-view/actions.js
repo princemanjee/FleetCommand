@@ -7,6 +7,7 @@ import { setShared, shared, run } from "herdr";
 import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
+  say,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -93,7 +94,7 @@ async function projectActions({ slug }) {
       { id: "chat", title: "Chat with team", icon: "send", go: () => chatWith(slug) },
       { id: "pause", title: paused ? "Resume project" : "Pause project", icon: paused ? "play" : "pause", go: async () => {
         if (!(await change(["project", "set"], { p: slug, status: paused ? "active" : "paused" }, paused ? `Resumed ${p.name}` : `Paused ${p.name}`)) || demo()) return;
-        await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the next message in your inbox."], { p: slug, as: "ty" });
+        await say(slug, "all", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the project to resume.");
       } },
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rename", title: "Rename", icon: "pencil", sub: "and description", go: () => openForm("project-edit", { project: slug, name: p.name, desc: p.desc ?? "" }) },

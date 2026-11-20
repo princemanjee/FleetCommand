@@ -328,7 +328,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   return who.map((w) => call(pos, { with: w }, sd));
 }
 
-export async function hp(positional, options = {}, timeout = 60000) {
+// `input`: text for the command's standard input (a secret goes here, never into the arguments).
+export async function hp(positional, options = {}, timeout = 60000, input = undefined) {
   let calls;
   try { calls = toFleetctlCalls(positional, options); } catch (e) {
     const msg = String(e?.message ?? e);
@@ -336,17 +337,17 @@ export async function hp(positional, options = {}, timeout = 60000) {
   }
   let last = { ok: true, out: "", json: null, err: "", error: null };
   for (const c of calls) {
-    last = await runFleetctl(c.positional, c.options, timeout);
+    last = await runFleetctl(c.positional, c.options, timeout, input);
     if (!last.ok) return last;
   }
   return last;
 }
-async function runFleetctl(positional, options, timeout) {
+async function runFleetctl(positional, options, timeout, input) {
   const missing = engineMissing(positional);
   if (missing) return missing;
   const args = buildEngineArgs(positional, options);
   try {
-    const r = await exec(fleetctlBin(), args, { timeout });
+    const r = await exec(fleetctlBin(), args, input === undefined ? { timeout } : { timeout, stdin: String(input) });
     return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
   } catch (e) {
     const msg = String(e?.message ?? e);
@@ -355,9 +356,25 @@ async function runFleetctl(positional, options, timeout) {
 }
 export const fleetctl = hp;
 export const isLocalFleet = (fleet) => !fleet || fleet === "local";
-export function fleetctlFor(fleet, positional, options = {}, timeout = 60000) {
+export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, input = undefined) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
-  return fleetctl([...prefix, ...(positional ?? [])], options, timeout);
+  return fleetctl([...prefix, ...(positional ?? [])], options, timeout, input);
+}
+// The name the human speaks under in the mailbox.
+export const HUMAN_NAME = "ty";
+// `fleetctl say <to> <text> --from <human> [--thread <task>] [--root <path>]` as [positional, options].
+export function sayArgs(slug, to, text, task, from) {
+  const sd = cachedSpacedock(slug);
+  return [
+    ["say", String(to || "all"), String(text)],
+    { from: from || HUMAN_NAME, thread: task ? String(task) : undefined, root: sd?.path || undefined },
+  ];
+}
+// Send one message from the human, in the spacedock `slug` (a task's id becomes the thread).
+export function say(slug, to, text, task, timeout, from) {
+  const [positional, options] = sayArgs(slug, to, text, task, from);
+  const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
+  return fleetctlFor(fleet, positional, options, timeout);
 }
 
 // ------------------------------------------------------------ data

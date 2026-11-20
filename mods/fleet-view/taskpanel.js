@@ -9,6 +9,7 @@ import { exec, run, shared, setShared } from "herdr";
 import {
   hp, engineHas, toast, demo, icon, iconEl, iconButton, button, meter, agentAvatar, tile, liveAgent, arr, fmtDate, ago, tabsBar,
   showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
+  say,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
@@ -58,7 +59,7 @@ function sendChat(host, cx) {
   cx.spawn(async (cx) => {
     if (demo()) toast(`Sent to ${x.agent || "the team"}`, "Demo mode: nothing was sent.", "success");
     else {
-      const r = await hp(["say", text], { p: p.slug, as: "ty", to, task: String(x.id) });
+      const r = await say(p.slug, to, text, x.id);
       if (!r.ok) { host.tpSending = false; toast("Message not sent", r.err, "error"); cx.notify(); return; }
     }
     (host.tpLocal ??= {})[`${p.slug}/${x.id}`] = [...(host.tpLocal[`${p.slug}/${x.id}`] ?? []), { ts: new Date().toISOString(), from: "ty", to, text, type: "message", task: x.id, local: true }];

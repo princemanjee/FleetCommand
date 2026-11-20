@@ -147,11 +147,8 @@ export class SecretWizard {
     }
     const raw = String(this.values.value ?? "");
     const value = this.type.secret?.multiline ? raw.replace(/\r\n/g, "\n").trim() : raw.trim();
-    const r = await hp(["secret", "set", name], {
-      provider: this.prov.id, type: this.type.id, kind: this.prov.id, host, user,
-      fields: JSON.stringify(fields), scopes: [...this.scopes].join(","), expires: this.type.expires ? v("expires") : "",
-      desc: v("desc"), value: value || undefined,
-    });
+    // fleetctl's form: secret set <name> <value|-> [--kind <kind>]; the value is read from standard input.
+    const r = await hp(["secret", "set", name, "-"], { kind: this.prov.id }, 60000, value);
     if (!r.ok) return r.err;
     const real = r.out.split(/\r?\n/).pop().trim() || name;
     const had = new Set(this.p.edit?.projects ?? []);

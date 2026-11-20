@@ -15,6 +15,7 @@ import { kbd } from "./ide.js";
 import {
   demo, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
+  say,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -199,6 +200,11 @@ function startStop(f, cx, what = f.live ? "stop" : "start") {
   cx.timer.after(1500, (cx) => refresh(cx));
 }
 function ask(text, sub, label, go, danger = false) { S.confirm = { text, sub, label, go, danger }; }
+async function sayDo(slug, to, text, ok) {
+  if (demo()) { toast(ok, "Demo mode: nothing was changed.", "success"); return; }
+  const r = await say(slug, to, text);
+  if (!r.ok) toast("Something went wrong", r.err, "error"); else toast(ok, "", "success");
+}
 async function hpDo(args, opts, ok) {
   if (demo()) { toast(ok, "Demo mode: nothing was changed.", "success"); return; }
   const r = await hp(args, opts);
@@ -220,7 +226,7 @@ function drop(G, f, d, cx) {
     if (!f.live) ask(`Start ${f.a.name}?`, nextTask(f.p, f.a.name) ? `Next up: #${nextTask(f.p, f.a.name).id} ${nextTask(f.p, f.a.name).title}` : "It reads its tasks and inbox first.", "Start", (cx) => startStop(f, cx, "start"));
     else if (f.state === "working") toast(`${f.a.name} is already working`, "", "info");
     else ask(`Ask ${f.a.name} to resume its tasks?`, "Sends it a message in the project chat.", "Send", (cx) =>
-      cx.spawn(async () => hpDo(["say", `Please resume your tasks (fleetctl task list).`], { p: f.p.slug, as: "ty", to: f.a.name }, `Asked ${f.a.name} to resume`)));
+      cx.spawn(async () => sayDo(f.p.slug, f.a.name, `Please resume your tasks (fleetctl task list).`, `Asked ${f.a.name} to resume`)));
   } else toast("Nothing happens there", "Drop on the Manor to start, the Graveyard to stop, or on another ghost to hand over the task.", "info");
   // Back to its own place, walking.
   const p = S.pos[f.key];

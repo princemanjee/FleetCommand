@@ -11,6 +11,7 @@ import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
 import {
   scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
+  say,
 } from "./lib.js";
 
 export function toFleetRisk(risk) {
@@ -572,7 +573,7 @@ export class Form {
       for (const [i, r] of todo.entries()) {
         this.progress = `${i + 1}/${todo.length}`;
         this.results[r.name] = [null, "Adding…"]; cx.notify();
-        const res = await hp(["vm", "add", r.name], { p: this.p.project || undefined, host: r.host, user: r.user, port: r.port, os: r.os || undefined, desc: r.desc || undefined, value: r.password || undefined, sudo: r.sudo ? "on" : "off" }, 90000);
+        const res = await hp(["vm", "add", r.name], { p: this.p.project || undefined, host: r.host, user: r.user, port: r.port, os: r.os || undefined, desc: r.desc || undefined, sudo: r.sudo ? "on" : "off" }, 90000, r.password || undefined);
         if (!res.ok) { this.results[r.name] = [BAD, res.err || "Failed"]; cx.notify(); continue; }
         done++;
         const missed = [...r.unknown];
@@ -684,7 +685,7 @@ export class Form {
       }
       case "vm-add": {
         const name = s("name");
-        const r = await hp(["vm", "add", name], { p: slug, host: s("host"), user: s("user"), port: s("port") || "22", desc: s("desc") || undefined, value: v.password, sudo: v.sudo ? "on" : "off" }, 90000);
+        const r = await hp(["vm", "add", name], { p: slug, host: s("host"), user: s("user"), port: s("port") || "22", desc: s("desc") || undefined, sudo: v.sudo ? "on" : "off" }, 90000, v.password);
         if (!r.ok) return r.err;
         // Same slug rules as hp (Polish letters mapped, everything else to "-").
         const map = { ą: "a", ć: "c", ę: "e", ł: "l", ń: "n", ó: "o", ś: "s", ź: "z", ż: "z" };
@@ -699,12 +700,12 @@ export class Form {
         return r.ok ? null : r.err;
       }
       case "vm-sudo": {
-        const r = await hp(["vm", "sudo", p.machine], { user: s("user"), value: v.password });
+        const r = await hp(["vm", "sudo", p.machine], { user: s("user") }, 60000, v.password);
         if (r.ok) toast(`Sudo saved for ${p.machine}`, `Agents: hp sudo ${p.machine} "…"`, "success");
         return r.ok ? null : r.err;
       }
       case "vm-password": {
-        const r = await hp(["vm", "password", p.machine], { value: v.password });
+        const r = await hp(["vm", "password", p.machine], {}, 60000, v.password);
         return r.ok ? null : r.err;
       }
       case "vm-attach": {
@@ -742,7 +743,7 @@ export class Form {
         return null;
       }
       case "message": {
-        const r = await hp(["say", s("text")], { p: slug, as: "ty", to: v.to, task: p.task ? String(p.task) : undefined });
+        const r = await say(slug, v.to, s("text"), p.task);
         return r.ok ? null : r.err;
       }
       case "source-add":
