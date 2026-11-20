@@ -1,6 +1,12 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
@@ -111,5 +117,38 @@ describe("mailbox", () => {
     delete process.env.FLEET_AGENT;
     expect(await run("say", "bob", "no sender")).toBe(1);
     expect(err.at(-1)).toContain("who is speaking");
+  });
+  test("say --task records the task without making it a thread", async () => {
+    const root = sampleRepo();
+    const out: string[] = [];
+    const err: string[] = [];
+    const run = (...a: string[]) =>
+      main(
+        [...a, "--root", root],
+        (l) => out.push(l),
+        (l) => err.push(l),
+      );
+    expect(
+      await run(
+        "say",
+        "bob",
+        "hi",
+        "--from",
+        "ty",
+        "--thread",
+        "P1.SS1.SH1.T1",
+      ),
+    ).toBe(1);
+    expect(
+      await run("say", "bob", "hi", "--from", "ty", "--task", "P1.SS1.SH1.T1"),
+    ).toBe(0);
+    const recs = JSON.parse(
+      readFileSync(join(root, ".fleet", "ledger", "events.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .at(-1) as string,
+    );
+    expect(recs.data.task).toBe("P1.SS1.SH1.T1");
+    expect(recs.data.thread).toBeUndefined();
   });
 });
