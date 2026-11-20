@@ -68,6 +68,27 @@ export interface PlanItem {
   after?: string[];
   /** Tasks only. */
   priority?: Priority;
+  /** Tasks only: set when the task is a decision held for the Fleet Admiral. */
+  hold?: Hold;
+}
+
+export const HOLD_STATES = ["open", "deferred", "answered"] as const;
+export type HoldState = (typeof HOLD_STATES)[number];
+
+/** A decision held for the Fleet Admiral; the task that carries it gates `origin`. */
+export interface Hold {
+  /** The task whose completion this decision gates. */
+  origin: string;
+  prompt: string;
+  /** The choices, the recommended one first. */
+  options: string[];
+  /** Why the first option is recommended. */
+  reasons: string;
+  state: HoldState;
+  /** Deferred holds: the date (YYYY-MM-DD) the question comes back. */
+  until?: string;
+  /** Answered holds: the option chosen and the Fleet Admiral's exact words. */
+  answer?: { option: string; words: string; at: string };
 }
 
 export interface Plan {
@@ -80,7 +101,7 @@ export interface Plan {
 
 const PLAN_KEYS = ["title", "project", "labels", "items"];
 const BASE_KEYS = ["id", "level", "parent", "title", "status", "desc"];
-const TASK_KEYS = ["ref", "after", "priority"];
+const TASK_KEYS = ["ref", "after", "priority", "hold"];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -92,6 +113,57 @@ function oneOf<T extends string>(list: readonly T[], v: unknown): v is T {
 
 function quoted(list: readonly string[]): string {
   return list.map((s) => `"${s}"`).join(", ");
+}
+
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+function validateHold(
+  h: unknown,
+  byId: Map<string, Record<string, unknown>>,
+): string[] {
+  if (!isObject(h)) return [": expected an object"];
+  const out: string[] = [];
+  const keys = [
+    "origin",
+    "prompt",
+    "options",
+    "reasons",
+    "state",
+    "until",
+    "answer",
+  ];
+  for (const k of Object.keys(h))
+    if (!keys.includes(k)) out.push(`.${k}: unknown key`);
+  if (typeof h.origin !== "string" || byId.get(h.origin)?.level !== "task")
+    out.push(`.origin: expected the id of a task`);
+  if (typeof h.prompt !== "string" || h.prompt === "")
+    out.push(".prompt: expected a non-empty string");
+  if (
+    !Array.isArray(h.options) ||
+    h.options.length === 0 ||
+    h.options.some((o) => typeof o !== "string" || o === "")
+  )
+    out.push(".options: expected a non-empty list of non-empty strings");
+  if (typeof h.reasons !== "string") out.push(".reasons: expected a string");
+  if (!oneOf(HOLD_STATES, h.state))
+    out.push(`.state: expected one of ${quoted(HOLD_STATES)}`);
+  if (
+    h.until !== undefined &&
+    !(typeof h.until === "string" && DATE_PATTERN.test(h.until))
+  )
+    out.push(".until: expected a date as YYYY-MM-DD");
+  if (h.state === "answered") {
+    const a = h.answer;
+    if (
+      !isObject(a) ||
+      typeof a.option !== "string" ||
+      typeof a.words !== "string" ||
+      typeof a.at !== "string"
+    )
+      out.push(".answer: expected option, words and at");
+  } else if (h.answer !== undefined)
+    out.push(".answer: only an answered hold has one");
+  return out;
 }
 
 /** Check a plan value; returns one line for each problem (empty when the plan is valid). */
@@ -164,6 +236,9 @@ export function validatePlan(value: unknown): string[] {
             out.push(`${at}.after: a task cannot follow itself`);
         }
     }
+
+    if (isTask && it.hold !== undefined)
+      for (const p of validateHold(it.hold, byId)) out.push(`${at}.hold${p}`);
 
     const li = LEVELS.indexOf(it.level as Level);
     if (li === 0) {
@@ -352,6 +427,32 @@ export async function importPlan(
   });
 }
 
+/** The holds that came from `origin` and are not answered yet. */
+export function openHoldsFor(plan: Plan, origin: string): PlanItem[] {
+  return plan.items.filter(
+    (i) =>
+      i.hold !== undefined &&
+      i.hold.origin === origin &&
+      i.hold.state !== "answered",
+  );
+}
+
+/**
+ * Refuse to finish `item` while a hold from it is open, or when it is itself a hold nobody
+ * has answered. An answer (`fleetctl hold answer`) is what releases a hold.
+ */
+export function assertCanComplete(plan: Plan, item: PlanItem): void {
+  const open = openHoldsFor(plan, item.id);
+  if (open.length > 0)
+    throw new PlanError(
+      `${item.id} cannot be completed: held for the Fleet Admiral by ${open.map((h) => h.id).join(", ")} (answer with fleetctl hold answer)`,
+    );
+  if (item.hold !== undefined && item.hold.state !== "answered")
+    throw new PlanError(
+      `${item.id} is a decision held for the Fleet Admiral; answer it with fleetctl hold answer ${item.id}`,
+    );
+}
+
 export function findItem(plan: Plan, id: string): PlanItem {
   const it = plan.items.find((i) => i.id === id);
   if (it === undefined) throw new PlanError(`no such item: ${id}`);
@@ -475,6 +576,8 @@ export async function setItem(
         "no plan in this repository yet; run fleetctl plan import <file>",
       );
     const before = findItem(current, id);
+    if (changes.status === "done" && before.status !== "done")
+      assertCanComplete(current, before);
     const next: PlanItem = { ...before };
     const changed: string[] = [];
     for (const [k, v] of Object.entries(changes)) {
@@ -532,6 +635,7 @@ export async function moveItem(
       throw new PlanError(
         `${id} is already done; use plan set ${id} --status <status> to reopen it`,
       );
+    if (status === "done") assertCanComplete(current, before);
     const next: PlanItem = { ...before, status };
     return {
       plan: {

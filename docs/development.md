@@ -361,3 +361,17 @@ Plan task 48. `fleetctl watch` is one background process that subscribes to herd
 - On Windows `watch stop` ends the process outright (no signal handler runs there); the next start sees the dead process and takes the lock.
 
 The check is `bun test test/watch.test.ts`, the same in PowerShell and zsh. It starts real watcher processes against throwaway repositories and a throwaway fleet home: starting twice leaves one process, and stopping (and killing) and restarting handles every record once, none lost.
+
+## Held tasks
+
+Plan task 54. A decision is a task held for the Fleet Admiral (`src/hold.ts`). A hold is a plan task with a `hold` object (`origin`, `prompt`, `options` with the recommended one first, `reasons`, `state`, and once answered the `answer`); it sits under the origin's Ship, is `blocked` while open and `done` once answered, and its id is `<origin>.D<n>`.
+
+| Command | Does |
+|---|---|
+| `fleetctl hold <task> --prompt <q> --option <text> [--option ...] --reasons <why the first is recommended>` | Hold the task for the Fleet Admiral. |
+| `fleetctl hold answer <id> --option <text\|number> --words <words>` | Store the option chosen and the Fleet Admiral's exact words (kept byte for byte) and release the hold. |
+| `fleetctl hold defer <id> --until <YYYY-MM-DD>` | Put the question off to a date. A deferred hold still gates its origin. |
+| `fleetctl hold list [--json]` | The open holds of the repository. |
+| `fleetctl bearings [--json] [--root <path>]` | The open holds under `decisions`, by spacedock (every registered spacedock, or the one `--root` names), each with the work it gates. A deferred hold shows as `deferred` with its date until that day, then as `open`. |
+
+Completing work is refused (`task done`, `plan done`, `plan set --status done`) while a hold that came from it is open or deferred, and a hold itself can only be finished by answering it. The check is `assertCanComplete` in `src/plan-store.ts`. The check is `bun test test/hold.test.ts`, the same in PowerShell and zsh: a held task appears under `decisions` in `fleetctl bearings --json`, completing its origin is refused, and answering releases it.
