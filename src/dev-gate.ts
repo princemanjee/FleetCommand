@@ -33,11 +33,12 @@ import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
 import { runGate2Command } from "./dev-gate2.ts";
+import { runGate3Command, runGate3ScreenCommand } from "./dev-gate3.ts";
 import { runGate4Command, runRoutedStandInHarness } from "./dev-gate4.ts";
 import { runZeroTokenCommand } from "./zero-token.ts";
 
 export const GATE_USAGE =
-  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 4";
+  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 3 [--mod <folder>]\n       fleetctl dev gate 4";
 
 const TASK = "E1.F1.S1.T1";
 const SHIP = "E1.F1.S1";
@@ -725,9 +726,13 @@ export async function runDevCommand(
   if (args[0] === "harness" && args.length === 1) return runStandInHarness();
   if (args[0] === "harness" && args[1] === "--routed" && args.length === 2)
     return runRoutedStandInHarness();
+  if (args[0] === "gate3-screen")
+    return runGate3ScreenCommand(args.slice(1), o);
   if (args[0] === "zero-token") return runZeroTokenCommand(args.slice(1), o);
   if (args[0] === "gate" && args[1] === "2")
     return runGate2Command(args.slice(2), o);
+  if (args[0] === "gate" && args[1] === "3")
+    return runGate3Command(args.slice(2), o);
   if (args[0] === "gate" && args[1] === "4")
     return runGate4Command(args.slice(2), o);
   if (args[0] === "gate" && args[1] === "1") {

@@ -426,6 +426,24 @@ After every step except `core`, `first-mate` and `wake`, `git status --porcelain
 
 The check is `bun test --timeout 240000 test/dev-gate.test.ts`, the same in PowerShell and zsh (it skips where there is no `hc`); the gate itself is `bun run fleetctl dev gate 2`. **Not covered:** the gate runs both fleets' roles on this one machine's private core, because a private core has no second Sector; the launch of the Ship from this Sector into the other Sector's fleet is `fleetctl --fleet <sector> --fleet-cwd <repo> ship launch <ship>` against the live core and is a manual run. The run on Windows is left to the Windows Sector.
 
+## The phase 3 gate
+
+Plan task 81. `fleetctl dev gate 3 [--mod <folder>]` runs the phase 3 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 3: PASS (5 of 5 steps)` or `gate 3: FAIL (n of 5 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate3.ts`. The run is hermetic: `FLEET_HOME` points at a temporary folder, the sample spacedock is a throwaway git repository, and every `fleetctl` the screens call runs with an unused herdr-core session name, so the gate never touches the default session, the fleet home or any real spacedock, and the screens' `fleet ls` falls back to this fleet alone. `--mod` names the fleet-view mod folder to check (default: this repository's `mods/fleet-view`).
+
+The screens are the mod's own modules (`mods/fleet-view/lib.js` and `form.js`) run in an isolated child process of this same program with stand-ins for the `herdr`, `gpui-kit` and `gpui-base` modules: the same data flow the window runs is what the gate checks. The `fleetctl` the mod runs through `herdr.exec` is this same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh. A PASS line names no machine-specific path; a FAIL line may name a path.
+
+| Step | What it checks |
+| --- | --- |
+| `mod` | `herdr-app check` loads the fleet-view mod cleanly (needs the `herdr-app` program; `HERDR_APP_PATH` names it). |
+| `commission` | A sample spacedock is commissioned in a temporary fleet home and is listed by `fleetctl spacedock ls --json`. |
+| `screens` | The Spacedocks screens list the local fleet and open the commissioned spacedock, and loading it gives it a task list. |
+| `task` | A task created on the screens (`form.createTaskInSpacedock`) is listed by `fleetctl task list --json`, shows the same fields in `task show`, and its Ship is in the plan. |
+| `powershell` | No `powershell` or `pwsh` process started during the run: the watch samples the process list (`tasklist` on Windows, `ps` elsewhere, both started directly with no shell), baselines what is already running so the terminal the gate runs in does not fail it, and fails when one appears afterwards. |
+
+The PowerShell watch runs for the whole gate and is one of the steps: a `powershell` or `pwsh` process that starts while any step runs fails the run, naming the process. Nothing in the mod or the gate may launch PowerShell on either system.
+
+The check is `bun test --timeout 180000 test/dev-gate3.test.ts`, the same in PowerShell and zsh (it skips where there is no `herdr-app` program); the gate itself is `bun run fleetctl dev gate 3`.
+
 ## The watcher
 
 Plan task 48. `fleetctl watch` is one background process that subscribes to herdr-core events and follows the ledger of every registered spacedock, resuming from a saved position. `fleetctl watch` runs it in the foreground (Ctrl-C stops it); `fleetctl watch --background` starts it detached and returns; `fleetctl watch status` and `fleetctl watch stop` ask about it and end it. Its state is in `<fleet home>/watcher/`.
