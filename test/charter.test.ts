@@ -1,8 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -14,10 +16,10 @@ import {
   CharterError,
   parseCharter,
 } from "../src/charter.ts";
-import { OPS_TOML } from "../src/commission.ts";
+import { commission, OPS_TOML } from "../src/commission.ts";
 
 const SAMPLE = join(import.meta.dir, "..", "examples", "ops.toml");
-const base = mkdtempSync(join(tmpdir(), "fleetctl-charter-"));
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-charter-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 function problems(text: string): string[] {
@@ -222,6 +224,34 @@ describe("fleetctl charter check", () => {
     mkdirSync(join(repo, ".fleet"), { recursive: true });
     writeFileSync(join(repo, ".fleet", "ops.toml"), OPS_TOML);
     expect(run("charter", "check", repo).code).toBe(0);
+  });
+
+  test("resolves the repository root from a subfolder when given no argument or a subfolder path", () => {
+    const repo = join(base, "git-repo");
+    const sub = join(repo, "sub", "deep");
+    mkdirSync(sub, { recursive: true });
+    const git = spawnSync("git", ["init", "-q"], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    expect(git.status).toBe(0);
+    commission(repo, { fleetHome: join(base, "fleet-home") });
+
+    const prev = process.cwd();
+    process.chdir(sub);
+    try {
+      const r = run("charter", "check");
+      expect(r.err).toEqual([]);
+      expect(r.code).toBe(0);
+      expect(r.out[0]).toContain("charter ok:");
+    } finally {
+      process.chdir(prev);
+    }
+
+    const fromArg = run("charter", "check", sub);
+    expect(fromArg.err).toEqual([]);
+    expect(fromArg.code).toBe(0);
+    expect(fromArg.out[0]).toContain("charter ok:");
   });
 
   test("a missing file exits non-zero", () => {

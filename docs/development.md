@@ -126,6 +126,7 @@ The check runs it against throwaway repositories with berths in a temporary dire
 | `fleetctl plan show <id>` | All fields of one item. |
 | `fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]` | Change fields. |
 | `fleetctl plan start\|done\|block <id>` | Set the status to `doing`, `done` or `blocked`. Repeating one changes nothing; a done item must be reopened with `set --status`. |
+| `fleetctl plan init [--title <t>] [--project <name>]` | Initialize an empty plan store (`title` and `project` default to the repository's folder name). Repeating it changes nothing (`already initialized`). |
 
 `fleetctl task add|list|show|set|start|done|block` are the same verbs for tasks only (`task add` takes `--parent` and no `--level`). Every command takes `--root <path>` (default: the repository of the current folder).
 

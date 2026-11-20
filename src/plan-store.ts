@@ -349,7 +349,7 @@ export function requirePlan(root: string, o: PlanOptions = {}): Plan {
   const plan = readPlan(root, o);
   if (plan === undefined)
     throw new PlanError(
-      "no plan in this repository yet; run fleetctl plan import <file>",
+      "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
     );
   return plan;
 }
@@ -521,7 +521,7 @@ export async function addItem(
   return updatePlan(root, o, (current) => {
     if (current === undefined)
       throw new PlanError(
-        "no plan in this repository yet; run fleetctl plan import <file>",
+        "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
       );
     const parent = input.parent ?? null;
     if (input.level === "epic" && parent !== null)
@@ -578,7 +578,7 @@ export async function setItem(
   return updatePlan(root, o, (current) => {
     if (current === undefined)
       throw new PlanError(
-        "no plan in this repository yet; run fleetctl plan import <file>",
+        "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
       );
     const before = findItem(current, id);
     if (changes.status === "done" && before.status !== "done")
@@ -628,7 +628,7 @@ export async function moveItem(
   }>(root, o, (current) => {
     if (current === undefined)
       throw new PlanError(
-        "no plan in this repository yet; run fleetctl plan import <file>",
+        "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
       );
     const before = findItem(current, id);
     if (before.status === status)

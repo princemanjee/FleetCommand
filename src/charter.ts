@@ -4,6 +4,7 @@
 // writes (only `schema_version`) is valid; a missing key takes the default in
 // `CHARTER_DEFAULTS`. Every error names the offending key and what was expected.
 // Standard library plus the one TOML module.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
@@ -370,7 +371,7 @@ export interface LoadOptions {
 
 /**
  * Resolve what the user typed to the charter file: a file is used as given; a folder is
- * taken to be a repository root, so its `.fleet/ops.toml` is used. Native path out.
+ * resolved to its repository root, so its `.fleet/ops.toml` is used. Native path out.
  */
 export function charterFile(target: string, opts: LoadOptions = {}): string {
   const p = {
@@ -378,9 +379,17 @@ export function charterFile(target: string, opts: LoadOptions = {}): string {
     home: opts.home,
   };
   const path = normalizePath(target, p);
-  return existsSync(path) && statSync(path).isDirectory()
-    ? joinPath(p, path, ".fleet", "ops.toml")
-    : path;
+  if (!existsSync(path) || !statSync(path).isDirectory()) return path;
+  const direct = joinPath(p, path, ".fleet", "ops.toml");
+  if (existsSync(direct)) return direct;
+  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    cwd: path,
+    encoding: "utf8",
+  });
+  const top = r.status === 0 ? r.stdout.trim() : "";
+  return top !== ""
+    ? joinPath(p, normalizePath(top, p), ".fleet", "ops.toml")
+    : direct;
 }
 
 /** Read, parse and validate a charter file. */

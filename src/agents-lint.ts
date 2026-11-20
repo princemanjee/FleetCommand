@@ -22,6 +22,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   report: [],
   plan: [
     "import",
+    "init",
     "export",
     "add",
     "list",

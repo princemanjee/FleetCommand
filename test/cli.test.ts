@@ -13,3 +13,15 @@ test("--version prints the package.json version and exits 0", () => {
 test("an unknown argument exits 1", () => {
   expect(main(["--nope"], () => {})).toBe(1);
 });
+
+test("--help, -h and no arguments print the usage line and exit 0", () => {
+  const emptyLines: string[] = [];
+  expect(main([], (l) => emptyLines.push(l))).toBe(0);
+  expect(emptyLines[0]).toStartWith("Usage: fleetctl ");
+
+  for (const flag of ["--help", "-h", "help"]) {
+    const lines: string[] = [];
+    expect(main([flag], (l) => lines.push(l))).toBe(0);
+    expect(lines).toEqual(emptyLines);
+  }
+});

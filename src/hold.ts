@@ -39,7 +39,7 @@ export interface HoldInput {
 function requirePlanIn(plan: import("./plan-store.ts").Plan | undefined) {
   if (plan === undefined)
     throw new PlanError(
-      "no plan in this repository yet; run fleetctl plan import <file>",
+      "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
     );
   return plan;
 }

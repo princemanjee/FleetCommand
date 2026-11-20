@@ -210,10 +210,12 @@ describe("import and export", () => {
       ["plan", "list"],
       ["plan", "export"],
       ["plan", "show", "P1"],
-    ] as const)
-      expect((await fleetctl(empty, ...verb)).err[0]).toContain(
-        "no plan in this repository yet",
-      );
+    ] as const) {
+      const msg = (await fleetctl(empty, ...verb)).err[0] ?? "";
+      expect(msg).toContain("no plan in this repository yet");
+      expect(msg).toContain("fleetctl plan init");
+      expect(msg).toContain("fleetctl plan import <file>");
+    }
     expect(
       (await fleetctl(empty, "plan", "add", "--level", "epic", "--title", "x"))
         .code,
