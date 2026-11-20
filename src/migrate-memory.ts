@@ -520,7 +520,10 @@ export function inspectArchiveSourcePaths(
   const missing: string[] = [];
   let existing = 0;
   for (const p of [...paths].sort()) {
-    if (isForeignPath(p, platform) || !checkExists(p)) missing.push(p);
+    // A path that really exists here is never foreign (a Windows drive path on a Windows host
+    // checked with a simulated platform).
+    if (!checkExists(p) || (isForeignPath(p, platform) && !existsSync(p)))
+      missing.push(p);
     else existing++;
   }
   return {
