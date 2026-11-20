@@ -7,13 +7,13 @@ export const BRIDGE_COLOURS = ["none", "nightdrive", "lcars"];
 export const BRIDGE_COLOUR_THEMES = {
   none: null,
   nightdrive: "fleet-view-nightdrive",
-  lcars: "fleet-view-lcars",
+  lcars: "lcars-colours",
 };
 
 export const BRIDGE_COLOUR_OPTIONS = [
   { id: "none", label: "None", theme: null },
   { id: "nightdrive", label: "Nightdrive", theme: "fleet-view-nightdrive" },
-  { id: "lcars", label: "LCARS", theme: "fleet-view-lcars" },
+  { id: "lcars", label: "LCARS", theme: "lcars-colours" },
 ];
 
 export const DEFAULT_LAYOUT_THEME = {
@@ -25,7 +25,7 @@ export const DEFAULT_LAYOUT_THEME = {
 export function normalizeBridgeColour(value) {
   const s = String(value ?? "").trim().toLowerCase();
   if (s === "nightdrive" || s === "fleet-view-nightdrive") return "nightdrive";
-  if (s === "lcars" || s === "fleet-view-lcars") return "lcars";
+  if (s === "lcars" || s === "lcars-colours") return "lcars";
   return "none";
 }
 

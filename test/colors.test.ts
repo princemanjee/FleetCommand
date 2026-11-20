@@ -210,7 +210,7 @@ describe("Nightdrive and LCARS theme files", () => {
 
   for (const [name, file] of [
     ["nightdrive", "fleet-view-nightdrive.json"],
-    ["lcars", "fleet-view-lcars.json"],
+    ["lcars", "lcars-colours.json"],
   ] as const) {
     it(`${file} is a complete, valid Herdr theme file`, () => {
       const fullPath = joinPath(p, root, "themes", file);
@@ -242,7 +242,7 @@ describe("Nightdrive and LCARS theme files", () => {
         readFileSync(joinPath(p, root, "themes", f), "utf8"),
       ) as ThemeFile;
     const nd = readTheme("fleet-view-nightdrive.json");
-    const lcars = readTheme("fleet-view-lcars.json");
+    const lcars = readTheme("lcars-colours.json");
     const def = readTheme("hyper-view-dark.json");
 
     expect(nd.colors.canvas).not.toBe(lcars.colors.canvas);
@@ -296,7 +296,7 @@ describe("fleetctl colors setting", () => {
       ["do", "app.theme", "--name", "fleet-view-nightdrive"],
     ]);
     expect(themeCommandsForColors("lcars")).toEqual([
-      ["do", "app.theme", "--name", "fleet-view-lcars"],
+      ["do", "app.theme", "--name", "lcars-colours"],
     ]);
     expect(themeCommandsForColors("none")).toEqual([
       ["do", "app.theme", "--name", "hyper-view-light"],
@@ -363,7 +363,7 @@ describe("fleetctl colors setting", () => {
       },
       {
         home: herdrHome,
-        args: ["do", "app.theme", "--name", "fleet-view-lcars"],
+        args: ["do", "app.theme", "--name", "lcars-colours"],
       },
       {
         home: herdrHome,
@@ -476,9 +476,9 @@ describe("FleetView colour setting and panel independence", () => {
       "nightdrive",
     );
     expect(bc.normalizeBridgeColour("LCARS")).toBe("lcars");
-    expect(bc.normalizeBridgeColour("fleet-view-lcars")).toBe("lcars");
+    expect(bc.normalizeBridgeColour("lcars-colours")).toBe("lcars");
     expect(bc.normalizeBridgeColour("anything-else")).toBe("none");
-    expect(bc.colourFromThemeName("fleet-view-lcars")).toBe("lcars");
+    expect(bc.colourFromThemeName("lcars-colours")).toBe("lcars");
     expect(
       bc.colourFromThemeName({
         light: "hyper-view-light",
@@ -491,7 +491,7 @@ describe("FleetView colour setting and panel independence", () => {
       { name: "app.theme", args: { name: "fleet-view-nightdrive" } },
     ]);
     expect(bc.themeActionsFor("lcars")).toEqual([
-      { name: "app.theme", args: { name: "fleet-view-lcars" } },
+      { name: "app.theme", args: { name: "lcars-colours" } },
     ]);
     expect(bc.themeActionsFor("none", "light")).toEqual([
       { name: "app.theme", args: { name: "hyper-view-light" } },
@@ -544,7 +544,7 @@ describe("FleetView colour setting and panel independence", () => {
     expect(secrets.currentBridgeColour()).toBe("lcars");
     expect(runCalls).toContainEqual({
       name: "app.theme",
-      args: { name: "fleet-view-lcars" },
+      args: { name: "lcars-colours" },
     });
 
     palette.runCommand("colors-none");
@@ -587,7 +587,9 @@ describe("FleetView colour setting and panel independence", () => {
     for (const f of readdirSync(modDir).filter((n) => n.endsWith(".js"))) {
       if (settingFiles.has(f)) continue;
       const src = readFileSync(joinPath(p, modDir, f), "utf8");
-      expect(src).not.toMatch(/mp\.bridgeColors|fleet-view-(nightdrive|lcars)/);
+      expect(src).not.toMatch(
+        /mp\.bridgeColors|fleet-view-nightdrive|lcars-colours/,
+      );
     }
   });
 });
@@ -629,7 +631,7 @@ describe("acceptance: herdr-app shot in Nightdrive and LCARS colours (skips wher
     expect(
       existsSync(join(herdrHome, "themes", "fleet-view-nightdrive.json")),
     ).toBe(true);
-    expect(existsSync(join(herdrHome, "themes", "fleet-view-lcars.json"))).toBe(
+    expect(existsSync(join(herdrHome, "themes", "lcars-colours.json"))).toBe(
       true,
     );
 
@@ -784,10 +786,7 @@ describe("acceptance: herdr-app shot in Nightdrive and LCARS colours (skips wher
         ),
       ) as ThemeFile;
       const lcTheme = JSON.parse(
-        readFileSync(
-          joinPath(p, root, "themes", "fleet-view-lcars.json"),
-          "utf8",
-        ),
+        readFileSync(joinPath(p, root, "themes", "lcars-colours.json"), "utf8"),
       ) as ThemeFile;
 
       const ndTargets = [

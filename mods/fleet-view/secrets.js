@@ -130,7 +130,7 @@ export function settingsView(ws, t) {
     .child(card(t, "mp-set-lcars").child(cardHeader(t, "LCARS frame"))
       .child(h_flex().px(12).pb(12).child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
         .child(opt("mp-set-lcars-off", "Off", !lcarsOn, () => setLcarsFrame(false)))
-        .child(opt("mp-set-lcars-on", "On", lcarsOn, () => setLcarsFrame(true)))))
+        .child(opt("mp-set-lcars-on", "On", lcarsOn, () => setLcarsFrame(true))))))
     .child(card(t, "mp-set-hp").child(cardHeader(t, "Agent command (fleetctl)"))
       .child(v_flex().px(12).pb(12)
         .child(ws.metaRow(t, "Command", hpCmd()))
