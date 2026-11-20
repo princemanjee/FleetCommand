@@ -77,6 +77,8 @@ export interface FleetSettings {
   /** The Sector that runs StarFleet Command, when it is not this machine. */
   starfleet_command_sector?: string;
   memory_alpha_sector: string;
+  /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
+  memory_alpha?: Record<string, unknown>;
 }
 
 export function defaultFleetSettings(
@@ -117,6 +119,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
         ? { starfleet_command_sector: parsed.starfleet_command_sector }
         : {}),
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
+      ...(parsed.memory_alpha === undefined
+        ? {}
+        : { memory_alpha: parsed.memory_alpha }),
     };
   } catch {
     return null;

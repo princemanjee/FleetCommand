@@ -598,3 +598,16 @@ Plan task 82 (`src/route.ts`). StarFleet Command is the OmniRoute gateway (decis
 - To check or run it in another Sector's own fleet: `fleetctl --fleet <sector> route status`.
 
 The check is `bun test test/route.test.ts`, the same in PowerShell and zsh: a fake server on a local port for status, a scripted core for start and stop, and a private herdr-core (skipped without `hc`) that keeps the fake as a terminal and reads reachable, then unreachable once it is stopped. Detection on the Mac Studio found OmniRoute installed and running there (loopback, port 20128, data in `~/.omniroute`); its program is not on PATH, so `route start` there needs `--program`.
+
+## Memory Alpha
+
+Plan task 87. Memory Alpha is the one MemPalace archive for every fleet, held in the Sector the Fleet Admiral designates (`memory_alpha_sector` in the fleet settings; the Windows PC at first). Code: `src/memory-alpha.ts`, `src/memory-cli.ts`. FleetCommand only reads the archive's location and side files; it never writes, mines or rebuilds the archive.
+
+- `fleetctl memory designate <sector>` records the designated Sector in this fleet's settings.
+- `fleetctl memory adopt [--archive <path>]` run on the designated Sector reads MemPalace's own settings (`MEMPALACE_PALACE_PATH`, then `palace_path` in `~/.mempalace/config.json`, then `~/.mempalace/palace`) and records that archive and its side files (`chroma.sqlite3`, `config.json`, `knowledge_graph.sqlite3` when present) in the settings under `memory_alpha`. It never starts a second archive: a missing folder is refused. From another Sector use `fleetctl --fleet <sector> memory adopt`, or `--archive` to record the path.
+- Names come from the plan store: one Star Sector per Planet of each commissioned spacedock and one Deck per Space Station, prefixed with the spacedock (`fleetcommand-p2`, `fleetcommand-p2-ss3`).
+- `fleetctl memory hub start [--port N] [--public-address URL]` (on the designated Sector only) starts `mempalace serve --host 127.0.0.1 --port 8765 --idle-timeout 0` as a kept terminal and records the address in the settings. One hub only: a second start is refused.
+- `fleetctl memory writer claim <name>|release`: the hub is the one writing process. Any other writer, a second hub, or a writer on another Sector is refused.
+- `fleetctl memory status [--json]` shows the designated Sector, the archive's path, the one hub (checked with `GET /healthz`, which needs no token) and the Star Sectors and Decks.
+
+The check is `bun test test/memory-alpha.test.ts` against a sample archive and a fake hub on a local port, the same in PowerShell and zsh. `MEMORY_ALPHA_LIVE_HEALTH=http://<hub>:8765 bun test test/memory-alpha.test.ts` adds one read-only call to the real `/healthz`.
