@@ -203,6 +203,11 @@ function showItem(
       `after: ${item.after && item.after.length > 0 ? item.after.join(", ") : "none"}`,
     );
   }
+  if (item.verification !== undefined) {
+    lines.push(
+      `verification: windows=${item.verification.windows ?? "none"}, macos=${item.verification.macos ?? "none"}`,
+    );
+  }
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
   return lines;

@@ -97,7 +97,10 @@ function gateOf(
       continue;
     if (
       (d.sector === "windows" || d.sector === "macos") &&
-      (d.result === "pass" || d.result === "fail" || d.result === "not-run")
+      (d.result === "pass" ||
+        d.result === "fail" ||
+        d.result === "not-run" ||
+        d.result === "running")
     )
       gate[d.sector] = d.result;
   }

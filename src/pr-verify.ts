@@ -23,6 +23,9 @@ import {
   PlanError,
   requirePlan,
   readPlan,
+  type TaskVerification,
+  updatePlan,
+  VERIFICATION_STATES,
 } from "./plan-store.ts";
 import {
   type Config,
@@ -42,7 +45,14 @@ export const APPROVE_KIND = "pr.approve";
 export const MERGE_KIND = "pr.merge";
 export const SECTORS: Sector[] = ["windows", "macos"];
 
-export type Verdict = "pass" | "fail" | "not-run";
+export type Verdict = "pass" | "fail" | "not-run" | "running";
+
+function isVerdict(v: unknown): v is Verdict {
+  return (
+    typeof v === "string" &&
+    (VERIFICATION_STATES as readonly string[]).includes(v)
+  );
+}
 
 export class PrVerifyError extends Error {}
 
@@ -113,11 +123,122 @@ export function readFacts(
       rec.kind === VERIFY_KIND &&
       d.head === head &&
       (d.sector === "windows" || d.sector === "macos") &&
-      (d.result === "pass" || d.result === "fail" || d.result === "not-run")
+      isVerdict(d.result)
     )
       facts.verdicts[d.sector] = d.result;
   }
   return facts;
+}
+
+/**
+ * Latest verification result per task (and Ship) from the watcher's ledger records.
+ * Nothing is read from GitHub: only `.fleet/ledger/events.jsonl` and the local branch tips.
+ */
+export function readTaskVerifications(
+  root: string,
+  o: PrOptions = {},
+): Map<string, TaskVerification> {
+  const out = new Map<string, TaskVerification>();
+  const plan = readPlan(root, o);
+  if (plan === undefined) return out;
+  const file = ledgerPath(root, o);
+  if (!existsSync(file)) return out;
+  const byId = new Map<string, PlanItem>();
+  const branchHeads = new Map<string, string | undefined>();
+  for (const item of plan.items) {
+    if (item.level !== "task" && item.level !== "sprint") continue;
+    byId.set(item.id, item);
+    try {
+      branchHeads.set(item.id, headCommit(root, item));
+    } catch {
+      branchHeads.set(item.id, undefined);
+    }
+  }
+  for (const rec of readLedger(file).records) {
+    if (rec.kind !== VERIFY_KIND) continue;
+    const d = rec.data;
+    if (
+      d === undefined ||
+      typeof d.item !== "string" ||
+      (d.sector !== "windows" && d.sector !== "macos") ||
+      !isVerdict(d.result)
+    )
+      continue;
+    const item = byId.get(d.item);
+    if (item === undefined) continue;
+    const currentHead = branchHeads.get(item.id);
+    const recHead =
+      typeof d.head === "string" && d.head !== "" ? d.head : undefined;
+    if (currentHead !== undefined && recHead !== currentHead) continue;
+    let cur = out.get(item.id);
+    if (
+      currentHead === undefined &&
+      cur !== undefined &&
+      recHead !== undefined &&
+      cur.head !== undefined &&
+      cur.head !== recHead
+    ) {
+      cur = { head: recHead };
+    }
+    const next: TaskVerification = {
+      ...(cur ?? {}),
+      ...(recHead !== undefined ? { head: recHead } : {}),
+      [d.sector]: d.result,
+      updated_at: rec.ts,
+    };
+    out.set(item.id, next);
+  }
+  return out;
+}
+
+/**
+ * Store the latest verification result from the ledger onto each task (and Ship) in `plan.json`.
+ * Returns the ids whose stored `verification` changed; writes nothing when up to date.
+ */
+export async function syncTaskVerifications(
+  root: string,
+  o: PrOptions = {},
+): Promise<string[]> {
+  if (readPlan(root, o) === undefined) return [];
+  const latest = readTaskVerifications(root, o);
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) return { plan: undefined, result: [] };
+    const changed: string[] = [];
+    const items = current.items.map((item) => {
+      const v = latest.get(item.id);
+      if (v !== undefined) {
+        if (JSON.stringify(item.verification) === JSON.stringify(v))
+          return item;
+        changed.push(item.id);
+        return { ...item, verification: v };
+      }
+      if (
+        item.verification !== undefined &&
+        (item.level === "task" || item.level === "sprint") &&
+        item.verification.head !== undefined
+      ) {
+        let currentHead: string | undefined;
+        try {
+          currentHead = headCommit(root, item);
+        } catch {
+          currentHead = undefined;
+        }
+        if (
+          currentHead !== undefined &&
+          item.verification.head !== currentHead
+        ) {
+          changed.push(item.id);
+          const { verification: _drop, ...rest } = item;
+          return rest;
+        }
+      }
+      return item;
+    });
+    return {
+      plan: changed.length === 0 ? undefined : { ...current, items },
+      result: changed,
+    };
+  });
 }
 
 /** Why a merge is refused, or undefined when the ledger allows it. */
@@ -172,7 +293,11 @@ export async function runBothSectors(
   root: string,
   head: string,
   steps: string[],
-  o: PrOptions & { fleetHome?: string; config?: Config | null } = {},
+  o: PrOptions & {
+    fleetHome?: string;
+    config?: Config | null;
+    onStart?: (sector: Sector) => void | Promise<void>;
+  } = {},
 ): Promise<SectorOutcome[]> {
   const exec = o.exec ?? realExec;
   const platform = o.platform ?? (process.platform as Platform);
@@ -223,6 +348,7 @@ export async function runBothSectors(
         return { sector: local, result: "not-run", detail: tail(add.output) };
       let r: RunResult;
       try {
+        await o.onStart?.(local);
         r = await runLocal(exec, dir, steps);
       } finally {
         await exec("git", ["worktree", "remove", "--force", dir], {
@@ -264,6 +390,7 @@ export async function runBothSectors(
       `git checkout --quiet --detach ${head}`,
       ...steps,
     ]);
+    await o.onStart?.(remote);
     const r = await exec(cmd, args);
     if (r.code === 127 || r.code === 124)
       return { sector: remote, result: "not-run", detail: tail(r.output) };
@@ -327,7 +454,8 @@ export async function verifyItem(
     SECTORS.every(
       (s) => before.verdicts[s] === "pass" || before.verdicts[s] === "fail",
     )
-  )
+  ) {
+    await syncTaskVerifications(root, o);
     return {
       item: item.id,
       pr,
@@ -335,11 +463,42 @@ export async function verifyItem(
       outcomes: [],
       skipped: "already verified",
     };
-  const outcomes = await runBothSectors(root, head, steps, o);
+  }
+  const started = new Set<Sector>();
+  const outcomes = await runBothSectors(root, head, steps, {
+    ...o,
+    onStart: async (sector) => {
+      const prev = before.verdicts[sector];
+      if (prev === "pass" || prev === "fail") return;
+      started.add(sector);
+      await appendEvent(
+        root,
+        {
+          kind: VERIFY_KIND,
+          actor: "watcher",
+          data: {
+            pr,
+            item: item.id,
+            head,
+            sector,
+            result: "running",
+            detail: "",
+          },
+        },
+        { platform: o.platform, home: o.home },
+      );
+      await syncTaskVerifications(root, o);
+    },
+  });
   for (const out of outcomes) {
     const prev = before.verdicts[out.sector];
     if (prev === "pass" || prev === "fail") continue;
-    if (prev === "not-run" && out.result === "not-run") continue;
+    if (
+      prev === "not-run" &&
+      out.result === "not-run" &&
+      !started.has(out.sector)
+    )
+      continue;
     await appendEvent(
       root,
       {
@@ -357,6 +516,7 @@ export async function verifyItem(
       { platform: o.platform, home: o.home },
     );
   }
+  await syncTaskVerifications(root, o);
   return { item: item.id, pr, head, outcomes };
 }
 

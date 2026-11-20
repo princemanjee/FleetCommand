@@ -55,6 +55,24 @@ export class PlanError extends Error {
   }
 }
 
+export const VERIFICATION_STATES = [
+  "pass",
+  "fail",
+  "not-run",
+  "running",
+] as const;
+export type VerificationState = (typeof VERIFICATION_STATES)[number];
+
+/** Latest verification result per machine from the watcher's ledger records. */
+export interface TaskVerification {
+  /** The branch head commit these results are for, when known. */
+  head?: string;
+  windows?: VerificationState;
+  macos?: VerificationState;
+  /** Timestamp of the latest verification record, when known. */
+  updated_at?: string;
+}
+
 export interface PlanItem {
   id: string;
   level: Level;
@@ -64,6 +82,8 @@ export interface PlanItem {
   desc: string;
   /** The full URL of the pull request opened for this item (`fleetctl pr create`). */
   pr?: string;
+  /** Latest verification results on the two machines from the watcher's ledger records. */
+  verification?: TaskVerification;
   /** Tasks only: the task's number in the plan. */
   ref?: number;
   /** Tasks only: ids of the tasks that must be done first. */
@@ -102,7 +122,16 @@ export interface Plan {
 }
 
 const PLAN_KEYS = ["title", "project", "labels", "items"];
-const BASE_KEYS = ["id", "level", "parent", "title", "status", "desc", "pr"];
+const BASE_KEYS = [
+  "id",
+  "level",
+  "parent",
+  "title",
+  "status",
+  "desc",
+  "pr",
+  "verification",
+];
 const TASK_KEYS = ["ref", "after", "priority", "hold"];
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -201,6 +230,25 @@ function validateHold(
   return out;
 }
 
+function validateVerification(v: unknown): string[] {
+  if (!isObject(v)) return [": expected an object"];
+  const out: string[] = [];
+  const keys = ["head", "windows", "macos", "updated_at"];
+  for (const k of Object.keys(v))
+    if (!keys.includes(k)) out.push(`.${k}: unknown key`);
+  if (v.head !== undefined && (typeof v.head !== "string" || v.head === ""))
+    out.push(".head: expected a non-empty string");
+  for (const s of ["windows", "macos"] as const)
+    if (v[s] !== undefined && !oneOf(VERIFICATION_STATES, v[s]))
+      out.push(`.${s}: expected one of ${quoted(VERIFICATION_STATES)}`);
+  if (
+    v.updated_at !== undefined &&
+    (typeof v.updated_at !== "string" || v.updated_at === "")
+  )
+    out.push(".updated_at: expected a non-empty string");
+  return out;
+}
+
 /** Check a plan value; returns one line for each problem (empty when the plan is valid). */
 export function validatePlan(value: unknown): string[] {
   const out: string[] = [];
@@ -256,6 +304,9 @@ export function validatePlan(value: unknown): string[] {
     if (typeof it.desc !== "string") out.push(`${at}.desc: expected a string`);
     if (it.pr !== undefined && (typeof it.pr !== "string" || it.pr === ""))
       out.push(`${at}.pr: expected a non-empty string`);
+    if (it.verification !== undefined)
+      for (const p of validateVerification(it.verification))
+        out.push(`${at}.verification${p}`);
 
     const isTask = it.level === "task";
     for (const k of Object.keys(it))

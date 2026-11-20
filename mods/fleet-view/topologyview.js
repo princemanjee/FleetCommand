@@ -14,12 +14,34 @@ import { fleetctlBin, parseEngineResult, OK, WARN, BAD, INFO, arr, toast } from 
 export const STATE_COLOR = { working: OK, blocked: WARN, error: BAD, idle: INFO, starting: "#9aa3ad", exited: "#6b6b80", unknown: "#6b6b80" };
 export const stateColor = (s) => STATE_COLOR[s] ?? STATE_COLOR.unknown;
 
+// Verification mark on a Ship row (plan task 99): pass, running or failed, from the watcher's ledger records.
+export const VERIFY_COLOR = { pass: OK, running: WARN, failed: BAD };
+export const VERIFY_LABEL = { pass: "pass", running: "running", failed: "failed" };
+const MACHINE_TEXT = { pass: "pass", fail: "failed", running: "running", "not-run": "not run", none: "no result" };
+
+/** Normalise a Ship's `verification` object for display on its row, or null when absent. */
+export function shipVerification(ship) {
+  const v = ship?.verification;
+  if (!v || !VERIFY_LABEL[v.mark]) return null;
+  const windows = MACHINE_TEXT[v.windows] ? v.windows : "none";
+  const macos = MACHINE_TEXT[v.macos] ? v.macos : "none";
+  return {
+    mark: v.mark,
+    label: VERIFY_LABEL[v.mark],
+    color: VERIFY_COLOR[v.mark],
+    windows,
+    macos,
+    machines: `Windows ${MACHINE_TEXT[windows]} · macOS ${MACHINE_TEXT[macos]}`,
+    tasks: arr(v.tasks),
+  };
+}
+
 const S = (globalThis.__fvTopology ??= { at: 0, loading: 0, fleets: [], error: null });
 
 // One line of text for a fleet's counts: the figures a shot is read for.
 export const countsLine = (c) => `${c.spacedocks} spacedocks · ${c.ships} ships · ${c.captains} captains · ${c.commanders} commanders · ${c.fighters} fighters`;
 
-// Flat rows of the tree: { kind, depth, text, color?, address?, key }.
+// Flat rows of the tree: { kind, depth, text, color?, address?, verify?, key }.
 export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
@@ -31,7 +53,12 @@ export function topologyRows(fleets) {
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
       });
       for (const s of arr(d.ships)) {
-        rows.push({ kind: "ship", depth: 2, key: `s:${f.name}:${d.name}:${s.id}`, text: `Ship ${s.id}`, note: [s.status, `${s.commanding_officer.rank} in command`].filter(Boolean).join(" · ") });
+        const verify = shipVerification(s);
+        rows.push({
+          kind: "ship", depth: 2, key: `s:${f.name}:${d.name}:${s.id}`, text: `Ship ${s.id}`,
+          note: [s.status, `${s.commanding_officer.rank} in command`, verify?.machines].filter(Boolean).join(" · "),
+          verify,
+        });
         if (s.captain) agent(s.captain, 3, "Captain");
         for (const a of arr(s.commanders)) agent(a, 3, "Commander");
         for (const a of arr(s.fighters)) agent(a, 4, "Fighter");
@@ -69,8 +96,26 @@ export function topologyView(ws, t, cx) {
       row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.color));
     } else if (r.kind === "fleet") {
       row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.ok ? OK : BAD));
+    } else if (r.kind === "ship" && r.verify) {
+      row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.verify.color));
     }
     row.child(div().flex_none().text_size(T.text.sm).font_medium().text_color(r.kind === "fleet" && !r.ok ? BAD : t.foreground).child(r.text));
+    if (r.kind === "ship" && r.verify) {
+      row.child(
+        div()
+          .id(`mp-topo-verify-${r.key}`)
+          .flex_none()
+          .px(6)
+          .py(2)
+          .rounded(T.r.ctrl)
+          .border_1()
+          .border_color(r.verify.color)
+          .text_size(T.text.xs)
+          .font_medium()
+          .text_color(r.verify.color)
+          .child(r.verify.label),
+      );
+    }
     if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : t.dim).child(r.note));
     if (r.kind === "agent") {
       row.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx2) => {

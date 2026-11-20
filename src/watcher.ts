@@ -62,7 +62,11 @@ import {
   scanChatNudges,
 } from "./supervisor.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
-import { verifySpacedock } from "./pr-verify.ts";
+import {
+  syncTaskVerifications,
+  VERIFY_KIND,
+  verifySpacedock,
+} from "./pr-verify.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import { resumeExpiredShips } from "./shield.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -268,7 +272,9 @@ export type WatchResult = { ok: true } | { ok: false; heldBy: number };
 /** One pass over every registered spacedock's ledger. Returns how many records were handled. */
 export function pollLedgers(
   paths: WatcherPaths,
-  o: Pick<WatchOptions, "fleetHome" | "onRecord" | "log">,
+  o: Pick<WatchOptions, "fleetHome" | "onRecord" | "log"> & {
+    onSpacedockRecord?: (spacedockPath: string, record: LedgerRecord) => void;
+  },
 ): number {
   const positions = readPositions(paths.position);
   let handled = 0;
@@ -299,6 +305,7 @@ export function pollLedgers(
         const r = parseLedgerLine(line);
         if (r.ok) {
           o.onRecord?.(s.name, r.record);
+          o.onSpacedockRecord?.(s.path, r.record);
           handled += 1;
         } else o.log?.(`skipped an invalid line in ${file}: ${r.reason}`);
       }
@@ -506,9 +513,27 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
+  const verifySyncPaths = new Set<string>();
   try {
     while (!stop.signal.aborted) {
-      pollLedgers(paths, { ...o, onRecord: sink });
+      pollLedgers(paths, {
+        ...o,
+        onRecord: sink,
+        onSpacedockRecord: (spacedockPath, record) => {
+          if (record.kind === VERIFY_KIND) verifySyncPaths.add(spacedockPath);
+        },
+      });
+      if (verifySyncPaths.size > 0) {
+        const dirty = [...verifySyncPaths];
+        verifySyncPaths.clear();
+        for (const p of dirty) {
+          await syncTaskVerifications(p).catch((e) =>
+            o.log?.(
+              `verification sync ${p}: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          );
+        }
+      }
       if (Date.now() - lastScan >= (o.staleScanMs ?? DEFAULT_STALE_SCAN_MS)) {
         lastScan = Date.now();
         await scanScreens(wakes, tracker, o);

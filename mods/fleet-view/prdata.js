@@ -6,9 +6,9 @@
 export const SECTOR_LABEL = { windows: "Windows", macos: "macOS" };
 export const SECTORS = ["windows", "macos"];
 
-// Row colour: pass is green, fail is red, anything else (not run, nothing recorded) is neutral.
-export const VERDICT_TONE = { pass: "ok", fail: "bad", "not-run": "warn", none: "dim" };
-export const VERDICT_TEXT = { pass: "passed", fail: "failed", "not-run": "not run", none: "no result" };
+// Row colour: pass is green, fail is red, running/not-run is amber, nothing recorded is neutral.
+export const VERDICT_TONE = { pass: "ok", fail: "bad", running: "warn", "not-run": "warn", none: "dim" };
+export const VERDICT_TEXT = { pass: "passed", fail: "failed", running: "running", "not-run": "not run", none: "no result" };
 
 /** Normalise `fleetctl pr list --json` into rows the screens can draw; bad input gives no rows. */
 export function parsePrList(json) {

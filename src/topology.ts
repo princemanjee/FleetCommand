@@ -9,6 +9,13 @@ import { type AgentState, agentState } from "./adapters.ts";
 import { listSpacedocks, type SpacedockRecord } from "./fleet-home.ts";
 import { listFleets } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
+import type { Platform } from "./paths.ts";
+import {
+  readPlan,
+  type TaskVerification,
+  type VerificationState,
+} from "./plan-store.ts";
+import { headCommit, readTaskVerifications, SECTORS } from "./pr-verify.ts";
 import { type ShipSummary, listShips } from "./ship.ts";
 import {
   execOnSector,
@@ -19,6 +26,24 @@ import {
 export const TOPOLOGY_USAGE = "Usage: fleetctl topology [--local] [--json]";
 
 export type TopologyRank = "captain" | "commander" | "fighter";
+export type ShipVerificationMark = "pass" | "running" | "failed";
+export type MachineVerificationState = VerificationState | "none";
+
+export interface TopologyTaskVerification {
+  task: string;
+  head?: string;
+  windows: MachineVerificationState;
+  macos: MachineVerificationState;
+  mark: ShipVerificationMark;
+}
+
+export interface TopologyShipVerification {
+  /** Overall mark for the Ship row: failed if any task failed, pass if all passed on both machines, else running. */
+  mark: ShipVerificationMark;
+  windows: MachineVerificationState;
+  macos: MachineVerificationState;
+  tasks: TopologyTaskVerification[];
+}
 
 export interface TopologyAgent {
   /** The terminal's address: what a click focuses. */
@@ -44,6 +69,8 @@ export interface TopologyShip {
   captain: TopologyAgent | null;
   commanders: TopologyAgent[];
   fighters: TopologyAgent[];
+  /** Present when the Ship or any of its tasks has verification results from the watcher's ledger. */
+  verification?: TopologyShipVerification;
 }
 
 export interface TopologySpacedock {
@@ -139,6 +166,98 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
   };
 }
 
+/** Combine the two machines' verification states into one mark: failed, pass or running. */
+export function verificationMark(
+  windows: MachineVerificationState,
+  macos: MachineVerificationState,
+): ShipVerificationMark {
+  if (windows === "fail" || macos === "fail") return "failed";
+  if (windows === "pass" && macos === "pass") return "pass";
+  return "running";
+}
+
+function rollupMachine(
+  vals: MachineVerificationState[],
+): MachineVerificationState {
+  if (vals.includes("fail")) return "fail";
+  if (vals.includes("running")) return "running";
+  if (vals.length > 0 && vals.every((v) => v === "pass")) return "pass";
+  if (vals.includes("not-run")) return "not-run";
+  return "none";
+}
+
+/** Pure: roll task verification entries up to a single summary for their Ship's row. */
+export function rollupShipVerification(
+  tasks: TopologyTaskVerification[],
+): TopologyShipVerification | undefined {
+  if (tasks.length === 0) return undefined;
+  const windows = rollupMachine(tasks.map((t) => t.windows));
+  const macos = rollupMachine(tasks.map((t) => t.macos));
+  const mark: ShipVerificationMark = tasks.some((t) => t.mark === "failed")
+    ? "failed"
+    : tasks.every((t) => t.mark === "pass")
+      ? "pass"
+      : "running";
+  return { mark, windows, macos, tasks };
+}
+
+/**
+ * Latest verification summary per Ship of the spacedock at `root`, from each task's stored
+ * verification and the watcher's ledger records. Nothing is read from GitHub.
+ */
+export function shipVerifications(
+  root: string,
+  o: { platform?: Platform; home?: string } = {},
+): Map<string, TopologyShipVerification> {
+  const out = new Map<string, TopologyShipVerification>();
+  const plan = readPlan(root, o);
+  if (plan === undefined) return out;
+  const fromLedger = readTaskVerifications(root, o);
+  const effectiveOf = (
+    item: (typeof plan.items)[number],
+  ): TaskVerification | undefined => {
+    const led = fromLedger.get(item.id);
+    if (led !== undefined) return led;
+    const stored = item.verification;
+    if (stored === undefined) return undefined;
+    if (stored.head !== undefined) {
+      try {
+        const cur = headCommit(root, item);
+        if (cur !== stored.head) return undefined;
+      } catch {
+        // Branch missing locally: keep the stored result.
+      }
+    }
+    return stored;
+  };
+  for (const ship of plan.items) {
+    if (ship.level !== "sprint") continue;
+    const subjects = plan.items.filter(
+      (i) =>
+        (i.level === "task" && i.parent === ship.id) ||
+        (i.level === "sprint" && i.id === ship.id),
+    );
+    const entries: TopologyTaskVerification[] = [];
+    for (const it of subjects) {
+      const v = effectiveOf(it);
+      if (v === undefined) continue;
+      if (SECTORS.every((s) => v[s] === undefined)) continue;
+      const windows: MachineVerificationState = v.windows ?? "none";
+      const macos: MachineVerificationState = v.macos ?? "none";
+      entries.push({
+        task: it.id,
+        ...(v.head === undefined ? {} : { head: v.head }),
+        windows,
+        macos,
+        mark: verificationMark(windows, macos),
+      });
+    }
+    const rolled = rollupShipVerification(entries);
+    if (rolled !== undefined) out.set(ship.id, rolled);
+  }
+  return out;
+}
+
 /** Pure: put the spacedocks, their Ships and the labelled terminals into a tree. */
 export function buildFleet(
   name: string,
@@ -146,10 +265,14 @@ export function buildFleet(
   docks: SpacedockRecord[],
   shipsOf: (dock: SpacedockRecord) => ShipSummary[],
   terminals: RawTerminal[],
+  verificationsOf?: (
+    dock: SpacedockRecord,
+  ) => Map<string, TopologyShipVerification>,
 ): TopologyFleet {
   const spacedocks: TopologySpacedock[] = docks.map((d) => {
     const mine = terminals.filter((t) => t.labels?.[L_SPACEDOCK] === d.name);
     const used = new Set<string>();
+    const verifications = verificationsOf ? verificationsOf(d) : undefined;
     const ships: TopologyShip[] = shipsOf(d).map((s) => {
       const ofShip = mine.filter((t) => t.labels?.[L_SHIP] === s.sprint);
       const agents = ofShip.flatMap((t) => {
@@ -157,6 +280,7 @@ export function buildFleet(
         if (a) used.add(t.address);
         return a ? [a] : [];
       });
+      const v = verifications?.get(s.sprint);
       return {
         id: s.sprint,
         ...(s.status === undefined ? {} : { status: s.status }),
@@ -170,6 +294,7 @@ export function buildFleet(
         captain: agents.find((a) => a.rank === "captain") ?? null,
         commanders: agents.filter((a) => a.rank === "commander"),
         fighters: agents.filter((a) => a.rank === "fighter"),
+        ...(v === undefined ? {} : { verification: v }),
       };
     });
     const loose = mine.flatMap((t) => {
@@ -212,6 +337,14 @@ export async function gatherLocalFleet(
       }
     },
     terminals,
+    (d) => {
+      if (!d.exists) return new Map();
+      try {
+        return shipVerifications(d.path, { home: o.home });
+      } catch {
+        return new Map();
+      }
+    },
   );
 }
 
@@ -275,7 +408,10 @@ function describe(f: TopologyFleet): string[] {
   for (const d of f.spacedocks) {
     lines.push(`  spacedock ${d.name}${d.exists ? "" : " (missing)"}`);
     for (const s of d.ships) {
-      lines.push(`    ship ${s.id}${s.status ? ` [${s.status}]` : ""}`);
+      const v = s.verification
+        ? `  verify:${s.verification.mark} (windows:${s.verification.windows} macos:${s.verification.macos})`
+        : "";
+      lines.push(`    ship ${s.id}${s.status ? ` [${s.status}]` : ""}${v}`);
       const row = (a: TopologyAgent) =>
         `      ${a.rank} ${a.name ?? a.address}${a.lieutenant ? ` (lieutenant ${a.lieutenant})` : ""}  ${a.state}`;
       if (s.captain) lines.push(row(s.captain));
