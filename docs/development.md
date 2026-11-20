@@ -776,3 +776,16 @@ Plan task 68 (`src/approvals.ts`). Approval requests and answers are append-only
 | `fleetctl wait-approval <id> [--timeout <seconds>] [--poll <ms>] [--json] [--root <path>]` | Block until the request is approved or rejected (through `approve`/`reject`, or by answering a linked hold with `fleetctl hold answer`). Exits 0 on approval, 1 on rejection or error, and 2 on `--timeout`. |
 
 The check is the same command in PowerShell and zsh: `bun test test/approvals.test.ts` (spawns `fleetctl wait-approval` in one process and confirms it stays blocked until `fleetctl approve` — and in another test `fleetctl reject` or `fleetctl hold answer` — runs from a second process).
+
+## Team memory commands
+
+Plan task 69. `fleetctl decide`, `remember`, `recall` and `search` keep and find what the team knows. Code: `src/team-memory.ts`. The commands talk to the `MemoryBackend` interface (`store`, `recall`, `search`), so Memory Alpha can back them later without a change to the commands. The first backend, `LedgerMemory`, keeps each entry as a ledger record (`memory.remember` or `memory.decide`, with `text`, optional `why` and `tags`) and answers reads from a SQLite index at `.fleet/ledger/memory.sqlite` (`bun:sqlite`), brought up to date from the ledger on every command and rebuilt from it when missing or of another version. The repository must be commissioned. The author is `--from` or the `FLEET_AGENT` environment variable, when set. A line is at most 500 characters.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl remember <text> [--tag <tag>]...` | Keep one line. |
+| `fleetctl decide <decision> [--why <reason>] [--tag <tag>]...` | Keep a decision, with its reason. |
+| `fleetctl recall <word>... [--json]` | Entries holding every given word, whole and case-insensitive, newest first (words of the text, the reason and the tags). |
+| `fleetctl search <phrase> [--limit N] [--json]` | Entries matching any term of the phrase (a term matches the start of a word), the ones matching most terms first. |
+
+The check is the same command in PowerShell and zsh: `bun test test/team-memory.test.ts` (an entry stored with `remember` is returned by `recall` for one of its words; the index is rebuilt from the ledger after it is deleted). It has run on macOS here; the Windows run is the same command on the Windows Sector.

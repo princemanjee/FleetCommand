@@ -82,6 +82,10 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   approve: [],
   reject: [],
   "wait-approval": [],
+  decide: [],
+  remember: [],
+  recall: [],
+  search: [],
 };
 
 export interface LintProblem {
