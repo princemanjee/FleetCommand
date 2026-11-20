@@ -1,0 +1,109 @@
+// `fleetctl report daily`, `fleetctl usage` and `fleetctl stats` (plan task 70).
+import { homedir } from "node:os";
+import { buildDailyReport, formatDaily } from "./daily-report.ts";
+import { collectStats } from "./stats.ts";
+import { buildUsage } from "./usage.ts";
+
+export const DAILY_USAGE =
+  "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path>]";
+export const USAGE_USAGE =
+  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>]";
+export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
+
+interface Io {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  home?: string;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+function parse(args: string[], values: string[]) {
+  const flags = new Map<string, string | true>();
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--json") flags.set("json", true);
+    else if (a.startsWith("--") && values.includes(a.slice(2))) {
+      const v = args[++i];
+      if (v === undefined) throw new Error(`${a} needs a value`);
+      flags.set(a.slice(2), v);
+    } else throw new Error(`unexpected argument ${a}`);
+  }
+  return flags;
+}
+
+function checkDay(v: string | true | undefined): string | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== "string" || !DAY.test(v))
+    throw new Error("the date must be YYYY-MM-DD");
+  return v;
+}
+
+const gb = (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`;
+
+export async function runReportQuery(
+  cmd: "daily" | "usage" | "stats",
+  args: string[],
+  io: Io,
+): Promise<number> {
+  const home = io.home ?? homedir();
+  try {
+    if (cmd === "stats") {
+      const f = parse(args, ["path"]);
+      const s = await collectStats({
+        path: f.get("path") as string | undefined,
+      });
+      if (f.has("json")) io.out(JSON.stringify(s, null, 2));
+      else {
+        io.out(`${s.host}: ${s.platform} ${s.arch}, ${s.cpu.cores} cores`);
+        io.out(`processor: ${s.cpu.usagePercent}% busy`);
+        io.out(
+          `memory: ${gb(s.memory.usedBytes)} of ${gb(s.memory.totalBytes)} used`,
+        );
+        if (s.disk)
+          io.out(
+            `disk: ${gb(s.disk.usedBytes)} of ${gb(s.disk.totalBytes)} used`,
+          );
+      }
+      return 0;
+    }
+    if (cmd === "usage") {
+      const f = parse(args, ["since", "repo"]);
+      const u = buildUsage({
+        home,
+        since: checkDay(f.get("since")),
+        repo: f.get("repo") as string | undefined,
+      });
+      if (f.has("json")) io.out(JSON.stringify(u, null, 2));
+      else {
+        for (const d of u.days)
+          io.out(
+            `${d.day}  ${d.tokens} tokens  about $${d.costUsd.toFixed(2)}`,
+          );
+        io.out(
+          `total  ${u.total.tokens} tokens  about $${u.total.costUsd.toFixed(2)}`,
+        );
+      }
+      return 0;
+    }
+    const f = parse(args, ["date", "repo"]);
+    const r = buildDailyReport({
+      date: checkDay(f.get("date")),
+      repo: f.get("repo") as string | undefined,
+      home,
+    });
+    if (f.has("json")) io.out(JSON.stringify(r, null, 2));
+    else for (const l of formatDaily(r)) io.out(l);
+    return 0;
+  } catch (e) {
+    const usage =
+      cmd === "daily"
+        ? DAILY_USAGE
+        : cmd === "usage"
+          ? USAGE_USAGE
+          : STATS_USAGE;
+    io.err(`fleetctl ${cmd}: ${(e as Error).message}`);
+    io.err(usage);
+    return 1;
+  }
+}

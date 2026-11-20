@@ -572,3 +572,15 @@ Plan task 66. Three groups of commands over the fleet home (they write `spacedoc
 - **Source.** `source add|set <name> [--kind K] [--url U] [--branch B] [--secret NAME] [--local PATH] [--vm MACHINE:/PATH] [--spacedock NAME]` prints `ok`; `source ls|show|rm`. The spacedock is `--spacedock`, else the one holding the current folder, else the only one registered. `source ls --json` gives `spacedock`, `repository` (the spacedock's own repository, always the default source), `berths` and `sources`.
 
 The contract tests compare each command's output with the shape in `docs/verb-map.json` (those rows are now implemented): `bun test test/project-agent-source.test.ts`, the same in PowerShell and zsh, in a temporary fleet home and a scratch repository. Running them on Windows is left to the Windows Sector (`bun run verify:sectors`); this change ran on macOS only.
+
+## Reports, usage and Sector statistics
+
+Plan task 70. Three read-only commands, each with `--json`, none of which needs PowerShell or any Windows-only or POSIX-only interface:
+
+- `fleetctl report daily [--date YYYY-MM-DD] [--repo <path>] [--json]` summarises one local day (default today): the plan's tasks by status, the Commanders' last report of the day for each task, the ledger's events by kind, the decisions open and answered that day, and the day's usage. Outside a repository it holds the usage only.
+- `fleetctl usage [--since YYYY-MM-DD] [--json]` totals tokens and estimated cost per day and per agent (`claude`, `codex`), with the charter's default Ship budget as the limit when there is one. Cost comes from a built-in table of list prices (`src/usage.ts`); a model it does not know is counted in tokens and named under `unpriced`. The logs hold no subscription limit, so `limits.planLimit` is `null`.
+- `fleetctl stats [--json] [--path <folder>]` reports this Sector's processor (core count, busy share over a 100 ms sample, load average), memory, and the disk holding the folder, through `node:os` and `fs.statfsSync`.
+
+`src/session-logs.ts` reads Claude Code logs (`~/.claude/projects/**/*.jsonl`) and Codex logs (`~/.codex/sessions/**/*.jsonl`) incrementally. A cache in the fleet home (`usage-cache.json`) holds, for each log, the bytes already read and their totals, so a later run reads only what was appended; a log that shrank is read again from the start, and a half-written last line waits for the next run.
+
+The check is `bun test test/reports.test.ts`, the same in PowerShell and zsh: it runs against fixture logs and a scratch repository.
