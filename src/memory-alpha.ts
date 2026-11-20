@@ -58,6 +58,14 @@ export interface MemoryAlphaRecord {
   hub?: HubRecord;
 }
 
+/** Merge fields into the `memory_alpha` settings (routes and backups of plan task 116 use it). */
+export function patchRecord(
+  o: MemoryOptions,
+  patch: Record<string, unknown>,
+): void {
+  saveRecord(o, patch as Partial<MemoryAlphaRecord>);
+}
+
 export interface MemoryOptions extends FleetHomeOptions {
   env?: Record<string, string | undefined>;
 }
@@ -328,7 +336,7 @@ export function releaseWriter(o: MemoryOptions = {}): boolean {
 /** Starts a kept terminal on a Sector; `terminal.run` with keep in the real thing. */
 export type RunKept = (
   argv: string[],
-  opts: { on: string | null; name: string },
+  opts: { on: string | null; name: string; env?: Record<string, string> },
 ) => Promise<{ address: string }>;
 
 export function hubArgv(port: number): string[] {
@@ -351,14 +359,25 @@ export function hubArgv(port: number): string[] {
  */
 export async function startHub(
   run: RunKept,
-  o: MemoryOptions & { port?: number; publicAddress?: string } = {},
+  o: MemoryOptions & {
+    port?: number;
+    publicAddress?: string;
+    /** The bearer token the hub requires; it travels in the terminal's environment, never argv. */
+    token?: string;
+  } = {},
 ): Promise<HubRecord> {
   const port = o.port ?? HUB_PORT;
   const settings = loadSettings(o);
   claimWriter("hub", o);
   try {
     const on = isDesignatedHere(o) ? null : settings.memory_alpha_sector;
-    const t = await run(hubArgv(port), { on, name: HUB_TERMINAL_NAME });
+    const t = await run(hubArgv(port), {
+      on,
+      name: HUB_TERMINAL_NAME,
+      ...(o.token === undefined
+        ? {}
+        : { env: { MEMPALACE_MCP_HTTP_TOKEN: o.token } }),
+    });
     const hub: HubRecord = {
       address: `http://127.0.0.1:${port}`,
       ...(o.publicAddress === undefined

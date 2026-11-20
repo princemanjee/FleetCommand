@@ -45,6 +45,7 @@ import {
   type StaleTracker,
   scanStale,
 } from "./stale.ts";
+import { memoryTick } from "./memory-remote-cli.ts";
 import { verifySpacedock } from "./pr-verify.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -220,6 +221,8 @@ export interface WatchOptions {
   providerMs?: number | null;
   /** How often StarFleet Command is checked and its Ships held or resumed (no model); `null` never. Default 10 s. */
   routeMs?: number | null;
+  /** How often waiting Memory Alpha entries are sent and the scheduled backup is checked; `null` never. Default 5 min. */
+  memoryMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -371,6 +374,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastVerify = 0;
   let lastMonitor = 0;
   let lastProviders = 0;
+  let lastMemory = 0;
+  let memoryRun: Promise<void> | undefined;
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
@@ -468,6 +473,25 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           .finally(() => {
             lastRoute = Date.now();
             routing = undefined;
+          });
+      }
+      // Memory Alpha upkeep (plan task 116): the filed-entry queue and the scheduled backup. It
+      // does nothing when the queue is empty and no schedule is set, and never blocks the loop.
+      if (
+        o.memoryMs !== null &&
+        memoryRun === undefined &&
+        Date.now() - lastMemory >= (o.memoryMs ?? 300_000)
+      ) {
+        lastMemory = Date.now();
+        memoryRun = memoryTick(
+          { fleetHome: o.fleetHome, out: () => {}, err: () => {} },
+          o.log,
+        )
+          .catch((e) =>
+            o.log?.(`memory: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            memoryRun = undefined;
           });
       }
       if (Date.now() - lastBeat > 2000) {

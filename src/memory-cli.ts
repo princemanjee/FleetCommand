@@ -2,22 +2,25 @@
 // Memory Alpha. The logic is in src/memory-alpha.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { SILO_DIR } from "./commission.ts";
-import { joinPath, type Platform } from "./paths.ts";
-import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
-import { REPORTS_DIR } from "./teardown.ts";
+import { HcError } from "./herdr/client.ts";
+import type { ConnectOptions, HcSession } from "./herdr/transport.ts";
 import {
   fileDecision,
   type FilingResult,
   fileTaskReport,
   searchStarSector,
 } from "./memory-filing.ts";
-import { createHcClient, HcError } from "./herdr/client.ts";
-import {
-  connectHc,
-  type ConnectOptions,
-  type HcSession,
-} from "./herdr/transport.ts";
+import { joinPath, type Platform } from "./paths.ts";
+import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
+import { REPORTS_DIR } from "./teardown.ts";
 import { createConduit, listConduits, removeConduit } from "./conduit.ts";
+import {
+  coreRunner,
+  hubToken,
+  MEMORY_REMOTE_USAGE,
+  runMemoryRemoteCommand,
+} from "./memory-remote-cli.ts";
+import { readQueue, readRoute } from "./memory-remote.ts";
 import {
   HARNESSES,
   HookError,
@@ -46,7 +49,8 @@ export const MEMORY_USAGE = `Usage: fleetctl memory status [--json]
        fleetctl memory file decision <id> [--repo DIR]
        fleetctl memory search <star-sector> <phrase>
        fleetctl memory hooks install --harness claude-code|codex [--file <path>] [--hub <url>] [--agent <name>]
-       fleetctl memory conduit create <deck> <deck> [--label L] | ls <deck> [--json] | rm <id>`;
+       fleetctl memory conduit create <deck> <deck> [--label L] | ls <deck> [--json] | rm <id>
+${MEMORY_REMOTE_USAGE}`;
 
 export interface MemoryCommandOptions extends MemoryOptions {
   out: (line: string) => void;
@@ -57,6 +61,13 @@ export interface MemoryCommandOptions extends MemoryOptions {
   run?: RunKept;
   fetchFn?: typeof fetch;
   token?: string;
+  /** The rest of the plan task 116 commands take their test doubles from here. */
+  remote?: Partial<
+    Omit<
+      import("./memory-remote-cli.ts").MemoryRemoteCommandOptions,
+      "out" | "err"
+    >
+  >;
 }
 
 function flag(args: string[], name: string): string | undefined | null {
@@ -73,7 +84,14 @@ export async function runMemoryCommand(
   try {
     if (sub === "status" && rest.every((a) => a === "--json")) {
       const st = await memoryStatus({ ...o, fetchFn: o.fetchFn });
-      if (rest.includes("--json")) o.out(JSON.stringify(st));
+      if (rest.includes("--json"))
+        o.out(
+          JSON.stringify({
+            ...st,
+            route: readRoute(o),
+            queue: { waiting: readQueue(o).length },
+          }),
+        );
       else {
         o.out(
           `designated Sector: ${st.designated_sector}${st.this_sector === st.designated_sector ? " (this one)" : ""}`,
@@ -83,6 +101,9 @@ export async function runMemoryCommand(
           st.hub.count === 0
             ? "hub: none"
             : `hub: ${st.hub.address} (${st.hub.reachable ? "answering" : `not answering: ${st.hub.reason ?? "unknown"}`})`,
+        );
+        o.out(
+          `route: ${readRoute(o).mode}${readRoute(o).default ? " (the default)" : ""}; ${readQueue(o).length} filed entries waiting`,
         );
         o.out(
           `writer: only the ${st.writer.allowed}${st.writer.current ? `; held by ${st.writer.current}` : "; free"}`,
@@ -115,6 +136,7 @@ export async function runMemoryCommand(
       if (port === null || pub === null) return usage(o);
       const hub = await startHub(o.run ?? coreRunner(o), {
         ...o,
+        token: await hubToken(o),
         port: port === undefined ? HUB_PORT : Number(port),
         publicAddress: pub,
       });
@@ -194,7 +216,12 @@ export async function runMemoryCommand(
       o.out(releaseWriter(o) ? "writer released" : "no writer was held");
       return 0;
     }
-    if (sub === "search" && rest.length === 2) {
+    if (
+      sub === "search" &&
+      rest.length === 2 &&
+      !rest[0]?.startsWith("-") &&
+      !rest[1]?.startsWith("-")
+    ) {
       const text = await searchStarSector(
         rest[0] as string,
         rest[1] as string,
@@ -241,6 +268,12 @@ export async function runMemoryCommand(
       );
       return 0;
     }
+    const handled = await runMemoryRemoteCommand(sub, rest, {
+      ...o,
+      runKept: () => o.run ?? coreRunner(o),
+      ...o.remote,
+    });
+    if (handled !== undefined) return handled;
   } catch (e) {
     if (
       e instanceof MemoryError ||
@@ -259,24 +292,4 @@ export async function runMemoryCommand(
 function usage(o: MemoryCommandOptions): number {
   o.err(MEMORY_USAGE);
   return 1;
-}
-
-/** The real runner: a kept terminal through herdr-core (never the default session's terminals otherwise). */
-function coreRunner(o: MemoryCommandOptions): RunKept {
-  return async (argv, opts) => {
-    const session = await (o.connect ?? connectHc)(o.connectOptions);
-    try {
-      const client = createHcClient(session);
-      await client.hello();
-      const r = await client.call("terminal.run", {
-        argv,
-        on: opts.on,
-        name: opts.name,
-        keep: true,
-      });
-      return { address: r.address };
-    } finally {
-      session.close();
-    }
-  };
 }
