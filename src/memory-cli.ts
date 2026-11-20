@@ -119,7 +119,7 @@ export async function runMemoryCommand(
       return 0;
     }
     if (sub === "designate" && rest.length === 1) {
-      designate(rest[0] as string, o);
+      await designate(rest[0] as string, o);
       o.out(`designated Sector: ${rest[0]}`);
       return 0;
     }

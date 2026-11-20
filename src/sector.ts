@@ -197,6 +197,8 @@ export async function withClient(
   o: SectorCommandOptions,
   json: boolean,
   fn: (client: HcClient) => Promise<number>,
+  /** The command to name in a plain-text error: `fleetctl <name>: <kind>: <message>`. */
+  name?: string,
 ): Promise<number> {
   let session: HcSession | undefined;
   try {
@@ -207,7 +209,8 @@ export async function withClient(
   } catch (e) {
     const body = errorBody(e);
     if (json) o.err(JSON.stringify({ error: body }));
-    else o.err(`${body.kind}: ${body.message}`);
+    else if (name === undefined) o.err(`${body.kind}: ${body.message}`);
+    else o.err(`fleetctl ${name}: ${body.kind}: ${body.message}`);
     return 1;
   } finally {
     session?.close();
@@ -232,15 +235,20 @@ export async function runSectorCommand(
       return 1;
     }
   const json = rest.includes("--json");
-  return withClient(o, json, async (client) => {
-    const list = await listSectors(client);
-    if (json) o.out(JSON.stringify(list));
-    else if (list.machines.length === 0) o.out("no sectors added");
-    else
-      for (const m of list.machines)
-        o.out(`${m.name.padEnd(24)} ${m.state.padEnd(12)} ${m.target}`);
-    return 0;
-  });
+  return withClient(
+    o,
+    json,
+    async (client) => {
+      const list = await listSectors(client);
+      if (json) o.out(JSON.stringify(list));
+      else if (list.machines.length === 0) o.out("no sectors added");
+      else
+        for (const m of list.machines)
+          o.out(`${m.name.padEnd(24)} ${m.state.padEnd(12)} ${m.target}`);
+      return 0;
+    },
+    "sector ls",
+  );
 }
 
 /** `fleetctl sector import`: list the hosts of an SSH config, or add them as Sectors. */
@@ -275,29 +283,34 @@ async function runSectorImport(
     const message = `cannot read ${path}: ${e instanceof Error ? e.message : String(e)}`;
     if (json)
       o.err(JSON.stringify({ error: { kind: "config_unreadable", message } }));
-    else o.err(`config_unreadable: ${message}`);
+    else o.err(`fleetctl sector import: config_unreadable: ${message}`);
     return 1;
   }
   const rows = hosts.map((h) => ({ ...h, action: "add" as string }));
   if (!dry) {
-    const code = await withClient(o, json, async (client) => {
-      const have = new Set(
-        (await listSectors(client)).machines.map((m) => m.name),
-      );
-      for (const r of rows) {
-        if (have.has(r.name)) {
-          r.action = "exists";
-          continue;
+    const code = await withClient(
+      o,
+      json,
+      async (client) => {
+        const have = new Set(
+          (await listSectors(client)).machines.map((m) => m.name),
+        );
+        for (const r of rows) {
+          if (have.has(r.name)) {
+            r.action = "exists";
+            continue;
+          }
+          try {
+            await client.call("machine.add", { name: r.name, target: r.name });
+            r.action = "added";
+          } catch (e) {
+            r.action = `failed: ${errorBody(e).message}`;
+          }
         }
-        try {
-          await client.call("machine.add", { name: r.name, target: r.name });
-          r.action = "added";
-        } catch (e) {
-          r.action = `failed: ${errorBody(e).message}`;
-        }
-      }
-      return 0;
-    });
+        return 0;
+      },
+      "sector import",
+    );
     if (code !== 0) return code;
   }
   if (json) o.out(JSON.stringify({ file: path, dry_run: dry, hosts: rows }));
@@ -347,18 +360,23 @@ export async function runExecCommand(
     o.err(EXEC_USAGE);
     return 1;
   }
-  return withClient(o, false, async (client) => {
-    const opts: ExecOptions = { on, cwd, timeout };
-    const r = line
-      ? await execLineOnSector(client, argv.join(" "), opts)
-      : await execOnSector(client, argv, opts);
-    (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
-    (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
-    if (r.timedOut) {
-      o.err(`exec on ${on} timed out after ${r.ms} ms`);
-      return 124;
-    }
-    if (r.code != null) return r.code;
-    return r.signal != null ? 128 + r.signal : 1;
-  });
+  return withClient(
+    o,
+    false,
+    async (client) => {
+      const opts: ExecOptions = { on, cwd, timeout };
+      const r = line
+        ? await execLineOnSector(client, argv.join(" "), opts)
+        : await execOnSector(client, argv, opts);
+      (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
+      (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
+      if (r.timedOut) {
+        o.err(`exec on ${on} timed out after ${r.ms} ms`);
+        return 124;
+      }
+      if (r.code != null) return r.code;
+      return r.signal != null ? 128 + r.signal : 1;
+    },
+    "exec",
+  );
 }

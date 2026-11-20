@@ -19,6 +19,7 @@ import { repoName } from "./fleet-home.ts";
 import { type LedgerOptions } from "./ledger.ts";
 import { joinPath, toForwardSlashes, type Platform } from "./paths.ts";
 import {
+  article,
   findItem,
   findRepoRoot,
   PlanError,
@@ -81,7 +82,9 @@ export interface BriefInput {
 /** The item must be a task; otherwise throw naming what it is. */
 export function requireBriefTask(item: PlanItem): PlanItem {
   if (item.level !== "task")
-    throw new BriefError(`${item.id} is a ${item.level}, not a task`);
+    throw new BriefError(
+      `${item.id} is ${article(item.level)} ${item.level}, not a task`,
+    );
   return item;
 }
 

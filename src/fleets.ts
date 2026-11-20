@@ -127,21 +127,26 @@ export async function runFleetCommand(
     return 1;
   }
   const json = args.includes("--json");
-  return withClient(o, json, async (client) => {
-    const listing = await listFleets(client, o);
-    if (json) o.out(JSON.stringify(listing));
-    else {
-      for (const f of listing.fleets)
-        o.out(
-          `${f.name.padEnd(24)} ${f.version.padEnd(12)} reachable${f.compatible ? "" : " (version differs: not commanded)"}`,
-        );
-      for (const u of listing.unreachable)
-        o.out(
-          `${u.name.padEnd(24)} ${"-".padEnd(12)} not reachable: ${u.reason}`,
-        );
-    }
-    return 0;
-  });
+  return withClient(
+    o,
+    json,
+    async (client) => {
+      const listing = await listFleets(client, o);
+      if (json) o.out(JSON.stringify(listing));
+      else {
+        for (const f of listing.fleets)
+          o.out(
+            `${f.name.padEnd(24)} ${f.version.padEnd(12)} reachable${f.compatible ? "" : " (version differs: not commanded)"}`,
+          );
+        for (const u of listing.unreachable)
+          o.out(
+            `${u.name.padEnd(24)} ${"-".padEnd(12)} not reachable: ${u.reason}`,
+          );
+      }
+      return 0;
+    },
+    "fleet ls",
+  );
 }
 
 export interface FleetFlag {
@@ -193,30 +198,35 @@ export async function runInFleet(
   }
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
-  return withClient(o, false, async (client) => {
-    const asked = await askVersion(client, fleet, program);
-    if ("reason" in asked) {
-      o.err(`fleet ${fleet} is not reachable: ${asked.reason}`);
-      return 1;
-    }
-    if (asked.version !== mine) {
-      o.err(
-        `fleet ${fleet} runs fleetctl ${asked.version}, this is ${mine}: refusing to command it`,
-      );
-      return 1;
-    }
-    const r = await execOnSector(client, [program, ...args], {
-      on: fleet,
-      cwd: o.cwd ?? null,
-      timeout: o.commandTimeout ?? 600,
-    });
-    (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
-    (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
-    if (r.timedOut) {
-      o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
-      return 124;
-    }
-    if (r.code != null) return r.code;
-    return r.signal != null ? 128 + r.signal : 1;
-  });
+  return withClient(
+    o,
+    false,
+    async (client) => {
+      const asked = await askVersion(client, fleet, program);
+      if ("reason" in asked) {
+        o.err(`fleet ${fleet} is not reachable: ${asked.reason}`);
+        return 1;
+      }
+      if (asked.version !== mine) {
+        o.err(
+          `fleet ${fleet} runs fleetctl ${asked.version}, this is ${mine}: refusing to command it`,
+        );
+        return 1;
+      }
+      const r = await execOnSector(client, [program, ...args], {
+        on: fleet,
+        cwd: o.cwd ?? null,
+        timeout: o.commandTimeout ?? 600,
+      });
+      (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
+      (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
+      if (r.timedOut) {
+        o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
+        return 124;
+      }
+      if (r.code != null) return r.code;
+      return r.signal != null ? 128 + r.signal : 1;
+    },
+    `--fleet ${fleet}`,
+  );
 }

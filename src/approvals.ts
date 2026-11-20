@@ -125,10 +125,9 @@ export function isAdmiral(agent: string): boolean {
 function checkAgent(name: string, what: string): void {
   try {
     checkTaskName(name);
-  } catch (e) {
-    throw new ApprovalError(
-      `${what}: ${e instanceof Error ? e.message : String(e)}`,
-    );
+  } catch {
+    // The agent is not a task; the refusal says so (B24r).
+    throw new ApprovalError(`${what} "${name}" is not a task or agent name`);
   }
 }
 

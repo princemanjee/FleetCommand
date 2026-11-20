@@ -200,11 +200,14 @@ export async function runHqCommand(
     for (const x of warnings) o.err(`fleetctl hq: ${x}`);
     return warnings.some((x) => x.startsWith("watcher:")) ? 1 : 0;
   } catch (e) {
-    if (e instanceof HcCoreNotRunningError) o.err(`fleetctl hq: ${e.message}`);
-    else if (e instanceof AdapterError || e instanceof HcError)
-      o.err(
-        `fleetctl hq: ${e instanceof HcRpcError ? (e.kind ?? "rpc_error") + ": " : ""}${e.message}`,
-      );
+    // Every failure carries its kind, like the other commands do (B24r).
+    if (e instanceof HcCoreNotRunningError)
+      o.err(`fleetctl hq: core_not_running: ${e.message}`);
+    else if (e instanceof HcRpcError)
+      o.err(`fleetctl hq: ${e.kind ?? "rpc_error"}: ${e.message}`);
+    else if (e instanceof AdapterError)
+      o.err(`fleetctl hq: ${e.kind}: ${e.message}`);
+    else if (e instanceof HcError) o.err(`fleetctl hq: hc_error: ${e.message}`);
     else throw e;
     return 1;
   } finally {

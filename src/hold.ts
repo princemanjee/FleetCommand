@@ -16,6 +16,7 @@ import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import type { Platform } from "./paths.ts";
 import {
+  article,
   findItem,
   findRepoRoot,
   type Hold,
@@ -64,7 +65,9 @@ export async function holdTask(
     const plan = requirePlanIn(current);
     const origin = findItem(plan, input.origin);
     if (origin.level !== "task")
-      throw new PlanError(`${origin.id} is a ${origin.level}, not a task`);
+      throw new PlanError(
+        `${origin.id} is ${article(origin.level)} ${origin.level}, not a task`,
+      );
     if (origin.status === "done")
       throw new PlanError(`${origin.id} is already done; nothing to hold`);
     const parent = origin.parent as string;

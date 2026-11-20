@@ -677,46 +677,52 @@ async function runTunnel(f: Flags, o: RouteCommandOptions): Promise<number> {
     return 1;
   }
   const sector = route.sector;
-  return withClient(o, f.json, async (client) => {
-    if (f.positional[0] === "stop") {
-      const { terminals } = await client.call("terminal.list", { all: true });
-      const mine = terminals.filter(
-        (t) =>
-          t.labels?.[TUNNEL_SERVICE_LABEL] === ROLE_VALUE &&
-          t.labels?.["fleet.sector"] === sector,
-      );
-      const ops = createTerminalOps(client);
-      for (const t of mine) {
-        const k = await ops.kill(t.address);
-        if (k.state === "finished") await ops.remove(t.address);
+  const name = `route ${f.positional[0] === "stop" ? "tunnel stop" : "tunnel"}`;
+  return withClient(
+    o,
+    f.json,
+    async (client) => {
+      if (f.positional[0] === "stop") {
+        const { terminals } = await client.call("terminal.list", { all: true });
+        const mine = terminals.filter(
+          (t) =>
+            t.labels?.[TUNNEL_SERVICE_LABEL] === ROLE_VALUE &&
+            t.labels?.["fleet.sector"] === sector,
+        );
+        const ops = createTerminalOps(client);
+        for (const t of mine) {
+          const k = await ops.kill(t.address);
+          if (k.state === "finished") await ops.remove(t.address);
+        }
+        o.out(
+          mine.length === 0
+            ? "no forwarded port is open"
+            : `closed the forwarded port to ${sector}`,
+        );
+        return 0;
       }
-      o.out(
-        mine.length === 0
-          ? "no forwarded port is open"
-          : `closed the forwarded port to ${sector}`,
+      const { address, port, reused } = await ensureTunnel(
+        client,
+        sector,
+        route.url,
       );
+      if (f.json)
+        o.out(
+          JSON.stringify({
+            sector,
+            tunnel: address,
+            port,
+            reused,
+          }),
+        );
+      else
+        o.out(
+          `${reused ? "forwarded port already open" : "opened a forwarded port"} to StarFleet Command in ${sector}: 127.0.0.1:${port}`,
+        );
       return 0;
-    }
-    const { address, port, reused } = await ensureTunnel(
-      client,
-      sector,
-      route.url,
-    );
-    if (f.json)
-      o.out(
-        JSON.stringify({
-          sector,
-          tunnel: address,
-          port,
-          reused,
-        }),
-      );
-    else
-      o.out(
-        `${reused ? "forwarded port already open" : "opened a forwarded port"} to StarFleet Command in ${sector}: 127.0.0.1:${port}`,
-      );
-    return 0;
-  });
+    },
+    name,
+  );
 }
 
 /** The requests StarFleet Command served for a task id or a key: the check that a launch was routed. */
@@ -810,63 +816,73 @@ async function runStart(f: Flags, o: RouteCommandOptions): Promise<number> {
     for (const l of INSTALL_STEPS) o.err(l);
     return 1;
   }
-  return withClient(o, f.json, async (client) => {
-    const { terminals } = await client.call("terminal.list", {});
-    const live = terminals.find(
-      (t) => t.labels?.[ROLE_LABEL] === ROLE_VALUE && t.state !== "finished",
-    );
-    if (live !== undefined) {
-      o.err(`StarFleet Command already has a kept terminal: ${live.address}`);
-      return 1;
-    }
-    const ops = createTerminalOps(client);
-    const r = await ops.run([program, ...f.rest], {
-      name: TERMINAL_NAME,
-      keep: true,
-      outlive_parent: true,
-      no_notify: true,
-      labels: { [ROLE_LABEL]: ROLE_VALUE },
-      ...(f.on === undefined ? {} : { on: f.on }),
-    });
-    const target = resolveTarget({ ...f, home: o.home, env: o.env });
-    let up = false;
-    // The health endpoint is read from here only when the service is on this machine.
-    if (f.on === undefined) {
-      const until = Date.now() + (o.startWaitMs ?? 10_000);
-      while (!up && Date.now() < until) {
-        up = (await checkHealth(target.url, { fetch: o.fetch })).reachable;
-        if (!up) await new Promise((res) => setTimeout(res, 500));
-      }
-    }
-    const text = `started StarFleet Command in a kept terminal (${r.address})${f.on ? ` on ${f.on}` : ""}${f.on === undefined ? (up ? "; health endpoint answers" : "; health endpoint not answering yet") : ""}`;
-    if (f.json)
-      o.out(
-        JSON.stringify({
-          address: r.address,
-          sector: f.on ?? target.sector,
-          reachable: f.on === undefined ? up : null,
-        }),
+  return withClient(
+    o,
+    f.json,
+    async (client) => {
+      const { terminals } = await client.call("terminal.list", {});
+      const live = terminals.find(
+        (t) => t.labels?.[ROLE_LABEL] === ROLE_VALUE && t.state !== "finished",
       );
-    else o.out(text);
-    return 0;
-  });
+      if (live !== undefined) {
+        o.err(`StarFleet Command already has a kept terminal: ${live.address}`);
+        return 1;
+      }
+      const ops = createTerminalOps(client);
+      const r = await ops.run([program, ...f.rest], {
+        name: TERMINAL_NAME,
+        keep: true,
+        outlive_parent: true,
+        no_notify: true,
+        labels: { [ROLE_LABEL]: ROLE_VALUE },
+        ...(f.on === undefined ? {} : { on: f.on }),
+      });
+      const target = resolveTarget({ ...f, home: o.home, env: o.env });
+      let up = false;
+      // The health endpoint is read from here only when the service is on this machine.
+      if (f.on === undefined) {
+        const until = Date.now() + (o.startWaitMs ?? 10_000);
+        while (!up && Date.now() < until) {
+          up = (await checkHealth(target.url, { fetch: o.fetch })).reachable;
+          if (!up) await new Promise((res) => setTimeout(res, 500));
+        }
+      }
+      const text = `started StarFleet Command in a kept terminal (${r.address})${f.on ? ` on ${f.on}` : ""}${f.on === undefined ? (up ? "; health endpoint answers" : "; health endpoint not answering yet") : ""}`;
+      if (f.json)
+        o.out(
+          JSON.stringify({
+            address: r.address,
+            sector: f.on ?? target.sector,
+            reachable: f.on === undefined ? up : null,
+          }),
+        );
+      else o.out(text);
+      return 0;
+    },
+    "route start",
+  );
 }
 
 async function runStop(f: Flags, o: RouteCommandOptions): Promise<number> {
-  return withClient(o, f.json, async (client) => {
-    // `all` also lists a finished one, so a service that crashed is cleaned up too.
-    const { terminals } = await client.call("terminal.list", { all: true });
-    const mine = terminals.find((t) => t.labels?.[ROLE_LABEL] === ROLE_VALUE);
-    if (mine === undefined) {
-      o.out("StarFleet Command has no kept terminal here; nothing to stop");
+  return withClient(
+    o,
+    f.json,
+    async (client) => {
+      // `all` also lists a finished one, so a service that crashed is cleaned up too.
+      const { terminals } = await client.call("terminal.list", { all: true });
+      const mine = terminals.find((t) => t.labels?.[ROLE_LABEL] === ROLE_VALUE);
+      if (mine === undefined) {
+        o.out("StarFleet Command has no kept terminal here; nothing to stop");
+        return 0;
+      }
+      const ops = createTerminalOps(client);
+      const t = await ops.kill(mine.address);
+      if (t.state === "finished") await ops.remove(mine.address);
+      o.out(`stopped StarFleet Command (${mine.address})`);
       return 0;
-    }
-    const ops = createTerminalOps(client);
-    const t = await ops.kill(mine.address);
-    if (t.state === "finished") await ops.remove(mine.address);
-    o.out(`stopped StarFleet Command (${mine.address})`);
-    return 0;
-  });
+    },
+    "route stop",
+  );
 }
 
 async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
@@ -885,7 +901,8 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
       o.out(
         `${r.applied ? "" : "would "}${c.action} ${c.kind} ${c.name} (${c.detail})`,
       );
-    if (r.changes.length === 0) o.out("no changes");
+    // A problem means the run failed; it does not also report `no changes` (B24r).
+    if (r.changes.length === 0 && r.problems.length === 0) o.out("no changes");
     for (const p of r.problems) o.err(p);
   }
   return r.problems.length > 0 ? 1 : 0;
@@ -910,7 +927,13 @@ async function runShield(f: Flags, o: RouteCommandOptions): Promise<number> {
         `${r.applied ? "" : "would "}${c.action} budget ${c.key} (daily ${c.limits.daily}, weekly ${c.limits.weekly}, monthly ${c.limits.monthly} USD)`,
       );
     for (const s of r.resumed) o.out(`resumed held Ship ${s}`);
-    if (r.changes.length === 0 && r.resumed.length === 0) o.out("no changes");
+    // A problem means the run failed; it does not also report `no changes` (B24r).
+    if (
+      r.changes.length === 0 &&
+      r.resumed.length === 0 &&
+      r.problems.length === 0
+    )
+      o.out("no changes");
     for (const p of r.problems) o.err(p);
   }
   return r.problems.length > 0 ? 1 : 0;

@@ -55,10 +55,9 @@ function plat(o: MailboxOptions): Platform {
 export function checkAgent(name: string, what = "agent"): void {
   try {
     checkTaskName(name);
-  } catch (e) {
-    throw new MailboxError(
-      `${what}: ${e instanceof Error ? e.message : String(e)}`,
-    );
+  } catch {
+    // The recipient is an agent, not a task; the refusal says so (B24r).
+    throw new MailboxError(`${what} "${name}" is not a task or agent name`);
   }
 }
 

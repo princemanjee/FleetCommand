@@ -12,6 +12,7 @@ import {
 } from "./paths.ts";
 import {
   addItem,
+  article,
   childrenOf,
   findItem,
   findRepoRoot,
@@ -215,7 +216,9 @@ function showItem(
 
 function requireTask(item: PlanItem, group: Group): void {
   if (group === "task" && item.level !== "task")
-    throw new PlanError(`${item.id} is a ${item.level}, not a task`);
+    throw new PlanError(
+      `${item.id} is ${article(item.level)} ${item.level}, not a task`,
+    );
 }
 
 /** Run one `plan` or `task` command; returns the exit code. */

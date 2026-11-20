@@ -9,6 +9,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -18,6 +19,11 @@ import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { main } from "../src/cli.ts";
 import { planPath } from "../src/plan-store.ts";
+import {
+  HcCoreNotRunningError,
+  type HcSession,
+} from "../src/herdr/transport.ts";
+import { runMemoryCommand } from "../src/memory-cli.ts";
 import {
   adopt,
   claimWriter,
@@ -83,8 +89,8 @@ describe("Memory Alpha", () => {
     ).toBe("env");
   });
 
-  test("adopt records the archive and side files, and refuses a missing archive", () => {
-    designate(here, opts);
+  test("adopt records the archive and side files, and refuses a missing archive", async () => {
+    await designate(here, opts);
     const r = adopt(opts);
     expect(r.archive_path).toBe(archive);
     expect(r.side_files.length).toBe(3);
@@ -131,9 +137,9 @@ describe("Memory Alpha", () => {
     ).rejects.toThrow("already has its one writer");
     expect(() => claimWriter("miner", opts)).toThrow("one writing process");
     releaseWriter(opts);
-    designate(here === "windows" ? "macos" : "windows", opts);
+    await designate(here === "windows" ? "macos" : "windows", opts);
     expect(() => claimWriter("hub", opts)).toThrow("written only on the");
-    designate(here, opts);
+    await designate(here, opts);
   });
 
   test("hub argv is loopback with idle shutdown off", () => {
@@ -152,13 +158,121 @@ describe("Memory Alpha", () => {
 });
 
 describe("designate refuses an option-looking word", () => {
-  test("--bogus is not stored as the designated Sector", () => {
+  test("--bogus is not stored as the designated Sector", async () => {
     const home = mkdtempSync(join(tmpdir(), "fc-des-"));
     try {
-      expect(() => designate("--bogus", { fleetHome: home })).toThrow(
+      await expect(designate("--bogus", { fleetHome: home })).rejects.toThrow(
         /unknown option: --bogus/,
       );
       expect(existsSync(join(home, "settings.json"))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+// B25r: `memory designate nosuchsector` stored any word. A name that is not `windows` or
+// `macos` must be in the core's machine list; a core that is not running cannot be asked.
+describe("designate checks the Sector against the machine list", () => {
+  function fakeCore(machines: string[]) {
+    return async (): Promise<HcSession> => ({
+      request: (m, p) => {
+        if (m === "hello") return Promise.resolve({ generation: 1 });
+        if (m === "machine.list")
+          return Promise.resolve({
+            machines: machines.map((name) => ({ name })),
+          });
+        throw new Error(`unexpected ${m}`);
+      },
+      close: () => {},
+    });
+  }
+
+  test("a name the core does not know is refused and not stored", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-des-"));
+    try {
+      await expect(
+        designate("nosuchsector", {
+          fleetHome: home,
+          connect: fakeCore(["windows", "macos"]),
+        }),
+      ).rejects.toThrow(
+        "not a known Sector: nosuchsector; the core knows: windows, macos",
+      );
+      expect(existsSync(join(home, "settings.json"))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("a name the core knows is stored", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-des-"));
+    try {
+      await designate("win-box", {
+        fleetHome: home,
+        connect: fakeCore(["windows", "macos", "win-box"]),
+      });
+      const s = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+      expect(s.memory_alpha_sector).toBe("win-box");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("windows and macos are stored without asking a core", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-des-"));
+    try {
+      await designate("windows", {
+        fleetHome: home,
+        connect: () => {
+          throw new Error("the core is not needed for windows or macos");
+        },
+      });
+      const s = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+      expect(s.memory_alpha_sector).toBe("windows");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("without a core a name outside windows and macos is refused", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-des-"));
+    try {
+      await expect(
+        designate("win-box", {
+          fleetHome: home,
+          connect: async () => {
+            throw new HcCoreNotRunningError("none");
+          },
+        }),
+      ).rejects.toThrow("no core is running to check the machine list");
+      expect(existsSync(join(home, "settings.json"))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("the command line refuses an unknown Sector and stores a known one", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-des-"));
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      const io = {
+        out: (l: string) => out.push(l),
+        err: (l: string) => err.push(l),
+        fleetHome: home,
+        connect: fakeCore(["windows", "macos"]),
+      };
+      const failed = await runMemoryCommand(["designate", "nosuchsector"], io);
+      expect(failed).toBe(1);
+      expect(out).toEqual([]);
+      expect(err.join("\n")).toBe(
+        "fleetctl memory: not a known Sector: nosuchsector; the core knows: windows, macos",
+      );
+      expect(await runMemoryCommand(["designate", "windows"], io)).toBe(0);
+      expect(out.join("\n")).toContain("designated Sector: windows");
+      const s = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+      expect(s.memory_alpha_sector).toBe("windows");
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

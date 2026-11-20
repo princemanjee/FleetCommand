@@ -315,4 +315,26 @@ describe("deflector shields", () => {
     ).toBe(0);
     expect(out.join("\n")).toContain("recorded the budget refusal for s2");
   });
+
+  // B24r: with no rank routes the command fails; it does not also say `no changes`.
+  test("a charter with no rank routes fails without `no changes`", async () => {
+    const repo = await repoWithShips([]);
+    process.env.FLEET_HOME = home;
+    const svc = await fakeService();
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runRouteCommand(
+      ["shield", "--dry-run", "--root", repo, "--url", svc.url],
+      {
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+        home,
+      },
+    );
+    expect(code).toBe(1);
+    expect(out.join("\n")).not.toContain("no changes");
+    expect(err.join("\n")).toContain(
+      "the charter has no route for any rank, so no keys",
+    );
+  });
 });
