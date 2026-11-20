@@ -46,6 +46,7 @@ import { runTeardownCommand } from "./teardown-cli.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
 import { runWatchCommand } from "./watch-cli.ts";
+import { runApprovalCommand } from "./approvals.ts";
 
 const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
 
@@ -299,8 +300,35 @@ export function main(
       err,
       home: homedir(),
     });
+  if (
+    args[0] === "ask" ||
+    args[0] === "approve" ||
+    args[0] === "reject" ||
+    args[0] === "wait-approval"
+  ) {
+    if (args[0] === "wait-approval") {
+      const stop = new AbortController();
+      const onStop = () => stop.abort();
+      process.once("SIGINT", onStop);
+      process.once("SIGTERM", onStop);
+      return runApprovalCommand(args[0], args.slice(1), {
+        out,
+        err,
+        home: homedir(),
+        signal: stop.signal,
+      }).finally(() => {
+        process.off("SIGINT", onStop);
+        process.off("SIGTERM", onStop);
+      });
+    }
+    return runApprovalCommand(args[0], args.slice(1), {
+      out,
+      err,
+      home: homedir(),
+    });
+  }
   out(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls|show|set (or project ...) | source add|set|ls|show|rm | agent join|set|list|rm|lead|card | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json|--schema] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | run --secret <name> -- <program> | api <url> --secret <name> | git --secret <name> -- <git args> | sector ls [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | lint skills [folder|file] | dev gate 1 | dev gate 2 [--window S] | dev zero-token [--class C] [--window S] | ship launch <sprint-id> [--class C] [--budget USD] [--captain] | ship signoff <sprint-id> <words> | ship land <sprint-id> | ship ls [--json] | ship show <sprint-id> | ship merge <task> | ship report <state> <line> [--ship <sprint-id>] [--key <slug>] | fighter launch|accept|ls|reservations | fleet ls [--json] | route status|detect|start|stop|sync|use|harden|tunnel|provider|complete|shield|refused|resolve|prove | spend [--ship <sprint-id>] [--json] | wake ls|hook|deliver | captain start|stop|send|ack <sprint-id> | pr create --task <id>|--ship <id> | pr verify|approve|merge --task <id>|--ship <id> | hq [--class C] [--model M] [--cwd DIR] [--json] | gate status [--json] | gate run <task> | report daily [--date D] [--json] | usage [--since D] [--json] | stats [--json] | say <to> <text> | thread <id> | mailbox inbox|ack|view | memory status [--json]|designate|adopt|hub start|writer claim|release|file report|file decision|hooks install --harness H|conduit create|ls|rm|route|sitrep|file|search|queue|flush|backup [--json] (any command in another fleet: fleetctl --fleet <sector> <command>)",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls|show|set (or project ...) | source add|set|ls|show|rm | agent join|set|list|rm|lead|card | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | bearings [--json|--schema] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | run --secret <name> -- <program> | api <url> --secret <name> | git --secret <name> -- <git args> | sector ls [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status | lint agents [file] | lint skills [folder|file] | dev gate 1 | dev gate 2 [--window S] | dev zero-token [--class C] [--window S] | ship launch <sprint-id> [--class C] [--budget USD] [--captain] | ship signoff <sprint-id> <words> | ship land <sprint-id> | ship ls [--json] | ship show <sprint-id> | ship merge <task> | ship report <state> <line> [--ship <sprint-id>] [--key <slug>] | fighter launch|accept|ls|reservations | fleet ls [--json] | route status|detect|start|stop|sync|use|harden|tunnel|provider|complete|shield|refused|resolve|prove | spend [--ship <sprint-id>] [--json] | wake ls|hook|deliver | captain start|stop|send|ack <sprint-id> | pr create --task <id>|--ship <id> | pr verify|approve|merge --task <id>|--ship <id> | hq [--class C] [--model M] [--cwd DIR] [--json] | gate status [--json] | gate run <task> | report daily [--date D] [--json] | usage [--since D] [--json] | stats [--json] | say <to> <text> | thread <id> | mailbox inbox|ack|view | memory status [--json]|designate|adopt|hub start|writer claim|release|file report|file decision|hooks install --harness H|conduit create|ls|rm|route|sitrep|file|search|queue|flush|backup [--json] | ask <prompt> | approve <id> | reject <id> | wait-approval <id> (any command in another fleet: fleetctl --fleet <sector> <command>)",
   );
   return args.length === 0 ? 0 : 1;
 }

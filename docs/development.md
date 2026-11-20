@@ -763,3 +763,16 @@ Commands: `fleetctl memory sitrep [--json]` (the Subspace Sitrep: the hub's `mem
 `memory backup status [--json]` asks the destination itself for its last complete copy (falling back to the recorded one, marked `destination_reachable: false`). `memory backup schedule <hours>|off|show` sets the schedule (use 12 or less to keep a copy under a day old); the watcher runs the due backup, so `fleetctl watch` must be running on the Sector that holds the archive. No operating-system scheduler is installed.
 
 The check is `bun test test/memory-remote.test.ts test/memory-backup.test.ts`, the same in PowerShell and zsh: a fake hub with the bearer token (also over TLS when `openssl` can make a certificate), an in-process forwarder in place of ssh, a stopped and restarted hub, a sample archive copied to a folder and to a fake destination Sector, cut short and resumed. What these cannot show is a real ssh connection and the real Windows and macOS Sectors; run `fleetctl memory sitrep`, a `memory file` with the hub stopped then started, and `fleetctl memory backup --json` on each machine for that.
+
+## Approvals and questions
+
+Plan task 68 (`src/approvals.ts`). Approval requests and answers are append-only ledger records (`approval.ask`, `approval.decide`), so the event ledger stays the source of truth across terminals and restarts. The repository must be commissioned; running from inside a Commander berth resolves the spacedock root automatically.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl ask <prompt> [--to <agent>] [--from <agent>] [--task <id>] [--cmd <command>] [--reasons <text>] [--json] [--root <path>]` | Open an approval request (`--to` defaults to `admiral`, the Fleet Admiral; `--from` defaults to `FLEET_AGENT`, else the berth name, else `agent`). When addressed to the Fleet Admiral with a task (`--task`, or inferred from the Commander's berth), it also opens a hold (`<task>.D<n>`) in the plan store so the task appears under `decisions` in `fleetctl bearings` and cannot complete until answered. |
+| `fleetctl approve <id> [--by <agent>] [--words <text> \| --note <text>] [--json] [--root <path>]` | Approve an open request (by full id, unique id prefix, or linked hold id), recording who answered and the exact words used verbatim. Releases a linked hold. Prints `approved`. |
+| `fleetctl reject <id> [--by <agent>] [--words <text> \| --note <text>] [--json] [--root <path>]` | Reject an open request, recording who answered and the exact words used verbatim. Releases a linked hold. Prints `rejected`. |
+| `fleetctl wait-approval <id> [--timeout <seconds>] [--poll <ms>] [--json] [--root <path>]` | Block until the request is approved or rejected (through `approve`/`reject`, or by answering a linked hold with `fleetctl hold answer`). Exits 0 on approval, 1 on rejection or error, and 2 on `--timeout`. |
+
+The check is the same command in PowerShell and zsh: `bun test test/approvals.test.ts` (spawns `fleetctl wait-approval` in one process and confirms it stays blocked until `fleetctl approve` — and in another test `fleetctl reject` or `fleetctl hold answer` — runs from a second process).

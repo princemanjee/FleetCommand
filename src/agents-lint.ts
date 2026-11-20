@@ -78,6 +78,10 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   thread: [],
   mailbox: ["inbox", "ack", "view"],
   spend: [],
+  ask: [],
+  approve: [],
+  reject: [],
+  "wait-approval": [],
 };
 
 export interface LintProblem {
