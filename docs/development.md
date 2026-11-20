@@ -350,3 +350,14 @@ After every step except `core` and `events`, `git status --porcelain` must be em
 By default the Commander is a stand-in harness built into the program (`fleetctl dev harness`: idle at once, working for four seconds after each line it is sent, then done), so a gate run costs no model tokens. `--class claude-code` launches the real harness with its cheapest model and the trivial task instead (about a quarter of a minute more); that run ignores a `.remember/` folder at the repository root, which the Fleet Admiral's own Claude Code hooks can write there.
 
 The check (`test/dev-gate.test.ts`) runs the whole gate and expects every step, `events` included, to pass and the gate to exit 0; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 240000 test/dev-gate.test.ts`. The gate itself, the same on both systems: `bun run fleetctl dev gate 1`.
+
+## The watcher
+
+Plan task 48. `fleetctl watch` is one background process that subscribes to herdr-core events and follows the ledger of every registered spacedock, resuming from a saved position. `fleetctl watch` runs it in the foreground (Ctrl-C stops it); `fleetctl watch --background` starts it detached and returns; `fleetctl watch status` and `fleetctl watch stop` ask about it and end it. Its state is in `<fleet home>/watcher/`.
+
+- **One instance.** `watch.pid` is the lock: the process id and a heartbeat (its modified time, touched every 2 s). Taking it runs under the ledger's own lock helper, so two starts at once cannot both win. A second start prints `watcher already running, pid N` and exits 0. A holder whose process is gone, or whose heartbeat is older than 30 s, no longer holds the lock, so a crash or a reboot never blocks the next start.
+- **Ledgers.** Every 500 ms each registered spacedock's `.fleet/ledger/events.jsonl` is read from the saved byte offset, whole lines only. Each valid record is appended to `records.jsonl` as `{spacedock, record}` and then its position is saved in `position.json`, so a stop at any moment, a kill included, loses no record; only a kill between those two steps can repeat one. A spacedock registered while the watcher runs is picked up on the next pass. A ledger that shrank (restored from its mirror) is read again from the start.
+- **Core events.** The stream of `src/herdr/events.ts` (see Event subscription) is written to `core-events.jsonl`. With no core running the watcher retries every 3 s and keeps following the ledgers; it never starts a core. `HC_SESSION` picks the session.
+- On Windows `watch stop` ends the process outright (no signal handler runs there); the next start sees the dead process and takes the lock.
+
+The check is `bun test test/watch.test.ts`, the same in PowerShell and zsh. It starts real watcher processes against throwaway repositories and a throwaway fleet home: starting twice leaves one process, and stopping (and killing) and restarting handles every record once, none lost.

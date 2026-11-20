@@ -1,0 +1,333 @@
+// `fleetctl watch` (plan task 48): one background process that subscribes to herdr-core
+// events and follows the ledger of every registered spacedock, resuming from a saved
+// position. State lives in `<fleet home>/watcher/`:
+//   watch.pid       the single-instance lock: JSON {pid, token, started}; its mtime is the
+//                   heartbeat. A holder whose process is gone, or whose heartbeat is older
+//                   than STALE_MS, no longer holds it. Taking it runs under the ledger's own
+//                   lock helper, so two starts at once cannot both win.
+//   position.json   for each ledger, the byte offset just past the last record handled.
+//   records.jsonl   each handled ledger record, {spacedock, record}.
+//   core-events.jsonl  each herdr-core change the watcher saw.
+// A record is handled (appended to records.jsonl) before its position is saved, so a stop at
+// any moment, killed included, loses no record; only a kill between the two steps can repeat
+// one. A ledger that shrank (restored from its mirror) is read again from the start.
+// Standard library only.
+import { randomUUID } from "node:crypto";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { HcError } from "./herdr/client.ts";
+import { subscribeEvents } from "./herdr/events.ts";
+import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
+import {
+  ledgerPath,
+  type LedgerRecord,
+  parseLedgerLine,
+  withLedgerLock,
+} from "./ledger.ts";
+import { joinPath, type Platform } from "./paths.ts";
+
+const PLAT = { platform: process.platform as Platform };
+export const STALE_MS = 30_000;
+
+export interface WatcherPaths {
+  dir: string;
+  pid: string;
+  position: string;
+  records: string;
+  coreEvents: string;
+}
+
+export function watcherPaths(fleetHome: string): WatcherPaths {
+  const dir = joinPath(PLAT, fleetHome, "watcher");
+  const f = (n: string) => joinPath(PLAT, dir, n);
+  return {
+    dir,
+    pid: f("watch.pid"),
+    position: f("position.json"),
+    records: f("records.jsonl"),
+    coreEvents: f("core-events.jsonl"),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Single-instance lock
+
+interface PidBody {
+  pid: number;
+  token: string;
+  started: string;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+function readPid(file: string): PidBody | undefined {
+  try {
+    const b = JSON.parse(readFileSync(file, "utf8")) as PidBody;
+    return typeof b.pid === "number" && typeof b.token === "string"
+      ? b
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The running watcher, or undefined when none holds the lock. */
+export function runningWatcher(paths: WatcherPaths): PidBody | undefined {
+  const b = readPid(paths.pid);
+  if (b === undefined) return undefined;
+  try {
+    const fresh = Date.now() - statSync(paths.pid).mtimeMs < STALE_MS;
+    return pidAlive(b.pid) && fresh ? b : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Take the lock; returns its token, or the holder when another watcher runs. */
+export async function acquireWatcher(
+  paths: WatcherPaths,
+): Promise<{ token: string } | { heldBy: PidBody }> {
+  mkdirSync(paths.dir, { recursive: true });
+  return withLedgerLock(paths.pid, {}, () => {
+    const holder = runningWatcher(paths);
+    if (holder !== undefined) return { heldBy: holder };
+    const token = randomUUID();
+    const body: PidBody = {
+      pid: process.pid,
+      token,
+      started: new Date().toISOString(),
+    };
+    writeFileSync(paths.pid, JSON.stringify(body));
+    return { token };
+  });
+}
+
+function ownsLock(paths: WatcherPaths, token: string): boolean {
+  return readPid(paths.pid)?.token === token;
+}
+
+function releaseWatcher(paths: WatcherPaths, token: string): void {
+  if (!ownsLock(paths, token)) return;
+  try {
+    unlinkSync(paths.pid);
+  } catch {
+    // already gone
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Saved position
+
+type Positions = Record<string, number>;
+
+export function readPositions(file: string): Positions {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (v === null || typeof v !== "object" || Array.isArray(v)) return {};
+    const out: Positions = {};
+    for (const [k, n] of Object.entries(v as Record<string, unknown>))
+      if (typeof n === "number" && n >= 0) out[k] = n;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writePositions(file: string, p: Positions): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(p, null, 1));
+  renameSync(tmp, file);
+}
+
+function readFrom(file: string, offset: number, size: number): Buffer {
+  const buf = Buffer.alloc(size - offset);
+  const fd = openSync(file, "r");
+  try {
+    let got = 0;
+    while (got < buf.length) {
+      const n = readSync(fd, buf, got, buf.length - got, offset + got);
+      if (n === 0) break;
+      got += n;
+    }
+    return buf.subarray(0, got);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The watcher
+
+export interface WatchOptions {
+  fleetHome?: string;
+  /** How often the ledgers are read. Default 500 ms. */
+  pollMs?: number;
+  /** Called for each ledger record handled, before its position is saved. */
+  onRecord?: (spacedock: string, record: LedgerRecord) => void;
+  /** Called with a line of progress; default none. */
+  log?: (line: string) => void;
+  /** How to reach the core for events; `null` follows the ledgers only. */
+  connect?: ConnectOptions | null;
+  /** Wait between attempts to reach the core. Default 3000 ms. */
+  coreRetryMs?: number;
+  signal?: AbortSignal;
+}
+
+export type WatchResult = { ok: true } | { ok: false; heldBy: number };
+
+/** One pass over every registered spacedock's ledger. Returns how many records were handled. */
+export function pollLedgers(
+  paths: WatcherPaths,
+  o: Pick<WatchOptions, "fleetHome" | "onRecord" | "log">,
+): number {
+  const positions = readPositions(paths.position);
+  let handled = 0;
+  for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+    const file = ledgerPath(s.path);
+    let size: number;
+    try {
+      size = statSync(file).size;
+    } catch {
+      continue;
+    }
+    let offset = positions[file] ?? 0;
+    if (size < offset) {
+      o.log?.(`ledger ${file} shrank; reading it again from the start`);
+      offset = 0;
+    }
+    if (size === offset) continue;
+    const chunk = readFrom(file, offset, size);
+    // Only whole lines: a record still being written is picked up next time.
+    const end = chunk.lastIndexOf(0x0a) + 1;
+    if (end === 0) continue;
+    let at = 0;
+    while (at < end) {
+      const nl = chunk.indexOf(0x0a, at);
+      const line = chunk.subarray(at, nl).toString("utf8");
+      at = nl + 1;
+      if (line.trim() !== "") {
+        const r = parseLedgerLine(line);
+        if (r.ok) {
+          o.onRecord?.(s.name, r.record);
+          handled += 1;
+        } else o.log?.(`skipped an invalid line in ${file}: ${r.reason}`);
+      }
+      positions[file] = offset + at;
+      writePositions(paths.position, positions);
+    }
+  }
+  return handled;
+}
+
+async function followCore(
+  paths: WatcherPaths,
+  o: WatchOptions,
+  signal: AbortSignal,
+): Promise<void> {
+  if (o.connect === null) return;
+  while (!signal.aborted) {
+    try {
+      const gen = subscribeEvents({
+        connect: () => connectHc(o.connect ?? undefined),
+        signal,
+      });
+      for await (const item of gen) {
+        appendFileSync(
+          paths.coreEvents,
+          `${JSON.stringify({ ts: new Date().toISOString(), item })}\n`,
+        );
+      }
+    } catch (e) {
+      o.log?.(
+        `core events: ${e instanceof Error ? e.message : String(e)}; retrying`,
+      );
+      if (!(e instanceof HcError) && !(e instanceof Error)) throw e;
+    }
+    if (signal.aborted) return;
+    await sleep(o.coreRetryMs ?? 3000, undefined, { signal }).catch(() => {});
+  }
+}
+
+/** Run the watcher until `signal` aborts or another watcher takes over the lock. */
+export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
+  const paths = watcherPaths(o.fleetHome ?? getFleetHome());
+  const got = await acquireWatcher(paths);
+  if ("heldBy" in got) return { ok: false, heldBy: got.heldBy.pid };
+  const { token } = got;
+  const stop = new AbortController();
+  o.signal?.addEventListener("abort", () => stop.abort(), { once: true });
+  const sink = (name: string, record: LedgerRecord) => {
+    appendFileSync(
+      paths.records,
+      `${JSON.stringify({ spacedock: name, record })}\n`,
+    );
+    o.onRecord?.(name, record);
+  };
+  const core = followCore(paths, o, stop.signal);
+  let lastBeat = 0;
+  try {
+    while (!stop.signal.aborted) {
+      pollLedgers(paths, { ...o, onRecord: sink });
+      if (Date.now() - lastBeat > 2000) {
+        if (!ownsLock(paths, token)) {
+          o.log?.("the watcher lock was taken over; stopping");
+          break;
+        }
+        const now = new Date();
+        utimesSync(paths.pid, now, now);
+        lastBeat = Date.now();
+      }
+      await sleep(o.pollMs ?? 500, undefined, { signal: stop.signal }).catch(
+        () => {},
+      );
+    }
+  } finally {
+    stop.abort();
+    await core.catch(() => {});
+    releaseWatcher(paths, token);
+  }
+  return { ok: true };
+}
+
+/** Ask the running watcher to stop and wait for it; returns false when none was running. */
+export async function stopWatcher(
+  fleetHome: string,
+  timeoutMs = 10_000,
+): Promise<boolean> {
+  const paths = watcherPaths(fleetHome);
+  const holder = runningWatcher(paths);
+  if (holder === undefined) return false;
+  try {
+    process.kill(holder.pid, "SIGTERM");
+  } catch {
+    // already gone
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (pidAlive(holder.pid) && Date.now() < deadline) await sleep(50);
+  if (pidAlive(holder.pid)) process.kill(holder.pid, "SIGKILL");
+  // A killed watcher cannot remove its lock; its process is gone, so the lock is stale.
+  if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
+    releaseWatcher(paths, holder.token);
+  return true;
+}
