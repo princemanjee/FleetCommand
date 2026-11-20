@@ -645,3 +645,13 @@ Plan task 87. Memory Alpha is the one MemPalace archive for every fleet, held in
 - `fleetctl memory status [--json]` shows the designated Sector, the archive's path, the one hub (checked with `GET /healthz`, which needs no token) and the Star Sectors and Decks.
 
 The check is `bun test test/memory-alpha.test.ts` against a sample archive and a fake hub on a local port, the same in PowerShell and zsh. `MEMORY_ALPHA_LIVE_HEALTH=http://<hub>:8765 bun test test/memory-alpha.test.ts` adds one read-only call to the real `/healthz`.
+
+## Rank routes and key provisioning
+
+Plan task 83 (`src/route-sync.ts`). `fleetctl route sync [--dry-run] [--root <path>] [--url <address>] [--json]` makes StarFleet Command match the charter. For each of Captain, Commander and Lieutenant that has a route in the charter's `[routes]`, it creates one combo `fleet-<rank>` (a route may be one model or a comma-separated fallback chain). For each launched Ship it creates one API key per rank, `fleet-<sprint>-<rank>`, allowed only that rank's combo (`allowedModels`). The Vice Admiral calls no model and the First Mate's route is the Fleet Admiral's, so neither gets one. A rank with no route is reported and the command exits 1.
+
+- The key value is returned once by the service and goes to the secret store under `starfleet-key-<sprint>-<rank>` (kind `key`), never to a file, label or ledger record. A key that exists in the service with no value in the store is reported (revoke it there and sync again).
+- Repeatable: it lists the combos and keys, changes only the difference (a combo with other models, a key allowed more than its combo) and a second sync, or `--dry-run`, prints `no changes`. `--dry-run` writes nothing, on the service or in the store.
+- It talks to the management API at `/api/combos` and `/api/keys` (the address from `settings.json`, as `route status`); a secret named `starfleet-admin`, if the fleet has one, is sent as the bearer token. The shapes of the two endpoints follow the fake in `test/route-sync.test.ts`; they have not been checked against a real OmniRoute, so a real run may need small changes to those field names.
+
+The check is `bun test test/route-sync.test.ts`, the same in PowerShell and zsh: a fake service on a local port and a fake value store, two launched Ships in a scratch repository, a sync, a dry run reporting no changes, repair of drift, and a search of the fleet home for the key value.

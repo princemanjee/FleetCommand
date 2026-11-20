@@ -19,9 +19,10 @@ import {
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { type SectorCommandOptions, withClient } from "./sector.ts";
 import { sectorOf } from "./verify-sectors.ts";
+import { syncRoutes } from "./route-sync.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--json] | route detect [--json] | route start [--on <sector>] [--program <path>] [-- <args...>] | route stop [--on <sector>]";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--json] | route detect [--json] | route start [--on <sector>] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json]";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -171,6 +172,8 @@ interface Flags {
   sector?: string;
   on?: string;
   program?: string;
+  dryRun?: boolean;
+  root?: string;
   rest: string[];
   error?: string;
 }
@@ -188,12 +191,14 @@ function parseFlags(args: string[]): Flags {
     else if (a === "--url" || a.startsWith("--url=")) f.url = take("--url");
     else if (a === "--sector" || a.startsWith("--sector="))
       f.sector = take("--sector");
+    else if (a === "--dry-run") f.dryRun = true;
+    else if (a === "--root" || a.startsWith("--root=")) f.root = take("--root");
     else if (a === "--on" || a.startsWith("--on=")) f.on = take("--on");
     else if (a === "--program" || a.startsWith("--program="))
       f.program = take("--program");
     else f.error = `unknown option ${a}`;
   }
-  for (const k of ["url", "sector", "on", "program"] as const)
+  for (const k of ["url", "sector", "on", "program", "root"] as const)
     if (k in f && (f[k] === undefined || f[k] === ""))
       f.error = `--${k} needs a value`;
   return f;
@@ -317,6 +322,28 @@ async function runStop(f: Flags, o: RouteCommandOptions): Promise<number> {
   });
 }
 
+async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
+  const r = await syncRoutes({
+    root: f.root,
+    url: f.url,
+    sector: f.sector,
+    dryRun: f.dryRun === true,
+    fetch: o.fetch,
+    home: o.home,
+    env: o.env,
+  });
+  if (f.json) o.out(JSON.stringify(r));
+  else {
+    for (const c of r.changes)
+      o.out(
+        `${r.applied ? "" : "would "}${c.action} ${c.kind} ${c.name} (${c.detail})`,
+      );
+    if (r.changes.length === 0) o.out("no changes");
+    for (const p of r.problems) o.err(p);
+  }
+  return r.problems.length > 0 ? 1 : 0;
+}
+
 /** Run one `route` command; returns the exit code. */
 export async function runRouteCommand(
   args: string[],
@@ -334,6 +361,14 @@ export async function runRouteCommand(
     if (verb === "detect") return await runDetect(f, o);
     if (verb === "start") return await runStart(f, o);
     if (verb === "stop") return await runStop(f, o);
+    if (verb === "sync") {
+      try {
+        return await runSync(f, o);
+      } catch (e) {
+        o.err(`fleetctl route sync: ${(e as Error).message}`);
+        return 1;
+      }
+    }
   } catch (e) {
     if (e instanceof HcError) {
       o.err(`fleetctl route: ${e.message}`);
