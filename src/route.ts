@@ -45,9 +45,10 @@ import { syncRoutes } from "./route-sync.ts";
 import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
 import { runLocalCommand } from "./local-models.ts";
+import { addressForAgent, taskUsage } from "./launch-route.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -244,6 +245,7 @@ interface Flags {
   dataDir?: string;
   listen?: string;
   shared: boolean;
+  task?: string;
   rotate: boolean;
   ship?: string;
   rank?: string;
@@ -285,6 +287,7 @@ function parseFlags(args: string[]): Flags {
       f.dataDir = take("--data-dir");
     else if (a === "--listen" || a.startsWith("--listen="))
       f.listen = take("--listen");
+    else if (a === "--task" || a.startsWith("--task=")) f.task = take("--task");
     else if (a === "--shared") f.shared = true;
     else if (a === "--rotate") f.rotate = true;
     else if (a.startsWith("--")) f.error = `unknown option ${a}`;
@@ -302,6 +305,7 @@ function parseFlags(args: string[]): Flags {
     "root",
     "ship",
     "rank",
+    "task",
   ] as const)
     if (k in f && (f[k] === undefined || f[k] === ""))
       f.error = `--${k === "dataDir" ? "data-dir" : k} needs a value`;
@@ -338,7 +342,7 @@ async function withCore<T>(
 }
 
 /** The live terminal that carries the forwarded port to a Sector's StarFleet Command. */
-async function findTunnel(
+export async function findTunnel(
   client: HcClient,
   sector: string,
 ): Promise<{ address: string; port: number } | null> {
@@ -354,6 +358,31 @@ async function findTunnel(
       return { address: t.address, port: Number(l[TUNNEL_PORT_LABEL]) };
   }
   return null;
+}
+
+/** The forwarded port to a Sector's StarFleet Command: the one that is open, or a new one. */
+export async function ensureTunnel(
+  client: HcClient,
+  sector: string,
+  server: string,
+): Promise<{ address: string; port: number; reused: boolean }> {
+  const found = await findTunnel(client, sector);
+  if (found !== null) return { ...found, reused: true };
+  let port = 0;
+  const t = await openTunnel(
+    client,
+    { server, model: "", keyName: "", on: sector },
+    {
+      extraLabels: (p) => {
+        port = p;
+        return {
+          [TUNNEL_SERVICE_LABEL]: ROLE_VALUE,
+          [TUNNEL_PORT_LABEL]: String(p),
+        };
+      },
+    },
+  );
+  return { address: t.address, port, reused: false };
 }
 
 function remoteLoopbackUrl(r: Route): string {
@@ -663,44 +692,68 @@ async function runTunnel(f: Flags, o: RouteCommandOptions): Promise<number> {
       );
       return 0;
     }
-    const found = await findTunnel(client, sector);
-    let address: string;
-    let port: number;
-    if (found !== null) {
-      ({ address, port } = found);
-    } else {
-      let opened = 0;
-      const t = await openTunnel(
-        client,
-        { server: route.url, model: "", keyName: "", on: sector },
-        {
-          extraLabels: (p) => {
-            opened = p;
-            return {
-              [TUNNEL_SERVICE_LABEL]: ROLE_VALUE,
-              [TUNNEL_PORT_LABEL]: String(p),
-            };
-          },
-        },
-      );
-      address = t.address;
-      port = opened;
-    }
+    const { address, port, reused } = await ensureTunnel(
+      client,
+      sector,
+      route.url,
+    );
     if (f.json)
       o.out(
         JSON.stringify({
           sector,
           tunnel: address,
           port,
-          reused: found !== null,
+          reused,
         }),
       );
     else
       o.out(
-        `${found !== null ? "forwarded port already open" : "opened a forwarded port"} to StarFleet Command in ${sector}: 127.0.0.1:${port}`,
+        `${reused ? "forwarded port already open" : "opened a forwarded port"} to StarFleet Command in ${sector}: 127.0.0.1:${port}`,
       );
     return 0;
   });
+}
+
+/** The requests StarFleet Command served for a task id or a key: the check that a launch was routed. */
+async function runUsage(f: Flags, o: RouteCommandOptions): Promise<number> {
+  if ((f.task === undefined) === (f.key === undefined)) {
+    o.err("name one of --task <id> or --key <secret>");
+    o.err(ROUTE_USAGE);
+    return 1;
+  }
+  const route = resolveRoute({ ...f, home: o.home, env: o.env });
+  const base =
+    route.transport === "ssh"
+      ? (
+          await withCore(o, (client) =>
+            addressForAgent({
+              client,
+              url: f.url,
+              sector: f.sector,
+              home: o.home,
+              env: o.env,
+            }),
+          )
+        ).url
+      : route.url.replace(/\/$/, "");
+  const requests = await taskUsage(
+    base,
+    { task: f.task, key: f.key },
+    { fetch: o.fetch, ...o.secrets, home: o.home, env: o.env },
+  );
+  if (f.json)
+    o.out(
+      JSON.stringify({
+        task: f.task ?? null,
+        key: f.key ?? null,
+        requests: requests.length,
+      }),
+    );
+  else
+    o.out(
+      `${requests.length} request${requests.length === 1 ? "" : "s"} for ${f.task !== undefined ? `task ${f.task}` : `key ${f.key}`}`,
+    );
+  return requests.length > 0 ? 0 : 1;
 }
 
 async function runDetect(f: Flags, o: RouteCommandOptions): Promise<number> {
@@ -941,6 +994,7 @@ export async function runRouteCommand(
         );
       return r.reachable ? 0 : 1;
     }
+    if (verb === "usage") return await runUsage(f, o);
   } catch (e) {
     if (e instanceof HcError) {
       o.err(`fleetctl route: ${e.message}`);

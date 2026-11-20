@@ -37,6 +37,40 @@ export interface TrustPrompt {
   select?: { choice: string; key: string };
 }
 
+/** What a harness needs to send its model requests through StarFleet Command. */
+export interface RoutingInput {
+  /** StarFleet Command's address as reached from the agent's Sector (no trailing slash). */
+  baseUrl: string;
+  /** The API key the requests carry. It goes in the environment only. */
+  key: string;
+  /** The id to tag requests with, as the session header; omit to send none. */
+  task?: string;
+}
+
+/** The environment and arguments that point a harness at StarFleet Command. */
+export interface RoutingLaunch {
+  env: Record<string, string>;
+  extraArgs: string[];
+  /** Whether the harness sends the task id as the session header on every request. */
+  taggedByHeader: boolean;
+}
+
+/** What a supervisor's launch of an agent adds: routing and labels. */
+export interface LaunchRouting {
+  env: Record<string, string>;
+  extraArgs: string[];
+  labels: Record<string, string>;
+}
+
+/** The header StarFleet Command reads as the session of a request; it carries the task id. */
+export const SESSION_HEADER = "X-Session-Id";
+
+/** The environment variable that carries the key to a harness that is routed. */
+export const ROUTE_KEY_ENV = "FLEET_STARFLEET_KEY";
+
+/** The provider id the harness's settings give StarFleet Command. */
+export const STARFLEET_PROVIDER_ID = "starfleet";
+
 /** One harness, as data. */
 export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
@@ -54,6 +88,12 @@ export interface ShipClass {
   env?: Record<string, string>;
   /** Prompts to answer when they show up while the agent starts. */
   trustPrompts: TrustPrompt[];
+  /**
+   * How the harness is pointed at StarFleet Command (plan task 85); a class without it cannot
+   * be routed. A harness that cannot send a custom header says `taggedByHeader: false`, and
+   * its requests are told apart by a key for each task instead.
+   */
+  routing?: (o: RoutingInput, platform?: string) => RoutingLaunch;
   /** Locates the transcripts of a session run in `cwd` (plan task 52). */
   transcripts?: (o: {
     home: string;
@@ -127,6 +167,46 @@ function codexTranscripts(o: {
   };
 }
 
+/** Claude Code: base address, token and the custom-headers variable, all in the environment. */
+function claudeRouting(o: RoutingInput): RoutingLaunch {
+  return {
+    env: {
+      ANTHROPIC_BASE_URL: o.baseUrl,
+      ANTHROPIC_AUTH_TOKEN: o.key,
+      ...(o.task === undefined
+        ? {}
+        : { ANTHROPIC_CUSTOM_HEADERS: `${SESSION_HEADER}: ${o.task}` }),
+    },
+    extraArgs: [],
+    taggedByHeader: o.task !== undefined,
+  };
+}
+
+/** Codex: a provider in `-c` overrides, with the task id as a fixed header and the key in the environment. */
+function codexRouting(
+  o: RoutingInput,
+  platform: string = process.platform,
+): RoutingLaunch {
+  const q = (v: string) => JSON.stringify(v);
+  const p = `model_providers.${STARFLEET_PROVIDER_ID}`;
+  return {
+    env: { [ROUTE_KEY_ENV]: o.key },
+    extraArgs: [
+      `model_provider=${q(STARFLEET_PROVIDER_ID)}`,
+      `${p}.name=${q("StarFleet Command")}`,
+      `${p}.base_url=${q(`${o.baseUrl}/v1`)}`,
+      `${p}.env_key=${q(ROUTE_KEY_ENV)}`,
+      `${p}.wire_api=${q("responses")}`,
+      ...(o.task === undefined
+        ? []
+        : [`${p}.http_headers={ ${q(SESSION_HEADER)} = ${q(o.task)} }`]),
+      "features.shell_snapshot=false",
+      ...(platform === "win32" ? [`windows.sandbox=${q("unelevated")}`] : []),
+    ].flatMap((kv) => ["-c", kv]),
+    taggedByHeader: o.task !== undefined,
+  };
+}
+
 export const SHIP_CLASSES: readonly ShipClass[] = [
   {
     name: "claude-code",
@@ -143,6 +223,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         select: { choice: "Yes, I trust this folder", key: "down" },
       },
     ],
+    routing: claudeRouting,
     transcripts: claudeTranscripts,
   },
   {
@@ -160,6 +241,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         keys: ["enter"],
       },
     ],
+    routing: codexRouting,
     transcripts: codexTranscripts,
   },
 ];

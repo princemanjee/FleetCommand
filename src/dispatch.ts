@@ -19,6 +19,7 @@
 // folder of its first terminal, so a best-effort step afterwards renames the space to the
 // spacedock's name and the tab to the Task's title (see WindowNamer).
 // Standard library only.
+import type { RoutingResolver } from "./launch-route.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import {
@@ -110,6 +111,8 @@ export interface DispatchInput {
 }
 
 export interface DispatchDeps {
+  /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
+  routing?: RoutingResolver;
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
@@ -355,6 +358,15 @@ export async function dispatchTask(
   };
 
   try {
+    const routed =
+      deps.routing === undefined
+        ? undefined
+        : await deps.routing({
+            cls: input.shipClass,
+            rank: "commander",
+            ship,
+            task: item.id,
+          });
     launched = await launchAgent(
       client,
       input.shipClass,
@@ -363,14 +375,20 @@ export async function dispatchTask(
         name,
         ...(input.model === undefined ? {} : { model: input.model }),
         message,
-        labels: commanderLabels({
-          task: item.id,
-          ship,
-          spacedock,
-          kind: input.kind,
-          space,
-          tab,
-        }),
+        ...(routed === undefined
+          ? {}
+          : { env: routed.env, extraArgs: routed.extraArgs }),
+        labels: {
+          ...commanderLabels({
+            task: item.id,
+            ship,
+            spacedock,
+            kind: input.kind,
+            space,
+            tab,
+          }),
+          ...routed?.labels,
+        },
         ...(input.readyTimeoutMs === undefined
           ? {}
           : { readyTimeoutMs: input.readyTimeoutMs }),

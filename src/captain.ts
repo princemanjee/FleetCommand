@@ -14,6 +14,7 @@
 // Captain writes to the First Mate's, `.fleet/ledger/inbox/mate-<ship>/`. Each message and each
 // acknowledgement is one ledger record (`captain.message`, `captain.ack`).
 
+import type { RoutingResolver } from "./launch-route.ts";
 import { existsSync } from "node:fs";
 import {
   closeAgent,
@@ -82,6 +83,8 @@ export class CaptainError extends Error {
 }
 
 export interface CaptainDeps {
+  /** Routes the Captain through StarFleet Command (plan task 85). */
+  routing?: RoutingResolver;
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
@@ -374,6 +377,15 @@ export async function startCaptain(
 
   let address: string;
   try {
+    const routed =
+      deps.routing === undefined
+        ? undefined
+        : await deps.routing({
+            cls: input.shipClass,
+            rank: "captain",
+            ship: f.ship.id,
+            task: f.ship.id,
+          });
     const launched = await launchAgent(
       client,
       input.shipClass,
@@ -381,8 +393,9 @@ export async function startCaptain(
         cwd: f.root,
         name,
         ...(input.model === undefined ? {} : { model: input.model }),
-        env: { FLEET_SHIP: f.ship.id },
-        labels,
+        ...(routed === undefined ? {} : { extraArgs: routed.extraArgs }),
+        env: { FLEET_SHIP: f.ship.id, ...routed?.env },
+        labels: { ...labels, ...routed?.labels },
         message,
         ...(input.readyTimeoutMs === undefined
           ? {}

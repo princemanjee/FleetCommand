@@ -1,6 +1,7 @@
 // `fleetctl dispatch <task>` (plan task 45) from the command line. It reaches the core the
 // way `fleetctl agent` does (directly or through `hc connect`, session from HC_SESSION)
 // and never starts one. Standard library only.
+import { makeRouting } from "./launch-route.ts";
 import { AdapterError, findShipClass } from "./adapters.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
@@ -149,6 +150,7 @@ export async function runDispatchCommand(
         // A Commander route that names a local model is checked first: when its server is
         // away the charter says whether the next model is used or the Ship is held.
         routeGate: commanderGate({ home: o.home, probe: o.probe }),
+        routing: makeRouting({ client, home: o.home }),
       },
     );
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);

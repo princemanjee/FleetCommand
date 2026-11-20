@@ -12,6 +12,7 @@
 //   fleet.role=fighter, fleet.rank=lieutenant, fleet.class.
 // The terminal's `parent` is the Commander's terminal.
 
+import type { RoutingResolver } from "./launch-route.ts";
 import { existsSync } from "node:fs";
 import {
   agentState,
@@ -73,6 +74,8 @@ export class FighterError extends Error {
 }
 
 export interface FighterDeps {
+  /** Routes the Lieutenant through StarFleet Command (plan task 85). */
+  routing?: RoutingResolver;
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
@@ -398,6 +401,15 @@ export async function launchFighter(
 
   let address: string;
   try {
+    const routed =
+      deps.routing === undefined
+        ? undefined
+        : await deps.routing({
+            cls: input.shipClass,
+            rank: "lieutenant",
+            ship,
+            task: task.id,
+          });
     const launched = await launchAgent(
       client,
       input.shipClass,
@@ -406,11 +418,13 @@ export async function launchFighter(
         name,
         parent: input.parent,
         ...(input.model === undefined ? {} : { model: input.model }),
+        ...(routed === undefined ? {} : { extraArgs: routed.extraArgs }),
         env: {
           FLEET_TARGET: item.id,
           FLEET_PARENT: input.parent,
+          ...routed?.env,
         },
-        labels,
+        labels: { ...labels, ...routed?.labels },
         message: renderLieutenantBrief({
           plan,
           item,

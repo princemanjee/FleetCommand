@@ -1,6 +1,7 @@
 // `fleetctl fighter launch|accept|ls|reservations` (plan task 107) from the command line. They
 // reach the core the way `fleetctl dispatch` does (directly or through `hc connect`, session from
 // HC_SESSION) and never start one. Standard library only.
+import { makeRouting } from "./launch-route.ts";
 import {
   AdapterError,
   findShipClass,
@@ -249,7 +250,7 @@ export async function runFighterCommand(
           ? {}
           : { readyTimeoutMs: Number(ready) * 1000 }),
       },
-      { home: o.home },
+      { home: o.home, routing: makeRouting({ client, home: o.home }) },
     );
     for (const w of r.warnings) o.err(`fleetctl fighter: ${w}`);
     o.out(

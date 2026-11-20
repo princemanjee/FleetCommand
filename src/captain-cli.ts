@@ -2,6 +2,7 @@
 // reach the core the way `fleetctl fighter` does (directly or through `hc connect`, session from
 // HC_SESSION) and never start one; `send` and `ack` only touch the inbox and the ledger.
 // Standard library only.
+import { makeRouting } from "./launch-route.ts";
 import {
   AdapterError,
   findShipClass,
@@ -224,7 +225,7 @@ export async function runCaptainCommand(
             ? {}
             : { readyTimeoutMs: Number(ready) * 1000 }),
         },
-        { home: o.home },
+        { home: o.home, routing: makeRouting({ client, home: o.home }) },
       );
       for (const w of r.warnings) o.err(`fleetctl captain: ${w}`);
       o.out(
