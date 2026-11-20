@@ -57,6 +57,17 @@ export interface BridgeLog {
   budget?: { shield_usd: number };
   /** Tasks whose branches were merged into the integration branch, in order. */
   merged_tasks?: string[];
+  /** The Captain's terminal while one runs (src/captain.ts); absent when none does. */
+  captain?: CaptainRecord;
+}
+
+export interface CaptainRecord {
+  /** The Captain's terminal address. */
+  terminal: string;
+  /** UTC time the Captain started, ISO 8601. */
+  started_at: string;
+  /** The most Commanders the Captain may have active at once. */
+  dispatch_limit: number;
 }
 
 export interface LogOptions {
@@ -117,6 +128,7 @@ const TOP_KEYS = [
   "active_commanders",
   "budget",
   "merged_tasks",
+  "captain",
 ];
 
 function isTable(v: unknown): v is TomlTable {
@@ -196,6 +208,22 @@ export function validateBridgeLog(data: TomlTable): string[] {
         out.push("budget.shield_usd: a number of dollars above 0");
     }
   }
+  if (data.captain !== undefined) {
+    const c = data.captain;
+    if (!isTable(c)) out.push("captain: expected a table");
+    else {
+      for (const k of Object.keys(c))
+        if (k !== "terminal" && k !== "started_at" && k !== "dispatch_limit")
+          out.push(`captain.${k}: unknown key`);
+      stringKey(c, "terminal", "captain.", out);
+      stringKey(c, "started_at", "captain.", out);
+      if (
+        !Number.isInteger(c.dispatch_limit) ||
+        (c.dispatch_limit as number) < 1
+      )
+        out.push("captain.dispatch_limit: a whole number of at least 1");
+    }
+  }
   return out;
 }
 
@@ -229,6 +257,7 @@ export function serializeBridgeLog(log: BridgeLog): string {
   };
   if (log.budget !== undefined) t.budget = log.budget;
   if (log.merged_tasks !== undefined) t.merged_tasks = log.merged_tasks;
+  if (log.captain !== undefined) t.captain = log.captain;
   const problems = validateBridgeLog(t);
   if (problems.length > 0)
     throw new BridgeLogError(
@@ -405,6 +434,21 @@ export function addMergedTask(
     const have = log.merged_tasks ?? [];
     if (have.includes(task)) return false;
     log.merged_tasks = [...have, task];
+    return true;
+  });
+}
+
+/** Record the running Captain in the Ship's log, or clear it; `found` is false when the Ship has no log. */
+export function setCaptain(
+  root: string,
+  sprint: string,
+  captain: CaptainRecord | undefined,
+  o: LogOptions = {},
+): { found: boolean; changed: boolean; mirrorError?: string } {
+  return change(root, sprint, o, (log) => {
+    if (captain === undefined && log.captain === undefined) return false;
+    if (captain === undefined) delete log.captain;
+    else log.captain = captain;
     return true;
   });
 }

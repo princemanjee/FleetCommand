@@ -10,7 +10,7 @@ import { shipReport, ShipReportError } from "./ship-report.ts";
 import { launchShip, listShips, ShipError } from "./ship.ts";
 import { landShip, signOffShip } from "./ship-land.ts";
 
-const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--repo <path>]
+const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--captain] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]
        fleetctl ship show <sprint-id> [--repo <path>]
        fleetctl ship merge <task> [--repo <path>]
@@ -51,7 +51,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
   const home = io.home ?? homedir();
   try {
     if (sub === "launch") {
-      const p = parse(rest, ["class", "budget", "repo"], []);
+      const p = parse(rest, ["class", "budget", "repo"], ["captain"]);
       if (p.positional.length !== 1) throw new ShipError(USAGE);
       const budget = p.flags.get("budget");
       if (budget !== undefined && !/^\d+(\.\d+)?$/.test(budget as string))
@@ -60,6 +60,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
         home,
         shipClass: p.flags.get("class") as string | undefined,
         budgetUsd: budget === undefined ? undefined : Number(budget),
+        captain: p.flags.has("captain"),
       });
       if (r.mirrorError !== undefined)
         io.err(

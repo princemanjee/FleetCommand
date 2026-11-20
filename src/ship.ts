@@ -44,6 +44,8 @@ export interface LaunchOptions extends PlanOptions {
   shipClass?: string;
   /** Budget shield in dollars; default is the charter's `ship.default_budget_usd`, if any. */
   budgetUsd?: number;
+  /** Give the Ship a Captain although it has fewer Tasks than the charter's big-Ship size. */
+  captain?: boolean;
 }
 
 export interface Launched {
@@ -175,7 +177,7 @@ export async function launchShip(
   if (!made.ok) throw new ShipError(`cannot make ${branch}: ${made.out}`);
   const undoBranch = () => git(root, ["branch", "-D", branch]);
 
-  const small = tasks.length < threshold;
+  const small = tasks.length < threshold && o.captain !== true;
   const first = [...tasks].sort((a, b) => (a.ref ?? 0) - (b.ref ?? 0))[0];
   const log: BridgeLog = {
     schema_version: 1,
@@ -225,6 +227,7 @@ export async function launchShip(
           base: at,
           class: shipClass,
           officer: log.commanding_officer.rank,
+          ...(o.captain === true ? { captain_flag: true } : {}),
           ...(log.budget === undefined
             ? {}
             : { budget_usd: log.budget.shield_usd }),
