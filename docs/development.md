@@ -697,3 +697,17 @@ The check is `bun test test/providers.test.ts`, the same in PowerShell and zsh: 
 Plan task 88. `fleetctl brief render` and `fleetctl dispatch` ask Memory Alpha's hub for the wake-up of the Star Sector of the task's Planet (`POST <hub>/wake-up` with `{"wing": "<star sector>"}`; the answer is the text, or JSON holding `text`) and place it as a block between `--- Subspace Sitrep (begin) ---` and `--- Subspace Sitrep (end) ---` right after the brief's title. MemPalace puts its size at about 600 to 900 tokens. The size estimate (one token per four characters) is written to the ledger as `brief.sitrep` with `task`, `star_sector`, `tokens_estimate` and `chars`. With no hub set up the brief has no block and nothing is said; a hub that cannot be reached leaves the block out, says so on the error stream (a warning in a dispatch), and never stops the work. The hub's wake-up route is an assumption against a fake: it has not been checked against a live MemPalace. Code: `src/sitrep.ts`.
 
 The check is `bun test test/sitrep.test.ts` against a fake hub on a local port, the same in PowerShell and zsh.
+
+## Messaging and mailbox
+
+`src/mailbox.ts` holds messages between agents. A message and an acknowledgement are ledger records (`message.say`, `message.ack`), so the ledger stays the one source of truth. Reads are served by a SQLite index at `.fleet/ledger/mailbox.sqlite` (the standard `node:sqlite` module, bundled with the runtime on both systems). The index is brought up to date from the ledger on every command and rebuilt from the ledger when the file is missing or of another version. The repository must be commissioned. The sender is `--from` or the `FLEET_AGENT` environment variable; `admiral` is the Fleet Admiral's own mailbox. This is separate from the steering inbox above.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl say <to> <text> [--from <agent>] [--thread <id>]` | Send one message. Without `--thread` it starts a thread named by its own id; `--thread` takes a thread id or any message id of it. |
+| `fleetctl thread <id> [--json]` | Every message of a thread, oldest first, each with its state (`new` or `acknowledged`). |
+| `fleetctl mailbox inbox <agent> [--unread] [--json]` | What the agent was sent, each message once, with its state. |
+| `fleetctl mailbox ack <agent> <message-id>...` | Acknowledge messages (a full id or a unique prefix) for their recipient. A second acknowledge succeeds and changes nothing; a message sent to someone else is refused. |
+| `fleetctl mailbox view [--json]` | The Fleet Admiral's view: unread mail for `admiral` and unread of total for every agent. |
+
+The check is the same command in PowerShell and zsh: `bun test test/mailbox.test.ts` (two agents exchange a message; the recipient's inbox shows it once and then as acknowledged).

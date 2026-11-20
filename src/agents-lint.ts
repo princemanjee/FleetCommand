@@ -74,6 +74,9 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   stats: [],
   route: ["status", "detect", "start", "stop"],
   memory: ["status", "designate", "adopt", "hub", "writer"],
+  say: [],
+  thread: [],
+  mailbox: ["inbox", "ack", "view"],
 };
 
 export interface LintProblem {
