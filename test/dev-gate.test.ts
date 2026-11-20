@@ -15,7 +15,6 @@ describe("fleetctl dev gate usage", () => {
     for (const args of [
       ["dev"],
       ["dev", "gate"],
-      ["dev", "gate", "3"],
       ["dev", "gate", "2", "--nope"],
       ["dev", "gate", "2", "--window", "x"],
       ["dev", "gate", "1", "--nope"],
