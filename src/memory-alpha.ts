@@ -25,8 +25,16 @@ import {
   writeFleetSettings,
   type FleetSettings,
 } from "./fleet-home.ts";
+import { createHcClient } from "./herdr/client.ts";
+import {
+  connectHc,
+  HcCoreNotRunningError,
+  type ConnectOptions,
+  type HcSession,
+} from "./herdr/transport.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { childrenOf, readPlan } from "./plan-store.ts";
+import { listSectors } from "./sector.ts";
 import { sectorOf } from "./verify-sectors.ts";
 
 export class MemoryError extends Error {}
@@ -84,6 +92,9 @@ export function patchRecord(
 
 export interface MemoryOptions extends FleetHomeOptions {
   env?: Record<string, string | undefined>;
+  /** How to reach the core for the machine list; default: connectHc. */
+  connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+  connectOptions?: ConnectOptions;
 }
 
 function running(o: MemoryOptions) {
@@ -126,12 +137,48 @@ export function isDesignatedHere(o: MemoryOptions = {}): boolean {
   return loadSettings(o).memory_alpha_sector === localSector(o);
 }
 
-/** Record the designated Sector in this fleet's settings. */
-export function designate(sector: string, o: MemoryOptions = {}): void {
+/** The Sectors every fleet has, named after its two machines. */
+export const BUILTIN_SECTORS = ["windows", "macos"] as const;
+
+/**
+ * Record the designated Sector in this fleet's settings. `windows` and `macos` are stored
+ * without asking anything; any other name must be in the core's machine list (herdr-core's
+ * machines are the only machine list), and a name the core does not know is refused, so a
+ * wrong word never ends up in the settings (B25r). Without a running core a name outside
+ * `windows` and `macos` cannot be checked and is refused too.
+ */
+export async function designate(
+  sector: string,
+  o: MemoryOptions = {},
+): Promise<void> {
   if (sector.startsWith("-"))
     throw new MemoryError(`unknown option: ${sector}`);
   if (!/^[A-Za-z0-9._-]+$/.test(sector))
     throw new MemoryError(`not a Sector name: ${sector}`);
+  if ((BUILTIN_SECTORS as readonly string[]).includes(sector)) {
+    saveRecord(o, {}, sector);
+    return;
+  }
+  let session: HcSession | undefined;
+  try {
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    const { machines } = await listSectors(client);
+    const known = machines.map((m) => m.name);
+    if (!known.includes(sector))
+      throw new MemoryError(
+        `not a known Sector: ${sector}; the core knows: ${known.length === 0 ? "none" : known.join(", ")}`,
+      );
+  } catch (e) {
+    if (e instanceof HcCoreNotRunningError)
+      throw new MemoryError(
+        `not a known Sector: ${sector}; no core is running to check the machine list (windows and macos need none)`,
+      );
+    throw e;
+  } finally {
+    session?.close();
+  }
   saveRecord(o, {}, sector);
 }
 

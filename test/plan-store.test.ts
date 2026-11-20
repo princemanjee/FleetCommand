@@ -108,7 +108,7 @@ describe("plan shape", () => {
       `${T1}.parent: no such item P1.SS1.SH9`,
     ]);
     expect(edit(T1, "parent", "P1")).toEqual([
-      `${T1}.parent: a task belongs under a sprint, not a epic`,
+      `${T1}.parent: a task belongs under a sprint, not an epic`,
     ]);
     expect(edit(T1, "after", ["P1.SS1.SH2.T2"])).toEqual([
       "after: cycle P1.SS1.SH2.T1 -> P1.SS1.SH2.T2 -> P1.SS1.SH2.T1",
@@ -562,9 +562,13 @@ describe("commands", () => {
       expect(r.code).toBe(1);
       expect(r.err[0]).toContain("P1.SS1.SH2 is a sprint, not a task");
     }
+    // B24r: the article follows the level name (`an epic`, not `a epic`).
+    const shown = await fleetctl(repo, "task", "show", "P1");
+    expect(shown.code).toBe(1);
+    expect(shown.err[0]).toContain("P1 is an epic, not a task");
     expect(
       (await fleetctl(repo, "task", "set", "P1", "--title", "x")).err[0],
-    ).toContain("is a epic, not a task");
+    ).toContain("is an epic, not a task");
     expect(
       (await fleetctl(repo, "task", "add", "--level", "epic", "--title", "x"))
         .err[0],

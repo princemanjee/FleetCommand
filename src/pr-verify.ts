@@ -17,6 +17,7 @@ import { approvePullRequest, ForgeError, runGh } from "./forge.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
+  article,
   findItem,
   findRepoRoot,
   type PlanItem,
@@ -69,7 +70,9 @@ export interface PrOptions {
 export function branchOf(item: PlanItem): string {
   if (item.level === "task") return `${BERTH_BRANCH_PREFIX}${item.id}`;
   if (item.level === "sprint") return `${SHIP_BRANCH_PREFIX}${item.id}`;
-  throw new PrVerifyError(`${item.id} is a ${item.level}, not a task or Ship`);
+  throw new PrVerifyError(
+    `${item.id} is ${article(item.level)} ${item.level}, not a task or Ship`,
+  );
 }
 
 function git(cwd: string, args: string[]) {
@@ -571,9 +574,13 @@ function resolveItem(
     throw new PrVerifyError("give exactly one of --task <id> and --ship <id>");
   const item = findItem(requirePlan(root, o), (t.task ?? t.ship) as string);
   if (t.task !== undefined && item.level !== "task")
-    throw new PrVerifyError(`${item.id} is a ${item.level}, not a task`);
+    throw new PrVerifyError(
+      `${item.id} is ${article(item.level)} ${item.level}, not a task`,
+    );
   if (t.ship !== undefined && item.level !== "sprint")
-    throw new PrVerifyError(`${item.id} is a ${item.level}, not a Ship`);
+    throw new PrVerifyError(
+      `${item.id} is ${article(item.level)} ${item.level}, not a Ship`,
+    );
   if (item.pr === undefined)
     throw new PrVerifyError(
       `${item.id} has no pull request; run fleetctl pr create first`,

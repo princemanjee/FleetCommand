@@ -311,7 +311,7 @@ describe("through the command line", () => {
       "no such item: P9",
     );
     expect((await brief(repo, "--task", "P1")).err[0]).toContain(
-      "P1 is a epic, not a task",
+      "P1 is an epic, not a task",
     );
     expect(
       (await brief(repo, "--task", TASK, "--kind", "yolo")).err[0],

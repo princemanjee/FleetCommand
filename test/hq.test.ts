@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHcClient } from "../src/herdr/client.ts";
+import { HcCoreNotRunningError } from "../src/herdr/transport.ts";
 import { findFirstMate, HQ_USAGE, runHqCommand } from "../src/hq.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
 import { main } from "../src/cli.ts";
@@ -28,6 +29,22 @@ describe("fleetctl hq usage and lookup", () => {
       ),
     ).toBe(1);
     expect(err.join("\n")).toBe(HQ_USAGE);
+  });
+
+  // B24r: the no-core failure carries the kind, like `fleetctl recover` and the others do.
+  test("no core running is core_not_running and starts nothing", async () => {
+    const err: string[] = [];
+    const code = await runHqCommand([], {
+      out: () => {},
+      err: (l) => err.push(l),
+      connect: async () => {
+        throw new HcCoreNotRunningError("no herdr-core is running here");
+      },
+      focus: () => undefined,
+      watcher: async () => undefined,
+    });
+    expect(code).toBe(1);
+    expect(err.join("\n")).toMatch(/^fleetctl hq: core_not_running: /);
   });
 
   test("only a live terminal with the First Mate role counts", () => {

@@ -354,13 +354,14 @@ export function validatePlan(value: unknown): string[] {
       if (it.parent !== null)
         out.push(`${at}.parent: expected null for an epic`);
     } else if (li > 0) {
+      const expected = LEVELS[li - 1]!;
       const parent =
         typeof it.parent === "string" ? byId.get(it.parent) : undefined;
       if (parent === undefined)
         out.push(`${at}.parent: no such item ${String(it.parent)}`);
-      else if (parent.level !== LEVELS[li - 1])
+      else if (parent.level !== expected)
         out.push(
-          `${at}.parent: a ${String(it.level)} belongs under a ${LEVELS[li - 1]}, not a ${String(parent.level)}`,
+          `${at}.parent: ${article(String(it.level))} ${String(it.level)} belongs under ${article(expected)} ${expected}, not ${article(String(parent.level))} ${String(parent.level)}`,
         );
     }
   });
@@ -570,6 +571,11 @@ export function findItem(plan: Plan, id: string): PlanItem {
   const it = plan.items.find((i) => i.id === id);
   if (it === undefined) throw new PlanError(`no such item: ${id}`);
   return it;
+}
+
+/** The English article for a level or item name: `an epic`, `a sprint`. */
+export function article(word: string): string {
+  return /^[aeiou]/i.test(word) ? "an" : "a";
 }
 
 export interface ListFilter {

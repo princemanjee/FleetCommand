@@ -225,6 +225,19 @@ describe("fleetctl sector ls", () => {
     expect(JSON.parse(c.err[0] as string).error.kind).toBe("core_not_running");
   });
 
+  // B24r: the plain-text failure names the command and the kind, like the other commands do.
+  test("no core running in plain text is prefixed with the command", async () => {
+    const c = capture();
+    const code = await runSectorCommand(["ls"], {
+      ...c.opts,
+      connect: async () => {
+        throw new HcCoreNotRunningError("none");
+      },
+    });
+    expect(code).toBe(1);
+    expect(c.err[0]).toMatch(/^fleetctl sector ls: core_not_running: /);
+  });
+
   test("bad usage exits 1", async () => {
     const c = capture();
     expect(await runSectorCommand(["nope"], c.opts)).toBe(1);

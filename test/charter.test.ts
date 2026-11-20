@@ -202,6 +202,16 @@ describe("errors name the bad key and what was expected", () => {
   test("text that is not TOML is reported as such", () => {
     expect(problems("schema_version = = 1\n")[0]).toMatch(/^not valid TOML: /);
   });
+
+  // B24r: a single-backslash path (C:\berths\x) is an escape error; the problem names the line.
+  test("a bad escape names the line", () => {
+    const p = problems(
+      'schema_version = 1\n[berth]\nlocation = "C:\\berths\\x"\n',
+    );
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatch(/^not valid TOML: line 3: /);
+    expect(p[0]).toContain("unicode escape");
+  });
 });
 
 describe("fleetctl charter check", () => {

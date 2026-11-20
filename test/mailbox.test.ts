@@ -151,4 +151,21 @@ describe("mailbox", () => {
     expect(recs.data.task).toBe("P1.SS1.SH1.T1");
     expect(recs.data.thread).toBeUndefined();
   });
+
+  // B24r: the recipient is an agent, not a task, so the refusal says so.
+  test("a recipient that is not a task or agent name is refused as such", async () => {
+    const root = sampleRepo();
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await main(
+      ["say", "a b", "hi", "--from", "al", "--root", root],
+      (l) => out.push(l),
+      (l) => err.push(l),
+    );
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err.join("\n")).toContain(
+      'recipient "a b" is not a task or agent name',
+    );
+  });
 });

@@ -978,7 +978,7 @@ export async function runGate4(o: Gate4Options): Promise<number> {
         // the other Sector's fleet home as the designated Sector holding the one hub.
         const hub = memoryHub as FakeMemoryHub;
         const hFwd = hubFwd as LocalForwarder;
-        designate(OTHER_SECTOR, { fleetHome, home: fakeUserHome });
+        await designate(OTHER_SECTOR, { fleetHome, home: fakeUserHome });
         const cur = readFleetSettings(fleetHome);
         if (cur === null) throw new Error("fleet settings missing");
         writeFleetSettings(fleetHome, {
@@ -993,7 +993,7 @@ export async function runGate4(o: Gate4Options): Promise<number> {
           { fleetHome, home: fakeUserHome },
         );
 
-        designate(OTHER_SECTOR, {
+        await designate(OTHER_SECTOR, {
           fleetHome: otherFleetHome,
           home: fakeUserHome,
           platform: OTHER_PLATFORM,

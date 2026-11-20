@@ -17,6 +17,7 @@ import {
   resolveProgram,
 } from "./paths.ts";
 import {
+  article,
   childrenOf,
   findItem,
   findRepoRoot,
@@ -318,7 +319,9 @@ export async function createForItem(
   let shipBranch: string | undefined;
   if (t.task !== undefined) {
     if (item.level !== "task")
-      throw new ForgeError(`${id} is a ${item.level}, not a task`);
+      throw new ForgeError(
+        `${id} is ${article(item.level)} ${item.level}, not a task`,
+      );
     branch = `${BERTH_BRANCH_PREFIX}${id}`;
     body = pullRequestBody(item);
     const ship = shipOf(plan, item);

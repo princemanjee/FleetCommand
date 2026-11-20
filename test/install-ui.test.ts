@@ -418,7 +418,14 @@ describe("fleetctl install ui", () => {
   it("main() wires install ui: the flags, the environment and --json", () => {
     const home = tempDir("home-");
     const fake = fakeHerdrApp(tempDir("fake-herdr-"));
-    const saved = { ...process.env };
+    // Only the variables this test sets are saved and restored; replacing process.env as a
+    // whole would replace the preload's wrapper on it and let later FLEET_HOME values go
+    // unnoted (test/preload.ts).
+    const saved: Record<string, string | undefined> = {
+      HERDR_APP_HOME: process.env.HERDR_APP_HOME,
+      HERDR_APP_PATH: process.env.HERDR_APP_PATH,
+      FLEETCTL_UI_DIR: process.env.FLEETCTL_UI_DIR,
+    };
     try {
       process.env.HERDR_APP_HOME = home;
       process.env.HERDR_APP_PATH = fake.program;
@@ -470,7 +477,9 @@ describe("fleetctl install ui", () => {
       ]);
       expect(json.keys.added).toHaveLength(0);
     } finally {
-      process.env = saved;
+      for (const [name, value] of Object.entries(saved))
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
     }
   });
 });

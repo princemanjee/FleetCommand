@@ -13,7 +13,15 @@ export function parseToml(text: string): TomlTable {
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     // The package appends a source excerpt on later lines; the first line is enough.
-    throw new TomlSyntaxError(message.split("\n")[0] ?? message);
+    let detail = (message.split("\n")[0] ?? message).replace(
+      /^Invalid TOML document: /,
+      "",
+    );
+    // The package names the line; a bare `not valid TOML` tells the user nothing
+    // about where, so the line leads the message (B24r).
+    const src = e as { line?: unknown };
+    if (typeof src.line === "number") detail = `line ${src.line}: ${detail}`;
+    throw new TomlSyntaxError(detail);
   }
 }
 
