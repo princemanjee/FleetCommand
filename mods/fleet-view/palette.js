@@ -12,11 +12,12 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, shared, setShared, keys, run, window as win } from "herdr";
 import {
-  listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openClipboard, openMailbox, openDecisions, openDashboard,
+  listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
   askFirstmateStart,
 } from "./lib.js";
+import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
 import { jumpNextWaiting, openWaiting } from "./attention.js";
 import { actionsFor, refLabel } from "./actions.js";
@@ -53,6 +54,9 @@ export const ACTIONS = [
   { cmd: "shortcuts", title: "Keyboard shortcuts", icon: "list", words: "keys hotkeys help ? cheat sheet", inline: "keys", go: () => openPaletteWith({ mode: "keys" }) },
   { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => import("./tour.js").then((m) => m.startTour()) },
   { cmd: "demo", title: () => (demo() ? "Turn demo off" : "Turn demo on"), icon: "flask", words: "demo sample data preview", go: () => setShared("mp.demo", !demo()) },
+  { cmd: "colors-none", title: "Bridge colours: None (default)", icon: "layout", words: "theme color colour appearance default reset", go: () => applyBridgeColour("none") },
+  { cmd: "colors-nightdrive", title: "Bridge colours: Nightdrive", icon: "layout", words: "theme color colour appearance synthwave purple", go: () => applyBridgeColour("nightdrive") },
+  { cmd: "colors-lcars", title: "Bridge colours: LCARS", icon: "layout", words: "theme color colour appearance starfleet amber orange", go: () => applyBridgeColour("lcars") },
 ];
 const VIEWS = [
   { cmd: "dashboard", title: "Dashboard", icon: "activity", go: goView(openDashboard) },
@@ -67,10 +71,13 @@ const VIEWS = [
   { cmd: "plan-map", title: "Artifacts map", icon: "layers", words: "plan map planets stations ships attack worked on where progress", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "map", at: Date.now() })) },
   { cmd: "plan-tree", title: "Plan breakdown", icon: "layers", words: "epics features sprints tasks work items tree hierarchy", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "tree", at: Date.now() })) },
   { cmd: "settings", title: "Settings", icon: "settings", words: "preferences", key: "ctrl-,", go: () => run("app.settings", {}) },
+  { cmd: "bridge-settings", title: "Bridge settings", icon: "settings", words: "preferences appearance colors colours theme nightdrive lcars", go: goView(openSettings) },
 ];
 // Runs a palette action / view by its command name (Ctrl+K etc. arrive here via notifier.js).
 export function runCommand(c) {
   if (c === "palette") return openPaletteToggle();
+  const cm = /^colors[:=](.+)$/.exec(String(c));
+  if (cm) { applyBridgeColour(cm[1].trim()); return; }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);

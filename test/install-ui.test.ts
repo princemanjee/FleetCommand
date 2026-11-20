@@ -459,6 +459,8 @@ describe("fleetctl install ui", () => {
         "kept",
         "kept",
         "kept",
+        "kept",
+        "kept",
       ]);
       expect(json.keys.added).toHaveLength(0);
     } finally {
@@ -612,7 +614,12 @@ describe("install ui: pure pieces", () => {
         .filter((e) => e.category === "themes")
         .map((e) => e.name)
         .sort(),
-    ).toEqual(["hyper-view-dark.json", "hyper-view-light.json"]);
+    ).toEqual([
+      "fleet-view-lcars.json",
+      "fleet-view-nightdrive.json",
+      "hyper-view-dark.json",
+      "hyper-view-light.json",
+    ]);
     const mod = plan.find((e) => e.category === "mods") as UiCopyEntry;
     expect(mod.to).toBe(
       joinPath(
