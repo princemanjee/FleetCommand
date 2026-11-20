@@ -92,6 +92,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   recall: [],
   search: [],
   board: [],
+  install: ["ui"],
 };
 
 export interface LintProblem {

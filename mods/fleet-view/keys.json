@@ -1,0 +1,21 @@
+{
+  "layout:fleet-view": {
+    "ctrl-k": "fleet-view.palette",
+    "f1": "fleet-view.palette",
+    "f6": "fleet-view.zone-next",
+    "shift-f6": "fleet-view.zone-prev",
+    "ctrl-j": "fleet-view.waiting",
+    "ctrl-shift-up": "fleet-view.project-prev",
+    "ctrl-shift-down": "fleet-view.project-next",
+    "ctrl-shift-e": "fleet-view.focus-sidebar",
+    "ctrl-shift-h": "fleet-view.explorer-machines",
+    "ctrl-shift-g": "fleet-view.explorer-agents",
+    "ctrl-shift-b": "fleet-view.toggle-sidebar",
+    "ctrl-`": "fleet-view.toggle-terminals",
+    "ctrl-shift-d": "fleet-view.dashboard",
+    "ctrl-shift-m": "fleet-view.mailbox",
+    "ctrl-shift-a": "fleet-view.tokens",
+    "ctrl-/": "fleet-view.shortcuts",
+    "ctrl-,": "app.settings"
+  }
+}

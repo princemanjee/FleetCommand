@@ -221,6 +221,8 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/vmimport.js
   - mods/fleet-view/vmview.js
   - mods/fleet-view/workspace.js
+  - themes/hyper-view-dark.json
+  - themes/hyper-view-light.json
 
 ### Other Evaluated Mods
 

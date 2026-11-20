@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { buildArgs, RELEASE_TARGETS } from "./release-targets.ts";
 
 // Build every release artifact into dist/. The Bun executable that runs this
@@ -10,5 +11,14 @@ for (const t of RELEASE_TARGETS) {
     console.error(`release build failed for ${t.target}`);
     process.exit(r.status ?? 1);
   }
+}
+
+// Ship the UI package (layouts, mods, themes) beside the binaries, so
+// `fleetctl install ui` finds it next to the executable it runs from.
+mkdirSync("dist", { recursive: true });
+for (const category of ["layouts", "mods", "themes"]) {
+  if (!existsSync(category)) continue;
+  rmSync(`dist/${category}`, { recursive: true, force: true });
+  cpSync(category, `dist/${category}`, { recursive: true });
 }
 console.log(`built ${RELEASE_TARGETS.length} artifacts in dist/`);
