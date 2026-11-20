@@ -39,6 +39,14 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { createHcClient } from "./herdr/client.ts";
+import {
+  deliverWakes,
+  enqueueWake,
+  pendingCount,
+  wakeFromRecord,
+  wakeQueuePaths,
+} from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
@@ -269,6 +277,28 @@ async function followCore(
   }
 }
 
+/** One delivery pass when wakes are queued; a core that cannot be reached leaves them queued. */
+async function deliverQueued(
+  wakes: ReturnType<typeof wakeQueuePaths>,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null || pendingCount(wakes) === 0) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await deliverWakes(client, wakes);
+    if ("delivered" in r) o.log?.(`delivered ${r.delivered} wake(s)`);
+  } catch (e) {
+    o.log?.(
+      `wake delivery: ${e instanceof Error ? e.message : String(e)}; will retry`,
+    );
+  } finally {
+    session?.close();
+  }
+}
+
 /** Run the watcher until `signal` aborts or another watcher takes over the lock. */
 export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const paths = watcherPaths(o.fleetHome ?? getFleetHome());
@@ -282,13 +312,23 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       paths.records,
       `${JSON.stringify({ spacedock: name, record })}\n`,
     );
+    // An actionable record is queued before its position is saved, like the record itself.
+    const wake = wakeFromRecord(name, record);
+    if (wake !== undefined)
+      enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), wake);
     o.onRecord?.(name, record);
   };
+  const wakes = wakeQueuePaths(o.fleetHome ?? getFleetHome());
   const core = followCore(paths, o, stop.signal);
   let lastBeat = 0;
+  let lastDeliver = 0;
   try {
     while (!stop.signal.aborted) {
       pollLedgers(paths, { ...o, onRecord: sink });
+      if (Date.now() - lastDeliver >= 1000) {
+        lastDeliver = Date.now();
+        await deliverQueued(wakes, o);
+      }
       if (Date.now() - lastBeat > 2000) {
         if (!ownsLock(paths, token)) {
           o.log?.("the watcher lock was taken over; stopping");

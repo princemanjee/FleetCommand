@@ -1,0 +1,259 @@
+// Wake queue and delivery (plan task 50). The watcher classifies each ledger record with the
+// rules in src/wake.ts; an actionable one is appended to a durable queue, and delivery drains
+// the queue into the First Mate's terminal when that terminal is idle. State lives in
+// `<fleet home>/watcher/wake/`:
+//   pending/<id>.json  a wake not yet delivered (written to a temp file and renamed, so a
+//                      reader never sees half a wake)
+//   sent/<id>.json     a wake that has been claimed for delivery
+// Claiming is a rename from pending to sent, which only one caller can win, so the stop hook
+// and the delivery step can never send the same wake twice. A wake is named after its ledger
+// record id, so a record the watcher handles twice (a kill between handling and saving its
+// position) is queued once. If a send fails the claimed wakes go back to pending.
+// Standard library only.
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
+import { agentState, CLASS_LABEL } from "./adapters.ts";
+import type { HcClient } from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import type { LedgerRecord } from "./ledger.ts";
+import { joinPath, type Platform } from "./paths.ts";
+import { REPORT_KIND } from "./report.ts";
+import { classifyWake } from "./wake.ts";
+
+const PLAT = { platform: process.platform as Platform };
+
+/** The `fleet.role` label value that marks the First Mate's terminal. */
+export const FIRST_MATE_ROLE = "first-mate";
+export const ROLE_LABEL = "fleet.role";
+
+export interface WakeEntry {
+  id: string;
+  ts: string;
+  spacedock: string;
+  /** Who reported (the Commander's berth), when known. */
+  actor?: string;
+  state: string;
+  line: string;
+  /** Why the classifier woke: a `WakeReason`. */
+  reason: string;
+}
+
+export interface WakeQueuePaths {
+  dir: string;
+  pending: string;
+  sent: string;
+}
+
+export function wakeQueuePaths(fleetHome: string): WakeQueuePaths {
+  const dir = joinPath(PLAT, fleetHome, "watcher", "wake");
+  return {
+    dir,
+    pending: joinPath(PLAT, dir, "pending"),
+    sent: joinPath(PLAT, dir, "sent"),
+  };
+}
+
+const safeName = (id: string): string => id.replace(/[^A-Za-z0-9._-]/g, "_");
+
+/** The wake a ledger record calls for, or undefined when the rules absorb it. */
+export function wakeFromRecord(
+  spacedock: string,
+  record: LedgerRecord,
+): WakeEntry | undefined {
+  if (record.kind !== REPORT_KIND) return undefined;
+  const state = record.data?.state;
+  const text = record.data?.line;
+  if (typeof state !== "string" || typeof text !== "string") return undefined;
+  const d = classifyWake({ type: "status", line: `${state}: ${text}` });
+  if (d.action !== "wake") return undefined;
+  return {
+    id: record.id,
+    ts: record.ts,
+    spacedock,
+    ...(record.actor === undefined ? {} : { actor: record.actor }),
+    state,
+    line: text,
+    reason: d.reason,
+  };
+}
+
+/** Append a wake to the queue. Returns false when that wake is already queued or sent. */
+export function enqueueWake(paths: WakeQueuePaths, entry: WakeEntry): boolean {
+  mkdirSync(paths.pending, { recursive: true });
+  mkdirSync(paths.sent, { recursive: true });
+  const name = `${safeName(entry.id)}.json`;
+  if (
+    existsSync(joinPath(PLAT, paths.pending, name)) ||
+    existsSync(joinPath(PLAT, paths.sent, name))
+  )
+    return false;
+  const final = joinPath(PLAT, paths.pending, name);
+  const tmp = joinPath(PLAT, paths.pending, `.${name}.${process.pid}.tmp`);
+  writeFileSync(tmp, JSON.stringify(entry));
+  renameSync(tmp, final);
+  return true;
+}
+
+function names(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+      .filter((n) => n.endsWith(".json") && !n.startsWith("."))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+function readEntry(file: string): WakeEntry | undefined {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as WakeEntry;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The queued wakes, oldest first. */
+export function listPending(paths: WakeQueuePaths): WakeEntry[] {
+  const out: WakeEntry[] = [];
+  for (const n of names(paths.pending)) {
+    const e = readEntry(joinPath(PLAT, paths.pending, n));
+    if (e !== undefined) out.push(e);
+  }
+  return out.sort(
+    (a, b) => a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id),
+  );
+}
+
+export function pendingCount(paths: WakeQueuePaths): number {
+  return names(paths.pending).length;
+}
+
+/** Take every queued wake for delivery; only the caller that renames a file gets it. */
+export function claimPending(paths: WakeQueuePaths): WakeEntry[] {
+  mkdirSync(paths.sent, { recursive: true });
+  const got: WakeEntry[] = [];
+  for (const n of names(paths.pending)) {
+    const from = joinPath(PLAT, paths.pending, n);
+    const to = joinPath(PLAT, paths.sent, n);
+    const e = readEntry(from);
+    try {
+      renameSync(from, to);
+    } catch {
+      continue; // another caller claimed it
+    }
+    if (e !== undefined) got.push(e);
+  }
+  return got.sort(
+    (a, b) => a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id),
+  );
+}
+
+/** Put claimed wakes back in the queue after a failed send. */
+export function releaseClaimed(
+  paths: WakeQueuePaths,
+  entries: WakeEntry[],
+): void {
+  for (const e of entries) {
+    const n = `${safeName(e.id)}.json`;
+    try {
+      renameSync(
+        joinPath(PLAT, paths.sent, n),
+        joinPath(PLAT, paths.pending, n),
+      );
+    } catch {
+      // already gone
+    }
+  }
+}
+
+/** One message for a batch of wakes, on a single line. */
+export function formatWakeMessage(entries: WakeEntry[]): string {
+  const items = entries.map((e) => {
+    const who =
+      e.actor === undefined ? e.spacedock : `${e.spacedock}/${e.actor}`;
+    return `${e.state} from ${who}: ${e.line}`;
+  });
+  const head =
+    entries.length === 1
+      ? "Fleet wake: 1 item needs you."
+      : `Fleet wake: ${entries.length} items need you.`;
+  return `${head} ${items.join(" | ")} Run fleetctl recover and fleetctl events to see where things stand.`;
+}
+
+// ---------------------------------------------------------------------------
+// The stop hook (Claude Code)
+
+/**
+ * What `fleetctl wake hook` prints for a Claude Code Stop hook: when wakes are queued it
+ * claims them and answers `{"decision":"block","reason":...}`, which makes Claude Code carry
+ * on with that text instead of stopping, so nothing is typed into the terminal. With nothing
+ * queued it prints nothing and the stop goes ahead.
+ */
+export function stopHookOutput(paths: WakeQueuePaths): string {
+  const got = claimPending(paths);
+  if (got.length === 0) return "";
+  return JSON.stringify({
+    decision: "block",
+    reason: formatWakeMessage(got),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Delivery
+
+export type DeliveryResult =
+  | { delivered: number }
+  | { held: "nothing-queued" | "no-first-mate" | "not-idle" | "hook" };
+
+export interface DeliveryOptions {
+  /**
+   * Leave wakes to the Stop hook while a Claude Code First Mate is working: its hook fires
+   * when the turn ends. Default true. An idle Claude Code session has no turn to end, so it
+   * is typed to like any other harness.
+   */
+  useStopHook?: boolean;
+}
+
+/**
+ * Deliver the queued wakes to the First Mate's terminal (the one labelled
+ * `fleet.role=first-mate`) only while its status is idle; otherwise hold them. A failed
+ * send puts them back.
+ */
+export async function deliverWakes(
+  client: Pick<HcClient, "call">,
+  paths: WakeQueuePaths,
+  o: DeliveryOptions = {},
+): Promise<DeliveryResult> {
+  if (pendingCount(paths) === 0) return { held: "nothing-queued" };
+  const { terminals } = await client.call("terminal.list", {});
+  const mate = terminals.find(
+    (t) => t.labels?.[ROLE_LABEL] === FIRST_MATE_ROLE && t.state !== "finished",
+  );
+  if (mate === undefined) return { held: "no-first-mate" };
+  const state = agentState(mate);
+  if (state !== "idle") {
+    const hook =
+      (o.useStopHook ?? true) &&
+      state === "working" &&
+      mate.labels?.[CLASS_LABEL] === "claude-code";
+    return { held: hook ? "hook" : "not-idle" };
+  }
+  const got = claimPending(paths);
+  if (got.length === 0) return { held: "nothing-queued" };
+  try {
+    // `if: idle` makes the core refuse the text when the status changed since the check.
+    await createTerminalOps(client).send(mate.address, formatWakeMessage(got), {
+      if: "idle",
+    });
+  } catch (e) {
+    releaseClaimed(paths, got);
+    throw e;
+  }
+  return { delivered: got.length };
+}

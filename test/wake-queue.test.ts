@@ -1,0 +1,231 @@
+// Plan task 50: the wake queue and its delivery. A Commander reporting blocked produces one
+// message in the First Mate's terminal within 10 seconds, and a routine working line produces
+// none. The unit tests run against a scripted client; the timing test runs a real watcher and
+// a fake harness as the First Mate in a private core, and skips where there is no `hc`.
+// The same command in PowerShell and zsh: bun test --timeout 120000 test/wake-queue.test.ts
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ShipClass } from "../src/adapters.ts";
+import { CLASS_LABEL, launchAgent } from "../src/adapters.ts";
+import { commission } from "../src/commission.ts";
+import { createHcClient } from "../src/herdr/client.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { appendEvent, type LedgerRecord, makeRecord } from "../src/ledger.ts";
+import {
+  claimPending,
+  deliverWakes,
+  enqueueWake,
+  FIRST_MATE_ROLE,
+  formatWakeMessage,
+  listPending,
+  ROLE_LABEL,
+  stopHookOutput,
+  wakeFromRecord,
+  wakeQueuePaths,
+} from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
+import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-wq-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function report(state: string, line: string): LedgerRecord {
+  return makeRecord({
+    kind: "ship.report",
+    actor: "berth-a",
+    data: { state, line },
+  });
+}
+
+describe("which records queue a wake", () => {
+  test("blocked does; a routine working line does not", () => {
+    expect(wakeFromRecord("p", report("blocked", "no key"))?.state).toBe(
+      "blocked",
+    );
+    expect(wakeFromRecord("p", report("working", "step 2"))).toBeUndefined();
+    expect(
+      wakeFromRecord("p", makeRecord({ kind: "ship.dispatch" })),
+    ).toBeUndefined();
+  });
+});
+
+describe("the queue", () => {
+  const paths = wakeQueuePaths(join(base, "home1"));
+  test("a wake is queued once however often it is appended", () => {
+    const e = wakeFromRecord("p", report("blocked", "x"));
+    if (e === undefined) throw new Error("no wake");
+    expect(enqueueWake(paths, e)).toBe(true);
+    expect(enqueueWake(paths, e)).toBe(false);
+    expect(listPending(paths)).toHaveLength(1);
+  });
+  test("the stop hook claims the queue once and prints the block decision", () => {
+    const out = JSON.parse(stopHookOutput(paths));
+    expect(out.decision).toBe("block");
+    expect(out.reason).toContain("blocked");
+    expect(stopHookOutput(paths)).toBe("");
+    expect(claimPending(paths)).toEqual([]);
+  });
+});
+
+function term(over: Partial<Terminal>): Terminal {
+  return {
+    address: "t1",
+    argv: [],
+    cols: 80,
+    created_ms: 0,
+    cwd: "/",
+    labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+    rows: 24,
+    screen: "exact",
+    state: "live",
+    ...over,
+  } as Terminal;
+}
+
+function scripted(t: Terminal | undefined, failSend = false) {
+  const sent: string[] = [];
+  const client = {
+    // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+    call: (async (method: string, params: any) => {
+      if (method === "terminal.list")
+        return { terminals: t ? [t] : [], hidden_finished: 0, machines: [] };
+      if (method === "terminal.send") {
+        if (failSend) throw new Error("refused");
+        sent.push(params.text);
+        return { turn: 1 };
+      }
+      return {};
+    }) as never,
+  };
+  return { client, sent };
+}
+
+describe("delivery", () => {
+  function queued(name: string) {
+    const paths = wakeQueuePaths(join(base, name));
+    const e = wakeFromRecord("p", report("blocked", "stuck"));
+    if (e) enqueueWake(paths, e);
+    return paths;
+  }
+  test("idle: one message, then nothing more", async () => {
+    const paths = queued("d1");
+    const m = scripted(term({ status: { state: "idle" } as never }));
+    expect(await deliverWakes(m.client, paths)).toEqual({ delivered: 1 });
+    expect(await deliverWakes(m.client, paths)).toEqual({
+      held: "nothing-queued",
+    });
+    expect(m.sent).toHaveLength(1);
+    expect(m.sent[0]).toContain("blocked from p/berth-a: stuck");
+  });
+  test("working: held, and still queued", async () => {
+    const paths = queued("d2");
+    const m = scripted(term({ status: { state: "working" } as never }));
+    expect(await deliverWakes(m.client, paths)).toEqual({ held: "not-idle" });
+    expect(m.sent).toHaveLength(0);
+    expect(listPending(paths)).toHaveLength(1);
+  });
+  test("a working Claude Code First Mate is left to its stop hook", async () => {
+    const paths = queued("d3");
+    const m = scripted(
+      term({
+        status: { state: "working" } as never,
+        labels: { [ROLE_LABEL]: FIRST_MATE_ROLE, [CLASS_LABEL]: "claude-code" },
+      }),
+    );
+    expect(await deliverWakes(m.client, paths)).toEqual({ held: "hook" });
+    expect(m.sent).toHaveLength(0);
+  });
+  test("no First Mate: held; a failed send puts the wake back", async () => {
+    const paths = queued("d4");
+    expect(await deliverWakes(scripted(undefined).client, paths)).toEqual({
+      held: "no-first-mate",
+    });
+    const bad = scripted(term({ status: { state: "idle" } as never }), true);
+    await expect(deliverWakes(bad.client, paths)).rejects.toThrow("refused");
+    expect(listPending(paths)).toHaveLength(1);
+  });
+});
+
+const hc = findHc();
+
+describe.skipIf(hc === undefined)(
+  "a real watcher and a First Mate in a private core (skipped without hc)",
+  () => {
+    let core: PrivateCore;
+    const FAKE = join(import.meta.dir, "fixtures", "fake-harness.mjs");
+    const fake: ShipClass = {
+      name: "fake",
+      description: "test harness",
+      program: process.execPath,
+      args: [FAKE],
+      modelFlag: "--model",
+      cheapModel: "none",
+      trustPrompts: [],
+    };
+    beforeAll(() => {
+      core = startPrivateCore(hc as string);
+    });
+    afterAll(() => core?.stop());
+
+    test("blocked gives one message within 10 seconds; working gives none", async () => {
+      const fleetHome = join(base, "home-live");
+      mkdirSync(fleetHome, { recursive: true });
+      process.env.FLEET_HOME = fleetHome;
+      const repo = join(base, "repo");
+      mkdirSync(repo);
+      spawnSync("git", ["init", "-q"], { cwd: repo });
+      commission(repo);
+
+      const session = await core.connect(60_000);
+      const client = createHcClient(session);
+      await client.hello();
+      const mate = await launchAgent(client, fake, {
+        name: "mate",
+        labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+        readyTimeoutMs: 40_000,
+      });
+      const turn = async (): Promise<number> =>
+        (await client.call("terminal.get", { terminal: mate.address })).turn ??
+        0;
+
+      const stop = new AbortController();
+      const watching = runWatcher({
+        fleetHome,
+        pollMs: 100,
+        connect: { env: core.env },
+        signal: stop.signal,
+      });
+      try {
+        await appendEvent(repo, {
+          kind: "ship.report",
+          actor: "berth-a",
+          data: { state: "working", line: "step 1" },
+        });
+        await sleep(3000);
+        expect(await turn()).toBe(0);
+
+        const t0 = Date.now();
+        await appendEvent(repo, {
+          kind: "ship.report",
+          actor: "berth-a",
+          data: { state: "blocked", line: "needs a key" },
+        });
+        while ((await turn()) < 1 && Date.now() - t0 < 10_000) await sleep(100);
+        expect(await turn()).toBe(1);
+        expect(Date.now() - t0).toBeLessThan(10_000);
+        // Not delivered twice.
+        await sleep(3000);
+        expect(await turn()).toBe(1);
+        expect(listPending(wakeQueuePaths(fleetHome))).toHaveLength(0);
+      } finally {
+        stop.abort();
+        await watching;
+        session.close();
+      }
+    }, 90_000);
+  },
+);
