@@ -84,6 +84,14 @@ export interface PlanItem {
   pr?: string;
   /** Latest verification results on the two machines from the watcher's ledger records. */
   verification?: TaskVerification;
+  /** When the item was added (ISO 8601); items from before this field have none. */
+  created?: string;
+  /** When the item first went to `doing`. */
+  started?: string;
+  /** When the item was set `done`. */
+  completed?: string;
+  /** Why the item is blocked, from `block --reason`; cleared when it leaves `blocked`. */
+  blocked_reason?: string;
   /** Tasks only: the task's number in the plan. */
   ref?: number;
   /** Tasks only: ids of the tasks that must be done first. */
@@ -131,6 +139,10 @@ const BASE_KEYS = [
   "desc",
   "pr",
   "verification",
+  "created",
+  "started",
+  "completed",
+  "blocked_reason",
 ];
 const TASK_KEYS = ["ref", "after", "priority", "hold"];
 
@@ -304,6 +316,9 @@ export function validatePlan(value: unknown): string[] {
     if (typeof it.desc !== "string") out.push(`${at}.desc: expected a string`);
     if (it.pr !== undefined && (typeof it.pr !== "string" || it.pr === ""))
       out.push(`${at}.pr: expected a non-empty string`);
+    for (const k of ["created", "started", "completed", "blocked_reason"])
+      if (it[k] !== undefined && (typeof it[k] !== "string" || it[k] === ""))
+        out.push(`${at}.${k}: expected a non-empty string`);
     if (it.verification !== undefined)
       for (const p of validateVerification(it.verification))
         out.push(`${at}.verification${p}`);
@@ -381,6 +396,8 @@ export interface PlanOptions
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
   strictId?: boolean;
+  /** The clock for the dates an item records (tests). */
+  planNow?: () => Date;
 }
 
 function plat(o: PlanOptions): Platform {
@@ -634,7 +651,10 @@ export async function addItem(
       title: input.title,
       status: input.status ?? "backlog",
       desc: input.desc ?? "",
+      created: (o.planNow?.() ?? new Date()).toISOString(),
     };
+    if (item.status === "doing") item.started = item.created;
+    if (item.status === "done") item.completed = item.created;
     if (input.level === "task") {
       const refs = current.items.flatMap((i) =>
         i.ref === undefined ? [] : [i.ref],
@@ -684,7 +704,14 @@ export async function setItem(
       throw new PlanError("the title must be a single line");
     if (changes.status === "done" && before.status !== "done")
       assertCanComplete(current, before);
-    const next: PlanItem = { ...before };
+    const next: PlanItem =
+      changes.status !== undefined && changes.status !== before.status
+        ? stampStatus(
+            before,
+            changes.status,
+            (o.planNow?.() ?? new Date()).toISOString(),
+          )
+        : { ...before };
     const changed: string[] = [];
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
@@ -703,6 +730,16 @@ export async function setItem(
   });
 }
 
+/** The item with its new status and the dates and reason that status brings. */
+function stampStatus(before: PlanItem, status: Status, at: string): PlanItem {
+  const next: PlanItem = { ...before, status };
+  if (status === "doing" && next.started === undefined) next.started = at;
+  if (status === "done") next.completed = at;
+  else delete next.completed;
+  if (status !== "blocked") delete next.blocked_reason;
+  return next;
+}
+
 /** start, done or block: set the status the verb names. */
 export const VERB_STATUS = {
   start: "doing",
@@ -719,7 +756,7 @@ export async function moveItem(
   root: string,
   id: string,
   verb: StatusVerb,
-  o: PlanOptions = {},
+  o: PlanOptions & { reason?: string } = {},
 ): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
   const status: Status = VERB_STATUS[verb];
   const r = await updatePlan<{
@@ -732,17 +769,41 @@ export async function moveItem(
         "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
       );
     const before = findItem(current, id);
-    if (before.status === status)
+    if (o.reason !== undefined && verb !== "block")
+      throw new PlanError("--reason belongs to block only");
+    if (before.status === status) {
+      // Blocking again with a reason records the reason; anything else changes nothing.
+      if (
+        verb === "block" &&
+        o.reason !== undefined &&
+        before.blocked_reason !== o.reason
+      ) {
+        const again: PlanItem = { ...before, blocked_reason: o.reason };
+        return {
+          plan: {
+            ...current,
+            items: current.items.map((i) => (i.id === id ? again : i)),
+          },
+          result: { item: again, from: before.status, changed: true },
+        };
+      }
       return {
         plan: undefined,
         result: { item: before, from: before.status, changed: false },
       };
+    }
     if (before.status === "done")
       throw new PlanError(
         `${id} is already done; use plan set ${id} --status <status> to reopen it`,
       );
     if (status === "done") assertCanComplete(current, before);
-    const next: PlanItem = { ...before, status };
+    const next: PlanItem = stampStatus(
+      before,
+      status,
+      (o.planNow?.() ?? new Date()).toISOString(),
+    );
+    if (verb === "block" && o.reason !== undefined)
+      next.blocked_reason = o.reason;
     return {
       plan: {
         ...current,

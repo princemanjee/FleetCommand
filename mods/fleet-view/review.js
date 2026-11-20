@@ -10,14 +10,14 @@ import { skeleton, kbd, hoverAction, relTime } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
-import { hp, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN } from "./lib.js";
+import { hp, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN, engineHas } from "./lib.js";
 import { DEMO_MRS, DEMO_PROJECT } from "./demo.js";
 
 const STEP = 400;     // diff lines shown at once
 const R = {};         // review key -> state
 let openKey = null;
 const keyOf = (p, x, l) => `${p.slug}/${x.id}|${l.url}`;
-export const isReviewable = (l) => l.kind === "mr" || l.kind === "pr";
+export const isReviewable = (l) => (l.kind === "mr" || l.kind === "pr") && engineHas("mr", "show");
 
 function load(cx, k, p, l) {
   const old = R[k];
@@ -28,6 +28,7 @@ function load(cx, k, p, l) {
     if (d) s.data = d; else s.err = "No demo data for this link.";
     return;
   }
+  if (!engineHas("mr", "show")) { s.loading = false; s.err = "fleetctl cannot show a merge request yet."; return; }
   cx.spawn(async (cx) => {
     const r = await hp(["mr", "show", l.url], { p: p.slug, as: "ty", json: true }, 90000);
     if (r.ok) { try { s.data = JSON.parse(r.out); } catch { s.err = "hp mr show returned something unexpected."; } }
@@ -422,6 +423,7 @@ export function wtLoad(cx, p, x, scope) {
   const k = wkey(p, x), old = W[k];
   const s = (W[k] = { loading: true, data: null, err: "", sel: 0, limit: STEP, scope: scope ?? old?.scope ?? "all", at: null, input: WI[k] ?? null, ctx: null, local: old?.local ?? [], busy: false, fh: old?.fh ?? null, sh: old?.sh ?? null, showViewed: old?.showViewed ?? false });
   if (demo()) { s.loading = false; s.data = demoDiff(x, s.scope); return s; }
+  if (!engineHas("worktree", "diff")) { s.loading = false; s.err = "fleetctl cannot show a task's diff yet."; return s; }
   cx.spawn(async (cx) => {
     const r = await hp(["worktree", "diff", String(x.id)], { p: p.slug, as: "ty", json: true, scope: s.scope === "uncommitted" ? "uncommitted" : undefined }, 90000);
     if (r.ok) { try { s.data = JSON.parse(r.out); } catch { s.err = "hp worktree diff returned something unexpected."; } }
@@ -455,8 +457,10 @@ function wtSend(host, cx, s, p, x) {
     else {
       const r = await say(p.slug, x.agent || "all", msg, x.id);
       if (!r.ok) { s.busy = false; toast("Comment not sent", r.err, "error"); cx.notify(); return; }
-      const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty" });
-      if (!r2.ok) toast("Not saved as a task note", r2.err, "warning");
+      if (engineHas("task", "note")) {
+        const r2 = await hp(["task", "note", String(x.id), msg], { p: p.slug, as: "ty" });
+        if (!r2.ok) toast("Not saved as a task note", r2.err, "warning");
+      }
       toast("Comment sent", `${x.agent || "the team"} · ${file}:${line}`, "success");
     }
     s.local.push({ file, line, text, by: "ty", ts: new Date().toISOString() });

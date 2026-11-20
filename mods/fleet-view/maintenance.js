@@ -6,7 +6,7 @@
 //    are removed from herdr-core, and chart files of earlier runs are deleted from .gen/.
 // Runs in demo mode too: it only touches real files, never the demo data.
 import { hc, setShared } from "herdr";
-import { hp, parseJson, claimJob, repeat } from "./lib.js";
+import { hp, parseJson, claimJob, repeat, engineHas } from "./lib.js";
 import { sweepGen } from "./charts.js";
 
 const EVERY = 6 * 60 * 60 * 1000;
@@ -31,6 +31,7 @@ async function runOnce(first) {
     extra.terminals = await sweepTerminals().catch(() => 0);
     extra.charts = await sweepGen().catch(() => 0);
   }
+  if (!engineHas("maintain")) return;
   const r = await hp(["maintain"], { json: true }, 180000);
   const res = r.ok ? parseJson(r.out.split("\n").pop()) : null;
   setShared("mp.storage", res ? { ...res, ...extra, ok: true } : { ok: false, err: r.err, at: new Date().toISOString(), ...extra });

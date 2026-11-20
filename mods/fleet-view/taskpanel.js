@@ -154,7 +154,7 @@ export function taskPanel(host, t, tp) {
     h_flex().id("mp-tp-more").size(28).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip("Task actions").child(svg(icon("more")).size(T.icon.toolbar)),
     [
-      { key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) },
+      ...(!engineHas("task", "assign") ? [] : [{ key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) }]),
       ...(!engineHas("task", "rm") ? [] : [{ key: "rm", label: host.tpConfirm === key ? "Click again to delete" : "Delete task", danger: true, lead: iconEl("x", BAD, 13), keepOpen: host.tpConfirm !== key,
         pick: (_e, cx) => {
           if (!isEngineProject(p)) return notHere("Delete task");
@@ -457,7 +457,7 @@ function changesTab(host, t, p, x, w) {
         .child(`No worktree. An agent gets one with hp task start ${x.id} --source <name>: its own branch and folder.`)))
       .when(Boolean(w) && !wtState(p, x), (el) => el.child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(w.branch))
-        .child(button(t, "mp-tp-wt-load", "Show diff", (_e, cx) => { wtLoad(cx, p, x); cx.notify(); }, { small: true }))))
+        .when(engineHas("worktree", "diff"), (el) => el.child(button(t, "mp-tp-wt-load", "Show diff", (_e, cx) => { wtLoad(cx, p, x); cx.notify(); }, { small: true })))))
       .when(Boolean(w) && Boolean(wtState(p, x)), (el) => el.child(worktreeDiff(host, t, p, x))))
     .child(v_flex().gap(4)
       .child(section("Commits & merge requests", links.length))

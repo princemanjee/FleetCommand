@@ -11,8 +11,7 @@ import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
 import {
   ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
-  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach,
-} from "./lib.js";
+  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, } from "./lib.js";
 
 const ENGINE_FORMS = new Set(["project-edit", "project-secrets", "task-add", "task-assign", "agent-new", "message", "source-add", "source-edit"]);
 const FORM_EN = { "project-edit": "Rename", "project-secrets": "Project access", "task-add": "New task", "task-assign": "Reassign", "agent-new": "Add agent", message: "Message", "source-add": "Add source", "source-edit": "Edit source" };
@@ -188,6 +187,7 @@ function spacedockChoices(projects) {
 }
 
 export function openForm(kind, extra = {}) {
+  if (!formAvailable(kind) && !(kind === "vm-attach" && isHerdrSlug(extra?.project))) { toast("Not available yet", "fleetctl has no command for this yet.", "info"); return; }
   const no = formRefusal(kind, extra);
   if (no) { toast(`${FORM_EN[kind] ?? "This"}: not available here`, no, "info"); return; }
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)

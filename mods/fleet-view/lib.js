@@ -267,7 +267,7 @@ export function buildEngineArgs(positional, options = {}) {
 const NO_ENGINE_COMMAND = new Set([
   "lock", "unlock", "limits", "maintain", "install",
   "vm add", "vm set", "vm sudo", "vm password", "vm rm", "vm trust",
-  "project attach", "project detach", "project docs", "project rm",
+  "project attach", "project detach", "project docs",
   "worktree merge", "worktree prune", "worktree diff",
   "mr show", "mr approve", "mr comment",
   "task note", "task assign", "task release", "task handoff", "task rm",
@@ -279,6 +279,9 @@ const engineKey = (positional) => {
   return b !== undefined && NO_ENGINE_COMMAND.has(`${a} ${b}`) ? `${a} ${b}` : null;
 };
 export const engineHas = (...positional) => engineKey(positional) === null;
+// The engine command each form ends in; a form whose command fleetctl does not have is not opened.
+const FORM_COMMAND = { "vm-add": ["vm", "add"], "vm-import": ["vm", "add"], "vm-edit": ["vm", "set"], "vm-sudo": ["vm", "sudo"], "vm-password": ["vm", "password"], "vm-attach": ["project", "attach"], "task-assign": ["task", "assign"] };
+export const formAvailable = (kind) => !FORM_COMMAND[kind] || engineHas(...FORM_COMMAND[kind]);
 export const engineMissing = (positional) => {
   const key = engineKey(positional);
   if (key === null) return null;
@@ -340,10 +343,12 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
     || (a === "secret" && b === "share")
     || (a === "say" && pos.length === 2)
     || a === "usage"
-    || (a === "project" && b === "set");
+    || (a === "project" && (b === "set" || b === "rm"));
   if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
   const { p, as, to } = opts;
-  for (const k of ["p", "as", "reason", "note", "to", "task"]) delete opts[k];
+  // `task block` takes the reason (fleetctl stores it); no other verb here has one.
+  const keepReason = a === "task" && b === "block";
+  for (const k of ["p", "as", "reason", "note", "to", "task"]) if (!(k === "reason" && keepReason)) delete opts[k];
   const call = (words, extra, sd) => ({
     positional: sd && !isLocalFleet(sd.fleet) && opts.fleet === undefined ? ["--fleet", String(sd.fleet), ...words] : words,
     options: { ...opts, ...extra },
@@ -352,6 +357,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   const sd = spacedockOf(p, resolve);
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
   if (a === "usage") return [call(pos, { repo: sd.path }, sd)];
+  // `project rm` is `fleetctl decommission <folder>`: it refuses a berth with unlanded work, and keeps the repository.
+  if (a === "project" && b === "rm") { delete opts.confirm; return [call(["decommission", sd.path], {}, sd)]; }
   if (a === "project") return [call(["spacedock", "set", sd.name], {}, sd)];
   if (a === "say") return [call(["say", to ? String(to) : "all", pos[1]], { ...(as ? { from: as } : {}), root: sd.path }, sd)];
   const who = opts.with ? [String(opts.with)] : (sd.agents ?? []).map((x) => String(x?.name ?? "")).filter(Boolean);
@@ -1046,9 +1053,10 @@ export function normalizePlanItem(item) {
 
 // Derive the fields the screens read from the plan, the berths, the Ship records, the open holds and the
 // readiness report: the plan itself only stores id, level, parent, title, status, desc, ref, after and priority.
-// Dates (created/started/completed), `lease`, `links` and `evidence` have no source in the fleet engine and stay unset,
-// so the screens hide those rows.
-export function buildPlanView(planItems, { ships, berths, holds, health } = {}) {
+// Dates (created/started/completed) and `blocked_reason` are stored by the plan (`task start|done|block --reason`;
+// items from before that have none). `lease` is the live file reservation of the task, `links` its pull request,
+// `evidence` the verification results of the pull request's head, `machine` the Sector of a spacedock on another fleet.
+export function buildPlanView(planItems, { ships, berths, holds, health, reservations, machine } = {}) {
   const items = arr(planItems).filter((x) => x && typeof x === "object");
   const byId = new Map(items.map((x) => [String(x.id), x]));
   const shipRecs = new Map(arr(ships).map((x) => [String(x.sprint), x]));
@@ -1066,6 +1074,7 @@ export function buildPlanView(planItems, { ships, berths, holds, health } = {}) 
   const holdsOf = (id) => openHolds.filter((h) => String(h.gates?.id ?? "") === String(id) || String(h.id) === String(id));
   const unmetAfter = (x) => arr(x.after).filter((d) => byId.get(String(d))?.status !== "done");
   const blockedReason = (x) => {
+    if (x.status === "blocked" && x.blocked_reason) return String(x.blocked_reason);
     const own = x.hold?.prompt;
     if (own) return String(own);
     const h = x.status === "done" ? null : holdsOf(x.id)[0];
@@ -1086,6 +1095,13 @@ export function buildPlanView(planItems, { ships, berths, holds, health } = {}) 
     const out = { ...n, epic: n.level === "epic" ? null : ancestor(n, "epic"), progress: progress(n) };
     const reason = blockedReason(n);
     if (reason) out.blocked_reason = reason;
+    else delete out.blocked_reason;
+    if (n.pr) out.links = [{ url: String(n.pr), kind: "pr", title: "Pull request", ts: n.completed ?? n.started ?? n.created }];
+    const ver = n.verification && typeof n.verification === "object" ? Object.entries(n.verification).filter(([, v]) => v && v !== "none") : [];
+    if (ver.length) out.evidence = ver.map(([k, v]) => `${k}: ${v}`).join(", ");
+    const res = arr(reservations).filter((r) => String(r?.task ?? "") === n.id && r.expires && Date.parse(r.expires) > Date.now());
+    if (res.length) out.lease = { by: String(res[0].owner ?? ""), until: res.map((r) => r.expires).sort().pop() };
+    if (machine) out.machine = String(machine);
     if (berth) {
       out.worktree = { branch: berth.branch, path: berth.path, machine: "", state: berth.state, head: berth.head };
       out.agent = berth.state === "in-use" ? "Commander" : out.agent;
@@ -1269,7 +1285,7 @@ export async function loadProject(slug) {
   const fleet = sd.fleet;
   const extra = (cmd, key, rootOpt) =>
     sd.path ? fleetctlFor(fleet, cmd, { json: true, [rootOpt]: sd.path }, 20000).catch(() => ({ ok: false, json: null })) : Promise.resolve({ ok: false, json: null });
-  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes] = await Promise.all([
+  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes, resvRes] = await Promise.all([
     sd.path ? fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000) : Promise.resolve({ ok: false, json: null }),
     fleetctlFor(fleet, ["spacedock", "show", sd.name], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
     fleetctlFor(fleet, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
@@ -1277,6 +1293,7 @@ export async function loadProject(slug) {
     extra(["berth", "ls"], "berths", "repo"),
     extra(["hold", "list"], "holds", "root"),
     extra(["plan", "health"], "health", "root"),
+    extra(["fighter", "reservations"], "reservations", "repo"),
   ]);
   let rawPlan = planRes.ok && Array.isArray(planRes.json) ? planRes.json : null;
   if (rawPlan === null && sd.path) {
@@ -1289,6 +1306,8 @@ export async function loadProject(slug) {
     berths: berthRes.ok && Array.isArray(berthRes.json) ? berthRes.json : [],
     holds: holdRes.ok && Array.isArray(holdRes.json) ? holdRes.json : [],
     health: healthRes.ok && healthRes.json && typeof healthRes.json === "object" ? healthRes.json : null,
+    reservations: resvRes.ok && Array.isArray(resvRes.json) ? resvRes.json : [],
+    machine: isLocalFleet(fleet) ? "" : fleet,
   });
   const sprints = planItems.filter((x) => x.level === "sprint");
   const { tasks, spaceStations, ships } = view;
@@ -1848,21 +1867,38 @@ export function usageByEngine(report) {
   }
   return out;
 }
-// Provider totals for one spacedock's folder (`fleetctl usage --json --repo <path>`), or null when the call fails.
+// What the spacedock's folder used, by provider (`fleetctl usage --json --under <path> --repo <path>`), with the
+// per-folder totals (`folders`) and the terminals of the fleet (`terminals`, from `agent ls --json`) that
+// `agentUsageFrom` needs to tell the agents apart. Both ride along as hidden properties, so the object still
+// lists only providers. Null when the usage call fails.
 export async function loadUsageByEngine(project) {
-  const r = await hp(["usage"], { ...(isLocalFleet(project?.fleet) ? {} : { fleet: project.fleet }), json: true, repo: project?.path || undefined }, 120000);
-  return r.ok && r.json ? usageByEngine(r.json) : null;
+  const fleet = isLocalFleet(project?.fleet) ? {} : { fleet: project.fleet };
+  const [u, t] = await Promise.all([
+    hp(["usage"], { ...fleet, json: true, repo: project?.path || undefined, under: project?.path || undefined }, 120000),
+    hp(["agent", "ls"], { ...fleet, json: true }, 20000).catch(() => ({ ok: false, json: null })),
+  ]);
+  if (!(u.ok && u.json)) return null;
+  const out = usageByEngine(u.json);
+  Object.defineProperty(out, "folders", { value: arr(u.json.folders), enumerable: false });
+  Object.defineProperty(out, "terminals", { value: t.ok ? arr(t.json) : [], enumerable: false });
+  return out;
 }
 // Local processor, memory and disk (`fleetctl stats --json --path <home>`): the disk is the home folder's, not the app's current folder.
 export const loadLocalStats = () => hp(["stats"], { json: true, path: statsPath() }, 15000);
-// The usage of one agent: its provider's totals, but only when it is the one agent of that provider
-// in the list (the logs do not say which agent wrote what).
-export function agentUsageFrom(byEngine, agents, name) {
+// The usage of one agent: the sessions that ran in the folder of one of its own terminals (its berth), and
+// nothing else. The logs say where a session ran, not who the agent was, so an agent with no terminal in the
+// list, or with no session there, has no figures (null) rather than its provider's totals.
+const folderKey = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+export function agentUsageFrom(usage, agents, name) {
   const a = arr(agents).find((x) => x.name === name);
   if (!a) return null;
   const engine = a.app === "codex" || a.class === "codex" ? "codex" : "claude";
-  if (arr(agents).filter((x) => (x.app === "codex" || x.class === "codex" ? "codex" : "claude") === engine).length !== 1) return null;
-  return byEngine?.[engine] ?? null;
+  const roots = arr(usage?.terminals).filter((t) => String(t?.name ?? "") === name && t?.cwd).map((t) => folderKey(t.cwd));
+  if (!roots.length) return null;
+  const mine = arr(usage?.folders).filter((f) => f?.agent === engine && roots.some((r) => folderKey(f.cwd) === r || folderKey(f.cwd).startsWith(`${r}/`)));
+  if (!mine.length) return null;
+  const sum = (k) => mine.reduce((n, f) => n + (Number(f[k]) || 0), 0);
+  return { engine, input: sum("input"), output: sum("output"), cache_read: sum("cacheRead"), cache_write: sum("cacheWrite"), sessions: sum("sessions"), last: null };
 }
 export const usageTotal = (u) => (u ? (u.input || 0) + (u.output || 0) + (u.cache_read || 0) + (u.cache_write || 0) : 0);
 

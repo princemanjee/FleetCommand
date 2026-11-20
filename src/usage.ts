@@ -3,6 +3,7 @@
 // a model the table does not know is counted in tokens and flagged, not priced.
 import { homedir } from "node:os";
 import { loadCharter } from "./charter.ts";
+import { normalizePath, type Platform, toForwardSlashes } from "./paths.ts";
 import {
   type AgentKind,
   type LogOptions,
@@ -66,6 +67,8 @@ export interface UsageTotals {
   cacheWrite: number;
   tokens: number;
   costUsd: number;
+  /** Session logs that hold usage in this total (only the report's total and its folders count them). */
+  sessions: number;
   /** Models seen with no price in the table; their cost is not in `costUsd`. */
   unpriced: string[];
 }
@@ -75,8 +78,16 @@ export interface UsageDay extends UsageTotals {
   agents: Partial<Record<AgentKind, UsageTotals>>;
 }
 
+/** What one folder's sessions used (`--under`): an agent's berth, or a spacedock's own folder. */
+export interface UsageFolder extends UsageTotals {
+  agent: AgentKind;
+  cwd: string;
+}
+
 export interface UsageReport {
   days: UsageDay[];
+  /** With `under`: the totals of each folder the sessions ran in. */
+  folders?: UsageFolder[];
   total: UsageTotals;
   limits: {
     /** The charter's default Ship budget, when the repository has a charter that sets one. */
@@ -99,8 +110,26 @@ function empty(): UsageTotals {
     cacheWrite: 0,
     tokens: 0,
     costUsd: 0,
+    sessions: 0,
     unpriced: [],
   };
+}
+
+/** Whether `cwd` is `root` or inside it. Case is ignored only where the file system ignores it. */
+export function isUnder(
+  cwd: string,
+  root: string,
+  platform: Platform = process.platform as Platform,
+): boolean {
+  if (cwd === "") return false;
+  const p = { platform, home: "" };
+  const fold = (v: string): string => {
+    const f = toForwardSlashes(normalizePath(v, p)).replace(/\/+$/, "");
+    return platform === "win32" ? f.toLowerCase() : f;
+  };
+  const a = fold(cwd);
+  const b = fold(root);
+  return a === b || a.startsWith(`${b}/`);
 }
 
 function add(t: UsageTotals, r: UsageRow): void {
@@ -115,7 +144,7 @@ function add(t: UsageTotals, r: UsageRow): void {
   } else t.costUsd += c;
 }
 
-function round(t: UsageTotals): UsageTotals {
+function round<T extends UsageTotals>(t: T): T {
   t.costUsd = Math.round(t.costUsd * 1e4) / 1e4;
   return t;
 }
@@ -142,17 +171,25 @@ export interface UsageOptions extends LogOptions {
   day?: string;
   /** Repository whose charter supplies the budget. */
   repo?: string;
+  /** Only sessions that ran in this folder or inside it. */
+  under?: string;
 }
 
 export function buildUsage(o: UsageOptions): UsageReport {
   checkRealDate(o.since);
   checkRealDate(o.day);
   const read = readSessionUsage(o);
+  const inScope = (cwd: string): boolean =>
+    o.under === undefined || isUnder(cwd, o.under, o.platform);
   const rows = read.rows.filter(
     (r) =>
+      inScope(r.cwd) &&
       (o.day === undefined || r.day === o.day) &&
       (o.since === undefined || r.day >= o.since),
   );
+  const folders = new Map<string, UsageFolder>();
+  const sessionsOf = (agent: AgentKind, cwd: string): number =>
+    read.sessions.filter((x) => x.agent === agent && x.cwd === cwd).length;
   const byDay = new Map<string, UsageDay>();
   const total = empty();
   for (const r of rows) {
@@ -169,7 +206,21 @@ export function buildUsage(o: UsageOptions): UsageReport {
     }
     add(a, r);
     add(total, r);
+    if (o.under !== undefined) {
+      const k = `${r.agent}\u0000${r.cwd}`;
+      let f = folders.get(k);
+      if (f === undefined) {
+        f = { ...empty(), agent: r.agent, cwd: r.cwd };
+        folders.set(k, f);
+      }
+      add(f, r);
+    }
   }
+  for (const f of folders.values()) f.sessions = sessionsOf(f.agent, f.cwd);
+  for (const s of read.sessions)
+    if (inScope(s.cwd)) {
+      total.sessions += 1;
+    }
   const days = [...byDay.values()];
   for (const d of days) {
     round(d);
@@ -185,6 +236,9 @@ export function buildUsage(o: UsageOptions): UsageReport {
   }
   return {
     days,
+    ...(o.under === undefined
+      ? {}
+      : { folders: [...folders.values()].map(round) }),
     total,
     limits: {
       shipBudgetUsd: budget,

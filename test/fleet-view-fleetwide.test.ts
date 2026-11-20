@@ -109,10 +109,74 @@ describe("FleetView fleet-wide data (plan task 137)", () => {
       { name: "b", app: "codex", class: "codex" },
       { name: "c", app: "claude", class: "claude-code" },
     ];
-    expect(lib.agentUsageFrom(by, agents, "b")?.input).toBe(50);
-    // Two Claude agents share one provider total: it belongs to neither.
+    // The provider's totals are not an agent's: with no terminal of its own an agent has no figures.
+    expect(lib.agentUsageFrom(by, agents, "b")).toBeNull();
     expect(lib.agentUsageFrom(by, agents, "a")).toBeNull();
     expect(lib.agentUsageFrom(by, agents, "missing")).toBeNull();
+    // Its own figures are the sessions that ran in the folder of its terminal, and in nothing else.
+    const withFolders = Object.defineProperties(
+      { ...by },
+      {
+        terminals: {
+          value: [
+            { name: "a", cwd: "/work/repo/.fleet/spacedock/T1" },
+            { name: "c", cwd: "C:\\work\\repo\\.fleet\\spacedock\\T2" },
+          ],
+        },
+        folders: {
+          value: [
+            {
+              agent: "claude",
+              cwd: "/work/repo/.fleet/spacedock/T1",
+              input: 5,
+              output: 6,
+              cacheRead: 7,
+              cacheWrite: 8,
+              sessions: 2,
+            },
+            {
+              agent: "claude",
+              cwd: "/work/repo/.fleet/spacedock/T1/sub",
+              input: 1,
+              output: 1,
+              cacheRead: 1,
+              cacheWrite: 1,
+              sessions: 1,
+            },
+            {
+              agent: "claude",
+              cwd: "c:/work/repo/.fleet/spacedock/t2",
+              input: 100,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              sessions: 4,
+            },
+            {
+              agent: "claude",
+              cwd: "/work/repo",
+              input: 9999,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              sessions: 9,
+            },
+          ],
+        },
+      },
+    );
+    expect(lib.agentUsageFrom(withFolders, agents, "a")).toMatchObject({
+      input: 6,
+      output: 7,
+      cache_read: 8,
+      cache_write: 9,
+      sessions: 3,
+    });
+    expect(lib.agentUsageFrom(withFolders, agents, "c")).toMatchObject({
+      input: 100,
+      sessions: 4,
+    });
+    expect(lib.agentUsageFrom(withFolders, agents, "b")).toBeNull();
     expect(lib.usageByEngine(null)).toEqual({});
   });
 
