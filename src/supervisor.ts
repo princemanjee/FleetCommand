@@ -1,0 +1,1801 @@
+// Supervisor rules in the watcher (plan task 80): automatic restart, nudging and stuck
+// detection moved out of the FleetView screens' timers so they work with the Herdr window
+// closed on Windows and macOS. The screens only display the state and actions written here.
+//
+// Timers and thresholds (kept identical to mods/fleet-view/supervisor.js and chat.js):
+//   - Main supervisor pass: every 30 s (initial delay 8 s)
+//       * Auto-restart stopped agents with open active work (todo/doing) or fresh unanswered
+//         human messages (< 30 min): at most 3 restarts in 15 min, then give up and wake the
+//         First Mate; hold while provider has < 10% left (warned once per 30 min); cache last
+//         40 terminal lines as handoff context.
+//       * Dependency unblocked nudge: when a non-done task's `after` dependencies transition
+//         from waiting to all done, nudge its live non-working agent.
+//       * Expired task lease check: release claim if owner will not be restarted, else nudge
+//         an idle live owner to renew or release.
+//       * Quiet working agent check: after 20 min with no normalized screen/task change, ask
+//         the agent if it is stuck; after 15 min more without change, escalate.
+//       * New task assignment nudge: an idle agent with a newly active assigned task is nudged.
+//       * Idle ready/assigned work nudge: an agent idle for >= 2 min with ready or assigned
+//         active work is nudged (at most once per 10 min when the work set changes).
+//   - Owner task-change nudges flush: check every 2.5 s; flush queued edits older than 5 s
+//     and nudge the idle owner.
+//   - Chat/mailbox nudges: check every 3 s; nudge idle recipients for direct messages,
+//     @mentions, and human team messages (lead), throttled to once per 20 s per agent.
+// Standard library only.
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import {
+  type AgentState,
+  agentState,
+  findShipClass,
+  launchAgent,
+  type ShipClass,
+} from "./adapters.ts";
+import { getBerth, listBerths } from "./berth.ts";
+import { loadCharter } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
+import {
+  commanderLabels,
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+  terminalNameOf,
+} from "./dispatch.ts";
+import {
+  getFleetHome,
+  listSpacedocks,
+  spacedockMirrorDir,
+} from "./fleet-home.ts";
+import type { HcClient } from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import type { Terminal } from "./herdr/types.ts";
+import {
+  appendEvent,
+  type LedgerRecord,
+  ledgerPath,
+  readLedger,
+  withLedgerLock,
+} from "./ledger.ts";
+import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { type RosterAgent, readRoster } from "./roster.ts";
+import { lastStatus, taskHistory } from "./teardown.ts";
+import {
+  enqueueWake,
+  FIRST_MATE_ROLE,
+  type WakeQueuePaths,
+  wakeQueuePaths,
+} from "./wake-queue.ts";
+
+const PLAT = { platform: process.platform as Platform };
+
+// ---------------------------------------------------------------------------
+// Thresholds (identical to the screen timers they replace)
+
+/** Main supervisor pass interval (was EVERY = 30000 in supervisor.js). */
+export const SUPERVISOR_EVERY_MS = 30_000;
+/** Initial delay before the first supervisor pass (was 8000 in supervisor.js). */
+export const SUPERVISOR_INITIAL_DELAY_MS = 8_000;
+/** Restart rate-limit window (was WINDOW = 15 * 60 * 1000). */
+export const RESTART_WINDOW_MS = 15 * 60 * 1000;
+/** Maximum auto-restarts per agent in RESTART_WINDOW_MS (was MAX_RESTARTS = 3). */
+export const MAX_RESTARTS = 3;
+/** Age window for unanswered human messages waking a stopped agent (was ASK_FRESH = 30 min). */
+export const ASK_FRESH_MS = 30 * 60 * 1000;
+/** Idle time before nudging about ready or assigned work (was IDLE_READY = 2 min). */
+export const IDLE_READY_MS = 2 * 60 * 1000;
+/** Minimum gap between repeated ready-work nudges (was READY_EVERY = 10 min). */
+export const READY_EVERY_MS = 10 * 60 * 1000;
+/** Quiet working time before asking an agent if it is stuck (was STUCK = 20 min). */
+export const STUCK_MS = 20 * 60 * 1000;
+/** Wait after asking a stuck agent before escalating (was STUCK_TELL = 15 min). */
+export const STUCK_TELL_MS = 15 * 60 * 1000;
+/** Minimum provider window percentage left to allow auto-restart (was LIMIT_MIN = 10). */
+export const LIMIT_MIN_PCT = 10;
+/** Cooldown between low-limit warnings per provider (was LIMIT_EVERY = 30 min). */
+export const LIMIT_WARN_EVERY_MS = 30 * 60 * 1000;
+/** Owner task-change nudge file check interval (was 2500 in supervisor.js). */
+export const NUDGE_POLL_MS = 2_500;
+/** Debounce delay before flushing owner task-change nudges (was NUDGE_WAIT = 5000). */
+export const NUDGE_WAIT_MS = 5_000;
+/** Chat/mailbox nudge check interval (was watchData 3000 in chat.js). */
+export const CHAT_POLL_MS = 3_000;
+/** Per-agent chat nudge throttle (was NUDGE_EVERY = 20000 in chat.js). */
+export const CHAT_NUDGE_EVERY_MS = 20_000;
+
+export const SUPERVISOR_NUDGE_KIND = "supervisor.nudge";
+export const SUPERVISOR_RESTART_KIND = "supervisor.restart";
+export const SUPERVISOR_GAVE_UP_KIND = "supervisor.gave_up";
+export const SUPERVISOR_STUCK_KIND = "supervisor.stuck";
+export const SUPERVISOR_LIMIT_HOLD_KIND = "supervisor.limit_hold";
+export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
+
+export const LABEL_AGENT = "fleet.agent";
+
+const ACTIVE_TASK_STATUSES = new Set(["todo", "doing"]);
+const NON_SUPERVISED_ROLES = new Set([
+  FIRST_MATE_ROLE,
+  "starfleet-command",
+  "tunnel",
+  "memory-hub",
+  "fighter",
+]);
+const HUMAN_SENDERS = new Set([ADMIRAL, "ty"]);
+const PRIORITY_RANK: Record<string, number> = {
+  urgent: 0,
+  high: 1,
+  normal: 2,
+  low: 3,
+};
+const MAX_ACTIONS = 100;
+const HANDOFF_READ_LINES = 40;
+
+// ---------------------------------------------------------------------------
+// Types
+
+export interface SupervisorThresholds {
+  restartWindowMs: number;
+  maxRestarts: number;
+  askFreshMs: number;
+  idleReadyMs: number;
+  readyEveryMs: number;
+  stuckMs: number;
+  stuckTellMs: number;
+  limitMinPct: number;
+  limitWarnEveryMs: number;
+  nudgeWaitMs: number;
+  chatNudgeEveryMs: number;
+}
+
+export const DEFAULT_THRESHOLDS: SupervisorThresholds = {
+  restartWindowMs: RESTART_WINDOW_MS,
+  maxRestarts: MAX_RESTARTS,
+  askFreshMs: ASK_FRESH_MS,
+  idleReadyMs: IDLE_READY_MS,
+  readyEveryMs: READY_EVERY_MS,
+  stuckMs: STUCK_MS,
+  stuckTellMs: STUCK_TELL_MS,
+  limitMinPct: LIMIT_MIN_PCT,
+  limitWarnEveryMs: LIMIT_WARN_EVERY_MS,
+  nudgeWaitMs: NUDGE_WAIT_MS,
+  chatNudgeEveryMs: CHAT_NUDGE_EVERY_MS,
+};
+
+export type SupervisorActionKind =
+  | "new_task"
+  | "ready_work"
+  | "unblocked"
+  | "owner_nudge"
+  | "chat_nudge"
+  | "stuck_nudge"
+  | "stuck_escalate"
+  | "lease_nudge"
+  | "lease_released"
+  | "restart"
+  | "gave_up"
+  | "limit_hold";
+
+export interface SupervisorAction {
+  ts: string;
+  spacedock: string;
+  agent: string;
+  task?: string;
+  kind: SupervisorActionKind;
+  detail: string;
+}
+
+export interface AgentSupervisorStatus {
+  status: string;
+  since: string;
+  open: number;
+  restarts: number;
+  gaveUp: boolean;
+  manualStop: boolean;
+  lastAction?: SupervisorAction;
+}
+
+export interface SupervisorStateSnapshot {
+  updated: string;
+  status: Record<string, Record<string, AgentSupervisorStatus>>;
+  actions: SupervisorAction[];
+}
+
+export interface SupervisorControl {
+  manualStops: Record<string, string>;
+  resetAt: Record<string, number>;
+}
+
+export interface OwnerNudgeEntry {
+  task: string;
+  agent: string;
+  text: string;
+  ts: number;
+}
+
+export interface TaskLease {
+  by: string;
+  until: string;
+}
+
+export interface SupervisorPaths {
+  dir: string;
+  stateFile: string;
+  controlFile: string;
+  handoffDir: string;
+}
+
+export interface SupervisorRuntime {
+  bootAt: number;
+  restarts: Map<string, number[]>;
+  gaveUp: Set<string>;
+  seen: Map<string, { status: string; since: number }>;
+  knownTasks: Map<string, Set<string>>;
+  tails: Map<string, string>;
+  waiting: Map<string, boolean>;
+  limitWarned: Map<string, number>;
+  wokeMessage: Map<string, string>;
+  readyNudged: Map<string, { sig: string; ts: number }>;
+  activity: Map<string, { sig: string; ts: number }>;
+  stuck: Map<string, { asked?: number; told?: number }>;
+  leaseSeen: Map<string, string>;
+  ownerNudgedAt: Map<string, number>;
+  chatNudgedAt: Map<string, number>;
+  chatSeenCount: Map<string, number>;
+  appliedResets: Map<string, number>;
+  actions: SupervisorAction[];
+  status: Record<string, Record<string, AgentSupervisorStatus>>;
+}
+
+export interface SupervisorPassOptions {
+  fleetHome?: string;
+  now?: number;
+  thresholds?: Partial<SupervisorThresholds>;
+  wakes?: WakeQueuePaths;
+  /** Optional provider limit reader (0..100 or null when unknown). */
+  getProviderLeftPct?: (provider: string) => number | null;
+  /** Optional Ship Class resolver for tests; defaults to `findShipClass`. */
+  resolveShipClass?: (name: string) => ShipClass;
+  /** Optional override for launching a restarted agent (for unit tests). */
+  restartLaunch?: (
+    client: Pick<HcClient, "call">,
+    req: {
+      spacedock: string;
+      repo: string;
+      agent: string;
+      task?: string;
+      shipClass: ShipClass;
+      cwd: string;
+      name: string;
+      labels: Record<string, string>;
+      message: string;
+    },
+  ) => Promise<void>;
+  log?: (line: string) => void;
+}
+
+// ---------------------------------------------------------------------------
+// Paths and persistence
+
+export function supervisorPaths(fleetHome: string): SupervisorPaths {
+  const dir = joinPath(PLAT, fleetHome, "watcher");
+  return {
+    dir,
+    stateFile: joinPath(PLAT, dir, "supervisor-state.json"),
+    controlFile: joinPath(PLAT, dir, "supervisor-control.json"),
+    handoffDir: joinPath(PLAT, dir, "handoff"),
+  };
+}
+
+export function nudgesFilePath(
+  repoRoot: string,
+  platform: Platform = process.platform as Platform,
+): string {
+  const p = { platform };
+  return joinPath(
+    p,
+    normalizePath(repoRoot, p),
+    SILO_DIR,
+    "ledger",
+    "nudges.json",
+  );
+}
+
+export function leasesFilePath(
+  repoRoot: string,
+  platform: Platform = process.platform as Platform,
+): string {
+  const p = { platform };
+  return joinPath(
+    p,
+    normalizePath(repoRoot, p),
+    SILO_DIR,
+    "ledger",
+    "leases.json",
+  );
+}
+
+const safeSegment = (s: string): string =>
+  s.replace(/[^A-Za-z0-9._-]/g, "_") || "item";
+
+function handoffFile(
+  paths: SupervisorPaths,
+  spacedock: string,
+  agent: string,
+): string {
+  return joinPath(
+    PLAT,
+    paths.handoffDir,
+    safeSegment(spacedock),
+    `${safeSegment(agent)}.txt`,
+  );
+}
+
+function writeAtomic(file: string, content: string): void {
+  mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, content);
+  renameSync(tmp, file);
+}
+
+export function createSupervisorRuntime(
+  bootAt: number = Date.now() - 60_000,
+): SupervisorRuntime {
+  return {
+    bootAt,
+    restarts: new Map(),
+    gaveUp: new Set(),
+    seen: new Map(),
+    knownTasks: new Map(),
+    tails: new Map(),
+    waiting: new Map(),
+    limitWarned: new Map(),
+    wokeMessage: new Map(),
+    readyNudged: new Map(),
+    activity: new Map(),
+    stuck: new Map(),
+    leaseSeen: new Map(),
+    ownerNudgedAt: new Map(),
+    chatNudgedAt: new Map(),
+    chatSeenCount: new Map(),
+    appliedResets: new Map(),
+    actions: [],
+    status: {},
+  };
+}
+
+export function readSupervisorState(
+  fleetHome: string = getFleetHome(),
+): SupervisorStateSnapshot {
+  const file = supervisorPaths(fleetHome).stateFile;
+  if (!existsSync(file)) return { updated: "", status: {}, actions: [] };
+  try {
+    const raw = JSON.parse(
+      readFileSync(file, "utf8"),
+    ) as Partial<SupervisorStateSnapshot>;
+    return {
+      updated: typeof raw.updated === "string" ? raw.updated : "",
+      status:
+        raw.status !== null &&
+        typeof raw.status === "object" &&
+        !Array.isArray(raw.status)
+          ? raw.status
+          : {},
+      actions: Array.isArray(raw.actions) ? raw.actions : [],
+    };
+  } catch {
+    return { updated: "", status: {}, actions: [] };
+  }
+}
+
+export function writeSupervisorState(
+  paths: SupervisorPaths,
+  snapshot: SupervisorStateSnapshot,
+): void {
+  writeAtomic(paths.stateFile, `${JSON.stringify(snapshot, null, 2)}\n`);
+}
+
+export function readSupervisorControl(
+  fleetHome: string = getFleetHome(),
+): SupervisorControl {
+  const file = supervisorPaths(fleetHome).controlFile;
+  if (!existsSync(file)) return { manualStops: {}, resetAt: {} };
+  try {
+    const raw = JSON.parse(
+      readFileSync(file, "utf8"),
+    ) as Partial<SupervisorControl>;
+    return {
+      manualStops:
+        raw.manualStops !== null &&
+        typeof raw.manualStops === "object" &&
+        !Array.isArray(raw.manualStops)
+          ? raw.manualStops
+          : {},
+      resetAt:
+        raw.resetAt !== null &&
+        typeof raw.resetAt === "object" &&
+        !Array.isArray(raw.resetAt)
+          ? raw.resetAt
+          : {},
+    };
+  } catch {
+    return { manualStops: {}, resetAt: {} };
+  }
+}
+
+/** Mark an agent as manually stopped so the watcher leaves it stopped until started again. */
+export async function markManualStop(
+  key: string,
+  fleetHome: string = getFleetHome(),
+  now: number = Date.now(),
+): Promise<void> {
+  const paths = supervisorPaths(fleetHome);
+  mkdirSync(paths.dir, { recursive: true });
+  await withLedgerLock(paths.controlFile, {}, () => {
+    const ctrl = readSupervisorControl(fleetHome);
+    ctrl.manualStops[key] = new Date(now).toISOString();
+    writeAtomic(paths.controlFile, `${JSON.stringify(ctrl, null, 2)}\n`);
+  });
+}
+
+/** Clear manual-stop and restart limits after a manual Start so the watcher may supervise again. */
+export async function resetRestarts(
+  key: string,
+  fleetHome: string = getFleetHome(),
+  now: number = Date.now(),
+): Promise<void> {
+  const paths = supervisorPaths(fleetHome);
+  mkdirSync(paths.dir, { recursive: true });
+  await withLedgerLock(paths.controlFile, {}, () => {
+    const ctrl = readSupervisorControl(fleetHome);
+    delete ctrl.manualStops[key];
+    ctrl.resetAt[key] = now;
+    writeAtomic(paths.controlFile, `${JSON.stringify(ctrl, null, 2)}\n`);
+  });
+}
+
+/** Queue an owner task-change nudge for a spacedock; flushed after NUDGE_WAIT_MS. */
+export async function queueOwnerNudge(
+  repoRoot: string,
+  entry: Omit<OwnerNudgeEntry, "ts"> & { ts?: number },
+): Promise<void> {
+  const file = nudgesFilePath(repoRoot);
+  mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
+  await withLedgerLock(file, {}, () => {
+    let q: Record<string, OwnerNudgeEntry> = {};
+    if (existsSync(file)) {
+      try {
+        q = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) ?? {};
+      } catch {
+        q = {};
+      }
+    }
+    q[entry.task] = {
+      task: entry.task,
+      agent: entry.agent,
+      text: entry.text,
+      ts: entry.ts ?? Date.now(),
+    };
+    writeAtomic(file, `${JSON.stringify(q, null, 2)}\n`);
+  });
+}
+
+function readLeases(repoRoot: string): Record<string, TaskLease> {
+  const file = leasesFilePath(repoRoot);
+  if (!existsSync(file)) return {};
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    return raw !== null && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, TaskLease>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+async function releaseLeaseFile(
+  repoRoot: string,
+  taskId: string,
+): Promise<void> {
+  const file = leasesFilePath(repoRoot);
+  if (!existsSync(file)) return;
+  await withLedgerLock(file, {}, () => {
+    const leases = readLeases(repoRoot);
+    delete leases[taskId];
+    writeAtomic(file, `${JSON.stringify(leases, null, 2)}\n`);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers (direct ports of supervisor.js and chat.js helpers)
+
+/** Terminal tail without lines that change while a model is just thinking (spinners, tokens, timers). */
+export function normTail(s: string | undefined): string {
+  return String(s ?? "")
+    .split("\n")
+    .filter((l) => !/interrupt|tokens|thinking|\besc\b/i.test(l))
+    .join("\n")
+    .replace(/[^A-Za-z\n ]+/g, "")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+export const clip = (s: string, n: number): string =>
+  s.length > n ? `…${s.slice(s.length - n)}` : s;
+
+export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
+  const parts: string[] = [];
+  const lines = String(tail ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== "")
+    .slice(-20);
+  if (lines.length > 0)
+    parts.push(
+      `Your terminal before it stopped (last lines): ${clip(lines.join(" | "), 1000)}`,
+    );
+  if (doingTask !== undefined)
+    parts.push(
+      `In Progress task ${doingTask.id}: ${clip(doingTask.title, 200)}`,
+    );
+  return parts.length > 0 ? ` Handoff: ${clip(parts.join(" "), 1500)}` : "";
+}
+
+/** Tasks in `todo` whose `after` dependencies are all `done`, ordered by priority then id. */
+export function readyTasksFor(
+  plan: Plan,
+  preferredTaskId?: string,
+): PlanItem[] {
+  const byId = new Map(plan.items.map((i) => [i.id, i]));
+  const depDone = (dep: string): boolean => {
+    const target = byId.get(dep);
+    return target === undefined || target.status === "done";
+  };
+  return plan.items
+    .filter(
+      (i) =>
+        i.level === "task" &&
+        i.status === "todo" &&
+        (i.after ?? []).every(depDone),
+    )
+    .sort(
+      (a, b) =>
+        (PRIORITY_RANK[a.priority ?? "normal"] ?? 2) -
+          (PRIORITY_RANK[b.priority ?? "normal"] ?? 2) ||
+        (a.id === preferredTaskId ? 0 : 1) -
+          (b.id === preferredTaskId ? 0 : 1) ||
+        (a.ref ?? Number.MAX_SAFE_INTEGER) -
+          (b.ref ?? Number.MAX_SAFE_INTEGER) ||
+        a.id.localeCompare(b.id),
+    );
+}
+
+/** Team lead from the agent roster: flagged lead, else lead/architect/coordinator, else first. */
+export function leadOfRoster(roster: readonly RosterAgent[]): string | null {
+  return (
+    (
+      roster.find((a) => a.lead === true) ??
+      roster.find((a) =>
+        /lead|architect|coordinator/i.test(`${a.name} ${a.role ?? ""}`),
+      ) ??
+      roster[0]
+    )?.name ?? null
+  );
+}
+
+/** Agent names `@mentioned` in text (matched case-insensitively against known names). */
+export function mentionsOf(
+  agentNames: readonly string[],
+  text: string,
+): string[] {
+  const out: string[] = [];
+  for (const m of String(text ?? "").matchAll(
+    /(?<![\w@])@([A-Za-z0-9][A-Za-z0-9_-]*)/g,
+  )) {
+    const raw = (m[1] as string).toLowerCase();
+    const hit = agentNames.find((n) => n.toLowerCase() === raw);
+    if (hit !== undefined && !out.includes(hit)) out.push(hit);
+  }
+  return out;
+}
+
+function isSupervisedTerminal(t: Terminal): boolean {
+  const role = t.labels?.[LABEL_ROLE];
+  if (role !== undefined && NON_SUPERVISED_ROLES.has(role)) return false;
+  return true;
+}
+
+function terminalSpacedock(t: Terminal): string | undefined {
+  return t.labels?.[LABEL_SPACEDOCK] ?? t.labels?.[LABEL_HERDR_SPACE];
+}
+
+function terminalAgentName(t: Terminal): string {
+  return (
+    t.labels?.[LABEL_AGENT] ??
+    t.labels?.[LABEL_HERDR_TAB] ??
+    t.labels?.[LABEL_TASK] ??
+    t.name ??
+    t.address
+  );
+}
+
+function findLiveTerminal(
+  terminals: readonly Terminal[],
+  spacedock: string,
+  agentOrTask: string,
+): Terminal | undefined {
+  return terminals.find((t) => {
+    if (t.state === "finished" || !isSupervisedTerminal(t)) return false;
+    const dock = terminalSpacedock(t);
+    if (dock !== undefined && dock !== spacedock) return false;
+    return (
+      t.labels?.[LABEL_TASK] === agentOrTask ||
+      t.labels?.[LABEL_AGENT] === agentOrTask ||
+      t.labels?.[LABEL_HERDR_TAB] === agentOrTask ||
+      t.name === agentOrTask ||
+      t.name === terminalNameOf(agentOrTask)
+    );
+  });
+}
+
+function sendNudgeOptions(t: Terminal): { if?: "idle" } {
+  // Only guard with `if: "idle"` when the core's raw status word is "idle" (a harness in
+  // "done" is also idle to agentState(), while herdr-core's `if: "idle"` matches "idle").
+  return t.status?.state === "idle" ? { if: "idle" } : {};
+}
+
+function pushAction(
+  runtime: SupervisorRuntime,
+  action: SupervisorAction,
+): void {
+  runtime.actions.push(action);
+  if (runtime.actions.length > MAX_ACTIONS)
+    runtime.actions.splice(0, runtime.actions.length - MAX_ACTIONS);
+}
+
+async function recordSupervisorLedger(
+  repoRoot: string,
+  kind: string,
+  actor: string,
+  data: Record<string, unknown>,
+  fleetHome?: string,
+): Promise<void> {
+  try {
+    await appendEvent(
+      repoRoot,
+      { kind, actor, data },
+      fleetHome === undefined
+        ? {}
+        : { mirrorDir: spacedockMirrorDir(repoRoot, { fleetHome }) },
+    );
+  } catch {
+    // A spacedock whose silo disappeared is skipped cleanly.
+  }
+}
+
+/** Unanswered human message in the ledger that should wake a stopped agent. */
+function findHumanAsk(
+  records: readonly LedgerRecord[],
+  agent: string,
+  lead: string | null,
+  rosterNames: readonly string[],
+  bootAt: number,
+  lastWokeId: string | undefined,
+  now: number,
+  askFreshMs: number,
+): { id: string; to: string; text: string } | null {
+  let scanned = 0;
+  for (let i = records.length - 1; i >= 0 && scanned < 200; i--) {
+    const r = records[i] as LedgerRecord;
+    if (r.kind !== SAY_KIND) continue;
+    scanned++;
+    const from =
+      typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
+    const to = typeof r.data?.to === "string" ? r.data.to : "";
+    const text = typeof r.data?.text === "string" ? r.data.text : "";
+    if (from === agent) return null; // already answered
+    if (!HUMAN_SENDERS.has(from)) continue;
+    const isTeam = to === "" || to === "all";
+    const matches =
+      to === agent ||
+      (isTeam && agent === lead && mentionsOf(rosterNames, text).length === 0);
+    if (!matches) continue;
+    const ts = Date.parse(r.ts);
+    if (
+      !Number.isFinite(ts) ||
+      now - ts > askFreshMs ||
+      ts < bootAt ||
+      lastWokeId === r.id
+    )
+      return null;
+    return { id: r.id, to, text };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Main supervisor pass (30 s timer)
+
+export async function runSupervisorPass(
+  client: Pick<HcClient, "call">,
+  runtime: SupervisorRuntime,
+  o: SupervisorPassOptions = {},
+): Promise<SupervisorAction[]> {
+  const now = o.now ?? Date.now();
+  const isoNow = new Date(now).toISOString();
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  const paths = supervisorPaths(fleetHome);
+  const wakes = o.wakes ?? wakeQueuePaths(fleetHome);
+  const t: SupervisorThresholds = { ...DEFAULT_THRESHOLDS, ...o.thresholds };
+  const ops = createTerminalOps(client);
+  const actionsThisPass: SupervisorAction[] = [];
+
+  const emit = (action: SupervisorAction) => {
+    pushAction(runtime, action);
+    actionsThisPass.push(action);
+  };
+
+  // Sync manual-stop and reset commands from the UI / CLI.
+  const control = readSupervisorControl(fleetHome);
+  for (const [key, resetTs] of Object.entries(control.resetAt)) {
+    if ((runtime.appliedResets.get(key) ?? 0) < resetTs) {
+      runtime.appliedResets.set(key, resetTs);
+      runtime.restarts.delete(key);
+      runtime.gaveUp.delete(key);
+    }
+  }
+
+  const listed = await client.call("terminal.list", { all: true });
+  const allTerminals = listed.terminals;
+  const liveTerminals = allTerminals.filter(
+    (term) => term.state !== "finished",
+  );
+  const roster = readRoster(fleetHome);
+  const rosterByName = new Map(roster.map((a) => [a.name, a]));
+  const rosterNames = roster.map((a) => a.name);
+  const lead = leadOfRoster(roster);
+
+  for (const dock of listSpacedocks({ fleetHome })) {
+    if (!dock.exists) continue;
+    const dockStatus: Record<string, AgentSupervisorStatus> = {};
+    runtime.status[dock.name] = dockStatus;
+
+    let plan: Plan | undefined;
+    try {
+      plan = readPlan(dock.path);
+    } catch {
+      plan = undefined;
+    }
+    const records = readLedger(ledgerPath(dock.path)).records;
+    const paused = dock.status === "paused";
+    const byId = new Map((plan?.items ?? []).map((i) => [i.id, i]));
+    const leases = readLeases(dock.path);
+
+    // --- Rule A: Dependency unblocked nudge & Rule E: Expired claim leases
+    if (plan !== undefined) {
+      for (const item of plan.items) {
+        if (item.level !== "task") continue;
+        const wk = `${dock.name}#${item.id}`;
+        const deps = item.after ?? [];
+        const isWaiting =
+          item.status !== "done" &&
+          deps.some((d) => {
+            const dep = byId.get(d);
+            return dep !== undefined && dep.status !== "done";
+          });
+        if (
+          runtime.waiting.get(wk) === true &&
+          !isWaiting &&
+          deps.length > 0 &&
+          item.status !== "done" &&
+          !paused
+        ) {
+          const live = findLiveTerminal(liveTerminals, dock.name, item.id);
+          if (live !== undefined && agentState(live) !== "working") {
+            const agent = terminalAgentName(live);
+            const msg = `Task ${item.id} (${item.title}) is unblocked (all dependencies done). Run: fleetctl task show ${item.id}`;
+            try {
+              await ops.send(live.address, msg, sendNudgeOptions(live));
+              const act: SupervisorAction = {
+                ts: isoNow,
+                spacedock: dock.name,
+                agent,
+                task: item.id,
+                kind: "unblocked",
+                detail: `nudged ${agent}: ${item.id} is unblocked`,
+              };
+              emit(act);
+              await recordSupervisorLedger(
+                dock.path,
+                SUPERVISOR_NUDGE_KIND,
+                agent,
+                { kind: "unblocked", task: item.id, terminal: live.address },
+                fleetHome,
+              );
+            } catch {
+              // terminal busy or gone
+            }
+          }
+        }
+        runtime.waiting.set(wk, isWaiting);
+
+        // Rule E: Expired claim lease
+        const lease = leases[item.id];
+        const until =
+          item.status === "doing" && lease?.until ? Date.parse(lease.until) : 0;
+        if (
+          until > 0 &&
+          until < now &&
+          runtime.leaseSeen.get(wk) !== lease?.until &&
+          !paused &&
+          lease !== undefined
+        ) {
+          const ownerName = lease.by;
+          const ownerRoster = rosterByName.get(ownerName);
+          const ownerKey = `${dock.name}/${ownerName}`;
+          const live =
+            findLiveTerminal(liveTerminals, dock.name, item.id) ??
+            findLiveTerminal(liveTerminals, dock.name, ownerName);
+          if (live === undefined || agentState(live) !== "working") {
+            runtime.leaseSeen.set(wk, lease.until);
+            const willNotRestart =
+              ownerRoster?.autorestart === false ||
+              runtime.gaveUp.has(ownerKey) ||
+              Boolean(control.manualStops[ownerKey]) ||
+              (live === undefined && ownerRoster === undefined);
+            if (willNotRestart) {
+              await releaseLeaseFile(dock.path, item.id);
+              const act: SupervisorAction = {
+                ts: isoNow,
+                spacedock: dock.name,
+                agent: ownerName,
+                task: item.id,
+                kind: "lease_released",
+                detail: `released expired claim on ${item.id} (${ownerName} not running)`,
+              };
+              emit(act);
+              await recordSupervisorLedger(
+                dock.path,
+                SUPERVISOR_LEASE_KIND,
+                ownerName,
+                { action: "released", task: item.id, expiredAt: lease.until },
+                fleetHome,
+              );
+            } else if (live !== undefined) {
+              const msg = `Your claim on ${item.id} (${item.title}) expired. Renew it if you are still working on it, or release it.`;
+              try {
+                await ops.send(live.address, msg, sendNudgeOptions(live));
+                const act: SupervisorAction = {
+                  ts: isoNow,
+                  spacedock: dock.name,
+                  agent: ownerName,
+                  task: item.id,
+                  kind: "lease_nudge",
+                  detail: `nudged ${ownerName}: claim on ${item.id} expired`,
+                };
+                emit(act);
+                await recordSupervisorLedger(
+                  dock.path,
+                  SUPERVISOR_LEASE_KIND,
+                  ownerName,
+                  { action: "nudged", task: item.id, expiredAt: lease.until },
+                  fleetHome,
+                );
+              } catch {
+                // terminal busy or gone
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Collect live terminals belonging to this spacedock.
+    const dockLive = liveTerminals.filter(
+      (term) =>
+        isSupervisedTerminal(term) && terminalSpacedock(term) === dock.name,
+    );
+
+    // Track which task/agent ids already have a live terminal.
+    const liveTaskIds = new Set<string>();
+    const liveAgentNames = new Set<string>();
+
+    // --- Live terminals: handoff cache, working/stuck check, new-task & ready-work nudges
+    for (const live of dockLive) {
+      const taskId = live.labels?.[LABEL_TASK];
+      const agent = terminalAgentName(live);
+      if (taskId !== undefined) liveTaskIds.add(taskId);
+      liveAgentNames.add(agent);
+      const key = `${dock.name}/${agent}`;
+      const st: AgentState = agentState(live);
+
+      if (runtime.seen.get(key)?.status !== st)
+        runtime.seen.set(key, { status: st, since: now });
+
+      // Assigned active tasks for this terminal.
+      const assignedTask = taskId !== undefined ? byId.get(taskId) : undefined;
+      const history =
+        taskId !== undefined ? taskHistory(records, taskId) : undefined;
+      const lastRep = history ? lastStatus(history.reports) : null;
+      const terminalBlockedOrDone =
+        lastRep !== null &&
+        (lastRep.state === "done" ||
+          lastRep.state === "blocked" ||
+          lastRep.state === "paused" ||
+          lastRep.state === "needs-decision");
+
+      const mine: PlanItem[] =
+        assignedTask !== undefined &&
+        assignedTask.level === "task" &&
+        ACTIVE_TASK_STATUSES.has(assignedTask.status) &&
+        !terminalBlockedOrDone
+          ? [assignedTask]
+          : [];
+
+      const existingStatus: AgentSupervisorStatus = {
+        status: st,
+        since: new Date(runtime.seen.get(key)?.since ?? now).toISOString(),
+        open: mine.length,
+        restarts: (runtime.restarts.get(key) ?? []).filter(
+          (ts) => now - ts < t.restartWindowMs,
+        ).length,
+        gaveUp: runtime.gaveUp.has(key),
+        manualStop: Boolean(control.manualStops[key]),
+      };
+      dockStatus[agent] = existingStatus;
+
+      if (paused) continue;
+
+      // Cache terminal tail for handoff and stuck detection.
+      try {
+        const read = await ops.read(live.address, HANDOFF_READ_LINES);
+        const text = read.text ?? "";
+        if (text.trim() !== "" && text !== runtime.tails.get(key)) {
+          runtime.tails.set(key, text);
+          const hf = handoffFile(paths, dock.name, agent);
+          mkdirSync(joinPath(PLAT, hf, ".."), { recursive: true });
+          writeFileSync(hf, text);
+        }
+      } catch {
+        // unreadable now: keep last cached tail
+      }
+
+      if (st === "working") {
+        runtime.gaveUp.delete(key);
+        runtime.restarts.delete(key);
+      }
+
+      // --- Rule D: Quiet/stuck working agent nudge (20 min) and escalation (+15 min)
+      const doing = mine.filter((x) => x.status === "doing");
+      const actSig = `${normTail(runtime.tails.get(key))}|${doing.map((x) => `${x.id}:${x.status}`).join(",")}`;
+      const prevAct = runtime.activity.get(key);
+      if (prevAct === undefined || prevAct.sig !== actSig || st !== "working") {
+        runtime.activity.set(key, { sig: actSig, ts: now });
+        runtime.stuck.delete(key);
+      } else {
+        const quiet = now - prevAct.ts;
+        const sk = runtime.stuck.get(key) ?? {};
+        runtime.stuck.set(key, sk);
+        if (quiet >= t.stuckMs && sk.asked === undefined) {
+          sk.asked = now;
+          const mins = Math.max(1, Math.round(quiet / 60_000));
+          const msg = `Supervisor: no visible progress for ${mins} min. If you are stuck, report it with fleetctl report blocked "<reason>"; if a long command is running, carry on and report progress when it ends.`;
+          try {
+            await ops.send(live.address, msg);
+            const act: SupervisorAction = {
+              ts: isoNow,
+              spacedock: dock.name,
+              agent,
+              ...(taskId === undefined ? {} : { task: taskId }),
+              kind: "stuck_nudge",
+              detail: `asked ${agent} if stuck (${mins} min quiet)`,
+            };
+            emit(act);
+            existingStatus.lastAction = act;
+            await recordSupervisorLedger(
+              dock.path,
+              SUPERVISOR_STUCK_KIND,
+              agent,
+              {
+                stage: "asked",
+                quietMinutes: mins,
+                ...(taskId === undefined ? {} : { task: taskId }),
+              },
+              fleetHome,
+            );
+          } catch {
+            // send failed; try again next pass
+            sk.asked = undefined;
+          }
+        } else if (
+          sk.asked !== undefined &&
+          sk.told === undefined &&
+          now - sk.asked >= t.stuckTellMs
+        ) {
+          sk.told = now;
+          const mins = Math.max(1, Math.round(quiet / 60_000));
+          const askedMins = Math.max(1, Math.round((now - sk.asked) / 60_000));
+          const line = `${agent} has looked stuck for ${mins} min (working, no output or task change; asked ${askedMins} min ago without effect)${doing[0] ? ` on ${doing[0].id} (${doing[0].title})` : ""}`;
+          enqueueWake(wakes, {
+            id: `supervisor-stuck-${dock.name}-${agent}-${prevAct.ts}`,
+            ts: isoNow,
+            spacedock: dock.name,
+            actor: agent,
+            state: "blocked",
+            line,
+            reason: "supervisor-stuck",
+          });
+          const act: SupervisorAction = {
+            ts: isoNow,
+            spacedock: dock.name,
+            agent,
+            ...(taskId === undefined ? {} : { task: taskId }),
+            kind: "stuck_escalate",
+            detail: `escalated ${agent} as stuck after ${mins} min`,
+          };
+          emit(act);
+          existingStatus.lastAction = act;
+          await recordSupervisorLedger(
+            dock.path,
+            SUPERVISOR_STUCK_KIND,
+            agent,
+            {
+              stage: "escalated",
+              quietMinutes: mins,
+              ...(taskId === undefined ? {} : { task: taskId }),
+              line,
+            },
+            fleetHome,
+          );
+        }
+      }
+
+      // --- Rule C1 (new task nudge) & Rule C2 (idle with ready / assigned work nudge)
+      const ids = mine.map((x) => x.id);
+      const known = runtime.knownTasks.get(key);
+      if (known === undefined) {
+        runtime.knownTasks.set(key, new Set(ids));
+        continue;
+      }
+      if (st === "idle") {
+        const fresh = ids.filter((id) => !known.has(id));
+        if (fresh.length > 0) {
+          for (const id of fresh) known.add(id);
+          const taskSummaries = fresh
+            .map((id) => {
+              const it = byId.get(id);
+              return it ? `${it.id} (${it.title})` : id;
+            })
+            .join(", ");
+          const msg = `New task${fresh.length > 1 ? "s" : ""} for you: ${taskSummaries}. Run: fleetctl task show ${fresh[0]}`;
+          try {
+            await ops.send(live.address, msg, sendNudgeOptions(live));
+            const readyList =
+              plan !== undefined ? readyTasksFor(plan, taskId) : [];
+            runtime.readyNudged.set(key, {
+              sig: readyList.map((x) => x.id).join(","),
+              ts: now,
+            });
+            const act: SupervisorAction = {
+              ts: isoNow,
+              spacedock: dock.name,
+              agent,
+              task: fresh[0],
+              kind: "new_task",
+              detail: `nudged ${agent} about new task ${fresh.join(", ")}`,
+            };
+            emit(act);
+            existingStatus.lastAction = act;
+            await recordSupervisorLedger(
+              dock.path,
+              SUPERVISOR_NUDGE_KIND,
+              agent,
+              {
+                kind: "new_task",
+                tasks: fresh,
+                terminal: live.address,
+              },
+              fleetHome,
+            );
+          } catch {
+            for (const id of fresh) known.delete(id);
+          }
+        } else if (
+          plan !== undefined &&
+          now - (runtime.seen.get(key)?.since ?? now) >= t.idleReadyMs
+        ) {
+          // Idle for >= IDLE_READY_MS: nudge about an assigned active task (todo/doing whose
+          // dependencies are met) or, when nothing is doing and no specific task is bound,
+          // ready `todo` tasks from the plan.
+          const assignedReady = mine.filter((x) =>
+            (x.after ?? []).every((dep) => {
+              const target = byId.get(dep);
+              return target === undefined || target.status === "done";
+            }),
+          );
+          const candidates =
+            assignedReady.length > 0
+              ? assignedReady
+              : taskId === undefined && doing.length === 0
+                ? readyTasksFor(plan).slice(0, 3)
+                : [];
+          const sig = candidates.map((x) => x.id).join(",");
+          const last = runtime.readyNudged.get(key);
+          if (
+            candidates.length > 0 &&
+            (last === undefined ||
+              (last.sig !== sig && now - last.ts >= t.readyEveryMs))
+          ) {
+            const summary = candidates
+              .map((x) => `${x.id} (${x.title})`)
+              .join("; ");
+            const msg =
+              assignedReady.length > 0
+                ? `You are idle with assigned task ${summary}. Continue working on it and report progress with fleetctl report.`
+                : `You are idle and there is ready work: ${summary}. Run: fleetctl task show ${candidates[0]?.id}`;
+            try {
+              await ops.send(live.address, msg, sendNudgeOptions(live));
+              runtime.readyNudged.set(key, { sig, ts: now });
+              const act: SupervisorAction = {
+                ts: isoNow,
+                spacedock: dock.name,
+                agent,
+                task: candidates[0]?.id,
+                kind: "ready_work",
+                detail: `nudged idle ${agent} about ${candidates.map((x) => x.id).join(", ")}`,
+              };
+              emit(act);
+              existingStatus.lastAction = act;
+              await recordSupervisorLedger(
+                dock.path,
+                SUPERVISOR_NUDGE_KIND,
+                agent,
+                {
+                  kind: "ready_work",
+                  tasks: candidates.map((x) => x.id),
+                  terminal: live.address,
+                },
+                fleetHome,
+              );
+            } catch {
+              // terminal busy or gone
+            }
+          }
+        }
+      }
+    }
+
+    if (paused) continue;
+
+    // --- Rule B: Auto-restart stopped agents with active work or fresh human messages
+    // Candidate 1: Open dispatched Commanders whose terminal is gone/finished while task is todo/doing.
+    const restartCandidates: Array<{
+      agent: string;
+      task?: string;
+      className: string;
+      cwd: string;
+      labels: Record<string, string>;
+      openTasks: PlanItem[];
+      ask: { id: string; to: string; text: string } | null;
+      autorestart: boolean;
+    }> = [];
+
+    const dispatchedTasks = new Set<string>();
+    for (const r of records) {
+      if (r.kind === "ship.dispatch" && typeof r.data?.task === "string")
+        dispatchedTasks.add(r.data.task);
+    }
+
+    let charterDefaultClass = "claude-code";
+    try {
+      charterDefaultClass = loadCharter(dock.path).charter.ship.default_class;
+    } catch {
+      // default fallback
+    }
+
+    const berths = (() => {
+      try {
+        return new Map(listBerths(dock.path).map((b) => [b.task, b]));
+      } catch {
+        return new Map();
+      }
+    })();
+
+    for (const taskId of dispatchedTasks) {
+      if (liveTaskIds.has(taskId)) continue;
+      const history = taskHistory(records, taskId);
+      if (history.dispatch === null || history.tornDown) continue;
+      const lastRep = lastStatus(history.reports);
+      if (lastRep?.state === "done") continue;
+      const item = byId.get(taskId);
+      if (
+        item === undefined ||
+        item.level !== "task" ||
+        !ACTIVE_TASK_STATUSES.has(item.status)
+      )
+        continue;
+      const className =
+        typeof history.dispatch.data?.class === "string"
+          ? history.dispatch.data.class
+          : charterDefaultClass;
+      const ship =
+        typeof history.dispatch.data?.ship === "string"
+          ? history.dispatch.data.ship
+          : null;
+      const kind = history.dispatch.data?.kind === "scout" ? "scout" : "build";
+      const berth = berths.get(taskId);
+      const cwd =
+        berth !== undefined && existsSync(berth.path)
+          ? berth.path
+          : (() => {
+              try {
+                return getBerth(dock.path, taskId, {
+                  ...(ship === null ? {} : { ship }),
+                }).berth.path;
+              } catch {
+                return dock.path;
+              }
+            })();
+      const rosterEntry = rosterByName.get(taskId);
+      restartCandidates.push({
+        agent: taskId,
+        task: taskId,
+        className,
+        cwd,
+        labels: commanderLabels({
+          task: taskId,
+          ship,
+          spacedock: dock.name,
+          kind,
+          space: dock.name,
+          tab: taskId,
+        }),
+        openTasks: [item],
+        ask: null,
+        autorestart: rosterEntry?.autorestart !== false,
+      });
+    }
+
+    // Candidate 2: Roster agents with autorestart enabled and an unanswered human message.
+    for (const ra of roster) {
+      if (liveAgentNames.has(ra.name)) continue;
+      if (restartCandidates.some((c) => c.agent === ra.name)) continue;
+      const key = `${dock.name}/${ra.name}`;
+      if (
+        !ra.autorestart ||
+        runtime.gaveUp.has(key) ||
+        Boolean(control.manualStops[key])
+      )
+        continue;
+      const ask = findHumanAsk(
+        records,
+        ra.name,
+        lead,
+        rosterNames,
+        runtime.bootAt,
+        runtime.wokeMessage.get(key),
+        now,
+        t.askFreshMs,
+      );
+      if (ask === null) continue;
+      restartCandidates.push({
+        agent: ra.name,
+        className: ra.class ?? charterDefaultClass,
+        cwd: dock.path,
+        labels: {
+          [LABEL_AGENT]: ra.name,
+          [LABEL_SPACEDOCK]: dock.name,
+          [LABEL_HERDR_SPACE]: dock.name,
+          [LABEL_HERDR_TAB]: ra.name,
+        },
+        openTasks: [],
+        ask,
+        autorestart: true,
+      });
+    }
+
+    for (const c of restartCandidates) {
+      const key = `${dock.name}/${c.agent}`;
+      const manualStop = Boolean(control.manualStops[key]);
+      const gaveUp = runtime.gaveUp.has(key);
+      const recent = (runtime.restarts.get(key) ?? []).filter(
+        (ts) => now - ts < t.restartWindowMs,
+      );
+      dockStatus[c.agent] = {
+        status: "stopped",
+        since: new Date(runtime.seen.get(key)?.since ?? now).toISOString(),
+        open: c.openTasks.length,
+        restarts: recent.length,
+        gaveUp,
+        manualStop,
+      };
+      if (!c.autorestart || manualStop || gaveUp) continue;
+
+      if (recent.length >= t.maxRestarts) {
+        runtime.gaveUp.add(key);
+        dockStatus[c.agent] = {
+          ...(dockStatus[c.agent] as AgentSupervisorStatus),
+          gaveUp: true,
+        };
+        const line = `${c.agent} keeps stopping (${t.maxRestarts} restarts in ${Math.round(t.restartWindowMs / 60_000)} min) and still has ${c.openTasks.length} open task${c.openTasks.length === 1 ? "" : "s"}. Auto-restart paused; start it manually when fixed.`;
+        enqueueWake(wakes, {
+          id: `supervisor-gaveup-${dock.name}-${c.agent}-${recent[recent.length - 1] ?? now}`,
+          ts: isoNow,
+          spacedock: dock.name,
+          actor: c.agent,
+          state: "blocked",
+          line,
+          reason: "supervisor-gave-up",
+        });
+        const act: SupervisorAction = {
+          ts: isoNow,
+          spacedock: dock.name,
+          agent: c.agent,
+          ...(c.task === undefined ? {} : { task: c.task }),
+          kind: "gave_up",
+          detail: `paused auto-restart for ${c.agent} after ${t.maxRestarts} restarts`,
+        };
+        emit(act);
+        (dockStatus[c.agent] as AgentSupervisorStatus).lastAction = act;
+        await recordSupervisorLedger(
+          dock.path,
+          SUPERVISOR_GAVE_UP_KIND,
+          c.agent,
+          {
+            restarts: recent.length,
+            windowMs: t.restartWindowMs,
+            open: c.openTasks.length,
+            ...(c.task === undefined ? {} : { task: c.task }),
+            line,
+          },
+          fleetHome,
+        );
+        continue;
+      }
+
+      // Limits guard: hold auto-restart while provider has < LIMIT_MIN_PCT left.
+      const provider = c.className === "codex" ? "codex" : "claude";
+      const leftPct = o.getProviderLeftPct?.(provider) ?? null;
+      if (leftPct !== null && leftPct < t.limitMinPct) {
+        const lastWarn = runtime.limitWarned.get(provider);
+        if (lastWarn === undefined || now - lastWarn > t.limitWarnEveryMs) {
+          runtime.limitWarned.set(provider, now);
+          const provName = provider === "codex" ? "Codex" : "Claude";
+          const line = `${provName} has only ${Math.round(leftPct)}% left in its main window. Auto-restart of ${c.agent} (and other ${provName} agents) is on hold until the limit resets.`;
+          const act: SupervisorAction = {
+            ts: isoNow,
+            spacedock: dock.name,
+            agent: c.agent,
+            ...(c.task === undefined ? {} : { task: c.task }),
+            kind: "limit_hold",
+            detail: line,
+          };
+          emit(act);
+          (dockStatus[c.agent] as AgentSupervisorStatus).lastAction = act;
+          await recordSupervisorLedger(
+            dock.path,
+            SUPERVISOR_LIMIT_HOLD_KIND,
+            c.agent,
+            { provider, leftPct: Math.round(leftPct), line },
+            fleetHome,
+          );
+        }
+        continue;
+      }
+
+      // Load cached handoff tail if not in memory yet.
+      if (!runtime.tails.has(key)) {
+        const hf = handoffFile(paths, dock.name, c.agent);
+        if (existsSync(hf)) {
+          try {
+            runtime.tails.set(key, readFileSync(hf, "utf8"));
+          } catch {
+            // ignore
+          }
+        }
+      }
+      const doingTask = c.openTasks.find((x) => x.status === "doing");
+      const handoff = buildHandoffText(runtime.tails.get(key) ?? "", doingTask);
+      const message =
+        c.ask !== null
+          ? `You were started because the human wrote ${c.ask.to === c.agent ? "to you" : "to the whole team and you are the team lead (you answer for the team)"} and is waiting for an answer. Check: fleetctl mailbox inbox ${c.agent} --unread.${handoff}`
+          : `You were restarted because you still have open task ${c.task ?? c.agent}. Continue the task that is In Progress (or start the next To Do) and report with fleetctl report.${handoff}`;
+
+      let shipClass: ShipClass;
+      try {
+        shipClass = (o.resolveShipClass ?? findShipClass)(c.className);
+      } catch (e) {
+        o.log?.(
+          `supervisor restart ${key}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        continue;
+      }
+
+      const termName =
+        c.task !== undefined
+          ? terminalNameOf(c.task)
+          : c.agent
+              .toLowerCase()
+              .replace(/[^a-z0-9._-]/g, "-")
+              .slice(0, 32);
+
+      // Remove any finished terminal holding the same name before relaunching.
+      for (const old of allTerminals) {
+        if (
+          old.state === "finished" &&
+          (old.name === termName ||
+            (c.task !== undefined && old.labels?.[LABEL_TASK] === c.task))
+        ) {
+          await ops.remove(old.address).catch(() => {});
+        }
+      }
+
+      runtime.restarts.set(key, [...recent, now]);
+      if (c.ask !== null) runtime.wokeMessage.set(key, c.ask.id);
+
+      try {
+        if (o.restartLaunch !== undefined) {
+          await o.restartLaunch(client, {
+            spacedock: dock.name,
+            repo: dock.path,
+            agent: c.agent,
+            task: c.task,
+            shipClass,
+            cwd: c.cwd,
+            name: termName,
+            labels: c.labels,
+            message,
+          });
+        } else {
+          await launchAgent(client, shipClass, {
+            cwd: c.cwd,
+            name: termName,
+            labels: c.labels,
+            message,
+          });
+        }
+        const act: SupervisorAction = {
+          ts: isoNow,
+          spacedock: dock.name,
+          agent: c.agent,
+          ...(c.task === undefined ? {} : { task: c.task }),
+          kind: "restart",
+          detail:
+            c.ask !== null
+              ? `restarted ${c.agent} for human message`
+              : `restarted ${c.agent} (attempt ${recent.length + 1}/${t.maxRestarts})`,
+        };
+        emit(act);
+        dockStatus[c.agent] = {
+          status: "starting",
+          since: isoNow,
+          open: c.openTasks.length,
+          restarts: recent.length + 1,
+          gaveUp: false,
+          manualStop: false,
+          lastAction: act,
+        };
+        await recordSupervisorLedger(
+          dock.path,
+          SUPERVISOR_RESTART_KIND,
+          c.agent,
+          {
+            attempt: recent.length + 1,
+            maxRestarts: t.maxRestarts,
+            reason: c.ask !== null ? "human-message" : "open-tasks",
+            ...(c.task === undefined ? {} : { task: c.task }),
+          },
+          fleetHome,
+        );
+      } catch (e) {
+        o.log?.(
+          `supervisor restart ${key} failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+  }
+
+  writeSupervisorState(paths, {
+    updated: isoNow,
+    status: runtime.status,
+    actions: runtime.actions,
+  });
+
+  return actionsThisPass;
+}
+
+// ---------------------------------------------------------------------------
+// Owner task-change nudges flush (2.5 s poll, 5 s debounce)
+
+/** True when at least one active spacedock has a due owner nudge waiting. */
+export function hasDueOwnerNudges(
+  fleetHome: string = getFleetHome(),
+  now: number = Date.now(),
+  nudgeWaitMs: number = NUDGE_WAIT_MS,
+): boolean {
+  for (const dock of listSpacedocks({ fleetHome })) {
+    if (!dock.exists || dock.status === "paused") continue;
+    const file = nudgesFilePath(dock.path);
+    if (!existsSync(file)) continue;
+    try {
+      const q = JSON.parse(
+        readFileSync(file, "utf8").replace(/^\uFEFF/, ""),
+      ) as Record<string, OwnerNudgeEntry>;
+      if (
+        Object.values(q ?? {}).some(
+          (e) => e && now - Number(e.ts) >= nudgeWaitMs,
+        )
+      )
+        return true;
+    } catch {
+      // ignore malformed file
+    }
+  }
+  return false;
+}
+
+/** Flush queued owner task-change nudges older than `nudgeWaitMs` and nudge idle owners. */
+export async function flushOwnerNudges(
+  client: Pick<HcClient, "call">,
+  runtime: SupervisorRuntime,
+  o: Pick<SupervisorPassOptions, "fleetHome" | "now" | "thresholds"> = {},
+): Promise<SupervisorAction[]> {
+  const now = o.now ?? Date.now();
+  const isoNow = new Date(now).toISOString();
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  const nudgeWaitMs = o.thresholds?.nudgeWaitMs ?? NUDGE_WAIT_MS;
+  const actions: SupervisorAction[] = [];
+
+  if (!hasDueOwnerNudges(fleetHome, now, nudgeWaitMs)) return actions;
+
+  const { terminals } = await client.call("terminal.list", {});
+  const ops = createTerminalOps(client);
+  const paths = supervisorPaths(fleetHome);
+
+  for (const dock of listSpacedocks({ fleetHome })) {
+    if (!dock.exists || dock.status === "paused") continue;
+    const file = nudgesFilePath(dock.path);
+    if (!existsSync(file)) continue;
+
+    const due = await withLedgerLock(file, {}, () => {
+      let q: Record<string, OwnerNudgeEntry> = {};
+      try {
+        q = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) ?? {};
+      } catch {
+        return [] as OwnerNudgeEntry[];
+      }
+      const ready: OwnerNudgeEntry[] = [];
+      const keep: Record<string, OwnerNudgeEntry> = {};
+      for (const [k, e] of Object.entries(q)) {
+        if (e && now - Number(e.ts) >= nudgeWaitMs) ready.push(e);
+        else if (e) keep[k] = e;
+      }
+      if (ready.length > 0)
+        writeAtomic(file, `${JSON.stringify(keep, null, 2)}\n`);
+      return ready;
+    });
+
+    for (const m of due) {
+      const key = `${dock.name}/${m.agent}`;
+      runtime.ownerNudgedAt.set(key, now);
+      const live =
+        findLiveTerminal(terminals, dock.name, m.agent) ??
+        findLiveTerminal(terminals, dock.name, m.task);
+      if (live !== undefined && agentState(live) === "idle") {
+        try {
+          await ops.send(
+            live.address,
+            `Task update from admiral: ${m.text}`,
+            sendNudgeOptions(live),
+          );
+          const act: SupervisorAction = {
+            ts: isoNow,
+            spacedock: dock.name,
+            agent: m.agent,
+            task: m.task,
+            kind: "owner_nudge",
+            detail: `nudged ${m.agent} about task update on ${m.task}`,
+          };
+          pushAction(runtime, act);
+          actions.push(act);
+          await recordSupervisorLedger(
+            dock.path,
+            SUPERVISOR_NUDGE_KIND,
+            m.agent,
+            {
+              kind: "owner_nudge",
+              task: m.task,
+              text: m.text,
+              terminal: live.address,
+            },
+            fleetHome,
+          );
+        } catch {
+          // terminal busy or gone
+        }
+      }
+    }
+  }
+
+  if (actions.length > 0) {
+    writeSupervisorState(paths, {
+      updated: isoNow,
+      status: runtime.status,
+      actions: runtime.actions,
+    });
+  }
+  return actions;
+}
+
+// ---------------------------------------------------------------------------
+// Chat / mailbox message nudges (3 s poll, 20 s per-agent throttle)
+
+interface PendingChatTarget {
+  dockName: string;
+  dockPath: string;
+  agent: string;
+  why: "direct" | "mention" | "lead";
+}
+
+/** Collect newly seen mailbox messages that should nudge an idle recipient. */
+function collectPendingChatTargets(
+  runtime: SupervisorRuntime,
+  fleetHome: string,
+): PendingChatTarget[] {
+  const roster = readRoster(fleetHome);
+  const rosterNames = roster.map((a) => a.name);
+  const lead = leadOfRoster(roster);
+  const targets: PendingChatTarget[] = [];
+
+  for (const dock of listSpacedocks({ fleetHome })) {
+    if (!dock.exists || dock.status === "paused") continue;
+    const sayRecords = readLedger(ledgerPath(dock.path)).records.filter(
+      (r) => r.kind === SAY_KIND,
+    );
+    const seen = runtime.chatSeenCount.get(dock.name);
+    if (seen === undefined) {
+      // Seed on first sight so historical messages never trigger stale nudges.
+      runtime.chatSeenCount.set(dock.name, sayRecords.length);
+      continue;
+    }
+    if (sayRecords.length <= seen) {
+      if (sayRecords.length < seen)
+        runtime.chatSeenCount.set(dock.name, sayRecords.length);
+      continue;
+    }
+    const fresh = sayRecords.slice(seen);
+    runtime.chatSeenCount.set(dock.name, sayRecords.length);
+
+    const who = new Map<string, "direct" | "mention" | "lead">();
+    for (const r of fresh) {
+      const from =
+        typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
+      const to = typeof r.data?.to === "string" ? r.data.to : "";
+      const text = typeof r.data?.text === "string" ? r.data.text : "";
+      if (to !== "" && to !== "all") {
+        if (to !== from && !HUMAN_SENDERS.has(to)) who.set(to, "direct");
+        continue;
+      }
+      const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
+      for (const n of ms) who.set(n, "mention");
+      if (
+        ms.length === 0 &&
+        HUMAN_SENDERS.has(from) &&
+        lead !== null &&
+        !who.has(lead)
+      )
+        who.set(lead, "lead");
+    }
+
+    for (const [agent, why] of who)
+      targets.push({ dockName: dock.name, dockPath: dock.path, agent, why });
+  }
+  return targets;
+}
+
+/** True when at least one active spacedock has new mailbox messages to check for nudges. */
+export function hasPendingChatMessages(
+  runtime: SupervisorRuntime,
+  fleetHome: string = getFleetHome(),
+): boolean {
+  for (const dock of listSpacedocks({ fleetHome })) {
+    if (!dock.exists || dock.status === "paused") continue;
+    const count = readLedger(ledgerPath(dock.path)).records.filter(
+      (r) => r.kind === SAY_KIND,
+    ).length;
+    const seen = runtime.chatSeenCount.get(dock.name);
+    if (seen === undefined) {
+      // Seed on first sight without needing a core connection.
+      runtime.chatSeenCount.set(dock.name, count);
+      continue;
+    }
+    if (count > seen) return true;
+    if (count < seen) runtime.chatSeenCount.set(dock.name, count);
+  }
+  return false;
+}
+
+/** Check new mailbox messages and nudge idle recipients (calm protocol, 20 s throttle). */
+export async function scanChatNudges(
+  client: Pick<HcClient, "call">,
+  runtime: SupervisorRuntime,
+  o: Pick<SupervisorPassOptions, "fleetHome" | "now" | "thresholds"> = {},
+): Promise<SupervisorAction[]> {
+  const now = o.now ?? Date.now();
+  const isoNow = new Date(now).toISOString();
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  const throttleMs = o.thresholds?.chatNudgeEveryMs ?? CHAT_NUDGE_EVERY_MS;
+  const targets = collectPendingChatTargets(runtime, fleetHome);
+  const actions: SupervisorAction[] = [];
+
+  if (targets.length === 0) return actions;
+
+  const { terminals } = await client.call("terminal.list", {});
+  const ops = createTerminalOps(client);
+  const paths = supervisorPaths(fleetHome);
+
+  const messageFor: Record<PendingChatTarget["why"], (n: string) => string> = {
+    direct: (n) =>
+      `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`,
+    mention: (n) =>
+      `You were @mentioned in a team message. Check: fleetctl mailbox inbox ${n} --unread`,
+    lead: (n) =>
+      `The human wrote to the whole team. You are the team lead: answer for the team. Check: fleetctl mailbox inbox ${n} --unread`,
+  };
+
+  for (const target of targets) {
+    const key = `${target.dockName}/${target.agent}`;
+    const lastChat = runtime.chatNudgedAt.get(key);
+    const lastOwner = runtime.ownerNudgedAt.get(key);
+    if (lastChat !== undefined && now - lastChat < throttleMs) continue;
+    if (lastOwner !== undefined && now - lastOwner < throttleMs) continue;
+    const live = findLiveTerminal(terminals, target.dockName, target.agent);
+    if (live === undefined || agentState(live) !== "idle") continue;
+    runtime.chatNudgedAt.set(key, now);
+    try {
+      await ops.send(
+        live.address,
+        messageFor[target.why](target.agent),
+        sendNudgeOptions(live),
+      );
+      const act: SupervisorAction = {
+        ts: isoNow,
+        spacedock: target.dockName,
+        agent: target.agent,
+        kind: "chat_nudge",
+        detail: `nudged ${target.agent} (${target.why} message)`,
+      };
+      pushAction(runtime, act);
+      actions.push(act);
+      await recordSupervisorLedger(
+        target.dockPath,
+        SUPERVISOR_NUDGE_KIND,
+        target.agent,
+        {
+          kind: "chat_nudge",
+          why: target.why,
+          terminal: live.address,
+        },
+        fleetHome,
+      );
+    } catch {
+      // terminal busy or gone
+    }
+  }
+
+  if (actions.length > 0) {
+    writeSupervisorState(paths, {
+      updated: isoNow,
+      status: runtime.status,
+      actions: runtime.actions,
+    });
+  }
+  return actions;
+}

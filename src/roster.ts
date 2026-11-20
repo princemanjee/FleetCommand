@@ -29,16 +29,16 @@ export interface RosterAgent {
 
 export class RosterError extends Error {}
 
-function rosterFile(): string {
+function rosterFile(fleetHome?: string): string {
   return joinPath(
     { platform: process.platform as Platform },
-    getFleetHome(),
+    fleetHome ?? getFleetHome(),
     "agents.json",
   );
 }
 
-export function readRoster(): RosterAgent[] {
-  const file = rosterFile();
+export function readRoster(fleetHome?: string): RosterAgent[] {
+  const file = rosterFile(fleetHome);
   if (!existsSync(file)) return [];
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));

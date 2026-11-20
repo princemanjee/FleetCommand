@@ -45,6 +45,22 @@ import {
   type StaleTracker,
   scanStale,
 } from "./stale.ts";
+import {
+  CHAT_POLL_MS,
+  createSupervisorRuntime,
+  flushOwnerNudges,
+  hasDueOwnerNudges,
+  hasPendingChatMessages,
+  NUDGE_POLL_MS,
+  NUDGE_WAIT_MS,
+  runSupervisorPass,
+  SUPERVISOR_EVERY_MS,
+  SUPERVISOR_INITIAL_DELAY_MS,
+  type SupervisorPassOptions,
+  type SupervisorRuntime,
+  type SupervisorThresholds,
+  scanChatNudges,
+} from "./supervisor.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
 import { verifySpacedock } from "./pr-verify.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
@@ -228,6 +244,22 @@ export interface WatchOptions {
   memoryMs?: number | null;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
+  /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
+  supervisorMs?: number | null;
+  /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
+  supervisorInitialDelayMs?: number;
+  /** How often queued owner task-change nudges are checked; `null` never. Default 2.5 s. */
+  nudgePollMs?: number | null;
+  /** How long owner task-change nudges wait before flushing. Default 5 s. */
+  nudgeWaitMs?: number;
+  /** How often mailbox/chat nudges are checked; `null` never. Default 3 s. */
+  chatPollMs?: number | null;
+  /** Threshold and resolver overrides for supervisor rules (mainly for tests). */
+  supervisor?: Partial<SupervisorThresholds>;
+  supervisorDeps?: Pick<
+    SupervisorPassOptions,
+    "getProviderLeftPct" | "resolveShipClass" | "restartLaunch"
+  >;
   signal?: AbortSignal;
 }
 
@@ -351,6 +383,82 @@ async function scanScreens(
   }
 }
 
+/** One supervisor pass (auto-restart, task/ready/unblocked nudges, stuck check, leases). */
+async function supervisePass(
+  wakes: ReturnType<typeof wakeQueuePaths>,
+  runtime: SupervisorRuntime,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 10_000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const actions = await runSupervisorPass(client, runtime, {
+      fleetHome: o.fleetHome,
+      wakes,
+      thresholds: o.supervisor,
+      ...o.supervisorDeps,
+      log: o.log,
+    });
+    for (const a of actions) o.log?.(`supervisor [${a.kind}]: ${a.detail}`);
+  } catch (e) {
+    o.log?.(`supervisor: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
+/** One owner task-change nudge flush pass; only connects to the core when nudges are due. */
+async function ownerNudgePass(
+  runtime: SupervisorRuntime,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null) return;
+  const waitMs = o.nudgeWaitMs ?? o.supervisor?.nudgeWaitMs ?? NUDGE_WAIT_MS;
+  if (!hasDueOwnerNudges(o.fleetHome, Date.now(), waitMs)) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const actions = await flushOwnerNudges(client, runtime, {
+      fleetHome: o.fleetHome,
+      thresholds: { ...o.supervisor, nudgeWaitMs: waitMs },
+    });
+    for (const a of actions) o.log?.(`supervisor [${a.kind}]: ${a.detail}`);
+  } catch (e) {
+    o.log?.(`owner nudges: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
+/** One mailbox/chat nudge pass; only connects to the core when new messages arrived. */
+async function chatNudgePass(
+  runtime: SupervisorRuntime,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null) return;
+  if (!hasPendingChatMessages(runtime, o.fleetHome)) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const actions = await scanChatNudges(client, runtime, {
+      fleetHome: o.fleetHome,
+      thresholds: o.supervisor,
+    });
+    for (const a of actions) o.log?.(`supervisor [${a.kind}]: ${a.detail}`);
+  } catch (e) {
+    o.log?.(`chat nudges: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
 /** Run the watcher until `signal` aborts or another watcher takes over the lock. */
 export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const paths = watcherPaths(o.fleetHome ?? getFleetHome());
@@ -381,6 +489,14 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastDeliver = 0;
   let lastScan = Date.now();
   const tracker: StaleTracker = new Map();
+  const supervisorRuntime = createSupervisorRuntime();
+  const supEvery = o.supervisorMs ?? SUPERVISOR_EVERY_MS;
+  const supDelay =
+    o.supervisorInitialDelayMs ??
+    Math.min(SUPERVISOR_INITIAL_DELAY_MS, supEvery);
+  let lastSupervisor = Date.now() - supEvery + supDelay;
+  let lastNudgePoll = 0;
+  let lastChatPoll = 0;
   let lastVerify = 0;
   let lastMonitor = 0;
   let lastProviders = 0;
@@ -400,6 +516,27 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
         await deliverQueued(wakes, o);
+      }
+      // Supervisor rules moved from the screens' timers (plan task 80): automatic restart,
+      // task/ready/unblocked nudges, quiet-working stuck check, owner task-change nudges
+      // and chat nudges run here so they work with the Herdr window closed.
+      if (o.supervisorMs !== null && Date.now() - lastSupervisor >= supEvery) {
+        lastSupervisor = Date.now();
+        await supervisePass(wakes, supervisorRuntime, o);
+      }
+      if (
+        o.nudgePollMs !== null &&
+        Date.now() - lastNudgePoll >= (o.nudgePollMs ?? NUDGE_POLL_MS)
+      ) {
+        lastNudgePoll = Date.now();
+        await ownerNudgePass(supervisorRuntime, o);
+      }
+      if (
+        o.chatPollMs !== null &&
+        Date.now() - lastChatPoll >= (o.chatPollMs ?? CHAT_POLL_MS)
+      ) {
+        lastChatPoll = Date.now();
+        await chatNudgePass(supervisorRuntime, o);
       }
       // Pull request verification runs in the background and never blocks the ledger loop;
       // it uses no model. A spacedock without a charter check command is skipped.

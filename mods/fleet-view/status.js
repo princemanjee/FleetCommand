@@ -7,6 +7,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
 import { demo, meter, fmtBytes, fmtTime, hp, loadMachines, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
+import { loadSupervisorState } from "./supervisor.js";
 
 const KSM = new WeakMap();
 const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; };
@@ -69,6 +70,7 @@ export class Status {
       const before = this.machines.map((m) => m.name).join(",");
       this.machines = await loadMachines();
       this.projects = await listProjects().catch(() => []);
+      if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
       cx.notify();
     }), 10000, "status");

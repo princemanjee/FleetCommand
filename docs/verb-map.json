@@ -100,15 +100,6 @@
       "note": "the merge-request view of the review screen; the provider token comes from fleetctl secret"
     },
     {
-      "hp": "nudges flush",
-      "args": "",
-      "hpOutput": "json: [{ agent, task, text }]",
-      "fleetctl": "fleetctl nudge flush [--wait <seconds>] --json",
-      "output": "json: [{ agent, task, text }]",
-      "status": "planned",
-      "note": "owner nudges after the human's task changes; the app reads them and messages the idle terminals"
-    },
-    {
       "hp": "project attach",
       "args": "<vm>",
       "hpOutput": "text: ok",
@@ -287,15 +278,6 @@
       "output": "text: ok",
       "status": "planned",
       "note": "appends a comment to the task; the plan store has no note field yet"
-    },
-    {
-      "hp": "task release",
-      "args": "<id>",
-      "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task release <id> [--pool] [--note <text>]",
-      "output": "text: ok",
-      "status": "planned",
-      "note": "gives a claimed task back to To Do; the plan store has no claim or lease yet (a dispatch is the claim)"
     },
     {
       "hp": "task rm",

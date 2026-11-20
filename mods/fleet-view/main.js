@@ -12,7 +12,6 @@ import { Form } from "./form.js";
 import { ensureInstalled, overlayOpened, overlaySeen, overlayClosed } from "./lib.js";
 import { startDevBridge } from "./devbridge.js";
 import { EditorBar } from "./editor.js";
-import { startSupervisor } from "./supervisor.js";
 import { Splash, showSplash } from "./splash.js";
 import { Tour } from "./tour.js";
 import { startNotifier } from "./notifier.js";
@@ -33,7 +32,7 @@ export default class MacProjects extends View {
     const Role = ROLES[role];
     this.part = Role ? new Role() : null;
     if (role === "sidebar") ensureInstalled();
-    if (role === "status") { showSplash(); startDevBridge(cx); startSupervisor(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); }
+    if (role === "status") { showSplash(); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); }
     this.part?.init?.(cx);
   }
 

@@ -1,0 +1,1022 @@
+// Plan task 80: Move supervisor timers into the watcher.
+// Unit tests verify every restart and nudge rule with its exact threshold against a scripted
+// core and virtual clock; screen tests verify no supervisor/nudge timers remain in
+// mods/fleet-view/; the live acceptance test starts a real watcher and an idle agent with an
+// assigned task in a private herdr-core with NO Herdr window open and verifies the agent still
+// receives a nudge (skipped cleanly where there is no `hc`).
+// Same command in PowerShell and zsh: bun test --timeout 120000 test/supervisor.test.ts
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
+import { launchAgent, type ShipClass } from "../src/adapters.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import {
+  DISPATCH_EVENT,
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+} from "../src/dispatch.ts";
+import {
+  readSpacedockRegistry,
+  spacedockMirrorDir,
+  writeSpacedockRegistry,
+} from "../src/fleet-home.ts";
+import { createHcClient } from "../src/herdr/client.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { ADMIRAL, say } from "../src/mailbox.ts";
+import { joinPath, type Platform } from "../src/paths.ts";
+import { addItem, type Plan, setItem } from "../src/plan-store.ts";
+import { joinAgent, runRosterCommand } from "../src/roster.ts";
+import {
+  ASK_FRESH_MS,
+  buildHandoffText,
+  CHAT_NUDGE_EVERY_MS,
+  CHAT_POLL_MS,
+  createSupervisorRuntime,
+  flushOwnerNudges,
+  IDLE_READY_MS,
+  LABEL_AGENT,
+  LIMIT_MIN_PCT,
+  LIMIT_WARN_EVERY_MS,
+  leasesFilePath,
+  MAX_RESTARTS,
+  markManualStop,
+  NUDGE_POLL_MS,
+  NUDGE_WAIT_MS,
+  normTail,
+  queueOwnerNudge,
+  READY_EVERY_MS,
+  RESTART_WINDOW_MS,
+  readSupervisorState,
+  readyTasksFor,
+  resetRestarts,
+  runSupervisorPass,
+  STUCK_MS,
+  STUCK_TELL_MS,
+  SUPERVISOR_EVERY_MS,
+  SUPERVISOR_GAVE_UP_KIND,
+  SUPERVISOR_INITIAL_DELAY_MS,
+  SUPERVISOR_NUDGE_KIND,
+  SUPERVISOR_RESTART_KIND,
+  scanChatNudges,
+} from "../src/supervisor.ts";
+import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
+import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+
+const PLAT = { platform: process.platform as Platform };
+const base = realpathSync(mkdtempSync(joinPath(PLAT, tmpdir(), "fc-sup-")));
+const savedHome = process.env.FLEET_HOME;
+
+afterAll(() => {
+  if (savedHome === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = savedHome;
+  rmSync(base, { recursive: true, force: true });
+});
+
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+let seq = 0;
+
+async function makeSpacedock(
+  name: string,
+  fleetHome: string,
+  tasks: Array<{
+    id: string;
+    title: string;
+    status: "backlog" | "todo" | "doing" | "done" | "blocked";
+    after?: string[];
+    priority?: "urgent" | "high" | "normal" | "low";
+  }> = [],
+): Promise<string> {
+  const dir = joinPath(PLAT, base, `${name}-${seq++}`);
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "sup@example.invalid");
+  git(dir, "config", "user.name", "sup");
+  writeFileSync(joinPath(PLAT, dir, "README.md"), "ok\n");
+  git(dir, "add", "README.md");
+  git(dir, "commit", "-q", "-m", "init");
+  process.env.FLEET_HOME = fleetHome;
+  commission(dir, { fleetHome });
+  const plan: Plan = {
+    title: "Test plan",
+    project: name,
+    labels: {
+      epic: "Planet",
+      feature: "Space Station",
+      sprint: "Ship",
+      task: "Task",
+      item: "Target",
+    },
+    items: [],
+  };
+  writeFileSync(
+    joinPath(PLAT, dir, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify(plan, null, 1)}\n`,
+  );
+  await addItem(dir, { level: "epic", id: "P1", title: "Planet 1" });
+  await addItem(dir, {
+    level: "feature",
+    id: "SS1",
+    parent: "P1",
+    title: "Station 1",
+  });
+  await addItem(dir, {
+    level: "sprint",
+    id: "SH1",
+    parent: "SS1",
+    title: "Ship 1",
+  });
+  for (const t of tasks) {
+    await addItem(dir, {
+      level: "task",
+      id: t.id,
+      parent: "SH1",
+      title: t.title,
+      status: t.status,
+      after: t.after ?? [],
+      priority: t.priority ?? "normal",
+    });
+  }
+  return dir;
+}
+
+function makeTerminal(over: Partial<Terminal> & { address: string }): Terminal {
+  return {
+    argv: ["fake"],
+    cols: 80,
+    created_ms: 0,
+    cwd: "/",
+    labels: {},
+    rows: 24,
+    screen: "exact",
+    state: "live",
+    status: { state: "idle" } as never,
+    ...over,
+  } as Terminal;
+}
+
+function scriptedCore(
+  terminals: Terminal[],
+  screens: Record<string, string> = {},
+) {
+  const sent: Array<{ terminal: string; text: string; if?: string }> = [];
+  const removed: string[] = [];
+  const client = {
+    // biome-ignore lint/suspicious/noExplicitAny: test double for HcClient
+    call: (async (method: string, params: any) => {
+      if (method === "terminal.list")
+        return {
+          terminals: params?.all
+            ? terminals
+            : terminals.filter((t) => t.state !== "finished"),
+          hidden_finished: 0,
+          machines: [],
+        };
+      if (method === "terminal.read")
+        return {
+          complete: true,
+          how: "screen",
+          text: screens[params.terminal] ?? "",
+        };
+      if (method === "terminal.send") {
+        sent.push({
+          terminal: params.terminal,
+          text: params.text,
+          if: params.if,
+        });
+        return { turn: sent.length };
+      }
+      if (method === "terminal.rm") {
+        removed.push(params.terminal);
+        return { removed: true };
+      }
+      return {};
+    }) as never,
+  };
+  return { client, sent, removed };
+}
+
+describe("thresholds and pure helpers", () => {
+  test("thresholds match the original screen timers", () => {
+    expect(SUPERVISOR_EVERY_MS).toBe(30_000);
+    expect(SUPERVISOR_INITIAL_DELAY_MS).toBe(8_000);
+    expect(RESTART_WINDOW_MS).toBe(15 * 60 * 1000);
+    expect(MAX_RESTARTS).toBe(3);
+    expect(ASK_FRESH_MS).toBe(30 * 60 * 1000);
+    expect(IDLE_READY_MS).toBe(2 * 60 * 1000);
+    expect(READY_EVERY_MS).toBe(10 * 60 * 1000);
+    expect(STUCK_MS).toBe(20 * 60 * 1000);
+    expect(STUCK_TELL_MS).toBe(15 * 60 * 1000);
+    expect(LIMIT_MIN_PCT).toBe(10);
+    expect(LIMIT_WARN_EVERY_MS).toBe(30 * 60 * 1000);
+    expect(NUDGE_POLL_MS).toBe(2_500);
+    expect(NUDGE_WAIT_MS).toBe(5_000);
+    expect(CHAT_POLL_MS).toBe(3_000);
+    expect(CHAT_NUDGE_EVERY_MS).toBe(20_000);
+  });
+
+  test("normTail ignores thinking/token/interrupt lines and spinners", () => {
+    const a =
+      "Compiling module...\n⠋ Thinking (1234 tokens, esc to interrupt)\nDone step 1";
+    const b =
+      "Compiling module...\n⠙ Thinking (9999 tokens, esc to interrupt)\nDone step 1";
+    expect(normTail(a)).toBe(normTail(b));
+    expect(normTail(`${a}\nDone step 2`)).not.toBe(normTail(a));
+  });
+
+  test("readyTasksFor filters todo tasks with satisfied deps and sorts by priority", () => {
+    const plan: Plan = {
+      title: "p",
+      project: "p",
+      labels: {
+        epic: "P",
+        feature: "SS",
+        sprint: "SH",
+        task: "T",
+        item: "TG",
+      },
+      items: [
+        {
+          id: "P1",
+          level: "epic",
+          parent: null,
+          title: "P",
+          status: "doing",
+          desc: "",
+        },
+        {
+          id: "SS1",
+          level: "feature",
+          parent: "P1",
+          title: "S",
+          status: "doing",
+          desc: "",
+        },
+        {
+          id: "SH1",
+          level: "sprint",
+          parent: "SS1",
+          title: "SH",
+          status: "doing",
+          desc: "",
+        },
+        {
+          id: "T1",
+          level: "task",
+          parent: "SH1",
+          title: "Done",
+          status: "done",
+          desc: "",
+          ref: 1,
+          after: [],
+          priority: "normal",
+        },
+        {
+          id: "T2",
+          level: "task",
+          parent: "SH1",
+          title: "Blocked dep",
+          status: "todo",
+          desc: "",
+          ref: 2,
+          after: ["T3"],
+          priority: "urgent",
+        },
+        {
+          id: "T3",
+          level: "task",
+          parent: "SH1",
+          title: "Normal",
+          status: "todo",
+          desc: "",
+          ref: 3,
+          after: ["T1"],
+          priority: "normal",
+        },
+        {
+          id: "T4",
+          level: "task",
+          parent: "SH1",
+          title: "Urgent",
+          status: "todo",
+          desc: "",
+          ref: 4,
+          after: [],
+          priority: "urgent",
+        },
+        {
+          id: "T5",
+          level: "task",
+          parent: "SH1",
+          title: "Backlog",
+          status: "backlog",
+          desc: "",
+          ref: 5,
+          after: [],
+          priority: "urgent",
+        },
+      ],
+    };
+    expect(readyTasksFor(plan).map((x) => x.id)).toEqual(["T4", "T3"]);
+  });
+
+  test("buildHandoffText includes clipped tail and doing task", () => {
+    const h = buildHandoffText("line 1\nline 2\n", {
+      id: "T1",
+      level: "task",
+      parent: "SH1",
+      title: "Fix bug",
+      status: "doing",
+      desc: "",
+    });
+    expect(h).toContain("line 1 | line 2");
+    expect(h).toContain("In Progress task T1: Fix bug");
+  });
+});
+
+describe("watcher supervisor rules (unit)", () => {
+  test("idle agent with assigned task receives a nudge after IDLE_READY_MS (2 min) and does not spam", async () => {
+    const home = joinPath(PLAT, base, "u-idle-ready");
+    const repo = await makeSpacedock("alpha", home, [
+      { id: "T1", title: "Build engine", status: "todo" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const term = makeTerminal({
+      address: "t1",
+      name: "cmd-t1",
+      labels: {
+        [LABEL_ROLE]: "commander",
+        [LABEL_SPACEDOCK]: dockName,
+        [LABEL_TASK]: "T1",
+      },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([term], { t1: "ready" });
+    const rt = createSupervisorRuntime(0);
+
+    // First pass seeds known tasks and idle start time (t = 1000).
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 1_000 });
+    expect(core.sent).toHaveLength(0);
+
+    // Just before 2 min threshold: no nudge yet.
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 1_000 + IDLE_READY_MS - 1,
+    });
+    expect(core.sent).toHaveLength(0);
+
+    // At 2 min threshold: nudged once.
+    const actions = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 1_000 + IDLE_READY_MS,
+    });
+    expect(core.sent).toHaveLength(1);
+    expect(core.sent[0]?.text).toContain("T1");
+    expect(core.sent[0]?.text).toContain("Build engine");
+    expect(actions.map((a) => a.kind)).toContain("ready_work");
+
+    // Repeated passes with same signature do not spam.
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 1_000 + IDLE_READY_MS + READY_EVERY_MS + 10_000,
+    });
+    expect(core.sent).toHaveLength(1);
+
+    // Ledger and supervisor state recorded the nudge for the screens to display.
+    const recs = readLedger(ledgerPath(repo)).records;
+    expect(recs.some((r) => r.kind === SUPERVISOR_NUDGE_KIND)).toBe(true);
+    const snap = readSupervisorState(home);
+    expect(snap.actions.some((a) => a.kind === "ready_work")).toBe(true);
+  });
+
+  test("newly assigned active task nudges idle agent immediately; backlog never nudges", async () => {
+    const home = joinPath(PLAT, base, "u-new-task");
+    const repo = await makeSpacedock("beta", home, [
+      { id: "T1", title: "Queued work", status: "backlog" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const term = makeTerminal({
+      address: "t1",
+      labels: {
+        [LABEL_ROLE]: "commander",
+        [LABEL_SPACEDOCK]: dockName,
+        [LABEL_TASK]: "T1",
+      },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([term]);
+    const rt = createSupervisorRuntime(0);
+
+    // Backlog task: never nudges even after IDLE_READY_MS.
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 1_000 });
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 1_000 + IDLE_READY_MS + 60_000,
+    });
+    expect(core.sent).toHaveLength(0);
+
+    // Move task to `todo`: nudged on the very next pass.
+    await setItem(repo, "T1", { status: "todo" });
+    const actions = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 1_000 + IDLE_READY_MS + 90_000,
+    });
+    expect(core.sent).toHaveLength(1);
+    expect(core.sent[0]?.text).toContain("New task for you: T1");
+    expect(actions[0]?.kind).toBe("new_task");
+  });
+
+  test("dependency unblocked transitions waiting -> ready and nudges idle agent", async () => {
+    const home = joinPath(PLAT, base, "u-unblock");
+    const repo = await makeSpacedock("gamma", home, [
+      { id: "T1", title: "Prereq", status: "doing" },
+      { id: "T2", title: "Dependent", status: "todo", after: ["T1"] },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const term = makeTerminal({
+      address: "t2",
+      labels: {
+        [LABEL_ROLE]: "commander",
+        [LABEL_SPACEDOCK]: dockName,
+        [LABEL_TASK]: "T2",
+      },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([term]);
+    const rt = createSupervisorRuntime(0);
+
+    // First pass sees T2 waiting on T1.
+    await runSupervisorPass(core.client, rt, { fleetHome: home, now: 1_000 });
+    expect(core.sent).toHaveLength(0);
+
+    // Finish T1 -> next pass nudges T2 as unblocked.
+    await setItem(repo, "T1", { status: "done" });
+    const actions = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 31_000,
+    });
+    expect(actions.some((a) => a.kind === "unblocked" && a.task === "T2")).toBe(
+      true,
+    );
+    expect(core.sent[0]?.text).toContain("T2 (Dependent) is unblocked");
+  });
+
+  test("quiet working agent is asked at 20 min (STUCK_MS) and escalated 15 min later (STUCK_TELL_MS)", async () => {
+    const home = joinPath(PLAT, base, "u-stuck");
+    await makeSpacedock("delta", home, [
+      { id: "T1", title: "Long job", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const term = makeTerminal({
+      address: "t1",
+      labels: {
+        [LABEL_ROLE]: "commander",
+        [LABEL_SPACEDOCK]: dockName,
+        [LABEL_TASK]: "T1",
+      },
+      status: { state: "working" } as never,
+    });
+    const screens = {
+      t1: "Building project\n⠋ Thinking (100 tokens, esc to interrupt)",
+    };
+    const core = scriptedCore([term], screens);
+    const rt = createSupervisorRuntime(0);
+    const wakes = wakeQueuePaths(home);
+
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: 0,
+    });
+    // Only the thinking/token line changes -> normTail is identical -> still quiet.
+    screens.t1 = "Building project\n⠙ Thinking (500 tokens, esc to interrupt)";
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: STUCK_MS - 1_000,
+    });
+    expect(core.sent).toHaveLength(0);
+
+    // At 20 min: asks the agent.
+    const a1 = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: STUCK_MS,
+    });
+    expect(a1.some((a) => a.kind === "stuck_nudge")).toBe(true);
+    expect(core.sent).toHaveLength(1);
+    expect(core.sent[0]?.text).toContain("no visible progress");
+    expect(listPending(wakes)).toHaveLength(0);
+
+    // Before +15 min: no escalation yet.
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: STUCK_MS + STUCK_TELL_MS - 1_000,
+    });
+    expect(listPending(wakes)).toHaveLength(0);
+
+    // At +15 min: escalates to wake queue.
+    const a2 = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: STUCK_MS + STUCK_TELL_MS,
+    });
+    expect(a2.some((a) => a.kind === "stuck_escalate")).toBe(true);
+    expect(listPending(wakes)).toHaveLength(1);
+  });
+
+  test("auto-restart enforces MAX_RESTARTS=3 in 15 min, respects manualStop, resetRestarts and provider limits", async () => {
+    const home = joinPath(PLAT, base, "u-restart");
+    const repo = await makeSpacedock("eps", home, [
+      { id: "T1", title: "Recover me", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    await appendEvent(
+      repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: {
+          task: "T1",
+          spacedock: dockName,
+          class: "claude-code",
+          kind: "build",
+        },
+      },
+      { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) },
+    );
+
+    const launched: Array<{ message: string; agent: string }> = [];
+    const restartLaunch = async (
+      _client: unknown,
+      req: { message: string; agent: string },
+    ) => {
+      launched.push({ message: req.message, agent: req.agent });
+    };
+    const core = scriptedCore([]); // no live terminal!
+    const rt = createSupervisorRuntime(0);
+    const wakes = wakeQueuePaths(home);
+
+    // Limits guard: < 10% left holds restart and warns once per 30 min.
+    const held1 = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: 1_000,
+      getProviderLeftPct: () => 5,
+      restartLaunch,
+    });
+    expect(held1.some((a) => a.kind === "limit_hold")).toBe(true);
+    expect(launched).toHaveLength(0);
+    const held2 = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: 1_000 + LIMIT_WARN_EVERY_MS - 1,
+      getProviderLeftPct: () => 5,
+      restartLaunch,
+    });
+    expect(held2.some((a) => a.kind === "limit_hold")).toBe(false);
+
+    // Limits ok: 3 restarts succeed within 15 min window.
+    for (let i = 0; i < MAX_RESTARTS; i++) {
+      const r = await runSupervisorPass(core.client, rt, {
+        fleetHome: home,
+        wakes,
+        now: 100_000 + i * 60_000,
+        getProviderLeftPct: () => 80,
+        restartLaunch,
+      });
+      expect(r.some((a) => a.kind === "restart")).toBe(true);
+    }
+    expect(launched).toHaveLength(3);
+
+    // 4th attempt within 15 min gives up and queues a wake.
+    const gave = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: 100_000 + 3 * 60_000,
+      getProviderLeftPct: () => 80,
+      restartLaunch,
+    });
+    expect(gave.some((a) => a.kind === "gave_up")).toBe(true);
+    expect(launched).toHaveLength(3);
+    expect(listPending(wakes)).toHaveLength(1);
+    expect(
+      readLedger(ledgerPath(repo)).records.some(
+        (r) => r.kind === SUPERVISOR_GAVE_UP_KIND,
+      ),
+    ).toBe(true);
+    expect(
+      readLedger(ledgerPath(repo)).records.some(
+        (r) => r.kind === SUPERVISOR_RESTART_KIND,
+      ),
+    ).toBe(true);
+
+    // Manual resetRestarts clears gaveUp and lets auto-restart run again.
+    await resetRestarts(`${dockName}/T1`, home, 400_000);
+    const afterReset = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: 400_001,
+      getProviderLeftPct: () => 80,
+      restartLaunch,
+    });
+    expect(afterReset.some((a) => a.kind === "restart")).toBe(true);
+    expect(launched).toHaveLength(4);
+
+    // markManualStop suppresses auto-restart until resetRestarts.
+    await markManualStop(`${dockName}/T1`, home, 450_000);
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      wakes,
+      now: 460_000,
+      getProviderLeftPct: () => 80,
+      restartLaunch,
+    });
+    expect(launched).toHaveLength(4);
+  });
+
+  test("unanswered fresh human message wakes a stopped roster agent with autorestart on", async () => {
+    const home = joinPath(PLAT, base, "u-human-ask");
+    const repo = await makeSpacedock("zeta", home, []);
+    process.env.FLEET_HOME = home;
+    joinAgent("lead-bot", { role: "lead", class: "claude-code" });
+    runRosterCommand(
+      "set",
+      ["lead-bot", "--lead", "on", "--autorestart", "on"],
+      {
+        out: () => {},
+        err: () => {},
+      },
+    );
+    const m = await say(repo, ADMIRAL, "all", "Can someone check the build?", {
+      mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }),
+    });
+    const msgTs = Date.parse(m.ts);
+
+    const launched: Array<{ agent: string; message: string }> = [];
+    const core = scriptedCore([]);
+    const rt = createSupervisorRuntime(msgTs - 10_000);
+
+    const actions = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: msgTs + 5_000,
+      restartLaunch: async (_c, req) => {
+        launched.push({ agent: req.agent, message: req.message });
+      },
+    });
+    expect(
+      actions.some((a) => a.kind === "restart" && a.agent === "lead-bot"),
+    ).toBe(true);
+    expect(launched).toHaveLength(1);
+    expect(launched[0]?.message).toContain("team lead");
+
+    // Same message does not wake twice.
+    await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: msgTs + 60_000,
+      restartLaunch: async (_c, req) => {
+        launched.push({ agent: req.agent, message: req.message });
+      },
+    });
+    expect(launched).toHaveLength(1);
+  });
+
+  test("expired task lease nudges idle owner or releases when owner will not restart", async () => {
+    const home = joinPath(PLAT, base, "u-lease");
+    const repo = await makeSpacedock("eta", home, [
+      { id: "T1", title: "Leased live", status: "doing" },
+      { id: "T2", title: "Leased dead", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    writeFileSync(
+      leasesFilePath(repo),
+      JSON.stringify({
+        T1: { by: "alice", until: new Date(10_000).toISOString() },
+        T2: { by: "bob", until: new Date(10_000).toISOString() },
+      }),
+    );
+    const term = makeTerminal({
+      address: "t1",
+      labels: {
+        [LABEL_SPACEDOCK]: dockName,
+        [LABEL_TASK]: "T1",
+        [LABEL_AGENT]: "alice",
+      },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([term]);
+    const rt = createSupervisorRuntime(0);
+
+    const actions = await runSupervisorPass(core.client, rt, {
+      fleetHome: home,
+      now: 20_000,
+    });
+    expect(
+      actions.some((a) => a.kind === "lease_nudge" && a.task === "T1"),
+    ).toBe(true);
+    expect(
+      actions.some((a) => a.kind === "lease_released" && a.task === "T2"),
+    ).toBe(true);
+    const remaining = JSON.parse(readFileSync(leasesFilePath(repo), "utf8"));
+    expect(remaining.T2).toBeUndefined();
+    expect(remaining.T1).toBeDefined();
+  });
+
+  test("owner task-change nudges debounce for NUDGE_WAIT_MS (5 s), flush and nudge idle owner", async () => {
+    const home = joinPath(PLAT, base, "u-owner-nudge");
+    const repo = await makeSpacedock("theta", home, [
+      { id: "T1", title: "Update me", status: "todo" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const term = makeTerminal({
+      address: "t1",
+      labels: {
+        [LABEL_SPACEDOCK]: dockName,
+        [LABEL_AGENT]: "alice",
+        [LABEL_TASK]: "T1",
+      },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([term]);
+    const rt = createSupervisorRuntime(0);
+
+    await queueOwnerNudge(repo, {
+      task: "T1",
+      agent: "alice",
+      text: "priority raised to urgent",
+      ts: 10_000,
+    });
+
+    // Before 5 s: not flushed yet.
+    expect(
+      await flushOwnerNudges(core.client, rt, {
+        fleetHome: home,
+        now: 10_000 + NUDGE_WAIT_MS - 1,
+      }),
+    ).toHaveLength(0);
+    expect(core.sent).toHaveLength(0);
+
+    // At 5 s: flushed and nudged.
+    const flushed = await flushOwnerNudges(core.client, rt, {
+      fleetHome: home,
+      now: 10_000 + NUDGE_WAIT_MS,
+    });
+    expect(flushed).toHaveLength(1);
+    expect(flushed[0]?.kind).toBe("owner_nudge");
+    expect(core.sent[0]?.text).toContain("priority raised to urgent");
+  });
+
+  test("chat/mailbox nudges follow calm protocol with 20 s throttle and respect paused spacedocks", async () => {
+    const home = joinPath(PLAT, base, "u-chat");
+    const repo = await makeSpacedock("iota", home, []);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    process.env.FLEET_HOME = home;
+    joinAgent("alice", { role: "lead" });
+    joinAgent("bob", { role: "coder" });
+    runRosterCommand("set", ["alice", "--lead", "on"], {
+      out: () => {},
+      err: () => {},
+    });
+
+    const tAlice = makeTerminal({
+      address: "ta",
+      labels: { [LABEL_SPACEDOCK]: dockName, [LABEL_AGENT]: "alice" },
+      status: { state: "idle" } as never,
+    });
+    const tBob = makeTerminal({
+      address: "tb",
+      labels: { [LABEL_SPACEDOCK]: dockName, [LABEL_AGENT]: "bob" },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([tAlice, tBob]);
+    const rt = createSupervisorRuntime(0);
+
+    // Historical message before seed is ignored.
+    const mirror = { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) };
+    await say(repo, ADMIRAL, "alice", "old message", mirror);
+    expect(
+      await scanChatNudges(core.client, rt, { fleetHome: home, now: 1_000 }),
+    ).toHaveLength(0);
+
+    // Team message with @bob wakes only bob (not lead alice).
+    await say(repo, ADMIRAL, "all", "Hey @bob check this", mirror);
+    const a1 = await scanChatNudges(core.client, rt, {
+      fleetHome: home,
+      now: 5_000,
+    });
+    expect(a1.map((x) => x.agent)).toEqual(["bob"]);
+    expect(core.sent[0]?.text).toContain("@mentioned");
+
+    // Another message to bob within 20 s is throttled.
+    await say(repo, ADMIRAL, "bob", "second ping", mirror);
+    const a2 = await scanChatNudges(core.client, rt, {
+      fleetHome: home,
+      now: 5_000 + CHAT_NUDGE_EVERY_MS - 1,
+    });
+    expect(a2).toHaveLength(0);
+
+    // Team message without @mentions wakes lead alice.
+    await say(repo, ADMIRAL, "all", "Status update please", mirror);
+    const a3 = await scanChatNudges(core.client, rt, {
+      fleetHome: home,
+      now: 5_000 + CHAT_NUDGE_EVERY_MS,
+    });
+    expect(a3.map((x) => x.agent)).toEqual(["alice"]);
+    expect(core.sent[1]?.text).toContain("team lead");
+
+    // Paused spacedock skips nudges completely.
+    const reg = readSpacedockRegistry(home);
+    if (reg[0]) reg[0].status = "paused";
+    writeSpacedockRegistry(home, reg);
+    await say(repo, ADMIRAL, "bob", "while paused", mirror);
+    const a4 = await scanChatNudges(core.client, rt, {
+      fleetHome: home,
+      now: 5_000 + CHAT_NUDGE_EVERY_MS * 3,
+    });
+    expect(a4).toHaveLength(0);
+  });
+
+  test("fleetctl watch supervisor|manual-stop|reset-restarts CLI works", async () => {
+    const home = joinPath(PLAT, base, "u-cli");
+    mkdirSync(home, { recursive: true });
+    process.env.FLEET_HOME = home;
+    const run = async (args: string[]) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await main(
+        args,
+        (l) => out.push(l),
+        (l) => err.push(l),
+      );
+      return { code, out, err };
+    };
+    const empty = await run(["watch", "supervisor", "--json"]);
+    expect(empty.code).toBe(0);
+    expect(JSON.parse(empty.out.join("\n"))).toEqual({
+      updated: "",
+      status: {},
+      actions: [],
+    });
+    const ms = await run(["watch", "manual-stop", "dock/alice"]);
+    expect(ms.code).toBe(0);
+    expect(ms.out[0]).toContain("dock/alice");
+    const rr = await run(["watch", "reset-restarts", "dock/alice"]);
+    expect(rr.code).toBe(0);
+    expect(rr.out[0]).toContain("dock/alice");
+  });
+});
+
+describe("screens have no supervisor or nudge timers", () => {
+  const modDir = joinPath(PLAT, import.meta.dir, "..", "mods", "fleet-view");
+
+  test("mods/fleet-view/supervisor.js runs no timers, sends no nudges, and starts no agents", () => {
+    const text = readFileSync(joinPath(PLAT, modDir, "supervisor.js"), "utf8");
+    expect(text).not.toContain("startSupervisor");
+    expect(text).not.toContain("cx.timer");
+    expect(text).not.toContain("repeat(");
+    expect(text).not.toContain("startAgent(");
+    expect(text).not.toContain('hc(["send"');
+    expect(text).not.toContain("nudges.json");
+    expect(text).toContain("loadSupervisorState");
+    expect(text).toContain("markManualStop");
+    expect(text).toContain("resetRestarts");
+  });
+
+  test("mods/fleet-view/main.js does not start a screen supervisor", () => {
+    const text = readFileSync(joinPath(PLAT, modDir, "main.js"), "utf8");
+    expect(text).not.toContain("startSupervisor");
+    expect(text).not.toContain("./supervisor.js");
+  });
+
+  test("mods/fleet-view/chat.js does not nudge agents on its reload timer", () => {
+    const text = readFileSync(joinPath(PLAT, modDir, "chat.js"), "utf8");
+    expect(text).not.toContain('hc(["send"');
+    expect(text).not.toContain("this.nudge(");
+    expect(text).not.toContain("NUDGE_EVERY");
+    expect(text).not.toContain("__fvNudged");
+  });
+});
+
+const hc = findHc();
+
+describe.skipIf(hc === undefined)(
+  "acceptance: watcher nudges idle agent with assigned task with Herdr window closed (skipped without hc)",
+  () => {
+    let core: PrivateCore;
+    const FAKE = joinPath(
+      PLAT,
+      import.meta.dir,
+      "fixtures",
+      "fake-harness.mjs",
+    );
+    const fakeClass: ShipClass = {
+      name: "fake",
+      description: "test harness",
+      program: process.execPath,
+      args: [FAKE],
+      modelFlag: "--model",
+      cheapModel: "none",
+      trustPrompts: [],
+    };
+
+    beforeAll(() => {
+      core = startPrivateCore(hc as string);
+    });
+    afterAll(() => core?.stop());
+
+    test("with the Herdr window closed, an idle agent with an assigned task receives a nudge", async () => {
+      const liveHome = joinPath(PLAT, base, "home-live-nudge");
+      mkdirSync(liveHome, { recursive: true });
+      const repo = await makeSpacedock("live-dock", liveHome, [
+        { id: "T1", title: "Ship the feature", status: "todo" },
+      ]);
+      const dockName = readSpacedockRegistry(liveHome)[0]?.name as string;
+
+      const session = await core.connect(60_000);
+      const client = createHcClient(session);
+      await client.hello();
+
+      // Launch an idle agent with assigned task T1 in the private core (no Herdr window open).
+      const agent = await launchAgent(client, fakeClass, {
+        name: "cmd-t1-idle",
+        labels: {
+          [LABEL_ROLE]: "commander",
+          [LABEL_SPACEDOCK]: dockName,
+          [LABEL_TASK]: "T1",
+          [LABEL_HERDR_SPACE]: dockName,
+          [LABEL_HERDR_TAB]: "T1",
+        },
+        readyTimeoutMs: 40_000,
+      });
+
+      const turnOf = async (): Promise<number> =>
+        (await client.call("terminal.get", { terminal: agent.address })).turn ??
+        0;
+      expect(await turnOf()).toBe(0);
+
+      const stop = new AbortController();
+      const watching = runWatcher({
+        fleetHome: liveHome,
+        pollMs: 100,
+        connect: { env: core.env },
+        supervisorMs: 250,
+        supervisorInitialDelayMs: 50,
+        nudgePollMs: 250,
+        chatPollMs: 250,
+        supervisor: { idleReadyMs: 400 },
+        signal: stop.signal,
+      });
+
+      try {
+        // Wait for the watcher to nudge the idle agent with no Herdr window open.
+        const deadline = Date.now() + 20_000;
+        while ((await turnOf()) < 1 && Date.now() < deadline) await sleep(100);
+        expect(await turnOf()).toBe(1);
+
+        // Wait a little longer to ensure it does not spam duplicate nudges.
+        await sleep(1_200);
+        expect(await turnOf()).toBe(1);
+
+        // Verify the ledger and supervisor state recorded the nudge for the screens to display.
+        const ledger = readLedger(ledgerPath(repo)).records;
+        expect(
+          ledger.some(
+            (r) =>
+              r.kind === SUPERVISOR_NUDGE_KIND && r.data?.kind === "ready_work",
+          ),
+        ).toBe(true);
+        const snap = readSupervisorState(liveHome);
+        expect(
+          snap.actions.some(
+            (a) =>
+              a.spacedock === dockName &&
+              a.task === "T1" &&
+              a.kind === "ready_work",
+          ),
+        ).toBe(true);
+      } finally {
+        stop.abort();
+        await watching;
+        session.close();
+      }
+    }, 90_000);
+  },
+);

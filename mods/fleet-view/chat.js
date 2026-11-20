@@ -1,12 +1,12 @@
 // Right panel: the selected project's agent conversation (from the hp event store).
 // Tabs: Conversation (messages + task updates), Activity (everything), Commands (tool calls).
 // Collapses to a 60 px rail of agent avatars; hidden altogether in modes without chat (toolbar.js MODES).
-// On an agent page it is that agent's chat (filtered to it, messages go to it). Idle agents get nudged:
-// direct/@mentioned ones, and for a team message only the lead.
+// On an agent page it is that agent's chat (filtered to it, messages go to it).
+// Automatic message nudges run in `fleetctl watch` (src/supervisor.ts), not on a screen timer.
 import { T } from "./tokens.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, hc, run, shared, setShared, exec, layout, settings } from "herdr";
+import { theme, run, shared, setShared, exec, layout, settings } from "herdr";
 import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
@@ -25,7 +25,6 @@ const QUICK = [["a", "Approve", OK, "Approved. Go ahead."], ["r", "Reject", BAD,
 const KCM = new WeakMap();
 const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; };
 
-const NUDGE_EVERY = 20000;
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
@@ -47,11 +46,9 @@ export class Chat {
   init(cx) {
     this.project = null;
     this.events = [];
-    this.seen = null;
     this.tab = "chat"; // fixed: messages and task updates
     this.filter = null;
     this.pair = null;
-    this.nudged = {};
     this.lastAt = 0;
     this.unread = 0;
     this.w = 380;
@@ -202,8 +199,7 @@ export class Chat {
       const events = await loadEvents(slug);
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
-      if (switched) { this.seen = events.length; this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
-      else this.nudge(events);
+      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
       const grew = events.length - this.events.length;
       if (grew > 0 && !switched) { this.lastAt = Date.now(); if (isCollapsed(RIGHT)) this.unread += grew; }
       this.events = events;
@@ -215,38 +211,6 @@ export class Chat {
       }
       cx.notify();
     });
-  }
-
-  nudge(events) {
-    const p = this.project;
-    if (!p || this.seen == null) { this.seen = events.length; return; }
-    const fresh = events.slice(this.seen);
-    this.seen = events.length;
-    // Calm protocol: a team message wakes only the lead (when the human wrote and nobody is
-    // @mentioned) and the @mentioned agents; the rest read it on their next hp inbox.
-    const lead = leadOf(p);
-    const who = new Map(); // name -> why
-    for (const m of fresh) {
-      if (m.type === "task") { if (m.to && m.to !== "all" && !who.has(m.to)) who.set(m.to, "direct"); continue; }
-      if (m.type !== "message") continue;
-      if (m.to && m.to !== "all") { who.set(m.to, "direct"); continue; }
-      const ms = mentionsOf(p, m.text).filter((n) => n !== m.from);
-      for (const n of ms) who.set(n, "mention");
-      if (!ms.length && m.from === "ty" && lead && !who.has(lead)) who.set(lead, "lead");
-    }
-    const say = {
-      direct: (n) => `You have new messages from the team. Check: fleetctl mailbox inbox ${n}`,
-      mention: (n) => `You were @mentioned in a team message. Check: fleetctl mailbox inbox ${n}`,
-      lead: (n) => `The human wrote to the whole team. You are the team lead: answer for the team. Check: fleetctl mailbox inbox ${n}`,
-    };
-    for (const [name, why] of who) {
-      const live = liveAgent(p, name);
-      if (!live || (live.status !== "idle" && live.status !== "done")) continue;
-      if (Date.now() - (this.nudged[name] ?? 0) < NUDGE_EVERY) continue;
-      if (Date.now() - (globalThis.__fvNudged?.[`${p.slug}/${name}`] ?? 0) < NUDGE_EVERY) continue; // supervisor.js owner nudge just did it
-      this.nudged[name] = Date.now();
-      hc(["send", live.address, `${say[why](name)}\r`]).catch(() => {});
-    }
   }
 
   // The human's last team message that the lead has not answered yet (last 30 min), or null.

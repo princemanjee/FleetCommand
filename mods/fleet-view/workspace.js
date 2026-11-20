@@ -24,7 +24,7 @@ import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens } from "./activity.js";
 import { usageCard as actUsageCard, KIND } from "./activityview.js";
-import { markManualStop } from "./supervisor.js";
+import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
 import { agentsTab, agentsSummary, agentFacts } from "./agentsview.js";
@@ -495,7 +495,7 @@ export class Workspace {
     const actions = h_flex().flex_none().gap(T.sp.sm).items_center()
       .child(live
         ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); run("terminal.kill", { terminal: live.address }); }, { small: true, iconName: "square" })
-        : button(t, "mp-ag-start", "Start", () => startAgent(p, a), { small: true, primary: true, iconName: "play" }))
+        : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
       .child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" }))
       .child(button(t, "mp-ag-chat", "Chat", () => setShared("mp.chatGo", { name, text: "", at: Date.now() }), { small: true, ghost: true, iconName: "messages" }))
       .child(iconButton(t, "mp-ag-access", "key", () => openForm("project-secrets", { project: p.slug }), "Project access (tokens it may use)", { size: T.h.btnSm }))
@@ -591,6 +591,7 @@ export class Workspace {
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.now ? t.foreground : t.dim)
         .child(f.now ? f.now.text : live ? (live.status === "blocked" ? "Waiting for your answer" : STATUS_EN[live.status] ?? live.status) : "Not running"))
       .when(Boolean(f.now?.t), (e) => e.child(relTime(t, "mp-ag-now-ts", f.now.t)));
+    const supAction = supervisorStatusOf(p.slug, name)?.lastAction ?? null;
     const shown = queue.slice(0, 4);
     return v_flex().w_full()
       .child(section(t, "Now", { right: mine.length ? h_flex().id("mp-ag-tasks-all").gap(T.sp.xs).items_center().cursor_pointer().on_click((_e, cx) => { openTasks(); cx.notify(); })
@@ -598,6 +599,10 @@ export class Workspace {
       .child(card(t, "mp-ag-now").overflow_hidden()
         .child(doing)
         .child(action)
+        .when(Boolean(supAction), (e) => e.child(h_flex().w_full().h(T.h.rowDense).px(T.pad.card).gap(T.sp.md).items_center().border_t_1().border_color(t.border)
+          .child(iconEl("bell", t.dim, 12))
+          .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(`Watcher: ${supAction.detail}`))
+          .when(Boolean(supAction?.ts), (x) => x.child(relTime(t, "mp-ag-sup-ts", supAction.ts)))))
         .when(shown.length > 0, (e) => e.child(v_flex().border_t_1().border_color(t.border).px(T.sp.xs).py(T.sp.xs)
           .child(div().px(T.sp.md).h(20).text_size(T.text.xs).text_color(t.dim).child(`Queue · ${queue.length}`))
           .children(this.agentTaskLines(t, shown)))));

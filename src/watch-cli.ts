@@ -4,6 +4,11 @@ import { selfCommand } from "./dev-gate.ts";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import {
+  markManualStop,
+  readSupervisorState,
+  resetRestarts,
+} from "./supervisor.ts";
+import {
   runningWatcher,
   runWatcher,
   stopWatcher,
@@ -13,6 +18,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 export const WATCH_USAGE = `Usage: fleetctl watch [--background]
        fleetctl watch stop | status
+       fleetctl watch supervisor [--json]
+       fleetctl watch manual-stop <spacedock/agent>
+       fleetctl watch reset-restarts <spacedock/agent>
   Follows herdr-core events and every registered spacedock's ledger, resuming from the
   saved position. One watcher runs at a time: a second start reports the first and exits 0.
   --background  start it detached and return`;
@@ -66,6 +74,60 @@ export async function runWatchCommand(
   }
   if (sub === "stop" && args.length === 1) {
     o.out((await stopWatcher(fleetHome)) ? "stopped" : "not running");
+    return 0;
+  }
+  if (sub === "supervisor") {
+    const json = args.length === 2 && args[1] === "--json";
+    if (args.length > 2 || (args.length === 2 && !json)) {
+      o.err(WATCH_USAGE);
+      return 2;
+    }
+    const state = readSupervisorState(fleetHome);
+    if (json) {
+      o.out(JSON.stringify(state, null, 2));
+      return 0;
+    }
+    if (state.updated === "") {
+      o.out("no supervisor state recorded yet");
+      return 0;
+    }
+    o.out(`updated: ${state.updated}`);
+    for (const [dock, agents] of Object.entries(state.status)) {
+      for (const [agent, info] of Object.entries(agents)) {
+        const extra = [
+          `open=${info.open}`,
+          info.restarts > 0 ? `restarts=${info.restarts}` : "",
+          info.gaveUp ? "gave-up" : "",
+          info.manualStop ? "manual-stop" : "",
+          info.lastAction ? `last=${info.lastAction.kind}` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        o.out(`${dock}/${agent}: ${info.status} (${extra})`);
+      }
+    }
+    for (const a of state.actions.slice(-10))
+      o.out(`  ${a.ts} [${a.kind}] ${a.spacedock}/${a.agent}: ${a.detail}`);
+    return 0;
+  }
+  if (sub === "manual-stop") {
+    const key = args[1];
+    if (args.length !== 2 || key === undefined || key.trim() === "") {
+      o.err(WATCH_USAGE);
+      return 2;
+    }
+    await markManualStop(key, fleetHome);
+    o.out(`manual stop recorded for ${key}`);
+    return 0;
+  }
+  if (sub === "reset-restarts") {
+    const key = args[1];
+    if (args.length !== 2 || key === undefined || key.trim() === "") {
+      o.err(WATCH_USAGE);
+      return 2;
+    }
+    await resetRestarts(key, fleetHome);
+    o.out(`restarts reset for ${key}`);
     return 0;
   }
   const background = args.length === 1 && sub === "--background";
