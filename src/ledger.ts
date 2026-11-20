@@ -85,6 +85,20 @@ export function ledgerPath(root: string, o: LedgerOptions = {}): string {
 }
 
 /**
+ * The repository must be commissioned (hold a `.fleet/` silo) before anything is written
+ * into it; otherwise the ledger would create a half silo that git then shows as untracked.
+ */
+export function requireCommissioned(root: string, o: LedgerOptions = {}): void {
+  const p = { platform: plat(o), home: o.home };
+  const r = normalizePath(root, p);
+  const silo = joinPath(p, r, ".fleet");
+  if (!existsSync(silo) || !statSync(silo).isDirectory())
+    throw new LedgerError(
+      `${r} is not commissioned (no .fleet/); run fleetctl commission first`,
+    );
+}
+
+/**
  * Default folder for a spacedock's mirror: its folder in the fleet home, where the charter
  * mirror and (later) the Ship bridge logs live beside it. This is the one place the
  * mirror's location is decided; callers can also pass `mirrorDir` outright.
@@ -382,6 +396,7 @@ export async function appendEvent(
   o: LedgerOptions = {},
 ): Promise<AppendResult> {
   const record = makeRecord(input);
+  requireCommissioned(root, o);
   const file = ledgerPath(root, o);
   const mirrorDir =
     o.mirrorDir === undefined ? defaultMirrorDir(root, o) : o.mirrorDir;

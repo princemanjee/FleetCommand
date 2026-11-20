@@ -81,3 +81,23 @@ describe("zero-token", () => {
     }
   });
 });
+
+describe("zero-token without a transcript", () => {
+  test("fails when the transcript folder is missing instead of passing on zero turns", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-zt-none-"));
+    try {
+      mkdirSync(join(home, ".claude", "projects"), { recursive: true });
+      const out: string[] = [];
+      const code = await runZeroTokenCommand(
+        ["--window", "0", "--home", home, "--cwd", home],
+        { out: (l) => out.push(l), err: (l) => out.push(l) },
+      );
+      expect(code).toBe(1);
+      expect(out.join("\n")).toMatch(
+        /^FAIL zero-token: no First Mate transcript found at /,
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

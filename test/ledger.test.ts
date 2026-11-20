@@ -35,7 +35,7 @@ function sample(): { root: string; mirrorDir: string } {
   const root = join(base, `repo${n}`);
   const mirrorDir = join(base, `mirror${n}`);
   n++;
-  mkdirSync(root, { recursive: true });
+  mkdirSync(join(root, ".fleet"), { recursive: true });
   return { root, mirrorDir };
 }
 
@@ -270,4 +270,15 @@ describe("concurrency across processes", () => {
       "events.jsonl",
     ]);
   }, 300_000);
+});
+
+describe("an uncommissioned repository", () => {
+  test("appendEvent refuses and creates no .fleet/", async () => {
+    const root = join(base, "uncommissioned");
+    mkdirSync(root, { recursive: true });
+    await expect(
+      appendEvent(root, { kind: "test.write" }, { mirrorDir: null }),
+    ).rejects.toThrow(/not commissioned .*run fleetctl commission first/);
+    expect(existsSync(join(root, ".fleet"))).toBe(false);
+  });
 });

@@ -14,6 +14,7 @@ import {
   type LedgerRecord,
   ledgerPath,
   readLedger,
+  requireCommissioned,
 } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
@@ -156,6 +157,7 @@ function applyRecord(db: Database, r: LedgerRecord): void {
  * catching up at once cannot double an entry.
  */
 export function openIndex(root: string, o: TeamMemoryOptions = {}): Database {
+  requireCommissioned(root, o);
   const file = indexPath(root, o);
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,

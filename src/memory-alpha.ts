@@ -112,6 +112,8 @@ export function isDesignatedHere(o: MemoryOptions = {}): boolean {
 
 /** Record the designated Sector in this fleet's settings. */
 export function designate(sector: string, o: MemoryOptions = {}): void {
+  if (sector.startsWith("-"))
+    throw new MemoryError(`unknown option: ${sector}`);
   if (!/^[A-Za-z0-9._-]+$/.test(sector))
     throw new MemoryError(`not a Sector name: ${sector}`);
   saveRecord(o, {}, sector);

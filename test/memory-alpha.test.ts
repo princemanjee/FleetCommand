@@ -150,3 +150,17 @@ describe("Memory Alpha", () => {
     },
   );
 });
+
+describe("designate refuses an option-looking word", () => {
+  test("--bogus is not stored as the designated Sector", () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-des-"));
+    try {
+      expect(() => designate("--bogus", { fleetHome: home })).toThrow(
+        /unknown option: --bogus/,
+      );
+      expect(existsSync(join(home, "settings.json"))).toBe(false);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

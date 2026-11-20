@@ -143,6 +143,14 @@ export async function runZeroTokenCommand(
       return 1;
     }
     const location = shipClass.transcripts({ home, cwd });
+    if (
+      transcriptFiles(location.dir, process.platform as Platform).length === 0
+    ) {
+      o.out(
+        `FAIL zero-token: no First Mate transcript found at ${location.dir}`,
+      );
+      return 1;
+    }
     const r = await measureZeroToken({ location, windowSeconds });
     const text = `zero-token: ${r.turns} new First Mate turns in ${r.windowSeconds} s (${r.before} before, ${r.after} after)`;
     o.out(`${r.pass ? "PASS" : "FAIL"} ${text}`);

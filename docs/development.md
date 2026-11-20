@@ -933,3 +933,9 @@ Fixed bugs:
 
 - B20 (plan task 142): `ship signoff` and `ship land` on a Ship that is not launched threw an unhandled `TypeError` because `src/ship-land.ts` cast `readBridgeLog(...)` to `BridgeLog`; both now check for a missing bridge log and report `fleetctl ship: Ship <id> is not launched` with exit 1 (`bun test test/ship-land.test.ts`).
 - B21 (plan task 142): an uncreatable `[berth] location` (such as an unmapped Windows drive or a path under a file) crashed `berth` commands with an uncaught filesystem error in `berthRoot`; `src/berth.ts` now turns that failure into a `BerthError` (`fleetctl berth: cannot make the berth folder <dir>: ...`, exit 1), and `fleetctl charter check` warns when the drive does not exist or an ancestor is not a directory (`bun test test/berth.test.ts test/charter.test.ts`).
+## Fixed bugs
+
+- B22 (plan task 143): commands that write the ledger, mailbox or memory index created `.fleet/` in a repository that was never commissioned (or was decommissioned), leaving an untracked folder. They now refuse with "is not commissioned (no .fleet/); run fleetctl commission first" (`requireCommissioned` in `src/ledger.ts`; `bun test test/ledger.test.ts`).
+- B23 (plan task 143): `dev zero-token` passed with 0 turns before and after when no First Mate transcript existed (a mistyped `--cwd` or `--home`). It now prints `FAIL zero-token: no First Mate transcript found at <folder>` and exits 1.
+- B25 (plan task 143): `memory designate --bogus` stored the option as the Sector. A word starting with `-` is now refused as an unknown option. A name not on the machine list is still accepted: the list needs a running core, which `designate` does not need.
+- B24 (plan task 143): not changed. The inconsistent error wording is cosmetic and spread over many commands; it is left for its own task.

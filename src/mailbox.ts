@@ -15,6 +15,7 @@ import {
   type LedgerRecord,
   ledgerPath,
   readLedger,
+  requireCommissioned,
 } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
@@ -140,6 +141,7 @@ function applyRecord(db: Database, r: LedgerRecord): void {
  * insert-or-ignore, so two processes catching up at once cannot double a message.
  */
 export function openIndex(root: string, o: MailboxOptions = {}): Database {
+  requireCommissioned(root, o);
   const file = indexPath(root, o);
   mkdirSync(joinPath({ platform: process.platform as Platform }, file, ".."), {
     recursive: true,
