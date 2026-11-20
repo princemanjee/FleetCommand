@@ -224,6 +224,30 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - themes/hyper-view-dark.json
   - themes/hyper-view-light.json
 
+### LCARS Layout
+
+- Project: herdr-layouts (LCARS)
+- Upstream: https://github.com/jkuepker/herdr-layouts (directory `lcars/`)
+- Base Commit: ea5a9c75e3242928bdc4a2571919a43ec977509b
+- License: MIT
+- Upstream License File: https://github.com/jkuepker/herdr-layouts/blob/main/LICENSE
+- Copyright: (c) 2026 Josef Kuepker
+- Files Carried:
+  - layouts/fleet-view-lcars.json
+  - mods/fleet-view/lcars.js
+  - mods/fleet-view/LICENSE-LCARS
+
+### Antonio Font
+
+- Project: Antonio
+- Upstream: https://github.com/googlefonts/antonioFont (bundled in `jkuepker/herdr-layouts` `lcars/mods/lcars/fonts/`)
+- License: OFL-1.1
+- Copyright: 2013 The Antonio Project Authors
+- Files Carried:
+  - mods/fleet-view/fonts/Antonio-Bold.ttf
+  - mods/fleet-view/fonts/Antonio-Regular.ttf
+  - mods/fleet-view/fonts/OFL.txt
+
 ### Other Evaluated Mods
 
 #### Nightdrive Mods
@@ -232,13 +256,5 @@ For each component, the upstream location, verified license (by SPDX identifier)
 - Upstream: Local modifications in herdr installation (`~/.config/herdr-app/mods/nightdrive-*`); no public upstream repository recorded
 - License: Licence not stated upstream
 - Note: Embedded icons in `nightdrive-chrome/lamps/` carry MIT License (LobeHub icons, Copyright (c) 2023 LobeHub)
-- Files Carried:
-  - (None carried yet; files will be listed here as carried)
-
-#### LCARS Layout
-
-- Project: LCARS Layout
-- Upstream: Local layout in herdr installation (`~/.config/herdr-app/layouts/lcars.json`, `~/.config/herdr-app/mods/lcars/`); no confirmed public upstream repository
-- License: Licence not stated upstream
 - Files Carried:
   - (None carried yet; files will be listed here as carried)

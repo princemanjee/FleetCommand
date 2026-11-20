@@ -82,7 +82,7 @@ export const ACTIVITY = [
 ];
 const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", shift: "Shift", alt: "Alt", "`": "`" }[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)))).join("+");
 export function keyOf(cmd) {
-  try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
+  try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
 }
 const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");

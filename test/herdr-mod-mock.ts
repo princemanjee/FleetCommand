@@ -39,6 +39,16 @@ let currentHcHandler: HcHandler = defaultHcHandler;
 let currentAgentsList: Array<Record<string, unknown>> = [];
 let currentTerminalsList: Array<Record<string, unknown>> = [];
 let currentZoom = 1;
+let currentWindowState: {
+  buttons: boolean;
+  active: boolean;
+  platform: string;
+  maximized?: boolean;
+} = {
+  buttons: false,
+  active: true,
+  platform: process.platform,
+};
 
 export const sharedStore = new Map<string, unknown>();
 export const notifyCalls: Array<Record<string, unknown>> = [];
@@ -79,6 +89,23 @@ export function setTerminalsList(list: Array<Record<string, unknown>>): void {
 
 export function setZoom(zoom: number): void {
   currentZoom = zoom;
+}
+
+export function setWindowState(state: {
+  buttons: boolean;
+  active: boolean;
+  platform: string;
+  maximized?: boolean;
+}): void {
+  currentWindowState = state;
+}
+
+export function resetWindowState(): void {
+  currentWindowState = {
+    buttons: false,
+    active: true,
+    platform: process.platform,
+  };
 }
 
 export function resetSharedStore(): void {
@@ -139,6 +166,7 @@ mock.module("herdr", () => ({
     currentExecHandler(command, args, options),
   home: () => homedir(),
   appHome: () => homedir(),
+  checking: () => false,
   pickFolder: async () => null,
   nextCommand: async () => null,
   readTextFile: (path: string) => currentReadTextFileHandler(path),
@@ -154,6 +182,7 @@ mock.module("herdr", () => ({
     sharedStore.set(k, v);
   },
   agents: () => currentAgentsList,
+  setAgentOrder: () => null,
   terminals: () => currentTerminalsList,
   machines: () => [],
   spaces: () => [],
@@ -189,9 +218,5 @@ mock.module("herdr", () => ({
   closeOverlay: () => {},
   settings: () => ({ zoom: currentZoom }),
   keys: () => [],
-  window: () => ({
-    buttons: false,
-    active: true,
-    platform: process.platform,
-  }),
+  window: () => currentWindowState,
 }));

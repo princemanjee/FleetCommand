@@ -12,6 +12,7 @@ import {
   showTerminalsFor,
 } from "./lib.js";
 import { openForm } from "./form.js";
+import { isLcarsFrameOn } from "./lcars.js";
 
 // ------------------------------------------------------------ collapsing panels
 export const LEFT = { id: "mp-sidebar-col", open: 268, rail: 48, key: "mp.leftCollapsed" };
@@ -144,7 +145,7 @@ export class Lights {
     }
     return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.md).items_center().on_size_change(measure("lights"))
       .on_hover((h, cx) => { this.hover = h; cx.notify(); })
-      .child(windowDots(t, this.hover, "mp-l"))
+      .when(!isLcarsFrameOn(), (el) => el.child(windowDots(t, this.hover, "mp-l")))
       .child(h_flex().gap(T.sp.sm).items_center()
         .child(image(icon("logo")).size(18))
         .child(div().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Herdr")))
