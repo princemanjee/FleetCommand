@@ -1,0 +1,357 @@
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { validateBearings } from "../src/bearings.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { registerSpacedock } from "../src/fleet-home.ts";
+import { joinPath, type Platform } from "../src/paths.ts";
+import { type Plan, planPath } from "../src/plan-store.ts";
+import {
+  resetSharedStore,
+  setExecHandler,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
+
+setDefaultTimeout(60_000);
+
+interface Mod {
+  decisionGroups: (b: unknown) => {
+    spacedock: string;
+    path: string;
+    holds: { id: string; options: string[]; recommendation: string }[];
+  }[];
+  bearingsToRaw: (b: unknown) => {
+    project: string;
+    path: string;
+    items: {
+      key: string;
+      title: string;
+      options: string[];
+      blocking: boolean;
+      why: string;
+      answer: { words?: string; option?: string } | null;
+    }[];
+  }[];
+  build: (projects: unknown[]) => {
+    project: string;
+    waiting: number;
+    level: string | null;
+    items: { key: string; blocking: boolean; answer: unknown }[];
+  }[];
+  loadDecisions: (force?: boolean) => Promise<unknown[]>;
+  saveDecision: (
+    d: Record<string, unknown>,
+    choice: string,
+    text: string,
+  ) => Promise<string | null>;
+  answerArgs: (
+    g: { path: string },
+    h: { id: string; options: string[] },
+    a: { mode: string; index?: number; words?: string },
+  ) => string[] | null;
+  optionLabel: (h: { options: string[] }, i: number) => string;
+}
+const p = { platform: process.platform as Platform };
+const modUrl = pathToFileURL(
+  joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
+).href;
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-dec-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+const fleetHome = join(base, "home");
+const repo = join(base, "repo");
+mkdirSync(repo);
+spawnSync("git", ["init", "-q"], { cwd: repo });
+commission(repo, { fleetHome });
+
+async function run(...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    args,
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+const root = ["--root", repo];
+const T1 = "P1.SS1.SH1.T1";
+const T2 = "P1.SS1.SH1.T2";
+
+describe("decisions: options, answers and the screen's logic", () => {
+  test("three options show in bearings; an option and a custom answer close them with the words", async () => {
+    const task = (id: string, ref: number) => ({
+      id,
+      level: "task" as const,
+      parent: "P1.SS1.SH1",
+      title: `Build ${id}`,
+      status: "doing" as const,
+      desc: "",
+      ref,
+      after: [],
+      priority: "normal" as const,
+    });
+    const plan: Plan = {
+      title: "t",
+      project: "p",
+      labels: {
+        epic: "Planet",
+        feature: "Space Station",
+        sprint: "Ship",
+        task: "Task",
+        item: "Target",
+      },
+      items: [
+        {
+          id: "P1",
+          level: "epic",
+          parent: null,
+          title: "e",
+          status: "doing",
+          desc: "",
+        },
+        {
+          id: "P1.SS1",
+          level: "feature",
+          parent: "P1",
+          title: "f",
+          status: "doing",
+          desc: "",
+        },
+        {
+          id: "P1.SS1.SH1",
+          level: "sprint",
+          parent: "P1.SS1",
+          title: "s",
+          status: "doing",
+          desc: "",
+        },
+        task(T1, 1),
+        task(T2, 2),
+      ],
+    };
+    mkdirSync(join(repo, ".fleet", "ledger"), { recursive: true });
+    await Bun.write(planPath(repo), `${JSON.stringify(plan, null, 1)}\n`);
+    process.env.FLEET_HOME = fleetHome;
+    registerSpacedock({ fleetHome, spacedock: { name: "repo", path: repo } });
+
+    for (const t of [T1, T2]) {
+      const h = await run(
+        "hold",
+        t,
+        ...root,
+        "--prompt",
+        `Which store for ${t}?`,
+        "--option",
+        "sqlite",
+        "--option",
+        "files",
+        "--option",
+        "postgres",
+        "--reasons",
+        "one file, no server",
+      );
+      expect(h.code).toBe(0);
+    }
+    const id1 = `${T1}.D1`;
+    const id2 = `${T2}.D1`;
+
+    const b = JSON.parse((await run("bearings", "--json")).out);
+    expect(validateBearings(b)).toEqual([]);
+
+    // The screen's data: by spacedock, the recommendation, and the three options, recommended first.
+    const mod = (await import(modUrl)) as Mod;
+    const groups = mod.decisionGroups(b);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.spacedock).toBe("repo");
+    const hold = groups[0]?.holds.find((x) => x.id === id1);
+    expect(hold?.recommendation).toBe("sqlite");
+    expect(hold?.options).toEqual(["sqlite", "files", "postgres"]);
+    expect(mod.optionLabel(hold as never, 0)).toBe("sqlite (recommended)");
+    expect(mod.optionLabel(hold as never, 2)).toBe("postgres");
+
+    // Choosing the second option runs `fleetctl answer` with the option number.
+    const g = groups[0] as { path: string };
+    const args1 = mod.answerArgs(g, hold as never, {
+      mode: "option",
+      index: 1,
+    }) as string[];
+    expect(args1).toEqual(["answer", id1, "--root", repo, "--option", "2"]);
+    expect(
+      mod.answerArgs(g, hold as never, { mode: "option", index: 3 }),
+    ).toBeNull();
+    expect(
+      mod.answerArgs(g, hold as never, { mode: "custom", words: "  " }),
+    ).toBeNull();
+    const a1 = await run(...args1);
+    expect(a1.code).toBe(0);
+
+    // A custom decision: the words alone.
+    const words = "Neither: keep it in the plan file, no store.";
+    const args2 = mod.answerArgs(
+      g,
+      { id: id2, options: [] },
+      { mode: "custom", words },
+    ) as string[];
+    expect(args2).toEqual(["answer", id2, "--root", repo, "--words", words]);
+    const a2 = await run(...args2);
+    expect(a2.code).toBe(0);
+
+    const after = JSON.parse((await run("bearings", "--json")).out);
+    expect(validateBearings(after)).toEqual([]);
+    expect(after.decisions ?? []).toEqual([]);
+    const answered = after.answered[0].holds as {
+      id: string;
+      option: string;
+      words: string;
+    }[];
+    expect(answered.find((x) => x.id === id1)).toMatchObject({
+      option: "files",
+      words: "files",
+    });
+    expect(answered.find((x) => x.id === id2)).toMatchObject({
+      option: "custom",
+      words,
+    });
+    // The work they gated can finish now.
+    expect((await run("task", "done", T1, ...root)).code).toBe(0);
+  });
+
+  test("answer: an option with extra words keeps both; bad input is refused", async () => {
+    const h = await run(
+      "hold",
+      T2,
+      ...root,
+      "--prompt",
+      "Second question?",
+      "--option",
+      "yes",
+      "--option",
+      "no",
+      "--reasons",
+      "yes is cheaper",
+    );
+    expect(h.code).toBe(0);
+    const id = `${T2}.D2`;
+    expect((await run("answer", id, ...root)).code).toBe(1);
+    expect((await run("answer", id, "--option", "9", ...root)).code).toBe(1);
+    expect((await run("answer", "nope", "--words", "x", ...root)).code).toBe(1);
+    const ok = await run(
+      "answer",
+      id,
+      "--option",
+      "yes",
+      "--words",
+      "yes, but only on Mondays",
+      ...root,
+    );
+    expect(ok.code).toBe(0);
+    expect((await run("answer", id, "--option", "no", ...root)).code).toBe(1);
+    const j = JSON.parse((await run("bearings", "--json", ...root)).out);
+    expect(
+      j.answered[0].holds.find((x: { id: string }) => x.id === id),
+    ).toMatchObject({ option: "yes", words: "yes, but only on Mondays" });
+  });
+
+  test("loadDecisions and saveDecision use fleetctl only (no firstmate homes) and publish alert states", async () => {
+    const decSrc = readFileSync(
+      joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
+      "utf8",
+    );
+    expect(decSrc).not.toMatch(/firstmate-homes|fmHomes|fmExec|fs\/promises/);
+    expect(decSrc).not.toMatch(/\.herdr/);
+
+    const h = await run(
+      "hold",
+      T2,
+      ...root,
+      "--prompt",
+      "Third question?",
+      "--option",
+      "alpha",
+      "--option",
+      "beta",
+      "--reasons",
+      "alpha is smaller",
+    );
+    expect(h.code).toBe(0);
+    const id = `${T2}.D3`;
+
+    resetSharedStore();
+    const calls: string[][] = [];
+    setExecHandler(async (_cmd, args = []) => {
+      calls.push(args);
+      const res = await run(...args);
+      return { code: res.code, stdout: res.out, stderr: res.err };
+    });
+
+    try {
+      const mod = (await import(modUrl)) as Mod;
+      await mod.loadDecisions(true);
+      expect(
+        calls.some((c) => c[0] === "bearings" && c.includes("--json")),
+      ).toBe(true);
+      const groups = mod.build([]);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]?.waiting).toBe(1);
+      expect(groups[0]?.level).toBe("red");
+      expect(sharedStore.get("mp.decisions")).toEqual({ n: 1, level: "red" });
+      expect(sharedStore.get("mp.decisionsN")).toBe(1);
+
+      // Answering via saveDecision calls `fleetctl answer` and clears the alert.
+      const err = await mod.saveDecision(
+        {
+          project: "repo",
+          path: repo,
+          id,
+          key: id,
+          options: ["alpha", "beta"],
+        },
+        "beta",
+        "beta with guardrails",
+      );
+      expect(err).toBeNull();
+      expect(
+        calls.some(
+          (c) =>
+            c[0] === "answer" &&
+            c[1] === id &&
+            c.includes("--option") &&
+            c.includes("2") &&
+            c.includes("--words") &&
+            c.includes("beta with guardrails"),
+        ),
+      ).toBe(true);
+      expect(sharedStore.get("mp.decisions")).toEqual({ n: 0, level: null });
+      expect(sharedStore.get("mp.decisionsN")).toBe(0);
+
+      const after = JSON.parse((await run("bearings", "--json")).out);
+      expect(
+        after.answered[0].holds.find((x: { id: string }) => x.id === id),
+      ).toMatchObject({ option: "beta", words: "beta with guardrails" });
+    } finally {
+      setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+      const g = (
+        globalThis as unknown as {
+          __fvDec3?: { raw: unknown[]; projects: unknown[]; at: number };
+        }
+      ).__fvDec3;
+      if (g) {
+        g.raw = [];
+        g.projects = [];
+        g.at = 0;
+      }
+      resetSharedStore();
+    }
+  });
+});

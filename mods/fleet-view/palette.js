@@ -12,7 +12,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, props, closeOverlay, shared, setShared, keys, run, window as win } from "herdr";
 import {
-  listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openClipboard, openMailbox, openDashboard,
+  listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
   askFirstmateStart,
@@ -63,7 +63,7 @@ const VIEWS = [
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
   { cmd: "clipboard", title: "Clipboard", icon: "paperclip", words: "notes snippets", go: goView(openClipboard) },
   { cmd: "artifacts", title: "Artifacts", icon: "file-text", words: "plans reports epics features sprints tasks convert", go: goView(() => setShared("mp.view", { kind: "artifacts" })) },
-  { cmd: "decisions", title: "Decisions", icon: "alert", words: "decide choose options waiting owner approve", go: goView(() => setShared("mp.view", { kind: "decisions" })) },
+  { cmd: "decisions", title: "Decisions", icon: "alert", words: "decide choose answer options recommendation admiral waiting owner approve", go: goView(openDecisions) },
   { cmd: "plan-map", title: "Artifacts map", icon: "layers", words: "plan map planets stations ships attack worked on where progress", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "map", at: Date.now() })) },
   { cmd: "plan-tree", title: "Plan breakdown", icon: "layers", words: "epics features sprints tasks work items tree hierarchy", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "tree", at: Date.now() })) },
   { cmd: "settings", title: "Settings", icon: "settings", words: "preferences", key: "ctrl-,", go: () => run("app.settings", {}) },

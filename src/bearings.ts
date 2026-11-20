@@ -170,6 +170,33 @@ export const BEARINGS_SCHEMA = {
         },
       },
     },
+    answered: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["spacedock", "path", "holds"],
+        additionalProperties: false,
+        properties: {
+          spacedock: str,
+          path: str,
+          holds: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["id", "prompt", "option", "words", "at"],
+              additionalProperties: false,
+              properties: {
+                id: str,
+                prompt: str,
+                option: str,
+                words: str,
+                at: str,
+              },
+            },
+          },
+        },
+      },
+    },
     heldShips: {
       type: "array",
       items: {

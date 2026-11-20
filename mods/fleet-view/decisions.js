@@ -1,87 +1,136 @@
-// Decisions. What waits on you, by project, from each firstmate home in firstmate-homes.json.
-// Sources per project:
-//   data/project-decisions/<Project>.json   { project, task, source, decisions: [{ key, title, options: [...],
-//                                             recommended (the first option), blocking, note }] }  (firstmate keeps it)
-//   the home's work queue                   every item held for the owner (a free-text decision)
-//   blocked plan tasks                      every blocked task of lib.taskSets that no decision covers ("From the plan")
-// Your answers are appended to data/project-decisions/<Project>.answers.jsonl ({ key, choice, text, at };
-// the newest line per key counts).
-// Alert (shared "mp.decisions", drawn on the activity bar icon): yellow = decisions wait and the project
-// still has an agent working; red = decisions wait and nothing of that project is working.
-import * as fs from "fs/promises";
+// Decisions: what waits on the Fleet Admiral, by spacedock, from `fleetctl bearings --json`
+// (`decisions` and `answered`) plus any uncovered blocked plan tasks from `lib.taskSets` ("From the plan").
+// Answering opens the "decision" dialog (form.js) which calls `saveDecision` -> `fleetctl answer <id>`
+// with the chosen option and/or custom words.
+// Alert (shared "mp.decisions", drawn on the activity bar icon): yellow = decisions wait and the spacedock
+// still has an agent working; red = decisions wait and nothing in that spacedock is working.
+// Shared "mp.decisionsN" holds the open bearings decision count.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
-import { demo, arr, b64, button, card, empty, toast, iconEl, fmHomes, fmExec, fmBacklog, listAllProjects, liveAgent, projectBase, taskSets, selectProject, showCenter, OK, WARN, BAD, INFO } from "./lib.js";
+import {
+  demo, arr, fleetctl, button, card, empty, iconEl,
+  listProjects, liveAgent, projectBase, taskSets, selectProject, showCenter,
+  OK, WARN, BAD, INFO,
+} from "./lib.js";
+import { skeleton } from "./ide.js";
 
-const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined });
-const EVERY = 60000;
-const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
-const where = (h) => h.machine ?? "this computer";
-const sameHome = (a, b) => (a.machine ?? null) === (b.machine ?? null) && a.home === b.home;
-function unb64(s) {
-  try {
-    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const bytes = [];
-    let buf = 0, bits = 0;
-    for (const c of String(s).replace(/[^A-Za-z0-9+/]/g, "")) { buf = (buf << 6) | A.indexOf(c); bits += 6; if (bits >= 8) { bits -= 8; bytes.push((buf >> bits) & 255); } }
-    return decodeURIComponent(bytes.map((b) => `%${b.toString(16).padStart(2, "0")}`).join(""));
-  } catch { return ""; }
+// ------------------------------------------------------------ pure logic (tested without the UI)
+
+// The open/deferred decisions of a bearings document, by spacedock: every hold with its prompt,
+// recommendation, reasons and options (recommended first), spacedocks with nothing open left out.
+export function decisionGroups(bearings) {
+  return (bearings?.decisions ?? [])
+    .map((d) => ({
+      spacedock: d.spacedock,
+      path: d.path,
+      holds: (d.holds ?? []).map((h) => ({
+        id: h.id,
+        prompt: h.prompt,
+        recommendation: h.recommendation ?? h.options?.[0] ?? "",
+        reasons: h.reasons ?? "",
+        options: [...(h.options ?? [])],
+        state: h.state,
+        until: h.until ?? null,
+        gates: h.gates ?? null,
+      })),
+    }))
+    .filter((d) => d.holds.length > 0);
 }
-const blocks = (text) => {
-  const out = {};
-  for (const part of String(text ?? "").split(/^@@ /m)) { const nl = part.indexOf("\n"); if (nl > 0) out[part.slice(0, nl).trim()] = part.slice(nl + 1); }
+export function answeredGroups(bearings) {
+  return (bearings?.answered ?? []).filter((d) => (d.holds ?? []).length > 0);
+}
+export const openCount = (groups) => groups.reduce((n, g) => n + g.holds.filter((h) => h.state === "open").length, 0);
+
+// The label of an option in the dropdown: the recommended one (the first) says so.
+export const optionLabel = (hold, i) => (i === 0 ? `${hold.options[i]} (recommended)` : hold.options[i]);
+
+// The arguments of `fleetctl answer`: the chosen option's number (1-based) and/or the typed words, as a list.
+// `mode` "option" sends the option (the words are optional extra instructions); "custom" sends the words alone.
+export function answerArgs(group, hold, { mode, index = 0, words = "" }) {
+  const text = String(words ?? "");
+  const args = ["answer", hold.id];
+  if (group?.path) args.push("--root", group.path);
+  if (mode === "custom") {
+    if (text.trim() === "") return null;
+    return [...args, "--words", text];
+  }
+  if (!(index >= 0 && index < hold.options.length)) return null;
+  const out = [...args, "--option", String(index + 1)];
+  if (text.trim() !== "") out.push("--words", text);
   return out;
-};
-
-// One home: its decision files (with their answers) and its held work-queue items, per project.
-async function loadHome(h) {
-  const local = async (d) => {
-    const dir = `${d}/data/project-decisions`;
-    const names = (await fs.readdir(dir).catch(() => [])).sort();
-    const decs = [], ans = [];
-    for (const f of names) {
-      if (f.endsWith(".json")) decs.push(`@@ ${f.slice(0, -5)}\n${await fs.readFile(`${dir}/${f}`, "utf8").catch(() => "")}`);
-      else if (f.endsWith(".answers.jsonl")) ans.push(`@@ ${f.slice(0, -14)}\n${await fs.readFile(`${dir}/${f}`, "utf8").catch(() => "")}`);
-    }
-    const bl = await fs.readFile(`${d}/data/backlog.md`, "utf8").catch(() => "");
-    return `${decs.join("\n")}\n@@ANS\n${ans.join("\n")}\n@@BACKLOG\n${bl}`;
-  };
-  const sh = `for f in "$d"/data/project-decisions/*.json; do [ -f "$f" ] && { echo "@@ $(basename "$f" .json)"; cat "$f"; echo; }; done; echo @@ANS; for f in "$d"/data/project-decisions/*.answers.jsonl; do [ -f "$f" ] && { echo "@@ $(basename "$f" .answers.jsonl)"; cat "$f"; echo; }; done; echo @@BACKLOG; cat "$d/data/backlog.md" 2>/dev/null; true`;
-  const out = await fmExec(h, local, sh, 20000);
-  const [filesPart, rest = ""] = out.split(/^@@ANS\n/m);
-  const [ansPart, backlog = ""] = rest.split(/^@@BACKLOG\n/m);
-  const files = blocks(filesPart), answers = blocks(ansPart);
-  const answered = (proj) => {
-    const m = new Map();
-    for (const line of String(answers[proj] ?? "").split("\n")) { try { const j = JSON.parse(line.replace(/^\uFEFF/, "")); if (j?.key) m.set(String(j.key), j); } catch {} }
-    return m;
-  };
-  const groups = new Map();
-  const group = (proj) => groups.get(proj) ?? groups.set(proj, { project: proj, h, source: "", tasks: [], items: [] }).get(proj);
-  const covered = new Set();
-  for (const [proj, text] of Object.entries(files)) {
-    let j = null;
-    try { j = JSON.parse(text.replace(/^\uFEFF/, "")); } catch {}
-    if (!j) continue;
-    const g = group(proj), ans = answered(proj);
-    g.source = j.source ?? "";
-    if (j.task) { covered.add(String(j.task)); g.tasks.push(String(j.task)); }
-    for (const x of arr(j.decisions)) {
-      if (!x?.key || !x.title) continue;
-      g.items.push({ project: proj, key: String(x.key), title: x.title, options: arr(x.options).map(String), recommended: x.recommended !== false, blocking: Boolean(x.blocking), note: x.note ?? "", why: x.why ?? "", answer: ans.get(String(x.key)) ?? null,
-        links: arr(x.tasks ?? x.task ?? x.plan).map(String) });
-    }
-  }
-  // Items held for the owner in the work queue that no decisions file covers: one free-text decision each.
-  for (const row of fmBacklog(backlog)) {
-    if (row.status !== "blocked" || covered.has(row.id) || !row.repo) continue;
-    const g = group(row.repo), ans = answered(row.repo);
-    g.items.push({ project: row.repo, key: row.id, title: row.title, options: [], recommended: false, blocking: true, note: unb64(String(row.hold ?? "").replace(/^fm-hold-v1:/, "")) || row.desc || "", answer: ans.get(row.id) ?? null, held: true, links: [] });
-  }
-  return [...groups.values()].filter((g) => g.items.length || g.tasks.length);
 }
+
+// Converts a `fleetctl bearings --json` document into the spacedock groups `build()` renders.
+export function bearingsToRaw(bearings) {
+  const byKey = new Map();
+  const group = (spacedock, path) => {
+    const k = path || spacedock;
+    if (!byKey.has(k)) byKey.set(k, { project: spacedock, path: path ?? "", tasks: [], items: [] });
+    return byKey.get(k);
+  };
+  for (const d of decisionGroups(bearings)) {
+    const g = group(d.spacedock, d.path);
+    for (const h of d.holds) {
+      const note = h.gates ? `Waiting on ${h.gates.id}${h.gates.title ? `: ${h.gates.title}` : ""}` : "";
+      g.items.push({
+        project: d.spacedock,
+        path: d.path,
+        key: String(h.id),
+        title: h.prompt,
+        options: [...h.options],
+        recommended: h.options.length > 0,
+        recommendation: h.recommendation,
+        blocking: h.state !== "deferred",
+        state: h.state,
+        until: h.until,
+        gates: h.gates,
+        note,
+        why: h.reasons,
+        answer: null,
+        links: h.gates?.id ? [String(h.gates.id)] : [],
+      });
+    }
+  }
+  for (const d of answeredGroups(bearings)) {
+    const g = group(d.spacedock, d.path);
+    for (const a of d.holds ?? []) {
+      const choice = a.option === "custom" ? "" : String(a.option ?? "");
+      const text = a.words && a.words !== choice ? String(a.words) : "";
+      g.items.push({
+        project: d.spacedock,
+        path: d.path,
+        key: String(a.id),
+        title: a.prompt,
+        options: [],
+        recommended: false,
+        recommendation: "",
+        blocking: false,
+        state: "answered",
+        until: null,
+        gates: null,
+        note: "",
+        why: "",
+        answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at },
+        links: [],
+      });
+    }
+  }
+  return [...byKey.values()].filter((g) => g.items.length > 0);
+}
+
+// ------------------------------------------------------------ state & data (from fleetctl only)
+const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null });
+const EVERY = 15000;
+const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
+const normPath = (s) => String(s ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const shortKey = (k) => {
+  const s = String(k ?? "");
+  if (s.length <= 4) return s;
+  const m = /\.(D\d+)$/.exec(s);
+  return m ? m[1] : "";
+};
 
 // Does a plan task ask the same thing as a decision? Explicit links win; otherwise the task's
 // own words (minus filler and the project's name) must mostly appear in the decision's title and options.
@@ -104,33 +153,50 @@ export function coveringDecision(g, x) {
   return best;
 }
 
-// The page's whole content, from the loaded homes and the projects (listAllProjects): one group
-// per project, decisions merged across homes (newest answer wins; every home that holds a decision gets the answer),
-// then every blocked task (lib.taskSets, deduped across homes, epics skipped) that is not a decision itself.
+function matchProject(r, projects) {
+  const rp = r.path ? normPath(r.path) : "";
+  for (const p of projects ?? []) {
+    if (p.loose) continue;
+    if (rp && p.path && normPath(p.path) === rp) return p;
+    const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
+    if (name === r.project || p.slug === r.project) return p;
+  }
+  return null;
+}
+
+// The page's whole content, from `fleetctl bearings --json` and the spacedocks (`listProjects`): one group
+// per spacedock, open holds first then answered holds, then every blocked plan task (`lib.taskSets`, epics
+// skipped) that no decision covers ("From the plan").
 export function build(projects) {
   const groups = new Map();
-  const groupOf = (key, name) => groups.get(key) ?? groups.set(key, { key, project: name, homes: [], items: [], plan: [], tasks: new Set(), ps: [] }).get(key);
+  const groupOf = (key, name, path = "") => {
+    let g = groups.get(key);
+    if (!g) { g = { key, project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    else if (!g.path && path) g.path = path;
+    return g;
+  };
   for (const r of G.raw ?? []) {
-    const g = groupOf(`fm:${r.project}`, r.project);
-    if (!g.homes.some((h) => sameHome(h, r.h))) g.homes.push(r.h);
-    for (const id of r.tasks) g.tasks.add(id);
-    for (const it of r.items) {
+    const mp = matchProject(r, projects);
+    const key = mp ? projectBase(mp) : `fm:${r.project}`;
+    const g = groupOf(key, r.project, r.path ?? mp?.path ?? "");
+    for (const id of r.tasks ?? []) g.tasks.add(id);
+    for (const it of r.items ?? []) {
       let m = g.items.find((x) => x.key === it.key);
-      if (!m) { m = { ...it, homes: [], answer: null, also: [] }; g.items.push(m); }
-      if (!m.homes.some((h) => sameHome(h, r.h))) m.homes.push(r.h);
+      if (!m) { m = { ...it, path: it.path ?? g.path, answer: null, also: [] }; g.items.push(m); }
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
   }
-  for (const g of groups.values()) g.items.sort((a, b) => Number(Boolean(a.held)) - Number(Boolean(b.held)));
+  const rank = (x) => (x.answer ? 2 : x.state === "deferred" ? 1 : 0);
+  for (const g of groups.values()) g.items.sort((a, b) => rank(a) - rank(b) || Number(Boolean(a.held)) - Number(Boolean(b.held)));
   for (const p of projects ?? []) {
     if (p.loose) continue;
     const key = projectBase(p);
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
-    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked")) groupOf(key, name).ps.push(p);
+    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked")) groupOf(key, name, p.path ?? "").ps.push(p);
   }
   for (const it of taskSets(projects ?? []).blocked) {
     const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name);
+    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "");
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     const d = coveringDecision(g, it.x);
     if (d) d.also.push(it); else g.plan.push(it);
@@ -138,61 +204,82 @@ export function build(projects) {
   const out = [...groups.values()].filter((g) => g.items.length || g.plan.length);
   for (const g of out) {
     g.working = g.ps.some((p) => arr(p.agents).some((a) => liveAgent(p, a.name)?.status === "working"));
-    g.waiting = g.items.filter((x) => !x.answer).length + g.plan.length;
+    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length;
     g.level = !g.waiting ? null : g.working ? "yellow" : "red";
-    if (!g.homes.length) for (const p of g.ps) if (p.fm && !g.homes.some((h) => (h.machine ?? null) === (p.fmMachine ?? null))) g.homes.push({ machine: p.fmMachine ?? null, home: "" });
   }
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
 }
-// What waits on the owner, exactly as the Decisions page counts it (all projects): open decisions
-// plus plan tasks no decision covers.
+
+// What waits on the Fleet Admiral, exactly as the Decisions page counts it (all spacedocks): open decisions
+// plus blocked plan tasks no decision covers.
 export function openDecisionCount(projects) {
   return build(Array.isArray(projects) ? projects : G.projects).reduce((s, g) => s + g.waiting, 0);
 }
 
-export async function loadDecisions(force = false) {
-  if (demo()) { G.raw = []; G.at = Date.now(); return; }
-  if (!force && Date.now() - G.at < EVERY) return;
-  if (G.busy && Date.now() - G.busy < 30000) return;
-  G.busy = Date.now();
+function publishShared(projects) {
+  const all = build(projects);
+  const n = all.reduce((s, g) => s + g.waiting, 0);
+  const openHolds = (G.raw ?? []).reduce((s, r) => s + (r.items ?? []).filter((x) => !x.answer && x.state !== "deferred").length, 0);
   try {
-    const homes = await fmHomes();
-    const res = await Promise.all(homes.map((h) => loadHome(h).then((r) => ({ h, r })).catch(() => ({ h, r: null }))));
-    const raw = [];
-    for (const { h, r } of res) raw.push(...(r ?? (G.raw ?? []).filter((x) => sameHome(x.h, h))));
-    G.raw = raw;
-    G.projects = await listAllProjects().catch(() => G.projects ?? []);
-    const all = build(G.projects);
-    const n = all.reduce((s, g) => s + g.waiting, 0);
+    setShared("mp.decisionsN", openHolds);
     setShared("mp.decisions", { n, level: all.some((g) => g.level === "red") ? "red" : n ? "yellow" : null });
   } catch {}
-  G.at = Date.now(); G.busy = 0;
 }
-// Called by the decision dialog (form.js). Returns an error message or null.
-export async function saveDecision(d, choice, text) {
-  const holders = (G.raw ?? []).filter((r) => r.project === d.project && r.items.some((x) => x.key === d.key));
-  if (!holders.length) return "This project's decisions are no longer loaded; reopen Decisions.";
-  const custom = choice === "__custom" || !choice;
-  if (custom && !text) return "Choose an option or write your decision.";
-  const rec = { key: d.key, choice: custom ? "" : choice, text: text || "", at: new Date().toISOString() };
-  const line = b64(JSON.stringify(rec)), proj = safe(d.project);
-  const local = async (dir) => {
-    const f = `${dir}/data/project-decisions/${proj}.answers.jsonl`;
-    await fs.mkdir(`${dir}/data/project-decisions`, { recursive: true });
-    const cur = await fs.readFile(f, "utf8").catch(() => "");
-    await fs.writeFile(f, `${cur}${cur && !cur.endsWith("\n") ? "\n" : ""}${JSON.stringify(rec)}\n`);
-    return "ok";
-  };
-  const sh = `mkdir -p "$d/data/project-decisions" && echo '${line}' | base64 -d >> "$d/data/project-decisions/${proj}.answers.jsonl" && echo >> "$d/data/project-decisions/${proj}.answers.jsonl" && echo ok`;
-  const failed = [];
-  for (const g of holders) {
-    try { await fmExec(g.h, local, sh, 15000); } catch (e) { failed.push([g, String(e?.message ?? e)]); continue; }
-    const item = g.items.find((x) => x.key === d.key);
-    if (item) item.answer = rec;
+
+export async function loadDecisions(force = false) {
+  if (demo()) {
+    G.raw = [];
+    G.error = null;
+    G.at = Date.now();
+    publishShared([]);
+    return [];
   }
-  if (failed.length === holders.length) return failed.map(([g, e]) => `${where(g.h)}: ${e}`).join("\n");
-  if (failed.length) toast(`Decision ${d.key} saved, but not everywhere`, `Could not write it on ${failed.map(([g, e]) => `${where(g.h)} (${e})`).join(", ")}. Decide again when that machine is back.`, "error");
+  if (!force && Date.now() - G.at < EVERY) return G.raw;
+  if (G.busy && Date.now() - G.busy < 30000) return G.raw;
+  G.busy = Date.now();
+  try {
+    const r = await fleetctl(["bearings"], { json: true });
+    if (!r.ok || !r.json) {
+      G.error = r.err || "bearings failed";
+    } else {
+      G.raw = bearingsToRaw(r.json);
+      G.error = null;
+    }
+    G.projects = await listProjects().catch(() => G.projects ?? []);
+    publishShared(G.projects);
+  } catch (e) {
+    G.error = String(e?.message ?? e);
+  }
+  G.at = Date.now();
+  G.busy = 0;
+  return G.raw;
+}
+
+// Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
+export async function saveDecision(d, choice, text) {
+  const id = d?.id ?? d?.key;
+  if (!id) return "Decision id is missing; reopen Decisions.";
+  const custom = choice === "__custom" || !choice;
+  const words = String(text ?? "");
+  if (custom && words.trim() === "") return "Choose an option or write your decision.";
+  const path = d.path || (G.raw ?? []).find((r) => r.project === d.project || (r.items ?? []).some((x) => x.key === id))?.path || "";
+  let args;
+  if (custom) {
+    args = answerArgs({ path }, { id, options: d.options ?? [] }, { mode: "custom", words });
+  } else {
+    const idx = (d.options ?? []).indexOf(choice);
+    if (idx >= 0) {
+      args = answerArgs({ path }, { id, options: d.options ?? [] }, { mode: "option", index: idx, words });
+    } else {
+      args = ["answer", id, ...(path ? ["--root", path] : []), "--option", String(choice)];
+      if (words.trim() !== "") args.push("--words", words);
+    }
+  }
+  if (!args) return "Choose an option or write your decision.";
+  const r = await fleetctl(args);
+  if (!r.ok) return r.err || "Could not record the decision.";
   G.at = 0;
+  await loadDecisions(true).catch(() => {});
   return null;
 }
 
@@ -203,7 +290,7 @@ const openTask = ({ x, p }) => (_e, cx) => {
   import("./taskpanel.js").then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
   cx?.stop_propagation?.();
 };
-const homesText = (g) => (g.homes.length ? g.homes.map(where).join(" · ") : "");
+
 export function decisionsView(ws, t, cx, openForm) {
   if (!G.at && !G.busy) cx.spawn(async (cx) => { await loadDecisions(); cx.notify(); });
   const projects = Array.isArray(ws?.projects) && ws.projects.length ? ws.projects : G.projects;
@@ -214,7 +301,12 @@ export function decisionsView(ws, t, cx, openForm) {
     const p = v.slug ? (projects ?? []).find((x) => x.slug === v.slug) : null;
     G.filter = p ? projectBase(p) : null;
   }
-  if (!groups.length) return empty(t, G.at ? "Nothing waits on you." : "Loading decisions…");
+  if (!groups.length) {
+    if (!G.at) return v_flex().gap(T.sp.xl).child(skeleton(t, 4));
+    return v_flex().gap(T.sp.xl)
+      .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
+      .child(empty(t, "Nothing waits on you."));
+  }
   const total = groups.reduce((s, g) => s + g.waiting, 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
     .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
@@ -223,18 +315,36 @@ export function decisionsView(ws, t, cx, openForm) {
     .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(label))
     .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
   const chips = h_flex().id("mp-dec-chips").flex_wrap().gap(T.sp.xxs).items_center()
-    .child(chip("mp-dec-c-all", "All projects", total, !G.filter, null, null))
+    .child(chip("mp-dec-c-all", "All spacedocks", total, !G.filter, null, null))
     .children(groups.map((g) => chip(`mp-dec-c-${safe(g.key)}`, g.project, g.waiting, G.filter === g.key, g.level ? ALERT[g.level][1] : null, g.key)));
   const row = (g, d) => {
     const a = d.answer;
-    const said = a ? [a.choice, a.text].filter(Boolean).join(" · ") : null;
-    const open = (_e, cx) => { openForm("decision", { decision: { project: d.project, key: d.key, title: d.title, options: d.options, recommended: d.recommended, blocking: d.blocking, note: d.note, why: d.why, answer: d.answer, where: d.homes.map(where).join(" · ") } }); cx.stop_propagation(); };
+    const said = a ? ([a.choice, a.text].filter(Boolean).join(" · ") || a.words || "") : null;
+    const open = (_e, cx) => {
+      openForm("decision", {
+        decision: {
+          project: d.project,
+          path: d.path ?? g.path,
+          id: d.key,
+          key: d.key,
+          title: d.title,
+          options: d.options,
+          recommended: d.recommended,
+          blocking: d.blocking,
+          note: d.note,
+          why: d.why,
+          answer: d.answer,
+        },
+      });
+      cx.stop_propagation();
+    };
     return h_flex().id(`mp-dec-${safe(g.key)}-${safe(d.key)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
-      .child(div().flex_none().w(40).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(d.key.length <= 4 ? d.key : ""))
+      .child(div().flex_none().w(40).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(shortKey(d.key)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(d.title))
-          .when(d.blocking && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${BAD}22`).text_size(T.text.xs).font_medium().text_color(BAD).child("Blocks work"))))
+          .when(d.blocking && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${BAD}22`).text_size(T.text.xs).font_medium().text_color(BAD).child("Blocks work")))
+          .when(d.state === "deferred" && Boolean(d.until) && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`Deferred until ${d.until}`))))
         .when(d.options.length > 0 && d.recommended, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
           .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(d.options[0]))))
@@ -252,7 +362,7 @@ export function decisionsView(ws, t, cx, openForm) {
             .tooltip("Open the task").on_click(openTask(it)).child(`#${it.x.id} ${it.x.title}`))))))
         .when(Boolean(a), (el) => el.child(h_flex().gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(OK)
           .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`Decided ${String(a.at).slice(0, 10)}: ${said}`)))))
-      .child(div().flex_none().child(button(t, `mp-dec-b-${safe(g.key)}-${safe(d.key)}`, a ? "Change" : "Decide", open, { primary: !a, small: true, ghost: Boolean(a) })));
+      .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${safe(g.key)}-${safe(d.key)}`, "Decide", open, { primary: true, small: true }))));
   };
   const planRow = (g, it) => {
     const { x, p } = it;
@@ -265,7 +375,7 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(INFO).child("From the plan")))
         .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-          .child(`Blocked in ${p.name}${p.fm ? "; no decision file asks this yet: answer it in firstmate's space or in the task." : "."}`)))
+          .child(`Blocked in ${p.name}; open the task to add a decision or unblock it.`)))
       .child(div().flex_none().child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true })));
   };
   const group = (g) => {
@@ -275,13 +385,14 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([homesText(g), `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([`${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };
   const shown = G.filter ? groups.filter((g) => g.key === G.filter) : groups;
-  const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this project") : "";
+  const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this spacedock") : "";
   return v_flex().gap(T.sp.xxl)
+    .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
     .child(chips)
     .when(shown.length === 0, (el) => el.child(empty(t, `Nothing waits on you in ${fname}.`)))
     .children(shown.map(group));
