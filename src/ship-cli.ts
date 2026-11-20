@@ -6,11 +6,14 @@ import { LedgerError } from "./ledger.ts";
 import { PlanError } from "./plan-store.ts";
 import { mergeTask } from "./ship-merge.ts";
 import { launchShip, listShips, ShipError } from "./ship.ts";
+import { landShip, signOffShip } from "./ship-land.ts";
 
 const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]
        fleetctl ship show <sprint-id> [--repo <path>]
-       fleetctl ship merge <task> [--repo <path>]`;
+       fleetctl ship merge <task> [--repo <path>]
+       fleetctl ship signoff <sprint-id> <the Fleet Admiral's words> [--repo <path>]
+       fleetctl ship land <sprint-id> [--repo <path>]`;
 
 interface Io {
   out: (line: string) => void;
@@ -79,6 +82,29 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
         r.outcome === "up-to-date"
           ? `${r.task} is already part of ${r.branch}`
           : `merged ${r.task} into ${r.branch} (${r.head})`,
+      );
+      return 0;
+    }
+    if (sub === "signoff") {
+      const p = parse(rest, ["repo"], []);
+      if (p.positional.length < 2) throw new ShipError(USAGE);
+      const r = await signOffShip(
+        p.repo,
+        p.positional[0] as string,
+        p.positional.slice(1).join(" "),
+        { home },
+      );
+      io.out(`recorded the sign-off for Ship ${p.positional[0]} at ${r.head}`);
+      return 0;
+    }
+    if (sub === "land") {
+      const p = parse(rest, ["repo"], []);
+      if (p.positional.length !== 1) throw new ShipError(USAGE);
+      const r = await landShip(p.repo, p.positional[0] as string, { home });
+      io.out(
+        r.how === "already-landed"
+          ? `${r.into} already holds ${r.branch}; nothing to land`
+          : `landed ${r.branch} on ${r.into} (${r.how}): ${r.from} -> ${r.to}`,
       );
       return 0;
     }
