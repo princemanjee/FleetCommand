@@ -1121,3 +1121,20 @@ Plan task 145. A second pass over FleetView, checked by hand on Windows on 20 No
 ## Fixed bugs
 
 - V24r (FleetView second pass): a message sent with a task failed with `no message <task id>` because FleetView passed the task id as `--thread`, which takes a message id. `fleetctl say` now has `--task <id>`, kept on the message as `data.task`, and FleetView passes it.
+
+## The phase 5 gate
+
+Plan task 103 (`src/dev-gate5.ts`). `fleetctl dev gate 5` runs the phase 5 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 5: PASS (8 of 8 steps)` or `gate 5: FAIL (n of 8 steps passed)`; it exits 0 only when every step passed. It never touches the default herdr-core session, a real service, a real remote or the OS secret store, and needs no `hc`: two fleets are made on this machine, each with its own fleet home and a commissioned scratch spacedock with a Ship, and the second fleet is answered through a stand-in for the core's machine exec that runs the real `fleetctl` against that fleet's home. StarFleet Command is a fake on a local port, `gh` is a stateful fake program, and the migration Sectors are stand-in agent environments. A PASS line names no machine-specific path.
+
+| Step | What it checks |
+| --- | --- |
+| `setup` | Two fleets, each with a spacedock, a Ship and a StarFleet Command stand-in |
+| `topology` | `fleetctl topology` gives two reachable fleet groups whose spacedock counts equal each fleet's `spacedock ls`, and the rendered tree shows both groups and a blocked Commander |
+| `board` | `fleetctl board` counts equal `plan health`, and a Target held by a working Fighter is locked |
+| `alert` | A real watcher given a blocked report raises exactly one alert within 5 seconds (a recording runner, nothing on screen) |
+| `spend` | The spend panel's total equals `fleetctl spend` for the same day, each grouping adds up to it, and the Ship's shield shows |
+| `selector` | `--fleet <name> spend panel` gives that fleet's own panel (equal to running it in that fleet), and this fleet's stays its own |
+| `migrate-dry-run` | `migrate starfleet-command --dry-run` and `migrate memory-alpha --dry-run` each print their steps and change nothing |
+| `pull-request` | The panel's `pr approve` then `pr merge` against a scratch pull request in the fake `gh`: refused first, approved, refused without a pass on both machines, then merged (`OPEN` to `MERGED`) with `pr.approve` and `pr.merge` in the ledger |
+
+The check is `bun test --timeout 240000 test/dev-gate5.test.ts`, the same in PowerShell and zsh; it also checks that the panel's `prApproveArgs` and `prMergeArgs` are the arguments the step runs. The gate itself is `bun run fleetctl dev gate 5`. **Not covered here:** a screenshot of the open window (the panels are checked through the `fleetctl` data and arguments they draw from, not drawn), a live scratch pull request on GitHub, a real second Sector over SSH, real OmniRoute and MemPalace programs in the dry runs, and the run on Windows, which is left for the Windows Sector.
