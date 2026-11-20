@@ -54,7 +54,6 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/editor.js
   - mods/fleet-view/form.js
   - mods/fleet-view/gpui-kit.d.ts
-  - mods/fleet-view/hp.ps1
   - mods/fleet-view/icons/activity.svg
   - mods/fleet-view/icons/agent-map.jpg
   - mods/fleet-view/icons/alert.svg

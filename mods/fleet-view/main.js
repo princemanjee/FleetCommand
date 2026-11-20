@@ -9,7 +9,7 @@ import { Workspace } from "./workspace.js";
 import { Chat } from "./chat.js";
 import { Status } from "./status.js";
 import { Form } from "./form.js";
-import { ensureInstalled, overlayOpened, overlaySeen, overlayClosed } from "./lib.js";
+import { overlayOpened, overlaySeen, overlayClosed } from "./lib.js";
 import { startDevBridge } from "./devbridge.js";
 import { EditorBar } from "./editor.js";
 import { Splash, showSplash } from "./splash.js";
@@ -31,7 +31,6 @@ export default class MacProjects extends View {
     if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
     const Role = ROLES[role];
     this.part = Role ? new Role() : null;
-    if (role === "sidebar") ensureInstalled();
     if (role === "status") { showSplash(); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); }
     this.part?.init?.(cx);
   }

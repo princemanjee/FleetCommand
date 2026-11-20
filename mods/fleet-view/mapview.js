@@ -6,6 +6,7 @@
 // kanban and actions (Chat, Assign task, Open, Start/Stop). Drag a ghost: Graveyard = stop, Manor = start /
 // resume, onto another ghost = hand over the current task (always confirmed; demo mode only toasts).
 // Keys (workspace.js onKey → mapKey): Tab / arrows cycle ghosts, Enter opens the card, Esc closes, c chat, t task, o open.
+import { compareTasks } from "./counts.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, run } from "herdr";
@@ -384,7 +385,7 @@ function card(t, G, f) {
   const top = clamp(gy - G.gh - 40, 60, Math.max(60, G.H - S.cardH - T.sp.lg));
   const counts = Object.fromEntries(COLS.map((c) => [c, f.mine.filter((x) => x.status === c).length]));
   const order = { doing: 0, blocked: 1, review: 2, todo: 3, backlog: 4 };
-  const top3 = f.mine.filter((x) => x.status !== "done").sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5) || (a.id ?? 0) - (b.id ?? 0)).slice(0, 3);
+  const top3 = f.mine.filter((x) => x.status !== "done").sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5) || compareTasks(a, b)).slice(0, 3);
   const c = STATE_C[f.state];
   const nt = !f.cur ? nextTask(f.p, f.a.name) : null;
   const stopped = !f.live;
@@ -424,7 +425,7 @@ function card(t, G, f) {
       .children(top3.map((x) => h_flex().id(`mp-map-card-t-${x.id}`).h(T.h.rowDense - 6).px(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.chip).cursor_pointer()
         .hover((s) => s.bg(t.hover)).tooltip(`${TASK_EN[x.status] ?? x.status} · open the task`).on_click(() => openTaskPanel(f.p.slug, x.id))
         .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[x.status] ?? t.dim))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.id}`))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.ref ?? x.id}`))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(x.title))))
       .when(top3.length === 0, (e) => e.child(div().px(T.sp.xs).text_size(T.text.xs).text_color(t.dim).child("No open tasks"))))
     // Actions.

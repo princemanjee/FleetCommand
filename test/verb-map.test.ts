@@ -53,10 +53,6 @@ function fixture(js: string, data: unknown[]): string {
   mkdirSync(screens, { recursive: true });
   mkdirSync(joinPath(p, root, "docs"), { recursive: true });
   writeFileSync(joinPath(p, screens, "a.js"), js);
-  writeFileSync(
-    verbMapPaths(root).engine,
-    "switch ($cmd) {\n  'task' {\n    $sub\n  }\n  'say' {\n  }\n}\n",
-  );
   writeFileSync(verbMapPaths(root).data, JSON.stringify({ commands: data }));
   return root;
 }

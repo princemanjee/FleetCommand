@@ -1,7 +1,7 @@
 // Housekeeping: keeps ~/.herdr and the app's own leftovers bounded.
 //  - `hp maintain --json` at start (after 25 s) and every 6 h: old events -> gzip archive, feed and
 //    task history caps, old done tasks -> tasks-archive.jsonl, secret-use log cap, trash > 30 days,
-//    temp leftovers, old nvim undo files (details in hp.ps1, "maintenance"). Result: shared("mp.storage").
+//    temp leftovers, old nvim undo files (see `fleetctl maintain`). Result: shared("mp.storage").
 //  - once per app start: finished background terminals the app made (vm-*, ed-*, login-*, vmkey-*)
 //    are removed from herdr-core, and chart files of earlier runs are deleted from .gen/.
 // Runs in demo mode too: it only touches real files, never the demo data.

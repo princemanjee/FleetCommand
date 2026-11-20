@@ -4,6 +4,7 @@
 // did for display and forwards manual Stop / Start signals to the watcher.
 import { shared } from "herdr";
 import { fleetctl, setSharedIf } from "./lib.js";
+import { compareTasks } from "./counts.js";
 
 const isEpic = (x) => x?.kind === "epic";
 const POOL = new Set(["", "team", "any"]);
@@ -32,7 +33,7 @@ export function readyFor(p, name) {
       (a, b) =>
         (PRIO[a.priority] ?? 2) - (PRIO[b.priority] ?? 2) ||
         (a.agent === name ? 0 : 1) - (b.agent === name ? 0 : 1) ||
-        Number(a.id) - Number(b.id),
+        compareTasks(a, b),
     );
 }
 

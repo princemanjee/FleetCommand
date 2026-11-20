@@ -6,6 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
+import { needsYouItems } from "./counts.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
@@ -114,7 +115,7 @@ export async function loadMailbox() {
   if (demo()) items.push(...demoExtras(projs));
   items.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
   const inactive = new Set([...doneSet, ...Object.keys(snooze)]);
-  const openItems = items.filter((it) => !it.auto && !inactive.has(it.id));
+  const openItems = needsYouItems(items, inactive);
   const open = openItems.length;
   const bySlug = {};
   for (const it of openItems) bySlug[it.slug] = (bySlug[it.slug] ?? 0) + 1;

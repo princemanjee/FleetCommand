@@ -1,7 +1,7 @@
 // Verb map (plan task 65): every engine command the fleet-view screens call, with its
 // fleetctl equivalent, its output shape and a status.
 //
-// The screens (mods/fleet-view/*.js) reach the engine (mods/fleet-view/hp.ps1) through the
+// The screens (mods/fleet-view/*.js) reach the engine (the HyperView engine, hp.ps1, which is no longer in the tree) through the
 // hp() helper in lib.js, through the small wrappers around it (change, hpDo, act, run2) and
 // through two direct `powershell.exe ... -File hp.ps1 ...` invocations. This module scans
 // that source for every such call: the command words and the number of positional
@@ -61,7 +61,6 @@ export function repoRoot(): string {
 /** The screens' directory, the engine, the data file and the table for a checkout root. */
 export function verbMapPaths(root: string): {
   screens: string;
-  engine: string;
   data: string;
   table: string;
 } {
@@ -69,7 +68,6 @@ export function verbMapPaths(root: string): {
   const screens = joinPath(p, root, "mods", "fleet-view");
   return {
     screens,
-    engine: joinPath(p, screens, "hp.ps1"),
     data: joinPath(p, root, "docs", "verb-map.json"),
     table: joinPath(p, root, "docs", "verb-map.md"),
   };
@@ -386,22 +384,18 @@ function placeholders(args: string): number {
 
 /**
  * The verified rows in a deterministic order. Every scanned command has an entry and every
- * entry is called, each entry's argument count agrees with the calls, and every command's
- * first word is a verb hp.ps1 really dispatches.
+ * entry is called, each entry's argument count agrees with the calls, and every command is
+ * checked against the fleetctl side only (the HyperView engine script is gone).
  */
 export function buildRows(root: string): VerbEntry[] {
   const paths = verbMapPaths(root);
   const scan = scanScreens(paths.screens);
   const entries = loadEntries(paths.data);
-  const engine = readFileSync(paths.engine, "utf8");
   const byHp = new Map(entries.map((e) => [e.hp, e]));
   const problems: string[] = [];
   for (const cmd of [...scan.keys()].sort()) {
     if (!byHp.has(cmd))
       problems.push(`"${cmd}" is called by the screens and has no entry`);
-    const verb = cmd.split(" ")[0];
-    if (!new RegExp(`^  '${verb}'\\s*\\{|\\$_ -eq '${verb}'`, "m").test(engine))
-      problems.push(`"${cmd}": hp.ps1 has no '${verb}' command`);
   }
   for (const e of entries) {
     const use = scan.get(e.hp);

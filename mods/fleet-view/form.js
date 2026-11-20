@@ -76,7 +76,7 @@ function resolveAfterIds(raw, tasks = []) {
       const hit = (tasks ?? []).find((t) => String(t.ref) === num || String(t.id) === num);
       out.push(hit ? String(hit.id) : num);
     } else {
-      out.push(token);
+      out.push(num);
     }
   }
   return out;

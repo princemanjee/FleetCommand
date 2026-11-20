@@ -1,4 +1,4 @@
-// File reservations (plan task 107), ported from HyperView's `hp reserve` (mods/fleet-view/hp.ps1):
+// File reservations (plan task 107), ported from HyperView's `hp reserve` (the HyperView engine script is no longer in the tree):
 // advisory leases on paths or globs relative to the repository root, kept in
 // `.fleet/ledger/reservations.json`. A reservation is exclusive by default, ends when its lease
 // runs out, and is released when the Target it was made for is done. Two reservations by

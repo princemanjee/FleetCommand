@@ -91,9 +91,7 @@ export function settingsView(ws, t) {
         .child(opt("mp-set-t-sys", "System", theme === "system", pickTheme("system")))
         .child(opt("mp-set-t-light", "Light", theme === "light", pickTheme("light")))
         .child(opt("mp-set-t-dark", "Dark", theme === "dark", pickTheme("dark"))))))
-    .child(card(t, "mp-set-hp").child(cardHeader(t, "Agent command (hp)", button(t, "mp-set-install", "Reinstall", (_e, cx) => {
-      cx.spawn(async () => { const r = await hp(["install"]); toast(r.ok ? "hp installed" : "Install failed", r.ok ? r.out : r.err, r.ok ? "success" : "error"); });
-    }, { small: true })))
+    .child(card(t, "mp-set-hp").child(cardHeader(t, "Agent command (fleetctl)"))
       .child(v_flex().px(12).pb(12)
         .child(ws.metaRow(t, "Command", hpCmd()))
         .child(ws.metaRow(t, "Data", fleetHome()))

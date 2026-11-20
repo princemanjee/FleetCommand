@@ -1,5 +1,5 @@
 // Secret catalog: providers (step 1 of the Add Secret wizard) and their token types (step 2),
-// with the fields each type needs (step 3). hp.ps1 mirrors the auth rules (Secret-Auth / Run-Env).
+// with the fields each type needs (step 3). `fleetctl secret` applies the same auth rules.
 // Sources: docs links on every type ("Where do I get this?").
 //
 // Field: { key, label, ph?, def?, optional?, choices?: [[val, label]], join?: width, store?: "user"|"host" }

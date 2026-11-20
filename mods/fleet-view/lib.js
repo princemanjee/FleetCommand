@@ -359,8 +359,6 @@ export function fleetctlFor(fleet, positional, options = {}, timeout = 60000) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   return fleetctl([...prefix, ...(positional ?? [])], options, timeout);
 }
-let installing = null;
-export function ensureInstalled() { installing ??= hp(["install"]); return installing; }
 
 // ------------------------------------------------------------ data
 const parse = (text, fallback) => {

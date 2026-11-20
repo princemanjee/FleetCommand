@@ -305,6 +305,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
 }
 
 // Epic: its tasks (status dot, #id, title, owner) with progress and the plan state; "Add task" for the human.
+import { compareTasks } from "./counts.js";
 export const isEpic = (x) => x?.kind === "epic";
 export const epicKids = (p, e) => p.tasks.filter((y) => y.epic != null && String(y.epic) === String(e.id));
 export function epicPlanLabel(p, e) {
@@ -319,7 +320,7 @@ function epicSection(t, p, x, section) {
   const done = kids.filter((y) => y.status === "done").length;
   const [plan, pc] = epicPlanLabel(p, x);
   const ORDER = { doing: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5 };
-  const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || Number(a.id) - Number(b.id));
+  const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
   return v_flex().gap(4)
     .child(section(`Tasks in this epic${kids.length ? ` · ${done}/${kids.length}` : ""}`,
       button(t, "mp-tp-epic-add", "Add task", () => openForm("task-add", { project: p.slug, epic: x.id }), { small: true, ghost: true, iconName: "plus" })))
@@ -332,7 +333,7 @@ function epicSection(t, p, x, section) {
     .children(sorted.map((y) => h_flex().id(`mp-tp-ek-${y.id}`).h(T.h.rowDense).px(6).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openTaskPanel(p.slug, y.id)).tooltip(`${TASK_EN[y.status] ?? y.status}${arr(y.after).length ? " · after " + arr(y.after).map((d) => "#" + d).join(", ") : ""}`)
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[y.status] ?? t.dim))
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${y.id}`))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${y.ref ?? y.id}`))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(y.status === "done" ? t.muted : t.foreground).child(y.title))
       .child(agentAvatar(t, y.agent ?? "?", null, 18))));
 }

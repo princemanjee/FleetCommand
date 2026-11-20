@@ -1,0 +1,69 @@
+// One way of counting, shared by every screen (no gpui import, so it loads in tests on every platform).
+// Open tasks, "Needs you", blocked / in review and agents were each filtered separately in the sidebar,
+// the project overview and the dashboard, so the same fleet showed different numbers. Task ids are dotted
+// strings such as P1.SS1.SH1.T1 with a separate numeric `ref`, never numbers.
+
+export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
+
+// Open tasks: not done, Planets (epics) are counted on their own.
+export function openTaskCount(tasks) {
+  return (Array.isArray(tasks) ? tasks : []).filter((x) => x && x.status !== "done" && !isPlanet(x)).length;
+}
+export function openPlanetCount(tasks) {
+  return (Array.isArray(tasks) ? tasks : []).filter((x) => x && x.status !== "done" && isPlanet(x)).length;
+}
+
+// Blocked / in review: tasks (Planets excluded) that are not snoozed or marked done in the mailbox.
+// `inactive` is the mailbox's set of ids that do not count right now (loadMailbox().done).
+export function blockedReviewCounts(items, inactive) {
+  let blocked = 0, review = 0;
+  for (const it of Array.isArray(items) ? items : []) {
+    if (it?.kind !== "task" || it.auto || inactive?.has?.(it.id)) continue;
+    if (it.status === "blocked") blocked++;
+    else if (it.status === "review") review++;
+  }
+  return { blocked, review };
+}
+
+// Needs you: mailbox items that are not answered, done or snoozed. The badge, the project overview and
+// the dashboard tile all count this; a live agent waiting in its terminal is a row, never part of the count.
+export function needsYouItems(items, inactive) {
+  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !inactive?.has?.(it.id));
+}
+export const needsYouCount = (items, inactive) => needsYouItems(items, inactive).length;
+
+// Agents are fleet-wide, so a spacedock list repeats the same agents: count each (fleet, name) once.
+export function agentCount(projects) {
+  const seen = new Set();
+  for (const p of Array.isArray(projects) ? projects : []) {
+    for (const a of Array.isArray(p?.agents) ? p.agents : []) seen.add(`${a?.fleet ?? "local"}\t${a?.name ?? ""}`);
+  }
+  return seen.size;
+}
+
+// Task ids: compare as strings, by their numeric parts so T2 comes before T10, then by `ref`.
+export function compareIds(a, b) {
+  const pa = String(a ?? "").split(/(\d+)/), pb = String(b ?? "").split(/(\d+)/);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? "", y = pb[i] ?? "";
+    if (x === y) continue;
+    if (i % 2 === 1) return Number(x) - Number(y);
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+export function compareTasks(a, b) {
+  const ra = Number(a?.ref), rb = Number(b?.ref);
+  if (Number.isFinite(ra) && Number.isFinite(rb) && ra !== rb) return ra - rb;
+  return compareIds(a?.id, b?.id);
+}
+
+// The task search: "#P1.SS1.SH1.T1", "P1.SS1.SH1.T1" or the short number ("12" or "#12", the `ref`) finds the task.
+export function idQuery(q) {
+  const s = String(q ?? "").trim().replace(/^#/, "");
+  return /^\d+$/.test(s) || /^[A-Za-z]+\d+(\.[A-Za-z]+\d+)*$/.test(s) ? s : null;
+}
+export function matchesId(x, qId) {
+  const s = String(qId).toLowerCase();
+  return String(x?.id ?? "").toLowerCase() === s || (x?.ref != null && String(x.ref) === s);
+}

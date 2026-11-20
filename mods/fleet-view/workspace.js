@@ -19,6 +19,7 @@ import { vmView, machinesOverview } from "./vmview.js";
 import { secretsView, settingsView } from "./secrets.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { mailboxView } from "./mailbox.js";
+import { openTaskCount, compareTasks, idQuery, matchesId } from "./counts.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
@@ -336,7 +337,7 @@ export class Workspace {
   }
   kpis(t, p) {
     const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
-    const open = p.tasks.filter((x) => x.status !== "done").length;
+    const open = openTaskCount(p.tasks);
     const done = p.tasks.filter((x) => x.status === "done").length;
     const doing = p.tasks.filter((x) => x.status === "doing").length;
     const blocked = p.tasks.filter((x) => x.status === "blocked").length;
@@ -664,7 +665,7 @@ export class Workspace {
     return this.navMark(h_flex().id(`mp-tl-${x.id}`).h(32).px(8).gap(8).items_center().rounded(T.r.panel).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click(() => openTaskPanel(slug, x.id))
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[x.status]))
-      .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.dim).child(`#${x.id}`))
+      .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.dim).child(`#${x.ref ?? x.id}`))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(x.status === "done" ? t.muted : t.foreground).child(x.title))
       .when(x.epic != null && x.epic !== "", (el) => el.child(div().flex_none().max_w(160).truncate().text_size(T.text.xs).text_color(t.dim)
         .child(`↳ #${x.epic} ${this.project?.tasks?.find((z) => String(z.id) === String(x.epic))?.title ?? ""}`)))
@@ -689,7 +690,7 @@ export class Workspace {
       .tooltip(`#${x.id} ${x.title}${x.agent ? " · " + x.agent : ""}${x.priority !== "normal" ? " · " + plabel : ""}${waits.length ? " · waits for " + waits.map((d) => "#" + d).join(", ") : ""}${x.epic != null ? ` · epic #${x.epic} ${byId?.get(String(x.epic))?.title ?? ""}` : ""}`)
       .on_click(() => openTaskPanel(p.slug, x.id))
       .when(x.priority !== "normal", (el) => el.child(div().flex_none().w(3).h(14).rounded(2).bg(pcolor)))
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.id}`))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.ref ?? x.id}`))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(x.status === "done" ? t.muted : t.foreground).child(x.title))
       .when(waits.length > 0, (el) => el.child(iconEl("clock", WARN, 11)))
       .when(x.status === "doing", (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.muted).child(`${x.progress ?? 0}%`)))
@@ -714,7 +715,7 @@ export class Workspace {
       .when(x.epic != null && x.epic !== "", (el) => el.child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)
         .child(`↳ #${x.epic} ${byId?.get(String(x.epic))?.title ?? ""}`)))
       .child(h_flex().min_w(0).h(18).gap(T.sp.sm).items_center()
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.id}`))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${x.ref ?? x.id}`))
         .child(agentAvatar(t, x.agent ?? "?", live, 18))
         .when(x.priority !== "normal", (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(pcolor)))
         .when(waits.length > 0, (el) => el.child(iconEl("clock", WARN, 10)))
@@ -771,7 +772,7 @@ export class Workspace {
   epicsTab(t, p) {
     const all = p.tasks.filter(isEpic);
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const open = all.filter((e) => e.status !== "done").sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || Number(a.id) - Number(b.id));
+    const open = all.filter((e) => e.status !== "done").sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b));
     const done = all.filter((e) => e.status === "done").sort((a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? "")));
     const showDone = Boolean(this.epicsShowDone);
     this.epicOpen ??= {};
@@ -816,7 +817,7 @@ export class Workspace {
           .child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.dim, 11)))
         .child(div().flex_none().w(3).h(20).rounded(2).bg(OK))
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(OK).child("EPIC"))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${e.id}`))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`#${e.ref ?? e.id}`))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(e.status === "done" ? t.muted : t.foreground).child(e.title))
         .child(h_flex().flex_none().w(showLeadName ? 140 : 24).gap(T.sp.sm).items_center()
           .child(agentAvatar(t, e.agent ?? "?", e.agent ? liveAgent(p, e.agent) : null, 18))
@@ -831,14 +832,14 @@ export class Workspace {
       { key: `ep:${e.id}`, open: () => openTaskPanel(p.slug, e.id), ref: { kind: "task", slug: p.slug, id: e.id },
         keys: { right: toggle(true), l: toggle(true), left: toggle(false), h: toggle(false) } });
       if (!isOpen) return line;
-      const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || Number(a.id) - Number(b.id));
+      const sorted = [...kids].sort((a, b) => (ORDER[a.status] ?? 3) - (ORDER[b.status] ?? 3) || compareTasks(a, b));
       return v_flex().child(line).child(v_flex().pl(T.sp.xxl + T.sp.lg + 3).pr(T.sp.md).pb(T.sp.sm)
         .when(!sorted.length, (el) => el.child(h_flex().h(T.h.rowDense).px(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(`No tasks yet: ${e.agent ?? "the lead"} plans them (hp epic plan ${e.id}).`)))
         .children(sorted.map((k) => this.navMark(h_flex().id(`mp-ek-${k.id}`).h(T.h.row).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
           .hover((s) => s.bg(t.hover)).on_click(() => openTaskPanel(p.slug, k.id))
           .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[k.status] ?? t.dim))
-          .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.dim).child(`#${k.id}`))
+          .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.dim).child(`#${k.ref ?? k.id}`))
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(k.status === "done" ? t.muted : t.foreground).child(k.title))
           .child(div().flex_none().w(84).text_size(T.text.xs).text_color(t.muted).child(TASK_EN[k.status] ?? k.status))
           .child(agentAvatar(t, k.agent ?? "?", k.agent ? liveAgent(p, k.agent) : null, 18)),
@@ -893,19 +894,20 @@ export class Workspace {
     const names = [...new Set([...p.agents.map((a) => a.name), ...p.tasks.map((x) => x.agent).filter(Boolean)])];
     // Filters: agent chip, quick filter, text search (#12 or 12 finds the task by id).
     const q = this.taskQ ?? "";
-    const qId = /^#?\d+$/.test(q) ? q.replace("#", "") : null;
+    const qId = idQuery(q);
     const QUICK = {
       blocked: ["Blocked", BAD, (x) => x.status === "blocked"],
       waiting: ["Waiting", WARN, (x) => this.waitsOf(p, x, byId).length > 0],
       urgent: ["High+", WARN, (x) => x.status !== "done" && (x.priority === "urgent" || x.priority === "high")],
     };
     const quick = QUICK[this.taskQuick]?.[2];
-    const list = p.tasks.filter((x) => (!this.taskFilter || x.agent === this.taskFilter) && (!quick || quick(x))
-      && (!q || (qId ? String(x.id) === qId : `${x.title} ${x.desc ?? ""} ${x.agent ?? ""}`.toLowerCase().includes(q))));
-    const filtered = list.length !== p.tasks.length;
+    const planTasks = p.tasks.filter((x) => !isEpic(x));
+    const list = planTasks.filter((x) => (!this.taskFilter || x.agent === this.taskFilter) && (!quick || quick(x))
+      && (!q || (qId ? matchesId(x, qId) : `${x.title} ${x.desc ?? ""} ${x.agent ?? ""}`.toLowerCase().includes(q))));
+    const filtered = list.length !== planTasks.length;
     // Epics live in their own view (Epics); here only a one-line hint. Columns and lanes hold the tasks.
     const epicsEl = this.epicHint(t, p);
-    const cardList = list.filter((x) => !isEpic(x));
+    const cardList = list;
     const chip = (id, label, on, onClick, color) => h_flex().id(id).flex_none().h(T.h.btnSm).px(T.sp.md).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer().text_size(T.text.sm)
       .bg(on ? t.selected : t.raised).border_1().border_color(on ? (color ?? t.accent) : t.border)
       .text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
@@ -944,9 +946,9 @@ export class Workspace {
           chip(`mp-tf-${n}`, h_flex().gap(6).items_center().child(n).child(count(openOf.get(n) ?? 0)), this.taskFilter === n, () => { this.taskFilter = this.taskFilter === n ? null : n; })))));
     const more = (id, label, onClick) => h_flex().id(id).h(28).px(8).items_center().justify_center().rounded(T.r.panel).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { onClick(); cx.notify(); }).child(div().text_size(T.text.xs).text_color(t.accent).child(label));
-    const note = filtered ? div().text_size(T.text.xs).text_color(t.muted).child(`${list.length} of ${p.tasks.length} tasks match`) : null;
+    const note = filtered ? div().text_size(T.text.xs).text_color(t.muted).child(`${list.length} of ${planTasks.length} tasks match`) : null;
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const byPrio = (a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || Number(a.id) - Number(b.id);
+    const byPrio = (a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b);
     const byDone = (a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? ""));
 
     // By agent: one collapsible card per agent (most open tasks first), its tasks as lines.

@@ -10,6 +10,7 @@
 // status = dot), WAI-ARIA APG tree view keyboard: ↑↓ move, → opens a closed node / goes to the first child,
 // ← closes an open node / goes to the parent, Home/End, * expands siblings, type-ahead on letters.
 import { T } from "./tokens.js";
+import { openTaskCount, openPlanetCount } from "./counts.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys } from "herdr";
@@ -195,7 +196,7 @@ export class Sidebar {
       for (const p of this.projects) {
         if (p.loose || !(this.expanded ??= new Set()).has(p.slug)) continue;
         const full = await loadProject(p.slug).catch(() => null);
-        if (full) (this.detail ??= {})[p.slug] = { tasks: full.tasks.filter((x) => x.status !== "done" && x.kind !== "epic").length, epics: full.tasks.filter((x) => x.status !== "done" && x.kind === "epic").length };
+        if (full) (this.detail ??= {})[p.slug] = { tasks: openTaskCount(full.tasks), epics: openPlanetCount(full.tasks) };
       }
       const v = view();
       // No project open (startup, after a tour or a delete): show the Dashboard.

@@ -37,15 +37,6 @@
       "note": "a risk-level approval request (hp ask); the open decision comes from report needs-decision, the decision itself has no command yet"
     },
     {
-      "hp": "install",
-      "args": "",
-      "hpOutput": "text: ok (plus a PATH line when the shim folder was added)",
-      "fleetctl": "-",
-      "output": "-",
-      "status": "dropped",
-      "note": "a bootstrap of hp itself (writes the hp and hp.cmd shims and the PATH); fleetctl runs from the checkout through Bun and ships the layout in mods/fleet-view"
-    },
-    {
       "hp": "limits",
       "args": "",
       "hpOutput": "json: { claude: { ok, five_hour: { used, resets_at }, seven_day: { used, resets_at }, at } | { err }, codex: { ok, primary: { used, window_minutes, resets_at }, secondary: { used, window_minutes, resets_at }, at } | { err } }",
