@@ -53,8 +53,18 @@ export interface BridgeLog {
   };
   /** Tasks whose Commanders hold a berth now. */
   active_commanders: string[];
-  /** The budget shield in US dollars; absent means none. */
-  budget?: { shield_usd: number };
+  /**
+   * The budget shield in US dollars; absent means none. `daily_usd`, `weekly_usd` and
+   * `monthly_usd` are the per-period limits (each defaults to `shield_usd`); `shielded_at` is when
+   * they were last set on the Ship's keys in StarFleet Command (src/shield.ts).
+   */
+  budget?: {
+    shield_usd: number;
+    daily_usd?: number;
+    weekly_usd?: number;
+    monthly_usd?: number;
+    shielded_at?: string;
+  };
   /** Tasks whose branches were merged into the integration branch, in order. */
   merged_tasks?: string[];
   /** The Captain's terminal while one runs (src/captain.ts); absent when none does. */
@@ -131,6 +141,14 @@ const TOP_KEYS = [
   "captain",
 ];
 
+const BUDGET_KEYS = [
+  "shield_usd",
+  "daily_usd",
+  "weekly_usd",
+  "monthly_usd",
+  "shielded_at",
+];
+
 function isTable(v: unknown): v is TomlTable {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
@@ -199,7 +217,17 @@ export function validateBridgeLog(data: TomlTable): string[] {
     if (!isTable(b)) out.push("budget: expected a table");
     else {
       for (const k of Object.keys(b))
-        if (k !== "shield_usd") out.push(`budget.${k}: unknown key`);
+        if (!BUDGET_KEYS.includes(k)) out.push(`budget.${k}: unknown key`);
+      for (const k of ["daily_usd", "weekly_usd", "monthly_usd"])
+        if (
+          b[k] !== undefined &&
+          (typeof b[k] !== "number" ||
+            !Number.isFinite(b[k]) ||
+            (b[k] as number) <= 0)
+        )
+          out.push(`budget.${k}: a number of dollars above 0`);
+      if (b.shielded_at !== undefined && typeof b.shielded_at !== "string")
+        out.push("budget.shielded_at: expected a time string");
       if (
         typeof b.shield_usd !== "number" ||
         !Number.isFinite(b.shield_usd) ||

@@ -84,7 +84,7 @@ export interface SyncOptions extends SecretOptions {
   fetch?: typeof fetch;
 }
 
-async function call(
+export async function call(
   f: typeof fetch,
   base: string,
   path: string,
@@ -111,7 +111,7 @@ async function call(
   }
 }
 
-const listOf = (data: unknown, field: string): unknown[] => {
+export const listOf = (data: unknown, field: string): unknown[] => {
   if (Array.isArray(data)) return data;
   const v = (data as Record<string, unknown> | null)?.[field];
   return Array.isArray(v) ? v : [];

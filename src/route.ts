@@ -42,9 +42,10 @@ import {
 import { type SectorCommandOptions, withClient } from "./sector.ts";
 import { sectorOf } from "./verify-sectors.ts";
 import { syncRoutes } from "./route-sync.ts";
+import { applyShields, recordBudgetRefusal } from "./shield.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>]";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text>";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -242,6 +243,8 @@ interface Flags {
   listen?: string;
   shared: boolean;
   rotate: boolean;
+  ship?: string;
+  rank?: string;
   rest: string[];
   positional: string[];
   error?: string;
@@ -268,6 +271,8 @@ function parseFlags(args: string[]): Flags {
       f.sector = take("--sector");
     else if (a === "--dry-run") f.dryRun = true;
     else if (a === "--root" || a.startsWith("--root=")) f.root = take("--root");
+    else if (a === "--ship" || a.startsWith("--ship=")) f.ship = take("--ship");
+    else if (a === "--rank" || a.startsWith("--rank=")) f.rank = take("--rank");
     else if (a === "--on" || a.startsWith("--on=")) f.on = take("--on");
     else if (a === "--program" || a.startsWith("--program="))
       f.program = take("--program");
@@ -293,6 +298,8 @@ function parseFlags(args: string[]): Flags {
     "dataDir",
     "listen",
     "root",
+    "ship",
+    "rank",
   ] as const)
     if (k in f && (f[k] === undefined || f[k] === ""))
       f.error = `--${k === "dataDir" ? "data-dir" : k} needs a value`;
@@ -765,6 +772,52 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
   return r.problems.length > 0 ? 1 : 0;
 }
 
+async function runShield(f: Flags, o: RouteCommandOptions): Promise<number> {
+  const r = await applyShields({
+    root: f.root,
+    url: f.url,
+    sector: f.sector,
+    dryRun: f.dryRun === true,
+    fetch: o.fetch,
+    home: o.home,
+    env: o.env,
+  });
+  if (f.json) o.out(JSON.stringify(r));
+  else {
+    for (const c of r.changes)
+      o.out(
+        `${r.applied ? "" : "would "}${c.action} budget ${c.key} (daily ${c.limits.daily}, weekly ${c.limits.weekly}, monthly ${c.limits.monthly} USD)`,
+      );
+    if (r.changes.length === 0) o.out("no changes");
+    for (const p of r.problems) o.err(p);
+  }
+  return r.problems.length > 0 ? 1 : 0;
+}
+
+async function runRefused(f: Flags, o: RouteCommandOptions): Promise<number> {
+  if (f.ship === undefined || f.rank === undefined || f.rest.length === 0) {
+    o.err(ROUTE_USAGE);
+    return 1;
+  }
+  const r = await recordBudgetRefusal(
+    {
+      root: f.root ?? ".",
+      ship: f.ship,
+      rank: f.rank as "captain",
+      text: f.rest.join(" "),
+    },
+    { home: o.home, env: o.env },
+  );
+  if (f.json) o.out(JSON.stringify(r));
+  else
+    o.out(
+      r.recorded
+        ? `recorded the budget refusal for ${f.ship}`
+        : `nothing recorded: ${r.reason}`,
+    );
+  return 0;
+}
+
 /** Run one `route` command; returns the exit code. */
 export async function runRouteCommand(
   args: string[],
@@ -800,6 +853,14 @@ export async function runRouteCommand(
     if (verb === "use") return await runUse(f, o);
     if (verb === "harden") return await runHarden(f, o);
     if (verb === "tunnel") return await runTunnel(f, o);
+    if (verb === "shield" || verb === "refused") {
+      try {
+        return await (verb === "shield" ? runShield(f, o) : runRefused(f, o));
+      } catch (e) {
+        o.err(`fleetctl route ${verb}: ${(e as Error).message}`);
+        return 1;
+      }
+    }
   } catch (e) {
     if (e instanceof HcError) {
       o.err(`fleetctl route: ${e.message}`);

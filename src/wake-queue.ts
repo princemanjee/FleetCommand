@@ -33,6 +33,8 @@ const PLAT = { platform: process.platform as Platform };
 /** The `fleet.role` label value that marks the First Mate's terminal. */
 export const FIRST_MATE_ROLE = "first-mate";
 export const ROLE_LABEL = "fleet.role";
+/** The ledger kind of a Ship's used-up budget shield (src/shield.ts). */
+export const BUDGET_KIND = "budget.exceeded";
 
 export interface WakeEntry {
   id: string;
@@ -73,7 +75,8 @@ export function wakeFromRecord(
   if (
     record.kind !== REPORT_KIND &&
     record.kind !== SHIP_STATUS_KIND &&
-    record.kind !== VICE_FINDING_KIND
+    record.kind !== VICE_FINDING_KIND &&
+    record.kind !== BUDGET_KIND
   )
     return undefined;
   const state = record.data?.state;
@@ -88,6 +91,9 @@ export function wakeFromRecord(
     ...(record.actor === undefined ? {} : { actor: record.actor }),
     ...(record.kind === SHIP_STATUS_KIND &&
     typeof record.data?.ship === "string"
+      ? { ship: record.data.ship }
+      : {}),
+    ...(record.kind === BUDGET_KIND && typeof record.data?.ship === "string"
       ? { ship: record.data.ship }
       : {}),
     ...(record.kind === VICE_FINDING_KIND &&

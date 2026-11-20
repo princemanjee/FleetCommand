@@ -711,3 +711,14 @@ The check is `bun test test/sitrep.test.ts` against a fake hub on a local port, 
 | `fleetctl mailbox view [--json]` | The Fleet Admiral's view: unread mail for `admiral` and unread of total for every agent. |
 
 The check is the same command in PowerShell and zsh: `bun test test/mailbox.test.ts` (two agents exchange a message; the recipient's inbox shows it once and then as acknowledged).
+
+## Deflector shields
+
+Plan task 84 (`src/shield.ts`), decision D16. A Ship's budget is enforced by StarFleet Command, not by the MCP budget-guard tool (which enforces nothing).
+
+- `fleetctl route shield [--dry-run] [--root <path>] [--url <address>] [--json]` sets daily, weekly and monthly dollar limits on every launched Ship's rank keys (run `route sync` first, which makes the keys). The limits come from the Ship's bridge log `[budget]` table: `daily_usd`, `weekly_usd` and `monthly_usd`, each defaulting to `shield_usd`; they are split equally across the ranks that have a route, and the time is written to `budget.shielded_at`. It uses StarFleet Command's budget interface, `GET`/`POST /api/usage/budget` (`apiKeyId`, `dailyLimitUsd`, `weeklyLimitUsd`, `monthlyLimitUsd`); the shape follows the fake in `test/shield.test.ts` and has not been checked against a real OmniRoute. A second run, or `--dry-run`, reports `no changes`.
+- `fleetctl route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text>` takes the failure a Commander or Lieutenant got. If it holds `budget_exceeded` it appends one `budget.exceeded` ledger record (state `blocked`), sends one inbox message to the Ship's Captain (inbox `<sprint-id>`) or commanding Commander (its Task's inbox), and queues one wake for the First Mate (the watcher classifies the record with the same wake rules, `BUDGET_KIND` in `src/wake-queue.ts`, and queues the same wake id once). It acts once per key per UTC day, so a retried request adds nothing.
+
+Not done here: nothing yet calls `route refused` by itself when a harness reports a failure; the First Mate or a Commander's wrapper does. Holding the Ship after a refusal is the separate hold task.
+
+The check is `bun test test/shield.test.ts`, the same in PowerShell and zsh: with a 0.01 dollar daily limit a fake service accepts one request and refuses the next with `budget_exceeded`, and exactly one budget record, one inbox message and one wake follow.
