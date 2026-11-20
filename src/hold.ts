@@ -122,6 +122,9 @@ export interface AnswerInput {
   now?: Date;
 }
 
+/** The option recorded when the Fleet Admiral answers in their own words, choosing none of the listed ones. */
+export const CUSTOM_OPTION = "custom";
+
 /** Answer a hold: store the option and the exact words, and release it. */
 export async function answerHold(
   root: string,
@@ -139,6 +142,8 @@ export async function answerHold(
       chosen = hold.options[Number(input.option) - 1];
     if (chosen === undefined)
       chosen = hold.options.find((x) => x === input.option);
+    if (chosen === undefined && input.option === CUSTOM_OPTION)
+      chosen = CUSTOM_OPTION;
     if (chosen === undefined)
       throw new PlanError(
         `--option must be one of: ${hold.options.map((x, i) => `${i + 1}. ${x}`).join("; ")}`,
@@ -219,6 +224,42 @@ export interface BearingHold {
   gates: { id: string; title: string; status: string };
 }
 
+export interface AnsweredHold {
+  id: string;
+  prompt: string;
+  option: string;
+  words: string;
+  at: string;
+}
+
+export interface SpacedockAnswered {
+  spacedock: string;
+  path: string;
+  holds: AnsweredHold[];
+}
+
+/** The answered holds of one repository, newest first. */
+export function answeredHolds(
+  root: string,
+  o: PlanOptions = {},
+): AnsweredHold[] {
+  const plan = readPlan(root, o);
+  if (plan === undefined) return [];
+  const out: AnsweredHold[] = [];
+  for (const i of plan.items) {
+    const a = i.hold?.answer;
+    if (i.hold === undefined || a === undefined) continue;
+    out.push({
+      id: i.id,
+      prompt: i.hold.prompt,
+      option: a.option,
+      words: a.words,
+      at: a.at,
+    });
+  }
+  return out.sort((x, y) => y.at.localeCompare(x.at));
+}
+
 export interface SpacedockBearings {
   spacedock: string;
   path: string;
@@ -271,10 +312,61 @@ export interface HoldCommandOptions {
 export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> --option <text> [--option <text> ...] --reasons <why the first is recommended>",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
+  "       fleetctl answer <id> [--option <text|number>] [--words <words>]  (an option, your own words, or both)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold list [--json]",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
+
+/**
+ * `fleetctl answer <id> [--option <text|number>] [--words <words>]`: an option alone records the
+ * option's text as the words; words alone are a custom decision; both are kept as given.
+ */
+export async function runAnswerCommand(
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  try {
+    const f = parseFlags(args, ["option", "words", "root"], []);
+    if (f.positional.length !== 1)
+      throw new PlanError("answer needs one argument: the decision id");
+    const id = f.positional[0] as string;
+    const option = one(f, "option");
+    const words = one(f, "words");
+    const noWords = words === undefined || words.trim() === "";
+    if (option === undefined && noWords)
+      throw new PlanError("answer needs --option, --words or both");
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    const useOption = option ?? CUSTOM_OPTION;
+    let useWords = words ?? "";
+    if (noWords) {
+      const plan = readPlan(root, po);
+      const hold = plan === undefined ? undefined : findItem(plan, id).hold;
+      if (hold === undefined) throw new PlanError(`${id} is not a held task`);
+      const n = /^\d+$/.test(useOption) ? Number(useOption) : 0;
+      useWords = (n > 0 ? hold.options[n - 1] : undefined) ?? useOption;
+    }
+    const item = await answerHold(
+      root,
+      { id, option: useOption, words: useWords },
+      po,
+    );
+    o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
+    try {
+      const plan = readPlan(root, po);
+      if (plan !== undefined)
+        await fileDecision(root, plan, item.id, { home: o.home });
+    } catch (e) {
+      o.err(
+        `fleetctl answer: the decision was not filed in Memory Alpha: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+    return 0;
+  } catch (e) {
+    return fail(o, "fleetctl answer", e);
+  }
+}
 
 export const BEARINGS_USAGE =
   "Usage: fleetctl bearings [--json | --schema] [--root <path>]";
@@ -457,6 +549,7 @@ export async function runBearingsCommand(
     const decisions: SpacedockBearings[] = [];
     const work: SpacedockWork[] = [];
     const heldShips: SpacedockHeldShips[] = [];
+    const answered: SpacedockAnswered[] = [];
     for (const d of docks) {
       let holds: BearingHold[];
       try {
@@ -473,6 +566,13 @@ export async function runBearingsCommand(
       }
       if (holds.length > 0)
         decisions.push({ spacedock: d.name, path: d.path, holds });
+      try {
+        const done = answeredHolds(d.path, po).slice(0, 20);
+        if (done.length > 0)
+          answered.push({ spacedock: d.name, path: d.path, holds: done });
+      } catch {
+        // an unreadable plan has no answered decisions to show
+      }
       try {
         const { ships } = listShips(d.path, po);
         const held: HeldShip[] = [];
@@ -498,7 +598,8 @@ export async function runBearingsCommand(
         // unreadable bridge logs do not hide the rest of the bearings report
       }
     }
-    if (f.json) o.out(JSON.stringify({ decisions, work, heldShips }, null, 2));
+    if (f.json)
+      o.out(JSON.stringify({ decisions, work, answered, heldShips }, null, 2));
     else {
       if (decisions.length === 0 && heldShips.length === 0)
         o.out("no decisions waiting");

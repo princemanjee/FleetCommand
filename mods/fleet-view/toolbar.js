@@ -385,7 +385,10 @@ export class Header {
       const n = shared("mp.mailboxN") ?? 0;
       return this.frame(t, crumbs(["Mailbox"]), null, seg, n ? `${n} open` : "All clear");
     }
-    if (v.kind === "decisions") return this.frame(t, crumbs(["Decisions"]), null, seg, (shared("mp.decisions")?.n ?? 0) ? `${shared("mp.decisions").n} waiting on you` : "Nothing waiting");
+    if (v.kind === "decisions") {
+      const n = shared("mp.decisions")?.n ?? shared("mp.decisionsN") ?? 0;
+      return this.frame(t, crumbs(["Decisions"]), null, seg, n ? `${n} waiting on you` : "Nothing waiting");
+    }
     if (v.kind === "artifacts") return this.frame(t, crumbs(["Artifacts"]), null, seg, "Plans to review and convert");
     if (v.kind === "clipboard") {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
