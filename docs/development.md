@@ -471,3 +471,9 @@ The check is `bun test test/fleets.test.ts`, the same in PowerShell and zsh: a f
 - **Recording.** The URL is stored in the plan item's optional `pr` field and shown by nothing else; `plan show` reads it back from the plan file.
 
 The check (`bun test test/forge.test.ts`, the same in PowerShell and zsh) runs `fleetctl pr create --task <id>` against a scratch repository with a local bare remote named `origin` and a fake `gh` program, and requires the full URL on stdout and in the plan. It never touches a real remote.
+
+## Stale and wedged Commanders
+
+Plan task 51. On a slow timer (every 30 s) the watcher reads the screen of each Commander terminal that still reports `working` and keeps a hash of it (`src/stale.ts`). A screen whose hash has not changed for the threshold (10 minutes) queues one wake, named after the terminal and the moment its screen last changed, and no more until the screen changes. Reading only: nothing is ever typed into a Commander. A terminal that stops working or goes away is forgotten and starts afresh. `runWatcher` takes `staleMs` and `staleScanMs` to change the two times.
+
+The check is `bun test --timeout 120000 test/stale.test.ts`, the same in PowerShell and zsh. Unit tests run the scan against a scripted client with a clock; the hang test starts a real watcher and a fake Commander that prints, then stops printing while still reporting `working`, in a private core, and checks that exactly one wake is queued after the threshold and none before; it skips where there is no `hc`.

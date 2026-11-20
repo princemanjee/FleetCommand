@@ -29,17 +29,22 @@ import {
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
-import { HcError } from "./herdr/client.ts";
+import { createHcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import {
-  ledgerPath,
   type LedgerRecord,
+  ledgerPath,
   parseLedgerLine,
   withLedgerLock,
 } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { createHcClient } from "./herdr/client.ts";
+import {
+  DEFAULT_STALE_MS,
+  DEFAULT_STALE_SCAN_MS,
+  type StaleTracker,
+  scanStale,
+} from "./stale.ts";
 import {
   deliverWakes,
   enqueueWake,
@@ -199,6 +204,10 @@ export interface WatchOptions {
   connect?: ConnectOptions | null;
   /** Wait between attempts to reach the core. Default 3000 ms. */
   coreRetryMs?: number;
+  /** How long a working Commander's screen may stay unchanged before one wake. Default 10 min. */
+  staleMs?: number;
+  /** How often the Commanders' screens are read. Default 30 s. */
+  staleScanMs?: number;
   signal?: AbortSignal;
 }
 
@@ -299,6 +308,29 @@ async function deliverQueued(
   }
 }
 
+/** One screen scan for wedged Commanders; a core that cannot be reached is tried next time. */
+async function scanScreens(
+  wakes: ReturnType<typeof wakeQueuePaths>,
+  tracker: StaleTracker,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const woken = await scanStale(client, tracker, wakes, {
+      staleMs: o.staleMs ?? DEFAULT_STALE_MS,
+    });
+    if (woken.length > 0) o.log?.(`stale Commander(s): ${woken.join(", ")}`);
+  } catch (e) {
+    o.log?.(`screen scan: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
 /** Run the watcher until `signal` aborts or another watcher takes over the lock. */
 export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const paths = watcherPaths(o.fleetHome ?? getFleetHome());
@@ -322,9 +354,15 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const core = followCore(paths, o, stop.signal);
   let lastBeat = 0;
   let lastDeliver = 0;
+  let lastScan = Date.now();
+  const tracker: StaleTracker = new Map();
   try {
     while (!stop.signal.aborted) {
       pollLedgers(paths, { ...o, onRecord: sink });
+      if (Date.now() - lastScan >= (o.staleScanMs ?? DEFAULT_STALE_SCAN_MS)) {
+        lastScan = Date.now();
+        await scanScreens(wakes, tracker, o);
+      }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
         await deliverQueued(wakes, o);

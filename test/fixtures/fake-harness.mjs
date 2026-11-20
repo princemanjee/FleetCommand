@@ -6,6 +6,7 @@
 //              back on "No, exit" (a `down` sent in between is lost); Enter on "No, exit"
 //              ends the program with exit code 1, Enter on "Yes" starts it
 //   (a line `block` makes it report `blocked` at once, like a program waiting on a permission)
+//   (a line `hang` prints a few lines, then reports `working` and never prints or reports again)
 //   --crash    exits with code 3 before it ever reports
 // Each line it is sent makes it report `working` for a moment, then `done`.
 const osc = (s) => process.stdout.write(`\x1b]7501;${s}\x07`);
@@ -54,6 +55,14 @@ process.stdin.on("data", (chunk) => {
   if (!ready) return start();
   if (!chunk.trim()) return;
   if (chunk.trim() === "block") return osc("state=blocked");
+  if (chunk.trim() === "hang") {
+    let n = 0;
+    const t = setInterval(() => {
+      process.stdout.write(`step ${++n}\n`);
+      if (n === 3) clearInterval(t);
+    }, 100);
+    return osc("state=working");
+  }
   osc("state=working");
   setTimeout(() => osc("state=done"), 1200);
 });
