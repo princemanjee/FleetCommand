@@ -68,13 +68,14 @@ const VALUE_FLAGS: Record<string, string[]> = {
 const BOOL_FLAGS: Record<string, string[]> = {
   import: ["replace"],
   health: ["json", "record"],
+  list: ["json"],
 };
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan export [file]",
   "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
-  "       fleetctl plan list [--level <l>] [--status <s>] [--parent <id>]",
+  "       fleetctl plan list [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done|block <id>",
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
   "       fleetctl task add|list|show|set|start|done|block ...   (the same verbs, tasks only; task add takes --parent but no --level)",
@@ -297,8 +298,15 @@ export async function runPlanCommand(
           level,
           status: pick(p, "status", STATUSES),
           parent,
-        }).map((i) => [i.id, i.level, i.status, i.title]);
-        for (const l of pad(rows)) o.out(l);
+        });
+        if (p.flags.get("json") === true) {
+          o.out(JSON.stringify(rows, null, 2));
+          return 0;
+        }
+        for (const l of pad(
+          rows.map((i) => [i.id, i.level, i.status, i.title]),
+        ))
+          o.out(l);
         return 0;
       }
       case "show": {

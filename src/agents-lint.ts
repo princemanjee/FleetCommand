@@ -74,6 +74,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   stats: [],
   route: ["status", "detect", "start", "stop", "resolve", "prove"],
   memory: ["status", "designate", "adopt", "hub", "writer"],
+  hp: ["install"],
   say: [],
   thread: [],
   mailbox: ["inbox", "ack", "view"],

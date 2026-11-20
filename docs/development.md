@@ -789,3 +789,9 @@ Plan task 69. `fleetctl decide`, `remember`, `recall` and `search` keep and find
 | `fleetctl search <phrase> [--limit N] [--json]` | Entries matching any term of the phrase (a term matches the start of a word), the ones matching most terms first. |
 
 The check is the same command in PowerShell and zsh: `bun test test/team-memory.test.ts` (an entry stored with `remember` is returned by `recall` for one of its words; the index is rebuilt from the ledger after it is deleted). It has run on macOS here; the Windows run is the same command on the Windows Sector.
+
+## hp compatibility command
+
+Plan task 71 (`src/hp.ts`). `fleetctl hp <hp command> ...` runs the fleetctl command an hp command maps to, in the same process, so `hp task list --json` and `fleetctl task list --json` print the same output (`task list` and `plan list` take `--json`: the items as a JSON array). A command spelled the same in both passes through unchanged; the renames (`secret rm`, `task backlog|todo|review`, `worktree prune|diff|merge`, `project new|rm|docs`, `say`, `nudges flush`) are one table in `src/hp.ts`, and `docs/verb-map.md` says which target commands exist yet. A program started under the name `hp` (a copy of the binary, or a shim) behaves as `fleetctl hp`.
+
+`fleetctl hp install [--dir <folder>]` writes the shims `hp.cmd` (PowerShell and cmd) and `hp` (Bash and Zsh) into the folder, by default the folder of the running fleetctl binary, so hp sits beside fleetctl; each shim calls the `fleetctl` next to it. It prints whether that folder is on PATH and never edits PATH itself. The check is `bun test test/hp.test.ts`, the same in PowerShell and zsh. Run on macOS only: the hp-versus-fleetctl output comparison passes; the Windows run is for the Windows Sector.
