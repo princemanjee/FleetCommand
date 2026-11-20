@@ -4,7 +4,13 @@
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
 import { homedir } from "node:os";
-import { BEARINGS_SCHEMA, type SpacedockWork, planWork } from "./bearings.ts";
+import {
+  BEARINGS_SCHEMA,
+  type HeldShip,
+  type SpacedockHeldShips,
+  type SpacedockWork,
+  planWork,
+} from "./bearings.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
@@ -19,6 +25,7 @@ import {
   readPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { listShips } from "./ship.ts";
 
 export interface HoldInput {
   /** The task whose completion the decision gates. */
@@ -449,6 +456,7 @@ export async function runBearingsCommand(
         if (s.exists) docks.push({ name: s.name, path: s.path });
     const decisions: SpacedockBearings[] = [];
     const work: SpacedockWork[] = [];
+    const heldShips: SpacedockHeldShips[] = [];
     for (const d of docks) {
       let holds: BearingHold[];
       try {
@@ -465,16 +473,50 @@ export async function runBearingsCommand(
       }
       if (holds.length > 0)
         decisions.push({ spacedock: d.name, path: d.path, holds });
+      try {
+        const { ships } = listShips(d.path, po);
+        const held: HeldShip[] = [];
+        for (const s of ships) {
+          if (s.hold === undefined) continue;
+          held.push({
+            ship: s.sprint,
+            reason: s.hold.reason,
+            limit: s.hold.limit,
+            ...(s.hold.limit_usd === undefined
+              ? {}
+              : { limit_usd: s.hold.limit_usd }),
+            ...(s.hold.rank === undefined ? {} : { rank: s.hold.rank }),
+            ...(s.hold.key === undefined ? {} : { key: s.hold.key }),
+            held_at: s.hold.held_at,
+            resets_at: s.hold.resets_at,
+            held_agents: s.hold.held_agents,
+          });
+        }
+        if (held.length > 0)
+          heldShips.push({ spacedock: d.name, path: d.path, ships: held });
+      } catch {
+        // unreadable bridge logs do not hide the rest of the bearings report
+      }
     }
-    if (f.json) o.out(JSON.stringify({ decisions, work }, null, 2));
+    if (f.json) o.out(JSON.stringify({ decisions, work, heldShips }, null, 2));
     else {
-      if (decisions.length === 0) o.out("no decisions waiting");
+      if (decisions.length === 0 && heldShips.length === 0)
+        o.out("no decisions waiting");
       for (const d of decisions) {
         o.out(`${d.spacedock}:`);
         for (const h of d.holds)
           o.out(
             `  ${h.id}  ${h.state}${h.until ? ` until ${h.until}` : ""}  gates ${h.gates.id} (${h.gates.title})  ${h.prompt}`,
           );
+      }
+      for (const d of heldShips) {
+        o.out(`${d.spacedock} (held ships):`);
+        for (const s of d.ships) {
+          const amt = s.limit_usd === undefined ? "" : ` $${s.limit_usd}`;
+          o.out(
+            `  Ship ${s.ship}  held for ${s.reason} (${s.limit} limit${amt} reached; resets ${s.resets_at})`,
+          );
+        }
       }
       for (const w of work)
         o.out(

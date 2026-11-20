@@ -34,6 +34,7 @@ import {
   getBerth,
   returnBerthWithRetry,
 } from "./berth.ts";
+import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
@@ -238,6 +239,17 @@ export async function dispatchTask(
     throw new DispatchError("not_a_task", problem(e));
   }
   const ship = shipOf(plan, item);
+  if (ship !== null) {
+    const log = readBridgeLog(repo, ship, popts);
+    if (log?.hold?.reason === "budget") {
+      const amount =
+        log.hold.limit_usd === undefined ? "" : ` ($${log.hold.limit_usd})`;
+      throw new DispatchError(
+        "ship_held",
+        `Ship ${ship} is held for budget (${log.hold.limit} limit${amount} reached; resets ${log.hold.resets_at}); raise the limit or wait for reset before dispatching`,
+      );
+    }
+  }
   const spacedock = charter.name ?? repoName(repo, platform);
   const space = spacedock;
   const tab = item.id;

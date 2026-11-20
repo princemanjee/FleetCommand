@@ -48,7 +48,7 @@ import { runLocalCommand } from "./local-models.ts";
 import { addressForAgent, taskUsage } from "./launch-route.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -249,6 +249,7 @@ interface Flags {
   rotate: boolean;
   ship?: string;
   rank?: string;
+  limit?: string;
   rest: string[];
   positional: string[];
   error?: string;
@@ -277,6 +278,8 @@ function parseFlags(args: string[]): Flags {
     else if (a === "--root" || a.startsWith("--root=")) f.root = take("--root");
     else if (a === "--ship" || a.startsWith("--ship=")) f.ship = take("--ship");
     else if (a === "--rank" || a.startsWith("--rank=")) f.rank = take("--rank");
+    else if (a === "--limit" || a.startsWith("--limit="))
+      f.limit = take("--limit");
     else if (a === "--on" || a.startsWith("--on=")) f.on = take("--on");
     else if (a === "--program" || a.startsWith("--program="))
       f.program = take("--program");
@@ -306,6 +309,7 @@ function parseFlags(args: string[]): Flags {
     "ship",
     "rank",
     "task",
+    "limit",
   ] as const)
     if (k in f && (f[k] === undefined || f[k] === ""))
       f.error = `--${k === "dataDir" ? "data-dir" : k} needs a value`;
@@ -895,6 +899,8 @@ async function runShield(f: Flags, o: RouteCommandOptions): Promise<number> {
     fetch: o.fetch,
     home: o.home,
     env: o.env,
+    connect: o.connect,
+    connectOptions: o.connectOptions,
   });
   if (f.json) o.out(JSON.stringify(r));
   else {
@@ -902,7 +908,8 @@ async function runShield(f: Flags, o: RouteCommandOptions): Promise<number> {
       o.out(
         `${r.applied ? "" : "would "}${c.action} budget ${c.key} (daily ${c.limits.daily}, weekly ${c.limits.weekly}, monthly ${c.limits.monthly} USD)`,
       );
-    if (r.changes.length === 0) o.out("no changes");
+    for (const s of r.resumed) o.out(`resumed held Ship ${s}`);
+    if (r.changes.length === 0 && r.resumed.length === 0) o.out("no changes");
     for (const p of r.problems) o.err(p);
   }
   return r.problems.length > 0 ? 1 : 0;
@@ -918,15 +925,21 @@ async function runRefused(f: Flags, o: RouteCommandOptions): Promise<number> {
       root: f.root ?? ".",
       ship: f.ship,
       rank: f.rank as "captain",
+      ...(f.limit === undefined ? {} : { limit: f.limit as "daily" }),
       text: f.rest.join(" "),
     },
-    { home: o.home, env: o.env },
+    {
+      home: o.home,
+      env: o.env,
+      connect: o.connect,
+      connectOptions: o.connectOptions,
+    },
   );
   if (f.json) o.out(JSON.stringify(r));
   else
     o.out(
       r.recorded
-        ? `recorded the budget refusal for ${f.ship}`
+        ? `recorded the budget refusal for ${f.ship}${r.hold ? ` (held for ${r.hold.limit} budget; resets ${r.hold.resets_at}; interrupted ${r.interrupted?.length ?? 0} agent(s))` : ""}`
         : `nothing recorded: ${r.reason}`,
     );
   return 0;

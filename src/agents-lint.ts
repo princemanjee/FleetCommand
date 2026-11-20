@@ -63,7 +63,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   wake: ["ls", "hook", "deliver"],
   dev: ["gate"],
   lint: ["agents", "skills"],
-  ship: ["launch", "ls", "show"],
+  ship: ["launch", "ls", "show", "resume"],
   fighter: ["launch", "accept", "ls", "reservations"],
   fleet: ["ls"],
   pr: ["create"],

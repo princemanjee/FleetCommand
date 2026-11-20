@@ -3,7 +3,26 @@
 // work queued and the recent results. The skills /ahoy, /bearings and /stow read this document.
 // `BEARINGS_SCHEMA` is the JSON Schema (`fleetctl bearings --schema` prints it) and
 // `validateBearings` checks a document against it with the small subset of the language it uses.
+import type { BudgetWindow } from "./bridge-log.ts";
 import type { Plan, PlanItem } from "./plan-store.ts";
+
+export interface HeldShip {
+  ship: string;
+  reason: "budget";
+  limit: BudgetWindow;
+  limit_usd?: number;
+  rank?: string;
+  key?: string;
+  held_at: string;
+  resets_at: string;
+  held_agents: string[];
+}
+
+export interface SpacedockHeldShips {
+  spacedock: string;
+  path: string;
+  ships: HeldShip[];
+}
 
 export interface WorkItem {
   id: string;
@@ -148,6 +167,44 @@ export const BEARINGS_SCHEMA = {
           inFlight: workList,
           queued: workList,
           recent: workList,
+        },
+      },
+    },
+    heldShips: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["spacedock", "path", "ships"],
+        additionalProperties: false,
+        properties: {
+          spacedock: str,
+          path: str,
+          ships: {
+            type: "array",
+            items: {
+              type: "object",
+              required: [
+                "ship",
+                "reason",
+                "limit",
+                "held_at",
+                "resets_at",
+                "held_agents",
+              ],
+              additionalProperties: false,
+              properties: {
+                ship: str,
+                reason: { enum: ["budget"] },
+                limit: { enum: ["daily", "weekly", "monthly"] },
+                limit_usd: { type: "number" },
+                rank: str,
+                key: str,
+                held_at: str,
+                resets_at: str,
+                held_agents: { type: "array", items: str },
+              },
+            },
+          },
         },
       },
     },

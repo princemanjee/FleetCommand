@@ -26,6 +26,27 @@ export const SHIP_BRANCH_PREFIX = "fleet/ship/sprint-";
 export const SHIP_LOG_PREFIX = "sprint-";
 export const OFFICER_RANKS = ["captain", "commander"] as const;
 export type OfficerRank = (typeof OFFICER_RANKS)[number];
+export const BUDGET_WINDOWS = ["daily", "weekly", "monthly"] as const;
+export type BudgetWindow = (typeof BUDGET_WINDOWS)[number];
+
+export interface BudgetHold {
+  /** Why the Ship is held: `"budget"` for an exhausted budget shield. */
+  reason: "budget";
+  /** Which limit window was reached (`daily`, `weekly` or `monthly`). */
+  limit: BudgetWindow;
+  /** The dollar limit that was reached, when the Ship had one set. */
+  limit_usd?: number;
+  /** The rank whose key hit the limit, when known. */
+  rank?: string;
+  /** The StarFleet Command key name that hit the limit, when known. */
+  key?: string;
+  /** UTC time the Ship was placed on hold, ISO 8601. */
+  held_at: string;
+  /** UTC time the reached limit's window resets, ISO 8601. */
+  resets_at: string;
+  /** Terminal addresses of the Ship's agents held when the shield ran out. */
+  held_agents: string[];
+}
 
 export class BridgeLogError extends Error {
   readonly problems: string[];
@@ -69,6 +90,8 @@ export interface BridgeLog {
   merged_tasks?: string[];
   /** The Captain's terminal while one runs (src/captain.ts); absent when none does. */
   captain?: CaptainRecord;
+  /** Present while the Ship is held for an exhausted budget shield (src/shield.ts). */
+  hold?: BudgetHold;
 }
 
 export interface CaptainRecord {
@@ -139,6 +162,18 @@ const TOP_KEYS = [
   "budget",
   "merged_tasks",
   "captain",
+  "hold",
+];
+
+const HOLD_KEYS = [
+  "reason",
+  "limit",
+  "limit_usd",
+  "rank",
+  "key",
+  "held_at",
+  "resets_at",
+  "held_agents",
 ];
 
 const BUDGET_KEYS = [
@@ -252,6 +287,46 @@ export function validateBridgeLog(data: TomlTable): string[] {
         out.push("captain.dispatch_limit: a whole number of at least 1");
     }
   }
+  if (data.hold !== undefined) {
+    const h = data.hold;
+    if (!isTable(h)) out.push("hold: expected a table");
+    else {
+      for (const k of Object.keys(h))
+        if (!HOLD_KEYS.includes(k)) out.push(`hold.${k}: unknown key`);
+      if (h.reason !== "budget") out.push('hold.reason: expected "budget"');
+      if (
+        typeof h.limit !== "string" ||
+        !(BUDGET_WINDOWS as readonly string[]).includes(h.limit)
+      )
+        out.push(
+          `hold.limit: expected one of ${BUDGET_WINDOWS.map((w) => `"${w}"`).join(", ")}`,
+        );
+      if (
+        h.limit_usd !== undefined &&
+        (typeof h.limit_usd !== "number" ||
+          !Number.isFinite(h.limit_usd) ||
+          h.limit_usd <= 0)
+      )
+        out.push("hold.limit_usd: a number of dollars above 0");
+      if (h.rank !== undefined && (typeof h.rank !== "string" || h.rank === ""))
+        out.push("hold.rank: expected a non-empty string");
+      if (h.key !== undefined && (typeof h.key !== "string" || h.key === ""))
+        out.push("hold.key: expected a non-empty string");
+      stringKey(h, "held_at", "hold.", out);
+      stringKey(h, "resets_at", "hold.", out);
+      if (!Array.isArray(h.held_agents))
+        out.push("hold.held_agents: expected an array");
+      else {
+        const seen = new Set<string>();
+        for (const a of h.held_agents) {
+          if (typeof a !== "string" || a === "")
+            out.push("hold.held_agents: expected terminal addresses (strings)");
+          else if (seen.has(a)) out.push(`hold.held_agents: duplicate ${a}`);
+          else seen.add(a);
+        }
+      }
+    }
+  }
   return out;
 }
 
@@ -286,6 +361,7 @@ export function serializeBridgeLog(log: BridgeLog): string {
   if (log.budget !== undefined) t.budget = log.budget;
   if (log.merged_tasks !== undefined) t.merged_tasks = log.merged_tasks;
   if (log.captain !== undefined) t.captain = log.captain;
+  if (log.hold !== undefined) t.hold = log.hold;
   const problems = validateBridgeLog(t);
   if (problems.length > 0)
     throw new BridgeLogError(
@@ -477,6 +553,40 @@ export function setCaptain(
     if (captain === undefined && log.captain === undefined) return false;
     if (captain === undefined) delete log.captain;
     else log.captain = captain;
+    return true;
+  });
+}
+
+/**
+ * Atomically read and update a Ship's bridge log under its lock. Returns `undefined` when the
+ * Ship has no bridge log.
+ */
+export function updateBridgeLog<T>(
+  root: string,
+  sprint: string,
+  o: LogOptions,
+  fn: (log: BridgeLog) => { write: boolean; result: T },
+): { found: false } | { found: true; result: T; mirrorError?: string } {
+  return withShipLock(root, sprint, o, () => {
+    const log = readBridgeLog(root, sprint, o);
+    if (log === undefined) return { found: false };
+    const { write, result } = fn(log);
+    if (!write) return { found: true, result };
+    return { found: true, result, ...writeBridgeLog(root, log, o) };
+  });
+}
+
+/** Set or clear the Ship's budget hold in its bridge log. */
+export function setBudgetHold(
+  root: string,
+  sprint: string,
+  hold: BudgetHold | undefined,
+  o: LogOptions = {},
+): { found: boolean; changed: boolean; mirrorError?: string } {
+  return change(root, sprint, o, (log) => {
+    if (hold === undefined && log.hold === undefined) return false;
+    if (hold === undefined) delete log.hold;
+    else log.hold = hold;
     return true;
   });
 }

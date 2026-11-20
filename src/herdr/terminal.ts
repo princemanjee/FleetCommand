@@ -8,6 +8,7 @@
 // library only.
 import { type HcClient, HcError } from "./client.ts";
 import type {
+  InterruptResult,
   KeysResult,
   ReadResult,
   RemoveResult,
@@ -60,6 +61,8 @@ export interface TerminalOps {
   wait(terminal: string, options?: WaitOptions): Promise<WaitResult>;
   /** Press named keys (`enter`, `esc`, `ctrl+c`, ...). */
   keys(terminal: string, keys: readonly string[]): Promise<KeysResult>;
+  /** Press the stop key (`esc` if the program reports status, else `ctrl+c`). Never escalates. */
+  interrupt(terminal: string, timeout?: number): Promise<InterruptResult>;
   /** End the program: hangup, then terminate, then kill. */
   kill(terminal: string): Promise<Terminal>;
   /** Remove a finished terminal. A live one is refused with kind `live`. */
@@ -152,6 +155,11 @@ export function createTerminalOps(client: Pick<HcClient, "call">): TerminalOps {
         keys: [...keys],
       });
     },
+    interrupt: (terminal, timeout) =>
+      client.call("terminal.interrupt", {
+        terminal: checkTerminal(terminal),
+        ...(timeout === undefined ? {} : { timeout }),
+      }),
     kill: (terminal) =>
       client.call("terminal.kill", { terminal: checkTerminal(terminal) }),
     remove: (terminal) =>

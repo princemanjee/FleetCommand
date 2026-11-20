@@ -48,6 +48,7 @@ import {
 import { memoryTick } from "./memory-remote-cli.ts";
 import { verifySpacedock } from "./pr-verify.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
+import { resumeExpiredShips } from "./shield.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import {
@@ -223,6 +224,8 @@ export interface WatchOptions {
   routeMs?: number | null;
   /** How often waiting Memory Alpha entries are sent and the scheduled backup is checked; `null` never. Default 5 min. */
   memoryMs?: number | null;
+  /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
+  budgetCheckMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -376,6 +379,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastProviders = 0;
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
+  let lastBudgetCheck = 0;
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
@@ -493,6 +497,30 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           .finally(() => {
             memoryRun = undefined;
           });
+      }
+      // Held Ships whose budget window has reset are resumed automatically with no model.
+      if (
+        o.budgetCheckMs !== null &&
+        Date.now() - lastBudgetCheck >= (o.budgetCheckMs ?? 30_000)
+      ) {
+        lastBudgetCheck = Date.now();
+        await resumeExpiredShips({
+          fleetHome: o.fleetHome,
+          ...(o.connect === null
+            ? { connect: null }
+            : { connectOptions: o.connect }),
+        })
+          .then((resumed) => {
+            for (const r of resumed)
+              o.log?.(
+                `resumed Ship ${r.ship} (${r.reason}; messaged ${r.resumedAgents.length} agent(s))`,
+              );
+          })
+          .catch((e) =>
+            o.log?.(
+              `budget hold check: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          );
       }
       if (Date.now() - lastBeat > 2000) {
         if (!ownsLock(paths, token)) {

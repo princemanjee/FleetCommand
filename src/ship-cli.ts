@@ -5,6 +5,7 @@ import { BerthError } from "./berth.ts";
 import { LedgerError } from "./ledger.ts";
 import { ReportError } from "./report.ts";
 import { PlanError } from "./plan-store.ts";
+import { resumeShip, ShieldError } from "./shield.ts";
 import { mergeTask } from "./ship-merge.ts";
 import { shipReport, ShipReportError } from "./ship-report.ts";
 import { launchShip, listShips, ShipError } from "./ship.ts";
@@ -16,7 +17,8 @@ const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [-
        fleetctl ship merge <task> [--repo <path>]
        fleetctl ship signoff <sprint-id> <the Fleet Admiral's words> [--repo <path>]
        fleetctl ship land <sprint-id> [--repo <path>]
-       fleetctl ship report <state> <line> [--ship <sprint-id>] [--key <slug>]`;
+       fleetctl ship report <state> <line> [--ship <sprint-id>] [--key <slug>]
+       fleetctl ship resume <sprint-id> [--budget <usd>] [--daily <usd>] [--weekly <usd>] [--monthly <usd>] [--url <address>] [--force] [--repo <path>] [--json]`;
 
 interface Io {
   out: (line: string) => void;
@@ -127,6 +129,56 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
       io.out(`reported for Ship ${r.ship} as its ${r.officer}: ${r.record.id}`);
       return 0;
     }
+    if (sub === "resume") {
+      const p = parse(
+        rest,
+        ["budget", "daily", "weekly", "monthly", "url", "repo"],
+        ["force", "json"],
+      );
+      if (p.positional.length !== 1) throw new ShipError(USAGE);
+      const parseUsd = (name: string): number | undefined => {
+        const v = p.flags.get(name);
+        if (v === undefined) return undefined;
+        if (!/^\d+(\.\d+)?$/.test(v as string))
+          throw new ShipError(`--${name} must be a number of dollars`);
+        return Number(v);
+      };
+      const shield_usd = parseUsd("budget");
+      const daily_usd = parseUsd("daily");
+      const weekly_usd = parseUsd("weekly");
+      const monthly_usd = parseUsd("monthly");
+      const budget =
+        shield_usd !== undefined ||
+        daily_usd !== undefined ||
+        weekly_usd !== undefined ||
+        monthly_usd !== undefined
+          ? { shield_usd, daily_usd, weekly_usd, monthly_usd }
+          : undefined;
+      const r = await resumeShip(
+        {
+          root: p.repo,
+          ship: p.positional[0] as string,
+          budget,
+          force: p.flags.has("force"),
+        },
+        {
+          home,
+          url: p.flags.get("url") as string | undefined,
+        },
+      );
+      if (p.flags.has("json")) {
+        io.out(JSON.stringify(r));
+      } else {
+        for (const w of r.warnings) io.err(`fleetctl ship: ${w}`);
+        if (!r.resumed)
+          io.out(`Ship ${r.ship} is not held for budget; nothing to resume`);
+        else
+          io.out(
+            `resumed Ship ${r.ship} (${r.reason}; messaged ${r.resumedAgents.length} held agent(s))`,
+          );
+      }
+      return 0;
+    }
     if (sub === "ls" || sub === "show") {
       const p = parse(rest, ["repo"], sub === "ls" ? ["json"] : []);
       if (p.positional.length !== (sub === "ls" ? 0 : 1))
@@ -147,6 +199,7 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
   } catch (e) {
     if (
       e instanceof ShipError ||
+      e instanceof ShieldError ||
       e instanceof ShipReportError ||
       e instanceof ReportError ||
       e instanceof PlanError ||
