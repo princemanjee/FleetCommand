@@ -1,6 +1,7 @@
 // `fleetctl watch` (plan task 48): the command line over src/watcher.ts.
 import { spawn } from "node:child_process";
 import { selfCommand } from "./dev-gate.ts";
+import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import {
   runningWatcher,
@@ -88,6 +89,9 @@ export async function runWatchCommand(
   const r = await runWatcher({
     fleetHome,
     signal: o.signal,
+    ...(process.env.FLEETCTL_NO_ALERTS === undefined
+      ? { alerts: (n, r) => void handleRecord(n, r, { fleetHome }) }
+      : {}),
     log: (l) => o.err(`watch: ${l}`),
   });
   if (!r.ok) {

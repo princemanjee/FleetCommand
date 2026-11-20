@@ -204,6 +204,8 @@ export interface WatchOptions {
   pollMs?: number;
   /** Called for each ledger record handled, before its position is saved. */
   onRecord?: (spacedock: string, record: LedgerRecord) => void;
+  /** Raise a notification for a blocked Commander or an opened decision (plan task 94); default none. */
+  alerts?: (spacedock: string, record: LedgerRecord) => void;
   /** Called with a line of progress; default none. */
   log?: (line: string) => void;
   /** How to reach the core for events; `null` follows the ledgers only. */
@@ -366,6 +368,11 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     const wake = wakeFromRecord(name, record);
     if (wake !== undefined)
       enqueueWake(wakeQueuePaths(o.fleetHome ?? getFleetHome()), wake);
+    try {
+      o.alerts?.(name, record);
+    } catch (e) {
+      o.log?.(`alerts: ${e instanceof Error ? e.message : String(e)}`);
+    }
     o.onRecord?.(name, record);
   };
   const wakes = wakeQueuePaths(o.fleetHome ?? getFleetHome());

@@ -906,3 +906,13 @@ Plan task 131. `loadProject` in `mods/fleet-view/lib.js` reads `fleetctl ship ls
 
 - B17 (plan task 136): a registered spacedock whose folder was deleted or moved could never leave the registry. `decommission <path|name>` and `spacedock rm <name|path>` now remove the entry and its mirror folder (`bun test test/spacedock-registry.test.ts`).
 - B18 (plan task 136): two spacedocks with the same folder name were indistinguishable and `spacedock show|set` (and `source --spacedock`) silently took the first. A name matching several is now an error naming each path, and a spacedock can be addressed by its path (`spacedock set <path> --name <new>` makes the names unique).
+
+## Blocked alerts
+
+Plan task 94. `src/alerts.ts` raises a notification and a sound, and on macOS the dock badge, when a Commander reports `blocked` or a decision opens (`needs-decision`). The running `fleetctl watch` hands each ledger record it handles to `handleRecord`; a `working`, `done`, `failed`, `paused` or `resolved` report raises nothing. Each record raises its alert once: its id is saved in `<fleet home>/watcher/alerts.json` before the notification is sent, so a watcher restart never repeats one. The same file keeps the open alerts; their count is the dock badge, and a `resolved` report with the same key, or a later report from the same Commander that is not blocked, closes one.
+
+- **macOS.** `osascript` shows the notification with the `Glass` sound, then sets the dock tile badge through JXA (`NSApplication.dockTile.badgeLabel`). A command-line process has no dock icon of its own, so the badge is best effort and is cleared with an empty label when the count reaches zero.
+- **Windows.** One `powershell` toast (the sound is `SystemSounds.Exclamation`). Linux raises nothing.
+- Set `FLEETCTL_NO_ALERTS` in the watcher's environment to turn alerts off.
+
+The check is `bun test test/alerts.test.ts` (the same in PowerShell and zsh): the commands for each platform as data, one alert per record, the badge count, and a real watcher given a blocked report that raises exactly one alert within 5 seconds, using a recording runner so nothing appears on screen. Seeing the real notification on Windows and on macOS needs a person at each machine: run `fleetctl watch --background`, then `fleetctl report blocked "test"` from a berth.
