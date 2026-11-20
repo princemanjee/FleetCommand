@@ -262,24 +262,6 @@
       "note": "the plan store has no owner field yet; dispatch is the implicit assignment"
     },
     {
-      "hp": "task backlog",
-      "args": "<id>",
-      "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task set <id> --status backlog",
-      "output": "text: updated <id>: status (or no change)",
-      "status": "implemented",
-      "note": "a status move; the plan store has no dedicated verb, so it is set --status"
-    },
-    {
-      "hp": "task block",
-      "args": "<id>",
-      "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task block <id>",
-      "output": "text: <id>: doing -> blocked (or no change)",
-      "status": "implemented",
-      "note": "hp requires a --reason; the plan store does not keep one yet, so the reason goes into report needs-decision"
-    },
-    {
       "hp": "task done",
       "args": "<id>",
       "hpOutput": "text: ok (plus the released file reservations)",
@@ -316,15 +298,6 @@
       "note": "gives a claimed task back to To Do; the plan store has no claim or lease yet (a dispatch is the claim)"
     },
     {
-      "hp": "task review",
-      "args": "<id>",
-      "hpOutput": "text: ok (plus a cross-model review task)",
-      "fleetctl": "fleetctl task set <id> --status review",
-      "output": "text: updated <id>: status (or no change)",
-      "status": "implemented",
-      "note": "the cross-model review hp spawns is an agent-side behaviour, not a stored state"
-    },
-    {
       "hp": "task rm",
       "args": "<id>",
       "hpOutput": "text: ok",
@@ -341,24 +314,6 @@
       "output": "text: updated <id>: <fields> (or no change)",
       "status": "implemented",
       "note": "the same stored fields (title, desc, status, priority, after)"
-    },
-    {
-      "hp": "task start",
-      "args": "<id>",
-      "hpOutput": "text: ok (plus the worktree lines when --source)",
-      "fleetctl": "fleetctl task start <id>",
-      "output": "text: <id>: <status> -> doing (or no change)",
-      "status": "implemented",
-      "note": "a Commander starts from its berth; fleetctl dispatch <task> creates the berth and the brief"
-    },
-    {
-      "hp": "task todo",
-      "args": "<id>",
-      "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task set <id> --status todo",
-      "output": "text: updated <id>: status (or no change)",
-      "status": "implemented",
-      "note": "a status move, as with the other column verbs without a dedicated verb"
     },
     {
       "hp": "unlock",

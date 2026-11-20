@@ -16,7 +16,6 @@ import { RIGHT, isCollapsed } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
-const VERB = { backlog: "backlog", todo: "todo", doing: "start", review: "review", blocked: "block", done: "done" };
 const KIND = { commit: ["Commit", null], mr: ["MR", WARN], pr: ["PR", INFO] }; // null: the theme's muted text
 const TABS = ["overview", "chat", "changes", "terminal"];
 
@@ -132,10 +131,8 @@ export function taskPanel(host, t, tp) {
     COLS.map((s) => ({ key: s, label: TASK_EN[s], on: s === x.status, lead: div().size(T.dot).rounded_full().bg(TASK_COLOR[s]),
       pick: (_e, cx) => {
         if (s === x.status) return;
-        const opts = { p: p.slug, as: "ty" };
-        if (s === "blocked") opts.reason = "paused by the human";
         x.status = s; // optimistic
-        act(cx, ["task", VERB[s], String(x.id)], opts);
+        act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", status: s });
       } })));
   const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
   const prioDd = dropdown("prio",

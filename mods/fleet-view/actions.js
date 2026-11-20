@@ -11,7 +11,6 @@ import {
 import { openForm, RISKS, riskOf } from "./form.js";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
-const VERB = { backlog: "backlog", todo: "todo", doing: "start", review: "review", blocked: "block", done: "done" };
 const center = () => showCenter("mp-view");
 
 // Runs an hp change (nothing in demo mode) and tells the result.
@@ -94,7 +93,7 @@ async function projectActions({ slug }) {
       { id: "chat", title: "Chat with team", icon: "send", go: () => chatWith(slug) },
       { id: "pause", title: paused ? "Resume project" : "Pause project", icon: paused ? "play" : "pause", go: async () => {
         if (!(await change(["project", "set"], { p: slug, status: paused ? "active" : "paused" }, paused ? `Resumed ${p.name}` : `Paused ${p.name}`)) || demo()) return;
-        await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait (hp wait)."], { p: slug, as: "ty" });
+        await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the next message in your inbox."], { p: slug, as: "ty" });
       } },
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rename", title: "Rename", icon: "pencil", sub: "and description", go: () => openForm("project-edit", { project: slug, name: p.name, desc: p.desc ?? "" }) },
@@ -160,7 +159,7 @@ async function taskActions({ slug, id }) {
       { id: "status", title: "Change status", icon: "activity", sub: TASK_EN[x.status] ?? x.status, children: async () => ({
         title: "Status",
         items: COLS.map((s) => ({ id: s, title: TASK_EN[s], on: s === x.status, icon: "chevron-right",
-          go: () => { if (s !== x.status) change(["task", VERB[s], String(x.id)], { p: slug, as: "ty", ...(s === "blocked" ? { reason: "paused by the human" } : {}) }, `#${x.id} → ${TASK_EN[s]}`); } })),
+          go: () => { if (s !== x.status) change(["task", "set", String(x.id)], { p: slug, as: "ty", status: s }, `#${x.id} → ${TASK_EN[s]}`); } })),
       }) },
       { id: "prio", title: "Priority", icon: "alert", sub: (PRIO[x.priority] ?? PRIO.normal)[0], children: async () => ({
         title: "Priority",

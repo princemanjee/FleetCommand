@@ -319,7 +319,7 @@ export class Header {
           cx.spawn(async (cx) => {
             const r = await hp(["project", "set"], { ...fleetOpts, p: p.name, status: paused ? "active" : "paused" });
             if (!r.ok) toast("Could not update spacedock", r.err, "error");
-            await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait (hp wait)."], { ...fleetOpts, p: p.slug, as: "ty" });
+            await hp(["say", paused ? "Project resumed. Continue your tasks." : "Project paused by the human. Finish your current step and wait for the next message in your inbox."], { ...fleetOpts, p: p.slug, as: "ty" });
           });
         }))
         .child(act("mp-h-task", "check-square", "New task  (palette: New task)", () => openForm("task-add", { project: p.slug, fleet: p.fleet })))

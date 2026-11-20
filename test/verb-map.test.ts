@@ -36,7 +36,7 @@ test("the table lists every distinct command the screens call", () => {
   expect(rows).toEqual(called);
   expect(called.length).toBeGreaterThan(40);
   for (const c of [
-    "task start",
+    "task set",
     "task note",
     "secret share",
     "vm trust",

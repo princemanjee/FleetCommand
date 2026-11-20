@@ -235,9 +235,9 @@ export class Chat {
       if (!ms.length && m.from === "ty" && lead && !who.has(lead)) who.set(lead, "lead");
     }
     const say = {
-      direct: (n) => `You have new messages from the team. Check: hp inbox --as ${n}`,
-      mention: (n) => `You were @mentioned in a team message. Check: hp inbox --as ${n}`,
-      lead: (n) => `The human wrote to the whole team. You are the team lead: answer for the team. Check: hp inbox --as ${n}`,
+      direct: (n) => `You have new messages from the team. Check: fleetctl mailbox inbox ${n}`,
+      mention: (n) => `You were @mentioned in a team message. Check: fleetctl mailbox inbox ${n}`,
+      lead: (n) => `The human wrote to the whole team. You are the team lead: answer for the team. Check: fleetctl mailbox inbox ${n}`,
     };
     for (const [name, why] of who) {
       const live = liveAgent(p, name);

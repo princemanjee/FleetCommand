@@ -219,7 +219,7 @@ function drop(G, f, d, cx) {
     if (!f.live) ask(`Start ${f.a.name}?`, nextTask(f.p, f.a.name) ? `Next up: #${nextTask(f.p, f.a.name).id} ${nextTask(f.p, f.a.name).title}` : "It reads its tasks and inbox first.", "Start", (cx) => startStop(f, cx, "start"));
     else if (f.state === "working") toast(`${f.a.name} is already working`, "", "info");
     else ask(`Ask ${f.a.name} to resume its tasks?`, "Sends it a message in the project chat.", "Send", (cx) =>
-      cx.spawn(async () => hpDo(["say", `Please resume your tasks (hp task list --as ${f.a.name}).`], { p: f.p.slug, as: "ty", to: f.a.name }, `Asked ${f.a.name} to resume`)));
+      cx.spawn(async () => hpDo(["say", `Please resume your tasks (fleetctl task list).`], { p: f.p.slug, as: "ty", to: f.a.name }, `Asked ${f.a.name} to resume`)));
   } else toast("Nothing happens there", "Drop on the Manor to start, the Graveyard to stop, or on another ghost to hand over the task.", "info");
   // Back to its own place, walking.
   const p = S.pos[f.key];

@@ -191,7 +191,62 @@ export function parseEngineResult(r, { json: expectJson = false } = {}) {
   return { ok: false, out, json: null, err, error: null };
 }
 
+// The screens were written against HyperView, whose commands took `--p <spacedock>` and `--as <name>`.
+// fleetctl has neither: it picks the spacedock from `--root <path>` (or the current folder) and, for the
+// commands below, takes only the options it documents. Translate here, once, for the commands whose HyperView
+// form differs; every other call passes through unchanged.
+//   task start|block|done|set  --root <path>; no --as, --reason or --note
+//   agent set|rm               the roster is fleet-wide: no spacedock option
+//   secret share               --with <agent>: one call for each agent of the spacedock
+//   say <text>                 say <to> <text> --from <name> --root <path>; no --task
+//   usage                      --repo <path>
+//   project set                spacedock set <name>
+function spacedockOf(p, resolve) {
+  const sd = resolve(p);
+  if (!sd) throw new Error(`unknown spacedock ${p}`);
+  return sd;
+}
+export function toFleetctlCalls(positional, options = {}, resolve = cachedSpacedock) {
+  const pos = (positional ?? []).map(String);
+  const opts = { ...(options ?? {}) };
+  const [a, b] = pos;
+  const scoped = (a === "task" && ["start", "block", "done", "set"].includes(b))
+    || (a === "agent" && (b === "set" || b === "rm"))
+    || (a === "secret" && b === "share")
+    || (a === "say" && pos.length === 2)
+    || a === "usage"
+    || (a === "project" && b === "set");
+  if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
+  const { p, as, to } = opts;
+  for (const k of ["p", "as", "reason", "note", "to", "task"]) delete opts[k];
+  const call = (words, extra, sd) => ({
+    positional: sd && !isLocalFleet(sd.fleet) && opts.fleet === undefined ? ["--fleet", String(sd.fleet), ...words] : words,
+    options: { ...opts, ...extra },
+  });
+  if (a === "agent") return [call(pos, {})];
+  const sd = spacedockOf(p, resolve);
+  if (a === "task") return [call(pos, { root: sd.path }, sd)];
+  if (a === "usage") return [call(pos, { repo: sd.path }, sd)];
+  if (a === "project") return [call(["spacedock", "set", sd.name], {}, sd)];
+  if (a === "say") return [call(["say", to ? String(to) : "all", pos[1]], { ...(as ? { from: as } : {}), root: sd.path }, sd)];
+  const who = opts.with ? [String(opts.with)] : (sd.agents ?? []).map((x) => String(x?.name ?? "")).filter(Boolean);
+  return who.map((w) => call(pos, { with: w }, sd));
+}
+
 export async function hp(positional, options = {}, timeout = 60000) {
+  let calls;
+  try { calls = toFleetctlCalls(positional, options); } catch (e) {
+    const msg = String(e?.message ?? e);
+    return { ok: false, out: "", json: null, err: msg, error: { kind: "unknown_spacedock", message: msg } };
+  }
+  let last = { ok: true, out: "", json: null, err: "", error: null };
+  for (const c of calls) {
+    last = await runFleetctl(c.positional, c.options, timeout);
+    if (!last.ok) return last;
+  }
+  return last;
+}
+async function runFleetctl(positional, options, timeout) {
   const args = buildEngineArgs(positional, options);
   try {
     const r = await exec(fleetctlBin(), args, { timeout });
@@ -595,16 +650,22 @@ export function nextTask(project, name) {
   const order = { urgent: 0, high: 1, normal: 2, low: 3 };
   return project.tasks.filter((x) => x.agent === name && x.status === "todo").sort((a, b) => (order[a.priority] ?? 2) - (order[b.priority] ?? 2))[0] ?? null;
 }
+// The instructions a started agent gets. Only real fleetctl commands: the agent runs in the spacedock
+// folder, so fleetctl finds the spacedock from the current folder and `--from`/`mailbox inbox` name the agent.
+export function agentPrompt(project, agent, goal) {
+  const risk = agent.risk ?? project.agents?.find((x) => x.name === agent.name)?.risk ?? "balanced";
+  return [
+    `You are agent "${agent.name}" in project "${project.name}".`,
+    agent.role ? `Your role: ${agent.role}.` : "",
+    `Read AGENTS.md in the current folder: it is your contract (sacred boundaries, principles, working loop). Your risk level: ${risk}. Use fleetctl for every fleet command; say who you are with --from ${agent.name} when you send a message.`,
+    `First run: fleetctl task list (your tasks), fleetctl mailbox inbox ${agent.name} (messages for you).`,
+    goal ? `Task from the human: ${goal}` : `Then: fleetctl agent list, and report progress with fleetctl report <state> <line>.`,
+  ].filter(Boolean).join(" ");
+}
 export function startAgent(project, agent, goal) {
   if (project?.local === false) return;
   const argv = agent.app === "codex" ? ["codex", "--no-daemon"] : ["claude"];
-  const task = [
-    `You are agent "${agent.name}" in project "${project.name}".`,
-    agent.role ? `Your role: ${agent.role}.` : "",
-    `Read AGENTS.md in the current folder: it is your contract (sacred boundaries, principles, working loop). Your risk level: ${agent.risk ?? project.agents?.find((x) => x.name === agent.name)?.risk ?? "balanced"}. Pass --as ${agent.name} to every hp command.`,
-    `First run: hp recall "${String((project.tasks ? currentTask(project, agent.name)?.title ?? nextTask(project, agent.name)?.title : null) ?? (goal && String(goal).length <= 160 ? goal : "my next task")).replace(/["\r\n`$]+/g, " ").trim().slice(0, 80)}" --as ${agent.name} (your tasks, team decisions, gotchas, your last session note).`,
-    goal ? `Task from the human: ${goal}` : `Then: hp agent list, hp task list, hp inbox --as ${agent.name}.`,
-  ].filter(Boolean).join(" ");
+  const task = agentPrompt(project, agent, goal);
   const folder = project?.path || projectDir(project.slug);
   const sp = projectSpace(project);
   if (sp) run("tab.new", { space: sp.id, name: agent.name, folder, argv, task });
