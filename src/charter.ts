@@ -6,7 +6,13 @@
 // Standard library plus the one TOML module.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { posix, win32 } from "node:path";
+import {
+  isAbsolutePath,
+  joinPath,
+  normalizePath,
+  type Platform,
+} from "./paths.ts";
 import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
 
 export const CHARTER_SCHEMA_VERSION = 1;
@@ -401,4 +407,76 @@ export function loadCharter(
   if (!existsSync(file) || !statSync(file).isFile())
     throw new CharterError([`no charter file at ${file}`]);
   return { file, charter: parseCharter(readFileSync(file, "utf8")) };
+}
+
+export interface CharterWarningOptions extends LoadOptions {
+  /** Probe a path's kind on disk; defaults to `statSync`. */
+  probe?: (path: string) => "dir" | "other" | "missing";
+}
+
+function fsProbe(path: string): "dir" | "other" | "missing" {
+  try {
+    return statSync(path).isDirectory() ? "dir" : "other";
+  } catch {
+    return "missing";
+  }
+}
+
+/**
+ * Non-fatal warnings for a valid charter, such as a `[berth] location` on a drive that
+ * does not exist or beneath a file that is not a directory.
+ */
+export function charterWarnings(
+  file: string,
+  charter: Charter,
+  opts: CharterWarningOptions = {},
+): string[] {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home };
+  const f = platform === "win32" ? win32 : posix;
+  const probe = opts.probe ?? fsProbe;
+  const warnings: string[] = [];
+
+  let loc: string;
+  try {
+    loc = normalizePath(charter.berth.location, p);
+  } catch {
+    return warnings;
+  }
+  const fileNorm = normalizePath(file, p);
+  const fileDir = f.dirname(fileNorm);
+  const baseDir =
+    f.basename(fileNorm).toLowerCase() === "ops.toml" &&
+    f.basename(fileDir).toLowerCase() === ".fleet"
+      ? f.dirname(fileDir)
+      : fileDir;
+  const dir = isAbsolutePath(loc, p) ? loc : joinPath(p, baseDir, loc);
+
+  if (platform === "win32") {
+    const drive = /^(?:\\\\\?\\)?([A-Za-z]):/.exec(dir);
+    if (drive !== null) {
+      const letter = (drive[1] as string).toUpperCase();
+      if (probe(`${letter}:\\`) !== "dir") {
+        warnings.push(
+          `berth.location: drive ${letter}: does not exist (${dir})`,
+        );
+        return warnings;
+      }
+    }
+  }
+
+  let cur = dir;
+  for (;;) {
+    const kind = probe(cur);
+    if (kind === "dir") break;
+    if (kind === "other") {
+      warnings.push(`berth.location: ${cur} is not a directory (${dir})`);
+      break;
+    }
+    const next = f.dirname(cur);
+    if (next === cur) break;
+    cur = next;
+  }
+
+  return warnings;
 }

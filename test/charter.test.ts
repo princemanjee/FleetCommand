@@ -14,6 +14,7 @@ import { main } from "../src/cli.ts";
 import {
   CHARTER_DEFAULTS,
   CharterError,
+  charterWarnings,
   parseCharter,
 } from "../src/charter.ts";
 import { commission, OPS_TOML } from "../src/commission.ts";
@@ -264,5 +265,78 @@ describe("fleetctl charter check", () => {
     expect(run("charter").code).toBe(1);
     expect(run("charter", "nope").code).toBe(1);
     expect(run("charter", "check", "a", "b").code).toBe(1);
+  });
+
+  test("warns when [berth] location sits under a file that is not a directory", () => {
+    const repo = join(base, "bad-berth-repo");
+    const blocker = join(base, "berth-blocker");
+    mkdirSync(join(repo, ".fleet"), { recursive: true });
+    writeFileSync(blocker, "not a folder\n");
+    const bad = join(blocker, "berths").replace(/\\/g, "/");
+    writeFileSync(
+      join(repo, ".fleet", "ops.toml"),
+      `schema_version = 1\n[berth]\nlocation = "${bad}"\n`,
+    );
+    const r = run("charter", "check", repo);
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toContain("charter ok:");
+    expect(r.err.join("\n")).toContain("warning:");
+    expect(r.err.join("\n")).toContain("berth.location");
+  });
+
+  test("charterWarnings detects a missing Windows drive and accepts an existing one", () => {
+    const missing = parseCharter(
+      'schema_version = 1\n[berth]\nlocation = "D:/nonexistent_drive_berth"\n',
+    );
+    const probe = (p: string) =>
+      p === "W:\\" || p === "C:\\" || p === "C:\\Users\\me"
+        ? "dir"
+        : p === "W:\\file.txt"
+          ? "other"
+          : "missing";
+    expect(
+      charterWarnings("C:\\repo\\.fleet\\ops.toml", missing, {
+        platform: "win32",
+        home: "C:\\Users\\me",
+        probe,
+      }),
+    ).toEqual([
+      "berth.location: drive D: does not exist (D:\\nonexistent_drive_berth)",
+    ]);
+
+    const okDrive = parseCharter(
+      'schema_version = 1\n[berth]\nlocation = "W:/my berths/here"\n',
+    );
+    expect(
+      charterWarnings("C:\\repo\\.fleet\\ops.toml", okDrive, {
+        platform: "win32",
+        home: "C:\\Users\\me",
+        probe,
+      }),
+    ).toEqual([]);
+
+    const okHome = parseCharter(
+      'schema_version = 1\n[berth]\nlocation = "~/berths"\n',
+    );
+    expect(
+      charterWarnings("C:\\repo\\.fleet\\ops.toml", okHome, {
+        platform: "win32",
+        home: "C:\\Users\\me",
+        probe,
+      }),
+    ).toEqual([]);
+
+    const underFile = parseCharter(
+      'schema_version = 1\n[berth]\nlocation = "W:/file.txt/berths"\n',
+    );
+    expect(
+      charterWarnings("C:\\repo\\.fleet\\ops.toml", underFile, {
+        platform: "win32",
+        home: "C:\\Users\\me",
+        probe,
+      }),
+    ).toEqual([
+      "berth.location: W:\\file.txt is not a directory (W:\\file.txt\\berths)",
+    ]);
   });
 });

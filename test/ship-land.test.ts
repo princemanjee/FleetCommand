@@ -34,7 +34,7 @@ function commit(dir: string, file: string, text: string, msg: string) {
 }
 
 let n = 0;
-async function repoWithShip(): Promise<string> {
+async function repoWithPlan(): Promise<string> {
   const dir = join(base, `repo${n++}`);
   mkdirSync(dir);
   git(dir, "init", "-q", "-b", "main");
@@ -55,6 +55,11 @@ async function repoWithShip(): Promise<string> {
     parent: "SS1",
     title: "Ship",
   });
+  return dir;
+}
+
+async function repoWithShip(): Promise<string> {
+  const dir = await repoWithPlan();
   await launchShip(dir, "s1");
   return dir;
 }
@@ -165,5 +170,33 @@ describe("ship land", () => {
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("a.txt");
     expect(git(dir, "rev-parse", "fleet/ship/sprint-s1")).toBe(ship0);
+  });
+
+  test("signoff and land on an unlaunched Ship report a clean error like ship show", async () => {
+    const dir = await repoWithPlan();
+    for (const id of ["x", "s1"]) {
+      const show = await cli(["ship", "show", id, "--repo", dir]);
+      expect(show.code).toBe(1);
+      expect(show.err).toEqual([`fleetctl ship: Ship ${id} is not launched`]);
+
+      const signoff = await cli([
+        "ship",
+        "signoff",
+        id,
+        "go ahead",
+        "--repo",
+        dir,
+      ]);
+      expect(signoff.code).toBe(1);
+      expect(signoff.out).toEqual([]);
+      expect(signoff.err).toEqual([
+        `fleetctl ship: Ship ${id} is not launched`,
+      ]);
+
+      const land = await cli(["ship", "land", id, "--repo", dir]);
+      expect(land.code).toBe(1);
+      expect(land.out).toEqual([]);
+      expect(land.err).toEqual([`fleetctl ship: Ship ${id} is not launched`]);
+    }
   });
 });

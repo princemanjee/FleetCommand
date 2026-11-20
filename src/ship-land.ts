@@ -38,6 +38,16 @@ function must(cwd: string, args: string[], what: string): string {
   return r.out;
 }
 
+function requireBridgeLog(
+  root: string,
+  sprint: string,
+  o: PlanOptions,
+): BridgeLog {
+  const log = readBridgeLog(root, sprint, o);
+  if (log === undefined) throw new ShipError(`Ship ${sprint} is not launched`);
+  return log;
+}
+
 /** Record the Fleet Admiral's merge word for a Ship's branch as it stands now. */
 export async function signOffShip(
   repo: string,
@@ -50,7 +60,7 @@ export async function signOffShip(
       "the sign-off needs the Fleet Admiral's words on one line",
     );
   const root = findRepoRoot(repo, o);
-  const log = readBridgeLog(root, sprint, o) as BridgeLog;
+  const log = requireBridgeLog(root, sprint, o);
   const head = must(
     root,
     ["rev-parse", "--verify", `refs/heads/${log.branch}^{commit}`],
@@ -99,7 +109,7 @@ export async function landShip(
   o: PlanOptions = {},
 ): Promise<Landed> {
   const root = findRepoRoot(repo, o);
-  const log = readBridgeLog(root, sprint, o) as BridgeLog;
+  const log = requireBridgeLog(root, sprint, o);
   const ship = log.branch;
   const popts = {
     platform: o.platform ?? (process.platform as Platform),

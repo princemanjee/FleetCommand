@@ -929,3 +929,7 @@ Fixed bugs:
 - Renaming a spacedock moves the open page, the shared selection and the task panel to the new slug.
 
 `test/fleet-view-forms.test.ts` covers all three.
+## Fixed bugs
+
+- B20 (plan task 142): `ship signoff` and `ship land` on a Ship that is not launched threw an unhandled `TypeError` because `src/ship-land.ts` cast `readBridgeLog(...)` to `BridgeLog`; both now check for a missing bridge log and report `fleetctl ship: Ship <id> is not launched` with exit 1 (`bun test test/ship-land.test.ts`).
+- B21 (plan task 142): an uncreatable `[berth] location` (such as an unmapped Windows drive or a path under a file) crashed `berth` commands with an uncaught filesystem error in `berthRoot`; `src/berth.ts` now turns that failure into a `BerthError` (`fleetctl berth: cannot make the berth folder <dir>: ...`, exit 1), and `fleetctl charter check` warns when the drive does not exist or an ancestor is not a directory (`bun test test/berth.test.ts test/charter.test.ts`).

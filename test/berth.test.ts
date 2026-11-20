@@ -343,6 +343,68 @@ describe("refusals", () => {
     mkdirSync(target);
     expect(() => getBerth(repo, "t1")).toThrow(/not a berth known to git/);
   });
+
+  test("an uncreatable [berth] location reports a clean BerthError instead of crashing", () => {
+    const repo = sampleRepo();
+    const blocker = join(base, `blocker${n++}`);
+    writeFileSync(blocker, "not a folder\n");
+    const bad = join(blocker, "berths");
+    writeFileSync(
+      join(repo, ".fleet", "ops.toml"),
+      `schema_version = 1\n[berth]\nlocation = "${toForwardSlashes(bad)}"\n`,
+    );
+    expect(() => getBerth(repo, "T1")).toThrow(BerthError);
+    expect(() => getBerth(repo, "T1")).toThrow(/cannot make the berth folder/);
+
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = main(
+      ["berth", "get", "T1", "--repo", repo],
+      (l) => out.push(l),
+      (l) => err.push(l),
+    );
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err[0]).toStartWith(
+      `fleetctl berth: cannot make the berth folder ${bad}:`,
+    );
+
+    const lsErr: string[] = [];
+    expect(
+      main(
+        ["berth", "ls", "--repo", repo],
+        () => {},
+        (l) => lsErr.push(l),
+      ),
+    ).toBe(1);
+    expect(lsErr[0]).toStartWith(
+      `fleetctl berth: cannot make the berth folder ${bad}:`,
+    );
+
+    if (process.platform === "win32") {
+      const missing = [..."ZYXWVUTSRQPONMLKJIHGFED"].find(
+        (d) => !existsSync(`${d}:\\`),
+      );
+      if (missing !== undefined) {
+        writeFileSync(
+          join(repo, ".fleet", "ops.toml"),
+          `schema_version = 1\n[berth]\nlocation = "${missing}:/nonexistent_drive_berth"\n`,
+        );
+        const winOut: string[] = [];
+        const winErr: string[] = [];
+        const winCode = main(
+          ["berth", "get", "T1", "--repo", repo],
+          (l) => winOut.push(l),
+          (l) => winErr.push(l),
+        );
+        expect(winCode).toBe(1);
+        expect(winOut).toEqual([]);
+        expect(winErr[0]).toStartWith(
+          `fleetctl berth: cannot make the berth folder ${missing}:\\nonexistent_drive_berth:`,
+        );
+      }
+    }
+  });
 });
 
 describe("fleetctl berth", () => {

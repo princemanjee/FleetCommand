@@ -6,7 +6,7 @@ import { runLintCommand } from "./agents-lint.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
-import { CharterError, loadCharter } from "./charter.ts";
+import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevCommand } from "./dev-gate.ts";
@@ -156,7 +156,11 @@ export function main(
       return 1;
     }
     try {
-      const { file } = loadCharter(args[2] ?? ".", { home: homedir() });
+      const { file, charter } = loadCharter(args[2] ?? ".", {
+        home: homedir(),
+      });
+      for (const warning of charterWarnings(file, charter, { home: homedir() }))
+        err(`fleetctl charter check: warning: ${warning}`);
       out(`charter ok: ${file}`);
       return 0;
     } catch (e) {

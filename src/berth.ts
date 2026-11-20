@@ -285,8 +285,14 @@ function berthRoot(c: Ctx): string {
       ? n
       : joinPath(ctxOptions(c), c.root, n);
   }
-  mkdirSync(dir, { recursive: true });
-  return realpathSync(dir);
+  try {
+    mkdirSync(dir, { recursive: true });
+    return realpathSync(dir);
+  } catch (e) {
+    throw new BerthError(
+      `cannot make the berth folder ${dir}: ${(e as Error).message}`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
