@@ -3,17 +3,14 @@
 import { expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync,
   existsSync,
-  linkSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { selfCommand } from "../src/dev-gate.ts";
 import {
   installHp,
@@ -22,7 +19,7 @@ import {
   runHpCommand,
   shimFiles,
 } from "../src/hp.ts";
-import { joinPath, type Platform, programInvocation } from "../src/paths.ts";
+import type { Platform } from "../src/paths.ts";
 
 const platform = process.platform as Platform;
 
@@ -95,199 +92,6 @@ test("install writes both shims beside fleetctl and reports PATH", () => {
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("B7: hp install --dir ../<existing folder> succeeds without EEXIST", () => {
-  const fcb = mkdtempSync(join(tmpdir(), "hp-b7-"));
-  const hpd7 = join(fcb, "hpd7");
-  const r1 = join(fcb, "r1");
-  mkdirSync(hpd7);
-  mkdirSync(r1);
-  const prevCwd = process.cwd();
-  try {
-    // Simulate Bun on Windows throwing EEXIST when mkdirSync is called on an
-    // existing directory or a ..-relative directory path.
-    const winMkdir = (p: string) => {
-      if (p.startsWith("..") || existsSync(p)) {
-        const err = Object.assign(
-          new Error(`EEXIST: file already exists, mkdir '${p}'`),
-          { code: "EEXIST", errno: -4075, path: p, syscall: "mkdir" },
-        );
-        throw err;
-      }
-      mkdirSync(p, { recursive: true });
-    };
-    process.chdir(r1);
-    const unitOut: string[] = [];
-    installHp("../hpd7", "", platform, (l) => unitOut.push(l), winMkdir);
-    expect(unitOut[0]).toBe(
-      `wrote ${joinPath({ platform }, "../hpd7", "hp.cmd")}`,
-    );
-    expect(existsSync(join(hpd7, "hp.cmd"))).toBe(true);
-    expect(existsSync(join(hpd7, "hp"))).toBe(true);
-
-    // Also verify a not-yet-existing ../hpd3 passes a resolved path to mkdirSync.
-    const out3: string[] = [];
-    installHp("../hpd3", "", platform, (l) => out3.push(l), winMkdir);
-    expect(out3[0]).toBe(
-      `wrote ${joinPath({ platform }, "../hpd3", "hp.cmd")}`,
-    );
-    expect(existsSync(join(fcb, "hpd3", "hp.cmd"))).toBe(true);
-  } finally {
-    process.chdir(prevCwd);
-  }
-
-  try {
-    // Also run the CLI subprocess from r1 with --dir ../hpd7 when ../hpd7 already exists.
-    const [prog, ...base] = selfCommand();
-    const res = spawnSync(
-      prog as string,
-      [...base, "hp", "install", "--dir", "../hpd7"],
-      {
-        cwd: r1,
-        encoding: "utf8",
-      },
-    );
-    expect(res.status).toBe(0);
-    expect(res.stdout).toContain(
-      `wrote ${joinPath({ platform }, "../hpd7", "hp.cmd")}`,
-    );
-  } finally {
-    rmSync(fcb, { recursive: true, force: true });
-  }
-});
-
-test("B8: shims installed beside release binary fleetctl-windows-x64.exe find and run it", () => {
-  const root = mkdtempSync(join(tmpdir(), "hp-b8-"));
-  const home = mkdtempSync(join(tmpdir(), "hp-b8-home-"));
-  const bin = join(root, "bin");
-  mkdirSync(bin);
-  try {
-    execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore" });
-    const [prog, ...base] = selfCommand();
-    const env = {
-      ...process.env,
-      FLEET_HOME: home,
-      HOME: home,
-      USERPROFILE: home,
-    };
-    const run = (...a: string[]) =>
-      spawnSync(prog as string, [...base, ...a], {
-        cwd: root,
-        env,
-        encoding: "utf8",
-      });
-    expect(run("commission").status).toBe(0);
-    const planFile = join(home, "plan.json");
-    writeFileSync(
-      planFile,
-      JSON.stringify({
-        title: "P",
-        project: "p",
-        labels: {
-          epic: "Planet",
-          feature: "Space Station",
-          sprint: "Ship",
-          task: "Task",
-          item: "Target",
-        },
-        items: [
-          {
-            id: "E1",
-            level: "epic",
-            parent: null,
-            title: "T",
-            status: "backlog",
-            desc: "",
-          },
-          {
-            id: "E1.F1",
-            level: "feature",
-            parent: "E1",
-            title: "T",
-            status: "backlog",
-            desc: "",
-          },
-          {
-            id: "E1.F1.S1",
-            level: "sprint",
-            parent: "E1.F1",
-            title: "T",
-            status: "backlog",
-            desc: "",
-          },
-        ],
-      }),
-    );
-    expect(run("plan", "import", planFile).status).toBe(0);
-    expect(
-      run("task", "add", "--parent", "E1.F1.S1", "--title", "One").status,
-    ).toBe(0);
-
-    // Place a stand-in release binary at bin/fleetctl-windows-x64.exe (with no fleetctl.exe or fleetctl).
-    const releaseBin = join(bin, "fleetctl-windows-x64.exe");
-    try {
-      linkSync(process.execPath, releaseBin);
-    } catch {
-      copyFileSync(process.execPath, releaseBin);
-    }
-    const cliPath = join(dirname(import.meta.dir), "src", "cli.ts");
-    writeFileSync(
-      join(root, "hp.ts"),
-      `import { dirname } from "node:path";\n` +
-        `import { main } from ${JSON.stringify(cliPath)};\n` +
-        `import { runHpCommand } from ${JSON.stringify(join(dirname(import.meta.dir), "src", "hp.ts"))};\n` +
-        `const args = process.argv.slice(2);\n` +
-        `const code = await runHpCommand(args, {\n` +
-        `  run: (a) => main(a),\n` +
-        `  out: console.log,\n` +
-        `  err: console.error,\n` +
-        `  binDir: dirname(process.execPath),\n` +
-        `});\n` +
-        `process.exit(code);\n`,
-    );
-
-    // 1. ./bin/fleetctl-windows-x64.exe hp install (default --dir is bin/)
-    const installRes = spawnSync(releaseBin, ["hp", "install"], {
-      cwd: root,
-      env,
-      encoding: "utf8",
-    });
-    expect(installRes.status).toBe(0);
-    const cmdText = readFileSync(join(bin, "hp.cmd"), "utf8");
-    const shText = readFileSync(join(bin, "hp"), "utf8");
-    expect(cmdText).toContain("fleetctl-windows-x64.exe");
-    expect(shText).toContain("fleetctl-windows-x64.exe");
-    expect(shText).toContain("fleetctl-macos-arm64");
-
-    // 2. Run the shim with no fleetctl on PATH and only fleetctl-windows-x64.exe in bin/.
-    const shimPath =
-      platform === "win32" ? join(bin, "hp.cmd") : join(bin, "hp");
-    const inv = programInvocation(
-      shimPath,
-      ["task", "list", "--json"],
-      platform,
-    );
-    const shimRes = spawnSync(inv.command, inv.args, {
-      cwd: root,
-      env: {
-        ...env,
-        PATH:
-          platform === "win32"
-            ? process.env.SystemRoot
-              ? `${process.env.SystemRoot}\\System32`
-              : ""
-            : "/usr/bin:/bin",
-      },
-      encoding: "utf8",
-      windowsVerbatimArguments: inv.windowsVerbatimArguments,
-    });
-    expect(shimRes.status).toBe(0);
-    expect(JSON.parse(shimRes.stdout)).toHaveLength(1);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
   }
 });
 

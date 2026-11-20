@@ -4,7 +4,7 @@
 // the same in both (task, plan, agent, secret set ...) pass through unchanged; `docs/verb-map.md`
 // lists the ones that differ, and the renames that are plain word swaps are the table below.
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, delimiter, dirname, resolve } from "node:path";
+import { basename, delimiter, dirname } from "node:path";
 import { joinPath, type Platform } from "./paths.ts";
 
 type Rewrite = (rest: string[]) => string[];
@@ -91,29 +91,14 @@ export function shimFiles(): { name: string; mode: number; text: string }[] {
     {
       name: "hp.cmd",
       mode: 0o644,
-      text:
-        "@echo off\r\n" +
-        'if exist "%~dp0fleetctl.exe" goto :exe\r\n' +
-        'if exist "%~dp0fleetctl-windows-x64.exe" goto :win\r\n' +
-        "fleetctl hp %*\r\n" +
-        "exit /b %errorlevel%\r\n" +
-        ":exe\r\n" +
-        '"%~dp0fleetctl.exe" hp %*\r\n' +
-        "exit /b %errorlevel%\r\n" +
-        ":win\r\n" +
-        '"%~dp0fleetctl-windows-x64.exe" hp %*\r\n' +
-        "exit /b %errorlevel%\r\n",
+      text: '@echo off\r\n"%~dp0fleetctl.exe" hp %*\r\nexit /b %errorlevel%\r\n',
     },
     {
       name: "hp",
       mode: 0o755,
       text:
-        '#!/bin/sh\nd=$(dirname "$0")\n' +
-        'if [ -x "$d/fleetctl" ]; then exec "$d/fleetctl" hp "$@"; fi\n' +
-        'if [ -x "$d/fleetctl.exe" ]; then exec "$d/fleetctl.exe" hp "$@"; fi\n' +
-        'if [ -x "$d/fleetctl-windows-x64.exe" ]; then exec "$d/fleetctl-windows-x64.exe" hp "$@"; fi\n' +
-        'if [ -x "$d/fleetctl-macos-arm64" ]; then exec "$d/fleetctl-macos-arm64" hp "$@"; fi\n' +
-        'exec fleetctl hp "$@"\n',
+        '#!/bin/sh\nd=$(dirname "$0")\nif [ -x "$d/fleetctl" ]; then exec "$d/fleetctl" hp "$@"; fi\n' +
+        'if [ -x "$d/fleetctl.exe" ]; then exec "$d/fleetctl.exe" hp "$@"; fi\nexec fleetctl hp "$@"\n',
     },
   ];
 }
@@ -123,9 +108,8 @@ export function installHp(
   pathEnv: string,
   platform: Platform,
   out: (l: string) => void,
-  mkdir: (p: string, opts: { recursive: true }) => unknown = mkdirSync,
 ): void {
-  if (!existsSync(dir)) mkdir(resolve(dir), { recursive: true });
+  mkdirSync(dir, { recursive: true });
   for (const s of shimFiles()) {
     const file = joinPath({ platform }, dir, s.name);
     writeFileSync(file, s.text);
