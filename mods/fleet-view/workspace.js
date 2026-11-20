@@ -325,7 +325,7 @@ export class Workspace {
       case "agents": return agentsTab(this, t, p);
       // Runs of every agent (Overview's "Open full activity", the explorer, the palette, a daily report).
       case "activity": return activityView(this, t, p);
-      case "prs": return prsView(t, p);
+      case "prs": return prsView(t, p, cx);
       case "tasks": return this.tasksTab(t, p);
       case "epics": return p.tree?.length ? planTree(t, p.tree, `p:${p.slug}`, p.labels) : this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);

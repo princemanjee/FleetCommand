@@ -10,11 +10,12 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
-  demo, arr, fleetctl, button, card, empty, iconEl,
+  demo, arr, fleetctlFor, isLocalFleet, button, card, empty, iconEl,
   listProjects, liveAgent, projectBase, taskSets, selectProject, showCenter,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { selectedFleet, readSelected, mergeBearings, filterByFleet, fleetBar } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -23,6 +24,7 @@ import { skeleton } from "./ide.js";
 export function decisionGroups(bearings) {
   return (bearings?.decisions ?? [])
     .map((d) => ({
+      fleet: d.fleet ?? "local",
       spacedock: d.spacedock,
       path: d.path,
       holds: (d.holds ?? []).map((h) => ({
@@ -63,19 +65,23 @@ export function answerArgs(group, hold, { mode, index = 0, words = "" }) {
 }
 
 // Converts a `fleetctl bearings --json` document into the spacedock groups `build()` renders.
+// Each group carries the fleet that owns it (`fleet` on a group of a merged document, "local" otherwise), so a
+// same-named spacedock of two fleets stays two groups and an answer goes to the fleet the decision came from.
 export function bearingsToRaw(bearings) {
   const byKey = new Map();
-  const group = (spacedock, path) => {
-    const k = path || spacedock;
-    if (!byKey.has(k)) byKey.set(k, { project: spacedock, path: path ?? "", tasks: [], items: [] });
+  const group = (spacedock, path, fleet) => {
+    const f = isLocalFleet(fleet) ? "local" : String(fleet);
+    const k = `${f}\0${path || spacedock}`;
+    if (!byKey.has(k)) byKey.set(k, { fleet: f, project: spacedock, path: path ?? "", tasks: [], items: [] });
     return byKey.get(k);
   };
   for (const d of decisionGroups(bearings)) {
-    const g = group(d.spacedock, d.path);
+    const g = group(d.spacedock, d.path, d.fleet);
     for (const h of d.holds) {
       const note = h.gates ? `Waiting on ${h.gates.id}${h.gates.title ? `: ${h.gates.title}` : ""}` : "";
       g.items.push({
         project: d.spacedock,
+        fleet: g.fleet,
         path: d.path,
         key: String(h.id),
         title: h.prompt,
@@ -94,12 +100,13 @@ export function bearingsToRaw(bearings) {
     }
   }
   for (const d of answeredGroups(bearings)) {
-    const g = group(d.spacedock, d.path);
+    const g = group(d.spacedock, d.path, d.fleet);
     for (const a of d.holds ?? []) {
       const choice = a.option === "custom" ? "" : String(a.option ?? "");
       const text = a.words && a.words !== choice ? String(a.words) : "";
       g.items.push({
         project: d.spacedock,
+        fleet: g.fleet,
         path: d.path,
         key: String(a.id),
         title: a.prompt,
@@ -121,7 +128,7 @@ export function bearingsToRaw(bearings) {
 }
 
 // ------------------------------------------------------------ state & data (from fleetctl only)
-const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null });
+const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
 const EVERY = 15000;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
 const normPath = (s) => String(s ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -157,6 +164,7 @@ function matchProject(r, projects) {
   const rp = r.path ? normPath(r.path) : "";
   for (const p of projects ?? []) {
     if (p.loose) continue;
+    if ((isLocalFleet(p.fleet) ? "local" : String(p.fleet)) !== (r.fleet ?? "local")) continue;
     if (rp && p.path && normPath(p.path) === rp) return p;
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
     if (name === r.project || p.slug === r.project) return p;
@@ -169,20 +177,20 @@ function matchProject(r, projects) {
 // skipped) that no decision covers ("From the plan").
 export function build(projects) {
   const groups = new Map();
-  const groupOf = (key, name, path = "") => {
+  const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
-    if (!g) { g = { key, project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    if (!g) { g = { key, fleet: isLocalFleet(fleet) ? "local" : String(fleet), project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
     else if (!g.path && path) g.path = path;
     return g;
   };
   for (const r of G.raw ?? []) {
     const mp = matchProject(r, projects);
-    const key = mp ? projectBase(mp) : `fm:${r.project}`;
-    const g = groupOf(key, r.project, r.path ?? mp?.path ?? "");
+    const key = mp ? projectBase(mp) : `${r.fleet && r.fleet !== "local" ? `${r.fleet}:` : ""}fm:${r.project}`;
+    const g = groupOf(key, r.project, r.path ?? mp?.path ?? "", r.fleet);
     for (const id of r.tasks ?? []) g.tasks.add(id);
     for (const it of r.items ?? []) {
       let m = g.items.find((x) => x.key === it.key);
-      if (!m) { m = { ...it, path: it.path ?? g.path, answer: null, also: [] }; g.items.push(m); }
+      if (!m) { m = { ...it, path: it.path ?? g.path, fleet: g.fleet, answer: null, also: [] }; g.items.push(m); }
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
   }
@@ -192,11 +200,11 @@ export function build(projects) {
     if (p.loose) continue;
     const key = projectBase(p);
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
-    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked")) groupOf(key, name, p.path ?? "").ps.push(p);
+    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
   }
   for (const it of taskSets(projects ?? []).blocked) {
     const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "");
+    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "", it.p.fleet);
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     const d = coveringDecision(g, it.x);
     if (d) d.also.push(it); else g.plan.push(it);
@@ -238,15 +246,16 @@ export async function loadDecisions(force = false) {
   if (G.busy && Date.now() - G.busy < 30000) return G.raw;
   G.busy = Date.now();
   try {
-    const r = await fleetctl(["bearings"], { json: true });
-    if (!r.ok || !r.json) {
-      G.error = r.err || "bearings failed";
-    } else {
-      G.raw = bearingsToRaw(r.json);
-      G.error = null;
-    }
+    // One `fleetctl [--fleet <f>] bearings --json` for each fleet the selector names; their groups stay apart.
+    const sel = selectedFleet();
+    const got = await readSelected(sel, ["bearings"], { json: true });
+    const ok = got.filter((g) => g.ok);
+    G.error = got.filter((g) => !g.ok).map((g) => `${g.fleet}: ${g.err}`).join("; ") || null;
+    if (ok.length || !got.length) G.raw = bearingsToRaw(mergeBearings(ok));
+    else G.raw = [];
+    G.sel = sel;
     G.projects = await listProjects().catch(() => G.projects ?? []);
-    publishShared(G.projects);
+    publishShared(filterByFleet(G.projects, sel));
   } catch (e) {
     G.error = String(e?.message ?? e);
   }
@@ -262,7 +271,8 @@ export async function saveDecision(d, choice, text) {
   const custom = choice === "__custom" || !choice;
   const words = String(text ?? "");
   if (custom && words.trim() === "") return "Choose an option or write your decision.";
-  const path = d.path || (G.raw ?? []).find((r) => r.project === d.project || (r.items ?? []).some((x) => x.key === id))?.path || "";
+  const fleet = d.fleet ?? "local";
+  const path = d.path || (G.raw ?? []).find((r) => (r.fleet ?? "local") === fleet && (r.project === d.project || (r.items ?? []).some((x) => x.key === id)))?.path || "";
   let args;
   if (custom) {
     args = answerArgs({ path }, { id, options: d.options ?? [] }, { mode: "custom", words });
@@ -276,7 +286,8 @@ export async function saveDecision(d, choice, text) {
     }
   }
   if (!args) return "Choose an option or write your decision.";
-  const r = await fleetctl(args);
+  // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
+  const r = await fleetctlFor(fleet, args);
   if (!r.ok) return r.err || "Could not record the decision.";
   G.at = 0;
   await loadDecisions(true).catch(() => {});
@@ -292,8 +303,9 @@ const openTask = ({ x, p }) => (_e, cx) => {
 };
 
 export function decisionsView(ws, t, cx, openForm) {
-  if (!G.at && !G.busy) cx.spawn(async (cx) => { await loadDecisions(); cx.notify(); });
-  const projects = Array.isArray(ws?.projects) && ws.projects.length ? ws.projects : G.projects;
+  const sel = selectedFleet();
+  if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); });
+  const projects = filterByFleet(Array.isArray(ws?.projects) && ws.projects.length ? ws.projects : G.projects, sel);
   const groups = build(projects);
   const v = shared("mp.view") ?? {};
   if (v.slug !== G.lastSlug) {
@@ -301,9 +313,10 @@ export function decisionsView(ws, t, cx, openForm) {
     const p = v.slug ? (projects ?? []).find((x) => x.slug === v.slug) : null;
     G.filter = p ? projectBase(p) : null;
   }
+  const bar = fleetBar(t, cx, "mp-dec-fleet");
   if (!groups.length) {
-    if (!G.at) return v_flex().gap(T.sp.xl).child(skeleton(t, 4));
-    return v_flex().gap(T.sp.xl)
+    if (!G.at) return v_flex().gap(T.sp.xl).child(bar).child(skeleton(t, 4));
+    return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
       .child(empty(t, "Nothing waits on you."));
   }
@@ -334,6 +347,7 @@ export function decisionsView(ws, t, cx, openForm) {
           note: d.note,
           why: d.why,
           answer: d.answer,
+          fleet: g.fleet,
         },
       });
       cx.stop_propagation();
@@ -385,7 +399,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([`${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };
@@ -393,6 +407,7 @@ export function decisionsView(ws, t, cx, openForm) {
   const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this spacedock") : "";
   return v_flex().gap(T.sp.xxl)
     .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
+    .child(bar)
     .child(chips)
     .when(shown.length === 0, (el) => el.child(empty(t, `Nothing waits on you in ${fname}.`)))
     .children(shown.map(group));

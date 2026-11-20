@@ -6,7 +6,8 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { emptyLine } from "./ide.js";
-import { card, iconEl, fleetctl, OK, WARN, BAD, INFO } from "./lib.js";
+import { card, iconEl, fleetctlFor, OK, WARN, BAD, INFO } from "./lib.js";
+import { fleetBar } from "./fleetsel.js";
 
 const B = (globalThis.__fvBoard ??= { by: {} });
 const REFRESH_MS = 5000;
@@ -16,7 +17,7 @@ function ensure(p, cx) {
   const s = (B.by[p.slug] ??= { at: 0, busy: false, board: null, err: "" });
   if (s.busy || Date.now() - s.at < REFRESH_MS) return s;
   s.busy = true;
-  fleetctl(["board"], { json: true, root: p.dir }, 30000).then((r) => {
+  fleetctlFor(p.fleet, ["board"], { json: true, root: p.dir ?? p.path }, 30000).then((r) => {
     s.at = Date.now(); s.busy = false;
     if (r.ok && r.json) { s.board = r.json; s.err = ""; } else s.err = r.err || "fleetctl board failed";
     cx?.notify?.();
@@ -62,7 +63,8 @@ export function boardTab(ws, t, p) {
     planet: b?.labels?.epic ?? "Planet", station: b?.labels?.feature ?? "Space Station",
     ship: b?.labels?.sprint ?? "Ship", task: b?.labels?.task ?? "Task", item: b?.labels?.item ?? "Target",
   };
-  if (!b) return v_flex().gap(T.sp.md).child(div().text_size(T.text.lg).font_semibold().child("Board"))
+  const bar = fleetBar(t, ws.rcx, "mp-board-fleet");
+  if (!b) return v_flex().gap(T.sp.md).child(div().text_size(T.text.lg).font_semibold().child("Board")).child(bar)
     .child(emptyLine(t, "mp-board-empty", s.err ? `No board: ${s.err}` : "Loading the board…"));
   const c = b.counts;
   const summary = [
@@ -75,6 +77,7 @@ export function boardTab(ws, t, p) {
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Board"))
       .child(div().text_size(T.text.sm).text_color(t.dim).child(`${c.readyPlanets}/${c.planets} ${level.planet}s ready`)))
+    .child(bar)
     .child(h_flex().gap(T.sp.md).children(summary.map(([label, n, id]) => card(t, id).flex_1().p(T.pad.card)
       .child(div().text_size(T.text.xl).font_semibold().child(n))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(label)))))

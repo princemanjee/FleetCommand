@@ -1,0 +1,155 @@
+// The fleet selector (plan task 120, decision D17): every panel shows one fleet or all fleets together.
+// The choices come from `fleetctl fleet ls --json`: this fleet first, then each other fleet (a mark on one that
+// cannot be reached), then "All fleets". The choice is shared("mp.fleet"): "local" (this fleet), a fleet's name,
+// or "all" (the default). The topology, spend, decisions, tactical board and pull request panels read through it, and an
+// action (answering a decision, creating a task, approving a merge, focusing a terminal) goes to the fleet that
+// owns the row it came from. The pure parts (choices, merging, filtering) import nothing from the GUI.
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { shared, setShared } from "herdr";
+import { T } from "./tokens.js";
+import { fleetctl, fleetctlFor, isLocalFleet, demo, arr, OK, BAD } from "./lib.js";
+
+export const ALL = "all";
+
+/** The entries of the selector from `fleetctl fleet ls --json`: this fleet, each other fleet, then all fleets. */
+export function fleetChoices(json) {
+  const raw = arr(json?.fleets);
+  const out = [];
+  const seen = new Set();
+  const add = (name, f, reason) => {
+    const local = Boolean(f?.local) || name === "local";
+    const key = local ? "local" : String(name);
+    if (seen.has(key)) return;
+    seen.add(key);
+    const reachable = reason === undefined && f?.reachable !== false && f?.compatible !== false;
+    out.push({
+      value: key,
+      label: local ? "This fleet" : String(name),
+      local,
+      reachable,
+      reason: reachable ? "" : String(reason ?? f?.reason ?? f?.error ?? (f?.compatible === false ? "a different fleetctl version" : "no answer")),
+    });
+  };
+  for (const f of raw) if (f && typeof f === "object" && f.name) add(String(f.name), f);
+  for (const u of arr(json?.unreachable)) if (u?.name) add(String(u.name), null, u.reason ?? "no reason given");
+  if (!seen.has("local")) out.unshift({ value: "local", label: "This fleet", local: true, reachable: true, reason: "" });
+  const mine = out.filter((c) => c.local);
+  const others = out.filter((c) => !c.local).sort((a, b) => a.value.localeCompare(b.value));
+  return [...mine, ...others, { value: ALL, label: "All fleets", local: false, reachable: true, reason: "", all: true }];
+}
+
+/** The fleets a panel reads for the selection: one name, or every reachable fleet for "all" (the default). */
+export function targetFleets(selection, choices) {
+  const sel = String(selection || ALL);
+  const list = arr(choices);
+  if (sel === ALL) return list.filter((c) => !c.all && c.reachable).map((c) => c.value);
+  return [sel];
+}
+
+/** Does the selection show this fleet's rows? */
+export const showsFleet = (selection, fleet) => {
+  const sel = String(selection || ALL);
+  return sel === ALL || sel === (isLocalFleet(fleet) ? "local" : String(fleet));
+};
+
+/** The spacedocks of the chosen fleet or fleets. */
+export const filterByFleet = (items, selection) => arr(items).filter((x) => x?.loose || showsFleet(selection, x?.fleet));
+
+const sumKeys = ["requests", "input", "output", "cost_usd", "cost_cents", "local_requests", "local_tokens"];
+const addTotals = (a, b) => { const o = { ...a }; for (const k of sumKeys) o[k] = (Number(a?.[k]) || 0) + (Number(b?.[k]) || 0); return o; };
+
+/** Add spend panels (`fleetctl spend panel --json`) of several fleets together. One panel is returned unchanged. */
+export function mergeSpendPanels(panels) {
+  const list = arr(panels).filter(Boolean);
+  if (list.length === 1) return list[0];
+  if (list.length === 0) return null;
+  const first = list[0];
+  const by = {};
+  for (const dim of Object.keys(first.by ?? {})) {
+    const m = new Map();
+    for (const p of list) for (const g of arr(p.by?.[dim])) {
+      const cur = m.get(g.id);
+      m.set(g.id, cur ? { ...addTotals(cur, g), id: g.id, attributed: cur.attributed || g.attributed } : { ...g });
+    }
+    by[dim] = [...m.values()].sort((a, b) => b.cost_usd - a.cost_usd || String(a.id).localeCompare(String(b.id)));
+  }
+  const agents = new Map();
+  for (const p of list) for (const a of arr(p.agents)) {
+    const cur = agents.get(a.agent);
+    agents.set(a.agent, cur ? {
+      ...cur, log_tokens: cur.log_tokens + a.log_tokens, log_cost_usd: cur.log_cost_usd + a.log_cost_usd,
+      gateway_tokens: cur.gateway_tokens + a.gateway_tokens, outside_tokens: cur.outside_tokens + a.outside_tokens,
+      outside_gateway: cur.outside_gateway || a.outside_gateway,
+    } : { ...a });
+  }
+  return {
+    day: first.day, period: first.period,
+    total: list.reduce((t, p) => addTotals(t, p.total), {}),
+    by,
+    ships: list.flatMap((p) => arr(p.ships)),
+    agents: [...agents.values()],
+  };
+}
+
+/** Put the fleets' bearings documents (`fleetctl bearings --json`) in one; every group says which fleet owns it. */
+export function mergeBearings(docs) {
+  const out = { decisions: [], answered: [], work: [] };
+  for (const { fleet, json } of arr(docs)) {
+    const f = isLocalFleet(fleet) ? "local" : String(fleet);
+    for (const k of ["decisions", "answered", "work"]) for (const g of arr(json?.[k])) out[k].push({ ...g, fleet: f });
+  }
+  return out;
+}
+
+/** The topology's fleets (`fleetctl topology --json`) that the selection shows. */
+export const topologyFleets = (fleets, selection) => arr(fleets).filter((f) => showsFleet(selection, f.name));
+
+// ------------------------------------------------------------ the shared choice and the listing
+const L = (globalThis.__fvFleetList ??= { at: 0, busy: 0, choices: fleetChoices(null) });
+
+export const selectedFleet = () => String(shared("mp.fleet") ?? ALL);
+export function setSelectedFleet(value) {
+  try { setShared("mp.fleet", String(value || ALL)); } catch {}
+}
+
+/** The listing, read at most every ten seconds. */
+export async function loadFleetChoices(force = false) {
+  if (demo()) return L.choices;
+  if (!force && (Date.now() - L.at < 10000 || (L.busy && Date.now() - L.busy < 30000))) return L.choices;
+  L.busy = Date.now();
+  try {
+    const r = await fleetctl(["fleet", "ls"], { json: true }, 20000);
+    L.choices = fleetChoices(r.ok ? r.json : null);
+  } catch {} finally { L.busy = 0; L.at = Date.now(); }
+  return L.choices;
+}
+export const fleetChoicesNow = () => L.choices;
+
+/** Read one command of every fleet the selection names: [{ fleet, ok, json, err }]. */
+export async function readSelected(selection, positional, options = {}, timeout = 60000) {
+  const choices = await loadFleetChoices();
+  const names = targetFleets(selection, choices);
+  return Promise.all(names.map(async (fleet) => {
+    const r = await fleetctlFor(fleet, positional, options, timeout).catch((e) => ({ ok: false, json: null, err: String(e?.message ?? e) }));
+    return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
+  }));
+}
+
+/** The selector: one chip per fleet, a red dot on one that cannot be reached, and "All fleets". */
+export function fleetBar(t, cx, idPrefix = "mp-fleet") {
+  const sel = selectedFleet();
+  const choices = fleetChoicesNow();
+  if (!L.at && !L.busy) cx?.spawn?.(async (cx2) => { await loadFleetChoices(); cx2.notify(); });
+  return h_flex().id(`${idPrefix}-bar`).gap(T.sp.xxs).items_center().flex_wrap()
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("Fleet"))
+    .children(choices.map((c) => {
+      const on = sel === c.value;
+      return h_flex().id(`${idPrefix}-${c.value}`).h(22).px(T.sp.md).gap(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer()
+        .bg(on ? t.surface : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
+        .tooltip(c.reachable ? c.label : `${c.label} cannot be reached: ${c.reason}`)
+        .on_click((_e, cx2) => { setSelectedFleet(c.value); cx2.notify(); })
+        .when(!c.all, (e) => e.child(div().flex_none().size(T.dot).rounded_full().bg(c.reachable ? OK : BAD)))
+        .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : c.reachable ? t.muted : BAD).child(c.reachable ? c.label : `${c.label} · unreachable`));
+    }));
+}
