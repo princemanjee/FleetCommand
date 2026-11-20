@@ -44,9 +44,10 @@ import { sectorOf } from "./verify-sectors.ts";
 import { syncRoutes } from "./route-sync.ts";
 import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
+import { runLocalCommand } from "./local-models.ts";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text> | route check [--json]";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -884,6 +885,13 @@ export async function runRouteCommand(
   o: RouteCommandOptions,
 ): Promise<number> {
   const verb = args[0];
+  if (verb === "resolve" || verb === "prove")
+    return runLocalCommand(verb, args.slice(1), {
+      ...o,
+      probe: o.probe,
+      gatewayUrl: (u) =>
+        resolveTarget({ url: u, home: o.home, env: o.env }).url,
+    });
   if (verb === "provider" || verb === "complete")
     return runProviderCommand(
       verb,

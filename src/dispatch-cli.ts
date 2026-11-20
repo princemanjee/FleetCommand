@@ -17,6 +17,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { commanderGate } from "./local-models.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 
 export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]`;
@@ -30,6 +31,8 @@ export interface DispatchCommandOptions {
   connectOptions?: ConnectOptions;
   /** The window namer; undefined means the `herdr-app` command line, when there is one. */
   window?: WindowNamer | null;
+  /** Test hooks for reaching the local model server a route may name. */
+  probe?: import("./providers.ts").ProbeDeps;
 }
 
 const VALUE_FLAGS = new Set([
@@ -140,7 +143,13 @@ export async function runDispatchCommand(
           ? {}
           : { readyTimeoutMs: Number(readySeconds) * 1000 }),
       },
-      { home: o.home, window },
+      {
+        home: o.home,
+        window,
+        // A Commander route that names a local model is checked first: when its server is
+        // away the charter says whether the next model is used or the Ship is held.
+        routeGate: commanderGate({ home: o.home, probe: o.probe }),
+      },
     );
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
     if (json) o.out(JSON.stringify(r, null, 2));

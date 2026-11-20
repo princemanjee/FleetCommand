@@ -119,6 +119,15 @@ export interface DispatchDeps {
   now?: () => number;
   /** Fetches the Subspace Sitrep for the brief; defaults to Memory Alpha's hub. */
   sitrep?: SitrepFetch;
+  /**
+   * Asked before anything is changed whether the Commander's model route can be used now
+   * (a local model whose server is away may hold the Ship). A hold refuses the dispatch.
+   */
+  routeGate?: (ctx: {
+    repo: string;
+    ship: string | null;
+    charter: Charter;
+  }) => Promise<{ hold?: string; note?: string }>;
 }
 
 export interface Dispatched {
@@ -244,6 +253,11 @@ export async function dispatchTask(
     charter,
     ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
   });
+  if (deps.routeGate !== undefined) {
+    const gate = await deps.routeGate({ repo, ship, charter });
+    if (gate.hold !== undefined) throw new DispatchError("held", gate.hold);
+    if (gate.note !== undefined) warnings.push(gate.note);
+  }
 
   // A Task has one live Commander. The core's names are unique too, but a label says why.
   const live = await client.call("terminal.list", {

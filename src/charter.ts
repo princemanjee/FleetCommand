@@ -13,6 +13,9 @@ export const CHARTER_SCHEMA_VERSION = 1;
 /** The harnesses a Ship's agents can run on (Ship Class, plan task 44). */
 export const SHIP_CLASSES = ["claude-code", "codex"] as const;
 export const SHELLS = ["pwsh", "powershell", "bash", "zsh", "sh"] as const;
+/** What a rank route does when its local (oMLX) model's server does not answer. */
+export const LOCAL_DOWN_POLICIES = ["fallback", "hold"] as const;
+export type LocalDownPolicy = (typeof LOCAL_DOWN_POLICIES)[number];
 export const MERGE_POLICIES = [
   "fast-forward",
   "squash",
@@ -58,6 +61,8 @@ export interface Charter {
   verify: { check?: string };
   /** Model route for each rank; a rank with no route uses the Ship Class's own. */
   routes: Partial<Record<RouteRank, string>>;
+  /** `[routes] local_down`: `fallback` (the default) goes on to the next model in a route, `hold` holds the Ship. */
+  local_down?: LocalDownPolicy;
 }
 
 /** Applied to every key the charter leaves out. */
@@ -307,9 +312,19 @@ export function validateCharter(data: TomlTable): Charter {
 
   // [routes]
   const routes: Partial<Record<RouteRank, string>> = {};
+  let localDown: LocalDownPolicy | undefined;
   const rt = c.table(data, "routes", "routes");
   if (rt) {
-    c.unknownKeys(rt, ROUTE_RANKS, "routes.");
+    c.unknownKeys(rt, [...ROUTE_RANKS, "local_down"], "routes.");
+    const ld = rt.local_down;
+    if (ld !== undefined) {
+      if (
+        typeof ld === "string" &&
+        (LOCAL_DOWN_POLICIES as readonly string[]).includes(ld)
+      )
+        localDown = ld as LocalDownPolicy;
+      else c.bad("routes.local_down", oneOf(LOCAL_DOWN_POLICIES), ld);
+    }
     for (const rank of ROUTE_RANKS) {
       const r = c.str(rt, rank, `routes.${rank}`);
       if (r !== undefined) routes[rank] = r.trim();
@@ -327,6 +342,7 @@ export function validateCharter(data: TomlTable): Charter {
     verify: check === undefined ? {} : { check },
     routes,
   };
+  if (localDown !== undefined) out.local_down = localDown;
   if (name !== undefined) out.name = name;
   if (sector !== undefined) out.sector = sector;
   if (shell !== undefined) out.ship.default_shell = shell;
