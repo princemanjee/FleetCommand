@@ -54,6 +54,7 @@ export type RouteMode = "tunnel" | "tls";
 export const DEFAULT_ROUTE_MODE: RouteMode = "tunnel";
 export const DEFAULT_TOKEN_SECRET = "memory-alpha-token";
 export const QUEUE_FILE = "memory-queue.jsonl";
+export const FILING_HOLD_FILE = "memory-filing-hold.json";
 const FLUSH_STALE_MS = 10 * 60_000;
 export const REJECTED_FILE = "memory-queue-rejected.jsonl";
 
@@ -519,6 +520,64 @@ export function queuePath(o: MemoryOptions = {}): string {
   return joinPath(native(), getFleetHome(o), "ledger", QUEUE_FILE);
 }
 
+export interface FilingHold {
+  reason: string;
+  since: string;
+  to?: string;
+}
+
+export function filingHoldPath(o: MemoryOptions = {}): string {
+  return joinPath(native(), getFleetHome(o), "ledger", FILING_HOLD_FILE);
+}
+
+/** The active filing hold, when Memory Alpha is being moved and entries must queue. */
+export function readFilingHold(o: MemoryOptions = {}): FilingHold | null {
+  const file = filingHoldPath(o);
+  if (!existsSync(file)) return null;
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as Partial<FilingHold>;
+    if (typeof v.reason !== "string" || typeof v.since !== "string")
+      return null;
+    return {
+      reason: v.reason,
+      since: v.since,
+      ...(typeof v.to === "string" ? { to: v.to } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Hold filing in this fleet so new entries queue on disk instead of hitting the hub. */
+export function holdFiling(
+  reason: string,
+  o: MemoryOptions & { to?: string } = {},
+): FilingHold {
+  const hold: FilingHold = {
+    reason,
+    since: new Date().toISOString(),
+    ...(o.to === undefined ? {} : { to: o.to }),
+  };
+  const file = filingHoldPath(o);
+  mkdirSync(joinPath(native(), file, ".."), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(hold)}\n`);
+  renameSync(tmp, file);
+  return hold;
+}
+
+/** Release the filing hold so queued entries can be sent to the hub. */
+export function releaseFilingHold(o: MemoryOptions = {}): boolean {
+  const file = filingHoldPath(o);
+  if (!existsSync(file)) return false;
+  try {
+    unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function rejectedPath(o: MemoryOptions): string {
   return joinPath(native(), getFleetHome(o), "ledger", REJECTED_FILE);
 }
@@ -589,7 +648,16 @@ export async function flushQueue(
   o: RemoteOptions & { hub?: HubHandle } = {},
 ): Promise<FlushResult> {
   const file = queuePath(o);
-  if (readQueue(o).length === 0) return { sent: [], rejected: [], waiting: 0 };
+  const queued = readQueue(o);
+  if (queued.length === 0) return { sent: [], rejected: [], waiting: 0 };
+  const hold = readFilingHold(o);
+  if (hold !== null)
+    return {
+      sent: [],
+      rejected: [],
+      waiting: queued.length,
+      stopped: hold.reason,
+    };
   const release = takeFlushLock(file);
   if (release === undefined)
     return {

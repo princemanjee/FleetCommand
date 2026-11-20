@@ -5,9 +5,12 @@
 // a second writer, because an archive allows one writing process. It only READS the archive's
 // location and side files: it never writes, mines or rebuilds the archive. Standard library
 // only.
+import { Database } from "bun:sqlite";
 import {
   existsSync,
+  mkdirSync,
   readFileSync,
+  renameSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -51,11 +54,24 @@ export interface HubRecord {
   started_at?: string;
 }
 
+export interface SyncHold {
+  blocked: boolean;
+  moved_at: string;
+  from: string;
+  to: string;
+  total_source_paths: number;
+  missing_source_paths: number;
+  sample_missing?: string[];
+  checked_at?: string;
+  reason: string;
+}
+
 export interface MemoryAlphaRecord {
   archive_path?: string;
   side_files?: string[];
   adopted_at?: string;
   hub?: HubRecord;
+  sync_hold?: SyncHold;
 }
 
 /** Merge fields into the `memory_alpha` settings (routes and backups of plan task 116 use it). */
@@ -161,6 +177,80 @@ export function readMemPalaceSettings(
     source: "default",
     configDir,
   };
+}
+
+/**
+ * Set `palace_path` in MemPalace's own `<home>/.mempalace/config.json`, preserving every other
+ * setting already in that file. Used when moving Memory Alpha to a new Sector.
+ */
+export function writeMemPalaceArchivePath(
+  archivePath: string,
+  o: MemoryOptions = {},
+): { configFile: string; archivePath: string; previous: string | null } {
+  const p = running(o);
+  const configDir = joinPath(p, p.home, ".mempalace");
+  const configFile = joinPath(p, configDir, "config.json");
+  const normalized = normalizePath(archivePath, p);
+  let doc: Record<string, unknown> = {};
+  let previous: string | null = null;
+  if (existsSync(configFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(configFile, "utf8"));
+      if (
+        parsed !== null &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed)
+      ) {
+        doc = parsed as Record<string, unknown>;
+        if (typeof doc.palace_path === "string") previous = doc.palace_path;
+      }
+    } catch {
+      doc = {};
+    }
+  }
+  mkdirSync(configDir, { recursive: true });
+  doc.palace_path = normalized;
+  const tmp = `${configFile}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`);
+  renameSync(tmp, configFile);
+  return { configFile, archivePath: normalized, previous };
+}
+
+const ENTRY_TABLES = ["drawers", "embeddings", "entries"] as const;
+
+/**
+ * Count entries stored in `chroma.sqlite3` inside `archivePath` (read only).
+ * Returns null when the file does not exist or is not a readable SQLite database with an entries table.
+ */
+export function countArchiveEntries(archivePath: string): number | null {
+  const p = { platform: process.platform as Platform };
+  const file = joinPath(p, archivePath, "chroma.sqlite3");
+  if (!existsSync(file)) return null;
+  let db: Database | undefined;
+  try {
+    db = new Database(file, { readonly: true });
+    const tables = new Set(
+      (
+        db
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+          )
+          .all() as { name: string }[]
+      ).map((r) => r.name),
+    );
+    for (const name of ENTRY_TABLES) {
+      if (!tables.has(name)) continue;
+      const row = db.query(`SELECT COUNT(*) AS n FROM "${name}"`).get() as {
+        n: number;
+      };
+      return row.n;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    db?.close();
+  }
 }
 
 /** Adopt the archive MemPalace's settings name, on the designated Sector. Never creates or writes it. */
@@ -408,6 +498,7 @@ export interface MemoryStatus {
     exists: boolean | null;
     side_files: string[];
     adopted_at?: string;
+    entry_count?: number;
   };
   hub: {
     count: number;
@@ -419,6 +510,7 @@ export interface MemoryStatus {
   };
   writer: { allowed: "hub"; current: string | null };
   star_sectors: StarSector[];
+  sync_blocked?: boolean;
 }
 
 /** The status `fleetctl memory status` prints. */
@@ -439,18 +531,24 @@ export async function memoryStatus(
     target === undefined
       ? undefined
       : await checkHealth(target, o.timeoutMs, o.fetchFn);
+  const archiveExists =
+    rec.archive_path === undefined || !here
+      ? null
+      : existsSync(rec.archive_path);
+  const entryCount =
+    archiveExists === true && rec.archive_path !== undefined
+      ? countArchiveEntries(rec.archive_path)
+      : null;
   return {
     designated_sector: s.memory_alpha_sector,
     this_sector: localSector(o),
     archive: {
       path: rec.archive_path ?? null,
       // Only the designated Sector can see the archive's folder.
-      exists:
-        rec.archive_path === undefined || !here
-          ? null
-          : existsSync(rec.archive_path),
+      exists: archiveExists,
       side_files: rec.side_files ?? [],
       ...(rec.adopted_at === undefined ? {} : { adopted_at: rec.adopted_at }),
+      ...(entryCount === null ? {} : { entry_count: entryCount }),
     },
     hub: {
       count: hub === undefined ? 0 : 1,
@@ -464,5 +562,6 @@ export async function memoryStatus(
     },
     writer: { allowed: "hub", current: readWriter(o)?.holder ?? null },
     star_sectors: deriveNames(o),
+    ...(rec.sync_hold?.blocked === true ? { sync_blocked: true } : {}),
   };
 }

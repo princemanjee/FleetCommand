@@ -20,7 +20,7 @@ import {
   MEMORY_REMOTE_USAGE,
   runMemoryRemoteCommand,
 } from "./memory-remote-cli.ts";
-import { readQueue, readRoute } from "./memory-remote.ts";
+import { readFilingHold, readQueue, readRoute } from "./memory-remote.ts";
 import {
   HARNESSES,
   HookError,
@@ -89,7 +89,10 @@ export async function runMemoryCommand(
           JSON.stringify({
             ...st,
             route: readRoute(o),
-            queue: { waiting: readQueue(o).length },
+            queue: {
+              waiting: readQueue(o).length,
+              ...(readFilingHold(o) === null ? {} : { held: true }),
+            },
           }),
         );
       else {
