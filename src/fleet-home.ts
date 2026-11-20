@@ -81,6 +81,8 @@ export interface FleetSettings {
   memory_alpha_sector: string;
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
+  /** Tactical bridge colour palette setting (`fleetctl colors`, decision D11). */
+  bridge_colors?: "none" | "nightdrive" | "lcars";
 }
 
 export function defaultFleetSettings(
@@ -128,6 +130,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.memory_alpha === undefined
         ? {}
         : { memory_alpha: parsed.memory_alpha }),
+      ...(parsed.bridge_colors === "none" ||
+      parsed.bridge_colors === "nightdrive" ||
+      parsed.bridge_colors === "lcars"
+        ? { bridge_colors: parsed.bridge_colors }
+        : {}),
     };
   } catch {
     return null;

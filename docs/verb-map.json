@@ -37,6 +37,15 @@
       "note": "a risk-level approval request (hp ask); the open decision comes from report needs-decision, the decision itself has no command yet"
     },
     {
+      "hp": "colors",
+      "args": "<name>",
+      "hpOutput": "text: the chosen bridge colour set",
+      "fleetctl": "fleetctl colors <name> --no-apply",
+      "output": "text: the chosen bridge colour set",
+      "status": "implemented",
+      "note": "the screen's bridge colour setting (none, nightdrive or lcars), kept in the fleet home's settings.json; the screen sets the layout theme itself"
+    },
+    {
       "hp": "limits",
       "args": "",
       "hpOutput": "json: { claude: { ok, five_hour: { used, resets_at }, seven_day: { used, resets_at }, at } | { err }, codex: { ok, primary: { used, window_minutes, resets_at }, secondary: { used, window_minutes, resets_at }, at } | { err } }",

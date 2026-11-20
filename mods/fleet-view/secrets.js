@@ -3,13 +3,16 @@ import { cardHead as cardHeader, colHead, emptyLine, relTime, relShort, trackHov
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, shared, setShared } from "herdr";
+import { layout, run, settings, shared, setShared } from "herdr";
 import {
   iconEl, button, card, empty, ago, tile, fleetHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
   splitRow, sideCol, clear,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { typeOf, typeLabel, daysLeft } from "./secretkinds.js";
+import {
+  BRIDGE_COLOUR_OPTIONS, colourFromThemeName, layoutWithColour, normalizeBridgeColour, themeActionsFor,
+} from "./bridgecolours.js";
 
 // Expiry cell: date, amber under 14 days, red when expired.
 function expiryEl(t, s) {
@@ -73,24 +76,55 @@ function code(t, text) {
   return div().px(12).py(8).rounded(T.r.panel).bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(T.text.sm).font_family("JetBrains Mono").whitespace_normal().child(text);
 }
 
+export function currentBridgeColour() {
+  const saved = shared("mp.bridgeColors");
+  if (saved !== undefined && saved !== null) return normalizeBridgeColour(saved);
+  try {
+    const fromLayout = colourFromThemeName(layout()?.theme);
+    if (fromLayout !== "none") return fromLayout;
+  } catch {}
+  try { return colourFromThemeName(settings()?.theme); } catch { return "none"; }
+}
+
+export function applyBridgeColour(colour, opts = {}) {
+  const id = normalizeBridgeColour(colour);
+  setShared("mp.bridgeColors", id);
+  const appearance = shared("mp.themePick") ?? "system";
+  let cur = null;
+  try { cur = layout(); } catch {}
+  const updated = cur && typeof cur === "object" && cur.id ? layoutWithColour(cur, id, appearance) : null;
+  const actions = updated
+    ? [{ name: "layout.set", args: { layout: updated } }]
+    : themeActionsFor(id, appearance);
+  for (const a of actions) run(a.name, a.args);
+  if (opts.persist !== false) {
+    try { hp(["colors", id], { "no-apply": true }).catch(() => {}); } catch {}
+  }
+  return { color: id, actions };
+}
+
 export function settingsView(ws, t) {
   // Segmented control (same as Board / By agent).
   const opt = (id, label, on, onClick) => h_flex().id(id).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(on ? t.surface : clear).text_color(on ? t.foreground : t.muted).hover((st) => st.text_color(t.foreground))
     .on_click(onClick).child(label);
   const theme = shared("mp.themePick") ?? "system";
+  const bridgeColour = currentBridgeColour();
   const pickTheme = (k) => () => {
     setShared("mp.themePick", k);
-    if (k === "light") run("app.theme", { name: "hyper-view-light" });
-    else if (k === "dark") run("app.theme", { name: "hyper-view-dark" });
-    else { run("app.theme", { name: "hyper-view-light" }); run("app.theme", { name: "hyper-view-dark" }); }
+    applyBridgeColour("none");
   };
   return v_flex().gap(16)
     .child(card(t, "mp-set-look").child(cardHeader(t, "Appearance"))
       .child(h_flex().px(12).pb(12).child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
-        .child(opt("mp-set-t-sys", "System", theme === "system", pickTheme("system")))
-        .child(opt("mp-set-t-light", "Light", theme === "light", pickTheme("light")))
-        .child(opt("mp-set-t-dark", "Dark", theme === "dark", pickTheme("dark"))))))
+        .child(opt("mp-set-t-sys", "System", theme === "system" && bridgeColour === "none", pickTheme("system")))
+        .child(opt("mp-set-t-light", "Light", theme === "light" && bridgeColour === "none", pickTheme("light")))
+        .child(opt("mp-set-t-dark", "Dark", theme === "dark" && bridgeColour === "none", pickTheme("dark"))))))
+    .child(card(t, "mp-set-colors").child(cardHeader(t, "Bridge colours"))
+      .child(v_flex().px(12).pb(12).gap(8)
+        .child(h_flex().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
+          .children(BRIDGE_COLOUR_OPTIONS.map((c) => opt(`mp-set-c-${c.id}`, c.label, bridgeColour === c.id, () => applyBridgeColour(c.id))))))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child("Optional colour palette for the tactical bridge; every panel works with any choice."))))
     .child(card(t, "mp-set-hp").child(cardHeader(t, "Agent command (fleetctl)"))
       .child(v_flex().px(12).pb(12)
         .child(ws.metaRow(t, "Command", hpCmd()))
