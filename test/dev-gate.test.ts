@@ -2,13 +2,17 @@
 // default session) and runs the phase 1 steps against a sample repository, so this test runs
 // the whole gate; it skips where there is no `hc` program. With event subscription (task 31)
 // on main every step, the `events` one included, passes.
-// The same command on macOS and Windows: bun test --timeout 120000 test/dev-gate.test.ts
+// 600 s is the hang guard for a machine running the whole suite: the gates' own limits (the
+// wake within 10 s, the zero-turn window) are the product's and are stretched with
+// FLEET_GATE_SLACK, so a slow machine cannot fail them; a healthy gate takes a few minutes
+// at most even when every step runs ten times slow.
+// The same command on macOS and Windows: bun test --timeout 600000 test/dev-gate.test.ts
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { main } from "../src/cli.ts";
 import { selfCommand } from "../src/dev-gate.ts";
 import { findHc } from "./private-core.ts";
 
-setDefaultTimeout(240_000);
+setDefaultTimeout(600_000);
 
 describe("fleetctl dev gate usage", () => {
   test("anything but `gate 1` and `harness` prints the usage and exits 1", async () => {

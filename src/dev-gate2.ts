@@ -50,11 +50,17 @@ export const GATE2_USAGE = "Usage: fleetctl dev gate 2 [--window <seconds>]";
 export const DEFAULT_GATE2_WINDOW = 12;
 /** How long a blocked Commander may take to wake the First Mate. */
 export const WAKE_LIMIT_MS = 10_000;
+/** How long the gate waits for a launched agent to become idle, before slack. */
+export const GATE_READY_TIMEOUT_MS = 40_000;
+/** How long the gate waits for a Fighter to be accepted, before slack. */
+export const GATE_FIGHTER_ACCEPT_MS = 40_000;
 
 /**
  * The factor the time limits of the gates are stretched by: 1 for the acceptance run, more
  * when `FLEET_GATE_SLACK` says the machine is shared (the tests set it, so a busy machine
- * cannot fail a gate for being slow; a wake that never comes still fails).
+ * cannot fail a gate for being slow; a wake that never comes still fails). It stretches the
+ * wake limit, the launch waits and the Fighter's accept wait; the zero-turn window is a
+ * measurement of the product and is not stretched.
  */
 export function gateSlack(env: NodeJS.ProcessEnv = process.env): number {
   const n = Number(env.FLEET_GATE_SLACK);
@@ -272,7 +278,7 @@ export async function runGate2(o: Gate2Options): Promise<number> {
         const r = await launchAgent(client, standInClass(), {
           name: "mate",
           labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
-          readyTimeoutMs: 40_000,
+          readyTimeoutMs: GATE_READY_TIMEOUT_MS * gateSlack(),
         });
         mate = r.address;
         watching = runWatcher({
@@ -312,7 +318,7 @@ export async function runGate2(o: Gate2Options): Promise<number> {
             sprint: SHIP,
             repo,
             shipClass: standInClass(),
-            readyTimeoutMs: 40_000,
+            readyTimeoutMs: GATE_READY_TIMEOUT_MS * gateSlack(),
           },
           { home: undefined },
         );
@@ -335,7 +341,13 @@ export async function runGate2(o: Gate2Options): Promise<number> {
         for (const task of [T1, T2]) {
           const r = await dispatchTask(
             cli(),
-            { task, repo, kind: "build", shipClass: standInClass() },
+            {
+              task,
+              repo,
+              kind: "build",
+              shipClass: standInClass(),
+              readyTimeoutMs: GATE_READY_TIMEOUT_MS * gateSlack(),
+            },
             { home: undefined },
           );
           commanders.set(task, { address: r.address, berth: r.berth.path });
@@ -357,7 +369,13 @@ export async function runGate2(o: Gate2Options): Promise<number> {
         const parent = commanders.get(T1)?.address as string;
         const f = await launchFighter(
           cli(),
-          { target: TARGET, repo, parent, shipClass: standInClass() },
+          {
+            target: TARGET,
+            repo,
+            parent,
+            shipClass: standInClass(),
+            readyTimeoutMs: GATE_READY_TIMEOUT_MS * gateSlack(),
+          },
           { home: undefined },
         );
         const got = await cli().call("terminal.get", { terminal: f.address });
@@ -371,7 +389,7 @@ export async function runGate2(o: Gate2Options): Promise<number> {
         if (got.parent !== parent)
           throw new Error("the Fighter is not a child of the Commander");
         // The stand-in Lieutenant is done a few seconds after its brief; then the Commander accepts.
-        const deadline = Date.now() + 40_000;
+        const deadline = Date.now() + GATE_FIGHTER_ACCEPT_MS * gateSlack();
         let last = "";
         for (;;) {
           const r = fleetctl(["fighter", "accept", "--target", TARGET]);

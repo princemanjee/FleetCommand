@@ -237,6 +237,6 @@ describe.skipIf(hc === undefined)(
         await watching;
         session.close();
       }
-    }, 90_000);
+    }, 420_000);
   },
 );

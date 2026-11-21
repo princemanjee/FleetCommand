@@ -1,8 +1,10 @@
 // Plan task 51: a Commander whose screen stops changing while it still reports working
 // causes exactly one wake after the threshold. Unit tests use a scripted client and a clock;
 // the hang test runs a real watcher and a fake Commander in a private core and skips where
-// there is no `hc`.
-// The same command in PowerShell and zsh: bun test --timeout 120000 test/stale.test.ts
+// there is no `hc`. Its waits are hang guards (a 120 s wait for the wake, a 300 s test
+// timeout) so a busy machine running the whole suite cannot fail it; the product's own
+// threshold is still asserted ("no wake before it", "one after it").
+// The same command in PowerShell and zsh: bun test --timeout 300000 test/stale.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,10 +106,16 @@ describe.skipIf(hc === undefined)(
       cheapModel: "none",
       trustPrompts: [],
     };
+    let stop: AbortController | undefined;
     beforeAll(() => {
       core = startPrivateCore(hc as string);
     });
-    afterAll(() => core?.stop());
+    afterAll(() => {
+      // A test bun kills for timeout keeps its watcher running in this process;
+      // the hook runs either way, so a late test leaves no watcher behind.
+      stop?.abort();
+      core?.stop();
+    });
 
     test("exactly one wake after the threshold, none before", async () => {
       const fleetHome = join(base, "home-live");
@@ -125,7 +133,7 @@ describe.skipIf(hc === undefined)(
         readyTimeoutMs: 40_000,
       });
       const queue = wakeQueuePaths(fleetHome);
-      const stop = new AbortController();
+      stop = new AbortController();
       const watching = runWatcher({
         fleetHome,
         pollMs: 100,
@@ -145,7 +153,7 @@ describe.skipIf(hc === undefined)(
         // on a busy machine the sleep may overshoot, and then there is nothing to assert.
         const early = listPending(queue).length;
         if (Date.now() - t0 < 4000) expect(early).toBe(0);
-        while (listPending(queue).length < 1 && Date.now() - t0 < 60_000)
+        while (listPending(queue).length < 1 && Date.now() - t0 < 120_000)
           await sleep(200);
         expect(listPending(queue)).toHaveLength(1);
         expect(Date.now() - t0).toBeGreaterThanOrEqual(4000);
@@ -157,6 +165,6 @@ describe.skipIf(hc === undefined)(
         await watching;
         session.close();
       }
-    }, 90_000);
+    }, 300_000);
   },
 );
