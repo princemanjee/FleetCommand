@@ -51,6 +51,16 @@ export const DEFAULT_GATE2_WINDOW = 12;
 /** How long a blocked Commander may take to wake the First Mate. */
 export const WAKE_LIMIT_MS = 10_000;
 
+/**
+ * The factor the time limits of the gates are stretched by: 1 for the acceptance run, more
+ * when `FLEET_GATE_SLACK` says the machine is shared (the tests set it, so a busy machine
+ * cannot fail a gate for being slow; a wake that never comes still fails).
+ */
+export function gateSlack(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.FLEET_GATE_SLACK);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
 const SHIP = "E1.F1.S1";
 const T1 = "E1.F1.S1.T1";
 const T2 = "E1.F1.S1.T2";
@@ -454,13 +464,12 @@ export async function runGate2(o: Gate2Options): Promise<number> {
           ),
           "fleetctl report",
         );
-        while (Date.now() - t0 < WAKE_LIMIT_MS) {
+        const limit = WAKE_LIMIT_MS * gateSlack();
+        while (Date.now() - t0 < limit) {
           if ((await turnOf(mate)) > before) return;
           await sleep(100);
         }
-        throw new Error(
-          `no wake reached the First Mate in ${WAKE_LIMIT_MS} ms`,
-        );
+        throw new Error(`no wake reached the First Mate in ${limit} ms`);
       },
       { surface: false },
     );

@@ -83,7 +83,7 @@ describe("once per event and the badge count", () => {
 });
 
 describe("watcher", () => {
-  test("a blocked report raises exactly one alert within 5 seconds", async () => {
+  test("a blocked report raises exactly one alert", async () => {
     const root = join(base, "repo");
     const home = join(base, "home2");
     mkdirSync(root, { recursive: true });
@@ -92,6 +92,7 @@ describe("watcher", () => {
     process.env.FLEET_HOME = home;
     commission(root);
     const ran: AlertCommand[] = [];
+    let passes = 0;
     const stop = new AbortController();
     const done = runWatcher({
       fleetHome: home,
@@ -104,6 +105,9 @@ describe("watcher", () => {
       memoryMs: null,
       budgetCheckMs: null,
       signal: stop.signal,
+      onPass: () => {
+        passes++;
+      },
       alerts: (n, r) =>
         void handleRecord(n, r, {
           fleetHome: home,
@@ -111,18 +115,22 @@ describe("watcher", () => {
           run: (c) => void ran.push(c),
         }),
     });
-    await sleep(300);
-    const t0 = Date.now();
+    // Waits are on the watcher's passes and on the alert itself, never on a stretch of time;
+    // the hang guards are far above any busy machine. The five-second limit is checked by
+    // the acceptance run (`fleetctl dev gate 5`).
+    const hang = Date.now() + 120_000;
+    while (passes < 3 && Date.now() < hang) await sleep(20);
     await appendEvent(root, {
       kind: "ship.report",
       actor: "berth-a",
       data: { state: "blocked", line: "stuck" },
     });
-    while (ran.length === 0 && Date.now() - t0 < 5000) await sleep(50);
-    await sleep(600);
+    while (ran.length === 0 && Date.now() < hang) await sleep(20);
+    // The same record is not alerted twice: let the watcher go over it several more times.
+    const seen = passes;
+    while (passes < seen + 10 && Date.now() < hang) await sleep(20);
     stop.abort();
     await done;
     expect(ran).toHaveLength(1);
-    expect(Date.now() - t0).toBeLessThan(6600);
   });
 });

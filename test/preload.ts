@@ -17,6 +17,10 @@
 // re-applied before every test, and whatever FLEET_HOME the replaced object already names is
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
 import { afterAll, beforeEach } from "bun:test";
+
+// 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
+//    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.
+process.env.FLEET_GATE_SLACK ??= "6";
 import {
   existsSync,
   mkdtempSync,

@@ -47,6 +47,7 @@ import { runSpendCommand } from "./spend.ts";
 import { buildSpendPanel, type SpendPanel } from "./spend-panel.ts";
 import { gatherLocalFleet, runTopologyCommand } from "./topology.ts";
 import type { TopologyFleet } from "./topology.ts";
+import { gateSlack } from "./dev-gate2.ts";
 import type { Exec } from "./verify-sectors.ts";
 import { getVersion } from "./version.ts";
 import { runWatcher } from "./watcher.ts";
@@ -632,7 +633,8 @@ export async function runGate5(o: {
             },
             { home: userHome },
           );
-          while (raised === 0 && Date.now() - t0 < 5000) await sleep(50);
+          const limit = 5000 * gateSlack();
+          while (raised === 0 && Date.now() - t0 < limit) await sleep(50);
           check(raised === 1, "no alert was raised within 5 seconds");
           await sleep(600);
         } finally {

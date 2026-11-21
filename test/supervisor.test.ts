@@ -987,7 +987,7 @@ describe.skipIf(hc === undefined)(
 
       try {
         // Wait for the watcher to nudge the idle agent with no Herdr window open.
-        const deadline = Date.now() + 20_000;
+        const deadline = Date.now() + 60_000;
         while ((await turnOf()) < 1 && Date.now() < deadline) await sleep(100);
         expect(await turnOf()).toBe(1);
 

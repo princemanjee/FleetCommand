@@ -895,7 +895,7 @@ describe.skipIf(hc === undefined)(
         ]);
 
         // Wait until the 0.01 daily limit is hit, the Ship is held and both Commanders are idle.
-        const deadline = Date.now() + 20_000;
+        const deadline = Date.now() + 60_000;
         while (Date.now() < deadline) {
           const cur = readBridgeLog(repo, "s1");
           if (cur?.hold?.reason === "budget") {
@@ -946,7 +946,7 @@ describe.skipIf(hc === undefined)(
         expect(svc.requests.length).toBe(countWhileHeld);
 
         // 3. Exactly ONE wake reaches the First Mate.
-        const wakeDeadline = Date.now() + 10_000;
+        const wakeDeadline = Date.now() + 60_000;
         while ((await mateTurn()) < 1 && Date.now() < wakeDeadline)
           await sleep(100);
         expect(await mateTurn()).toBe(1);
@@ -978,7 +978,7 @@ describe.skipIf(hc === undefined)(
         expect(afterLs[0].hold).toBeUndefined();
 
         // Both Commanders resume making successful (200) requests to StarFleet Command.
-        const resumeDeadline = Date.now() + 10_000;
+        const resumeDeadline = Date.now() + 60_000;
         let okAgents = new Set<string>();
         while (Date.now() < resumeDeadline) {
           okAgents = new Set(
@@ -1011,7 +1011,7 @@ describe.skipIf(hc === undefined)(
           resets_at: "2026-11-20T00:00:00.000Z",
           held_agents: [c1.address, c2.address],
         });
-        const resetDeadline = Date.now() + 10_000;
+        const resetDeadline = Date.now() + 60_000;
         let resetOk = new Set<string>();
         while (Date.now() < resetDeadline) {
           if (readBridgeLog(repo, "s1")?.hold === undefined) {
