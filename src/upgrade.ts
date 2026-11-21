@@ -1,0 +1,310 @@
+// `fleetctl upgrade`: bring an installed FleetCommand up to the build that runs this command, in
+// one step. Run from a new compiled build (for example `dist/` after `bun run release`, or
+// through `bun run upgrade`), it puts that binary in place of the fleetctl the screens run
+// (the installed mod's fleetctl file) and of the fleetctl on PATH, and then runs
+// `fleetctl install ui` from the package beside the build, recording the installed path, so
+// the app runs the new program and the new mod. Run from a source checkout, there is no binary
+// to place: it installs the UI and the screens run that checkout. A Windows program that is
+// running cannot be overwritten but can be renamed, so the old binary is moved aside to
+// `<name>.old` first. Every path goes through ./paths.ts; programs start from argument lists.
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import {
+  FLEETCTL_FILE,
+  FLEETCTL_UI_DIR_ENV,
+  fleetctlInvocation,
+  herdrHomeDir,
+  type InstallOptions,
+  runInstallCommand,
+  uiPackageRoot,
+} from "./install.ts";
+import {
+  type FileProbe,
+  fsIsFile,
+  joinPath,
+  normalizePath,
+  type Platform,
+  resolveProgram,
+} from "./paths.ts";
+
+export const UPGRADE_USAGE =
+  "Usage: fleetctl upgrade [--to <path>] [--home <dir>] [--ui-dir <dir>]";
+
+export interface UpgradeArgs {
+  to?: string;
+  herdrHome?: string;
+  uiDir?: string;
+}
+
+/** Parse `fleetctl upgrade`'s arguments; undefined on anything else. */
+export function parseUpgradeArgs(args: string[]): UpgradeArgs | undefined {
+  const r: UpgradeArgs = {};
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    const [key, inline] = a.split(/=(.*)/s, 2) as [string, string?];
+    if (key !== "--to" && key !== "--home" && key !== "--ui-dir")
+      return undefined;
+    const v = inline ?? args[++i];
+    if (v === undefined || v.trim() === "") return undefined;
+    if (key === "--to") r.to = v;
+    else if (key === "--home") r.herdrHome = v;
+    else r.uiDir = v;
+  }
+  return r;
+}
+
+/** True when two paths name the same file under the platform's rules (Windows ignores case). */
+function samePath(a: string, b: string, platform: Platform): boolean {
+  const na = normalizePath(a, { platform });
+  const nb = normalizePath(b, { platform });
+  return platform === "win32"
+    ? na.toLowerCase() === nb.toLowerCase()
+    : na === nb;
+}
+
+/** The compiled fleetctl an installed mod runs, from its fleetctl file; undefined otherwise. */
+export function installedFleetctl(
+  herdrHome: string,
+  opts: { platform: Platform; isFile?: FileProbe },
+): string | undefined {
+  const isFile = opts.isFile ?? fsIsFile(opts.platform);
+  const file = joinPath(opts, herdrHome, "mods", "fleet-view", FLEETCTL_FILE);
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as {
+      command?: unknown;
+      args?: unknown;
+    };
+    if (typeof v.command !== "string" || v.command.trim() === "")
+      return undefined;
+    if (Array.isArray(v.args) && v.args.length > 0) return undefined;
+    return isFile(v.command) ? v.command : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Where the running build goes: `--to` alone when given; else the fleetctl the installed mod
+ * runs, then the fleetctl on PATH (each once, never the running program itself). The first is
+ * the one the screens will run.
+ */
+export function upgradeTargets(opts: {
+  platform: Platform;
+  running: string;
+  to?: string;
+  herdrHome: string;
+  env: Record<string, string | undefined>;
+  isFile?: FileProbe;
+}): string[] {
+  const { platform } = opts;
+  if (opts.to !== undefined) return [normalizePath(opts.to, { platform })];
+  const found = [
+    installedFleetctl(opts.herdrHome, { platform, isFile: opts.isFile }),
+    resolveProgram("fleetctl", {
+      platform,
+      pathEnv: opts.env.PATH ?? opts.env.Path ?? "",
+      pathExt: opts.env.PATHEXT,
+      isFile: opts.isFile ?? fsIsFile(platform),
+    }),
+  ];
+  const out: string[] = [];
+  for (const c of found) {
+    if (c === undefined || samePath(c, opts.running, platform)) continue;
+    if (out.some((o) => samePath(o, c, platform))) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/** True when two files hold the same bytes. */
+function sameBytes(a: string, b: string): boolean {
+  try {
+    return readFileSync(a).equals(readFileSync(b));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Put the program at `from` in place of `to`. The new copy is written beside `to` first; on
+ * Windows the old program is renamed to `<to>.old` (a running program can be renamed, not
+ * overwritten; an `.old` still in use gets a dated name), then the copy takes the name.
+ * Returns where the old program went, if anywhere.
+ */
+export function placeProgram(
+  from: string,
+  to: string,
+  platform: Platform,
+): { old?: string } {
+  const fresh = `${to}.new`;
+  rmSync(fresh, { force: true });
+  copyFileSync(from, fresh);
+  if (platform !== "win32") {
+    chmodSync(fresh, 0o755);
+    renameSync(fresh, to);
+    return {};
+  }
+  let old: string | undefined;
+  if (existsSync(to)) {
+    old = `${to}.old`;
+    try {
+      rmSync(old, { force: true });
+    } catch {
+      old = `${to}.old-${Date.now()}`;
+    }
+    renameSync(to, old);
+  }
+  try {
+    renameSync(fresh, to);
+  } catch (e) {
+    if (old !== undefined) renameSync(old, to);
+    throw e;
+  }
+  return old === undefined ? {} : { old };
+}
+
+export interface UpgradeOptions
+  extends Pick<
+    InstallOptions,
+    "out" | "err" | "check" | "ask" | "herdrApp" | "includeDefault"
+  > {
+  platform?: Platform;
+  home?: string;
+  env?: Record<string, string | undefined>;
+  srcDir?: string;
+  execPath?: string;
+  isFile?: FileProbe;
+  /** How the placed program's version is read; tests pass a stand-in. */
+  version?: (program: string) => string | undefined;
+}
+
+function programVersion(program: string): string | undefined {
+  const r = spawnSync(program, ["--version"], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 30_000,
+  });
+  return r.status === 0 ? (r.stdout ?? "").trim() : undefined;
+}
+
+/** Run `fleetctl upgrade`; returns the exit code. */
+export function runUpgradeCommand(
+  args: string[],
+  opts: UpgradeOptions,
+): number {
+  const parsed = parseUpgradeArgs(args);
+  if (parsed === undefined) {
+    opts.err(UPGRADE_USAGE);
+    return 1;
+  }
+  const platform = opts.platform ?? (process.platform as Platform);
+  const env = opts.env ?? process.env;
+  const herdrHome = herdrHomeDir({
+    platform,
+    home: opts.home,
+    env,
+    herdrHome: parsed.herdrHome,
+  });
+  const invocation = fleetctlInvocation({ ...opts, platform });
+  if (invocation === undefined) {
+    opts.err("fleetctl upgrade: cannot tell which program is running");
+    return 1;
+  }
+  const uiDir =
+    parsed.uiDir ??
+    env[FLEETCTL_UI_DIR_ENV] ??
+    uiPackageRoot({ ...opts, platform });
+  if (uiDir === undefined) {
+    opts.err(
+      "fleetctl upgrade: no layout and mod package beside this build (run it from dist/ after `bun run release`, or pass --ui-dir <dir>)",
+    );
+    return 1;
+  }
+  const installArgs = ["ui", "--home", herdrHome, "--ui-dir", uiDir];
+  const installOpts: InstallOptions = {
+    out: opts.out,
+    err: opts.err,
+    platform,
+    home: opts.home,
+    env,
+    check: opts.check,
+    ask: opts.ask,
+    herdrApp: opts.herdrApp,
+    includeDefault: opts.includeDefault,
+  };
+
+  // A source run: the screens run this checkout; there is no binary to place.
+  if (invocation.args.length > 0) {
+    opts.out(
+      "fleetctl upgrade: running from a source checkout, so only the UI is upgraded and the screens run this checkout",
+    );
+    return runInstallCommand(installArgs, {
+      ...installOpts,
+      srcDir: opts.srcDir,
+      execPath: opts.execPath,
+    });
+  }
+
+  const running = invocation.command;
+  const targets = upgradeTargets({
+    platform,
+    running,
+    to: parsed.to,
+    herdrHome,
+    env,
+    isFile: opts.isFile,
+  });
+  let screens = running;
+  if (targets.length === 0) {
+    const onPath = resolveProgram("fleetctl", {
+      platform,
+      pathEnv: env.PATH ?? env.Path ?? "",
+      pathExt: env.PATHEXT,
+      isFile: opts.isFile ?? fsIsFile(platform),
+    });
+    if (onPath === undefined || !samePath(onPath, running, platform)) {
+      opts.err(
+        "fleetctl upgrade: no installed fleetctl to replace (none on PATH and none the screens run); pass --to <path>, for example a folder on PATH",
+      );
+      return 1;
+    }
+    opts.out(`fleetctl: ${running} is the installed one, nothing to place`);
+  }
+  for (const target of targets) {
+    if (existsSync(target) && sameBytes(running, target)) {
+      opts.out(`fleetctl: ${target} is already this build`);
+      continue;
+    }
+    try {
+      const { old } = placeProgram(running, target, platform);
+      opts.out(
+        `fleetctl: ${target} upgraded${old === undefined ? "" : ` (the old one is ${old})`}`,
+      );
+    } catch (e) {
+      opts.err(
+        `fleetctl upgrade: could not place ${target}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return 1;
+    }
+  }
+  if (targets.length > 0) screens = targets[0] as string;
+
+  const code = runInstallCommand(installArgs, {
+    ...installOpts,
+    execPath: screens,
+  });
+  const version = (opts.version ?? programVersion)(screens);
+  if (version === undefined) {
+    opts.err(`fleetctl upgrade: ${screens} --version did not answer`);
+    return 1;
+  }
+  opts.out(`fleetctl: ${screens} answers ${version}`);
+  return code;
+}

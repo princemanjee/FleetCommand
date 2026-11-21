@@ -1,0 +1,225 @@
+// `fleetctl upgrade` (plan task 153): one command puts a new build in place of the installed
+// fleetctl and upgrades the installed FleetView mod, pointing the screens at the installed path.
+import { afterAll, describe, expect, it } from "bun:test";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { FLEETCTL_FILE } from "../src/install.ts";
+import type { Platform } from "../src/paths.ts";
+import {
+  parseUpgradeArgs,
+  placeProgram,
+  runUpgradeCommand,
+  UPGRADE_USAGE,
+  upgradeTargets,
+} from "../src/upgrade.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..");
+const platform = process.platform as Platform;
+const exeName = platform === "win32" ? "fleetctl.exe" : "fleetctl";
+const compiledSrc = "/$bunfs/root";
+
+const base = mkdtempSync(join(tmpdir(), "fleetctl-upgrade-"));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+let n = 0;
+const tempDir = (prefix: string): string => {
+  const d = join(base, `${prefix}${n++}`);
+  mkdirSync(d, { recursive: true });
+  return d;
+};
+
+/** A new build: a stand-in program file with the UI package beside it, as `bun run release` leaves dist/. */
+function newBuild(bytes: string): string {
+  const dist = tempDir("dist-");
+  for (const c of ["layouts", "mods", "themes"])
+    cpSync(join(root, c), join(dist, c), { recursive: true });
+  const exe = join(dist, `fleetctl-new${platform === "win32" ? ".exe" : ""}`);
+  writeFileSync(exe, bytes);
+  if (platform !== "win32") chmodSync(exe, 0o755);
+  return exe;
+}
+
+/** An installed FleetCommand: an old binary in a bin folder and an older mod naming it. */
+function oldInstall(): { bin: string; exe: string; home: string } {
+  const bin = tempDir("bin-");
+  const exe = join(bin, exeName);
+  writeFileSync(exe, "old build");
+  const home = tempDir("herdr-home-");
+  const mod = join(home, "mods", "fleet-view");
+  cpSync(join(root, "mods", "fleet-view"), mod, { recursive: true });
+  writeFileSync(join(mod, "main.js"), "// an older mod\n");
+  writeFileSync(
+    join(mod, FLEETCTL_FILE),
+    JSON.stringify({ command: exe, args: [] }),
+  );
+  return { bin, exe, home };
+}
+
+function run(
+  args: string[],
+  o: { execPath: string; srcDir?: string; path: string },
+): { code: number; out: string[]; err: string[] } {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = runUpgradeCommand(args, {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    execPath: o.execPath,
+    srcDir: o.srcDir ?? compiledSrc,
+    env: { PATH: o.path, PATHEXT: ".EXE;.CMD" },
+    herdrApp: () => "herdr-app",
+    check: () => ({ code: 0, lines: ["check passed"] }),
+    ask: () => false,
+    version: () => "0.1.0",
+  });
+  return { code, out, err };
+}
+
+describe("fleetctl upgrade", () => {
+  it("parses its flags and refuses anything else", () => {
+    expect(parseUpgradeArgs([])).toEqual({});
+    expect(parseUpgradeArgs(["--to", "/x/fleetctl", "--home=/h"])).toEqual({
+      to: "/x/fleetctl",
+      herdrHome: "/h",
+    });
+    expect(parseUpgradeArgs(["--force"])).toBeUndefined();
+    expect(parseUpgradeArgs(["--to"])).toBeUndefined();
+    const err: string[] = [];
+    expect(
+      runUpgradeCommand(["--bogus"], {
+        out: () => {},
+        err: (l) => err.push(l),
+      }),
+    ).toBe(1);
+    expect(err).toEqual([UPGRADE_USAGE]);
+  });
+
+  it("finds the fleetctl on PATH and the one the screens run, once each, never itself", () => {
+    const installed = "C:\\Users\\x\\bin\\fleetctl.exe";
+    const isFile = (p: string) =>
+      p.toLowerCase() === installed.toLowerCase() ||
+      p === "C:\\dist\\fleetctl-windows-x64.exe";
+    const home = tempDir("h-");
+    mkdirSync(join(home, "mods", "fleet-view"), { recursive: true });
+    writeFileSync(
+      join(home, "mods", "fleet-view", FLEETCTL_FILE),
+      JSON.stringify({ command: installed, args: [] }),
+    );
+    // The screens' fleetctl and the PATH one are the same file, spelled in another case: listed once.
+    expect(
+      upgradeTargets({
+        platform: "win32",
+        running: "C:\\dist\\fleetctl-windows-x64.exe",
+        herdrHome: home,
+        env: { PATH: "C:\\USERS\\X\\BIN", PATHEXT: ".EXE" },
+        isFile,
+      }),
+    ).toHaveLength(1);
+    // Run from the installed fleetctl itself: nothing to place.
+    expect(
+      upgradeTargets({
+        platform: "win32",
+        running: installed,
+        herdrHome: home,
+        env: { PATH: "C:\\Users\\x\\bin", PATHEXT: ".EXE" },
+        isFile,
+      }),
+    ).toEqual([]);
+    // --to wins alone.
+    expect(
+      upgradeTargets({
+        platform: "win32",
+        running: "C:\\dist\\fleetctl-windows-x64.exe",
+        to: "D:\\tools\\fleetctl.exe",
+        herdrHome: home,
+        env: { PATH: "C:\\Users\\x\\bin" },
+        isFile,
+      }),
+    ).toEqual(["D:\\tools\\fleetctl.exe"]);
+  });
+
+  it("places a program over an existing one; on Windows the old one is moved aside", () => {
+    const d = tempDir("place-");
+    const from = join(d, "new");
+    const to = join(d, exeName);
+    writeFileSync(from, "new bytes");
+    writeFileSync(to, "old bytes");
+    const { old } = placeProgram(from, to, platform);
+    expect(readFileSync(to, "utf8")).toBe("new bytes");
+    expect(existsSync(`${to}.new`)).toBe(false);
+    if (platform === "win32") {
+      expect(old).toBe(`${to}.old`);
+      expect(readFileSync(`${to}.old`, "utf8")).toBe("old bytes");
+    } else {
+      expect(old).toBeUndefined();
+      expect(statSync(to).mode & 0o111).not.toBe(0);
+    }
+    // Again, over the .old the first run left.
+    writeFileSync(from, "newer bytes");
+    placeProgram(from, to, platform);
+    expect(readFileSync(to, "utf8")).toBe("newer bytes");
+  });
+
+  it("one command: the installed binary and the installed mod both become the new build, and the screens run the installed path", () => {
+    const { bin, exe, home } = oldInstall();
+    const build = newBuild("new build");
+    const r = run(["--home", home], { execPath: build, path: bin });
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(readFileSync(exe, "utf8")).toBe("new build");
+    const mod = join(home, "mods", "fleet-view");
+    expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
+      readFileSync(join(root, "mods", "fleet-view", "main.js"), "utf8"),
+    );
+    expect(JSON.parse(readFileSync(join(mod, FLEETCTL_FILE), "utf8"))).toEqual({
+      command: exe,
+      args: [],
+    });
+    expect(r.out).toContain("mod fleet-view: upgraded");
+    expect(r.out).toContain(`fleetctl: the screens run ${exe}`);
+    expect(r.out.join("\n")).toContain(`fleetctl: ${exe} upgraded`);
+    expect(r.out).toContain(`fleetctl: ${exe} answers 0.1.0`);
+    // A second run changes nothing.
+    const again = run(["--home", home], { execPath: build, path: bin });
+    expect(again.code).toBe(0);
+    expect(again.out).toContain(`fleetctl: ${exe} is already this build`);
+    expect(again.out).toContain("mod fleet-view: up to date");
+  });
+
+  it("with no installed fleetctl it says to pass --to and changes nothing", () => {
+    const home = tempDir("h-");
+    const build = newBuild("new build");
+    const r = run(["--home", home], { execPath: build, path: "" });
+    expect(r.code).toBe(1);
+    expect(r.err.join(" ")).toContain("--to");
+    expect(existsSync(join(home, "mods"))).toBe(false);
+  });
+
+  it("from a source checkout it upgrades the UI and the screens run that checkout", () => {
+    const { home } = oldInstall();
+    const r = run(["--home", home], {
+      execPath: process.execPath,
+      srcDir: join(root, "src"),
+      path: "",
+    });
+    expect(r.code).toBe(0);
+    expect(r.out.join(" ")).toContain("source checkout");
+    expect(r.out).toContain("mod fleet-view: upgraded");
+    const inv = JSON.parse(
+      readFileSync(join(home, "mods", "fleet-view", FLEETCTL_FILE), "utf8"),
+    ) as { args: string[] };
+    expect(inv.args).toEqual([join(root, "src", "cli.ts")]);
+  });
+});
