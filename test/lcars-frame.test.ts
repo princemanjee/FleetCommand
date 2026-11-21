@@ -14,6 +14,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -313,6 +314,12 @@ describe("LCARS frame: real herdr-app check and shot (skips where absent)", () =
       ask: () => false,
     });
     expect(code).toBe(0);
+    // A new Herdr home opens its welcome over the window and `overlay.close` does not close it,
+    // so both screenshots showed the welcome: say it was read before the window opens.
+    writeFileSync(
+      join(home, "shared.json"),
+      JSON.stringify({ "frame.welcomed": "finished" }),
+    );
 
     const app = spawn(program, [], { env, stdio: "ignore", detached: true });
     app.unref();
@@ -480,5 +487,7 @@ describe("LCARS frame: real herdr-app check and shot (skips where absent)", () =
         // Temporary home may still be releasing a file handle briefly.
       }
     }
-  });
+    // The waits above add up to more than the default 120 s on a loaded machine (several checks
+    // running at once), so the outer limit covers their sum, as for the other tests that drive a real core.
+  }, 300_000);
 });

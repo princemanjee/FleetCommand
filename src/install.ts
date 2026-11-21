@@ -667,7 +667,12 @@ export function findHerdrApp(opts: {
 export function checkMod(
   program: string,
   modFolder: string,
-  opts: { timeoutMs?: number; platform?: Platform } = {},
+  opts: {
+    timeoutMs?: number;
+    platform?: Platform;
+    /** The environment the check runs in (default: the process's); a test names its own Herdr home here. */
+    env?: Record<string, string | undefined>;
+  } = {},
 ): { code: number | null; lines: string[] } {
   const platform = opts.platform ?? (process.platform as Platform);
   const inv = programInvocation(program, ["check", modFolder], platform);
@@ -676,6 +681,7 @@ export function checkMod(
     windowsHide: true,
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
     timeout: opts.timeoutMs ?? 60_000,
+    ...(opts.env === undefined ? {} : { env: opts.env }),
   });
   const lines = [
     ...(r.stdout ?? "").split(/\r?\n/),
