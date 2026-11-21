@@ -561,7 +561,7 @@ export class Workspace {
       .child(live
         ? this.confirmButton(t, "mp-ag-stop", "Stop", () => { markManualStop(p.slug, name); run("terminal.kill", { terminal: live.address }); }, { small: true, iconName: "square" })
         : button(t, "mp-ag-start", "Start", () => { resetRestarts(p.slug, name); startAgent(p, a); }, { small: true, primary: true, iconName: "play" }))
-      .child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" }))
+      .when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-ag-task", "Assign Task", () => openForm("task-add", { project: p.slug, for: name }), { small: true, ghost: true, iconName: "plus" })))
       .child(button(t, "mp-ag-chat", "Chat", () => setShared("mp.chatGo", { name, text: "", at: Date.now() }), { small: true, ghost: true, iconName: "messages" }))
       .child(iconButton(t, "mp-ag-access", "key", () => openForm("project-secrets", { project: p.slug }), "Project access (tokens it may use)", { size: T.h.btnSm }))
       .child(iconButton(t, "mp-ag-more", "more", () => openActions(ref), "More: jump to terminal, remove…  (.)", { size: T.h.btnSm }));

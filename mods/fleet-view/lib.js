@@ -1536,6 +1536,18 @@ export function terminalGone(t) {
   const x = list.find((y) => String(y?.address) === addr);
   return !x || String(x.state ?? "live") !== "live";
 }
+// The name of the Herdr tab a terminal of this window sits in, when someone named it; else null.
+function namedTabOf(address) {
+  try {
+    const pane = panes().find((p) => String(p.terminal) === String(address));
+    if (!pane) return null;
+    for (const s of spaces()) {
+      const tab = arr(s.tabs).find((x) => x.id === pane.tab);
+      if (tab) return tab.named ? tab.name : null;
+    }
+  } catch {}
+  return null;
+}
 // Agent rows plus the spacedock's agent terminals: a row that is already one of them (same address) gets its
 // terminal; the others are added.
 export function withTerminals(agentList, fleet, spacedock, own) {
@@ -1543,6 +1555,11 @@ export function withTerminals(agentList, fleet, spacedock, own) {
   for (const t of terminalsIn(fleet, spacedock, own)) {
     const i = out.findIndex((a) => a.address && String(a.address) === String(t.address));
     if (i >= 0) { out[i] = { ...out[i], term: t, machine: out[i].machine ?? t.machine ?? null }; continue; }
+    // An agent started from FleetView (Start, New Agent) runs in a tab named after it, and fleetctl lists that
+    // terminal with no name: it is that roster row, not a second agent "<folder> <address>".
+    const tab = t.name ? null : namedTabOf(t.address);
+    const j = tab ? out.findIndex((a) => !a.address && !a.term && a.name === tab) : -1;
+    if (j >= 0) { out[j] = { ...out[j], term: t, machine: out[j].machine ?? t.machine ?? null }; continue; }
     const a = terminalAgent(t);
     if (out.some((x) => x.name === a.name)) a.name = `${a.name} (${t.address})`;
     out.push(a);
@@ -2075,7 +2092,22 @@ export function liveAgent(project, name) {
         name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status };
     }
   }
-  return agents().find((a) => a.space_name === project.name && a.tab_name === name) ?? null;
+  const own = agents().find((a) => a.space_name === project.name && a.tab_name === name);
+  if (own) return own;
+  // An agent started from the New Agent form with no prompt waits at its prompt and has reported no status yet, so
+  // agents() does not list it and it was drawn stopped ("no terminal") while its terminal ran. Its named tab in the
+  // spacedock's space still holds the terminal: live, idle.
+  try {
+    const sp = spaces().find((s) => s.name === project.name);
+    const tab = arr(sp?.tabs).find((x) => x.named && x.name === name);
+    const pane = tab ? panes().find((x) => x.tab === tab.id && x.terminal) : null;
+    if (pane) {
+      const addr = String(pane.terminal);
+      return { address: addr, pane: pane.pane, space: sp.id, space_name: sp.name, tab: tab.id, tab_name: tab.name, status: "idle", app: pane.app ?? null,
+        title: pane.title, remote: addr.includes("/"), machine: sp.machine ?? null, starting: true };
+    }
+  } catch {}
+  return null;
 }
 // A terminal's state as the terminal manager reports it. A job started as a shell reports no agent status at all;
 // while it is live it is running its job, so it counts as working.

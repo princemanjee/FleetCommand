@@ -182,7 +182,7 @@ async function agentActions({ slug, name }) {
     items: [
       { id: "open", title: "Open", icon: "bot", go: () => { selectProject(slug, "agents"); setShared("mp.openAgent", { slug, name, at: Date.now() }); center(); } },
       { id: "chat", title: "Chat with it", icon: "send", sub: `@${name}`, go: () => chatWith(slug, name) },
-      { id: "task", title: "Assign task", icon: "plus", go: () => openForm("task-add", { project: slug, for: name }) },
+      ...(engineHas("task", "assign") ? [{ id: "task", title: "Assign task", icon: "plus", go: () => openForm("task-add", { project: slug, for: name }) }] : []),
       live
         ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => import("./supervisor.js").then((m) => { m.markManualStop(slug, name); run("terminal.kill", { terminal: live.address }); }) }
         : { id: "start", title: "Start", icon: "play", go: () => startAgent(p, a) },
@@ -196,8 +196,10 @@ async function agentActions({ slug, name }) {
         ? { id: "lead", title: "Team lead", icon: "users", sub: "this agent", on: true, go: () => toast(`${name} is the team lead`, "Set another agent as lead to change it.", "info") }
         : { id: "lead", title: "Set as lead", icon: "users", sub: `now ${leadOf(p) ?? "none"}`, go: () => change(["agent", "set", name], { p: slug, lead: "on" }, `${name} is now the team lead`) },
       { id: "rm", title: "Remove", icon: "x", danger: true, go: async () => {
+        // Its terminal as it is now (it may have started since the menu opened), read before the roster row goes.
+        const term = liveAgent(p, name) ?? live;
         if (!(await change(["agent", "rm", name], { p: slug }, `Removed ${name}`)) || demo()) return;
-        if (live) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: live.address }); }
+        if (term) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
       } },
     ],
   };

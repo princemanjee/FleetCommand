@@ -202,3 +202,52 @@ describe("project Settings breadcrumb (t156)", () => {
     );
   });
 });
+
+describe("no assign-task control fleetctl cannot honour (t156)", () => {
+  it("Assign task buttons and the New Task agent picker need an engine with task assign", () => {
+    expect(src("mapview.js")).toContain(
+      '.when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-map-task"',
+    );
+    expect(src("actions.js")).toContain(
+      '...(engineHas("task", "assign") ? [{ id: "task", title: "Assign task"',
+    );
+    expect(src("workspace.js")).toContain(
+      '.when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-ag-task"',
+    );
+    expect(src("form.js")).toContain(
+      '.when(!fixed && (isEpic || engineHas("task", "assign"))',
+    );
+    // the map's "t" key opened the same "New Task for <agent>" form
+    expect(src("mapview.js")).toContain(
+      'if (k === "t" && engineHas("task", "assign")) { assign(f); return true; }',
+    );
+  });
+});
+
+describe("agent map: a just-launched agent with no prompt (t156)", () => {
+  it("finds its terminal by its named tab when it has reported no status yet", () => {
+    const lib = src("lib.js");
+    expect(lib).toContain(
+      "const tab = arr(sp?.tabs).find((x) => x.named && x.name === name);",
+    );
+    expect(lib).toContain(
+      "const pane = tab ? panes().find((x) => x.tab === tab.id && x.terminal) : null;",
+    );
+  });
+
+  it("an unnamed terminal in a tab named after a roster agent is that agent, not a second one", () => {
+    const lib = src("lib.js");
+    expect(lib).toContain("const tab = t.name ? null : namedTabOf(t.address);");
+    expect(lib).toContain(
+      "const j = tab ? out.findIndex((a) => !a.address && !a.term && a.name === tab) : -1;",
+    );
+  });
+});
+
+describe("agent Remove ends its terminal (t156)", () => {
+  it("the terminal is looked up when Remove is clicked, before the roster row goes", () => {
+    const a = src("actions.js");
+    expect(a).toContain("const term = liveAgent(p, name) ?? live;");
+    expect(a).toContain('run("terminal.kill", { terminal: term.address })');
+  });
+});
