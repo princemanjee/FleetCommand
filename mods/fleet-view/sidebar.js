@@ -330,7 +330,7 @@ export class Sidebar {
               key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la), exp: null, sel: onAgent && v.agent === a.name,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this PC"}` },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
           }
           child("tasks", "Tasks", "check-square", d?.tasks ?? null);
@@ -398,7 +398,7 @@ export class Sidebar {
           rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, sec, exp: null, sel,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this PC"}` } });
+            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
         }
       }
     }

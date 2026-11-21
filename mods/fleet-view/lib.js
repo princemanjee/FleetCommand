@@ -196,7 +196,10 @@ export const currentSlug = () => { const v = shared("mp.view"); return (v?.kind 
 export function selectProject(slug, tab) {
   setShared("mp.project", slug);
   const v = view();
-  setShared("mp.view", { kind: "project", slug, tab: tab ?? (v.kind === "project" ? v.tab : null) ?? "overview" });
+  // The tab carries over to the next spacedock, except an agent's page: that agent is the last spacedock's
+  // (task 154: the header said "agent" over the new spacedock's Overview).
+  const kept = v.kind === "project" && v.tab !== "agent" ? v.tab : null;
+  setShared("mp.view", { kind: "project", slug, tab: tab ?? kept ?? "overview" });
   // The terminals always follow the selected project. Several places select a project without
   // switching the window to its space, which left the terminal area on the last space shown (for example
   // a firstmate worker's tab while "firstmate" was selected), so typing went to the wrong agent.
@@ -1154,7 +1157,7 @@ async function fmLiveSync() {
       sync[""] = { machine: null, at: now, ok: true };
       for (const m of new Set([...want, ...Object.keys(ms)])) {
         sync[m] = ms[m] === "connected" ? { machine: m, at: now, ok: true }
-          : { machine: m, at: sync[m]?.at ?? null, ok: false, err: ms[m] ? `herdr-core: ${ms[m]}` : "not connected to this PC" };
+          : { machine: m, at: sync[m]?.at ?? null, ok: false, err: ms[m] ? `herdr-core: ${ms[m]}` : "not connected to this computer" };
       }
     } else {
       sync[""] = { machine: null, at: sync[""]?.at ?? null, ok: false, err: err || "hc ls gave no answer" };
@@ -1398,7 +1401,7 @@ export async function fmProjects() {
     const mach = machOfAddr(t.address);
     const i = idx.length === 1 ? idx[0] : idx.find((j) => (out[j].fmMachine ?? null) === mach) ?? idx.find((j) => !out[j].fmMachine);
     if (i == null) continue;
-    out[i] = { ...out[i], agents: [...arr(out[i].agents), { name: t.name, app: toolName(t.agent), role: `firstmate worker · seen live on ${mach ?? "this PC"}, not in firstmate's lists`,
+    out[i] = { ...out[i], agents: [...arr(out[i].agents), { name: t.name, app: toolName(t.agent), role: `firstmate worker · seen live on ${mach ?? "this computer"}, not in firstmate's lists`,
       machines: mach ? [mach] : [], sudo: [], herdr: true, address: String(t.address).split("/").pop(), machine: mach, autorestart: false, seen: true }] };
     names.add(t.name);
   }
@@ -2066,7 +2069,7 @@ export function hcStatus(t) {
   if (s && s !== "unknown") return s;
   return SHELL_RE.test(String(t?.agent ?? "")) ? "working" : "idle";
 }
-// Which machine an agent runs on, shown next to it everywhere ("Mac", "PC", or the machine's first word).
+// Which machine an agent runs on, shown next to it everywhere ("Mac", "PC", "Linux", or the machine's first word).
 export function agentMachine(p, a, live) {
   let m = live?.machine ?? null;
   if (!m && live?.address && String(live.address).includes("/")) m = String(live.address).split("/")[0];
@@ -2075,9 +2078,11 @@ export function agentMachine(p, a, live) {
   if (!m && p?.herdr && p.space) { try { m = spaces().find((s) => s.id === p.space)?.machine ?? null; } catch {} }
   return m || null;
 }
-export const machineShort = (m) => (!m ? "PC" : /mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
+// This computer (no machine) is named by its own system: "PC" only on Windows (task 154: a Mac called itself PC).
+export const thisMachineShort = (os = hostOs()) => (os === "windows" ? "PC" : os === "macos" ? "Mac" : "Linux");
+export const machineShort = (m, os = hostOs()) => (!m ? thisMachineShort(os) : /mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
 export function machineChip(t, m, size = 10) {
-  const mac = Boolean(m) && /mac/i.test(m);
+  const mac = machineShort(m) === "Mac";
   return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(mac ? "#3b4a63" : "#3d5345").text_color("#e8edf3").child(machineShort(m));
 }
 // The address hc understands for a live agent ("t7" here, "<machine>/t7" on another machine).

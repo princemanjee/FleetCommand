@@ -185,8 +185,8 @@ export async function openEditor(vm) {
     const tools = await findTools();
     if (!tools.nvim) {
       setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, at: Date.now(),
-        err: c.demo ? "Neovim is not installed on this PC. Install it once (with Git and ripgrep); the demo opens a sample project in it."
-          : "Neovim is not installed on this PC. Install it once (with Git and ripgrep); it edits the machine's files over SSH." });
+        err: c.demo ? "Neovim is not installed on this computer. Install it once (with Git and ripgrep); the demo opens a sample project in it."
+          : "Neovim is not installed on this computer. Install it once (with Git and ripgrep); it edits the machine's files over SSH." });
       return;
     }
     if (c.demo) {

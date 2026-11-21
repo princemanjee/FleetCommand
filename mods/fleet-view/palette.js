@@ -81,6 +81,8 @@ export function runCommand(c) {
   const cm = /^colors[:=](.+)$/.exec(String(c));
   if (cm) { applyBridgeColour(cm[1].trim()); return; }
   if (c === "lcars-frame-on") { setLcarsFrame(true); return; }
+  // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
+  if (c === "tour-end") { import("./tour.js").then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
   // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab and "go:vm:<name>[@<tab>]" a
   // machine's page, without switching terminal spaces.

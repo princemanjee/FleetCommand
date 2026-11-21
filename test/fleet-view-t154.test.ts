@@ -8,6 +8,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import {
   type ExecResult,
   resetSharedStore,
+  sharedStore,
   resetWindowState,
   setAgentsList,
   setExecHandler,
@@ -107,5 +108,43 @@ describe("a spacedock page opened by its plain name (task 154)", () => {
   it("the workspace applies it after loading the page", async () => {
     const src = await Bun.file(joinPath(p, modDir, "workspace.js")).text();
     expect(src).toContain("canonicalProjectView(v, p)");
+  });
+});
+
+describe("moving to another spacedock from an agent's page (task 154)", () => {
+  it("opens the next spacedock's Overview, not an agent tab without its agent", async () => {
+    const lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    sharedStore.set("mp.view", {
+      kind: "project",
+      slug: "agent-x",
+      tab: "agent",
+      agent: "x",
+      via: "agents",
+    });
+    lib.selectProject("local:alpha");
+    expect(sharedStore.get("mp.view")).toEqual({
+      kind: "project",
+      slug: "local:alpha",
+      tab: "overview",
+    });
+    sharedStore.set("mp.view", {
+      kind: "project",
+      slug: "local:alpha",
+      tab: "tasks",
+    });
+    lib.selectProject("local:beta");
+    expect(sharedStore.get("mp.view")).toEqual({
+      kind: "project",
+      slug: "local:beta",
+      tab: "tasks",
+    });
+  });
+});
+
+describe("the next/previous spacedock command (task 154)", () => {
+  it("leaves the tab to selectProject, which drops an agent's page", async () => {
+    const src = await Bun.file(joinPath(p, modDir, "shortcuts.js")).text();
+    const step = src.slice(src.indexOf("async function stepProject"));
+    expect(step.slice(0, step.indexOf("\n}"))).toContain("selectProject(next.slug);");
   });
 });

@@ -355,7 +355,7 @@ function ghostEl(t, G, f, dropOn) {
   const { g, gh } = G;
   const req = f.a.startReq;
   const reqTxt = req ? (req.state === "refused" ? "start refused" : `start requested ${reqTime(req)}`) : "";
-  const tip = `${f.a.name} · ${f.p.loose ? "loose agent" : f.p.name} · on ${f.mach ?? "this PC"}${f.tool ? ` · ${f.tool}` : ""}\n${STATE_EN[f.state]}: ${f.why}${req ? ` · ${reqTxt}${req.reason ? `: ${req.reason}` : ""}` : ""}`;
+  const tip = `${f.a.name} · ${f.p.loose ? "loose agent" : f.p.name} · on ${f.mach ?? "this computer"}${f.tool ? ` · ${f.tool}` : ""}\n${STATE_EN[f.state]}: ${f.why}${req ? ` · ${reqTxt}${req.reason ? `: ${req.reason}` : ""}` : ""}`;
   const ring = div().absolute().left(-Math.round(g * 0.12)).top(gh - Math.round(g * 0.2)).w(Math.round(g * 1.24)).h(Math.round(g * 0.34)).rounded_full();
   let shadow;
   if (f.state === "working") shadow = ring.bg(alpha(OK, "88")).border_1().border_color(OK).loop("opacity", { from: 0.35, to: 1, period: 1400 });
@@ -450,7 +450,7 @@ function syncStrip(t, past) {
   const days = pastShipsDays();
   return h_flex().id("mp-map-sync").absolute().top(T.sp.lg + T.h.btn + 8).right(T.sp.lg).gap(T.sp.sm).items_center().on_mouse_down("left", stopDown)
     .children(rows.map((r) => h_flex().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(r.ok ? "#0d1410d0" : alpha(BAD, "e6"))
-      .tooltip(r.ok ? `What is running on ${r.machine ?? "this PC"} was read at ${hms(r.at)} (every 3 s)` : `${r.machine ?? "This PC"} could not be read: ${r.err}. Its ships show the last state read at ${hms(r.at)}, not now.`)
+      .tooltip(r.ok ? `What is running on ${r.machine ?? "this computer"} was read at ${hms(r.at)} (every 3 s)` : `${r.machine ?? "This computer"} could not be read: ${r.err}. Its ships show the last state read at ${hms(r.at)}, not now.`)
       .child(div().flex_none().size(6).rounded_full().bg(r.ok ? OK : "#ffffff"))
       .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(r.ok ? `${machineShort(r.machine)} ${hms(r.at)}` : `${machineShort(r.machine)}: not read since ${hms(r.at)}`))))
     .child(h_flex().h(20).px(T.sp.sm).items_center().rounded(T.r.chip).bg("#0d1410d0").tooltip("firstmate's projects, plans, tasks and queue (both homes) are re-read every 60 s")
