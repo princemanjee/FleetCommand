@@ -278,6 +278,51 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(lib.shipCounts(all).waiting).toBe(2);
   });
 
+  it("a project cloned on two machines counts each task once, naming both machines; one spacedock shows its own", () => {
+    const task = (id: string, status: string) => ({
+      id,
+      title: id,
+      status,
+      kind: "task",
+    });
+    const pc = {
+      name: "wipEout",
+      slug: "local:wipEout",
+      fleet: "local",
+      tasks: [task("T1", "blocked"), task("T2", "blocked")],
+    };
+    const mac = {
+      name: "wipEout",
+      slug: "mac:wipEout",
+      fleet: "mac",
+      tasks: [
+        task("T1", "blocked"),
+        task("T2", "blocked"),
+        task("T3", "blocked"),
+      ],
+    };
+    const other = {
+      name: "Other",
+      slug: "mac:Other",
+      fleet: "mac",
+      tasks: [task("T1", "blocked")],
+    };
+    const all = lib.taskSets([pc, mac, other]);
+    expect(
+      all.blocked.map(
+        (b: Mod) => `${b.p.name}:${b.x.id}:${b.holders.join("+")}`,
+      ),
+    ).toEqual([
+      "wipEout:T1:local+mac",
+      "wipEout:T2:local+mac",
+      "wipEout:T3:mac",
+      "Other:T1:mac",
+    ]);
+    expect(lib.taskSets([mac]).blocked).toHaveLength(3);
+    expect(src("mapview.js")).toContain("taskSets([fpB]).blocked");
+    expect(src("mailbox.js")).toContain("seenTasks.has(taskKey(proj, x))");
+  });
+
   it("a terminal that ended is no longer live, before fleetctl's next answer", async () => {
     setTerminalsList([
       { address: "t1", state: "finished", status: "", agent: "claude-code" },
@@ -324,5 +369,75 @@ describe("every running agent in FleetView (plan task 159)", () => {
     );
     expect(lib.storePaused()).toBe(false);
     resetWindowState();
+  });
+});
+
+describe("screens count what fleetctl holds (plan task 156)", () => {
+  it("the Overview and the Tasks chips count Tasks only, never a blocked or finished Planet", () => {
+    const ws = src("workspace.js");
+    expect(ws).toContain("const only = p.tasks.filter((x) => !isPlanet(x));");
+    expect(ws).toContain(
+      'const blocked = only.filter((x) => x.status === "blocked").length;',
+    );
+    expect(ws).toContain("const n = planTasks.filter(fn).length;");
+  });
+
+  it("the Plan tab keeps one state per spacedock, builds from its snapshot and asks its own fleet", async () => {
+    const plan: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "planview.js")).href
+    );
+    const asked: string[][] = [];
+    setExecHandler(
+      async (_c, args = []) => {
+        asked.push(args.map(String));
+        return { code: 0, stdout: "{}", stderr: "" };
+      },
+      { raw: true },
+    );
+    const mac = {
+      slug: "mac:ToolManager",
+      fleet: "mac",
+      path: "/Users/me/ToolManager",
+      planItems: [{ id: "P1", level: "epic", title: "E", status: "todo" }],
+    };
+    const r = await plan.loadPlan(mac, {});
+    expect(r.error).toBeNull();
+    expect(r.model).toBeTruthy();
+    // The rows came from the snapshot; only the level names were asked, of the Mac's fleet.
+    expect(asked).toHaveLength(1);
+    expect(
+      asked[0]?.slice(
+        asked[0].indexOf("--fleet"),
+        asked[0].indexOf("--fleet") + 2,
+      ),
+    ).toEqual(["--fleet", "mac"]);
+    expect(asked[0]).toContain("export");
+    expect(src("planview.js")).toContain("host.planStates ??= {}");
+  });
+});
+
+describe("Dashboard tokens are fleetctl's usage (plan task 156)", () => {
+  it("sums every kind of token per day and provider, as `fleetctl usage --json` reports them", async () => {
+    const dash: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "dashboard.js")).href
+    );
+    const days = dash.usageDays({
+      days: [
+        {
+          day: "2026-11-20",
+          agents: {
+            claude: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+          },
+        },
+        {
+          day: "2026-11-21",
+          agents: { claude: { input: 10 }, codex: { output: 5 } },
+        },
+      ],
+    });
+    expect(days).toEqual({
+      "2026-11-20": { claude: 10, codex: 0 },
+      "2026-11-21": { claude: 10, codex: 5 },
+    });
   });
 });

@@ -5,7 +5,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { exec } from "herdr";
 import { T } from "./tokens.js";
-import { hp, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
+import { fleetctlFor, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import {
   STATUSES, buildPlanModel, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
@@ -14,26 +14,43 @@ import {
 
 const PANEL_TABS = [["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
-const state = (host) => (host.planState ??= { model: null, loading: false, error: null, open: new Set(), scope: null, sel: null, tab: "chat", panel: {} });
+// One state per spacedock (plan task 156: one state for every spacedock showed the first one's plan, or its
+// error, on all the others).
+const state = (host, p) => {
+  const all = (host.planStates ??= {});
+  return (all[p?.slug ?? ""] ??= { model: null, rows: null, labels: null, loading: false, error: null, open: new Set(), scope: null, sel: null, tab: "chat", panel: {} });
+};
+// fleetctl for this spacedock's own fleet (a spacedock on the Mac is read there, not on this computer).
+const fc = (p, [positional, options], timeout) => fleetctlFor(p?.fleet, positional, options, timeout);
 
-// Read the plan: the rows (`plan ls --json`) and the level names (`plan export`).
-export async function loadPlan(root) {
-  const [lp, lo] = [planListCall(root), planLabelsCall(root)];
-  const rows = await hp(lp[0], lp[1]);
-  if (!rows.ok) return { error: rows.err || "No plan", model: null };
-  const labels = await hp(lo[0], lo[1]);
-  return { error: null, model: buildPlanModel(rows.json ?? [], labelsFromExport(labels.ok ? labels.out : "")) };
+// Read the plan: the rows (the spacedock's snapshot already holds them: no program; else `plan ls --json`) and
+// the level names (`plan export`, once per spacedock).
+export async function loadPlan(p, s = {}) {
+  let rows = Array.isArray(p?.planItems) ? p.planItems : null;
+  if (!rows) {
+    const r = await fc(p, planListCall(rootOf(p)));
+    if (!r.ok) return { error: r.err || "No plan", model: null, labels: s.labels ?? null };
+    rows = r.json ?? [];
+  }
+  let labels = s.labels ?? null;
+  if (!labels) {
+    const r = await fc(p, planLabelsCall(rootOf(p)));
+    labels = labelsFromExport(r.ok ? r.out : "");
+  }
+  return { error: null, model: buildPlanModel(rows, labels), labels, rows };
 }
 
 export function reloadPlan(host, p, cx) {
-  const s = state(host);
+  const s = state(host, p);
   if (s.loading) return;
   s.loading = true;
   cx.spawn(async (cx) => {
-    const r = await loadPlan(rootOf(p));
+    const r = await loadPlan(p, s);
     s.loading = false;
     s.error = r.error;
     s.model = r.model;
+    s.labels = r.labels;
+    s.rows = p?.planItems ?? null;
     if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
     cx.notify();
   });
@@ -86,15 +103,15 @@ function board(host, t, p, s) {
 // ---------------------------------------------------------------- task panel
 function runPanel(host, p, key, fn) {
   return (_e, cx) => cx.spawn(async (cx) => {
-    const st = state(host).panel;
+    const st = state(host, p).panel;
     st[key] = { busy: true };
     cx.notify();
     st[key] = await fn();
     cx.notify();
   });
 }
-const call = async ([positional, options]) => {
-  const r = await hp(positional, options, 90000);
+const call = async (p, c) => {
+  const r = await fc(p, c, 90000);
   return r.ok ? { text: r.out || "done" } : { error: r.err };
 };
 
@@ -113,7 +130,7 @@ function panelBody(host, t, p, s, x) {
       const text = s.input.value().trim();
       if (!text) return;
       cx.spawn(async (cx) => {
-        const r = await hp(...chatCall(x.id, text, root));
+        const r = await fc(p, chatCall(x.id, text, root));
         if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message queued for ${x.id}`, "success"); } else toast("Not sent", r.err, "error");
         cx.notify();
       });
@@ -124,7 +141,7 @@ function panelBody(host, t, p, s, x) {
   }
   if (s.tab === "diff") {
     const load = runPanel(host, p, "diff", async () => {
-      const rows = await hp(...berthListCall(root));
+      const rows = await fc(p, berthListCall(root));
       const berth = rows.ok ? berthOf(rows.json, x.id) : null;
       const args = diffArgs(berth, null);
       if (!args) return { error: "This task has no isolated copy yet." };
@@ -135,9 +152,9 @@ function panelBody(host, t, p, s, x) {
   }
   if (s.tab === "terminal") {
     const load = runPanel(host, p, "terminal", async () => {
-      const rows = await hp(...berthListCall(root));
+      const rows = await fc(p, berthListCall(root));
       const berth = rows.ok ? berthOf(rows.json, x.id) : null;
-      const agents = await hp(...agentListCall());
+      const agents = await fc(p, agentListCall());
       if (!agents.ok) return { error: agents.err };
       const a = terminalOf(agents.json, x.id, berth);
       return a ? { text: `${a.name ?? a.class} · ${a.state}${a.cwd ? ` · ${a.cwd}` : ""}\naddress ${a.address}` } : { error: "No Commander is running on this task." };
@@ -146,7 +163,7 @@ function panelBody(host, t, p, s, x) {
   }
   // merge: needs a second click so it never lands by accident
   const armed = st.mergeArmed === x.id;
-  const merge = runPanel(host, p, "merge", async () => { st.mergeArmed = null; return call(mergeCall(x.id, root)); });
+  const merge = runPanel(host, p, "merge", async () => { st.mergeArmed = null; return call(p, mergeCall(x.id, root)); });
   const arm = (_e, cx) => { st.mergeArmed = x.id; cx.notify(); };
   return v_flex().gap(T.sp.md)
     .child(div().text_size(T.text.xs).text_color(t.dim).child("Merges this task's branch into its Ship's branch. Run it only after the Fleet Admiral has said to."))
@@ -169,7 +186,9 @@ function taskPanelView(host, t, p, s, x) {
 
 // ---------------------------------------------------------------- the tab
 export function planTab(host, t, p, cx) {
-  const s = state(host);
+  const s = state(host, p);
+  // A newer snapshot of the spacedock: the plan is built again from it (no program).
+  if (s.model && s.labels && Array.isArray(p?.planItems) && s.rows !== p.planItems) { s.model = buildPlanModel(p.planItems, s.labels); s.rows = p.planItems; }
   if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
   if (!s.model) {
     return emptyLine(t, "mp-plan-empty", s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);

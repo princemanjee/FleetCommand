@@ -152,7 +152,10 @@ export function planTree(t, items, ns, labels = null) {
   const count = (x) => {
     const c = kids.get(x.id) ?? [];
     let r;
-    if (x.level === "task" || !c.length) r = { n: 1, d: x.status === "done" ? 1 : 0 };
+    // Tasks are what is counted; an Epic, Feature or Sprint with no Task under it adds none (plan task 156:
+    // an empty Ship made "134 of 142 tasks done" for 141 Tasks).
+    if (x.level === "task") r = { n: 1, d: x.status === "done" ? 1 : 0 };
+    else if (!c.length) r = { n: 0, d: 0 };
     else r = c.map(count).reduce((s, y) => ({ n: s.n + y.n, d: s.d + y.d }), { n: 0, d: 0 });
     roll.set(x.id, r);
     return r;
@@ -353,7 +356,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
 
   return v_flex().gap(T.sp.lg)
     .child(h_flex().gap(T.sp.lg).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} targets destroyed`))
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${done} of ${allTasks.length} tasks done`))
       .child(div().text_size(T.text.sm).font_medium().text_color(nBlk ? BLK : t.dim).child(nBlk ? `${nBlk} blocked, waiting on you${held.length ? ` (${nBlk - held.length} in this plan, ${held.length} held by firstmate)` : ""}` : "Nothing blocked"))
       .when(Boolean(extra?.readAt), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`read ${extra.readAt}${extra.src ? ` \u00b7 ${extra.src}` : ""}`)))
       .child(div().text_size(T.text.sm).font_medium().text_color(attacked.length ? ATTACK : t.dim).child(attacked.length ? `${attacked.length} under attack now` : "Nothing under attack right now"))
