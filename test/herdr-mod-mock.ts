@@ -61,6 +61,10 @@ export const writeTextFileCalls: Array<{
 
 export function setExecHandler(fn: ExecHandler): void {
   currentExecHandler = fn;
+  // A new fake program means new answers: drop what the mod kept from the old one (plan task 152).
+  const reads = (globalThis as { __fvReads?: { cache: Map<string, unknown> } })
+    .__fvReads;
+  reads?.cache.clear();
 }
 
 export function setReadTextFileHandler(fn: ReadTextFileHandler): void {
@@ -193,7 +197,8 @@ mock.module("herdr", () => ({
   notify: (payload: Record<string, unknown>) => {
     notifyCalls.push(payload);
   },
-  watchFolder: async () => [],
+  // A real folder watch waits for a change; one that answers at once would spin the mod's watch loop.
+  watchFolder: () => new Promise<string[]>(() => {}),
   hc: (args: string[]) => currentHcHandler(args),
   layout: () => ({}),
   theme: () => ({

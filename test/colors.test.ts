@@ -557,6 +557,8 @@ describe("FleetView colour setting and panel independence", () => {
     palette.runCommand("colors:lcars");
     expect(secrets.currentBridgeColour()).toBe("lcars");
 
+    // At most two fleetctl programs are alive at once (plan task 152): the later calls wait their turn.
+    await new Promise((r) => setTimeout(r, 0));
     // Persistence calls pass --no-apply so the UI does not double-invoke herdr-app.
     expect(cliCalls).toContainEqual(["colors", "nightdrive", "--no-apply"]);
     expect(cliCalls).toContainEqual(["colors", "lcars", "--no-apply"]);

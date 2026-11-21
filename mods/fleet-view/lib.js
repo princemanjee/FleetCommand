@@ -4,6 +4,7 @@ import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
 import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, agents, spaces, panes, run, notify, watchFolder, hc, layout, machines as herdrMachineStates, terminals } from "herdr";
+import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "fs/promises";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -66,7 +67,27 @@ export function fleetctlProblemText(problem = FB.problem) {
 // Runs fleetctl with an argument list; notes on screen when it cannot be started.
 // The call starts at once. Until fleetctl.json has been read, "fleetctl" on the PATH is tried; if that
 // cannot start, the call waits for the file and runs again with the program it names.
-export async function execFleetctl(args, options) {
+// Plan task 152: never more than MAX_ALIVE fleetctl programs alive at once, whoever asks; the rest wait their turn.
+export const MAX_ALIVE = 2;
+const SLOTS = (globalThis.__fvSlots ??= { alive: 0, peak: 0, queue: [] });
+export const fleetctlAlive = () => ({ alive: SLOTS.alive, peak: SLOTS.peak, waiting: SLOTS.queue.length });
+export function resetAlivePeak() { SLOTS.peak = SLOTS.alive; }
+function giveSlot() {
+  const next = SLOTS.queue.shift();
+  if (next) next(); // the slot passes straight on
+  else SLOTS.alive--;
+}
+// A free slot starts the program at once (in the same tick); only a call that has to wait is deferred.
+export function execFleetctl(args, options) {
+  const run = () => execFleetctlNow(args, options).finally(giveSlot);
+  if (SLOTS.alive < MAX_ALIVE) {
+    SLOTS.alive++;
+    SLOTS.peak = Math.max(SLOTS.peak, SLOTS.alive);
+    return run();
+  }
+  return new Promise((go) => SLOTS.queue.push(go)).then(() => { SLOTS.peak = Math.max(SLOTS.peak, SLOTS.alive); return run(); });
+}
+async function execFleetctlNow(args, options) {
   const read = primeFleetctl();
   const known = Boolean(FB.read);
   const run1 = () => exec(fleetctlBin(), fleetctlArgv(args), options);
@@ -453,10 +474,59 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
   }
   return last;
 }
+// Plan task 152: a read-only call is shared while it is in flight and its answer is kept for READ_TTL ms,
+// so many screens asking for the same thing start one fleetctl program, not one each. Anything that
+// can change state is never cached and drops every kept answer.
+export const READ_TTL = 4000;
+const RC = (globalThis.__fvReads ??= { cache: new Map(), flight: new Map(), last: new Map(), started: 0, changed: 0 });
+const READ_ONLY = [
+  ["screen", "snapshot"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
+  ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
+  ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
+  ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
+  ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["limits"], ["watch", "supervisor"],
+  ["mr", "show"], ["worktree", "diff"], ["bearings"],
+];
+export function isReadCall(positional) {
+  const p = (positional ?? []).map(String);
+  const i = p[0] === "--fleet" ? 2 : 0;
+  return READ_ONLY.some((r) => r.every((w, k) => p[i + k] === w));
+}
+export const fleetctlStarts = () => RC.started;
+export function resetReads() { RC.cache.clear(); RC.flight.clear(); RC.last.clear(); RC.started = 0; RC.changed = 0; }
+// An event says something changed: answers older than `minAge` ms are dropped (a burst of events does not
+// drop an answer that was only just read).
+export function dropReads(minAge = 1500) {
+  const now = Date.now();
+  for (const [k, v] of RC.cache) if (now - v.at >= minAge) RC.cache.delete(k);
+}
 async function runFleetctl(positional, options, timeout, input) {
+  if (input !== undefined || !isReadCall(positional)) {
+    RC.cache.clear();
+    RC.changed++;
+    return runFleetctlNow(positional, options, timeout, input);
+  }
+  const key = JSON.stringify([positional, options ?? {}]);
+  const kept = RC.cache.get(key);
+  if (kept && Date.now() - kept.at < READ_TTL) return kept.r;
+  let p = RC.flight.get(key);
+  if (!p) {
+    p = runFleetctlNow(positional, options, timeout, input)
+      .then((r) => {
+        RC.cache.set(key, { at: Date.now(), r }); // a failure is kept too: a refused or failing call is not retried by every screen
+        if (r.ok && RC.last.get(key) !== r.out) { RC.last.set(key, r.out); RC.changed++; } // an answer that differs: something changed
+        return r;
+      })
+      .finally(() => RC.flight.delete(key));
+    RC.flight.set(key, p);
+  }
+  return p;
+}
+async function runFleetctlNow(positional, options, timeout, input) {
   const missing = engineMissing(positional);
   if (missing) return missing;
   const args = buildEngineArgs(positional, options);
+  RC.started++;
   try {
     const r = await execFleetctl(args, input === undefined ? { timeout } : { timeout, stdin: String(input) });
     return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
@@ -1460,20 +1530,27 @@ export async function loadProject(slug) {
   }
   if (!sd) return null;
   const fleet = sd.fleet;
-  const extra = (cmd, key, rootOpt) =>
+  // One fleetctl program per spacedock answers everything a refresh needs (plan task 152). A fleet whose
+  // fleetctl is older than `screen snapshot` is asked with the single commands instead.
+  const snap = sd.path ? await fleetctlFor(fleet, ["screen", "snapshot"], { json: true, root: sd.path, name: sd.name }, 30000).catch(() => ({ ok: false, json: null })) : { ok: false, json: null };
+  const S = snap.ok && snap.json && typeof snap.json === "object" && "plan" in snap.json ? snap.json : null;
+  const part = (k) => ({ ok: S ? S[k] != null : false, json: S ? S[k] : null });
+  const extra = (cmd, rootOpt) =>
     sd.path ? fleetctlFor(fleet, cmd, { json: true, [rootOpt]: sd.path }, 20000).catch(() => ({ ok: false, json: null })) : Promise.resolve({ ok: false, json: null });
-  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes, resvRes] = await Promise.all([
-    sd.path ? fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000) : Promise.resolve({ ok: false, json: null }),
-    fleetctlFor(fleet, ["spacedock", "show", sd.name], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
-    fleetctlFor(fleet, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
-    extra(["ship", "ls"], "ships", "repo"),
-    extra(["berth", "ls"], "berths", "repo"),
-    extra(["hold", "list"], "holds", "root"),
-    extra(["plan", "health"], "health", "root"),
-    extra(["fighter", "reservations"], "reservations", "repo"),
-  ]);
+  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes, resvRes] = S
+    ? [part("plan"), part("show"), part("agents"), part("ships"), part("berths"), part("holds"), part("health"), part("reservations")]
+    : await Promise.all([
+      sd.path ? fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000) : Promise.resolve({ ok: false, json: null }),
+      fleetctlFor(fleet, ["spacedock", "show", sd.name], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
+      fleetctlFor(fleet, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
+      extra(["ship", "ls"], "repo"),
+      extra(["berth", "ls"], "repo"),
+      extra(["hold", "list"], "root"),
+      extra(["plan", "health"], "root"),
+      extra(["fighter", "reservations"], "repo"),
+    ]);
   let rawPlan = planRes.ok && Array.isArray(planRes.json) ? planRes.json : null;
-  if (rawPlan === null && sd.path) {
+  if (rawPlan === null && sd.path && !S) {
     const taskRes = await fleetctlFor(fleet, ["task", "list"], { json: true, root: sd.path }, 20000).catch(() => ({ ok: false, json: null }));
     if (taskRes.ok && Array.isArray(taskRes.json)) rawPlan = taskRes.json;
   }
@@ -1595,20 +1672,45 @@ function herdrChanged() {
   }
   return WATCH.p;
 }
-// Reload now, every `every` ms and after changes under the fleet home (a burst of writes = one reload).
-// `key` names the view (one per window): a newer build's view supersedes the old one's loops.
+// A hidden app window (not the active one) reads nothing on screen timers.
+export function windowHidden() { try { return herdrApp.window?.().active === false; } catch { return false; } }
+// Decides, for one timer, whether this tick should read: while the window is hidden at most every
+// `hiddenEvery` ms (0 = never); otherwise every tick while answers keep changing and, after three quiet
+// reads in a row, every 2x, 4x, then 8x the base interval. An event (`woke`) or a changed answer ends the quiet.
+export function idleGate(every, hiddenEvery = 0, now = () => Date.now()) {
+  let seen = RC.changed, quiet = 0, lastRun = now(); // a timer made now first reads at its first interval
+  const gate = () => {
+    const t = now();
+    if (RC.changed !== seen) { seen = RC.changed; quiet = 0; }
+    const hidden = windowHidden();
+    if (hidden && !hiddenEvery) return false; // a hidden window reads nothing
+    const wait = hidden ? hiddenEvery : every * Math.min(8, 2 ** Math.floor(quiet / 3)) * 0.9;
+    if (t - lastRun < wait) return false;
+    lastRun = t;
+    quiet++;
+    return true;
+  };
+  gate.woke = () => { quiet = 0; seen = RC.changed; };
+  gate.due = () => { lastRun = -Infinity; }; // the first read was skipped: the next tick reads
+  return gate;
+}
+// Reload now, every `every` ms (backing off while nothing changes) and after changes under the fleet home
+// (a burst of writes = one reload). `key` names the view (one per window): a newer build's view supersedes
+// the old one's loops. `shown()` false = a hidden screen reads nothing.
 // A reload that returns a Task (cx.spawn) is not started again while the previous one still runs.
-export function watchData(cx, reload, every = 4000, key = null) {
+export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
   const alive = key ? claimJob(`watch:${key}`) : () => true;
   let last = null, lastAt = 0;
+  const gate = idleGate(every);
   const go = (cx) => {
+    if (shown && !shown()) return; // a hidden screen reads nothing (plan task 152)
     if (last && typeof last.is_done === "function" && !last.is_done() && Date.now() - lastAt < 60000) return;
     lastAt = Date.now();
     last = reload(cx);
   };
-  go(cx);
-  repeat(cx, every, go, alive);
+  if (!windowHidden() && (!shown || shown())) { gate(); go(cx); } else gate.due();
+  repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
   cx.spawn(async (cx) => {
     let at = 0;
     for (;;) {
@@ -1617,6 +1719,9 @@ export function watchData(cx, reload, every = 4000, key = null) {
       await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
       if (!alive()) return;
       at = Date.now();
+      if (windowHidden()) continue;
+      dropReads();
+      gate.woke();
       go(cx);
     }
   });
