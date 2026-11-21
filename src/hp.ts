@@ -3,8 +3,14 @@
 // `hp task list --json` and `fleetctl task list --json` print the same output. Commands that are
 // the same in both (task, plan, agent, secret set ...) pass through unchanged; `docs/verb-map.md`
 // lists the ones that differ, and the renames that are plain word swaps are the table below.
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { basename, delimiter, dirname } from "node:path";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, delimiter, dirname, resolve } from "node:path";
 import { joinPath, type Platform } from "./paths.ts";
 
 type Rewrite = (rest: string[]) => string[];
@@ -112,25 +118,80 @@ export interface HpDeps {
   platform?: Platform;
   /** The folder fleetctl is in, for `install` (the binary's folder). */
   binDir?: string;
+  /** The full path of the running fleetctl program, which the shims are made to run. */
+  exePath?: string;
   pathEnv?: string;
 }
 
-/** The two shims: `hp.cmd` for cmd and PowerShell, `hp` for Bash and Zsh (Git Bash included). */
-export function shimFiles(): { name: string; mode: number; text: string }[] {
+/** A path as one cmd.exe word: quoted, with `%` doubled so the batch file does not expand it. */
+function cmdQuote(p: string): string {
+  return `"${p.replaceAll("%", "%%")}"`;
+}
+
+/** A path as one POSIX shell word: single-quoted, with each embedded `'` closed and escaped. */
+function shQuote(p: string): string {
+  return `'${p.replaceAll("'", String.raw`'\''`)}'`;
+}
+
+/**
+ * The two shims: `hp.cmd` for cmd and PowerShell, `hp` for Bash and Zsh (Git Bash included).
+ * `exePath` is the full path of the fleetctl program that installs them; each shim runs that
+ * program first, whatever its file name, and falls back to the usual names beside the shim.
+ */
+export function shimFiles(
+  exePath?: string,
+): { name: string; mode: number; text: string }[] {
+  const cmdExe = exePath === undefined ? undefined : cmdQuote(exePath);
+  const shExe = exePath === undefined ? undefined : shQuote(exePath);
+  // cmd reads a batch file in the console code page, so a non-ASCII path needs UTF-8 first.
+  const nonAscii =
+    exePath !== undefined &&
+    [...exePath].some((c) => (c.codePointAt(0) ?? 0) > 127);
   return [
     {
       name: "hp.cmd",
       mode: 0o644,
-      text: '@echo off\r\n"%~dp0fleetctl.exe" hp %*\r\nexit /b %errorlevel%\r\n',
+      text:
+        "@echo off\r\n" +
+        (nonAscii ? "chcp 65001 >nul\r\n" : "") +
+        (cmdExe === undefined ? "" : `if exist ${cmdExe} goto :rec\r\n`) +
+        'if exist "%~dp0fleetctl.exe" goto :exe\r\n' +
+        'if exist "%~dp0fleetctl-windows-x64.exe" goto :win\r\n' +
+        "fleetctl hp %*\r\n" +
+        "exit /b %errorlevel%\r\n" +
+        ":exe\r\n" +
+        '"%~dp0fleetctl.exe" hp %*\r\n' +
+        "exit /b %errorlevel%\r\n" +
+        ":win\r\n" +
+        '"%~dp0fleetctl-windows-x64.exe" hp %*\r\n' +
+        "exit /b %errorlevel%\r\n" +
+        (cmdExe === undefined
+          ? ""
+          : `:rec\r\n${cmdExe} hp %*\r\nexit /b %errorlevel%\r\n`),
     },
     {
       name: "hp",
       mode: 0o755,
       text:
-        '#!/bin/sh\nd=$(dirname "$0")\nif [ -x "$d/fleetctl" ]; then exec "$d/fleetctl" hp "$@"; fi\n' +
-        'if [ -x "$d/fleetctl.exe" ]; then exec "$d/fleetctl.exe" hp "$@"; fi\nexec fleetctl hp "$@"\n',
+        '#!/bin/sh\nd=$(dirname "$0")\n' +
+        (shExe === undefined
+          ? ""
+          : `if [ -x ${shExe} ]; then exec ${shExe} hp "$@"; fi\n`) +
+        'if [ -x "$d/fleetctl" ]; then exec "$d/fleetctl" hp "$@"; fi\n' +
+        'if [ -x "$d/fleetctl.exe" ]; then exec "$d/fleetctl.exe" hp "$@"; fi\n' +
+        'if [ -x "$d/fleetctl-windows-x64.exe" ]; then exec "$d/fleetctl-windows-x64.exe" hp "$@"; fi\n' +
+        'if [ -x "$d/fleetctl-macos-arm64" ]; then exec "$d/fleetctl-macos-arm64" hp "$@"; fi\n' +
+        'exec fleetctl hp "$@"\n',
     },
   ];
+}
+
+/** Why `dir` cannot receive the shims, or undefined when it is (or can be made) a folder. */
+function folderProblem(dir: string): string | undefined {
+  if (!existsSync(dir)) return undefined;
+  return statSync(dir).isDirectory()
+    ? undefined
+    : `${dir} exists and is not a folder; pass --dir <folder>`;
 }
 
 export function installHp(
@@ -138,9 +199,26 @@ export function installHp(
   pathEnv: string,
   platform: Platform,
   out: (l: string) => void,
+  mkdir: (p: string, opts: { recursive: true }) => unknown = mkdirSync,
+  exePath?: string,
 ): void {
-  mkdirSync(dir, { recursive: true });
-  for (const s of shimFiles()) {
+  const problem = folderProblem(dir);
+  if (problem !== undefined)
+    throw new HpRefusal(`fleetctl hp install: ${problem}`);
+  if (!existsSync(dir)) {
+    try {
+      mkdir(resolve(dir), { recursive: true });
+    } catch (e) {
+      // Something made it first, or the platform reports a relative existing folder as EEXIST: a folder is fine.
+      if (
+        (e as NodeJS.ErrnoException).code !== "EEXIST" ||
+        folderProblem(dir) !== undefined ||
+        !existsSync(dir)
+      )
+        throw e;
+    }
+  }
+  for (const s of shimFiles(exePath)) {
     const file = joinPath({ platform }, dir, s.name);
     writeFileSync(file, s.text);
     chmodSync(file, s.mode);
@@ -186,12 +264,22 @@ export async function runHpCommand(
       );
       return 1;
     }
-    installHp(
-      dir,
-      deps.pathEnv ?? process.env.PATH ?? "",
-      deps.platform ?? (process.platform as Platform),
-      deps.out,
-    );
+    try {
+      installHp(
+        dir,
+        deps.pathEnv ?? process.env.PATH ?? "",
+        deps.platform ?? (process.platform as Platform),
+        deps.out,
+        undefined,
+        deps.exePath,
+      );
+    } catch (e) {
+      if (e instanceof HpRefusal) {
+        deps.err(e.message);
+        return 1;
+      }
+      throw e;
+    }
     return 0;
   }
   let mapped: string[];
