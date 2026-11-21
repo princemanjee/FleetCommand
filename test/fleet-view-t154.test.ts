@@ -180,8 +180,11 @@ describe("two copies of one screen, one per layout (task 154)", () => {
     expect(timers.filter((t) => t.cancelled)).toHaveLength(0);
     // A saved file loads a new build of the module (its first line marks itself the newest build): the old
     // build's loops end at their next tick.
-    (globalThis as { __fvBuildNow?: unknown }).__fvBuildNow = {};
+    const g = globalThis as { __fvBuildNow?: unknown };
+    const current = g.__fvBuildNow;
+    g.__fvBuildNow = {};
     for (const t of timers) t.fn(cx);
+    g.__fvBuildNow = current; // other test files in this process still hold the build they imported
     expect(timers.map((t) => t.cancelled)).toEqual(timers.map(() => true));
   });
 });
