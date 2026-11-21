@@ -20,6 +20,27 @@ export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2
 export const shieldPct = (s) => (s?.shield_usd > 0 ? Math.min(100, Math.round((100 * s.spent_usd) / s.shield_usd)) : 0);
 export const shieldColor = (pct) => (pct >= 90 ? BAD : pct >= 70 ? WARN : OK);
 
+// A failed read, told apart from the error fleetctl prints (src/spend.ts owns the wording):
+// the service is down, the read is not authorised, or something else.
+export const spendCase = (text) =>
+  String(text ?? "").includes("not authorised") ? "unauthorised"
+  : String(text ?? "").includes("not reachable") ? "down"
+  : "error";
+// The heading of the banner: the case names it.
+export const spendErrorTitle = (err) =>
+  spendCase(err) === "unauthorised" ? "Not authorised to read usage"
+  : spendCase(err) === "down" ? "StarFleet Command is down"
+  : "Spend could not be read";
+// The body of the banner: the error fleetctl printed, which carries what to run.
+export const spendBannerText = (err) => String(err ?? "");
+export const spendBanner = (t, err) =>
+  card(t, "mp-sp-err")
+    .child(cardHeader(t, spendErrorTitle(err), null, "Spend cannot be read"))
+    .child(empty(t, spendBannerText(err)));
+// The big number of the total card: dollars, or the plain word for an empty day.
+export const spendTotalText = (panel) =>
+  panel.total.requests > 0 ? usd(panel.total.cost_usd) : "No spend yet today";
+
 function refresh(cx) {
   S.loading = true;
   const sel = selectedFleet();
@@ -91,17 +112,19 @@ export function spendView(ws, t, cx) {
   if (!S.loading && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
   const p = S.panel;
   const bar = fleetBar(t, cx, "mp-sp-fleet");
-  if (!p) return v_flex().gap(12).child(bar).child(S.err ? empty(t, `Spend could not be read: ${S.err}`) : skeleton(t, 6));
+  if (!p) return v_flex().gap(12).child(bar).child(S.err ? spendBanner(t, S.err) : skeleton(t, 6));
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(S.by === k ? t.surface : "#00000000").text_color(S.by === k ? t.foreground : t.muted)
     .on_click((_e, cx) => { S.by = k; cx.notify(); }).child(label);
   const groups = p.by[S.by] ?? [];
   return v_flex().gap(12)
     .child(bar)
-    .when(Boolean(S.err), (e) => e.child(empty(t, `Spend could not be read: ${S.err}`)))
+    .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
     .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
-        .child(div().text_size(T.text.xl).font_semibold().child(usd(p.total.cost_usd)))
+        .child(p.total.requests > 0
+          ? div().text_size(T.text.xl).font_semibold().child(spendTotalText(p))
+          : div().text_size(T.text.xl).font_semibold().text_color(t.dim).child(spendTotalText(p)))
         .child(div().text_size(T.text.sm).text_color(t.dim).child(`${p.total.requests} request${p.total.requests === 1 ? "" : "s"} · ${fmtTok(p.total.input)} in · ${fmtTok(p.total.output)} out`
           + (p.total.local_requests ? ` · ${p.total.local_requests} local, not priced` : "")))))
     .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))

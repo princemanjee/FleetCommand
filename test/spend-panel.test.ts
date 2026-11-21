@@ -18,7 +18,7 @@ import { commission } from "../src/commission.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { addItem } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
-import { runSpendCommand } from "../src/spend.ts";
+import { NOT_AUTHORIZED_MESSAGE, runSpendCommand } from "../src/spend.ts";
 import {
   agentOfEntry,
   buildSpendPanel,
@@ -292,5 +292,75 @@ describe("spend panel", () => {
   test("a bad option is refused", async () => {
     const r = await run(runSpendPanelCommand, ["--nope"]);
     expect(r.code).toBe(1);
+  });
+
+  test("a 401 is answered as not authorised, with the setup command, in the JSON the page reads", async () => {
+    const auth = createServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.statusCode = 401;
+      res.end(JSON.stringify({ error: "unauthorized" }));
+    });
+    await new Promise<void>((resolve) =>
+      auth.listen(0, "127.0.0.1", () => resolve()),
+    );
+    const ref = `http://127.0.0.1:${(auth.address() as { port: number }).port}`;
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await runSpendPanelCommand(["--json", "--url", ref], {
+        ...common,
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+      });
+      expect(code).toBe(1);
+      // The line the page reads, and the JSON it is answered with, say the same words.
+      expect(err.join("\n")).toBe(
+        `fleetctl spend panel: ${NOT_AUTHORIZED_MESSAGE}`,
+      );
+      const body = JSON.parse(out[0] as string);
+      expect(body.status).toBe("unauthorised");
+      expect(body.day).toBe(DAY);
+      expect(body.message).toContain(
+        "StarFleet Command is running but FleetCommand is not authorised to read usage",
+      );
+      expect(body.message).toBe(NOT_AUTHORIZED_MESSAGE);
+      expect(body.error.message).toBe(NOT_AUTHORIZED_MESSAGE);
+    } finally {
+      auth.closeAllConnections();
+      auth.close();
+    }
+  });
+
+  test("a service that does not answer is answered as down, with the start command", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runSpendPanelCommand(["--json", "--url", url], {
+      ...common,
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      fetch: (async () => {
+        throw new Error("Unable to connect");
+      }) as unknown as typeof fetch,
+    });
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("StarFleet Command is not reachable");
+    const body = JSON.parse(out[0] as string);
+    expect(body.status).toBe("down");
+    expect(body.message).toContain("StarFleet Command is not reachable");
+    expect(body.message).toContain("fleetctl route start");
+  });
+
+  test("a day with no requests is an answer, not an error: no spend yet", async () => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runSpendPanelCommand(
+      ["--json", "--date", "2026-11-18", "--url", url],
+      { ...common, out: (l) => out.push(l), err: (l) => err.push(l) },
+    );
+    expect(code).toBe(0);
+    expect(err).toEqual([]);
+    const body = JSON.parse(out[0] as string) as SpendPanel;
+    expect(body.day).toBe("2026-11-18");
+    expect(body.total.requests).toBe(0);
   });
 });

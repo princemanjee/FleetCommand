@@ -46,6 +46,7 @@ import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
 import { runLocalCommand } from "./local-models.ts";
 import { addressForAgent, taskUsage } from "./launch-route.ts";
+import { probeUsageRead, type UsageReadProbe } from "./spend.ts";
 
 export const ROUTE_USAGE =
   "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
@@ -486,6 +487,15 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     }
     probes = await probeAccess(url, { key, fetch: o.fetch });
   }
+  // Whether the usage record answers with the fleet's admin key, when the service answers at all.
+  let usage: UsageReadProbe | null = null;
+  if (health.reachable)
+    usage = await probeUsageRead(url, {
+      ...o.secrets,
+      home: o.home,
+      env: o.env,
+      fetch: o.fetch,
+    });
   // The service's own settings can be read only on the machine that runs it.
   const dataFolder =
     route.transport === "loopback"
@@ -521,6 +531,13 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     access_checks_on: allOn(checks),
     key_accepted: probes?.key_accepted ?? null,
     key_name: keyName,
+    usage:
+      usage ??
+      ({
+        readable: false,
+        status: null,
+        detail: "the service is not reachable",
+      } as UsageReadProbe),
     listens_beyond_loopback: listening,
     providers: await probeAll(
       { home: o.home, env: o.env },
@@ -550,6 +567,9 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
       o.out(
         `  ship key ${keyName}: ${probes.key_accepted ? "accepted" : "refused"}`,
       );
+    o.out(
+      `  usage: ${body.usage.readable ? body.usage.detail : `not readable: ${body.usage.detail}`}`,
+    );
     if (listening === true)
       o.out(
         "  it answers beyond the loopback address; run: fleetctl route harden",

@@ -30,6 +30,23 @@ import { listSecrets, readSecret, type SecretOptions } from "./secret-store.ts";
 
 export const USAGE_PATH = "/api/usage/history";
 export const ANALYTICS_PATH = "/api/usage/analytics";
+
+/** The one command that sets up the read: the admin key from the dashboard into the fleet's secret store. */
+export const USAGE_SETUP_COMMAND = "fleetctl secret set starfleet-admin -";
+/** A 401 or 403 from the usage endpoints, said plainly, with the command that sets it up. */
+export const NOT_AUTHORIZED_MESSAGE =
+  "StarFleet Command is running but FleetCommand is not authorised to read usage; create an admin key in its dashboard, then save it with " +
+  USAGE_SETUP_COMMAND;
+
+/** A 401 or 403 from StarFleet Command: it runs, but FleetCommand holds no key to read its usage record. */
+export class UsageUnauthorizedError extends Error {
+  readonly status: number;
+  constructor(status: number = 401) {
+    super(NOT_AUTHORIZED_MESSAGE);
+    this.name = "UsageUnauthorizedError";
+    this.status = status;
+  }
+}
 export const SPEND_DIMENSIONS = ["spacedock", "ship", "rank", "task"] as const;
 export type SpendDimension = (typeof SPEND_DIMENSIONS)[number];
 export const UNATTRIBUTED = "unattributed";
@@ -310,6 +327,8 @@ async function getJson(
   }
   const body = await res.text();
   if (res.status === 404) return { status: 404, data: null };
+  if (res.status === 401 || res.status === 403)
+    throw new UsageUnauthorizedError(res.status);
   if (!res.ok) throw new Error(`GET ${path} answered ${res.status}`);
   try {
     return { status: res.status, data: body === "" ? {} : JSON.parse(body) };
@@ -389,6 +408,60 @@ export async function readUsageByKey(
   o: ApiOptions = {},
 ): Promise<UsageEntry[]> {
   return readUsage(base, { key, since: period.since, until: period.until }, o);
+}
+
+export interface UsageReadProbe {
+  /** True when the usage endpoints answer a request with the fleet's admin key. */
+  readable: boolean;
+  /** The HTTP status of the request, or null when none was reported. */
+  status: number | null;
+  /** Plain words: what was read, or why not, with the setup command when not authorised. */
+  detail: string;
+}
+
+/** Does the usage record answer with the fleet's admin key? `route status` reports it; it never throws. */
+export async function probeUsageRead(
+  base: string,
+  o: ApiOptions = {},
+): Promise<UsageReadProbe> {
+  let token: string | null = null;
+  try {
+    token = await resolveAdminToken(o);
+  } catch {
+    token = null;
+  }
+  try {
+    await readUsage(base, {}, { ...o, token });
+    return {
+      readable: true,
+      status: 200,
+      detail:
+        token === null
+          ? "readable without an admin key set"
+          : "readable with the admin key",
+    };
+  } catch (e) {
+    if (e instanceof UsageUnauthorizedError)
+      return {
+        readable: false,
+        status: e.status,
+        detail: NOT_AUTHORIZED_MESSAGE,
+      };
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes("answered 404"))
+      return {
+        readable: false,
+        status: 404,
+        detail: "the usage endpoints did not answer (404)",
+      };
+    if (msg.includes("not reachable"))
+      return {
+        readable: false,
+        status: null,
+        detail: "the service is not reachable",
+      };
+    return { readable: false, status: null, detail: msg };
+  }
 }
 
 function entryDedupeKey(e: UsageEntry): string {

@@ -22,6 +22,9 @@ import {
   resolveTarget,
   runRouteCommand,
 } from "../src/route.ts";
+import { ADMIN_SECRET } from "../src/route-sync.ts";
+import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import { NOT_AUTHORIZED_MESSAGE } from "../src/spend.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 setDefaultTimeout(120_000);
@@ -38,6 +41,40 @@ function listen(): Promise<{ server: Server; port: number }> {
     const server = createServer((req, res) => {
       res.statusCode = req.url === "/api/health" ? 200 : 404;
       res.end('{"status":"ok"}');
+    });
+    server.listen(0, "127.0.0.1", () =>
+      resolve({
+        server,
+        port: (server.address() as { port: number }).port,
+      }),
+    );
+  });
+}
+
+// A fake that also serves the usage record: 200 with an empty history, or `authStatus` without the key.
+function listenUsage(
+  authStatus: number,
+  token: string,
+): Promise<{ server: Server; port: number }> {
+  return new Promise((resolve) => {
+    const server = createServer((req, res) => {
+      const u = req.url ?? "/";
+      res.setHeader("content-type", "application/json");
+      if (u === "/api/health") {
+        res.end('{"status":"ok"}');
+        return;
+      }
+      if (u.startsWith("/api/usage/")) {
+        if (req.headers.authorization !== `Bearer ${token}`) {
+          res.statusCode = authStatus;
+          res.end('{"error":"unauthorized"}');
+          return;
+        }
+        res.end('{"history":[]}');
+        return;
+      }
+      res.statusCode = 404;
+      res.end("{}");
     });
     server.listen(0, "127.0.0.1", () =>
       resolve({
@@ -82,6 +119,63 @@ describe("route status", () => {
     expect(down.code).toBe(1);
     expect(down.body.reachable).toBe(false);
     expect(down.body.detail.length).toBeGreaterThan(0);
+  });
+
+  test("says whether the usage record can be read: refused without the key, readable with it", async () => {
+    const token = "route-status-usage-key";
+    const { server, port } = await listenUsage(401, token);
+    const url = `http://127.0.0.1:${port}`;
+    const home = mkdtempSync(join(tmp, "usage-"));
+    const stored = new Map<string, string>();
+    const backend: SecretBackend = {
+      set: async (k, v) => void stored.set(k.name, v),
+      get: async (k) => stored.get(k.name) ?? null,
+      remove: async (k) => stored.delete(k.name),
+    };
+    const opts = {
+      home,
+      secrets: { home, fleetHome: home, backend, env: {} },
+    };
+    try {
+      const out: string[] = [];
+      const code = await runRouteCommand(["status", "--url", url, "--json"], {
+        out: (l) => out.push(l),
+        err: () => {},
+        ...opts,
+      });
+      expect(code).toBe(0);
+      const refused = JSON.parse(out[0] as string);
+      expect(refused.reachable).toBe(true);
+      expect(refused.usage).toEqual({
+        readable: false,
+        status: 401,
+        detail: NOT_AUTHORIZED_MESSAGE,
+      });
+
+      const text: string[] = [];
+      await runRouteCommand(["status", "--url", url], {
+        out: (l) => text.push(l),
+        err: () => {},
+        ...opts,
+      });
+      expect(text.join("\n")).toContain(
+        `usage: not readable: ${NOT_AUTHORIZED_MESSAGE}`,
+      );
+
+      await storeSecret(ADMIN_SECRET, token, opts.secrets);
+      const out2: string[] = [];
+      await runRouteCommand(["status", "--url", url, "--json"], {
+        out: (l) => out2.push(l),
+        err: () => {},
+        ...opts,
+      });
+      expect(JSON.parse(out2[0] as string).usage).toMatchObject({
+        readable: true,
+        status: 200,
+      });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 
   test("an error answer is unreachable and a bad address does not throw", async () => {

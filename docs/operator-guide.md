@@ -335,6 +335,17 @@ fleetctl git --secret github-token -- fetch origin
   fleetctl memory search <star-sector> "<phrase>"
   ```
 
+### Authorising FleetCommand to read usage
+
+`fleetctl spend`, the Spend page, and `fleetctl route status` read StarFleet Command's usage record through its management API, with the secret `starfleet-admin` as the bearer token. Until that secret is set, the service answers 401 and the read is refused:
+
+1. Create an API key in StarFleet Command's dashboard with access to the usage record.
+2. Save it in the fleet's secret store (the key is read from standard input, never typed on a command line):
+   ```sh
+   fleetctl secret set starfleet-admin -
+   ```
+3. Verify with `fleetctl route status`: it reports `usage: readable with the admin key` once the key answers. Until then it, `fleetctl spend`, and the Spend page all say FleetCommand is not authorised to read usage, with this command to fix it.
+
 ---
 
 ## 4. Commanding Another Fleet
