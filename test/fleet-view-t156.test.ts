@@ -333,3 +333,14 @@ describe("Machines search field (t156)", () => {
     expect(vm).not.toContain("cx.spawn(async (cx) => { msInput();");
   });
 });
+
+describe("New Secret hands the value over without standard input (t156)", () => {
+  it("writes it to a file of the app's own and passes --value-file", () => {
+    const sw = src("secretwizard.js");
+    expect(sw).toContain(
+      'hp(["secret", "set", name], { "value-file": file, kind: this.prov.id }, 60000)',
+    );
+    expect(sw).not.toContain('hp(["secret", "set", name, "-"]');
+    expect(sw).toContain('.replace(/^set /, "")');
+  });
+});

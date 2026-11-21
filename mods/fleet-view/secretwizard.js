@@ -3,7 +3,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { theme, closeOverlay, exec } from "herdr";
+import { theme, closeOverlay, exec, appHome, writeTextFile } from "herdr";
 import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, openPath } from "./lib.js";
 import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import { kbd } from "./ide.js";
@@ -149,13 +149,17 @@ export class SecretWizard {
     }
     const raw = String(this.values.value ?? "");
     const value = this.type.secret?.multiline ? raw.replace(/\r\n/g, "\n").trim() : raw.trim();
-    // fleetctl's form: secret set <name> <value|-> [--kind <kind>]; the value is read from standard input.
+    // fleetctl's form: secret set <name> --value-file <path> [--kind <kind>]. Herdr's exec() has no standard
+    // input, so the value goes in a file of the app's own (never on a command line), which fleetctl reads and deletes.
     // Editing with the value left "unchanged": only the sharing changes, the stored value is not set again.
     let real = name;
     if (!(this.p.edit && !value)) {
-      const r = await hp(["secret", "set", name, "-"], { kind: this.prov.id }, 60000, value);
+      const file = `${appHome()}/secret-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`;
+      try { await writeTextFile(file, value, null); } catch (e) { return `Could not hand the value to fleetctl: ${e?.message ?? e}`; }
+      const r = await hp(["secret", "set", name], { "value-file": file, kind: this.prov.id }, 60000);
       if (!r.ok) return r.err;
-      real = r.out.split(/\r?\n/).pop().trim() || name;
+      // fleetctl answers "set <name>"
+      real = r.out.split(/\r?\n/).pop().trim().replace(/^set /, "") || name;
     }
     const had = new Set(this.p.edit?.projects ?? []);
     const failed = [];
