@@ -132,7 +132,14 @@ export async function createTaskInSpacedock(sd, values = {}, extra = {}) {
     assignee: assigneeFor(values.for, sd),
   });
   if (!r.ok) return { ok: false, err: r.err };
-  return { ok: true, id: parseAddedId(r.out), parent: sprint.id, fleet, spacedock: sd.name, path: sd.path, epic: false };
+  const id = parseAddedId(r.out);
+  // The agent picked in the form ("Any" and "Lead" name nobody): the new task is assigned to it.
+  const who = String(values.for ?? "");
+  if (id && who && who !== "team" && !who.startsWith("@") && engineHas("task", "assign")) {
+    const a = await hp(["task", "assign", id], { ...fleetOpts, root: sd.path, for: who });
+    if (!a.ok) return { ok: false, err: `${id} was added, but not assigned to ${who}: ${a.err}` };
+  }
+  return { ok: true, id, parent: sprint.id, fleet, spacedock: sd.name, path: sd.path, epic: false };
 }
 
 // Agents belong to the fleet, not to a spacedock: a name already joined is shared by every spacedock of that fleet.

@@ -19,6 +19,8 @@ export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
        fleetctl spacedock show <name> [--json]
        fleetctl spacedock set <name> [--name NEW] [--desc TEXT] [--status active|paused]
        fleetctl spacedock rm <name|path>   (a spacedock whose folder is gone)
+       fleetctl spacedock attach <sector> [--spacedock NAME]
+       fleetctl spacedock detach <sector> [--spacedock NAME]
 (<name> may be the spacedock's path when two share a name)`;
 
 export const SOURCE_USAGE = `Usage: fleetctl source add <name> [--kind K] [--url U] [--branch B] [--secret S] [--local PATH] [--vm MACHINE:/PATH] [--spacedock NAME]
@@ -37,6 +39,8 @@ interface IO {
 }
 
 class ProjectError extends Error {}
+
+const SECTOR_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** The spacedocks with this name, else the one at this exact path. */
 function matches(name: string): SpacedockRecord[] {
@@ -113,7 +117,11 @@ function showOf(s: SpacedockRecord): ProjectShow {
 export function runProjectCommand(args: string[], io: IO): number {
   const { out, err } = io;
   const sub = args[0];
-  const p = parseArgs(args.slice(1), ["name", "desc", "status"], ["json"]);
+  const p = parseArgs(
+    args.slice(1),
+    ["name", "desc", "status", "spacedock"],
+    ["json"],
+  );
   if (p.error) {
     err(`fleetctl spacedock: ${p.error}`);
     return 1;
@@ -188,6 +196,47 @@ export function runProjectCommand(args: string[], io: IO): number {
       if (status !== undefined) entry.status = status;
       writeSpacedockRegistry(home, entries);
       out("ok");
+      return 0;
+    }
+    if (sub === "attach" || sub === "detach") {
+      // The record of which sectors a spacedock's agents may work on. It names a sector; it
+      // does not add a machine to the core, open a connection or store a credential.
+      const sector = p.positional[0];
+      if (sector === undefined || p.positional.length !== 1)
+        throw new ProjectError("one sector name is needed");
+      if (!SECTOR_NAME.test(sector))
+        throw new ProjectError(
+          `"${sector}" is not a sector name: use letters, digits, ".", "_" and "-"`,
+        );
+      const target = resolveSpacedock(
+        flagString(p.flags, "spacedock"),
+        io.cwd ?? ".",
+      );
+      const home = getFleetHome();
+      const entries = readSpacedockRegistry(home);
+      const entry = entries.find(
+        (e) =>
+          e.name === target.name && normalizePath(e.path, here) === target.path,
+      );
+      if (!entry) throw new ProjectError(`no spacedock named ${target.name}`);
+      const have = Array.isArray(entry.machines) ? entry.machines : [];
+      const on = have.includes(sector);
+      if (sub === "attach") {
+        if (on) {
+          out(`already attached ${sector}`);
+          return 0;
+        }
+        entry.machines = [...have, sector];
+      } else {
+        if (!on) {
+          out(`${sector} was not attached`);
+          return 0;
+        }
+        entry.machines = have.filter((m) => m !== sector);
+        if (entry.machines.length === 0) delete entry.machines;
+      }
+      writeSpacedockRegistry(home, entries);
+      out(`${sub === "attach" ? "attached" : "detached"} ${sector}`);
       return 0;
     }
   } catch (e) {

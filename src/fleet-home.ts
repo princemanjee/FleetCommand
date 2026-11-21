@@ -192,6 +192,8 @@ export interface SpacedockEntry {
   /** Set by `fleetctl spacedock set`. */
   desc?: string;
   status?: "active" | "paused";
+  /** The sectors attached with `fleetctl spacedock attach`, in the order they were attached. */
+  machines?: string[];
 }
 
 export interface SpacedockRecord extends SpacedockEntry {
@@ -294,6 +296,9 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
       registered_at: e.registered_at,
       ...(e.desc !== undefined ? { desc: e.desc } : {}),
       ...(e.status !== undefined ? { status: e.status } : {}),
+      ...(Array.isArray(e.machines) && e.machines.length > 0
+        ? { machines: e.machines.filter((m) => typeof m === "string") }
+        : {}),
       exists: isDir,
       missing: !isDir,
       gone: !isDir,

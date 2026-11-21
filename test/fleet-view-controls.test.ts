@@ -50,15 +50,15 @@ describe("FleetView controls for missing commands (plan task 145, V3r)", () => {
       "vm-edit",
       "vm-sudo",
       "vm-password",
-      "vm-attach",
     ])
       expect(form.openForm && lib.formAvailable(kind)).toBe(false);
+    // Attach and Reassign have a command since plan task P1.SS2.SH1.T2 (test/screen-commands.test.ts).
     for (const kind of [
       "project-new",
       "task-add",
-      "task-assign",
       "agent-new",
       "message",
+      "vm-attach",
     ])
       expect(lib.formAvailable(kind)).toBe(true);
   });
@@ -81,16 +81,12 @@ describe("FleetView controls for missing commands (plan task 145, V3r)", () => {
       ["vm", "sudo"],
       ["vm", "password"],
       ["vm", "rm"],
-      ["project", "attach"],
-      ["project", "detach"],
       ["project", "docs"],
       ["mr", "show"],
-      ["worktree", "diff"],
-      ["task", "note"],
-      ["task", "handoff"],
+      ["worktree", "merge"],
     ].filter(([a, b]) => !lib.engineHas(a, b));
     const bare = ["limits", "maintain"].filter((c) => !lib.engineHas(c));
-    expect(missing.length + bare.length).toBe(14);
+    expect(missing.length + bare.length).toBe(10);
     const offenders: string[] = [];
     for (const name of readdirSync(modDir).filter(
       (f) => f.endsWith(".js") && f !== "lib.js",

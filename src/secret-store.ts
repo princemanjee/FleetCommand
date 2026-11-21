@@ -13,14 +13,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { getFleetHome, type FleetHomeOptions } from "./fleet-home.ts";
-import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 import {
   getSecret,
   removeSecret,
-  setSecret,
   type SecretKey,
+  setSecret,
 } from "../spikes/secret-store/secret-store.ts";
+import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
+import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
 export const SECRET_SERVICE = "fleetctl";
