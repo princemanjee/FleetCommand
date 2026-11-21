@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
@@ -78,9 +79,7 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
     const mod = (await import(
       pathToFileURL(joinPath(p, modDir, "decisions.js")).href
     )) as {
-      build: (
-        ps: unknown[],
-      ) => {
+      build: (ps: unknown[]) => {
         waiting: number;
         plan: unknown[];
         review: { x: { id: string } }[];
@@ -102,5 +101,23 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
     expect(groups[0]?.plan).toHaveLength(1);
     expect(groups[0]?.review.map((r) => r.x.id)).toEqual(["T2"]);
     expect(groups[0]?.waiting).toBe(2);
+  });
+});
+
+describe("a mod reload drops the old copy's running refreshes (t166)", () => {
+  it("every in-flight store promise is dropped when lib.js loads again", () => {
+    const lib = src("lib.js");
+    expect(lib).toContain(
+      "if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();",
+    );
+    expect(lib).toContain(
+      "for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }",
+    );
+    expect(lib).toContain("WATCH.p = null;");
+  });
+  it("two plans sharing a name do not hide each other's tasks", () => {
+    expect(src("lib.js")).toContain(
+      String.raw`{x.id}\t$` + '{x.title ?? ""}`);',
+    );
   });
 });
