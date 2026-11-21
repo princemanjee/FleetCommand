@@ -4,7 +4,7 @@
 // terminal, F1 palette), WAI-ARIA APG tree view and tabs (arrows, Home/End, type-ahead), Linear (G then a
 // letter, J/K lists, Ctrl+K), Raycast (→ shows an item's actions).
 import { shared, setShared, run, spaces, panes } from "herdr";
-import { view, openTab, listProjects, selectProject, openProjectSpace, showCenter, currentSlug, centerShown, showTerminalsFor } from "./lib.js";
+import { view, openTab, listProjects, selectProject, openProjectSpace, showCenter, currentSlug, centerShown, terminalButton } from "./lib.js";
 
 export const SHORTCUTS = [
   ["Anywhere", [
@@ -149,7 +149,8 @@ export function runNav(c) {
     setShared("mp.toggleLeft", Date.now());
     return true;
   }
-  if (c === "toggle-terminals") { if (centerShown() === "mp-terms") showCenter("mp-view"); else showTerminalsFor().then(() => { if (centerShown() === "mp-terms") focusTerminal(); }); return true; }
+  // Task 163: Ctrl+` is the terminal button: the lead agent's terminal of the space on screen; again: back to the page.
+  if (c === "toggle-terminals") { if (terminalButton() === "shown") focusTerminal(); return true; }
   if (c === "focus-view") { focusTo("view"); return true; }
   if (c === "find") { focusTo("find"); return true; }
   if (c === "close-panel") { if (shared("mp.taskPanel")) setShared("mp.taskPanel", null); return true; }

@@ -9,7 +9,7 @@ import {
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
   say, openPath,
   isEngineProject, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
-  askFirstmateStart, reqTime,
+  askFirstmateStart, reqTime, spaceTermChoices,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -49,9 +49,23 @@ export async function actionsFor(ref) {
       case "task": return await taskActions(ref);
       case "secret": return await secretActions(ref);
       case "loose": return await looseActions(ref);
+      case "spaceterms": return spaceTermActions(ref);
     }
   } catch (err) { console.warn("actions:", err); }
   return { title: refLabel(ref), items: [] };
+}
+
+// ------------------------------------------------------------ a space's terminals (task 163)
+// What the terminal button offers when the lead agent's terminal has ended: the space's other terminals, and a new one.
+export function spaceTermActions({ space, label }) {
+  const rows = spaceTermChoices(space).map((x) => ({
+    id: `term-${x.address}`, title: x.tabName || x.address, icon: x.agent ? "bot" : "terminal",
+    sub: [x.agent ? "agent" : "terminal", x.title, x.address].filter(Boolean).join(" · "), go: x.go,
+  }));
+  return {
+    title: `${label ?? "This space"}: terminals`,
+    items: [...rows, { id: "term-new", title: "New terminal", icon: "plus", sub: `a new tab in ${label ?? "this space"}`, go: () => { run("terminal.open", { place: "tab" }); showCenter("mp-terms"); } }],
+  };
 }
 
 // ------------------------------------------------------------ machine

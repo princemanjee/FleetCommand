@@ -347,6 +347,25 @@ export function showCenter(child) {
   setShared("mp.center", child);
 }
 export const centerShown = () => shared("mp.center") ?? "mp-view";
+// Task 163: a layout tree sent with layout.set is the layout file, whose centre stack says "active": "mp-view".
+// Sending it as read put the page back over the terminal while "mp.center" still said terminals. Every tree the
+// mod sends goes through this first: the stack keeps what is on screen.
+export function keepCenter(tree, child = centerShown()) {
+  const walk = (n) => {
+    if (!n || typeof n !== "object") return;
+    if (n.id === "mp-center" && n.type === "stack" && (n.children ?? []).some((c) => c?.id === child)) n.active = child;
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(tree);
+  return tree;
+}
+// A layout that was just built (start, layout.switch, the rebuild after an upgrade, layout.reset) shows its file's
+// "mp-view". The centre view calls this when it starts, so the terminal that was on screen stays there.
+export function restoreCenter() {
+  const c = centerShown();
+  if (c !== "mp-view") { try { run("layout.select", { stack: "mp-center", child: c }); } catch {} }
+  return c;
+}
 
 // ------------------------------------------------------------ base64 (UTF-8, for remote shell calls)
 const B64_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -2212,6 +2231,95 @@ export async function showTerminalsFor(v = view()) {
   showCenter("mp-terms");
 }
 
+// ------------------------------------------------------------ the terminal button (task 163)
+// The button at the top right (and Ctrl+`) shows the lead agent's terminal of the space on screen, from any page.
+// The lead: the agent in the space's first tab that runs one (when a spacedock owns the space, its lead's tab).
+// What the button showed is remembered per space (shared "mp.leadTerm"), so the next press brings back the same
+// terminal even when another tab became the space's active one; a press while it is on screen hides it.
+export const activeSpace = () => { try { return (spaces() ?? []).find((s) => s.active) ?? null; } catch { return null; } };
+// The space's terminals, in tab order: { address, tab, tabName, agent, app, title }.
+export function spaceTerminals(sp) {
+  if (!sp) return [];
+  let ps = [], ags = [];
+  try { ps = panes() ?? []; } catch {}
+  try { ags = agents() ?? []; } catch {}
+  const out = [];
+  const tabs = [...arr(sp.tabs)].sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  for (const tab of tabs) {
+    for (const pn of ps.filter((x) => x.tab === tab.id && x.terminal)) {
+      const ag = ags.find((a) => a.address === pn.terminal);
+      out.push({ address: String(pn.terminal), tab: tab.id, tabName: tab.name, agent: Boolean(ag || pn.status), app: ag?.app ?? pn.app ?? null, title: pn.title ?? "" });
+    }
+  }
+  // An agent the panes list does not hold (a sub-agent without a pane) is still one of the space's terminals.
+  for (const a of ags) {
+    if (a.space !== sp.id || out.some((x) => x.address === String(a.address))) continue;
+    out.push({ address: String(a.address), tab: a.tab, tabName: a.tab_name ?? String(a.tab_index ?? ""), agent: true, app: a.app ?? null, title: a.title ?? "" });
+  }
+  return out;
+}
+const termLabel = (x) => x?.name ?? x?.tabName ?? x?.address ?? "";
+// The terminal the button means in a space: { term } (live), or { gone } (the one it showed has ended), or neither
+// (no agent runs there). `list` is every terminal of the space.
+export function leadTerminal(sp, leadName = null) {
+  const list = spaceTerminals(sp);
+  const want = sp ? (shared("mp.leadTerm") ?? {})[sp.id] : null;
+  if (want?.address) {
+    const same = list.find((x) => x.address === want.address);
+    return same ? { term: same, list } : { gone: want, list };
+  }
+  const ags = list.filter((x) => x.agent);
+  const term = (leadName ? ags.find((x) => x.tabName === leadName) : null) ?? ags[0] ?? null;
+  return { term, list };
+}
+function rememberLead(sp, term) {
+  const all = { ...(shared("mp.leadTerm") ?? {}) };
+  all[sp.id] = { address: term.address, name: term.tabName ?? term.address, at: Date.now() };
+  setShared("mp.leadTerm", all);
+}
+// Puts one terminal of the space on screen: its tab, the terminal area, the keyboard on it.
+function bringUp(term) {
+  if (term.agent) run("agent.focus", { terminal: term.address });
+  else { if (term.tab) run("tab.select", { id: term.tab }); run("pane.focus", { terminal: term.address }); }
+  showCenter("mp-terms");
+}
+// The terminal on screen is this one: the terminal area is shown and its tab is the space's active tab.
+function onScreen(sp, term) {
+  if (centerShown() !== "mp-terms") return false;
+  const tab = arr(sp?.tabs).find((x) => x.active);
+  return Boolean(tab && tab.id === term.tab);
+}
+// One press of the button. `project`: the page's spacedock, when it is loaded (its lead names the tab).
+// Answers what it did: "shown", "hidden", "gone" (it said so and offered the others) or "none".
+export function terminalButton(project = null) {
+  if (demo()) { const on = centerShown() === "mp-terms"; showCenter(on ? "mp-view" : "mp-terms"); return on ? "hidden" : "shown"; }
+  const sp = activeSpace();
+  if (!sp) { toast("No space is open", "Open a space in Herdr first: the terminal button shows its lead agent's terminal.", "info"); return "none"; }
+  let leadName = null;
+  try { if (project && !project.fm && !project.loose && projectSpace(project)?.id === sp.id) leadName = leadOf(project); } catch {}
+  const { term, gone, list } = leadTerminal(sp, leadName);
+  if (term) {
+    if (onScreen(sp, term)) { showCenter("mp-view"); return "hidden"; }
+    rememberLead(sp, term);
+    bringUp(term);
+    return "shown";
+  }
+  // The one it showed has ended (or no agent runs here): say so and offer the space's other terminals.
+  const title = gone ? `${termLabel(gone)}'s terminal is gone` : `No agent is running in ${sp.name}`;
+  const body = list.length ? `Pick one of ${sp.name}'s other terminals (${list.length}) in the list.` : `${sp.name} has no other terminal. The list can open a new one.`;
+  toast(title, body, "info");
+  setShared("mp.spaceTerms", { space: sp.id, name: sp.name, gone: gone ?? null, at: Date.now() });
+  import("./actions.js").then((m) => m.openActions({ kind: "spaceterms", space: sp.id, label: sp.name })).catch(() => {});
+  return "gone";
+}
+// The offer's rows: the space's terminals (the one that ended is not among them), and a new terminal.
+export function spaceTermChoices(spaceId) {
+  let sp = null;
+  try { sp = (spaces() ?? []).find((s) => s.id === spaceId) ?? null; } catch {}
+  if (!sp) return [];
+  return spaceTerminals(sp).map((x) => ({ ...x, go: () => { rememberLead(sp, x); bringUp(x); } }));
+}
+
 // The one definition of the task counts every screen shows (dashboard tiles and Board, agent map
 // header, legend and Ion Nebula). Tasks of every project except loose agents, each counted once.
 // One project wherever it is: a spacedock is known by its name, so the clones of one project on several machines
@@ -2606,6 +2714,7 @@ export function bindBlocks(children, { gap = 0 } = {}) {
   if (key(col.children) === key(children) && (col.gap ?? 0) === gap) return true;
   col.children = children;
   col.gap = gap;
+  keepCenter(tree);
   return exec("herdr-app", ["do", "layout.set", "--layout", JSON.stringify(tree)], { timeout: 20000 }).then(() => true).catch(() => { run("layout.set", { layout: tree }); return true; });
 }
 export const termBlock = (id, content, size) => ({ id, type: "block", radius: 10, border: { width: 1, color: "border" }, background: "background", content, ...(size ? { size: { px: size } } : {}) });

@@ -38,6 +38,9 @@ let currentReadTextFileHandler: ReadTextFileHandler = defaultReadTextFile;
 let currentHcHandler: HcHandler = defaultHcHandler;
 let currentAgentsList: Array<Record<string, unknown>> = [];
 let currentTerminalsList: Array<Record<string, unknown>> = [];
+let currentSpacesList: Array<Record<string, unknown>> = [];
+let currentPanesList: Array<Record<string, unknown>> = [];
+let currentLayoutTree: unknown = {};
 let currentZoom = 1;
 let currentHome: string | null = null;
 let currentNextCommand: () => Promise<string | null> = async () => null;
@@ -257,6 +260,19 @@ export function setTerminalsList(list: Array<Record<string, unknown>>): void {
   currentTerminalsList = list;
 }
 
+export function setSpacesList(list: Array<Record<string, unknown>>): void {
+  currentSpacesList = list;
+}
+
+export function setPanesList(list: Array<Record<string, unknown>>): void {
+  currentPanesList = list;
+}
+
+/** What layout() answers (the shown layout's file); {} by default. */
+export function setLayoutTree(tree: unknown): void {
+  currentLayoutTree = tree;
+}
+
 /** What nextCommand() answers; a running app's waits until a command comes. */
 export function setNextCommand(fn: () => Promise<string | null>): void {
   currentNextCommand = fn;
@@ -369,8 +385,8 @@ mock.module("herdr", () => ({
   setAgentOrder: () => null,
   terminals: () => currentTerminalsList,
   machines: () => [],
-  spaces: () => [],
-  panes: () => [],
+  spaces: () => currentSpacesList,
+  panes: () => currentPanesList,
   run: (name: string, args?: unknown) => {
     runCalls.push({ name, args });
   },
@@ -380,7 +396,7 @@ mock.module("herdr", () => ({
   // A real folder watch waits for a change; one that answers at once would spin the mod's watch loop.
   watchFolder: () => new Promise<string[]>(() => {}),
   hc: (args: string[]) => currentHcHandler(args),
-  layout: () => ({}),
+  layout: () => currentLayoutTree,
   theme: () => ({
     foreground: "#fff",
     muted: "#aaa",
