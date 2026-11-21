@@ -56,6 +56,7 @@ function oldInstall(): { bin: string; exe: string; home: string } {
   const bin = tempDir("bin-");
   const exe = join(bin, exeName);
   writeFileSync(exe, "old build");
+  if (platform !== "win32") chmodSync(exe, 0o755);
   const home = tempDir("herdr-home-");
   const mod = join(home, "mods", "fleet-view");
   cpSync(join(root, "mods", "fleet-view"), mod, { recursive: true });
