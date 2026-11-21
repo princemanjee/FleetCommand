@@ -6,7 +6,12 @@ import pkg from "../package.json" with { type: "json" };
 
 // Run the release artifact for this machine and require `--version` to print
 // the package.json version. Works unchanged in PowerShell, Git Bash and zsh.
-const os = platform() === "win32" ? "windows" : "macos";
+const os =
+  platform() === "win32"
+    ? "windows"
+    : platform() === "linux"
+      ? "linux"
+      : "macos";
 const file = RELEASE_TARGETS.map((t) => t.file).find((f) =>
   f.includes(`${os}-${arch()}`),
 );

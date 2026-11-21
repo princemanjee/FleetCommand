@@ -41,12 +41,12 @@ import { runZeroTokenCommand } from "./zero-token.ts";
 export const GATE_USAGE =
   "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 3 [--mod <folder>]\n       fleetctl dev gate 4\n       fleetctl dev gate 5";
 
-const TASK = "E1.F1.S1.T1";
-const SHIP = "E1.F1.S1";
+export const TASK = "E1.F1.S1.T1";
+export const SHIP = "E1.F1.S1";
 const PLATFORM = process.platform as Platform;
 
 /** The plan the gate stores: an epic, a feature and a Ship; the Task is added by the `task add` step. */
-const SAMPLE_PLAN = {
+export const SAMPLE_PLAN = {
   title: "Gate sample",
   project: "gate",
   labels: {

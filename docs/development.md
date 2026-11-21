@@ -30,10 +30,15 @@ Line endings are LF everywhere (`.gitattributes`).
 | --- | --- |
 | `dist/fleetctl-windows-x64.exe` | Windows x64 |
 | `dist/fleetctl-macos-arm64` | macOS arm64 |
+| `dist/fleetctl-linux-x64` | Linux x64 |
 
-Both build from any of the three systems with the one command. The version is imported from `package.json` when the code is bundled, so the binary embeds it and reads nothing from disk at run time. The artifacts need no Bun or Node on the machine that runs them.
+All build from any of the three systems with the one command. The version is imported from `package.json` when the code is bundled, so the binary embeds it and reads nothing from disk at run time. The artifacts need no Bun or Node on the machine that runs them.
 
 `bun run release:verify` runs the artifact for the current system with `--version` and checks that it prints the `package.json` version. To check a build end to end, run `bun run release && bun run release:verify`; it is the same command in PowerShell, Git Bash and zsh.
+
+## Linux smoke test (decision D12)
+
+`bun run smoke:linux` (`scripts/linux-smoke-run.ts`, over `scripts/linux-smoke.ts`) runs on Windows with WSL. It cross-compiles `fleetctl-linux-x64`, copies it and a fake core into a temporary directory in the default WSL distribution (or the one in `FLEET_SMOKE_WSL_DISTRO`), runs the phase 1 gate's commission, charter, doctor, task, dispatch, agents, inbox, report, teardown and clean steps there, and removes the directory. It installs and configures nothing, and needs only git, sh and node in the distribution. Where WSL is not available (macOS, or Windows without a distribution) it prints `linux smoke: SKIPPED (<reason>)` and exits 0. It is not part of `bun run check`; `bun test test/linux-smoke.test.ts` covers the skip logic and the release target and starts no process, so it is safe in the default suite. The tests that start processes (the fake core, the real smoke run) run only with `FLEET_LINUX_SMOKE=1`, because the default Windows suite crashed Bun (a segmentation fault) when WSL-related spawns were added to it. The one command to run it for real is `bun run smoke:linux`. The distribution has no herdr-core, so the terminal core is `scripts/linux-smoke/fake-core.mjs`, which runs no program; the steps that need a real core are listed in the result under "Not tested on Linux": `docs/spikes/linux-smoke.md`.
 
 ## Verifying both Sectors
 
