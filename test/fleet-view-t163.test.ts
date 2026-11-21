@@ -307,9 +307,9 @@ describe("nothing but the button hides the terminal (task 163)", () => {
     setLayoutTree(tree);
     sharedStore.set("mp.center", "mp-terms");
     secrets.applyBridgeColour("nightdrive", { persist: false });
-    const set = calls("layout.set") as Array<{ layout: unknown }>;
-    expect(set).toHaveLength(1);
-    expect(centerOf(set[0]?.layout)).toBe("mp-terms");
+    // The layout goes to the app through its command line (not the mod's run).
+    expect(sentTrees).toHaveLength(1);
+    expect(centerOf(sentTrees[0])).toBe("mp-terms");
     expect(centerOf(tree)).toBe("mp-view");
   });
 
