@@ -145,6 +145,41 @@ describe("the next/previous spacedock command (task 154)", () => {
   it("leaves the tab to selectProject, which drops an agent's page", async () => {
     const src = await Bun.file(joinPath(p, modDir, "shortcuts.js")).text();
     const step = src.slice(src.indexOf("async function stepProject"));
-    expect(step.slice(0, step.indexOf("\n}"))).toContain("selectProject(next.slug);");
+    expect(step.slice(0, step.indexOf("\n}"))).toContain(
+      "selectProject(next.slug);",
+    );
+  });
+});
+
+describe("two copies of one screen, one per layout (task 154)", () => {
+  it("both keep their loops; a newer build of the mod ends them", async () => {
+    const url = pathToFileURL(joinPath(p, modDir, "lib.js")).href;
+    const lib = await import(url);
+    const timers: { fn: (cx: unknown) => void; cancelled: boolean }[] = [];
+    const cx = {
+      spawn: () => ({}),
+      sleep: () => new Promise(() => {}),
+      timer: {
+        every: (_ms: number, fn: (cx: unknown) => void) => {
+          const t = { fn, cancelled: false };
+          timers.push(t);
+          return {
+            cancel() {
+              t.cancelled = true;
+            },
+          };
+        },
+      },
+    };
+    // The fleet-view layout's status bar, then the LCARS layout's: the same screen, the same key.
+    lib.watchData(cx, () => {}, 10000, "status");
+    lib.watchData(cx, () => {}, 10000, "status");
+    for (const t of timers) t.fn(cx);
+    expect(timers.filter((t) => t.cancelled)).toHaveLength(0);
+    // A saved file loads a new build of the module (its first line marks itself the newest build): the old
+    // build's loops end at their next tick.
+    (globalThis as { __fvBuildNow?: unknown }).__fvBuildNow = {};
+    for (const t of timers) t.fn(cx);
+    expect(timers.map((t) => t.cancelled)).toEqual(timers.map(() => true));
   });
 });
