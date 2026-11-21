@@ -177,7 +177,9 @@ export class Status {
       branch = (ps.find((x) => x.focused) ?? ps.find((x) => x.branch))?.branch ?? null;
     } catch {}
     const working = p ? p.agents.map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
-    const waiting = shipCounts(this.projects ?? []).waiting;
+    // The map counts with every Task loaded; while it has done so lately its number is the one shown here.
+    const mapped = shared("mp.mapCounts");
+    const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(this.projects ?? [], { tasksKnown: false }).waiting;
     const stats = demo() ? vmStats() : this.stats;
     const offline = this.machines.filter((m) => machineOnline(m, stats) === false).map((m) => m.name);
     const out = [];

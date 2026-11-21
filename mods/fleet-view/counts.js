@@ -67,3 +67,15 @@ export function matchesId(x, qId) {
   const s = String(qId).toLowerCase();
   return String(x?.id ?? "").toLowerCase() === s || (x?.ref != null && String(x.ref) === s);
 }
+
+// A Commander's first message is its brief, which the terminal receives as pasted text:
+// `<pasted_content id="x"> Commander's brief: <task> (<kind>) ...</pasted_content>`.
+// The Activity screen shows it as a session start for that Task, and names the agent after the Task.
+const PASTE_OPEN = /^\s*<pasted_content\b[^>]*>\s*/;
+export function stripPasted(text) {
+  return String(text ?? "").replace(PASTE_OPEN, "").replace(/\s*<\/pasted_content>\s*$/, "");
+}
+export function briefOf(text) {
+  const m = /^Commander's brief:\s*(\S+)\s*\((build|scout)\)/.exec(stripPasted(text));
+  return m ? { task: m[1], kind: m[2], agent: `cmd-${m[1].toLowerCase()}` } : null;
+}

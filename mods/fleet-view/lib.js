@@ -893,9 +893,15 @@ export function machineOnline(m, stats) {
   return x ? Boolean(x.ok) : (m?.local ? true : null);
 }
 // Ships by zone, the map's rule (shipState) over every agent of every project.
-export function shipCounts(projects) {
+// A project list without its tasks (the status bar's) cannot tell a finished Commander from a waiting one, so
+// `tasksKnown: false` leaves Commanders out of "waiting": they take no orders from the owner.
+export function shipCounts(projects, { tasksKnown = true } = {}) {
   const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0 };
-  for (const p of projects ?? []) for (const a of p.agents ?? []) { const s = shipState(p, a, liveAgent(p, a.name)).state; by[s] = (by[s] ?? 0) + 1; }
+  for (const p of projects ?? []) for (const a of p.agents ?? []) {
+    let s = shipState(p, a, liveAgent(p, a.name)).state;
+    if (!tasksKnown && a.commander && s === "waiting") s = "review";
+    by[s] = (by[s] ?? 0) + 1;
+  }
   return by;
 }
 // When firstmate's records (projects, plans, tasks, queue: every home) were last read (every 60 s).
@@ -1749,7 +1755,8 @@ export function workingAgents(projects) {
 
 // Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator, else the first agent.
 export function leadOf(project) {
-  const list = project?.agents ?? [];
+  // A dispatched Commander works one Task for the supervisor; it never leads a team.
+  const list = (project?.agents ?? []).filter((a) => !a?.commander);
   return (list.find((a) => a.lead === true) ?? list.find((a) => /lead|architect|coordinator/i.test(`${a.name} ${a.role ?? ""}`)) ?? list[0])?.name ?? null;
 }
 // Agent names @mentioned in a text.

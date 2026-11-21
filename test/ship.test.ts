@@ -186,7 +186,7 @@ describe("fleetctl ship", () => {
     const ships = JSON.parse(ls.out.join("\n"));
     expect(ships).toHaveLength(1);
     expect(ships[0]).toMatchObject({ sprint: "s1", status: "doing", head });
-    const show = await cli(["ship", "show", "s1", "--repo", repo]);
+    const show = await cli(["ship", "show", "s1", "--json", "--repo", repo]);
     expect(JSON.parse(show.out.join("\n")).branch).toBe("fleet/ship/sprint-s1");
 
     // The Ship's branch moves on; a berth for one of its Tasks starts at the branch's commit.
@@ -207,9 +207,14 @@ describe("fleetctl ship", () => {
     expect(readBridgeLog(repo, "s1")?.active_commanders).toEqual(["t1"]);
     expect(git(repo, "status", "--porcelain")).toBe("");
     const listed = JSON.parse(
-      (await cli(["ship", "ls", "--repo", repo])).out.join(""),
+      (await cli(["ship", "ls", "--json", "--repo", repo])).out.join(""),
     );
     expect(listed[0].active_commanders).toEqual(["t1"]);
+    // Without --json the list is for people: one readable line, not JSON.
+    const human = (await cli(["ship", "ls", "--repo", repo])).out.join("\n");
+    expect(human.startsWith("[")).toBe(false);
+    expect(human).toContain("s1");
+    expect(human).toContain("Commanders: t1");
 
     // Returning the berth takes the Commander off the list.
     returnBerth(repo, "t1");

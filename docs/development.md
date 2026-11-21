@@ -1166,3 +1166,7 @@ Plan task 151, found on Windows on 20 Nov while several suites ran at once. The 
 - `test/events.test.ts`: "aborting ends the stream at once" is under 30 s, still well below the 60 s staleness timer.
 - Hang guards raised to 60 s where a test polls for a result: `test/ship-report.test.ts` (and its 10 s assertion removed), `test/shield-hold.test.ts`, `test/ship-verification.test.ts`, `test/supervisor.test.ts`, `test/install-ui.test.ts`, `test/lcars-frame.test.ts`.
 - Looked at and left as they are: sleeps that only check that nothing happens (`test/approvals.test.ts`, `test/ledger.test.ts`, the second waits in `test/shield-hold.test.ts` and `test/supervisor.test.ts`), because a slower machine only gives them more time.
+## PC acceptance faults (plan task 155)
+
+- `fleetctl ship ls` and `ship show` print one readable line per Ship; `--json` gives the data form (FleetView asks for it).
+- FleetView: the Activity screen shows a Commander's brief as "Session started: <kind> Task <id>" under the agent `cmd-<task>`; the Dashboard fills in as projects load; a dispatched Commander is never tagged "lead"; the status bar's waiting count follows the map's; the Mailbox header count follows the list shown.

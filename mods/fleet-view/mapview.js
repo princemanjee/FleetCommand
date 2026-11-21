@@ -714,6 +714,7 @@ export function mapView(ws, t, cx) {
   if (S.sel && !shown.some((f) => f.key === S.sel)) S.sel = null;
   const by = {};
   for (const f of all) by[f.state] = (by[f.state] ?? 0) + 1;
+  { const c = shared("mp.mapCounts"); if (!c || c.waiting !== (by.waiting ?? 0) || Date.now() - c.at > 20000) { const n = by.waiting ?? 0; cx.spawn(async () => setShared("mp.mapCounts", { waiting: n, at: Date.now() })); } }
   const zc = {};
   for (const f of shown) zc[f.zone] = (zc[f.zone] ?? 0) + 1;
   const TS = taskSets(S.taskProjects ?? S.projects);
