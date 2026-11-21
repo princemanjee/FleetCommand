@@ -904,7 +904,8 @@ export class Form {
       .child(block("Title", box("title", Input.new(this.inputs.title)).h(T.h.input)))
       .child(block("Description", box("desc", Textarea.new(this.inputs.desc)).py(T.sp.sm)))
       .child(h_flex().gap(T.sp.lg).items_start()
-        .when(!fixed, (el) => el.child(block(isEpic ? "Lead" : "Agent", this.dropdown(t, F.for, isEpic ? 200 : 140)).flex_none()))
+        // A task's agent only where the engine can assign one (fleetctl: a Commander takes a Task by dispatch).
+        .when(!fixed && (isEpic || engineHas("task", "assign")), (el) => el.child(block(isEpic ? "Lead" : "Agent", this.dropdown(t, F.for, isEpic ? 200 : 140)).flex_none()))
         .child(block("Priority", seg("priority")).flex_none())
         .when(!isEpic, (el) => el.child(block("Column", seg("status")).flex_none())))
       .when(!isEpic, (el) => el.child(v_flex()

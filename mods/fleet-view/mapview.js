@@ -334,7 +334,7 @@ export function mapKey(e, cx) {
   const f = S.sel ? factByKey(S.sel) : null;
   if (!f) return false;
   if (k === "c") { chatWith(f, cx); return true; }
-  if (k === "t") { assign(f); return true; }
+  if (k === "t" && engineHas("task", "assign")) { assign(f); return true; }
   if (k === "o") { openPage(f); return true; }
   return false;
 }
@@ -676,7 +676,8 @@ function card(t, G, f) {
       .when(top3.length === 0, (e) => e.child(div().px(T.sp.xs).text_size(T.text.xs).text_color(t.dim).child("No open tasks"))))
     .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.sm).items_center().flex_wrap()
       .child(button(t, "mp-map-chat", "Chat", (_e, cx) => chatWith(f, cx), { small: true, primary: true, iconName: "messages" }))
-      .child(button(t, "mp-map-task", "Assign task", () => assign(f), { small: true, iconName: "plus" }))
+      // fleetctl cannot assign a task to an agent (a Commander takes a Task by dispatch): no button that would leave it unassigned
+      .when(engineHas("task", "assign"), (el) => el.child(button(t, "mp-map-task", "Assign task", () => assign(f), { small: true, iconName: "plus" })))
       .child(button(t, "mp-map-open", "Open", () => openPage(f), { small: true, ghost: true }))
       .child(div().flex_1())
       .child(iconButton(t, "mp-map-ss", stopped ? "play" : "square", (_e, cx) => {
