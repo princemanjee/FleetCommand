@@ -30,7 +30,15 @@ const rate = (b) => (Number.isFinite(b) ? `${fmtBytes(b)}/s` : "–");
 export function attachState(p, m) {
   const k = projectKind(p);
   if (k === "real") {
+    // A spacedock lives on its fleet's machine (this fleet's on this computer, another fleet's on that Sector), as the
+    // Overview's Projects list says. That is no attachment the engine can undo, so the chip is fixed (task 166: the
+    // Access tab listed every fleet's spacedocks unticked, two of each name, where the Overview said "Projects 5").
+    if (!p.fm && !p.herdr && !p.loose && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name)) {
+      return { on: true, fixed: "lives here", why: `${p.name} is a spacedock of the fleet on ${m.name}; it lives there and cannot be detached from it.` };
+    }
     const on = arr(p.machines).includes(m.name);
+    // Without the engine's project attach, a spacedock elsewhere cannot be attached here: it is left out of the list.
+    if (!on && !engineHas("project", "attach")) return { on, fixed: null, why: "", hidden: true };
     if (m.herdr && on) return { on, fixed: "not in SSH list", why: `${m.name} is connected through Herdr, not in Fleet-View's SSH list, and the engine only detaches machines in that list. Add ${m.name} with Add Machine, then detach it here.` };
     return { on, fixed: null, why: "" };
   }
@@ -129,7 +137,7 @@ export function vmView(ws, t, v) {
       .child(card(t, "mp-vm-proj").child(cardHeader(t, "Attached to"))
         .child(h_flex().px(12).pb(12).gap(8).flex_wrap()
           .when(ws.projects.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child("No projects yet.")))
-          .children([...ws.projects.filter((p) => !p.loose), ...ws.projects.filter((p) => p.loose)].map((p) => {
+          .children([...ws.projects.filter((p) => !p.loose), ...ws.projects.filter((p) => p.loose)].filter((p) => !attachState(p, m).hidden).map((p) => {
             const st = attachState(p, m), on = st.on;
             return h_flex().id(`mp-vm-p-${p.slug}`).h(T.h.btnSm).px(T.sp.md).gap(6).rounded(T.r.ctrl).items_center().text_size(T.text.sm)
               .when(!st.fixed, (el) => el.cursor_pointer())
@@ -191,7 +199,7 @@ export function vmView(ws, t, v) {
 // Datadog's host map), then a dense sortable table (Linear/Zed 32px rows) with search, status filters,
 // grouping by project or name prefix and "Show more" pages of 24.
 const PAGE = 24;
-const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, input: null, many: null });
+const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
   MS.loading = Date.now();
   cx.spawn(async (cx) => {
@@ -199,12 +207,17 @@ function msRefresh(cx) {
     MS.at = Date.now(); MS.loading = 0; cx.notify();
   });
 }
-export function msInput() {
-  if (!MS.input) {
-    MS.input = InputState.new({ placeholder: "Search machines, hosts, projects" });
-    MS.input.on("change", (_e, cx) => { MS.q = MS.input.value().trim().toLowerCase(); MS.limit = PAGE; cx.notify(); });
+// The search field's state lives on the view that draws it, never in MS: MS is kept on globalThis across a mod
+// reload (an upgrade), and an InputState made by the old copy is released with it ("this input state has been
+// released", the whole Machines page lost; task 166). The query itself stays in MS.
+export function msInput(owner) {
+  if (!owner) return null;
+  if (!owner.msSearch) {
+    const st = InputState.new({ value: MS.q ?? "", placeholder: "Search machines, hosts, projects" });
+    st.on("change", (_e, cx) => { MS.q = st.value().trim().toLowerCase(); MS.limit = PAGE; cx.notify(); });
+    owner.msSearch = st;
   }
-  return MS.input;
+  return owner.msSearch;
 }
 const prefixOf = (name) => String(name).replace(/[-_]?\d+$/, "") || name;
 const HOT = 80;
@@ -228,7 +241,7 @@ export function machinesOverview(ws, t, cx) {
   if ((Date.now() - MS.at > 5000 && (!MS.loading || Date.now() - MS.loading > 30000)) || MS.many !== manyKey) { MS.many = manyKey; msRefresh(cx); }
   // InputState cannot be created during render: make it in a task, then draw the field.
   // Workspace.init makes it (plan task 156: made inside cx.spawn it never appeared); a timer task is the fallback.
-  if (!MS.input && !MS.inputAsked) { MS.inputAsked = true; cx.timer.after(1, (cx) => { try { msInput(); } catch {} cx.notify(); }); }
+  if (!ws.msSearch && !ws.msSearchAsked) { ws.msSearchAsked = true; cx.timer.after(1, (cx) => { try { msInput(ws); } catch {} cx.notify(); }); }
   const machines = MS.at ? MS.list : ws.machines ?? [];
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
@@ -314,7 +327,7 @@ export function machinesOverview(ws, t, cx) {
     .child(h_flex().id("mp-mo-q").flex_none().w(260).h(T.h.btnSm + 2).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(t.raised).border_1().border_color(q ? t.accent : t.border)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .child(iconEl("search", t.dim, 12))
-      .child(MS.input ? Input.new(MS.input).flex_1().h(24).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
+      .child(ws.msSearch ? Input.new(ws.msSearch).flex_1().h(24).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
     .child(seg("mp-mo-st", STATUS.map(([k, l]) => [k, l, counts[k]]), MS.status, (k) => { MS.status = k; }))
     .child(div().flex_1())
     .child(div().text_size(T.text.xs).text_color(t.dim).child("Group"))
@@ -382,7 +395,7 @@ export function machinesOverview(ws, t, cx) {
     .when(MS.limit > PAGE && hidden === 0 && total > PAGE, (e) => e.child(more("mp-mo-less", "Show less", () => { MS.limit = PAGE; })));
   const table = v_flex().w_full().px(T.sp.xs).pb(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .child(head)
-    .when(!shown.length, (e) => e.child(emptyLine(t, "mp-mo-none", rows.length ? "No machine matches." : "No machines yet.", rows.length ? ["Clear filters", () => { MS.q = ""; MS.status = "all"; MS.input?.set_value(""); }] : ["Add machine", () => openForm("vm-add", {})])))
+    .when(!shown.length, (e) => e.child(emptyLine(t, "mp-mo-none", rows.length ? "No machine matches." : "No machines yet.", rows.length ? ["Clear filters", () => { MS.q = ""; MS.status = "all"; ws.msSearch?.set_value(""); }] : ["Add machine", () => openForm("vm-add", {})])))
     .child(body)
     .when(shown.length > 0, (e) => e.child(foot.border_t_1().border_color(t.border).mt(T.sp.xs)));
   return v_flex().w_full().gap(T.sp.xl).child(header).child(heat).child(toolbar).child(table);

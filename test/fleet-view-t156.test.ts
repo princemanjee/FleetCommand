@@ -35,7 +35,7 @@ describe("task panel controls (t156)", () => {
 describe("machine editor on a Herdr-connected machine (t156)", () => {
   it("offers no Try Again / Install SSH Key when the SSH editor cannot reach it", () => {
     expect(src("editor.js")).toMatch(
-      /state: "error", editor: true, noRetry: true, at: Date\.now\(\),\s*err: m\.local/,
+      /state: "error", editor: true, noRetry: true, at: Date\.now\(\),\s*err: `Herdr gives no SSH login/,
     );
     expect(src("toolbar.js")).toContain(
       ".when(!st.noRetry, (el) => el.child(h_flex().gap(8)",
@@ -330,9 +330,9 @@ describe("Tokens & Access sharing and revoke (t156)", () => {
 describe("Machines search field (t156)", () => {
   it("the field's InputState is made outside render and outside cx.spawn", () => {
     const ws = src("workspace.js");
-    expect(ws).toContain("try { msInput(); } catch {}");
+    expect(ws).toContain("try { msInput(this); } catch {}");
     const vm = src("vmview.js");
-    expect(vm).toContain("export function msInput()");
+    expect(vm).toContain("export function msInput(owner)");
     expect(vm).not.toContain("cx.spawn(async (cx) => { msInput();");
   });
 });
