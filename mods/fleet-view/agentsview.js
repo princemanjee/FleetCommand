@@ -161,8 +161,9 @@ function bulkBar(ws, t, p, sel) {
     .content(v_flex().w(220).py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md()
       .children(items.map((it) => h_flex().id(`mp-agb-${k}-${it.key}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
         .text_size(T.text.sm).hover((s) => s.bg(t.hover)).on_click(it.go)
-        .child(it.lead ?? div().w(0)).child(div().flex_1().min_w(0).truncate().child(it.label))
-        .when(Boolean(it.sub), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(it.sub))))));
+        // The label never shrinks; a long hint ("restart while work is open") is cut instead (it hid "On").
+        .child(it.lead ?? div().w(0)).child(div().flex_none().child(it.label))
+        .when(Boolean(it.sub), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(it.sub))))));
   const act = (k, label, icon, fn) => h_flex().id(`mp-agb-${k}`).flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
     .text_size(T.text.sm).font_medium().text_color(t.foreground).hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(fn)

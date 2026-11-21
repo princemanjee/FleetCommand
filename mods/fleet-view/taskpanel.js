@@ -343,7 +343,7 @@ function epicSection(t, p, x, section) {
       .child(div().flex_none().text_size(T.text.xs).text_color(pc ?? t.muted).child(plan))
       .child(div().flex_1().child(meter(t, kids.length ? (100 * done) / kids.length : 0, OK, 3))))
     .when(kids.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-      .child(`${x.agent ?? "The lead"} breaks it into tasks (hp epic plan ${x.id}); you approve the plan in the Mailbox.`)))
+      .child(isEngineProject(p) ? "No tasks yet: Add task puts one in this epic." : `${x.agent ?? "The lead"} breaks it into tasks (hp epic plan ${x.id}); you approve the plan in the Mailbox.`)))
     .children(sorted.map((y) => h_flex().id(`mp-tp-ek-${y.id}`).h(T.h.rowDense).px(6).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openTaskPanel(p.slug, y.id)).tooltip(`${TASK_EN[y.status] ?? y.status}${arr(y.after).length ? " · after " + arr(y.after).map((d) => "#" + d).join(", ") : ""}`)
       .child(div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[y.status] ?? t.dim))

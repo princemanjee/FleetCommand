@@ -38,7 +38,8 @@ function parseAddedId(out) {
 }
 
 // Ensure the spacedock's plan store has a Ship (sprint) that can own a new task.
-export async function ensurePlanSprint(sd, preferredParent = "") {
+// With `epic` (New Task in Epic) only a Ship under that Planet is used, and one is made there when it has none.
+export async function ensurePlanSprint(sd, preferredParent = "", epic = null) {
   if (!sd?.path) return { ok: false, err: "Choose a spacedock with a repository path first." };
   const chosen = String(preferredParent ?? "").trim();
   if (chosen) return { ok: true, id: chosen };
@@ -49,7 +50,9 @@ export async function ensurePlanSprint(sd, preferredParent = "") {
     if (ls.ok && Array.isArray(ls.json)) items = ls.json;
   }
   if (items) {
-    const sprints = items.filter((x) => x.level === "sprint");
+    const byId = new Map(items.map((x) => [String(x.id), x]));
+    const under = (x) => { for (let y = x, n = 0; y && n < 16; y = byId.get(String(y.parent)), n++) if (String(y.id) === String(epic)) return true; return false; };
+    const sprints = items.filter((x) => x.level === "sprint" && (epic == null || under(x)));
     const open = sprints.find((x) => x.status !== "done") ?? sprints[sprints.length - 1];
     if (open?.id) return { ok: true, id: String(open.id) };
   } else {
@@ -57,13 +60,13 @@ export async function ensurePlanSprint(sd, preferredParent = "") {
     if (!init.ok) return { ok: false, err: init.err || "Could not initialize plan." };
     items = [];
   }
-  let epicId = items.find((x) => x.level === "epic")?.id ?? null;
+  let epicId = epic ?? items.find((x) => x.level === "epic")?.id ?? null;
   if (!epicId) {
     const e = await fleetctlFor(fleet, ["plan", "add"], { level: "epic", title: sd.name || "Project", root: sd.path }, 20000);
     if (!e.ok) return { ok: false, err: e.err || "Could not create Planet." };
     epicId = parseAddedId(e.out);
   }
-  let featureId = items.find((x) => x.level === "feature" && x.parent === epicId)?.id ?? items.find((x) => x.level === "feature")?.id ?? null;
+  let featureId = items.find((x) => x.level === "feature" && x.parent === epicId)?.id ?? (epic == null ? items.find((x) => x.level === "feature")?.id : null) ?? null;
   if (!featureId) {
     const f = await fleetctlFor(fleet, ["plan", "add"], { level: "feature", parent: epicId, title: "General", root: sd.path }, 20000);
     if (!f.ok) return { ok: false, err: f.err || "Could not create Space Station." };
@@ -108,7 +111,7 @@ export async function createTaskInSpacedock(sd, values = {}, extra = {}) {
     if (!r.ok) return { ok: false, err: r.err };
     return { ok: true, id: parseAddedId(r.out), fleet, spacedock: sd.name, path: sd.path, epic: true };
   }
-  const sprint = await ensurePlanSprint(sd, values.parent || extra.parent);
+  const sprint = await ensurePlanSprint(sd, values.parent || extra.parent, extra.epic ?? null);
   if (!sprint.ok) return { ok: false, err: sprint.err };
   const afterIds = resolveAfterIds(values.after, sd.tasks);
   const r = await hp(["task", "add"], {
