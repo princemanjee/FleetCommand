@@ -52,8 +52,38 @@ async function load(onPartial) {
   }));
   return out;
 }
+// Tokens per day and provider, as `fleetctl usage --json` counts them for this fleet (every session, wherever it
+// ran). Plan task 156: the Dashboard said 0 tokens today (261M counted by fleetctl) because it summed only the
+// sessions that ran inside a spacedock's folder. Read at most every USAGE_EVERY ms, while the Dashboard is drawn.
+const USAGE_EVERY = 5 * 60000;
+const U = (globalThis.__fvDashUsage ??= { at: 0, busy: false, days: null });
+export function usageDays(report) {
+  const out = {};
+  for (const d of Array.isArray(report?.days) ? report.days : []) {
+    const day = String(d?.day ?? "");
+    if (!day) continue;
+    const row = (out[day] ??= { claude: 0, codex: 0 });
+    for (const [engine, u] of Object.entries(d?.agents ?? {})) {
+      const n = ["input", "output", "cacheRead", "cacheWrite"].reduce((s, k) => s + (Number(u?.[k]) || 0), 0);
+      row[engine === "codex" ? "codex" : "claude"] += n;
+    }
+  }
+  return out;
+}
+function refreshUsage(cx) {
+  if (demo() || U.busy || Date.now() - U.at < USAGE_EVERY) return;
+  U.busy = true;
+  cx.spawn(async (cx) => {
+    try {
+      const r = await hp(["usage"], { json: true }, 120000);
+      if (r.ok && r.json) { U.days = usageDays(r.json); U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
+      else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
+    } finally { U.busy = false; }
+  });
+}
 function refresh(cx) {
   S.loading = Date.now();
+  refreshUsage(cx);
   cx.spawn(async (cx) => {
     const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
     try {
@@ -351,7 +381,7 @@ function series() {
   open[N - 1] = openNow;
   for (let i = N - 2; i >= 0; i--) open[i] = Math.max(0, open[i + 1] - created[i + 1] + done[i + 1]);
   const tok = actDays(S.projects.map((p) => p.slug), N);
-  const claude = tok.map((x) => x.claude ?? 0), codex = tok.map((x) => x.codex ?? 0);
+  const claude = tok.map((x) => (U.days ? U.days[x.day]?.claude ?? 0 : x.claude ?? 0)), codex = tok.map((x) => (U.days ? U.days[x.day]?.codex ?? 0 : x.codex ?? 0));
   if (D && !claude.some(Boolean) && !codex.some(Boolean)) for (let i = 0; i < N; i++) { claude[i] = wave(i, 2, 9, 4) * 61000 + (i === N - 1 ? 180000 : 0); codex[i] = wave(i, 4, 5, 3) * 47000; }
   const ext = D ? { gemini: new Array(N).fill(0), agy: new Array(N).fill(0) } : extDays(tok.map((x) => x.day));
   SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, gemini: ext.gemini, agy: ext.agy, tasks };

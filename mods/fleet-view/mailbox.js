@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems } from "./counts.js";
+import { needsYouItems, isPlanet } from "./counts.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
@@ -14,7 +14,7 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo,
+  say as sayTo, taskKey,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
@@ -80,6 +80,7 @@ export async function loadMailbox() {
   const doneSet = new Set(done);
   const snooze = live(snoozeAll);
   const items = [];
+  const seenTasks = new Set(); // plan task 159: a task of one project held by clones on several machines is one item
   const projs = [];
   for (const p0 of projects) {
     const slug = p0.slug;
@@ -108,8 +109,11 @@ export async function loadMailbox() {
     });
     for (const x of proj.tasks) {
       if (x.status !== "blocked" && x.status !== "review") continue;
+      if (isPlanet(x)) continue; // a Planet is not a task: its blocked Task is the item (plan task 156)
+      if (seenTasks.has(taskKey(proj, x))) continue;
+      seenTasks.add(taskKey(proj, x));
       const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;
-      items.push({ id: `${slug}:task:${x.id}:${x.status}`, slug, proj, kind: "task", from: x.agent ?? "?", taskId: x.id, status: x.status,
+      items.push({ id: `${slug}:task:${x.id}:${x.status}`, slug, proj, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
         text: `#${x.id} ${x.title}${x.status === "blocked" && x.blocked_reason ? " — " + x.blocked_reason : ""}`, ts: last, auto: false });
     }
   }

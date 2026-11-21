@@ -23,7 +23,7 @@ import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.j
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { mailboxView } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId } from "./counts.js";
+import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
@@ -350,10 +350,13 @@ export class Workspace {
   kpis(t, p) {
     const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
     const open = openTaskCount(p.tasks);
-    const done = p.tasks.filter((x) => x.status === "done").length;
-    const doing = p.tasks.filter((x) => x.status === "doing").length;
-    const blocked = p.tasks.filter((x) => x.status === "blocked").length;
-    const review = p.tasks.filter((x) => x.status === "review").length;
+    // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
+    // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
+    const only = p.tasks.filter((x) => !isPlanet(x));
+    const done = only.filter((x) => x.status === "done").length;
+    const doing = only.filter((x) => x.status === "doing").length;
+    const blocked = only.filter((x) => x.status === "blocked").length;
+    const review = only.filter((x) => x.status === "review").length;
     const needs = (shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0;
     const cells = [
       this.kpi(t, "mp-k-agents", "bot", OK, p.agents.length, "Agents", live.length ? `${live.length} live` : null),
@@ -983,7 +986,7 @@ export class Workspace {
         .when(!q, (el) => el.child(kbd(t, "/")))
         .when(Boolean(q), (el) => el.child(iconButton(t, "mp-tq-x", "x", (_e, cx) => { this.taskSearch.set_value(""); this.taskQ = ""; cx.notify(); }, "Clear", { size: 20 }))))
       .children(Object.entries(QUICK).map(([k, [label, color, fn]]) => {
-        const n = p.tasks.filter(fn).length;
+        const n = planTasks.filter(fn).length; // tasks only, as the board shows them (plan task 156)
         return chip(`mp-tqk-${k}`, h_flex().gap(6).items_center().child(div().size(6).rounded_full().bg(color)).child(label).child(count(n)),
           this.taskQuick === k, () => { this.taskQuick = this.taskQuick === k ? null : k; }, color);
       }))

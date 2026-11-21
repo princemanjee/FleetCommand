@@ -15,10 +15,10 @@ import { T } from "./tokens.js";
 import { kbd } from "./ide.js";
 import {
   demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
-  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter, projectBase,
+  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
-  agentMachine, machineShort, machineChip,
+  agentMachine, machineShort, machineChip, isLocalFleet,
   shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, } from "./lib.js";
 import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -507,6 +507,14 @@ const openBlocked = ({ x, p }) => () => {
   if (x.hold != null) { setShared("mp.view", { kind: "decisions", slug: p.slug }); showCenter("mp-view"); return; }
   selectProject(p.slug, "tasks"); showCenter("mp-view"); openTaskPanel(p.slug, x.id);
 };
+// A task's project and, when clones of the same project on several machines hold it (plan task 159), which
+// machines: "wipEout · PC + Mac" (long: "wipEout, on PC and Mac").
+function holdersText(it, long = false) {
+  const proj = String(it.p.name ?? "").replace(/ \([^)]*\)$/, "");
+  const ms = [...new Set(arr(it.holders).map((f) => machineShort(isLocalFleet(f) ? null : f)))];
+  if (ms.length < 2) return proj;
+  return long ? `${proj}, on ${ms.join(" and ")}` : `${proj} · ${ms.join(" + ")}`;
+}
 export function blockedObjects(t, G, list) {
   const n = list.length;
   if (!n) return [];
@@ -521,16 +529,19 @@ export function blockedObjects(t, G, list) {
   const rows = Math.ceil(n / cols);
   const cw = Wr / cols, ch = Hr / rows;
   const lw = Math.round(clamp(cw - 8, 56, 170));
-  const s = Math.round(clamp(Math.min(G.g * 0.8, ch - 34, cw * 0.6), 16, 64)), sh = Math.round(s * 1.225);
+  // Plan task 159: the label under a ship is two lines (title, project) with padding and border, about LABEL_H
+  // tall; the ship is sized so ship and label fit in their row (they ran into the row below at 100%).
+  const LABEL_H = 44;
+  const s = Math.round(clamp(Math.min(G.g * 0.8, (ch - LABEL_H - 4) / 1.225, cw * 0.6), 12, 64)), sh = Math.round(s * 1.225);
   return list.map((it, i) => {
     const r = Math.floor(i / cols), c = i % cols;
     const inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
     const mid = L + (c + 0.5 + (cols - inRow) / 2) * cw;
-    const top = Tp + r * ch + Math.max(0, (ch - sh - 34) / 2);
-    const held = it.x.hold != null, proj = String(it.p.name ?? "").replace(/ \([^)]*\)$/, "");
+    const top = Tp + r * ch + Math.max(0, (ch - sh - LABEL_H) / 2);
+    const held = it.x.hold != null, proj = holdersText(it);
     return v_flex().id(`mp-map-bo-${i}`).absolute().left(Math.round(mid - lw / 2)).top(Math.round(top)).w(lw).items_center().cursor_pointer()
       .on_mouse_down("left", stopDown)
-      .tooltip(`Blocked · waiting on you\n#${it.x.id} ${it.x.title}\n${it.p.name}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
+      .tooltip(`Blocked · waiting on you\n#${it.x.id} ${it.x.title}\n${holdersText(it, true)}${it.x.blocked_reason ? `\n${it.x.blocked_reason}` : ""}\nClick to open ${held ? "the decision" : "the task"}`)
       .on_click(openBlocked(it))
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
@@ -581,7 +592,7 @@ function blockedPanel(t, G, list) {
   const top = Math.round(clamp(G.oy + y0 * G.ih, 60, Math.max(60, floor - HEAD - ROW * 4 - 2 * T.sp.sm)));
   const rowsH = Math.max(ROW * 3, Math.min(list.length * ROW, floor - top - HEAD - 2 * T.sp.sm));
   const fp = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
-  const mine = (p) => Boolean(fp) && (p.slug === fp.slug || projectBase(p) === projectBase(fp));
+  const mine = (p) => Boolean(fp) && p.slug === fp.slug;
   const rows = [...list].sort((a, b) => Number(mine(b.p)) - Number(mine(a.p)));
   const open = openBlocked;
   return v_flex().id("mp-map-blocked").absolute().left(left).top(top).w(W).p(T.sp.sm).gap(T.sp.xxs).rounded(T.r.panel)
@@ -720,7 +731,8 @@ export function mapView(ws, t, cx) {
   const TS = taskSets(S.taskProjects ?? S.projects);
   const nBlocked = TS.blocked.length;
   const fpB = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
-  const blockedShown = S.filter === "__loose" ? [] : fpB ? TS.blocked.filter(({ p }) => p.slug === fpB.slug || projectBase(p) === projectBase(fpB)) : TS.blocked;
+  // All: each project's task once (clones on several machines merged); one spacedock: that spacedock's own (plan task 159).
+  const blockedShown = S.filter === "__loose" ? [] : fpB ? taskSets([fpB]).blocked : TS.blocked;
   by.working ??= 0; // the Neutral Zone's ships (shipState), as lib.workingAgents counts them
   by.blockedT = nBlocked;
   zc.blockedTasks = blockedShown.length;

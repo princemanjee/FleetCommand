@@ -2101,20 +2101,26 @@ export async function showTerminalsFor(v = view()) {
 
 // The one definition of the task counts every screen shows (dashboard tiles and Board, agent map
 // header, legend and Ion Nebula). Tasks of every project except loose agents, each counted once.
-export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.slug);
+// One project wherever it is: a spacedock is known by its name, so the clones of one project on several machines
+// (wipEout on this PC and on the Mac) are one project in fleet-wide counts (plan task 159).
+export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.fleet != null && !p.loose && !p.herdr && p.name ? `sd:${String(p.name).toLowerCase()}` : p?.slug);
 export const taskKey = (p, x) => (demo() ? `${x.id}\t${x.title}` : `${projectBase(p)}\t${x.id}`);
 export const isEpic = (x) => x?.kind === "epic";
+// Each project's task once, however many machines hold a clone of the project; `holders` names their fleets.
 export function taskSets(projects) {
-  const seen = new Set(), out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
+  const seen = new Map(), out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
   for (const p of projects ?? []) {
     if (p.loose) continue;
     for (const x of p.tasks ?? []) {
       if (isEpic(x)) continue;
       const k = taskKey(p, x);
-      if (seen.has(k)) continue;
-      seen.add(k);
+      const fleet = isLocalFleet(p.fleet) ? "local" : String(p.fleet);
+      const first = seen.get(k);
+      if (first) { if (!first.includes(fleet)) first.push(fleet); continue; }
+      const holders = [fleet];
+      seen.set(k, holders);
       if (x.status !== "done") out.open++;
-      if (Array.isArray(out[x.status])) { out[x.status].push({ x, p }); out.board++; } // board = To Do, In Progress, Review, Blocked
+      if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
     }
   }
   return out;
