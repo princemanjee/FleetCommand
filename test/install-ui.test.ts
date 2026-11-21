@@ -1035,15 +1035,36 @@ describe("install ui: a FleetCommand copy older than the installer", () => {
     });
     const home = tempDir("home-");
     const mod = handCopy(home, pkg, "// first build\n");
-    const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
+    const exe = join(tempDir("bin-"), "fleetctl");
+    const r = runUi(home, { uiDir: pkg, execPath: exe });
     expect(r.code).toBe(0);
     expect(r.out).toContain("mod fleet-view: upgraded");
     expect(r.out).toContain("layout fleet-view: upgraded");
-    expect(r.out).toContain("fleetctl: the screens run /x/fleetctl");
+    expect(r.out).toContain(`fleetctl: the screens run ${exe}`);
     expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
       readFileSync(join(pkg, "mods", "fleet-view", "main.js"), "utf8"),
     );
     expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
+  });
+
+  it("is upgraded when a shipped copy carries CRLF line endings, and kept when it also holds an edit", () => {
+    const pkg = packageWithHistory({
+      "mods/fleet-view/main.js": "// first build\n// two\n",
+      "layouts/fleet-view.json": '{"old":1}\n',
+    });
+    const exe = join(tempDir("bin-"), "fleetctl");
+    const home = tempDir("home-");
+    const mod = handCopy(home, pkg, "// first build\r\n// two\r\n");
+    const r = runUi(home, { uiDir: pkg, execPath: exe });
+    expect(r.out).toContain("mod fleet-view: upgraded");
+    expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
+    const home2 = tempDir("home-");
+    const mod2 = handCopy(home2, pkg, "// first build\r\n// my edit\r\n");
+    const r2 = runUi(home2, { uiDir: pkg, execPath: exe });
+    expect(r2.out).not.toContain("mod fleet-view: upgraded");
+    expect(readFileSync(join(mod2, "main.js"), "utf8")).toBe(
+      "// first build\r\n// my edit\r\n",
+    );
   });
 
   it("is kept when one file holds content FleetCommand never shipped, and says the screens were not pointed", () => {
