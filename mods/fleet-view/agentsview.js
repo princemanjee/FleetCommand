@@ -13,7 +13,7 @@ import {
   ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest,
-  agentMachine, machineChip, toolName, arr,
+  agentMachine, machineChip, toolName, arr, TASK_EN,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
@@ -24,6 +24,7 @@ import { openAgentPage } from "./toolbar.js";
 const sum4 = (v) => (v ? v[0] + v[1] + v[2] + v[3] : 0);
 const STATUS_RANK = { blocked: 0, working: 1, idle: 2, done: 3 };
 
+const linkedTask = (p, a) => (a?.task != null ? (p.tasks ?? []).find((x) => String(x.id) === String(a.task)) ?? null : null);
 // One row of data per agent (everything the table shows and sorts by).
 export function agentFacts(ws, p, a) {
   const live = liveAgent(p, a.name);
@@ -41,10 +42,11 @@ export function agentFacts(ws, p, a) {
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
     engine: a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
-    status: live ? STATUS_EN[live.status] ?? live.status : "Stopped",
+    status: live ? (live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status) : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines: !(a.machines ?? []).length,
-    task: cur ? `#${cur.id} ${cur.title}` : nextTask(p, a.name) ? `Next: #${nextTask(p, a.name).id} ${nextTask(p, a.name).title}` : "",
+    // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
+    task: cur ? `#${cur.id} ${cur.title}` : linkedTask(p, a) ? `#${linkedTask(p, a).id} ${linkedTask(p, a).title} · ${TASK_EN[linkedTask(p, a).status] ?? linkedTask(p, a).status}` : nextTask(p, a.name) ? `Next: #${nextTask(p, a.name).id} ${nextTask(p, a.name).title}` : "",
   };
 }
 

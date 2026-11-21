@@ -1498,7 +1498,21 @@ const sameFleet = (t, fleet) => (isLocalFleet(fleet) ? t.fleet === "local" : t.f
 // The agent terminals in one spacedock (from its own snapshot when it has them, else the fleet-wide list).
 export function terminalsIn(fleet, spacedock, own) {
   const list = Array.isArray(own) ? own : fleetTerminals() ?? [];
-  return list.filter((t) => t && t.spacedock === spacedock && sameFleet(t, fleet));
+  return list.filter((t) => t && t.spacedock === spacedock && sameFleet(t, fleet) && !terminalGone(t));
+}
+// The app's own terminal list (live, read with no program) shows the agent's terminal ended or removed. Plan task
+// 156: a torn-down Commander and a removed agent stayed listed as live until fleetctl's next answer. Only a list
+// that holds terminals of the agent's machine can tell; with none of them, fleetctl's answer stands.
+export function terminalGone(t) {
+  let list;
+  try { list = terminals(); } catch { return false; }
+  if (!Array.isArray(list)) return false;
+  const addr = String(t.address);
+  const mach = addr.includes("/") ? addr.slice(0, addr.indexOf("/")) : null;
+  const sameMachine = (y) => { const a = String(y?.address ?? ""); return mach ? a.startsWith(`${mach}/`) : !a.includes("/"); };
+  if (!list.some(sameMachine)) return false;
+  const x = list.find((y) => String(y?.address) === addr);
+  return !x || String(x.state ?? "live") !== "live";
 }
 // Agent rows plus the spacedock's agent terminals: a row that is already one of them (same address) gets its
 // terminal; the others are added.
@@ -1517,7 +1531,7 @@ export const LOOSE_PREFIX = "loose-";
 export const looseSlugOf = (address) => `${LOOSE_PREFIX}${String(address).replace(/[^A-Za-z0-9]+/g, "-")}`;
 // Every agent terminal in no spacedock, one loose project each (the "Loose agents" group).
 export function looseProjects() {
-  return (fleetTerminals() ?? []).filter((t) => t && !t.spacedock).map((t) => {
+  return (fleetTerminals() ?? []).filter((t) => t && !t.spacedock && !terminalGone(t)).map((t) => {
     const a = terminalAgent(t);
     return { name: a.name, slug: looseSlugOf(t.address), loose: true, outside: a.outside, desc: `${a.outside ? "Launched outside FleetCommand" : "Dispatched by FleetCommand"} · in ${t.folder || "no folder"}`,
       status: "active", color: "#5f7f76", dir: t.folder ?? "", fleet: t.fleet ?? null, machines: [t.machine ?? hereName()], tasks: [], agents: [a], memory: null };
@@ -1528,11 +1542,14 @@ export function looseProjects() {
 export function terminalLive(t) {
   const addr = String(t.address);
   if (!t.machine) { try { const w = agents().find((a) => a.address === addr); if (w) return w; } catch {} }
+  if (terminalGone(t)) return null;
   let x;
   try { x = terminals().find((y) => String(y.address) === addr); } catch { x = undefined; }
-  if (x && String(x.state ?? "live") !== "live") return null;
-  const status = x ? hcStatus({ status: x.status, agent: x.agent }) : String(t.state || "idle");
-  return { address: addr, status, name: t.name ?? null, app: t.app ?? null, remote: Boolean(t.machine), machine: t.machine ?? null };
+  // No status reported yet (or "unknown"): the program is starting; a dispatched Commander is starting its Task.
+  const raw = x ? String(x.status ?? "") : String(t.state ?? "");
+  const starting = !raw || raw === "unknown";
+  const status = starting ? (t.launched === "fleetcommand" ? "working" : "idle") : x ? hcStatus({ status: x.status, agent: x.agent }) : raw;
+  return { address: addr, status, starting, name: t.name ?? null, app: t.app ?? null, remote: Boolean(t.machine), machine: t.machine ?? null };
 }
 
 function normalizeAgent(a, fleet) {
@@ -2018,7 +2035,19 @@ export function liveAgent(project, name) {
   if (project.herdr) return agents().find((a) => a.space === project.space && (a.tab_name || String(a.tab_index ?? a.address)) === name) ?? null;
   // A dispatched Commander is known by its terminal: its tab is named after its Task, not after it.
   const known = arr(project.agents).find((x) => x.name === name);
-  if (known?.address) { const w = agents().find((a) => a.address === known.address); if (w) return w; }
+  if (known?.address) {
+    const w = agents().find((a) => a.address === known.address);
+    if (w) return w;
+    // Plan task 156: the window's agents() lists only terminals that reported a status, so a Commander that is
+    // still starting was drawn in the Mothball Yard as "no terminal". The core's list knows it: live, starting.
+    let x;
+    try { x = terminals().find((y) => String(y.address) === String(known.address)); } catch { x = undefined; }
+    if (x && String(x.state ?? "live") === "live") {
+      const addr = String(x.address);
+      return { address: addr, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : known.commander ? "working" : "idle",
+        name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status };
+    }
+  }
   return agents().find((a) => a.space_name === project.name && a.tab_name === name) ?? null;
 }
 // A terminal's state as the terminal manager reports it. A job started as a shell reports no agent status at all;
