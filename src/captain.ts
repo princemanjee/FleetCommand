@@ -10,6 +10,11 @@
 // fleet.role=captain and fleet.rank=captain. The core keeps terminal names unique, and `start`
 // refuses a Ship that already has a live Captain, so a Ship has exactly one.
 //
+// It is placed in the Herdr window the way `fleetctl dispatch` places a Commander: the window
+// shows a terminal only by its herdr.space and herdr.tab labels, so the Captain carries both
+// (the space is the spacedock's name, beside the Ship's Commanders; the tab is `cpt-<ship>`)
+// and the core is asked to keep it. A best-effort step then names the tab "Captain <ship>".
+//
 // Messages: the First Mate writes to the Captain's inbox, `.fleet/ledger/inbox/<ship>/`, and the
 // Captain writes to the First Mate's, `.fleet/ledger/inbox/mate-<ship>/`. Each message and each
 // acknowledgement is one ledger record (`captain.message`, `captain.ack`).
@@ -30,7 +35,14 @@ import {
 } from "./bridge-log.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
-import { LABEL_ROLE, LABEL_SHIP, LABEL_SPACEDOCK } from "./dispatch.ts";
+import {
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  LABEL_ROLE,
+  LABEL_SHIP,
+  LABEL_SPACEDOCK,
+  type WindowNamer,
+} from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import {
@@ -88,6 +100,8 @@ export interface CaptainDeps {
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
+  /** Names the window's space and tab; omit to leave the window's own names. */
+  window?: WindowNamer;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -111,7 +125,10 @@ export function captainNameOf(sprint: string): string {
     .slice(0, 32);
 }
 
-/** The labels a Captain's terminal carries. */
+/**
+ * The labels a Captain's terminal carries. The last two place it in the Herdr window: the
+ * spacedock's space, and a tab of its own with the terminal's name as its id.
+ */
 export function captainLabels(a: {
   ship: string;
   spacedock: string;
@@ -121,6 +138,8 @@ export function captainLabels(a: {
     [LABEL_SPACEDOCK]: a.spacedock,
     [LABEL_ROLE]: ROLE_CAPTAIN,
     [LABEL_RANK]: RANK_CAPTAIN,
+    [LABEL_HERDR_SPACE]: a.spacedock,
+    [LABEL_HERDR_TAB]: captainNameOf(a.ship),
   };
 }
 
@@ -406,6 +425,30 @@ export async function startCaptain(
     address = launched.address;
   } catch (e) {
     return fail("launch", e);
+  }
+
+  // Its place in the window is best effort: the labels do the placing, the core's keep and
+  // the names of the space and tab are extras that never stop the start.
+  try {
+    await client.call("terminal.keep", { terminal: address, keep: true });
+  } catch (e) {
+    warnings.push(`could not ask the core to keep the Captain: ${problem(e)}`);
+  }
+  if (deps.window !== undefined) {
+    try {
+      warnings.push(
+        ...(await deps.window({
+          terminal: address,
+          space: { id: spacedock, name: spacedock },
+          tab: {
+            id: name,
+            name: `Captain ${f.ship.id} ${f.ship.title}`.slice(0, 80),
+          },
+        })),
+      );
+    } catch (e) {
+      warnings.push(`window: ${problem(e)}`);
+    }
   }
 
   let event: string;

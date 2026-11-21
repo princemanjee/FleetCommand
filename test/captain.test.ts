@@ -307,9 +307,20 @@ describe("start, stop and messages against a scripted core", () => {
       captainLabels({ ship: "big", spacedock: r.spacedock }),
     );
     expect(r.labels["fleet.rank"]).toBe("captain");
+    // Placed for the Herdr window the way a Commander is: the spacedock's space, a tab of
+    // its own, and kept by the core.
+    expect(r.labels["herdr.space"]).toBe(r.spacedock);
+    expect(r.labels["herdr.tab"]).toBe(captainNameOf("big"));
     const run = core.calls.find((c) => c.method === "terminal.run")
       ?.params as Record<string, unknown>;
     expect(run.no_parent).toBe(true);
+    expect(run.labels).toMatchObject({
+      "herdr.space": r.spacedock,
+      "herdr.tab": "cpt-big",
+    });
+    expect(
+      core.calls.find((c) => c.method === "terminal.keep")?.params,
+    ).toEqual({ terminal: r.address, keep: true });
     const sent = core.calls.find((c) => c.method === "terminal.send")?.params
       .text as string;
     expect(sent).toContain("Captain's brief: big");
@@ -544,6 +555,8 @@ describe.skipIf(findHc() === undefined)(
           home: base,
           classes: [CAP],
           connectOptions: { env: core.env },
+          // The real `herdr-app` is never run from a test.
+          window: null,
         });
         return { code, out, err };
       };
@@ -583,7 +596,10 @@ describe.skipIf(findHc() === undefined)(
         "fleet.ship": "big",
         "fleet.role": "captain",
         "fleet.rank": "captain",
+        "herdr.tab": "cpt-big",
       });
+      expect(found[0]?.labels["herdr.space"]).toBe(info.spacedock);
+      expect(found[0]?.keep).toBe(true);
       expect(readBridgeLog(repo, "big", OPTS)?.captain).toMatchObject({
         terminal: info.address,
         dispatch_limit: 2,

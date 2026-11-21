@@ -583,13 +583,23 @@ Plan task 55. The skills `/ahoy`, `/bearings` and `/stow` live in `skills/<name>
 
 ## First Mate launcher
 
-Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code in `src/hq.ts`) starts or attaches the First Mate. The First Mate is one terminal named `first-mate` with the label `fleet.role=first-mate`, the label the wake delivery looks for.
+Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code in `src/hq.ts`) starts or attaches the First Mate. The First Mate is one terminal named `first-mate` with the label `fleet.role=first-mate`, the label the wake delivery looks for. It also carries the two labels that place it in the Herdr window (below).
 
 - **First run.** It finds no live terminal with that label, launches the Ship Class (default `claude-code`) in the folder that holds `AGENTS.md` (`--cwd`, else this program's own repository, else the current folder), sends it the instruction to read that contract, and makes sure one watcher runs (the same start as `fleetctl watch --background`, which reports an existing one instead of starting another).
 - **Later runs.** It finds the labelled terminal, focuses it in the Herdr window (`herdr-app do pane.focus`; with no window open it says so and still succeeds) and checks the watcher. It never opens a second terminal; a run that loses a race for the first start attaches to the winner.
 - It starts no core: with none running it reports that and exits 1.
 
-The check is `bun test --timeout 120000 test/hq.test.ts`, the same in PowerShell and zsh. In a private core with a stand-in harness it runs `hq` twice: one labelled terminal and one watcher after the first run, the same terminal focused and still one after the second. It skips where there is no `hc`.
+**The rule for the window.** The Herdr window shows a terminal only by its `herdr.space` and `herdr.tab` labels; a terminal without them runs in the core and has no space, tab or pane. So every terminal the Fleet Admiral should see carries both, and the core is asked to keep it (`terminal.keep`):
+
+| Terminal | `herdr.space` | `herdr.tab` | Named in the window |
+| --- | --- | --- | --- |
+| Commander (`fleetctl dispatch`) | the spacedock's name | the Task's id | the spacedock, `<id> <title>` |
+| Captain (`fleetctl captain start`) | the spacedock's name | `cpt-<ship>` (its terminal's name) | the spacedock, `Captain <ship> <title>` |
+| First Mate (`fleetctl hq`) | `fleet-hq` | `first-mate` | `First Mate`, `First Mate` |
+
+`hq` sets the First Mate's labels at launch. On every run it also adds whichever of the two a running First Mate lacks (`terminal.label`) and asks the core to keep it, so one started before this rule is placed without a restart; a label that is already there is left alone. The naming is the same best-effort `herdr-app` step dispatch uses (`ls`, then `space.rename` and `tab.rename` on those ids only) and a failure of any of these steps is a warning. FleetView reads `fleet.role=first-mate` as the First Mate, not as a Commander with no Task, and pins it first in the Agents tree and in its zone of the map.
+
+The check is `bun test --timeout 120000 test/hq.test.ts`, the same in PowerShell and zsh. In a private core with a stand-in harness it runs `hq` three times: one labelled, kept terminal with both window labels and one watcher after the first run; then, with the window labels and the keep taken off, the same terminal gets them back and is not restarted; then the same terminal focused and still one. The window namer is a recording stand-in, so `herdr-app` is never run. It skips where there is no `hc`. The Captain's labels and keep are checked in `test/captain.test.ts`, and FleetView's treatment in `test/fleet-view-first-mate.test.ts`.
 
 ## Pull request verification and approved merge
 

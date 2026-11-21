@@ -1568,16 +1568,23 @@ export function withCommanders(agentList, fleet, spacedock, list) {
 export function fleetTerminals() { const t = ST.fleet?.val?.terminals; return Array.isArray(t) ? t : null; }
 const hereName = () => HERE.m?.name ?? (typeof ST.fleet?.val?.here?.name === "string" && ST.fleet.val.here.name.trim() ? ST.fleet.val.here.name.trim() : "this-machine");
 const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+// The First Mate's terminal (`fleetctl hq` labels it fleet.role=first-mate). It is the owner's own point of contact:
+// it takes its orders from him, has no Task, and is not a Commander.
+export const FIRST_MATE_ROLE = "first-mate";
+// Sort order that pins the First Mate first: negative when only `a` is the First Mate, 0 when both or neither.
+export const mateFirst = (a, b) => Number(Boolean(b?.firstMate)) - Number(Boolean(a?.firstMate));
 // One agent terminal as an agent row. Its name is the terminal's name, else its folder and address.
 export function terminalAgent(t) {
   const fc = t.launched === "fleetcommand";
+  const mate = fc && t.role === FIRST_MATE_ROLE;
   return normalizeAgent({
     name: String(t.name || `${baseName(t.folder) || "agent"} ${t.address}`),
     address: String(t.address),
     class: t.app ?? "claude-code",
-    role: fc ? (t.role ?? "commander") : "launched outside FleetCommand",
+    role: mate ? "First Mate" : fc ? (t.role ?? "commander") : "launched outside FleetCommand",
     task: t.task ?? null,
-    commander: fc && Boolean(t.role),
+    commander: fc && Boolean(t.role) && !mate,
+    firstMate: mate,
     outside: !fc,
     term: t,
     machine: t.machine ?? null,

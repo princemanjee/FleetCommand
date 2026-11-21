@@ -3,11 +3,27 @@
 // for). The first run launches the harness there, sends it the instruction to load its
 // contract (AGENTS.md) and makes sure one watcher runs; a later run finds the labelled
 // terminal and focuses it in the Herdr window instead of opening another. It starts no core.
+//
+// The Herdr window places a terminal only by its `herdr.space` and `herdr.tab` labels, so the
+// First Mate carries both (space `fleet-hq`, tab `first-mate`) and the core is asked to keep
+// it, the way `fleetctl dispatch` places a Commander. A First Mate that is already running
+// without them gets them added in place: it is never restarted.
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { AdapterError, findShipClass, launchAgent } from "./adapters.ts";
 import { getFleetHome } from "./fleet-home.ts";
-import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
+import {
+  herdrAppWindow,
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  type WindowNamer,
+} from "./dispatch.ts";
+import {
+  createHcClient,
+  type HcClient,
+  HcError,
+  HcRpcError,
+} from "./herdr/client.ts";
 import {
   type ConnectOptions,
   connectHc,
@@ -26,6 +42,19 @@ export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] 
 
 /** The terminal's name: `first-mate`. */
 export const FIRST_MATE_NAME = "first-mate";
+/** The Herdr space and tab the First Mate is shown in, and the name both are given. */
+export const FIRST_MATE_SPACE = "fleet-hq";
+export const FIRST_MATE_TAB = "first-mate";
+export const FIRST_MATE_TITLE = "First Mate";
+
+/** The labels a First Mate's terminal carries: its role and its place in the Herdr window. */
+export function firstMateLabels(): Record<string, string> {
+  return {
+    [ROLE_LABEL]: FIRST_MATE_ROLE,
+    [LABEL_HERDR_SPACE]: FIRST_MATE_SPACE,
+    [LABEL_HERDR_TAB]: FIRST_MATE_TAB,
+  };
+}
 
 export interface HqOptions {
   out: (line: string) => void;
@@ -33,6 +62,11 @@ export interface HqOptions {
   /** How to reach the core; tests pass a fake. Default: connectHc. */
   connect?: (opts?: ConnectOptions) => Promise<HcSession>;
   connectOptions?: ConnectOptions;
+  /**
+   * Names the window's space and tab "First Mate". Undefined means the `herdr-app` command
+   * line, when there is one; null leaves the window's own names.
+   */
+  window?: WindowNamer | null;
   /** Show the terminal in the Herdr window; returns a warning when it could not. */
   focus?: (address: string) => string | undefined;
   /** Make sure one watcher runs; returns a warning when it could not. */
@@ -53,6 +87,54 @@ export function findFirstMate(terminals: Terminal[]): Terminal | undefined {
   return terminals.find(
     (t) => t.labels?.[ROLE_LABEL] === FIRST_MATE_ROLE && t.state !== "finished",
   );
+}
+
+/**
+ * Give a First Mate its place in the Herdr window: add whichever of the two window labels it
+ * lacks and ask the core to keep it. A label that is already there is left as it is (someone
+ * may have moved the terminal), and the terminal is never restarted. Returns the terminal as
+ * the core reports it afterwards, whether a label was added, and one warning per step that
+ * could not be done.
+ */
+export async function placeFirstMate(
+  client: Pick<HcClient, "call">,
+  mate: Terminal,
+): Promise<{ terminal: Terminal; placed: boolean; warnings: string[] }> {
+  const warnings: string[] = [];
+  let terminal = mate;
+  let placed = false;
+  const missing: Record<string, string> = {};
+  for (const [key, value] of [
+    [LABEL_HERDR_SPACE, FIRST_MATE_SPACE],
+    [LABEL_HERDR_TAB, FIRST_MATE_TAB],
+  ] as const)
+    if (!mate.labels?.[key]) missing[key] = value;
+  if (Object.keys(missing).length > 0) {
+    try {
+      terminal = await client.call("terminal.label", {
+        terminal: mate.address,
+        labels: missing,
+      });
+      placed = true;
+    } catch (e) {
+      warnings.push(
+        `could not add the ${Object.keys(missing).join(" and ")} label${Object.keys(missing).length === 1 ? "" : "s"} that place it in the Herdr window: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  if (terminal.keep !== true) {
+    try {
+      terminal = await client.call("terminal.keep", {
+        terminal: mate.address,
+        keep: true,
+      });
+    } catch (e) {
+      warnings.push(
+        `could not ask the core to keep it: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+  return { terminal, placed, warnings };
 }
 
 function focusInHerdrApp(address: string): string | undefined {
@@ -172,7 +254,7 @@ export async function runHqCommand(
             ? {}
             : { program: o.harness.program, extraArgs: o.harness.args }),
           message: contractMessage(),
-          labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+          labels: firstMateLabels(),
         });
         mate = l.terminal;
         launched = true;
@@ -183,19 +265,52 @@ export async function runHqCommand(
       }
     }
     const warnings: string[] = [];
+    // Its place in the window: the labels a First Mate started before this rule lacks, and
+    // the core's keep. The terminal keeps running; nothing is restarted.
+    const place = await placeFirstMate(client, mate);
+    mate = place.terminal;
+    warnings.push(...place.warnings);
+    const space = mate.labels?.[LABEL_HERDR_SPACE];
+    const tab = mate.labels?.[LABEL_HERDR_TAB];
     const w = await watcher();
     if (w !== undefined) warnings.push(`watcher: ${w}`);
+    // A terminal placed just now needs a moment to show in the window; one placed earlier
+    // is there already, so a closed window is not waited for as long.
+    const namer =
+      o.window === null
+        ? undefined
+        : (o.window ??
+          herdrAppWindow({ waitMs: launched || place.placed ? 8000 : 1500 }));
+    if (namer !== undefined && space !== undefined && tab !== undefined) {
+      // Best effort, and only the space and tab with the First Mate's own ids are renamed.
+      try {
+        warnings.push(
+          ...(await namer({
+            terminal: mate.address,
+            space: { id: FIRST_MATE_SPACE, name: FIRST_MATE_TITLE },
+            tab: { id: FIRST_MATE_TAB, name: FIRST_MATE_TITLE },
+          })),
+        );
+      } catch (e) {
+        warnings.push(`window: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     const f = (o.focus ?? focusInHerdrApp)(mate.address);
     if (f !== undefined) warnings.push(f);
     say(
       {
         address: mate.address,
         action: launched ? "started" : "attached",
+        space: space ?? null,
+        tab: tab ?? null,
+        placed: launched || place.placed,
         warnings,
       },
       launched
         ? `started the First Mate as ${mate.address}, with its contract loaded and the watcher running`
-        : `attached to the First Mate at ${mate.address}`,
+        : place.placed
+          ? `attached to the First Mate at ${mate.address} and gave it its place in the Herdr window (space ${space}, tab ${tab}) without restarting it`
+          : `attached to the First Mate at ${mate.address}`,
     );
     for (const x of warnings) o.err(`fleetctl hq: ${x}`);
     return warnings.some((x) => x.startsWith("watcher:")) ? 1 : 0;

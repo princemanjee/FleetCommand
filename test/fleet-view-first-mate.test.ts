@@ -1,0 +1,126 @@
+// The First Mate in FleetView. `fleetctl hq` labels its terminal fleet.role=first-mate; FleetView shows it as
+// the First Mate (not as a Commander with no Task) and pins it at the top of the Agents tree and of the map.
+import { describe, expect, it } from "bun:test";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import { setZoom } from "./herdr-mod-mock.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+// biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
+const load = (f: string): Promise<any> =>
+  import(pathToFileURL(joinPath(p, modDir, f)).href);
+
+const terminal = (over: Record<string, unknown>) => ({
+  address: "t1",
+  machine: null,
+  name: "first-mate",
+  app: "claude-code",
+  state: "idle",
+  msg: null,
+  folder: "/work/alpha",
+  fleet: "local",
+  spacedock: "alpha",
+  launched: "fleetcommand",
+  role: "first-mate",
+  task: null,
+  ...over,
+});
+
+describe("fleet-view: the First Mate", () => {
+  it("a terminal with fleet.role=first-mate is the First Mate, not a Commander", async () => {
+    const lib = await load("lib.js");
+    const mate = lib.terminalAgent(terminal({}));
+    expect(mate.firstMate).toBe(true);
+    expect(mate.commander).toBe(false);
+    expect(mate.role).toBe("First Mate");
+    expect(mate.outside).toBe(false);
+
+    const commander = lib.terminalAgent(
+      terminal({
+        address: "t2",
+        name: "cmd-p1",
+        role: "commander",
+        task: "P1",
+      }),
+    );
+    expect(commander.firstMate).toBe(false);
+    expect(commander.commander).toBe(true);
+    expect(commander.role).toBe("commander");
+
+    // The role only counts on a terminal FleetCommand launched.
+    const outside = lib.terminalAgent(
+      terminal({ address: "t3", launched: "outside", role: "first-mate" }),
+    );
+    expect(outside.firstMate).toBe(false);
+    expect(outside.commander).toBe(false);
+  });
+
+  it("is first in the Agents tree, whatever its name sorts as", async () => {
+    const lib = await load("lib.js");
+    const sidebar = await load("sidebar.js");
+    const agents = [
+      lib.terminalAgent(
+        terminal({ address: "t2", name: "alpha-cmd", role: "commander" }),
+      ),
+      lib.terminalAgent(terminal({ address: "t1", name: "zz-first-mate" })),
+      lib.terminalAgent(
+        terminal({ address: "t3", name: "beta-cmd", role: "commander" }),
+      ),
+    ];
+    const project = { name: "alpha", slug: "alpha", fleet: "local", agents };
+    expect(
+      sidebar
+        .allAgents([project])
+        .map((x: { a: { name: string } }) => x.a.name),
+    ).toEqual(["zz-first-mate", "alpha-cmd", "beta-cmd"]);
+    expect(lib.mateFirst(agents[1], agents[0])).toBeLessThan(0);
+    expect(lib.mateFirst(agents[0], agents[2])).toBe(0);
+  });
+
+  it("takes the first slot of its zone on the map", async () => {
+    const map = await load("mapview.js");
+    setZoom(1);
+    const S = (
+      globalThis as unknown as {
+        __fvMap: {
+          W: number;
+          H: number;
+          zoom: number;
+          pan: { x: number; y: number };
+          pos: Record<string, { u: number; v: number; hidden: boolean }>;
+        };
+      }
+    ).__fvMap;
+    S.W = 1500;
+    S.H = 900;
+    S.zoom = 1;
+    S.pan = { x: 0, y: 0 };
+    S.pos = {};
+    const ship = (name: string, firstMate = false) => ({
+      key: `alpha/${name}`,
+      state: "waiting",
+      zone: "waiting",
+      a: { name, firstMate },
+    });
+    const ships = [
+      ship("alpha-cmd"),
+      ship("beta-cmd"),
+      ship("zz-first-mate", true),
+      ship("gamma-cmd"),
+    ];
+    map.packZones(map.fitShips(ships), ships);
+    const at = (name: string) => S.pos[`alpha/${name}`];
+    const mate = at("zz-first-mate");
+    expect(mate?.hidden).toBe(false);
+    for (const other of ["alpha-cmd", "beta-cmd", "gamma-cmd"]) {
+      const o = at(other);
+      // Slots fill left to right, top to bottom: the first one is the highest and leftmost.
+      expect(
+        (mate?.v as number) < (o?.v as number) ||
+          ((mate?.v as number) === (o?.v as number) &&
+            (mate?.u as number) < (o?.u as number)),
+      ).toBe(true);
+    }
+  });
+});

@@ -1,5 +1,7 @@
 // Plan task 56: fleetctl hq. The first run opens one terminal labelled as the First Mate and
-// a second run attaches to it instead of opening another. Everything that changes state runs
+// a second run attaches to it instead of opening another. The terminal carries the herdr.space
+// and herdr.tab labels the Herdr window places it by and is kept by the core, and a First Mate
+// that runs without them gets them added in place. Everything that changes state runs
 // in a private core the test starts and stops; the Herdr window is a recording stand-in, so
 // no real window or terminal is touched. Skips where there is no `hc`.
 // The same command in PowerShell and zsh: bun test --timeout 120000 test/hq.test.ts
@@ -9,7 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHcClient } from "../src/herdr/client.ts";
 import { HcCoreNotRunningError } from "../src/herdr/transport.ts";
-import { findFirstMate, HQ_USAGE, runHqCommand } from "../src/hq.ts";
+import {
+  FIRST_MATE_SPACE,
+  FIRST_MATE_TAB,
+  findFirstMate,
+  firstMateLabels,
+  HQ_USAGE,
+  placeFirstMate,
+  runHqCommand,
+} from "../src/hq.ts";
+import type { WindowRequest } from "../src/dispatch.ts";
 import { processAlive } from "../src/proc.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
 import { main } from "../src/cli.ts";
@@ -62,6 +73,88 @@ describe("fleetctl hq usage and lookup", () => {
       findFirstMate([t({ "fleet.role": "first-mate" }, "running")]),
     ).toBeDefined();
   });
+
+  test("the First Mate's labels place it in the Herdr window", () => {
+    expect(firstMateLabels()).toEqual({
+      "fleet.role": "first-mate",
+      "herdr.space": "fleet-hq",
+      "herdr.tab": "first-mate",
+    });
+  });
+
+  // A scripted core: what `placeFirstMate` asks of it, with no terminal anywhere.
+  const scripted = (fail: string[] = [], kept = false) => {
+    const calls: { method: string; params: Record<string, unknown> }[] = [];
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        calls.push({ method, params });
+        if (fail.includes(method)) throw new Error(`${method} refused`);
+        return {
+          address: params.terminal,
+          state: "live",
+          labels: { "fleet.role": "first-mate", ...params.labels },
+          keep: kept || method === "terminal.keep",
+        };
+      }) as never,
+    };
+    return { client, calls };
+  };
+  const mate = (labels: Record<string, string>, keep = false) =>
+    ({
+      address: "t9",
+      state: "live",
+      labels: { "fleet.role": "first-mate", ...labels },
+      keep,
+    }) as never;
+
+  test("a First Mate without the window labels gets both and is kept, with no restart", async () => {
+    const core = scripted();
+    const r = await placeFirstMate(core.client, mate({}));
+    expect(r.placed).toBe(true);
+    expect(r.warnings).toEqual([]);
+    expect(core.calls).toEqual([
+      {
+        method: "terminal.label",
+        params: {
+          terminal: "t9",
+          labels: { "herdr.space": "fleet-hq", "herdr.tab": "first-mate" },
+        },
+      },
+      { method: "terminal.keep", params: { terminal: "t9", keep: true } },
+    ]);
+  });
+
+  test("a placed, kept First Mate is left alone, and a label someone set is not replaced", async () => {
+    const placed = scripted();
+    const r = await placeFirstMate(
+      placed.client,
+      mate({ "herdr.space": "elsewhere", "herdr.tab": "mine" }, true),
+    );
+    expect(r.placed).toBe(false);
+    expect(placed.calls).toEqual([]);
+
+    const half = scripted([], true);
+    await placeFirstMate(
+      half.client,
+      mate({ "herdr.space": "elsewhere" }, true),
+    );
+    expect(half.calls).toEqual([
+      {
+        method: "terminal.label",
+        params: { terminal: "t9", labels: { "herdr.tab": "first-mate" } },
+      },
+    ]);
+  });
+
+  test("a core that refuses the labels or the keep is a warning, not a failure", async () => {
+    const core = scripted(["terminal.label", "terminal.keep"]);
+    const r = await placeFirstMate(core.client, mate({}));
+    expect(r.placed).toBe(false);
+    expect(r.warnings).toHaveLength(2);
+    expect(r.warnings[0]).toContain("herdr.space and herdr.tab labels");
+    expect(r.warnings[1]).toContain("keep");
+  });
 });
 
 const hc = findHc();
@@ -102,6 +195,7 @@ describe.skipIf(hc === undefined)(
       const savedHome = process.env.FLEET_HOME;
       process.env.FLEET_HOME = fleetHome;
       const focused: string[] = [];
+      const named: WindowRequest[] = [];
       let watcherPid: number | undefined;
       const run = async (): Promise<{ code: number; out: string[] }> => {
         const out: string[] = [];
@@ -112,6 +206,11 @@ describe.skipIf(hc === undefined)(
           focus: (a) => {
             focused.push(a);
             return undefined;
+          },
+          // A recording stand-in: the real `herdr-app` is never run.
+          window: async (req) => {
+            named.push(req);
+            return [];
           },
           watcher: async () => {
             const r = await startWatcherBackground(fleetHome, {
@@ -146,6 +245,45 @@ describe.skipIf(hc === undefined)(
         expect(await labelled()).toHaveLength(1);
         const address = (await labelled())[0]?.address as string;
         expect(runningWatcher(watcherPaths(fleetHome))).toBeDefined();
+        // Placed for the Herdr window the way a Commander is: both labels, and kept.
+        const placedAs = (await labelled())[0];
+        expect(placedAs?.labels).toMatchObject({
+          "fleet.role": "first-mate",
+          "herdr.space": FIRST_MATE_SPACE,
+          "herdr.tab": FIRST_MATE_TAB,
+        });
+        expect(placedAs?.keep).toBe(true);
+        expect(named).toEqual([
+          {
+            terminal: address,
+            space: { id: FIRST_MATE_SPACE, name: "First Mate" },
+            tab: { id: FIRST_MATE_TAB, name: "First Mate" },
+          },
+        ]);
+
+        // A First Mate started before the rule: no window labels, not kept. The next run
+        // adds them to the same running terminal.
+        await client.call("terminal.label", {
+          terminal: address,
+          labels: { "herdr.space": "", "herdr.tab": "" },
+        });
+        await client.call("terminal.keep", { terminal: address, keep: false });
+        const bare = (await labelled())[0];
+        expect(bare?.labels["herdr.space"]).toBeUndefined();
+        expect(bare?.labels["herdr.tab"]).toBeUndefined();
+        const relabel = await run();
+        expect(relabel.code).toBe(0);
+        expect(relabel.out[0]).toContain(
+          `attached to the First Mate at ${address} and gave it its place in the Herdr window`,
+        );
+        const again = (await labelled())[0];
+        expect(again?.address).toBe(address);
+        expect(again?.created_ms).toBe(bare?.created_ms as number);
+        expect(again?.labels).toMatchObject({
+          "herdr.space": FIRST_MATE_SPACE,
+          "herdr.tab": FIRST_MATE_TAB,
+        });
+        expect(again?.keep).toBe(true);
 
         const second = await run();
         expect(second.code).toBe(0);
@@ -153,7 +291,7 @@ describe.skipIf(hc === undefined)(
           `attached to the First Mate at ${address}`,
         );
         expect(await labelled()).toHaveLength(1);
-        expect(focused).toEqual([address, address]);
+        expect(focused).toEqual([address, address, address]);
         // Still exactly one watcher.
         expect(runningWatcher(watcherPaths(fleetHome))).toBeDefined();
       } finally {
