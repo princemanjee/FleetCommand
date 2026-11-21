@@ -546,3 +546,56 @@ describe.skipIf(hc === undefined)(
     });
   },
 );
+
+describe("Claude Code's question about CLAUDE.md imports from outside the berth (plan task 156)", () => {
+  test("it is answered with its safe default, No, and the launch goes on", async () => {
+    let t = 0;
+    let open = true;
+    let selected = 0; // 0 = "No, disable external imports" (the default), 1 = "Yes, allow"
+    const keys: string[] = [];
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        if (method === "terminal.run") return term({ address: "t9" });
+        if (method === "terminal.get")
+          return open
+            ? term({ status: null })
+            : term({ status: { state: "idle" } });
+        if (method === "terminal.read")
+          return {
+            text: open
+              ? [
+                  "Allow external CLAUDE.md file imports?",
+                  ` ${selected === 0 ? "❯" : " "} No, disable external imports`,
+                  ` ${selected === 1 ? "❯" : " "} Yes, allow external imports`,
+                ].join("\n")
+              : "ready",
+          };
+        if (method === "terminal.keys") {
+          for (const k of params.keys as string[]) {
+            keys.push(k);
+            if (k === "up") selected = 0;
+            if (k === "down") selected = 1;
+            if (k === "enter") open = false;
+          }
+          return {};
+        }
+        return {};
+      }) as never,
+    };
+    const r = await launchAgent(
+      client,
+      findShipClass("claude-code"),
+      {},
+      {
+        sleep: async (ms: number) => {
+          t += ms;
+        },
+        now: () => t,
+      },
+    );
+    expect(keys).toEqual(["enter"]);
+    expect(selected).toBe(0);
+    expect(r.answered).toEqual(["Allow external CLAUDE.md file imports"]);
+  });
+});

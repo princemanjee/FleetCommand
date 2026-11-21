@@ -323,13 +323,41 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(src("mailbox.js")).toContain("seenTasks.has(taskKey(proj, x))");
   });
 
-  it("a terminal that ended is no longer live, before fleetctl's next answer", async () => {
+  it("a terminal that ended or was removed leaves every list before fleetctl's next answer", async () => {
+    // t1 ended, t3 was removed (not in the app's list at all); the Mac's are not in this list either, so
+    // nothing can be said about them and fleetctl's answer stands.
     setTerminalsList([
       { address: "t1", state: "finished", status: "", agent: "claude-code" },
+      {
+        address: "t2",
+        name: "cmd-P1.T1",
+        state: "live",
+        status: "idle",
+        agent: "claude-code",
+        labels: {
+          "fleet.role": "commander",
+          "fleet.spacedock": "alpha",
+          "fleet.task": "P1.T1",
+        },
+      },
     ]);
     const all = await lib.listAllProjects();
-    const t1 = lib.fleetAgents(all).find(({ a }: Mod) => a.address === "t1");
-    expect(lib.liveAgent(t1.p, t1.a.name)).toBeNull();
+    const addrs = lib
+      .fleetAgents(all)
+      .map(({ a }: Mod) => a.address)
+      .sort();
+    expect(addrs).toEqual(["mac/t7", "t2"]);
+    expect(
+      lib.terminalLive({ address: "t3", machine: null, state: "working" }),
+    ).toBeNull();
+    expect(
+      lib.terminalLive({
+        address: "mac/t7",
+        machine: "mac",
+        state: "done",
+        launched: "outside",
+      }),
+    ).toMatchObject({ status: "done" });
   });
 
   it("an outside agent never becomes a spacedock's team lead", async () => {

@@ -222,6 +222,15 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         keys: ["enter"],
         select: { choice: "Yes, I trust this folder", key: "down" },
       },
+      // A berth inside a folder whose CLAUDE.md imports files from outside it (plan task 156: a
+      // scratch spacedock under the First Mate's own folder pulled in its contract): the safe answer is
+      // the default, "No", so a Commander loads only its own project's files. Unanswered, the launch
+      // waited on this question and failed as "still starting".
+      {
+        text: "Allow external CLAUDE.md file imports",
+        keys: ["enter"],
+        select: { choice: "No, disable external imports", key: "up" },
+      },
     ],
     routing: claudeRouting,
     transcripts: claudeTranscripts,
