@@ -344,9 +344,18 @@ function heldShippedVersions(entry: UiCopyEntry, history: UiHistory): boolean {
     const list = history[path];
     if (list === undefined) return false;
     try {
-      return list.includes(
-        createHash("sha256").update(readFileSync(file)).digest("hex"),
+      const bytes = readFileSync(file);
+      const hash = (b: Buffer): string =>
+        createHash("sha256").update(b).digest("hex");
+      if (list.includes(hash(bytes))) return true;
+      // A copy made on Windows may carry CRLF where the history recorded LF; only the line
+      // endings are forgiven, any other difference still blocks.
+      if (!bytes.includes(13)) return false;
+      const lf = Buffer.from(
+        bytes.toString("latin1").replace(/\r\n/g, "\n"),
+        "latin1",
       );
+      return list.includes(hash(lf));
     } catch {
       return false;
     }
