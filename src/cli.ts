@@ -151,6 +151,7 @@ export function main(
       binDir: import.meta.dir.includes("src")
         ? undefined
         : dirname(process.execPath),
+      exePath: import.meta.dir.includes("src") ? undefined : process.execPath,
     });
   if (args[0] === "berth") return berthMain(args.slice(1), out, err);
   if (args[0] === "commission") {
