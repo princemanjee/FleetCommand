@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import {
-  view, centerShown, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
+  view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
@@ -93,6 +93,8 @@ export class Workspace {
     K(this).nav = [];
     K(this).navSel = {};
     this.focusAt = shared("mp.focus")?.at;
+    // Task 163: a layout that was just built shows its file's page; the terminal that was on screen stays on screen.
+    restoreCenter();
     watchData(cx, (cx) => this.reload(cx), 4000, "view", () => centerShown() === "mp-view");
     startActivity(cx, () => this.projects); // session-log timeline + tokens per day (activity.js)
     repeat(cx, 5 * 60 * 1000, (cx) => { if (!storePaused()) this.loadUsage(cx, true); }, claimJob("view.usage")); // plan task 159: an unfocused window still reads, every 5 min

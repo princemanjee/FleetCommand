@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, layout, run, settings, shared, setShared } from "herdr";
 import {
   iconEl, button, card, empty, ago, tile, fleetHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
-  splitRow, sideCol, clear, FLEET_EVERY,
+  splitRow, sideCol, clear, FLEET_EVERY, keepCenter,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { typeOf, typeLabel, daysLeft } from "./secretkinds.js";
@@ -96,7 +96,7 @@ export function applyBridgeColour(colour, opts = {}) {
   try { cur = layout(); } catch {}
   const updated = cur && typeof cur === "object" && cur.id ? layoutWithColour(cur, id, appearance) : null;
   const actions = updated
-    ? [{ name: "layout.set", args: { layout: updated } }]
+    ? [{ name: "layout.set", args: { layout: keepCenter(JSON.parse(JSON.stringify(updated))) } }]
     : themeActionsFor(id, appearance);
   // A mod's run("layout.set") leaves the window unchanged; the CLI applies it (as lib.js bindBlocks does).
   for (const a of actions) {

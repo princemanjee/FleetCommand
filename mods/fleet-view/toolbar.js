@@ -9,7 +9,7 @@ import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo,
-  showTerminalsFor, engineHas, } from "./lib.js";
+  terminalButton, activeSpace, engineHas, } from "./lib.js";
 import { openForm } from "./form.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
@@ -323,14 +323,20 @@ export class Header {
     this.kbOn = Boolean(KHs(this).fh?.is_focused?.());
     // One slim row everywhere (40 px): the layout block follows after a layout reset.
     this.fit(cx, HEADER_SINGLE);
-    const seg =h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
+    const termTip = () => {
+      const sp = activeSpace();
+      const lead = sp ? (shared("mp.leadTerm") ?? {})[sp.id]?.name : null;
+      return sp ? `${lead ? `${lead}'s terminal` : "Lead agent's terminal"} (${sp.name}); again: back to the page  Ctrl+\`` : "Terminals  Ctrl+`";
+    };
+    const seg = h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
       .children([["mp-view", "Workspace", "layout"], ["mp-terms", "Terminals", "terminal"]].map(([child, label, ic]) => {
         const on = centerShown() === child || (child === "mp-view" && centerShown() === "mp-vmterm");
         return h_flex().id(`mp-seg-${child}`).size(22).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .bg(on ? t.surface : clear).text_color(on ? t.foreground : t.dim).hover((s) => s.text_color(t.foreground))
-          .tooltip(child === "mp-terms" && v.kind === "project" && v.tab === "agent" && v.agent ? `${v.agent}'s terminal  Ctrl+\`` : `${label}  Ctrl+\``)
+          .tooltip(child === "mp-terms" ? termTip() : `${label}  Ctrl+\``)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click(() => { if (child === "mp-terms") showTerminalsFor(); else showCenter(child); })
+          // Task 163: the terminal button means the lead agent's terminal of the space on screen, from every page.
+          .on_click(() => { if (child === "mp-terms") terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null); else showCenter(child); })
           .child(svg(icon(ic)).size(13));
       }));
     const crumbs = (items, lead, status) => h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)

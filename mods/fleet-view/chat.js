@@ -11,7 +11,7 @@ import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
-  isEngineProject, sendToAgent, logLocalChat,
+  isEngineProject, sendToAgent, logLocalChat, keepCenter,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -143,6 +143,7 @@ export class Chat {
     };
     walk(tree);
     if (!changed) return null;
+    keepCenter(tree);
     return exec("herdr-app", ["do", "layout.set", "--layout", JSON.stringify(tree)], { timeout: 20000 }).catch(() => run("layout.set", { layout: tree }));
   }
   slide(cx, from, to) {
