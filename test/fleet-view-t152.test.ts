@@ -106,6 +106,9 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
   });
 
   afterAll(() => {
+    // Give the real clock back: the tests below set a date in 2030, and a clock left there stops
+    // for every later test file in the run (a window, nudge or gate test then waits for ever).
+    setSystemTime();
     rmSync(base, { recursive: true, force: true });
   });
 
