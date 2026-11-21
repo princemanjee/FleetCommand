@@ -98,6 +98,8 @@ export interface PlanItem {
   after?: string[];
   /** Tasks only. */
   priority?: Priority;
+  /** Tasks only: the agent the task is for, set by `task add|set --assignee`; `dispatch` still puts the Commander on it. */
+  assignee?: string;
   /** Tasks only: set when the task is a decision held for the Fleet Admiral. */
   hold?: Hold;
 }
@@ -144,7 +146,7 @@ const BASE_KEYS = [
   "completed",
   "blocked_reason",
 ];
-const TASK_KEYS = ["ref", "after", "priority", "hold"];
+const TASK_KEYS = ["ref", "after", "priority", "assignee", "hold"];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -330,6 +332,11 @@ export function validatePlan(value: unknown): string[] {
       else if (!isTask && TASK_KEYS.includes(k))
         out.push(`${at}.${k}: only a task has this key`);
     if (isTask) {
+      if (
+        it.assignee !== undefined &&
+        (typeof it.assignee !== "string" || it.assignee === "")
+      )
+        out.push(`${at}.assignee: expected a non-empty string`);
       if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
       if (!oneOf(PRIORITIES, it.priority))
         out.push(`${at}.priority: expected one of ${quoted(PRIORITIES)}`);
@@ -625,6 +632,7 @@ export interface NewItem {
   ref?: number;
   after?: string[];
   priority?: Priority;
+  assignee?: string;
 }
 
 /** Add one item at the end of the plan; returns it. */
@@ -668,12 +676,16 @@ export async function addItem(
       item.ref = input.ref ?? Math.max(0, ...refs) + 1;
       item.after = input.after ?? [];
       item.priority = input.priority ?? "normal";
+      if (input.assignee) item.assignee = input.assignee;
     } else if (
       input.ref !== undefined ||
       input.after !== undefined ||
-      input.priority !== undefined
+      input.priority !== undefined ||
+      input.assignee !== undefined
     )
-      throw new PlanError("ref, after and priority belong to tasks only");
+      throw new PlanError(
+        "ref, after, priority and assignee belong to tasks only",
+      );
     if (current.items.some((i) => i.id === item.id))
       throw new PlanError(`an item with id ${item.id} already exists`);
     return {
@@ -691,6 +703,8 @@ export interface ItemChanges {
   ref?: number;
   after?: string[];
   priority?: Priority;
+  /** The agent the task is for; "" takes it off. */
+  assignee?: string;
 }
 
 /** Change fields of one item; returns the item and the names of the fields that changed. */
@@ -719,8 +733,15 @@ export async function setItem(
           )
         : { ...before };
     const changed: string[] = [];
+    if (changes.assignee !== undefined && before.level !== "task")
+      throw new PlanError("assignee belongs to tasks only");
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
+      if (k === "assignee" && v === "") {
+        if (before.assignee !== undefined) changed.push(k);
+        delete next.assignee;
+        continue;
+      }
       if (
         JSON.stringify((before as unknown as Record<string, unknown>)[k]) !==
         JSON.stringify(v)

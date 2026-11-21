@@ -684,3 +684,41 @@ describe("dates and the block reason", () => {
     expect(bad.code).not.toBe(0);
   });
 });
+
+describe("task assignee (plan task 164)", () => {
+  test("task add and set record the agent a task is for, `none` takes it off", async () => {
+    const repo = await loaded();
+    const id = "P1.SS1.SH2";
+    const added = await ok(
+      repo,
+      "task",
+      "add",
+      "--parent",
+      id,
+      "--title",
+      "for ty",
+      "--assignee",
+      "ty",
+    );
+    const tid = (added[0] as string).replace("added ", "");
+    expect(readPlan(repo)?.items.find((i) => i.id === tid)?.assignee).toBe(
+      "ty",
+    );
+    expect((await ok(repo, "task", "show", tid)).join("\n")).toContain(
+      "assignee: ty",
+    );
+    expect(await ok(repo, "task", "set", tid, "--assignee", "ada")).toEqual([
+      `updated ${tid}: assignee`,
+    ]);
+    expect(await ok(repo, "task", "set", tid, "--assignee", "none")).toEqual([
+      `updated ${tid}: assignee`,
+    ]);
+    expect(
+      readPlan(repo)?.items.find((i) => i.id === tid)?.assignee,
+    ).toBeUndefined();
+    const bad = await fleetctl(repo, "task", "set", tid, "--assignee", "a b");
+    expect(bad.code).toBe(1);
+    const epic = await fleetctl(repo, "plan", "set", "P1", "--assignee", "ty");
+    expect(epic.code).toBe(1);
+  });
+});

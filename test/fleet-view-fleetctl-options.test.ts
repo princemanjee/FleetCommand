@@ -280,8 +280,8 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
       ),
     ];
     expect(out[0]?.map((c) => c.options)).toEqual([
-      { with: "a1" },
-      { with: "a2" },
+      { with: "a1", spacedock: "app" },
+      { with: "a2", spacedock: "app" },
     ]);
     expect(out[1]).toEqual([
       { positional: ["say", "bob", "hi"], options: { from: "ty", root: "/r" } },

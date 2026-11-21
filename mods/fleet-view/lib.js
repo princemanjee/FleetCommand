@@ -440,7 +440,7 @@ const NO_ENGINE_COMMAND = new Set([
   "project attach", "project detach", "project docs",
   "worktree merge", "worktree prune", "worktree diff",
   "mr show", "mr approve", "mr comment",
-  "task note", "task assign", "task release", "task handoff", "task rm",
+  "task note", "task release", "task handoff", "task rm",
   "nudges flush",
 ]);
 const engineKey = (positional) => {
@@ -499,6 +499,10 @@ export function parseEngineResult(r, { json: expectJson = false, command } = {})
 //   say <text>                 say <to> <text> --from <name> --root <path>; no --task
 //   usage                      --repo <path>
 //   project set                spacedock set <name>
+function leadOfSpacedock(sd) {
+  const l = (sd.agents ?? []).find((x) => x?.lead);
+  return l ? String(l.name) : "none";
+}
 function spacedockOf(p, resolve) {
   const sd = resolve(p);
   if (!sd) throw new Error(`unknown spacedock ${p}`);
@@ -510,7 +514,7 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (pos[0] === "secret" && pos[1] === "rm") pos[1] = "remove";
   const opts = { ...(options ?? {}) };
   const [a, b] = pos;
-  const scoped = (a === "task" && ["start", "block", "done", "set"].includes(b))
+  const scoped = (a === "task" && ["start", "block", "done", "set", "assign"].includes(b))
     || (a === "agent" && (b === "set" || b === "rm"))
     || (a === "secret" && (b === "share" || b === "unshare"))
     || (a === "say" && pos.length === 2)
@@ -530,6 +534,12 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (a === "agent" && opts.risk != null) opts.risk = ({ careful: "low", balanced: "medium", autonomous: "high" })[opts.risk] ?? opts.risk;
   if (a === "agent") return [call(pos, {})];
   const sd = spacedockOf(p, resolve);
+  // `task assign <id>` (the Reassign form, "for" = the agent) is `task set <id> --assignee <agent>`: the plan records who a task is for.
+  if (a === "task" && b === "assign") {
+    const who = opts.for == null || opts.for === "team" || opts.for === "" ? "none" : opts.for === "@lead" ? leadOfSpacedock(sd) : String(opts.for);
+    delete opts.for;
+    return [call(["task", "set", pos[2]], { root: sd.path, assignee: who }, sd)];
+  }
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
   if (a === "usage") return [call(pos, { repo: sd.path }, sd)];
   // `project rm` is `fleetctl decommission <folder>`: it refuses a berth with unlanded work, and keeps the repository.
@@ -538,8 +548,13 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   // `approve|reject <id>`: an approval request in this spacedock's ledger; the note goes along (Revise).
   if (a === "approve" || a === "reject") return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];
   if (a === "say") return [call(["say", to ? String(to) : "all", pos[1]], { ...(as ? { from: as } : {}), root: sd.path }, sd)];
-  const who = opts.with ? [String(opts.with)] : (sd.agents ?? []).map((x) => String(x?.name ?? "")).filter(Boolean);
-  return who.map((w) => call(pos, { with: w }, sd));
+  // The roster is fleet-wide, so the agents alone cannot say which spacedock a secret is shared with: every
+  // call also names the spacedock (plan task 164). Letting go of a spacedock is one call; fleetctl takes
+  // the agents that sharing gave when the last spacedock lets go.
+  if (opts.with) return [call(pos, { with: String(opts.with), spacedock: sd.name }, sd)];
+  if (b === "unshare") return [call(pos, { spacedock: sd.name }, sd)];
+  const who = (sd.agents ?? []).map((x) => String(x?.name ?? "")).filter(Boolean);
+  return who.length ? who.map((w) => call(pos, { with: w, spacedock: sd.name }, sd)) : [call(pos, { spacedock: sd.name }, sd)];
 }
 
 // `input`: text for the command's standard input (a secret goes here, never into the arguments).
@@ -898,7 +913,8 @@ export async function herdrMachines(own = []) {
 export async function loadSecrets() {
   if (demo()) return DEMO_SECRETS;
   const f = await fleetData();
-  return arr(f?.secrets).map((s) => ({ ...s, projects: arr(s.projects), agents: arr(s.agents ?? s.shared_with) }));
+  // `shared_spacedocks` names the spacedocks a secret is shared with (the agents alone cannot: the roster is fleet-wide).
+  return arr(f?.secrets).map((s) => ({ ...s, projects: arr(s.projects).length ? arr(s.projects) : arr(s.shared_spacedocks).map((n) => spacedockSlug("local", n)), agents: arr(s.agents ?? s.shared_with) }));
 }
 // Machine locks: <fleet home>/locks.json. loadLocks() also caches them for lockOf() (sync, for rendering).
 export async function loadLocks() {
@@ -1027,7 +1043,7 @@ export function fmPlan(text) {
     const top = (x) => { let n = x, i = 0; while (n?.parent && by.get(n.parent) && i++ < 8) n = by.get(n.parent); return n; };
     const native = items.filter((x) => x.level === "epic" || x.level === "task").map((x) => (x.level === "epic"
       ? { id: x.id, title: x.title, kind: "epic", plan: "approved", status: x.status, desc: x.desc ?? "" }
-      : { id: x.id, title: x.title, epic: top(x)?.id, after: arr(x.after).map(String), priority: x.priority, status: x.status, desc: x.desc ?? "", agent: x.agent ?? "" }));
+      : { id: x.id, title: x.title, epic: top(x)?.id, after: arr(x.after).map(String), priority: x.priority, status: x.status, desc: x.desc ?? "", agent: x.agent ?? x.assignee ?? "" }));
     // labels: the plan's own names for the five levels, e.g. { epic: "Planet", sprint: "Ship", item: "Target" }.
     return { tasks: fmNorm(native), tree: items, title: j.title ?? "", project: j.project ?? "", labels: j.labels ?? null };
   }
@@ -1715,6 +1731,7 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
     const res = arr(reservations).filter((r) => String(r?.task ?? "") === n.id && r.expires && Date.parse(r.expires) > Date.now());
     if (res.length) out.lease = { by: String(res[0].owner ?? ""), until: res.map((r) => r.expires).sort().pop() };
     if (machine) out.machine = String(machine);
+    if (n.assignee && !out.agent) out.agent = String(n.assignee); // who the task is for (`task add|set --assignee`)
     if (berth) {
       out.worktree = { branch: berth.branch, path: berth.path, machine: "", state: berth.state, head: berth.head };
       out.agent = berth.state === "in-use" ? "Commander" : out.agent;

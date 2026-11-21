@@ -51,10 +51,15 @@ describe("FleetView controls for missing commands (plan task 145, V3r)", () => {
       "vm-sudo",
       "vm-password",
       "vm-attach",
-      "task-assign",
     ])
       expect(form.openForm && lib.formAvailable(kind)).toBe(false);
-    for (const kind of ["project-new", "task-add", "agent-new", "message"])
+    for (const kind of [
+      "project-new",
+      "task-add",
+      "task-assign",
+      "agent-new",
+      "message",
+    ])
       expect(lib.formAvailable(kind)).toBe(true);
   });
 
@@ -82,11 +87,10 @@ describe("FleetView controls for missing commands (plan task 145, V3r)", () => {
       ["mr", "show"],
       ["worktree", "diff"],
       ["task", "note"],
-      ["task", "assign"],
       ["task", "handoff"],
     ].filter(([a, b]) => !lib.engineHas(a, b));
     const bare = ["limits", "maintain"].filter((c) => !lib.engineHas(c));
-    expect(missing.length + bare.length).toBe(15);
+    expect(missing.length + bare.length).toBe(14);
     const offenders: string[] = [];
     for (const name of readdirSync(modDir).filter(
       (f) => f.endsWith(".js") && f !== "lib.js",

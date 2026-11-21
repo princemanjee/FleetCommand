@@ -36,6 +36,8 @@ export interface SecretRecord {
   owned_by: string;
   /** The agents the secret is shared with. */
   shared_with: string[];
+  /** The spacedocks the secret is shared with, by name: the roster is fleet-wide, so the agents alone cannot say it. */
+  shared_spacedocks?: string[];
   created_at: string;
 }
 
@@ -258,20 +260,32 @@ export async function dropSecret(
  */
 export async function shareSecret(
   name: string,
-  agent: string,
-  o: SecretOptions = {},
+  agent: string | undefined,
+  o: SecretOptions & { spacedock?: string } = {},
 ): Promise<{ shared: boolean }> {
   checkSecretName(name);
-  checkAgentName(agent);
+  if (agent !== undefined) checkAgentName(agent);
+  if (agent === undefined && o.spacedock === undefined)
+    throw new SecretError("share needs --with <agent> or --spacedock <name>");
   const homeDir = getFleetHome(o);
   const records = readSecretRegistry(homeDir);
   const i = records.findIndex((r) => r.name === name);
   if (i === -1) throw new SecretError(`no secret ${name}`);
   const rec = records[i] as SecretRecord;
-  if (rec.shared_with.includes(agent)) return { shared: false };
-  rec.shared_with.push(agent);
-  writeSecretRegistry(homeDir, records);
-  return { shared: true };
+  let changed = false;
+  if (agent !== undefined && !rec.shared_with.includes(agent)) {
+    rec.shared_with.push(agent);
+    changed = true;
+  }
+  if (o.spacedock !== undefined) {
+    const sds = rec.shared_spacedocks ?? [];
+    if (!sds.includes(o.spacedock)) {
+      rec.shared_spacedocks = [...sds, o.spacedock];
+      changed = true;
+    }
+  }
+  if (changed) writeSecretRegistry(homeDir, records);
+  return { shared: changed };
 }
 
 /**
@@ -280,19 +294,38 @@ export async function shareSecret(
  */
 export async function unshareSecret(
   name: string,
-  agent: string,
-  o: SecretOptions = {},
+  agent: string | undefined,
+  o: SecretOptions & { spacedock?: string } = {},
 ): Promise<{ unshared: boolean }> {
   checkSecretName(name);
-  checkAgentName(agent);
+  if (agent !== undefined) checkAgentName(agent);
+  if (agent === undefined && o.spacedock === undefined)
+    throw new SecretError("unshare needs --with <agent> or --spacedock <name>");
   const homeDir = getFleetHome(o);
   const records = readSecretRegistry(homeDir);
   const rec = records.find((r) => r.name === name);
   if (!rec) throw new SecretError(`no secret ${name}`);
-  if (!rec.shared_with.includes(agent)) return { unshared: false };
-  rec.shared_with = rec.shared_with.filter((x) => x !== agent);
-  writeSecretRegistry(homeDir, records);
-  return { unshared: true };
+  let changed = false;
+  if (agent !== undefined && rec.shared_with.includes(agent)) {
+    rec.shared_with = rec.shared_with.filter((x) => x !== agent);
+    changed = true;
+  }
+  if (
+    o.spacedock !== undefined &&
+    (rec.shared_spacedocks ?? []).includes(o.spacedock)
+  ) {
+    rec.shared_spacedocks = (rec.shared_spacedocks ?? []).filter(
+      (x) => x !== o.spacedock,
+    );
+    changed = true;
+    // The roster is fleet-wide: when the last spacedock a secret was shared with lets go, so do the agents
+    // that sharing gave it to (an agent shared with by hand, before spacedocks were recorded, is not named
+    // by a spacedock and is only taken out with --with).
+    if (rec.shared_spacedocks.length === 0 && agent === undefined)
+      rec.shared_with = [];
+  }
+  if (changed) writeSecretRegistry(homeDir, records);
+  return { unshared: changed };
 }
 
 // ---------------------------------------------------------------------------
@@ -303,8 +336,8 @@ export const SECRET_USAGE = [
   "       fleetctl secret get <name>",
   "       fleetctl secret list [--json]",
   "       fleetctl secret remove <name>",
-  "       fleetctl secret share <name> --with <agent>",
-  "       fleetctl secret unshare <name> --with <agent>",
+  "       fleetctl secret share <name> [--with <agent>] [--spacedock <name>]",
+  "       fleetctl secret unshare <name> [--with <agent>] [--spacedock <name>]",
 ];
 
 export interface SecretCommandOptions {
@@ -330,6 +363,7 @@ interface ParsedSecretArgs {
   kind?: string;
   agent?: string;
   withAgent?: string;
+  spacedock?: string;
   valueFile?: string;
   json: boolean;
 }
@@ -356,6 +390,12 @@ function parseSecretArgs(rest: string[]): ParsedSecretArgs {
         throw new SecretError("--with needs a value");
       parsed.withAgent = v;
     } else if (a.startsWith("--with=")) parsed.withAgent = a.slice(7);
+    else if (a === "--spacedock") {
+      const v = rest[++i];
+      if (v === undefined || v.startsWith("--"))
+        throw new SecretError("--spacedock needs a name");
+      parsed.spacedock = v;
+    } else if (a.startsWith("--spacedock=")) parsed.spacedock = a.slice(12);
     else if (a === "--value-file") {
       const v = rest[++i];
       if (v === undefined || v.startsWith("--"))
@@ -470,24 +510,31 @@ export async function runSecretCommand(
       o.out(`removed ${name}`);
       return 0;
     }
-    if (parsed.positional.length !== 1 || parsed.withAgent === undefined)
+    if (
+      parsed.positional.length !== 1 ||
+      (parsed.withAgent === undefined && parsed.spacedock === undefined)
+    )
       throw new SecretError(SECRET_USAGE[usageIndex] as string);
     const name = parsed.positional[0] as string;
     const agent = parsed.withAgent;
+    const who = [agent, parsed.spacedock && `spacedock ${parsed.spacedock}`]
+      .filter(Boolean)
+      .join(" and ");
+    const scoped = { ...opts, spacedock: parsed.spacedock };
     if (verb === "unshare") {
-      const u = await unshareSecret(name, agent, opts);
+      const u = await unshareSecret(name, agent, scoped);
       o.out(
         u.unshared
-          ? `unshared ${name} from ${agent}`
-          : `${name} was not shared with ${agent}`,
+          ? `unshared ${name} from ${who}`
+          : `${name} was not shared with ${who}`,
       );
       return 0;
     }
-    const r = await shareSecret(name, agent, opts);
+    const r = await shareSecret(name, agent, scoped);
     o.out(
       r.shared
-        ? `shared ${name} with ${agent}`
-        : `already shared ${name} with ${agent}`,
+        ? `shared ${name} with ${who}`
+        : `already shared ${name} with ${who}`,
     );
     return 0;
   } catch (e) {
