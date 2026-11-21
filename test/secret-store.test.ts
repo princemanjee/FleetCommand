@@ -244,7 +244,7 @@ describe("fleetctl secret (command line)", () => {
     );
     expect(code).toBe(1);
     expect(out).toEqual([]);
-    expect(err).toHaveLength(5);
+    expect(err).toHaveLength(6);
     expect(await main(["secret", "nudge", "42"])).toBe(1);
     expect(await main(["secret", "set", "n"])).toBe(1);
     expect(await main(["secret", "set", "n", "v", "extra"])).toBe(1);
@@ -319,6 +319,23 @@ describe("fleetctl secret (command line)", () => {
     r = await fleetctl("share", unknown, "--with", "cmd-2");
     expect(r.code).toBe(1);
     expect(r.err[0]).toContain("no secret");
+    await dropSecret(name, { backend });
+  });
+
+  test("unshare takes the agent out, a repeat says it was not shared (t156)", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("cli-unshare");
+    await storeSecret(name, value, { backend });
+    await fleetctl("share", name, "--with", "cmd-3");
+    let r = await fleetctl("unshare", name, "--with", "cmd-3");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([`unshared ${name} from cmd-3`]);
+    r = await fleetctl("unshare", name, "--with", "cmd-3");
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([`${name} was not shared with cmd-3`]);
+    r = await fleetctl("unshare", name);
+    expect(r.code).toBe(1);
+    expect(r.err[0]).toContain("fleetctl secret unshare <name> --with <agent>");
     await dropSecret(name, { backend });
   });
 

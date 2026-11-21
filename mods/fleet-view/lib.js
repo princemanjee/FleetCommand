@@ -410,7 +410,6 @@ const NO_ENGINE_COMMAND = new Set([
   "mr show", "mr approve", "mr comment",
   "task note", "task assign", "task release", "task handoff", "task rm",
   "nudges flush",
-  "secret unshare",
 ]);
 const engineKey = (positional) => {
   const [a, b] = (positional ?? []).map(String);
@@ -481,7 +480,7 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   const [a, b] = pos;
   const scoped = (a === "task" && ["start", "block", "done", "set"].includes(b))
     || (a === "agent" && (b === "set" || b === "rm"))
-    || (a === "secret" && b === "share")
+    || (a === "secret" && (b === "share" || b === "unshare"))
     || (a === "say" && pos.length === 2)
     || a === "approve" || a === "reject"
     || a === "usage"

@@ -191,9 +191,9 @@
     },
     {
       "hp": "secret set",
-      "args": "<name> <value|->",
+      "args": "<name>",
       "hpOutput": "text: the secret name",
-      "fleetctl": "fleetctl secret set <name> <value|-> [--kind <kind>] [--agent <agent>]",
+      "fleetctl": "fleetctl secret set <name> --value-file <path> [--kind <kind>] [--agent <agent>]",
       "output": "text: set <name>",
       "status": "implemented",
       "note": "the value goes to the operating-system secret store in both; hp keeps richer metadata (provider, host, expiry, scopes) beside the name, fleetctl keeps kind and owner"
@@ -212,9 +212,9 @@
       "args": "<name>",
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl secret unshare <name> --with <agent>",
-      "output": "text: unshared <name> with <agent>",
-      "status": "planned",
-      "note": "share exists, removing the sharing does not"
+      "output": "text: unshared <name> from <agent>",
+      "status": "implemented",
+      "note": "one call per agent of the spacedock, like share"
     },
     {
       "hp": "source add",

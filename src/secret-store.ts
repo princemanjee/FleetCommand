@@ -274,6 +274,27 @@ export async function shareSecret(
   return { shared: true };
 }
 
+/**
+ * Take an agent out of a secret's sharing. The secret must be in the fleet home.
+ * An agent it was not shared with changes nothing and reports that it did.
+ */
+export async function unshareSecret(
+  name: string,
+  agent: string,
+  o: SecretOptions = {},
+): Promise<{ unshared: boolean }> {
+  checkSecretName(name);
+  checkAgentName(agent);
+  const homeDir = getFleetHome(o);
+  const records = readSecretRegistry(homeDir);
+  const rec = records.find((r) => r.name === name);
+  if (!rec) throw new SecretError(`no secret ${name}`);
+  if (!rec.shared_with.includes(agent)) return { unshared: false };
+  rec.shared_with = rec.shared_with.filter((x) => x !== agent);
+  writeSecretRegistry(homeDir, records);
+  return { unshared: true };
+}
+
 // ---------------------------------------------------------------------------
 // Command line
 
@@ -283,6 +304,7 @@ export const SECRET_USAGE = [
   "       fleetctl secret list [--json]",
   "       fleetctl secret remove <name>",
   "       fleetctl secret share <name> --with <agent>",
+  "       fleetctl secret unshare <name> --with <agent>",
 ];
 
 export interface SecretCommandOptions {
@@ -364,7 +386,9 @@ export async function runSecretCommand(
             ? 3
             : verb === "share"
               ? 4
-              : -1;
+              : verb === "unshare"
+                ? 5
+                : -1;
   if (usageIndex === -1) {
     for (const l of SECRET_USAGE) o.err(l);
     return 1;
@@ -447,9 +471,18 @@ export async function runSecretCommand(
       return 0;
     }
     if (parsed.positional.length !== 1 || parsed.withAgent === undefined)
-      throw new SecretError(SECRET_USAGE[4] as string);
+      throw new SecretError(SECRET_USAGE[usageIndex] as string);
     const name = parsed.positional[0] as string;
     const agent = parsed.withAgent;
+    if (verb === "unshare") {
+      const u = await unshareSecret(name, agent, opts);
+      o.out(
+        u.unshared
+          ? `unshared ${name} from ${agent}`
+          : `${name} was not shared with ${agent}`,
+      );
+      return 0;
+    }
     const r = await shareSecret(name, agent, opts);
     o.out(
       r.shared
