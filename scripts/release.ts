@@ -21,4 +21,13 @@ for (const category of ["layouts", "mods", "themes"]) {
   rmSync(`dist/${category}`, { recursive: true, force: true });
   cpSync(category, `dist/${category}`, { recursive: true });
 }
+// The history of FleetCommand's own entries, so an install upgrades a copy older than the
+// installer: made fresh from git where this is a checkout, else the committed copy.
+const history = spawnSync(
+  process.execPath,
+  ["scripts/generate-ui-history.ts", "dist/ui-history.json"],
+  { stdio: "inherit" },
+);
+if (history.status !== 0 && existsSync("ui-history.json"))
+  cpSync("ui-history.json", "dist/ui-history.json");
 console.log(`built ${RELEASE_TARGETS.length} artifacts in dist/`);
