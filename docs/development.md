@@ -402,7 +402,7 @@ After every step except `core` and `events`, `git status --porcelain` must be em
 
 By default the Commander is a stand-in harness built into the program (`fleetctl dev harness`: idle at once, working for four seconds after each line it is sent, then done), so a gate run costs no model tokens. `--class claude-code` launches the real harness with its cheapest model and the trivial task instead (about a quarter of a minute more); that run ignores a `.remember/` folder at the repository root, which the Fleet Admiral's own Claude Code hooks can write there.
 
-The check (`test/dev-gate.test.ts`) runs the whole gate and expects every step, `events` included, to pass and the gate to exit 0; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 240000 test/dev-gate.test.ts`. The gate itself, the same on both systems: `bun run fleetctl dev gate 1`.
+The check (`test/dev-gate.test.ts`) runs the whole gate and expects every step, `events` included, to pass and the gate to exit 0; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 600000 test/dev-gate.test.ts`. The gate itself, the same on both systems: `bun run fleetctl dev gate 1`.
 
 ## The phase 2 gate
 
@@ -424,7 +424,7 @@ Plan task 60. `fleetctl dev gate 2 [--window <seconds>]` runs the phase 2 gate a
 
 After every step except `core`, `first-mate` and `wake`, `git status --porcelain` is empty on the Planetary Surface. The window defaults to 12 seconds; the ten-minute acceptance window with the real First Mate is `bun run verify:zero-token` (see Zero-token measurement).
 
-The check is `bun test --timeout 240000 test/dev-gate.test.ts`, the same in PowerShell and zsh (it skips where there is no `hc`); the gate itself is `bun run fleetctl dev gate 2`. **Not covered:** the gate runs both fleets' roles on this one machine's private core, because a private core has no second Sector; the launch of the Ship from this Sector into the other Sector's fleet is `fleetctl --fleet <sector> --fleet-cwd <repo> ship launch <ship>` against the live core and is a manual run. The run on Windows is left to the Windows Sector.
+The check is `bun test --timeout 600000 test/dev-gate.test.ts`, the same in PowerShell and zsh (it skips where there is no `hc`); the gate itself is `bun run fleetctl dev gate 2`. **Not covered:** the gate runs both fleets' roles on this one machine's private core, because a private core has no second Sector; the launch of the Ship from this Sector into the other Sector's fleet is `fleetctl --fleet <sector> --fleet-cwd <repo> ship launch <ship>` against the live core and is a manual run. The run on Windows is left to the Windows Sector.
 
 ## The phase 3 gate
 
@@ -1166,6 +1166,13 @@ Plan task 151, found on Windows on 20 Nov while several suites ran at once. The 
 - `test/events.test.ts`: "aborting ends the stream at once" is under 30 s, still well below the 60 s staleness timer.
 - Hang guards raised to 60 s where a test polls for a result: `test/ship-report.test.ts` (and its 10 s assertion removed), `test/shield-hold.test.ts`, `test/ship-verification.test.ts`, `test/supervisor.test.ts`, `test/install-ui.test.ts`, `test/lcars-frame.test.ts`.
 - Looked at and left as they are: sleeps that only check that nothing happens (`test/approvals.test.ts`, `test/ledger.test.ts`, the second waits in `test/shield-hold.test.ts` and `test/supervisor.test.ts`), because a slower machine only gives them more time.
+
+The same fault surfaced on the Mac on 21 Nov (plan task 158), when the full check ran with `hc` on PATH: the watcher-nudge acceptance test, the gate 2 test and the hung-Commander test each failed, while a quiet machine passes them. The product is right on the real core — the wake, the nudge and the gate steps all arrive, and their limits are load-safe — but each test's outer timeout was tighter than the sum of its own worst-case waits, so a loaded machine killed the test mid-run (and a killed gate keeps running in the test process while the later files run, loading them). The outer timeouts and the gate's launch waits now cover the worst case:
+
+- `test/stale.test.ts` and the nudge acceptance test in `test/supervisor.test.ts`: the wait for the wake or the nudge is a 120 s hang guard and the test's own timeout is 300 s, so `launch(40 s) + wait + tail` fits; the product's threshold ("no wake before it", "one after it") is still asserted. Both stop their watcher in `afterAll`, so a test bun kills for timeout leaves no in-process watcher behind.
+- `src/dev-gate2.ts`: gate 2's launch waits and the Fighter's accept wait stretch by `gateSlack()` like the wake limit (`GATE_READY_TIMEOUT_MS`, `GATE_FIGHTER_ACCEPT_MS`); the zero-turn window is a measurement of the product and is not stretched. `test/dev-gate.test.ts` gives the gates a 600 s hang guard (the check is `bun test --timeout 600000 test/dev-gate.test.ts`).
+- `test/wake-queue.test.ts` (420 s) and `test/shield-hold.test.ts` (300 s) had the same outer-timeout defect and are raised to cover their guards' sum.
+
 ## PC acceptance faults (plan task 155)
 
 - `fleetctl ship ls` and `ship show` print one readable line per Ship; `--json` gives the data form (FleetView asks for it).

@@ -921,6 +921,7 @@ describe.skipIf(hc === undefined)(
   "acceptance: watcher nudges idle agent with assigned task with Herdr window closed (skipped without hc)",
   () => {
     let core: PrivateCore;
+    let stop: AbortController | undefined;
     const FAKE = joinPath(
       PLAT,
       import.meta.dir,
@@ -940,7 +941,12 @@ describe.skipIf(hc === undefined)(
     beforeAll(() => {
       core = startPrivateCore(hc as string);
     });
-    afterAll(() => core?.stop());
+    afterAll(() => {
+      // A test bun kills for timeout keeps its watcher running in this process;
+      // the hook runs either way, so a late test leaves no watcher behind.
+      stop?.abort();
+      core?.stop();
+    });
 
     test("with the Herdr window closed, an idle agent with an assigned task receives a nudge", async () => {
       const liveHome = joinPath(PLAT, base, "home-live-nudge");
@@ -972,7 +978,7 @@ describe.skipIf(hc === undefined)(
         0;
       expect(await turnOf()).toBe(0);
 
-      const stop = new AbortController();
+      stop = new AbortController();
       const watching = runWatcher({
         fleetHome: liveHome,
         pollMs: 100,
@@ -986,8 +992,10 @@ describe.skipIf(hc === undefined)(
       });
 
       try {
-        // Wait for the watcher to nudge the idle agent with no Herdr window open.
-        const deadline = Date.now() + 60_000;
+        // Wait for the watcher to nudge the idle agent with no Herdr window open. The
+        // 120 s is a hang guard, not a product limit: the rule is "nudge an agent that has
+        // been idle past its threshold with assigned work", not "within N seconds".
+        const deadline = Date.now() + 120_000;
         while ((await turnOf()) < 1 && Date.now() < deadline) await sleep(100);
         expect(await turnOf()).toBe(1);
 
@@ -1017,6 +1025,6 @@ describe.skipIf(hc === undefined)(
         await watching;
         session.close();
       }
-    }, 90_000);
+    }, 300_000);
   },
 );
