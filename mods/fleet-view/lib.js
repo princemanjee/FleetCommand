@@ -2031,6 +2031,16 @@ export function repeat(cx, ms, fn, alive) {
 // The watch is recursive and the fleet home holds berths and logs that change all the time: only changes to
 // the files the UI reads count, or a busy agent would reload every view several times a second.
 const WATCH = (globalThis.__fvWatch ??= { p: null });
+// A mod reload (an upgrade) keeps these stores on globalThis, but a call the old copy was waiting on never answers
+// this copy: every refresh still marked running is dropped, or each read after it waits for ever (task 166: the
+// Commission form stayed on "Working…" after the spacedock was made, and screens stopped refreshing).
+export function dropOldRuns() {
+  for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e?.p) { e.p = null; e.fresh = true; }
+  FB.p = null; FB.at = 0;
+  FH.p = FH.dir ? Promise.resolve() : null;
+  WATCH.p = null;
+}
+if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();
 export function herdrRelevant(paths) {
   const root = fleetHome().toLowerCase();
   for (const raw of paths ?? []) {
@@ -2342,7 +2352,10 @@ export function spaceTermChoices(spaceId) {
 // One project wherever it is: a spacedock is known by its name, so the clones of one project on several machines
 // (wipEout on this PC and on the Mac) are one project in fleet-wide counts (plan task 159).
 export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.fleet != null && !p.loose && !p.herdr && p.name ? `sd:${String(p.name).toLowerCase()}` : p?.slug);
-export const taskKey = (p, x) => (demo() ? `${x.id}\t${x.title}` : `${projectBase(p)}\t${x.id}`);
+// The clones of one project on several machines hold the same task under the same id and title; two different
+// plans that share a name (this PC's FleetCommand and the Mac's) reuse ids for other tasks, so the title is part
+// of the key (task 166: a Mac task in review was hidden behind the PC's finished task with the same id).
+export const taskKey = (p, x) => (demo() ? `${x.id}\t${x.title}` : `${projectBase(p)}\t${x.id}\t${x.title ?? ""}`);
 export const isEpic = (x) => x?.kind === "epic";
 // Each project's task once, however many machines hold a clone of the project; `holders` names their fleets.
 export function taskSets(projects) {
