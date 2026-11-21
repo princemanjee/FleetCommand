@@ -3,7 +3,7 @@ import { cardHead as cardHeader, colHead, emptyLine, relTime, relShort, trackHov
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, run, settings, shared, setShared } from "herdr";
+import { exec, layout, run, settings, shared, setShared } from "herdr";
 import {
   iconEl, button, card, empty, ago, tile, fleetHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
   splitRow, sideCol, clear,
@@ -98,7 +98,11 @@ export function applyBridgeColour(colour, opts = {}) {
   const actions = updated
     ? [{ name: "layout.set", args: { layout: updated } }]
     : themeActionsFor(id, appearance);
-  for (const a of actions) run(a.name, a.args);
+  // A mod's run("layout.set") leaves the window unchanged; the CLI applies it (as lib.js bindBlocks does).
+  for (const a of actions) {
+    if (a.name === "layout.set") exec("herdr-app", ["do", "layout.set", "--layout", JSON.stringify(a.args.layout)], { timeout: 20000 }).catch(() => run(a.name, a.args));
+    else run(a.name, a.args);
+  }
   if (opts.persist !== false) {
     try { hp(["colors", id], { "no-apply": true }).catch(() => {}); } catch {}
   }
