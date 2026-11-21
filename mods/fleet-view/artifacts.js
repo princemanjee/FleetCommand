@@ -138,11 +138,14 @@ async function convert(a, project) {
 const LEVEL = { epic: ["Epic", INFO], feature: ["Feature", "#b48ead"], sprint: ["Sprint", WARN], task: ["Task", OK], item: ["Work item", "#9aa3ad"] };
 const STATE = { done: ["Done", OK], doing: ["Working", OK], review: ["In review", INFO], blocked: ["Blocked", BAD], todo: ["Ready", INFO], backlog: ["Not started", "#9aa3ad"] };
 const PLURAL = { epic: "epics", feature: "features", sprint: "sprints", task: "tasks", item: "work items" };
+// "1 epic", "2 epics": a count of one takes the singular (task 162).
+export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
 // open/closed rows apart. Epics and features start open; click a row to open or close its branch.
 export function planTree(t, items, ns, labels = null) {
   const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
   const plural = (l) => (labels?.[l] ? `${labels[l].toLowerCase()}s` : PLURAL[l]);
+  const counted = (n, l) => countedLabel(n, (labels?.[l] || LEVEL[l]?.[0] || l).toLowerCase(), plural(l));
   const kids = new Map();
   const ids = new Set(items.map((x) => x.id));
   for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
@@ -196,8 +199,8 @@ export function planTree(t, items, ns, labels = null) {
   };
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => `${totals[l]} ${plural(l)}`).join(" · ")))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} tasks done`))
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)).join(" · ")))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} ${all.n === 1 ? "task" : "tasks"} done`))
       .child(div().flex_1())
       .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))

@@ -4,6 +4,8 @@
 // strings such as P1.SS1.SH1.T1 with a separate numeric `ref`, never numbers.
 
 export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
+// The Tasks of a plan: its Planets are counted on their own.
+export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((x) => x && !isPlanet(x));
 
 // Open tasks: not done, Planets (epics) are counted on their own.
 export function openTaskCount(tasks) {

@@ -19,8 +19,8 @@ import { demoActivity } from "./demo.js";
 import { briefOf, stripPasted } from "./counts.js";
 
 // VER 2 rebuilds every cache once, so sessions stored as "unknown" are read again with the
-// firstmate branch rule below (claudeLine).
-const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 3;
+// firstmate branch rule below (claudeLine). VER 4: background-task notices are no longer read as prompts (task 162).
+const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 4;
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/.gen`;
 const normDir = (p) => String(p ?? "").replace(/\\/g, "/").replace(/^\/([a-zA-Z])\//, (_m, d) => `${d.toUpperCase()}:/`).replace(/\/+$/, "");
 const A = (globalThis.__fvActivity ??= { P: {}, seen: null, busy: 0, lastFull: 0, polls: 0, err: null, ver: 0, savedAt: {}, dirty: {}, dirs: {}, agents: {} });
@@ -246,7 +246,7 @@ function claudeLine(P, f, j) {
       if (j.isMeta || j.isCompactSummary || j.isSidechain) return;
       const cmd = text.match(/<command-name>([^<]+)<\/command-name>(?:[\s\S]*?<command-args>([^<]*)<\/command-args>)?/);
       if (cmd) { if (!/^\/?(clear|exit)$/.test(cmd[1].trim())) push(P, f, { t, k: "prompt", l: clip(`${cmd[1].trim()} ${cmd[2] ?? ""}`, 100) }); return; }
-      if (/^\s*<(local-command|system-reminder|bash-|user-memory)/.test(text) || /^\[Request interrupted/.test(text) || /^Caveat:/.test(text)) return;
+      if (/^\s*<(local-command|system-reminder|bash-|user-memory|task-notification)/.test(text) || /^\[Request interrupted/.test(text) || /^Caveat:/.test(text)) return;
       f.lastPrompt = push(P, f, { t, k: "prompt", l: promptLabel(text) });
       return;
     }
