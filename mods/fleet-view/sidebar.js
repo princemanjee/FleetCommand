@@ -18,7 +18,7 @@ import { theme, shared, setShared, run, settings, keys, agents } from "herdr";
 import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
-  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
+  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst,
   agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
@@ -86,9 +86,9 @@ export function keyOf(cmd) {
 const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
 
-// Every agent of every project (loose agents too), by name: [{ p, a }].
+// Every agent of every project (loose agents too), the First Mate first and the others by name: [{ p, a }].
 export const allAgents = (projects) => fleetAgents(projects)
-  .sort((x, y) => x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
+  .sort((x, y) => mateFirst(x.a, y.a) || x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
 
 export const herdrAgents = (projects) => {
   let live = [];
@@ -376,6 +376,9 @@ export class Sidebar {
       for (const p of this.projects.filter((x) => !x.loose)) { const ag = all.filter((x) => x.p === p); if (ag.length) groups.push({ id: p.slug, name: p.name, p, ag }); }
       const loose = all.filter((x) => x.p.loose);
       if (loose.length) groups.push({ id: "*loose", name: "Loose agents", p: null, ag: loose });
+      // The First Mate is pinned at the top of the tree: its group comes first, and it is first in it (allAgents).
+      const hasMate = (g) => g.ag.some(({ a }) => a.firstMate);
+      groups.sort((x, y) => Number(hasMate(y)) - Number(hasMate(x)));
       for (const g of groups) {
         const gHit = q && hit(g.name);
         const ag = q && !gHit ? g.ag.filter(({ p, a }) => hit(`${a.name} ${a.role ?? ""}`)) : g.ag;

@@ -21,6 +21,7 @@ import {
   stopCaptain,
 } from "./captain.ts";
 import { CharterError, loadCharter } from "./charter.ts";
+import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -43,6 +44,11 @@ export interface CaptainCommandOptions {
   classes?: readonly ShipClass[];
   connect?: (opts?: ConnectOptions) => Promise<HcSession>;
   connectOptions?: ConnectOptions;
+  /**
+   * Names the Captain's tab in the Herdr window. Undefined means the `herdr-app` command
+   * line, when there is one; null leaves the window's own names.
+   */
+  window?: WindowNamer | null;
 }
 
 const VALUE_FLAGS = new Set([
@@ -225,7 +231,12 @@ export async function runCaptainCommand(
             ? {}
             : { readyTimeoutMs: Number(ready) * 1000 }),
         },
-        { home: o.home, routing: makeRouting({ client, home: o.home }) },
+        {
+          home: o.home,
+          routing: makeRouting({ client, home: o.home }),
+          window:
+            o.window === null ? undefined : (o.window ?? herdrAppWindow()),
+        },
       );
       for (const w of r.warnings) o.err(`fleetctl captain: ${w}`);
       o.out(

@@ -19,7 +19,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, } from "./lib.js";
 import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
@@ -87,7 +87,8 @@ function factsOf(p, a) {
 
 // ------------------------------------------------------------ layout
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const byRank = (a, b) => RANK[a.state] - RANK[b.state] || a.a.name.localeCompare(b.a.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+// The First Mate is pinned first: the first slot of its zone, and never among the ships the map leaves undrawn.
+const byRank = (a, b) => mateFirst(a.a, b.a) || RANK[a.state] - RANK[b.state] || a.a.name.localeCompare(b.a.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 // Every zone is a grid of slots: room above the ship for its "!" or "z z", the ship, and two label lines under it. Ships
 // take the slots in a fixed order (state, name), so labels never overlap and nothing wanders. A zone holds as many slots
 // as fit; when its ships do not fit even at the smallest size, its last slot is a "+N more" object for the rest.
