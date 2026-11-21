@@ -263,8 +263,9 @@ export class Sidebar {
       const fp = fleetctlProblem();
       if (fp) {
         const text = fleetctlProblemText(fp);
-        rows.push({ key: "fl:fleetctl-missing", level: 1, label: "fleetctl not found: hover for the fix", sec, group: true, fleet: "local", local: true, exp: null, open: () => {},
-          icon: () => iconEl("alert", BAD, 13), right: { dot: BAD, tip: text } });
+        const tone = fp.slow ? WARN : BAD;
+        rows.push({ key: "fl:fleetctl-missing", level: 1, label: fp.slow ? "fleetctl is slow: hover for details" : "fleetctl not found: hover for the fix", sec, group: true, fleet: "local", local: true, exp: null, open: () => {},
+          icon: () => iconEl("alert", tone, 13), right: { dot: tone, tip: text } });
       } else {
         for (const e of spacedockListErrors()) {
           const text = `spacedock list failed on ${e.label}: ${e.err}`;

@@ -1013,7 +1013,8 @@ describe("install ui: an upgrade touches only what changed", () => {
     expect(stamp("lib.js")).toBe(old.getTime());
     expect(stamp("mod.json")).toBe(old.getTime());
     expect(stamp(FLEETCTL_FILE)).toBe(old.getTime());
-    expect(stamp("main.js")).not.toBe(old.getTime());
+    // A written file carries the time it was written (a Windows copy keeps the source's), so the app sees it.
+    expect(stamp("main.js")).toBeGreaterThan(Date.now() - 60_000);
     // Nothing to do at all: nothing is written.
     utimesSync(join(mod, "main.js"), old, old);
     expect(runUi(home, { execPath: exe }).out).toContain(
