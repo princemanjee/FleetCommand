@@ -179,7 +179,7 @@ export function build(projects) {
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
-    if (!g) { g = { key, fleet: isLocalFleet(fleet) ? "local" : String(fleet), project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    if (!g) { g = { key, fleet: isLocalFleet(fleet) ? "local" : String(fleet), project: name, path, items: [], plan: [], review: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
     else if (!g.path && path) g.path = path;
     return g;
   };
@@ -200,7 +200,7 @@ export function build(projects) {
     if (p.loose) continue;
     const key = projectBase(p);
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
-    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
+    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked" || x.status === "review")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
   }
   for (const it of taskSets(projects ?? []).blocked) {
     const key = projectBase(it.p);
@@ -209,10 +209,18 @@ export function build(projects) {
     const d = coveringDecision(g, it.x);
     if (d) d.also.push(it); else g.plan.push(it);
   }
-  const out = [...groups.values()].filter((g) => g.items.length || g.plan.length);
+  // A task in review is done by its Commander and waits for the Fleet Admiral's review and merge word (task 166:
+  // the page showed the blocked tasks only, while the Dashboard and the Mailbox counted these as needing him too).
+  for (const it of taskSets(projects ?? []).review) {
+    const key = projectBase(it.p);
+    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "", it.p.fleet);
+    if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
+    g.review.push(it);
+  }
+  const out = [...groups.values()].filter((g) => g.items.length || g.plan.length || g.review.length);
   for (const g of out) {
     g.working = g.ps.some((p) => arr(p.agents).some((a) => liveAgent(p, a.name)?.status === "working"));
-    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length;
+    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length + g.review.length;
     g.level = !g.waiting ? null : g.working ? "yellow" : "red";
   }
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
@@ -381,7 +389,7 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`Decided ${String(a.at).slice(0, 10)}: ${said}`)))))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${safe(g.key)}-${safe(d.key)}`, "Decide", open, { primary: true, small: true }))));
   };
-  const planRow = (g, it) => {
+  const planRow = (g, it, review = false) => {
     const { x, p } = it;
     const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
@@ -389,20 +397,20 @@ export function decisionsView(ws, t, cx, openForm) {
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
-          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(INFO).child("From the plan")))
+          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
         .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-          .child(`Blocked in ${p.name}; open the task to add a decision or unblock it.`)))
+          .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; open the task to add a decision or unblock it.`)))
       .child(div().flex_none().child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true })));
   };
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
-    const rows = [...g.items.map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it))];
+    const rows = [...g.items.map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it)), ...g.review.map((it) => planRow(g, it, true))];
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : "", g.review.length ? `${g.review.length} to review` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };

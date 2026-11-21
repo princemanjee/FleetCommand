@@ -1,6 +1,7 @@
 // Plan task 166: faults found in the owner's window (PC), with a pause / resume notice up.
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 
 const p = { platform: process.platform as Platform };
@@ -69,5 +70,37 @@ describe("Machines overview keys and the Editor command (t166)", () => {
     expect(src("palette.js")).toContain(
       'if (kind === "vm" && gm[4] === "editor") { import("./editor.js").then((m) => m.openEditor(gm[2]))',
     );
+  });
+});
+
+describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
+  it("tasks in review wait for his review and merge word, beside the blocked ones", async () => {
+    const mod = (await import(
+      pathToFileURL(joinPath(p, modDir, "decisions.js")).href
+    )) as {
+      build: (
+        ps: unknown[],
+      ) => {
+        waiting: number;
+        plan: unknown[];
+        review: { x: { id: string } }[];
+      }[];
+    };
+    const groups = mod.build([
+      {
+        name: "repo",
+        path: "/nowhere/repo",
+        agents: [],
+        tasks: [
+          { id: "T1", title: "a choice", status: "blocked" },
+          { id: "T2", title: "built, ready to merge", status: "review" },
+          { id: "T3", title: "still going", status: "doing" },
+        ],
+      },
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.plan).toHaveLength(1);
+    expect(groups[0]?.review.map((r) => r.x.id)).toEqual(["T2"]);
+    expect(groups[0]?.waiting).toBe(2);
   });
 });
