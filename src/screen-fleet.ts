@@ -34,7 +34,13 @@ import {
   type Run,
   SNAPSHOT_USAGE,
 } from "./screen-snapshot.ts";
+import {
+  type AgentTerminal,
+  agentTerminals,
+  placesOf,
+} from "./screen-terminals.ts";
 import { execOnSector } from "./sector.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { getVersion } from "./version.ts";
 
 export interface Captured {
@@ -50,6 +56,8 @@ export interface Remote {
   run: RemoteRun;
   /** Every fleet the core reaches (null when the core cannot be reached). */
   listing: () => Promise<FleetListing | null>;
+  /** Every terminal of this core and its connected machines (null when the core cannot be reached). */
+  terminals?: () => Promise<Terminal[] | null>;
   close: () => void;
 }
 
@@ -148,10 +156,35 @@ export function hcRemote(
         return null;
       }
     },
+    async terminals() {
+      try {
+        const c = await open();
+        const r = await c.call("terminal.list", {});
+        return Array.isArray(r?.terminals) ? r.terminals : null;
+      } catch {
+        return null;
+      }
+    },
     close() {
       session?.close();
     },
   };
+}
+
+/** The agent terminals of one spacedock, from a list read on the same connection (null: not read). */
+export async function spacedockTerminals(
+  read: (() => Promise<Terminal[] | null>) | undefined,
+  fleet: string,
+  root: string,
+  name: string | undefined,
+): Promise<AgentTerminal[] | null> {
+  if (!read) return null;
+  const list = await read();
+  if (!list) return null;
+  const key = name ?? "";
+  return agentTerminals(list, [
+    { fleet, spacedocks: [{ name: key, path: root }] },
+  ]).filter((t) => t.fleet === fleet && t.spacedock === key);
 }
 
 // An older fleetctl prints the usage of `screen` (or of `screen snapshot`) for words it does not know.
@@ -216,6 +249,12 @@ export async function runRemoteSnapshotCommand(
       io.err(`fleetctl screen snapshot: fleet ${fleet} did not answer`);
       return 1;
     }
+    snap.terminals = await spacedockTerminals(
+      remote.terminals,
+      fleet,
+      a.root,
+      a.name,
+    );
     io.out(JSON.stringify(snap));
     return 0;
   } finally {
@@ -336,6 +375,11 @@ export async function runScreenFleet(
       stats: statsPath
         ? await local(["stats", "--json", "--path", statsPath])
         : null,
+      // Every live agent terminal on every machine, placed in its spacedock (plan task 159).
+      terminals: await (async () => {
+        const list = remote.terminals ? await remote.terminals() : null;
+        return list ? agentTerminals(list, placesOf(groups)) : null;
+      })(),
     };
     if (snapshots) {
       const older = new Set<string>();

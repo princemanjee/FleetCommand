@@ -398,7 +398,7 @@ export class Sidebar {
           rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, sec, exp: null, sel,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this PC"}` } });
+            right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this PC"}` } });
         }
       }
     }

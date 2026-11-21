@@ -50,7 +50,12 @@ import { runSecretCommand } from "./secret-store.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runScreenCommand } from "./screen-helpers.ts";
-import { runRemoteSnapshotCommand, runScreenFleet } from "./screen-fleet.ts";
+import {
+  hcRemote,
+  runRemoteSnapshotCommand,
+  runScreenFleet,
+  spacedockTerminals,
+} from "./screen-fleet.ts";
 import { runScreenSnapshot } from "./screen-snapshot.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
@@ -212,6 +217,19 @@ export function main(
       run: (a, o, e) => main(a, o, e),
       out,
       err,
+      terminals: async (root, name) => {
+        const remote = hcRemote();
+        try {
+          return await spacedockTerminals(
+            remote.terminals,
+            "local",
+            root,
+            name,
+          );
+        } finally {
+          remote.close();
+        }
+      },
     });
   if (args[0] === "screen" && args[1] === "fleet")
     return runScreenFleet(args.slice(2), {

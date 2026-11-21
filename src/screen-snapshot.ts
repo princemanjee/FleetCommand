@@ -151,6 +151,8 @@ export async function runScreenSnapshot(
     run: Run;
     out: (line: string) => void;
     err: (line: string) => void;
+    /** This spacedock's live agent terminals (plan task 159), read on one herdr-core connection. */
+    terminals?: (root: string, name: string | undefined) => Promise<unknown>;
   },
 ): Promise<number> {
   const a = parseSnapshotArgs(args);
@@ -164,6 +166,13 @@ export async function runScreenSnapshot(
     a.name,
     a.events,
   );
+  if (io.terminals) {
+    try {
+      out.terminals = await io.terminals(resolve(a.root), a.name);
+    } catch {
+      out.terminals = null;
+    }
+  }
   io.out(JSON.stringify(out));
   return 0;
 }

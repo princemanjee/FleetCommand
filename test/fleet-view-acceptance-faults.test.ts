@@ -41,8 +41,10 @@ describe("F11 / F12 / F13 / F14 wiring", () => {
     const d = src("dashboard.js");
     expect(d).toContain("onPartial");
   });
-  it("a Commander is never the team lead", () => {
-    expect(src("lib.js")).toContain("filter((a) => !a?.commander)");
+  it("a Commander (or an agent launched outside FleetCommand) is never the team lead", () => {
+    expect(src("lib.js")).toContain(
+      "filter((a) => !a?.commander && !a?.outside)",
+    );
   });
   it("the status bar uses the map's count, or one that leaves Commanders out", () => {
     expect(src("status.js")).toContain("mp.mapCounts");

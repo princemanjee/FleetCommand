@@ -612,9 +612,15 @@ globalThis.__fvStoreReset = resetStore; // tests: a new fake fleetctl starts fro
 // The layout shown is not one of FleetView's (shared("layout") names it; unknown = ours).
 export function otherLayout() { try { const n = shared("layout"); return typeof n === "string" && n !== "" && !n.startsWith("fleet-view"); } catch { return false; } }
 export const refreshPaused = () => windowHidden() || otherLayout();
+// Plan task 159: `window().active` is keyboard focus, not visibility. The owner often reads FleetView while he
+// types elsewhere, so the store keeps refreshing an unfocused window, BACKGROUND_FACTOR times slower (one
+// fleet-wide program every 2 minutes); only another layout stops it.
+export const BACKGROUND_FACTOR = 4;
+export const storePaused = () => otherLayout();
 // When the entry may start its next refresh.
 export function nextRefreshAt(e, every) {
-  const wait = Math.max(every, e.dur > SLOW_CALL ? SLOW_FACTOR * e.dur : 0);
+  const pace = windowHidden() ? every * BACKGROUND_FACTOR : every;
+  const wait = Math.max(pace, e.dur > SLOW_CALL ? SLOW_FACTOR * e.dur : 0);
   return e.startAt + wait;
 }
 // A refresh still marked running long after any call could have ended belonged to a build that went away.
@@ -647,7 +653,7 @@ async function fromEntry(e, every, fetch) {
   }
   if (e.p) return e.val != null ? e.val : e.p;
   if (!e.tried) return startRefresh(e, fetch);
-  if (!refreshPaused() && Date.now() >= nextRefreshAt(e, every)) {
+  if (!storePaused() && Date.now() >= nextRefreshAt(e, every)) {
     const p = startRefresh(e, fetch);
     return e.val != null ? e.val : p;
   }
@@ -676,8 +682,10 @@ export async function fleetData({ fresh = false } = {}) {
   dropStale(f);
   dropStale(s);
   if (fresh) f.fresh = true;
+  // An answer from a fleetctl older than this FleetView (no agent terminals) is read again once (plan task 159).
+  if (f.val && !("terminals" in f.val) && !f.p && !f.oldOnce) { f.oldOnce = true; f.fresh = true; }
   const wanted = Date.now() - ST.wantSnaps < WANT_FOR;
-  if (wanted && !s.p && (s.fresh || !s.tried || (!refreshPaused() && Date.now() >= nextRefreshAt(s, FLEET_EVERY)))) {
+  if (wanted && !s.p && (s.fresh || !s.tried || (!storePaused() && Date.now() >= nextRefreshAt(s, FLEET_EVERY)))) {
     if (s.fresh && f.p) await f.p; // never beside the running one
     if (!s.p && !f.p) {
       // The others are wanted and due: one call answers them and the fleet. The fleet keeps its own pace
@@ -737,7 +745,7 @@ export async function spacedockData(sd) {
 // For the status bar's tooltip: what each refresh did last.
 export function storeDebug() {
   const d = (e) => (e ? { age: e.endAt ? Date.now() - e.endAt : null, ms: e.dur, ok: e.ok, busy: Boolean(e.p) } : null);
-  return { fleet: d(ST.fleet), others: d(ST.snaps), onScreen: d(ST.sd.get(slugOnScreen() ?? "")), paused: refreshPaused() };
+  return { fleet: d(ST.fleet), others: d(ST.snaps), onScreen: d(ST.sd.get(slugOnScreen() ?? "")), paused: storePaused(), background: windowHidden() };
 }
 // The name the human speaks under in the mailbox.
 export const HUMAN_NAME = "ty";
@@ -1422,7 +1430,12 @@ export async function listAllProjects() {
   const real = await listProjects();
   const fm = await fmProjects();
   const att = await localAttached();
-  return [...real, ...[...fm, ...herdrProjects(real, fm)].map((p) => withAttached(p, att))].map(stripPast);
+  // Plan task 159: fleetctl's list of agent terminals is the one source of who runs; a Herdr space's agent it
+  // already lists (in a spacedock or loose) is not listed a second time.
+  const loose = looseProjects();
+  const known = new Set((fleetTerminals() ?? []).map((t) => String(t.address)));
+  const herdr = herdrProjects(real, fm).map((p) => ({ ...p, agents: arr(p.agents).filter((a) => !known.has(String(a.address))) })).filter((p) => p.agents.length);
+  return [...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))].map(stripPast);
 }
 
 // The live Commanders (and Captains) dispatched into one spacedock: the core's terminals carry the labels
@@ -1452,6 +1465,69 @@ export function withCommanders(agentList, fleet, spacedock, list) {
   const out = arr(agentList);
   const names = new Set(out.map((a) => a.name));
   return [...out, ...commandersOf(fleet, spacedock, list).filter((c) => !names.has(c.name))];
+}
+
+// Plan task 159: every live agent terminal herdr-core knows, on every machine, as fleetctl read it with the
+// fleet-wide refresh (`screen fleet` -> terminals: { address, machine, name, app, state, folder, fleet, spacedock,
+// launched, role, task }). null while fleetctl has not answered (or is older than this FleetView).
+export function fleetTerminals() { const t = ST.fleet?.val?.terminals; return Array.isArray(t) ? t : null; }
+const hereName = () => HERE.m?.name ?? (typeof ST.fleet?.val?.here?.name === "string" && ST.fleet.val.here.name.trim() ? ST.fleet.val.here.name.trim() : "this-machine");
+const baseName = (path) => String(path ?? "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+// One agent terminal as an agent row. Its name is the terminal's name, else its folder and address.
+export function terminalAgent(t) {
+  const fc = t.launched === "fleetcommand";
+  return normalizeAgent({
+    name: String(t.name || `${baseName(t.folder) || "agent"} ${t.address}`),
+    address: String(t.address),
+    class: t.app ?? "claude-code",
+    role: fc ? (t.role ?? "commander") : "launched outside FleetCommand",
+    task: t.task ?? null,
+    commander: fc && Boolean(t.role),
+    outside: !fc,
+    term: t,
+    machine: t.machine ?? null,
+    machines: [t.machine ?? hereName()],
+  }, t.fleet ?? t.machine ?? "local");
+}
+const sameFleet = (t, fleet) => (isLocalFleet(fleet) ? t.fleet === "local" : t.fleet === String(fleet));
+// The agent terminals in one spacedock (from its own snapshot when it has them, else the fleet-wide list).
+export function terminalsIn(fleet, spacedock, own) {
+  const list = Array.isArray(own) ? own : fleetTerminals() ?? [];
+  return list.filter((t) => t && t.spacedock === spacedock && sameFleet(t, fleet));
+}
+// Agent rows plus the spacedock's agent terminals: a row that is already one of them (same address) gets its
+// terminal; the others are added.
+export function withTerminals(agentList, fleet, spacedock, own) {
+  const out = arr(agentList).map((a) => a);
+  for (const t of terminalsIn(fleet, spacedock, own)) {
+    const i = out.findIndex((a) => a.address && String(a.address) === String(t.address));
+    if (i >= 0) { out[i] = { ...out[i], term: t, machine: out[i].machine ?? t.machine ?? null }; continue; }
+    const a = terminalAgent(t);
+    if (out.some((x) => x.name === a.name)) a.name = `${a.name} (${t.address})`;
+    out.push(a);
+  }
+  return out;
+}
+export const LOOSE_PREFIX = "loose-";
+export const looseSlugOf = (address) => `${LOOSE_PREFIX}${String(address).replace(/[^A-Za-z0-9]+/g, "-")}`;
+// Every agent terminal in no spacedock, one loose project each (the "Loose agents" group).
+export function looseProjects() {
+  return (fleetTerminals() ?? []).filter((t) => t && !t.spacedock).map((t) => {
+    const a = terminalAgent(t);
+    return { name: a.name, slug: looseSlugOf(t.address), loose: true, outside: a.outside, desc: `${a.outside ? "Launched outside FleetCommand" : "Dispatched by FleetCommand"} · in ${t.folder || "no folder"}`,
+      status: "active", color: "#5f7f76", dir: t.folder ?? "", fleet: t.fleet ?? null, machines: [t.machine ?? hereName()], tasks: [], agents: [a], memory: null };
+  });
+}
+// A live view of an agent terminal: the window's own agent when it shows it here, else the core's terminal list
+// (live, every machine), else what fleetctl read. null once the terminal is gone.
+export function terminalLive(t) {
+  const addr = String(t.address);
+  if (!t.machine) { try { const w = agents().find((a) => a.address === addr); if (w) return w; } catch {} }
+  let x;
+  try { x = terminals().find((y) => String(y.address) === addr); } catch { x = undefined; }
+  if (x && String(x.state ?? "live") !== "live") return null;
+  const status = x ? hcStatus({ status: x.status, agent: x.agent }) : String(t.state || "idle");
+  return { address: addr, status, name: t.name ?? null, app: t.app ?? null, remote: Boolean(t.machine), machine: t.machine ?? null };
 }
 
 function normalizeAgent(a, fleet) {
@@ -1691,7 +1767,7 @@ export async function listSpacedockGroups() {
           registered_at: s.registered_at ?? null,
           writable: true,
           machines: [],
-          agents: withCommanders(fleetAgents, f.name, String(s.name)),
+          agents: withTerminals(withCommanders(fleetAgents, f.name, String(s.name)), f.name, String(s.name)),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return {
@@ -1720,6 +1796,7 @@ export async function loadProject(slug) {
   if (!slug) return null;
   if (demo()) return slug === DEMO_PROJECT.slug ? (shared("mp.demoBig") ? demoBigProject() : DEMO_PROJECT) : DEMO_LOOSE.find((x) => x.slug === slug) ?? { ...DEMO_PROJECT, slug, name: slug, agents: [], tasks: [] };
   if (String(slug).startsWith("herdr-fm-")) return stripPast(withAttached((await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached()));
+  if (String(slug).startsWith(LOOSE_PREFIX)) { await fleetData(); return looseProjects().find((x) => x.slug === slug) ?? null; }
   if (isHerdrSlug(slug)) return withAttached(herdrProjects(await listProjects(), await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached());
   let sd = cachedSpacedock(slug);
   if (!sd) {
@@ -1748,7 +1825,7 @@ export async function loadProject(slug) {
   const sprints = planItems.filter((x) => x.level === "sprint");
   const { tasks, spaceStations, ships } = view;
   const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
-  const agentList = withCommanders(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents).filter((a) => !a.commander), fleet, sd.name);
+  const agentList = withTerminals(withCommanders(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents).filter((a) => !a.commander && !a.term), fleet, sd.name), fleet, sd.name, S?.terminals);
   const out = {
     ...sd,
     dir: sd.path,
@@ -1917,6 +1994,8 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
 export function liveAgent(project, name) {
   if (!project) return null;
   if (demo()) return DEMO_LIVE[name] && project.slug === DEMO_PROJECT.slug ? { address: `demo-${name}`, status: DEMO_LIVE[name] } : null;
+  const byTerm = arr(project.agents).find((x) => x.name === name && x.term);
+  if (byTerm) return terminalLive(byTerm.term);
   if (project.fm) {
     const ag = (project.agents ?? []).find((x) => x.name === name);
     const mach = ag?.machine ?? project.fmMachine ?? null;
@@ -2047,7 +2126,7 @@ export function workingAgents(projects) {
 // Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator, else the first agent.
 export function leadOf(project) {
   // A dispatched Commander works one Task for the supervisor; it never leads a team.
-  const list = (project?.agents ?? []).filter((a) => !a?.commander);
+  const list = (project?.agents ?? []).filter((a) => !a?.commander && !a?.outside);
   return (list.find((a) => a.lead === true) ?? list.find((a) => /lead|architect|coordinator/i.test(`${a.name} ${a.role ?? ""}`)) ?? list[0])?.name ?? null;
 }
 // Agent names @mentioned in a text.
@@ -2325,7 +2404,7 @@ export function fleetAgents(projects) {
   const out = [];
   for (const p of projects ?? []) {
     for (const a of p?.agents ?? []) {
-      const k = p.loose ? `loose\0${p.slug}` : `${p.fleet ?? "local"}\0${a.name}`;
+      const k = a.term ? `term\0${a.term.address}` : p.loose ? `loose\0${p.slug}` : `${p.fleet ?? "local"}\0${a.name}`;
       if (seen.has(k)) continue;
       seen.add(k);
       out.push({ p, a });

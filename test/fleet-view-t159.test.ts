@@ -1,0 +1,290 @@
+// Plan task 159: FleetView shows every live agent terminal fleetctl reads, on every machine: in its
+// spacedock when it works inside one, as a loose agent otherwise, marked when it was launched outside
+// FleetCommand, and counted on the map, dashboard, Machines page and status bar. It comes with the
+// fleet-wide refresh (no program of its own), and an unfocused window keeps refreshing, slower.
+import { beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import {
+  type ExecResult,
+  resetSharedStore,
+  resetWindowState,
+  setAgentsList,
+  setExecHandler,
+  setTerminalsList,
+  setWindowState,
+} from "./herdr-mod-mock.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+const src = (f: string) => readFileSync(joinPath(p, modDir, f), "utf8");
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Mod = any;
+
+const ALPHA = "/work/alpha";
+const fleetAnswer = {
+  fleets: {
+    fleets: [
+      {
+        name: "local",
+        local: true,
+        version: "0.1.0",
+        reachable: true,
+        compatible: true,
+      },
+      {
+        name: "mac",
+        local: false,
+        version: "0.1.0",
+        reachable: true,
+        compatible: true,
+      },
+    ],
+    unreachable: [],
+  },
+  groups: [
+    {
+      fleet: "local",
+      ok: true,
+      err: "",
+      spacedocks: [{ name: "alpha", path: ALPHA }],
+      agents: [],
+      bearings: null,
+    },
+    {
+      fleet: "mac",
+      ok: true,
+      err: "",
+      spacedocks: [{ name: "beta", path: "/Users/me/beta" }],
+      agents: [],
+      bearings: null,
+    },
+  ],
+  sectors: [{ name: "mac", state: "connected", target: "me@mac" }],
+  here: { name: "pc", host: "pc" },
+  home: null,
+  supervisor: null,
+  secrets: [],
+  stats: null,
+  terminals: [
+    // working inside alpha, launched by hand
+    {
+      address: "t1",
+      machine: null,
+      name: "pc-helper",
+      app: "claude-code",
+      state: "working",
+      msg: "running tests",
+      folder: `${ALPHA}/src`,
+      fleet: "local",
+      spacedock: "alpha",
+      launched: "outside",
+      role: null,
+      task: null,
+    },
+    // dispatched into alpha
+    {
+      address: "t2",
+      machine: null,
+      name: "cmd-P1.T1",
+      app: "claude-code",
+      state: "idle",
+      msg: null,
+      folder: `${ALPHA}/.fleet/spacedock/x`,
+      fleet: "local",
+      spacedock: "alpha",
+      launched: "fleetcommand",
+      role: "commander",
+      task: "P1.T1",
+    },
+    // the Mac, loose
+    {
+      address: "mac/t7",
+      machine: "mac",
+      name: "mac-worker",
+      app: "antigravity",
+      state: "done",
+      msg: "finished",
+      folder: "/Users/me/scratch",
+      fleet: "mac",
+      spacedock: null,
+      launched: "outside",
+      role: null,
+      task: null,
+    },
+    // this PC, loose and working
+    {
+      address: "t3",
+      machine: null,
+      name: null,
+      app: "claude-code",
+      state: "working",
+      msg: null,
+      folder: "/home/me/notes",
+      fleet: "local",
+      spacedock: null,
+      launched: "outside",
+      role: null,
+      task: null,
+    },
+  ],
+};
+const snapshot = {
+  plan: [],
+  show: null,
+  agents: [],
+  ships: [],
+  berths: [],
+  holds: [],
+  health: null,
+  reservations: [],
+  terminals: null,
+};
+
+describe("every running agent in FleetView (plan task 159)", () => {
+  let lib: Mod;
+  const calls: string[][] = [];
+  beforeAll(async () => {
+    lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    resetSharedStore();
+    resetWindowState();
+    setAgentsList([]);
+    setTerminalsList([
+      { address: "t1", state: "live", status: "working", agent: "claude-code" },
+      {
+        address: "t2",
+        name: "cmd-P1.T1",
+        state: "live",
+        status: "idle",
+        agent: "claude-code",
+        labels: {
+          "fleet.role": "commander",
+          "fleet.spacedock": "alpha",
+          "fleet.task": "P1.T1",
+        },
+      },
+      {
+        address: "mac/t7",
+        state: "live",
+        status: "done",
+        agent: "antigravity",
+      },
+      { address: "t3", state: "live", status: "working", agent: "claude-code" },
+    ]);
+    setExecHandler(
+      async (_command, args = []): Promise<ExecResult> => {
+        calls.push([...args].map(String));
+        const a = args.map(String);
+        if (a.includes("screen") && a.includes("fleet"))
+          return { code: 0, stdout: JSON.stringify(fleetAnswer), stderr: "" };
+        if (a.includes("screen") && a.includes("snapshot"))
+          return { code: 0, stdout: JSON.stringify(snapshot), stderr: "" };
+        return { code: 1, stdout: "", stderr: "not in this test" };
+      },
+      { raw: true },
+    );
+  });
+
+  it("attaches agents inside a spacedock to it, once each, marking the ones launched outside FleetCommand", async () => {
+    const groups = await lib.listSpacedockGroups();
+    const alpha = groups[0].spacedocks.find((s: Mod) => s.name === "alpha");
+    const rows = alpha.agents.map((a: Mod) => [
+      a.name,
+      a.address,
+      Boolean(a.outside),
+      Boolean(a.commander),
+    ]);
+    expect(rows).toContainEqual(["pc-helper", "t1", true, false]);
+    expect(rows).toContainEqual(["cmd-P1.T1", "t2", false, true]);
+    expect(alpha.agents.filter((a: Mod) => a.address === "t2")).toHaveLength(1);
+    const beta = groups[1].spacedocks.find((s: Mod) => s.name === "beta");
+    expect(beta.agents).toHaveLength(0);
+    // The opened spacedock (its own snapshot) shows the same agents.
+    const full = await lib.loadProject(alpha.slug);
+    expect(full.agents.map((a: Mod) => a.address).sort()).toEqual(["t1", "t2"]);
+  });
+
+  it("puts every other agent, on any machine, under the loose agents", async () => {
+    const all = await lib.listAllProjects();
+    const loose = all.filter((x: Mod) => x.loose);
+    expect(loose.map((x: Mod) => x.agents[0].address).sort()).toEqual([
+      "mac/t7",
+      "t3",
+    ]);
+    const mac = loose.find((x: Mod) => x.agents[0].address === "mac/t7");
+    expect(mac.machines).toEqual(["mac"]);
+    expect(mac.agents[0]).toMatchObject({ name: "mac-worker", outside: true });
+    const pc = loose.find((x: Mod) => x.agents[0].address === "t3");
+    expect(pc.agents[0].name).toBe("notes t3"); // no terminal name: its folder and address
+    expect(pc.machines).toEqual(["pc"]);
+    // A loose agent's page loads by its slug.
+    expect((await lib.loadProject(mac.slug)).agents[0].address).toBe("mac/t7");
+  });
+
+  it("counts every agent the same way on every screen: 4 live, 2 working", async () => {
+    const all = await lib.listAllProjects();
+    const everyone = lib.fleetAgents(all);
+    expect(everyone).toHaveLength(4);
+    const live = everyone.map(({ p: q, a }: Mod) => lib.liveAgent(q, a.name));
+    expect(live.filter(Boolean)).toHaveLength(4);
+    expect(live.filter((l: Mod) => l?.status === "working")).toHaveLength(2);
+    expect(lib.workingAgents(all)).toBe(2);
+    expect(live.find((l: Mod) => l?.address === "mac/t7")).toMatchObject({
+      remote: true,
+      machine: "mac",
+      status: "done",
+    });
+    // The status bar shows the fleet-wide count, not only the open project's.
+    expect(src("status.js")).toContain("fleetAgents(this.projects ?? [])");
+  });
+
+  it("a terminal that ended is no longer live, before fleetctl's next answer", async () => {
+    setTerminalsList([
+      { address: "t1", state: "finished", status: "", agent: "claude-code" },
+    ]);
+    const all = await lib.listAllProjects();
+    const t1 = lib.fleetAgents(all).find(({ a }: Mod) => a.address === "t1");
+    expect(lib.liveAgent(t1.p, t1.a.name)).toBeNull();
+  });
+
+  it("an outside agent never becomes a spacedock's team lead", async () => {
+    const groups = await lib.listSpacedockGroups();
+    const alpha = groups[0].spacedocks.find((s: Mod) => s.name === "alpha");
+    expect(lib.leadOf(alpha)).toBeNull();
+  });
+
+  it("starts no program of its own: the agents come with the fleet-wide `screen fleet`", () => {
+    const kinds = new Set(
+      calls.map((a) =>
+        a
+          .filter((w) => !w.startsWith("-"))
+          .slice(0, 2)
+          .join(" "),
+      ),
+    );
+    for (const k of kinds)
+      expect(["screen fleet", "screen snapshot"]).toContain(k);
+  });
+
+  it("an unfocused window keeps refreshing, BACKGROUND_FACTOR times slower; another layout stops it", () => {
+    const e = { startAt: 1000, dur: 100 };
+    setWindowState({
+      buttons: false,
+      active: true,
+      platform: process.platform,
+    });
+    expect(lib.nextRefreshAt(e, 30000)).toBe(31000);
+    setWindowState({
+      buttons: false,
+      active: false,
+      platform: process.platform,
+    });
+    expect(lib.nextRefreshAt(e, 30000)).toBe(
+      1000 + 30000 * lib.BACKGROUND_FACTOR,
+    );
+    expect(lib.storePaused()).toBe(false);
+    resetWindowState();
+  });
+});

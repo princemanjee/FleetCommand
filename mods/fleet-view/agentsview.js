@@ -39,7 +39,7 @@ export function agentFacts(ws, p, a) {
   const machines = (a.machines ?? []).length ? a.machines.filter((m) => p.machines.includes(m)) : p.machines;
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
-    engine: ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
+    engine: ENGINES[a.app]?.name ?? (a.term ? String(a.term.app ?? a.app ?? "agent") : a.herdr ? a.role || a.app : "Claude Code"),
     status: live ? STATUS_EN[live.status] ?? live.status : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines: !(a.machines ?? []).length,
@@ -234,6 +234,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         .child(agentAvatar(t, a.name, f.live, 18))
         .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
         .child(machineChip(t, agentMachine(p, a, f.live)))
+        .when(Boolean(a.outside), (el) => el.child(div().id(`mp-agt-out-${a.name}`).flex_none().px(4).rounded(3).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim).child("outside").tooltip("Launched outside FleetCommand")))
         .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")));
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
@@ -246,7 +247,7 @@ function row(ws, t, p, f, cols, on, toggle) {
           .when(Boolean(k), (el) => el.child(iconEl(k[0], k[1], 12)))
           .when(f.cur?.status === "blocked", (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(BAD)))
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(f.cur ? t.foreground : t.dim)
-            .child(f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || "No task"));
+            .child(f.now ? `${f.now.text}${f.cur ? ` · #${f.cur.id}` : ""}` : f.task || a.term?.msg || "No task"));
       }
       case "active": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
         .child(f.live?.status === "working" ? "now" : f.lastT ? relShort(f.lastT) : "—");
