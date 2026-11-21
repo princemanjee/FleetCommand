@@ -21,13 +21,19 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import { addItem } from "../src/plan-store.ts";
 import { addProvider } from "../src/providers.ts";
 import { ADMIN_SECRET } from "../src/route-sync.ts";
-import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import {
+  type SecretBackend,
+  dropSecret,
+  storeSecret,
+} from "../src/secret-store.ts";
 import { launchShip } from "../src/ship.ts";
 import {
   ANALYTICS_PATH,
   buildSpendBy,
   inPeriod,
+  NOT_AUTHORIZED_MESSAGE,
   parsePeriodBound,
+  probeUsageRead,
   readAnalytics,
   readEntry,
   readUsageByKey,
@@ -75,6 +81,8 @@ interface FakeService {
   calls: string[];
   seenAuth: (string | undefined)[];
   requireAdmin: boolean;
+  /** The status the service answers when `requireAdmin` is on and the key is missing. */
+  authStatus: number;
   serveHistory: boolean;
   serveAnalytics: boolean;
   /** Optional override for the analytics total (e.g. to simulate a cent mismatch or cent rounding). */
@@ -90,6 +98,7 @@ function startFakeService(): Promise<FakeService> {
     calls: [],
     seenAuth: [],
     requireAdmin: false,
+    authStatus: 401,
     serveHistory: true,
     serveAnalytics: true,
     analyticsOverrideUsd: null,
@@ -105,7 +114,7 @@ function startFakeService(): Promise<FakeService> {
       svc.requireAdmin &&
       req.headers.authorization !== `Bearer ${ADMIN_TOKEN}`
     ) {
-      res.statusCode = 401;
+      res.statusCode = svc.authStatus;
       res.end(JSON.stringify({ error: "unauthorized" }));
       return;
     }
@@ -893,6 +902,86 @@ describe("fleetctl spend --by spacedock|ship|rank|task --json and reconciliation
     const bad = await runJson(["--by", "planet"]);
     expect(bad.code).toBe(1);
     expect(bad.err.join("\n")).toContain("--by must be one of");
+  });
+});
+
+describe("fleetctl spend when the read is not authorised", () => {
+  test("a 401 or 403 is said plainly, with the setup command; the key fixes it", async () => {
+    svc.requireAdmin = true;
+    // No admin key at all: the name is in neither the registry nor the store.
+    await dropSecret(ADMIN_SECRET, sopts);
+    try {
+      for (const status of [401, 403]) {
+        svc.authStatus = status;
+        const err: string[] = [];
+        const code = await runSpendCommand(["--url", svc.url, "--json"], {
+          out: () => {},
+          err: (l) => err.push(l),
+          home,
+          fleetHome,
+          env: {},
+          secrets: sopts,
+        });
+        expect(code).not.toBe(0);
+        const text = err.join("\n");
+        expect(text).toContain(
+          "StarFleet Command is running but FleetCommand is not authorised to read usage",
+        );
+        expect(text).toContain("fleetctl secret set starfleet-admin -");
+        expect(text).not.toContain(`answered ${status}`);
+      }
+      // With the key set, the same service answers.
+      await storeSecret(ADMIN_SECRET, ADMIN_TOKEN, sopts);
+      const ok: string[] = [];
+      const code2 = await runSpendCommand(
+        [
+          "--url",
+          svc.url,
+          "--since",
+          "2026-11-01",
+          "--until",
+          "2026-11-20",
+          "--json",
+        ],
+        {
+          out: (l) => ok.push(l),
+          err: () => {},
+          home,
+          fleetHome,
+          env: {},
+          secrets: sopts,
+        },
+      );
+      expect(code2).toBe(0);
+      expect(
+        (JSON.parse(ok[0] as string) as { total: { requests: number } }).total
+          .requests,
+      ).toBeGreaterThan(0);
+    } finally {
+      svc.requireAdmin = false;
+      svc.authStatus = 401;
+      await storeSecret(ADMIN_SECRET, ADMIN_TOKEN, sopts);
+    }
+  });
+
+  test("probeUsageRead tells readable from not authorised, and never throws", async () => {
+    svc.requireAdmin = true;
+    await dropSecret(ADMIN_SECRET, sopts);
+    try {
+      await expect(probeUsageRead(svc.url, sopts)).resolves.toEqual({
+        readable: false,
+        status: 401,
+        detail: NOT_AUTHORIZED_MESSAGE,
+      });
+      await storeSecret(ADMIN_SECRET, ADMIN_TOKEN, sopts);
+      await expect(probeUsageRead(svc.url, sopts)).resolves.toMatchObject({
+        readable: true,
+        status: 200,
+      });
+    } finally {
+      svc.requireAdmin = false;
+      await storeSecret(ADMIN_SECRET, ADMIN_TOKEN, sopts);
+    }
   });
 });
 

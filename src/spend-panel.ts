@@ -21,6 +21,7 @@ import {
   resolveAdminToken,
   resolvePeriod,
   SPEND_DIMENSIONS,
+  UsageUnauthorizedError,
   type ShipShield,
   type SpendBucket,
   type SpendCommandOptions,
@@ -179,6 +180,10 @@ export async function runSpendPanelCommand(
     o.err(a.error ?? SPEND_PANEL_USAGE);
     return 1;
   }
+  const isJson = a.flags.has("json");
+  const day =
+    flagString(a.flags, "date") ??
+    (o.now ?? new Date()).toISOString().slice(0, 10);
   try {
     const panel = await buildSpendPanel({
       ...o,
@@ -209,9 +214,24 @@ export async function runSpendPanelCommand(
       );
     return 0;
   } catch (e) {
-    o.err(
-      `fleetctl spend panel: ${e instanceof Error ? e.message : String(e)}`,
-    );
+    const message = e instanceof Error ? e.message : String(e);
+    // The page tells the cases apart: the service down, the read not authorised, an empty day.
+    const status =
+      e instanceof UsageUnauthorizedError
+        ? "unauthorised"
+        : message.includes("not reachable")
+          ? "down"
+          : null;
+    if (status !== null && isJson)
+      o.out(
+        JSON.stringify({
+          status,
+          day,
+          message,
+          error: { kind: status, message },
+        }),
+      );
+    o.err(`fleetctl spend panel: ${message}`);
     return 1;
   }
 }
