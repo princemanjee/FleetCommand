@@ -14,7 +14,7 @@
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
-import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome, refreshPaused, MIN_EVERY, SLOW_CALL, SLOW_FACTOR } from "./lib.js";
+import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome, storePaused, windowHidden, BACKGROUND_FACTOR, MIN_EVERY, SLOW_CALL, SLOW_FACTOR } from "./lib.js";
 import { demoActivity } from "./demo.js";
 import { briefOf, stripPasted } from "./counts.js";
 
@@ -534,24 +534,27 @@ const visible = () => { const k = view().kind; return centerShown() === "mp-view
 export function startActivity(cx, getProjects) {
   const owner = (A.owner = {});
   A.lastFull = 0;
+  A.err = null; // an error an older build met is not this build's (plan task 159: a stale one was shown for hours)
   const tick = (cx, force) => {
     if (A.owner !== owner || demo()) return;
     // One reader at a time (A.busy): a slow one is waited for, never started again. (Its program times out
     // after 90 s; a busy mark older than that is one a reload cut off.)
     if (A.busy && Date.now() - A.busy < 180000) return;
     if (!force && !visible()) return;
-    if (refreshPaused()) return; // a hidden window or another layout reads nothing (plan task 157)
+    if (storePaused()) return; // another layout reads nothing (plan task 157)
+    // Plan task 159: an unfocused window is often still in view: it reads on, BACKGROUND_FACTOR times slower.
+    const pace = windowHidden() ? BACKGROUND_FACTOR : 1;
     // Plan task 157: one `screen activity` program at most every ACT_EVERY ms, backing off while nothing
     // changes (up to 60 s; 15 s while an agent runs), never sooner than SLOW_FACTOR times a slow call's
     // duration, and a catch-up round (force) no sooner than MIN_EVERY after the last one.
     const since = Date.now() - (A.startAt ?? 0);
     const slow = (A.dur ?? 0) > SLOW_CALL ? SLOW_FACTOR * A.dur : 0;
-    if (since < Math.max(force ? MIN_EVERY : ACT_EVERY, slow)) return;
+    if (since < Math.max((force ? MIN_EVERY : ACT_EVERY) * pace, slow)) return;
     if (!force && A.quietAt) {
       let active = true;
       try { active = win().active !== false; } catch {}
       const cap = active && (agents() ?? []).length ? ACT_EVERY : 60000;
-      if (Date.now() - A.quietAt < Math.min(cap, ACT_EVERY * 2 ** Math.min(2, A.quietN ?? 0))) return;
+      if (Date.now() - A.quietAt < pace * Math.min(cap, ACT_EVERY * 2 ** Math.min(2, A.quietN ?? 0))) return;
     }
     const projects = (getProjects() ?? []).filter((p) => p?.slug);
     if (!projects.length) return;

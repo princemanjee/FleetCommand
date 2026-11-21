@@ -466,7 +466,9 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
     }, 300000);
   }
 
-  it("a hidden window and another layout start nothing once the first answers are in", async () => {
+  // Plan task 159: an unfocused window is often still in view, so it keeps refreshing, at a quarter of the pace
+  // (a few programs in 5 minutes); another layout shown starts nothing.
+  it("an unfocused window refreshes slowly and another layout starts nothing, once the first answers are in", async () => {
     for (const hide of ["window", "layout"]) {
       freshState();
       resetSharedStore();
@@ -489,7 +491,10 @@ describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
       console.log(
         `T157 hidden ${hide}: ${during.length} starts in 5 min ${during.map((d) => d.args.slice(0, 2).join(" ")).join(", ")}`,
       );
-      expect(during.length).toBe(0);
+      if (hide === "window") {
+        expect(during.length).toBeGreaterThan(0);
+        expect(during.length).toBeLessThanOrEqual(10);
+      } else expect(during.length).toBe(0);
     }
   }, 300000);
 
