@@ -8,6 +8,7 @@ export interface ReleaseTarget {
 export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
   { target: "bun-windows-x64", file: "fleetctl-windows-x64.exe" },
   { target: "bun-darwin-arm64", file: "fleetctl-macos-arm64" },
+  { target: "bun-linux-x64", file: "fleetctl-linux-x64" },
 ];
 
 /** The arguments for `bun build` that compile one target into `dist/`. */
