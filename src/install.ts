@@ -134,13 +134,14 @@ export function fleetctlInvocation(opts: {
   isFile?: FileProbe;
 }): FleetctlInvocation | undefined {
   const p = scopeOf(opts);
-  const isFile = opts.isFile ?? fsIsFile(p.platform);
   if (opts.execPath === undefined || opts.execPath.trim() === "")
     return undefined;
   const command = normalizePath(opts.execPath, p);
   if (opts.srcDir !== undefined && opts.srcDir.trim() !== "") {
     const cli = joinPath(p, normalizePath(opts.srcDir, p), "cli.ts");
-    if (isFile(cli)) return { command, args: [cli] };
+    // cli.ts is a script the runtime reads, not a program: it needs no execute bit.
+    const exists = opts.isFile ?? ((f: string) => existsSync(f));
+    if (exists(cli)) return { command, args: [cli] };
   }
   return { command, args: [] };
 }
