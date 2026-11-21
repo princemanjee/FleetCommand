@@ -14,7 +14,7 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, engineHas, fleetctlBanner, isLocalFleet, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview } from "./vmview.js";
@@ -123,6 +123,10 @@ export class Workspace {
       this.projects = await listAllProjects();
       if (v.kind === "project") {
         const p = await loadProject(v.slug);
+        // A spacedock named by its plain name (a "go:project:<name>" command, a link) is loaded under its full
+        // key ("local:<name>"); the view takes that key, or the page waited for ever on a name that never matched.
+        const named = canonicalProjectView(v, p);
+        if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); }
         if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; }
         this.project = p;
         this.events = await loadEvents(v.slug);

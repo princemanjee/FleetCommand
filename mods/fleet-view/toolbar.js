@@ -287,9 +287,10 @@ export class Header {
       .children(items.flatMap((x, i) => {
         const last = i === items.length - 1;
         const [label, onClick] = Array.isArray(x) ? x : [x, null];
-        // Narrow window (plan task 159): every crumb may shrink to a few letters and truncate, the last one first,
-        // instead of keeping its width and drawing over the next crumb, the subtitle and the actions.
-        const el = h_flex().id(`mp-crumb-${i}`).flex_shrink_1().min_w(last ? 32 : 24).max_w(260).overflow_hidden().gap(T.sp.sm).items_center()
+        // Narrow window (plan task 159): every crumb may shrink to a few letters and truncate instead of keeping
+        // its width and drawing over the next crumb, the subtitle and the actions. The first crumb (the section,
+        // also shown by the activity bar) gives way first, so the name and the tab stay readable longest.
+        const el = h_flex().id(`mp-crumb-${i}`).flex_shrink(i === 0 && items.length > 1 ? 6 : 1).min_w(last ? 32 : 24).max_w(260).overflow_hidden().gap(T.sp.sm).items_center()
           .when(i === 1 && Boolean(lead), (e) => e.child(lead))
           .child(div().truncate().text_color(last ? t.foreground : t.muted).when(last, (d) => d.font_medium()).child(label))
           .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.text_color(t.foreground)).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => onClick()));
@@ -414,7 +415,9 @@ export class Header {
       .on_hover((h, cx) => { if (this.hover !== h) { this.hover = h; cx.notify(); } })
       .when(collapsed && window().buttons, (el) => el.child(windowDots(t, this.hover, "mp-h")))
       .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
-        .when(Boolean(sub), (el) => el.child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
+        // The subtitle (fleet and folder) gives way long before the breadcrumb does (task 154: at full width with
+        // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
+        .when(Boolean(sub), (el) => el.child(div().flex_shrink(60).min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
       .when(this.kbOn, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
       .when(Boolean(actions), (el) => el.child(actions))
       .when(Boolean(seg), (el) => el.child(div().flex_none().w(1).h(16).bg(t.border)).child(seg));
