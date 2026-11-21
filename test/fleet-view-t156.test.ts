@@ -54,3 +54,81 @@ describe("tour form step (t156)", () => {
     );
   });
 });
+
+describe("starting an agent (t156)", () => {
+  it("a new space for a local agent is made on this computer, not the shown space's machine", () => {
+    // only for this fleet's spacedocks: another fleet's agent keeps Herdr's own choice of machine
+    expect(src("lib.js")).toContain(
+      'else run("space.new", { name: project.name, folder, tab: agent.name, argv, task, ...(isLocalFleet(project?.fleet ?? "local") ? { machine: "" } : {}) });',
+    );
+  });
+});
+
+describe("agent risk from the screens (t156)", () => {
+  it("agent set turns careful / balanced / autonomous into fleetctl's low / medium / high", async () => {
+    await import("./herdr-mod-mock.ts");
+    const { pathToFileURL } = await import("node:url");
+    const lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    for (const [ui, cli] of [
+      ["careful", "low"],
+      ["balanced", "medium"],
+      ["autonomous", "high"],
+      ["high", "high"],
+    ]) {
+      const [c] = lib.toFleetctlCalls(
+        ["agent", "set", "a"],
+        { p: "x", risk: ui },
+        () => null,
+      );
+      expect(c.options.risk).toBe(cli);
+    }
+  });
+});
+
+describe("agents bulk bar menus (t156)", () => {
+  it("a menu item's label does not shrink; its hint is truncated instead", () => {
+    expect(src("agentsview.js")).toContain(
+      ".child(it.lead ?? div().w(0)).child(div().flex_none().child(it.label))",
+    );
+  });
+});
+
+describe("new task in an epic (t156)", () => {
+  it("goes into a Ship under that epic, not the first open Ship", async () => {
+    await import("./herdr-mod-mock.ts");
+    const { pathToFileURL } = await import("node:url");
+    const form = await import(
+      pathToFileURL(joinPath(p, modDir, "form.js")).href
+    );
+    const planItems = [
+      { id: "P1", level: "epic", parent: null, status: "backlog" },
+      { id: "P1.SS1", level: "feature", parent: "P1", status: "backlog" },
+      {
+        id: "P1.SS1.SH1",
+        level: "sprint",
+        parent: "P1.SS1",
+        status: "backlog",
+      },
+      { id: "P2", level: "epic", parent: null, status: "backlog" },
+      { id: "P2.SS1", level: "feature", parent: "P2", status: "backlog" },
+      {
+        id: "P2.SS1.SH1",
+        level: "sprint",
+        parent: "P2.SS1",
+        status: "backlog",
+      },
+    ];
+    const sd = { path: "x", fleet: "local", name: "x", planItems };
+    expect((await form.ensurePlanSprint(sd, "", "P2")).id).toBe("P2.SS1.SH1");
+    expect((await form.ensurePlanSprint(sd, "")).id).toBe("P1.SS1.SH1");
+    expect(src("form.js")).toContain(
+      "ensurePlanSprint(sd, values.parent || extra.parent, extra.epic ?? null)",
+    );
+  });
+
+  it("an engine epic with no tasks is not told to run hp epic plan", () => {
+    expect(src("taskpanel.js")).toContain(
+      'isEngineProject(p) ? "No tasks yet: Add task puts one in this epic." :',
+    );
+  });
+});

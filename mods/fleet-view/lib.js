@@ -491,6 +491,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
     positional: sd && !isLocalFleet(sd.fleet) && opts.fleet === undefined ? ["--fleet", String(sd.fleet), ...words] : words,
     options: { ...opts, ...extra },
   });
+  // The screens name risk levels careful / balanced / autonomous; fleetctl takes low / medium / high.
+  if (a === "agent" && opts.risk != null) opts.risk = ({ careful: "low", balanced: "medium", autonomous: "high" })[opts.risk] ?? opts.risk;
   if (a === "agent") return [call(pos, {})];
   const sd = spacedockOf(p, resolve);
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
@@ -2252,7 +2254,9 @@ export function startAgent(project, agent, goal) {
   const folder = project?.path || projectDir(project.slug);
   const sp = projectSpace(project);
   if (sp) run("tab.new", { space: sp.id, name: agent.name, folder, argv, task });
-  else run("space.new", { name: project.name, folder, tab: agent.name, argv, task });
+  // machine "" = this computer: from a click Herdr otherwise makes the space on the focused space's machine
+  // (a remote one when a remote space is shown), where this local folder does not exist.
+  else run("space.new", { name: project.name, folder, tab: agent.name, argv, task, ...(isLocalFleet(project?.fleet ?? "local") ? { machine: "" } : {}) });
   return true;
 }
 // Opening a machine = its view, Editor tab (nvim + optional terminal underneath).
