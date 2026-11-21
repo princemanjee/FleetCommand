@@ -198,7 +198,7 @@ function msRefresh(cx) {
     MS.at = Date.now(); MS.loading = 0; cx.notify();
   });
 }
-function msInput() {
+export function msInput() {
   if (!MS.input) {
     MS.input = InputState.new({ placeholder: "Search machines, hosts, projects" });
     MS.input.on("change", (_e, cx) => { MS.q = MS.input.value().trim().toLowerCase(); MS.limit = PAGE; cx.notify(); });
@@ -226,7 +226,8 @@ export function machinesOverview(ws, t, cx) {
   const manyKey = `${demo()}:${Boolean(shared("mp.demoMany"))}`;
   if ((Date.now() - MS.at > 5000 && (!MS.loading || Date.now() - MS.loading > 30000)) || MS.many !== manyKey) { MS.many = manyKey; msRefresh(cx); }
   // InputState cannot be created during render: make it in a task, then draw the field.
-  if (!MS.input && !MS.inputAsked) { MS.inputAsked = true; cx.spawn(async (cx) => { msInput(); cx.notify(); }); }
+  // Workspace.init makes it (plan task 156: made inside cx.spawn it never appeared); a timer task is the fallback.
+  if (!MS.input && !MS.inputAsked) { MS.inputAsked = true; cx.timer.after(1, (cx) => { try { msInput(); } catch {} cx.notify(); }); }
   const machines = MS.at ? MS.list : ws.machines ?? [];
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));

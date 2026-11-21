@@ -251,3 +251,85 @@ describe("agent Remove ends its terminal (t156)", () => {
     expect(a).toContain('run("terminal.kill", { terminal: term.address })');
   });
 });
+
+describe("opening a task from a chat-less mode (t156)", () => {
+  it("the mode change and the task panel open the chat column in one move", () => {
+    const sb = src("sidebar.js");
+    // a task panel that comes with the mode change makes applyMode open the chat (no rail slide racing it)
+    expect(sb).toContain('applyMode(mode, cx, tpNew ? "open" : undefined)');
+    expect(sb).toMatch(
+      /if \(modeMoved\) \{[^}]*\}\s*else if \(fresh\(tp\) && chatState\(\) === "hidden"\)/,
+    );
+    const tb = src("toolbar.js");
+    expect(tb).toContain("export function applyMode(mode, cx, right)");
+    expect(tb).toContain("setChat(right ?? want.right, cx);");
+  });
+});
+
+describe("Mailbox approvals from fleetctl ask (t156)", () => {
+  it("a ledger approval request carries its id and its decision closes it", () => {
+    const lib = src("lib.js");
+    expect(lib).toContain('type: "approval", approvalId: rec.id,');
+    expect(lib).toContain('if (rec.kind === "approval.decide")');
+    expect(lib).toContain("answers: d.request ?? null");
+    const mb = src("mailbox.js");
+    expect(mb).toContain("?.[1] ?? e.approvalId ?? null) : null;");
+    expect(mb).toContain("x.answers === apId");
+  });
+
+  it("Approve / Reject / Revise run fleetctl approve|reject <id> --root <spacedock>", () => {
+    const lib = src("lib.js");
+    expect(lib).toContain('|| a === "approve" || a === "reject"');
+    expect(lib).toContain(
+      'if (a === "approve" || a === "reject") return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];',
+    );
+  });
+});
+
+describe("secret wizard save (t156)", () => {
+  it("a refused save is shown next to the buttons, not at the foot of the scrolling form", () => {
+    const wiz = src("secretwizard.js");
+    const body = wiz.indexOf('scrollY("mp-sw-body"');
+    const err = wiz.indexOf(".child(this.error)");
+    expect(body).toBeGreaterThan(0);
+    // the body's scroll box closes before the error block
+    expect(wiz.slice(body, err)).toContain(".child(body), { grow: false }))");
+  });
+
+  it("editing with the value left unchanged only changes the sharing", () => {
+    const wiz = src("secretwizard.js");
+    expect(wiz).toContain("if (!(this.p.edit && !value)) {");
+    // the type fields fleetctl does not keep are not asked again on an edit
+    expect(wiz).toContain(
+      "const miss = edit ? null : this.visibleFields().find(",
+    );
+  });
+});
+
+describe("Tokens & Access sharing and revoke (t156)", () => {
+  it("the Shared with column names fleetctl's shared_with agents when no spacedock is listed", () => {
+    const sec = src("secrets.js");
+    expect(sec).toContain(
+      'const shared = s.projects.length ? s.projects.map(projName).join(", ") : s.agents.join(", ");',
+    );
+    expect(sec).toContain('.child(shared || "Not shared")');
+  });
+
+  it("Revoke runs fleetctl secret remove; unshare, which fleetctl lacks, is refused plainly", () => {
+    const lib = src("lib.js");
+    expect(lib).toContain(
+      'if (pos[0] === "secret" && pos[1] === "rm") pos[1] = "remove";',
+    );
+    expect(lib).toMatch(/"nudges flush",\s*"secret unshare",\s*\]\);/);
+  });
+});
+
+describe("Machines search field (t156)", () => {
+  it("the field's InputState is made outside render and outside cx.spawn", () => {
+    const ws = src("workspace.js");
+    expect(ws).toContain("try { msInput(); } catch {}");
+    const vm = src("vmview.js");
+    expect(vm).toContain("export function msInput()");
+    expect(vm).not.toContain("cx.spawn(async (cx) => { msInput();");
+  });
+});

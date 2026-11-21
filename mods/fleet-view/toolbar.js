@@ -113,10 +113,11 @@ export function fitPanels(want, width) {
 }
 // Puts the explorer and the chat the way the mode wants them (defaults + remembered overrides), folded to fit the window.
 export function wantedLayout(mode) { return fitPanels({ ...(MODES[mode] ?? MODES.dash), ...((shared("mp.modeLayout") ?? {})[mode] ?? {}) }, windowWidth()); }
-export function applyMode(mode, cx) {
+// `right` overrides the chat column (a task panel opened with the move needs it open).
+export function applyMode(mode, cx, right) {
   const want = wantedLayout(mode);
   if ((want.left === "rail") !== isCollapsed(LEFT)) togglePanel(LEFT, cx);
-  setChat(want.right, cx);
+  setChat(right ?? want.right, cx);
 }
 // The shown layout, told apart by its top-level parts (fleet-view and fleet-view-lcars share every inner id).
 export function layoutKey() {

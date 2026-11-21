@@ -96,9 +96,12 @@ export async function loadMailbox() {
       }
       if (e.to !== "ty" || e.from === "ty" || (e.type !== "message" && e.type !== "task" && e.type !== "approval")) return;
       // Approval request (hp ask / --ask): answered only by "Approved #N" / "Rejected #N" (hp approve|reject).
-      const apId = e.type === "approval" ? /^Approval #(\d+)/.exec(e.text ?? "")?.[1] : null;
+      // A fleetctl request (ledger approval.ask) has no "Approval #N" text: its id is the record's (approvalId),
+      // and its answer is a ledger approval.decide that names it (answers).
+      const apId = e.type === "approval" ? (/^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null) : null;
       if (e.type === "approval") {
-        const answeredAp = events.slice(i + 1).some((x) => x.from === "ty" && x.to === e.from && new RegExp(`^(Approved|Rejected) #${apId}\\b`).test(x.text ?? ""));
+        const answeredAp = events.slice(i + 1).some((x) => (apId != null && x.answers === apId)
+          || (x.from === "ty" && x.to === e.from && new RegExp(`^(Approved|Rejected) #${apId}\\b`).test(x.text ?? "")));
         items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, auto: answeredAp,
           epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
         return;
