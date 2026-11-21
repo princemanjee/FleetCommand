@@ -15,7 +15,7 @@ import {
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
-import { selectedFleet, readSelected, mergeBearings, filterByFleet, fleetBar } from "./fleetsel.js";
+import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -246,9 +246,9 @@ export async function loadDecisions(force = false) {
   if (G.busy && Date.now() - G.busy < 30000) return G.raw;
   G.busy = Date.now();
   try {
-    // One `fleetctl [--fleet <f>] bearings --json` for each fleet the selector names; their groups stay apart.
+    // Each fleet's `bearings --json` comes with the fleet-wide refresh (plan task 157); their groups stay apart.
     const sel = selectedFleet();
-    const got = await readSelected(sel, ["bearings"], { json: true });
+    const got = await selectedBearings(sel, force);
     const ok = got.filter((g) => g.ok);
     G.error = got.filter((g) => !g.ok).map((g) => `${g.fleet}: ${g.err}`).join("; ") || null;
     if (ok.length || !got.length) G.raw = bearingsToRaw(mergeBearings(ok));

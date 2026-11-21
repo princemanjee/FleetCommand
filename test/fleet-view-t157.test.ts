@@ -1,0 +1,544 @@
+// Plan task 157: FleetView starts at most one fleetctl program per spacedock per refresh, measured.
+// The whole mod runs here as the app runs it: main.js makes the sidebar, the center view, the
+// conversation, the status bar and the header, with their real init() timers and render() calls,
+// on a simulated clock. Every fleetctl program is a fake that takes simulated time to answer (and,
+// for part of each run, answers slowly or fails). For every screen, ten simulated minutes are run
+// and the programs started are counted the way the app was measured: starts in any minute, and
+// the most alive at once.
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+} from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import {
+  resetReadTextFileHandler,
+  resetSharedStore,
+  resetWindowState,
+  setExecHandler,
+  setHomes,
+  setNextCommand,
+  setReadTextFileHandler,
+  setWindowState,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Mod = any;
+
+const MIN = 60000;
+const T0 = Date.UTC(2031, 0, 6, 9, 0, 0);
+const LOCAL = ["alpha", "beta", "gamma"];
+const REMOTE = ["delta", "epsilon"];
+
+// ------------------------------------------------------------ the simulated clock
+let now = T0;
+let seq = 0;
+const queue: { at: number; seq: number; fn: () => void }[] = [];
+// A timer always lands at least 1 ms later (as the app's own timers do), so simulated time moves on.
+let events = 0;
+const later = (ms: number, fn: () => void) => {
+  queue.push({
+    at: now + (Number.isFinite(ms) ? Math.max(1, ms) : 1000),
+    seq: seq++,
+    fn,
+  });
+};
+const settle = async () => {
+  for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+};
+async function runUntil(t: number) {
+  for (;;) {
+    await settle();
+    let k = -1;
+    for (let i = 0; i < queue.length; i++) {
+      const q = queue[i] as (typeof queue)[number];
+      const best = queue[k];
+      if (!best || q.at < best.at || (q.at === best.at && q.seq < best.seq))
+        k = i;
+    }
+    const e = queue[k];
+    if (!e || e.at > t) break;
+    queue.splice(k, 1);
+    events++;
+    if (process.env.T157_DEBUG && events % 2000 === 0)
+      console.log(
+        `T157 debug: ${events} events, simulated ${((e.at - T0) / 1000).toFixed(1)} s, queue ${queue.length}`,
+      );
+    now = Math.max(now, e.at);
+    setSystemTime(new Date(now));
+    try {
+      e.fn();
+    } catch {}
+  }
+  now = t;
+  setSystemTime(new Date(now));
+  await settle();
+}
+
+// A Herdr cx on the simulated clock: timers, tasks and sleeps; everything else does nothing.
+let renderWanted = false;
+const handle = () => ({ focus() {}, is_focused: () => false, blur() {} });
+function makeCx(): Mod {
+  const base: Record<string, unknown> = {
+    spawn: (f: (cx: unknown) => Promise<unknown>) => {
+      const t = { done: false, cancel() {}, is_done: () => t.done };
+      Promise.resolve()
+        .then(() => f(cx))
+        .catch(() => {})
+        .finally(() => {
+          t.done = true;
+        });
+      return t;
+    },
+    sleep: (ms: number) => new Promise<void>((r) => later(ms, r)),
+    notify: () => {
+      renderWanted = true;
+    },
+    focus_handle: handle,
+    bind_keys: () => {},
+    timer: {
+      every: (ms: number, fn: (cx: unknown) => void) => {
+        const t = { off: false };
+        const tick = () => {
+          if (t.off) return;
+          later(ms, tick);
+          fn(cx);
+        };
+        later(ms, tick);
+        return {
+          cancel: () => {
+            t.off = true;
+          },
+        };
+      },
+      after: (ms: number, fn: (cx: unknown) => void) => {
+        const t = { off: false };
+        later(ms, () => {
+          if (!t.off) fn(cx);
+        });
+        return {
+          cancel: () => {
+            t.off = true;
+          },
+        };
+      },
+    },
+  };
+  const cx: Mod = new Proxy(base, {
+    get: (o, k) => (k in o ? o[k as string] : () => undefined),
+  });
+  return cx;
+}
+
+// ------------------------------------------------------------ the fake fleetctl
+type Phase = "normal" | "slow" | "failing";
+let phase: Phase = "normal";
+let starts: { at: number; args: string[]; until: number }[] = [];
+let alive = 0;
+let peak = 0;
+let overlapSame = 0;
+const running = new Map<string, number>();
+let home = "";
+let appHome = "";
+let failToggle = 0;
+
+const item = (id: string, level: string, parent: string | null) => ({
+  id,
+  level,
+  parent,
+  title: id,
+  status: level === "task" ? "todo" : "active",
+  priority: "normal",
+});
+const PLAN = [
+  item("E1", "epic", null),
+  item("F1", "feature", "E1"),
+  item("S1", "sprint", "F1"),
+  item("T1", "task", "S1"),
+  item("T2", "task", "S1"),
+];
+const rootOf = (fleet: string, name: string) =>
+  fleet === "local" ? join(home, "repos", name) : `/remote/${name}`;
+const listOf = (fleet: string) =>
+  (fleet === "local" ? LOCAL : REMOTE).map((name) => ({
+    name,
+    path: rootOf(fleet, name),
+    exists: true,
+  }));
+const snapshotOf = (fleet: string, name: string) => ({
+  plan: PLAN,
+  show: { name, path: rootOf(fleet, name), status: "active", berths: [] },
+  agents: [],
+  ships: [],
+  berths: [],
+  holds: [],
+  health: {},
+  reservations: [],
+  ...(fleet === "local" ? {} : { events: [] }),
+});
+const listing = {
+  fleets: [
+    { name: "local", local: true, version: "1", compatible: true },
+    { name: "mac", local: false, version: "1", compatible: true },
+  ],
+  unreachable: [],
+};
+function answer(a: string[]): { code: number; stdout: string } {
+  let fleet = "local";
+  let w = a;
+  if (w[0] === "--fleet") {
+    fleet = String(w[1]);
+    w = w.slice(2);
+  }
+  const opt = (k: string) => w[w.indexOf(k) + 1];
+  const j = (v: unknown) => ({ code: 0, stdout: JSON.stringify(v) });
+  const two = `${w[0]} ${w[1]}`;
+  if (two === "screen fleet") {
+    const out: Record<string, unknown> = {
+      fleets: listing,
+      groups: ["local", "mac"].map((f) => ({
+        fleet: f,
+        ok: true,
+        err: "",
+        spacedocks: listOf(f),
+        agents: [],
+        bearings: { groups: [] },
+      })),
+      sectors: { machines: [] },
+      here: { name: "this-pc", host: "this-pc", os: "Windows" },
+      home: { home },
+      supervisor: { updated: "", status: {}, actions: [] },
+      secrets: [],
+      stats: {
+        cpu: { usagePercent: 5 },
+        memory: { usedBytes: 1, totalBytes: 2 },
+        disk: { usedBytes: 1, totalBytes: 2 },
+      },
+    };
+    if (w.includes("--snapshots"))
+      out.snapshots = {
+        local: Object.fromEntries(
+          LOCAL.map((n) => [n, snapshotOf("local", n)]),
+        ),
+        mac: Object.fromEntries(REMOTE.map((n) => [n, snapshotOf("mac", n)])),
+      };
+    return j(out);
+  }
+  if (two === "screen snapshot")
+    return j(snapshotOf(fleet, String(opt("--name"))));
+  if (two === "screen activity") {
+    writeFileSync(String(w[3]), "");
+    return { code: 0, stdout: "" };
+  }
+  if (two === "screen events") return j([]);
+  // What an older FleetView asks one command at a time.
+  if (two === "fleet ls") return j(listing);
+  if (two === "fleet home") return j({ home });
+  if (two === "spacedock ls") return j(listOf(fleet));
+  if (two === "spacedock show") return j(snapshotOf(fleet, String(w[2])).show);
+  if (two === "sector here") return j({ name: "this-pc", host: "this-pc" });
+  if (two === "sector ls") return j({ machines: [] });
+  if (two === "plan list" || two === "task list") return j(PLAN);
+  if (two === "plan health" || w[0] === "bearings") return j({});
+  if (two === "watch supervisor") return j({ updated: "", status: {} });
+  if (w[0] === "stats")
+    return j({
+      cpu: { usagePercent: 5 },
+      memory: { usedBytes: 1, totalBytes: 2 },
+    });
+  if (w[0] === "usage") return j({ days: [], folders: [] });
+  return j([]);
+}
+const durationOf = (a: string[]) => {
+  const heavy = a.includes("screen") || a.includes("plan");
+  if (phase === "slow") return heavy ? 6000 : 3000;
+  return heavy ? 400 : 150;
+};
+async function fakeExec(command: string, args: string[] = []) {
+  if (command !== "fleetctl") return { code: 1, stdout: "", stderr: "" };
+  const a = args.map(String);
+  const key = JSON.stringify(a);
+  if ((running.get(key) ?? 0) > 0 && !a.includes("activity")) overlapSame++;
+  running.set(key, (running.get(key) ?? 0) + 1);
+  alive++;
+  peak = Math.max(peak, alive);
+  const dur = durationOf(a);
+  starts.push({ at: now, args: a, until: now + dur });
+  await new Promise<void>((r) => later(dur, r));
+  alive--;
+  running.set(key, (running.get(key) ?? 1) - 1);
+  if (phase === "failing" && failToggle++ % 2 === 0)
+    return { code: 1, stdout: "", stderr: "fleetctl: it failed" };
+  const r = answer(a);
+  return { ...r, stderr: "" };
+}
+
+// ------------------------------------------------------------ the app
+const ROLES = ["status", "sidebar", "view", "chat", "header", "tabs", "lights"];
+let Main: Mod;
+let lib: Mod;
+let views: Mod[] = [];
+function startApp() {
+  views = ROLES.map((role) => {
+    const v = new Main();
+    try {
+      v.init({ role }, makeCx());
+    } catch {}
+    return v;
+  });
+  later(1000, function render() {
+    later(1000, render);
+    if (!renderWanted) return;
+    renderWanted = false;
+    for (const v of views) {
+      try {
+        v.render(makeCx());
+      } catch {}
+    }
+  });
+}
+function freshState() {
+  queue.length = 0; // the old app's timers go with it
+  starts = [];
+  alive = 0;
+  peak = 0;
+  overlapSame = 0;
+  running.clear();
+  phase = "normal";
+  lib.resetStore?.();
+  lib.resetReads?.();
+  lib.resetFleetctlRate?.();
+  lib.resetAlivePeak?.();
+  lib.resetFleetctl?.();
+  lib.resetFleetHome?.();
+  lib.clearSpacedockCache?.();
+  for (const slots of [
+    (globalThis as Mod).__fvSlots,
+    (globalThis as Mod).__fvSlots2,
+  ]) {
+    if (!slots) continue;
+    slots.alive = 0;
+    slots.held?.clear?.();
+    slots.queue.length = 0;
+    slots.same?.clear?.();
+  }
+  const act = (globalThis as Mod).__fvActivity;
+  if (act) {
+    act.busy = 0;
+    act.startAt = 0;
+    act.dur = 0;
+    act.quietAt = 0;
+  }
+}
+
+// What one screen does in ten simulated minutes: 0-4 min fleetctl answers at once, 4-7 min it is
+// slow (3-6 s a program), 7-10 min every other program fails.
+async function tenMinutes(shared: Record<string, unknown>) {
+  freshState();
+  resetSharedStore();
+  sharedStore.set("layout", "fleet-view");
+  sharedStore.set("mp.splashDone", true);
+  sharedStore.set("mp.expanded", [
+    ...LOCAL.map((n) => `local:${n}`),
+    ...REMOTE.map((n) => `mac:${n}`),
+  ]);
+  for (const [k, v] of Object.entries(shared)) sharedStore.set(k, v);
+  const start = now;
+  startApp();
+  await runUntil(start + 4 * MIN);
+  phase = "slow";
+  await runUntil(start + 7 * MIN);
+  phase = "failing";
+  await runUntil(start + 10 * MIN);
+  phase = "normal";
+  const inMinute = (from: number) =>
+    starts.filter((s) => s.at >= from && s.at < from + MIN).length;
+  // Every minute after the first (the first one loads everything once).
+  let most = 0;
+  for (let t = start + MIN; t + MIN <= start + 10 * MIN; t += 5000)
+    most = Math.max(most, inMinute(t));
+  const between = (a: number, b: number) =>
+    starts.filter((s) => s.at >= start + a * MIN && s.at < start + b * MIN)
+      .length;
+  return {
+    most,
+    peak,
+    overlapSame,
+    normal: between(1, 4) / 3,
+    slow: between(4, 7) / 3,
+    failing: between(7, 10) / 3,
+    total: starts.length,
+    by: Object.entries(
+      starts.reduce<Record<string, number>>((m, s) => {
+        const w = s.args[0] === "--fleet" ? s.args.slice(2) : s.args;
+        const k = w.slice(0, 2).join(" ");
+        m[k] = (m[k] ?? 0) + 1;
+        return m;
+      }, {}),
+    )
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, 6)
+      .map(([k, n]) => `${k} x${n}`)
+      .join(", "),
+  };
+}
+
+const project = (slug: string, tab: string) => ({
+  "mp.view": { kind: "project", slug, tab },
+  "mp.project": slug,
+  "mp.center": "mp-view",
+});
+const SCREENS: [string, Record<string, unknown>][] = [
+  [
+    "terminal page (sidebar only)",
+    { ...project("local:alpha", "overview"), "mp.center": "mp-terms" },
+  ],
+  ["map", { "mp.view": { kind: "map" }, "mp.center": "mp-view" }],
+  ["dashboard", { "mp.view": { kind: "dashboard" }, "mp.center": "mp-view" }],
+  ...["local:alpha", "local:beta", "mac:delta"].flatMap((slug) =>
+    ["overview", "tasks", "plan", "machines", "agents", "activity"].map(
+      (tab) =>
+        [`${slug} ${tab}`, project(slug, tab)] as [
+          string,
+          Record<string, unknown>,
+        ],
+    ),
+  ),
+];
+
+describe("FleetView fleetctl starts in the running app (plan task 157)", () => {
+  let base: string;
+  beforeAll(async () => {
+    base = mkdtempSync(join(tmpdir(), "fleetview-t157-"));
+    home = join(base, "fleet-home");
+    appHome = join(base, "app");
+    mkdirSync(join(home, "screen", "projects"), { recursive: true });
+    mkdirSync(join(appHome, "mods", "fleet-view", ".gen"), { recursive: true });
+    for (const n of LOCAL)
+      mkdirSync(join(home, "repos", n), { recursive: true });
+    setHomes({ home: base, appHome });
+    setReadTextFileHandler(async () => null);
+    setNextCommand(() => new Promise(() => {})); // no command comes while the screens run
+    resetWindowState();
+    setSystemTime(new Date(now));
+    setExecHandler(fakeExec, { raw: true });
+    lib = await import(
+      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js"))
+        .href
+    );
+    Main = (
+      await import(
+        pathToFileURL(
+          join(import.meta.dir, "..", "mods", "fleet-view", "main.js"),
+        ).href
+      )
+    ).default;
+  });
+  afterAll(() => {
+    queue.length = 0;
+    setHomes({ home: null, appHome: null });
+    resetReadTextFileHandler();
+    setNextCommand(async () => null);
+    resetWindowState();
+    setSystemTime();
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  for (const [name, shared] of SCREENS) {
+    it(`${name}: at most 12 starts in any minute and 2 alive, slow or failing`, async () => {
+      const r = await tenMinutes(shared);
+      console.log(
+        `T157 ${name}: most in a minute ${r.most}, per minute normal ${r.normal.toFixed(1)} slow ${r.slow.toFixed(1)} failing ${r.failing.toFixed(1)}, alive at once ${r.peak}, ${r.total} in 10 min (${r.by})`,
+      );
+      expect(r.most).toBeLessThanOrEqual(12);
+      expect(r.peak).toBeLessThanOrEqual(2);
+      expect(r.overlapSame).toBe(0); // a read already running is never started again beside it
+      // A slow fleetctl is waited for: it never makes more programs start.
+      expect(r.slow).toBeLessThanOrEqual(r.normal + 0.5);
+      expect(r.failing).toBeLessThanOrEqual(12);
+    }, 300000);
+  }
+
+  it("a hidden window and another layout start nothing once the first answers are in", async () => {
+    for (const hide of ["window", "layout"]) {
+      freshState();
+      resetSharedStore();
+      sharedStore.set("layout", "fleet-view");
+      for (const [k, v] of Object.entries(project("local:alpha", "tasks")))
+        sharedStore.set(k, v);
+      const start = now;
+      startApp();
+      await runUntil(start + MIN);
+      if (hide === "window")
+        setWindowState({ buttons: false, active: false, platform: "win32" });
+      else sharedStore.set("layout", "main");
+      const before = starts.length;
+      await runUntil(start + 6 * MIN);
+      const during = starts
+        .slice(before)
+        .filter((s) => s.at >= start + MIN + 5000);
+      resetWindowState();
+      sharedStore.set("layout", "fleet-view");
+      console.log(
+        `T157 hidden ${hide}: ${during.length} starts in 5 min ${during.map((d) => d.args.slice(0, 2).join(" ")).join(", ")}`,
+      );
+      expect(during.length).toBe(0);
+    }
+  }, 300000);
+
+  it("a reload while programs run never leaves later calls waiting for ever", async () => {
+    freshState();
+    resetSharedStore();
+    sharedStore.set("layout", "fleet-view");
+    for (const [k, v] of Object.entries(project("local:alpha", "overview")))
+      sharedStore.set(k, v);
+    const start = now;
+    phase = "slow"; // programs take seconds, so a reload finds some running
+    startApp();
+    await runUntil(start + 2 * MIN);
+    // Reload at a moment a program is running.
+    while (!starts.some((s) => s.until > now) && now < start + 5 * MIN)
+      await runUntil(now + 250);
+    const running = starts.filter((s) => s.until > now).length;
+    // The reload: the old build's tasks go, and the answers its running programs would have had never arrive.
+    queue.length = 0;
+    phase = "normal";
+    startApp();
+    await runUntil(start + 12 * MIN);
+    const lastMinutes = starts.filter((s) => s.at >= start + 8 * MIN).length;
+    console.log(
+      `T157 reload with ${running} programs running: ${lastMinutes} starts in the last 4 minutes`,
+    );
+    expect(running).toBeGreaterThan(0);
+    expect(lastMinutes).toBeGreaterThan(0); // fleetctl is still asked: the old build's slots were taken back
+    expect(lastMinutes).toBeLessThanOrEqual(4 * 12);
+  }, 300000);
+
+  it("a reload leaves no timer of the old build running", async () => {
+    freshState();
+    resetSharedStore();
+    sharedStore.set("layout", "fleet-view");
+    for (const [k, v] of Object.entries(project("local:alpha", "overview")))
+      sharedStore.set(k, v);
+    const start = now;
+    startApp();
+    await runUntil(start + 2 * MIN);
+    // The app reloads the mod in place: every copy is made again, the old ones' timers stay queued.
+    startApp();
+    startApp();
+    await runUntil(start + 4 * MIN);
+    const lastMinute = starts.filter((s) => s.at >= start + 3 * MIN).length;
+    console.log(
+      `T157 after two reloads: ${lastMinute} starts in the last minute`,
+    );
+    expect(lastMinute).toBeLessThanOrEqual(12);
+    expect(peak).toBeLessThanOrEqual(2);
+  }, 300000);
+});

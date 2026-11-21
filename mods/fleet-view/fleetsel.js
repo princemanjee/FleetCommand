@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { fleetctl, fleetctlFor, isLocalFleet, demo, arr, OK, BAD } from "./lib.js";
+import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD } from "./lib.js";
 
 export const ALL = "all";
 
@@ -119,8 +119,8 @@ export async function loadFleetChoices(force = false) {
   if (!force && (Date.now() - L.at < 10000 || (L.busy && Date.now() - L.busy < 30000))) return L.choices;
   L.busy = Date.now();
   try {
-    const r = await fleetctl(["fleet", "ls"], { json: true }, 20000);
-    L.choices = fleetChoices(r.ok ? r.json : null);
+    const f = await fleetData(); // the fleet-wide refresh lists the fleets (plan task 157)
+    L.choices = fleetChoices(f?.fleets ?? null);
   } catch {} finally { L.busy = 0; L.at = Date.now(); }
   return L.choices;
 }
@@ -134,6 +134,18 @@ export async function readSelected(selection, positional, options = {}, timeout 
     const r = await fleetctlFor(fleet, positional, options, timeout).catch((e) => ({ ok: false, json: null, err: String(e?.message ?? e) }));
     return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
   }));
+}
+
+/** Each selected fleet's `bearings --json`, from the fleet-wide refresh (plan task 157): [{ fleet, ok, json, err }]. */
+export async function selectedBearings(selection, fresh = false) {
+  const choices = await loadFleetChoices();
+  const names = targetFleets(selection, choices);
+  const groups = arr((await fleetData({ fresh }))?.groups);
+  return names.map((fleet) => {
+    const g = groups.find((x) => (isLocalFleet(x?.fleet) ? "local" : String(x?.fleet)) === (isLocalFleet(fleet) ? "local" : String(fleet)));
+    const json = g?.bearings ?? null;
+    return { fleet, ok: Boolean(json), json, err: json ? "" : g ? "no answer" : "not listed" };
+  });
 }
 
 /** The selector: one chip per fleet, a red dot on one that cannot be reached, and "All fleets". */

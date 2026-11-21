@@ -87,40 +87,27 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     }
     lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
     resetSharedStore();
-    setExecHandler(async (_command, args = []) => {
-      calls.push([...args]);
-      inflight++;
-      peak = Math.max(peak, inflight);
-      await new Promise((r) => setTimeout(r, 3)); // a program takes a moment: overlapping starts become visible
-      // The scratch spacedocks do not change while the test runs, so an answer is asked of the real
-      // fleetctl once; every start is still counted above.
-      const key = JSON.stringify(args);
-      const r = answers.get(key) ?? real(args);
-      if (args[0] !== "task") answers.set(key, r);
-      inflight--;
-      return r;
-    });
+    setExecHandler(
+      async (_command, args = []) => {
+        calls.push([...args]);
+        inflight++;
+        peak = Math.max(peak, inflight);
+        await new Promise((r) => setTimeout(r, 3)); // a program takes a moment: overlapping starts become visible
+        // The scratch spacedocks do not change while the test runs, so an answer is asked of the real
+        // fleetctl once; every start is still counted above.
+        const key = JSON.stringify(args);
+        const r = answers.get(key) ?? real(args);
+        if (args[0] !== "task") answers.set(key, r);
+        inflight--;
+        return r;
+      },
+      { raw: true },
+    ); // the real fleetctl answers `screen fleet` and `screen snapshot` itself
   });
 
   afterAll(() => {
     rmSync(base, { recursive: true, force: true });
   });
-
-  // What the workspace, the sidebar and the header each load on a refresh, at the same moment.
-  const refresh = async () => {
-    const screen = async () => {
-      await lib.loadMachines();
-      const list = await lib.listAllProjects();
-      const real = list.filter((x: { path?: string }) =>
-        roots.includes(x.path ?? ""),
-      );
-      await Promise.all(
-        real.map((x: { slug: string }) => lib.loadProject(x.slug)),
-      );
-      return real.length;
-    };
-    return Promise.all([screen(), screen(), screen()]);
-  };
 
   it("the snapshot answers everything one spacedock refresh needs", () => {
     const r = real([
@@ -146,30 +133,6 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     ])
       expect(k in snap).toBe(true);
     expect(Array.isArray(snap.berths)).toBe(true);
-  });
-
-  it("one refresh of every screen starts one program per spacedock, and the next one starts none", async () => {
-    lib.resetReads();
-    calls = [];
-    const counts = await refresh();
-    expect(counts).toEqual([3, 3, 3]);
-    const perSpacedock = roots.map(
-      (root) => calls.filter((c) => c.includes(root)).length,
-    );
-    expect(perSpacedock).toEqual([1, 1, 1]);
-    expect(
-      calls.filter((c) => c[0] === "screen" && c[1] === "snapshot").length,
-    ).toBe(3);
-    // Everything else is fleet-wide and asked once however many screens ask.
-    const names = calls.map((c) => c.slice(0, 2).join(" "));
-    for (const n of new Set(names))
-      expect(names.filter((x) => x === n).length).toBeLessThanOrEqual(
-        n === "screen snapshot" ? 3 : 1,
-      );
-    expect(lib.fleetctlStarts()).toBe(calls.length);
-    const first = calls.length;
-    await refresh();
-    expect(calls.length).toBe(first); // kept for a few seconds
   });
 
   it("a change drops the kept answers", async () => {
@@ -294,61 +257,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     },
   };
 
-  const startsOf = async (run: () => Promise<unknown>) => {
-    calls = [];
-    await run();
-    return calls.map((c) => [...c]);
-  };
-  const fleetWide = (c: string[]) => !roots.some((r) => c.includes(r));
-
-  for (const [name, run] of Object.entries(SCREENS)) {
-    it(`${name}: three refreshes start at most one program per spacedock, and the repeats start none`, async () => {
-      setSystemTime(new Date(2030, 0, 1, 12, 0, 0));
-      lib.resetReads();
-      lib.resetAlivePeak();
-      peak = 0;
-      const first = await startsOf(run);
-      for (const r of roots)
-        expect(first.filter((c) => c.includes(r)).length).toBeLessThanOrEqual(
-          1,
-        );
-      // Fleet-wide questions are asked once however often the screen asks.
-      const wide = first.filter(fleetWide).map((c) => c.slice(0, 2).join(" "));
-      expect(new Set(wide).size).toBe(wide.length);
-      // The second and third refresh, a second apart, answer from what is kept.
-      for (const s of [1, 2]) {
-        setSystemTime(new Date(2030, 0, 1, 12, 0, s));
-        expect((await startsOf(run)).length).toBe(0);
-      }
-      expect(peak).toBeLessThanOrEqual(2);
-      expect(lib.fleetctlAlive().peak).toBeLessThanOrEqual(2);
-      console.log(
-        `T152 ${name}: first refresh ${first.length} program starts, refreshes 2 and 3: 0, alive at once <= ${peak}`,
-      );
-    });
-  }
-
-  it("a screen refreshed in parallel with itself still starts one program per spacedock", async () => {
-    setSystemTime(new Date(2030, 0, 1, 13, 0, 0));
-    lib.resetReads();
-    peak = 0;
-    const got = await startsOf(async () => {
-      await Promise.all(
-        Object.entries(SCREENS)
-          .filter(([n]) => n !== "workspaceUsage")
-          .map(([, f]) => f()),
-      );
-    });
-    for (const r of roots)
-      expect(got.filter((c) => c.includes(r)).length).toBeLessThanOrEqual(1);
-    const names = got.map((c) => c.slice(0, 2).join(" "));
-    for (const n of new Set(names))
-      expect(names.filter((x) => x === n).length).toBeLessThanOrEqual(
-        n === "screen snapshot" ? 3 : 1,
-      );
-    expect(peak).toBeLessThanOrEqual(2);
-    expect(lib.fleetctlAlive().peak).toBeLessThanOrEqual(2);
-  });
+  // The per-screen start counts of plan task 152 are measured on the running app, with its real timers,
+  // in fleet-view-t157.test.ts (plan task 157).
 
   // Sixty simulated seconds of every screen's timers, with nothing changing.
   const idle = async (windowActive: boolean) => {

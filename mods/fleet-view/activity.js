@@ -14,7 +14,7 @@
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
-import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome } from "./lib.js";
+import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome, refreshPaused, MIN_EVERY, SLOW_CALL, SLOW_FACTOR } from "./lib.js";
 import { demoActivity } from "./demo.js";
 import { briefOf, stripPasted } from "./counts.js";
 
@@ -528,6 +528,7 @@ async function writeDebug(ms) {
   await fs.writeFile(`${genDir()}/activity-debug.json`, JSON.stringify(out, null, 1)).catch(() => {});
 }
 
+const ACT_EVERY = 20000;
 const visible = () => { const k = view().kind; return centerShown() === "mp-view" && (k === "project" || k === "dashboard"); };
 // Started once by the center view. getProjects() returns the project list it already loads.
 export function startActivity(cx, getProjects) {
@@ -535,19 +536,27 @@ export function startActivity(cx, getProjects) {
   A.lastFull = 0;
   const tick = (cx, force) => {
     if (A.owner !== owner || demo()) return;
-    if (A.busy && Date.now() - A.busy < 120000) return;
+    // One reader at a time (A.busy): a slow one is waited for, never started again. (Its program times out
+    // after 90 s; a busy mark older than that is one a reload cut off.)
+    if (A.busy && Date.now() - A.busy < 180000) return;
     if (!force && !visible()) return;
-    // One reader at a time (A.busy), and back off while nothing changes: 5 s, 10 s, 20 s …
-    // up to 15 s while an agent runs and the window is active, 60 s otherwise.
+    if (refreshPaused()) return; // a hidden window or another layout reads nothing (plan task 157)
+    // Plan task 157: one `screen activity` program at most every ACT_EVERY ms, backing off while nothing
+    // changes (up to 60 s; 15 s while an agent runs), never sooner than SLOW_FACTOR times a slow call's
+    // duration, and a catch-up round (force) no sooner than MIN_EVERY after the last one.
+    const since = Date.now() - (A.startAt ?? 0);
+    const slow = (A.dur ?? 0) > SLOW_CALL ? SLOW_FACTOR * A.dur : 0;
+    if (since < Math.max(force ? MIN_EVERY : ACT_EVERY, slow)) return;
     if (!force && A.quietAt) {
       let active = true;
       try { active = win().active !== false; } catch {}
-      const cap = active && (agents() ?? []).length ? 15000 : 60000;
-      if (Date.now() - A.quietAt < Math.min(cap, 5000 * 2 ** Math.min(4, A.quietN ?? 0))) return;
+      const cap = active && (agents() ?? []).length ? ACT_EVERY : 60000;
+      if (Date.now() - A.quietAt < Math.min(cap, ACT_EVERY * 2 ** Math.min(2, A.quietN ?? 0))) return;
     }
     const projects = (getProjects() ?? []).filter((p) => p?.slug);
     if (!projects.length) return;
     A.busy = Date.now();
+    A.startAt = A.busy;
     cx.spawn(async (cx) => {
       const t0 = Date.now();
       let res = { changed: false, more: false };
@@ -561,15 +570,16 @@ export function startActivity(cx, getProjects) {
         if (A.polls <= 3 || res.changed || full) await writeDebug(Date.now() - t0);
       } catch (e) { A.err = String(e?.message ?? e); fs.writeFile(`${genDir()}/activity-error.txt`, `${new Date().toISOString()}\n${String(e?.stack ?? e)}`).catch(() => {}); }
       A.busy = 0;
+      A.dur = Date.now() - t0;
       const quiet = !(res.changed || res.more);
       A.quietAt = quiet ? Date.now() : 0;
       A.quietN = quiet ? (A.quietN ?? 0) + 1 : 0;
       if (res.changed) cx.notify();
-      if (res.more && A.owner === owner && visible()) cx.timer.after(600, (cx) => tick(cx, true));
+      if (res.more && A.owner === owner && visible()) cx.timer.after(Math.max(MIN_EVERY, A.dur > SLOW_CALL ? SLOW_FACTOR * A.dur : 0), (cx) => tick(cx, true));
     });
   };
   cx.timer.after(1500, (cx) => tick(cx, true));
-  repeat(cx, 5000, (cx) => tick(cx, false), () => A.owner === owner);
+  repeat(cx, 5000, (cx) => tick(cx, false), () => A.owner === owner); // the tick decides; most ticks start nothing
 }
 export const activityVersion = () => A.ver;
 export const activityError = () => A.err;

@@ -23,6 +23,8 @@ export const statsPath = () => String(home() ?? "") || undefined;
 // the mod into the mod's own folder (fleetctl.json: { "command": <program>, "args": [<leading arguments>] }), so
 // the app finds it even when it is not on the PATH the app was started with. Without that file, "fleetctl" on
 // the PATH is used. The file is read again every 15 s, so a new install is picked up without a restart.
+// Each build of this module that loaded (a saved file reloads every module), for the debug tooltip.
+(globalThis.__fvLibBuilds ??= []).push(Date.now());
 const FB = (globalThis.__fvFleetctl ??= { command: null, args: [], at: 0, p: null, problem: null });
 export const fleetctlFile = () => `${slash(appHome())}/mods/${MOD}/fleetctl.json`;
 export function parseFleetctlFile(text) {
@@ -67,25 +69,62 @@ export function fleetctlProblemText(problem = FB.problem) {
 // Runs fleetctl with an argument list; notes on screen when it cannot be started.
 // The call starts at once. Until fleetctl.json has been read, "fleetctl" on the PATH is tried; if that
 // cannot start, the call waits for the file and runs again with the program it names.
-// Plan task 152: never more than MAX_ALIVE fleetctl programs alive at once, whoever asks; the rest wait their turn.
+// Plan tasks 152 and 157: the one place a fleetctl program is started. Never more than MAX_ALIVE alive at
+// once, whoever asks; the rest wait their turn in order. A read asked again while the same read is already
+// running or waiting is merged into it (one program, one answer for both). Every start is counted, so the
+// status bar can show how many programs the last minute started.
 export const MAX_ALIVE = 2;
-const SLOTS = (globalThis.__fvSlots ??= { alive: 0, peak: 0, queue: [] });
-export const fleetctlAlive = () => ({ alive: SLOTS.alive, peak: SLOTS.peak, waiting: SLOTS.queue.length });
-export function resetAlivePeak() { SLOTS.peak = SLOTS.alive; }
-function giveSlot() {
-  const next = SLOTS.queue.shift();
-  if (next) next(); // the slot passes straight on
-  else SLOTS.alive--;
+// The slots live on globalThis so a reloaded build shares them with the old one. A slot (or a merged read)
+// whose call is long past its time limit is one a build that went away never gave back: it is taken back,
+// so a reload can never leave every later call waiting for ever (plan task 157).
+const GRACE = 30000;
+const SLOTS = (globalThis.__fvSlots2 ??= { held: new Map(), queue: [], same: new Map(), starts: [], total: 0, peak: 0 });
+export const fleetctlAlive = () => ({ alive: SLOTS.held.size, peak: SLOTS.peak, waiting: SLOTS.queue.length });
+export function resetAlivePeak() { SLOTS.peak = SLOTS.held.size; }
+// Starts in the last minute (and the total since the app started), by command.
+export function fleetctlRate(now = Date.now()) {
+  while (SLOTS.starts.length && now - SLOTS.starts[0][0] > 60000) SLOTS.starts.shift();
+  const by = {};
+  for (const [, w] of SLOTS.starts) by[w] = (by[w] ?? 0) + 1;
+  return { perMinute: SLOTS.starts.length, total: SLOTS.total, alive: SLOTS.held.size, peak: SLOTS.peak, waiting: SLOTS.queue.length, by };
+}
+export function resetFleetctlRate() { SLOTS.starts.length = 0; SLOTS.total = 0; SLOTS.peak = SLOTS.held.size; SLOTS.same.clear(); }
+// Takes back what is long overdue, then starts waiting calls while there is room.
+function pump(now = Date.now()) {
+  for (const [tok, until] of SLOTS.held) if (now > until) SLOTS.held.delete(tok);
+  for (const [k, m] of SLOTS.same) if (now > m.until) SLOTS.same.delete(k);
+  while (SLOTS.held.size < MAX_ALIVE && SLOTS.queue.length) SLOTS.queue.shift()();
+}
+const startWords = (args) => { const a = args.map(String); const i = a[0] === "--fleet" ? 2 : 0; return a.slice(i, i + 2).join(" "); };
+function countStart(args) {
+  const now = Date.now();
+  SLOTS.total++;
+  SLOTS.starts.push([now, startWords(args)]);
+  fleetctlRate(now); // drops starts older than a minute
 }
 // A free slot starts the program at once (in the same tick); only a call that has to wait is deferred.
 export function execFleetctl(args, options) {
-  const run = () => execFleetctlNow(args, options).finally(giveSlot);
-  if (SLOTS.alive < MAX_ALIVE) {
-    SLOTS.alive++;
-    SLOTS.peak = Math.max(SLOTS.peak, SLOTS.alive);
-    return run();
+  pump();
+  const key = options?.stdin === undefined && isReadCall(args) ? JSON.stringify(args.map(String)) : null;
+  const merged = key ? SLOTS.same.get(key) : null;
+  if (merged) return merged.p;
+  const limit = (Number(options?.timeout) || 60000) + GRACE;
+  const p = new Promise((go) => {
+    const start = () => {
+      const tok = {};
+      SLOTS.held.set(tok, Date.now() + limit);
+      SLOTS.peak = Math.max(SLOTS.peak, SLOTS.held.size);
+      countStart(args);
+      go(execFleetctlNow(args, options).finally(() => { SLOTS.held.delete(tok); pump(); }));
+    };
+    if (SLOTS.held.size < MAX_ALIVE) start(); else SLOTS.queue.push(start);
+  });
+  if (key) {
+    SLOTS.same.set(key, { p, until: Date.now() + 2 * limit });
+    const drop = () => { if (SLOTS.same.get(key)?.p === p) SLOTS.same.delete(key); };
+    p.then(drop, drop);
   }
-  return new Promise((go) => SLOTS.queue.push(go)).then(() => { SLOTS.peak = Math.max(SLOTS.peak, SLOTS.alive); return run(); });
+  return p;
 }
 async function execFleetctlNow(args, options) {
   const read = primeFleetctl();
@@ -118,8 +157,8 @@ export function defaultFleetHome(platform = (typeof process !== "undefined" ? pr
 export const fleetHome = () => FH.dir ?? defaultFleetHome();
 export function primeFleetHome() {
   FH.p ??= (async () => {
-    const r = await fleetctl(["fleet", "home"], { json: true });
-    const dir = r.ok && typeof r.json?.home === "string" ? slash(r.json.home) : "";
+    const f = await fleetData(); // the fleet-wide refresh carries it (plan task 157)
+    const dir = typeof f?.home?.home === "string" ? slash(f.home.home) : "";
     if (dir) FH.dir = dir; else FH.p = null; // not answered: use the default now, ask again next time
   })();
   return FH.p;
@@ -480,7 +519,7 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
 export const READ_TTL = 4000;
 const RC = (globalThis.__fvReads ??= { cache: new Map(), flight: new Map(), last: new Map(), started: 0, changed: 0 });
 const READ_ONLY = [
-  ["screen", "snapshot"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
+  ["screen", "snapshot"], ["screen", "fleet"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
   ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
@@ -504,12 +543,14 @@ async function runFleetctl(positional, options, timeout, input) {
   if (input !== undefined || !isReadCall(positional)) {
     RC.cache.clear();
     RC.changed++;
+    storeChanged(); // something was changed from here: the screens' next read is a new answer (plan task 157)
     return runFleetctlNow(positional, options, timeout, input);
   }
   const key = JSON.stringify([positional, options ?? {}]);
   const kept = RC.cache.get(key);
   if (kept && Date.now() - kept.at < READ_TTL) return kept.r;
   let p = RC.flight.get(key);
+  if (p && Date.now() - (p.at ?? 0) > (Number(timeout) || 60000) + GRACE) p = null; // left by a build that went away
   if (!p) {
     p = runFleetctlNow(positional, options, timeout, input)
       .then((r) => {
@@ -518,6 +559,7 @@ async function runFleetctl(positional, options, timeout, input) {
         return r;
       })
       .finally(() => RC.flight.delete(key));
+    p.at = Date.now();
     RC.flight.set(key, p);
   }
   return p;
@@ -540,6 +582,162 @@ export const isLocalFleet = (fleet) => !fleet || fleet === "local";
 export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, input = undefined) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   return fleetctl([...prefix, ...(positional ?? [])], options, timeout, input);
+}
+
+// ------------------------------------------------------------ the screens' one source of fleet data (plan task 157)
+// Every screen reads fleet data from here, never from its own fleetctl calls. Three refreshes exist, each
+// one fleetctl program:
+//   the fleet       `screen fleet`: the fleets, every fleet's spacedocks and roster, the machines, the fleet
+//                   home, the watcher's state and this computer's stats; at most every FLEET_EVERY ms
+//   the others      `screen fleet --snapshots`: the same plus a snapshot of every spacedock; only while a
+//                   screen wants spacedocks that are not on screen, at most every FLEET_EVERY ms
+//   the one on screen `screen snapshot` of the spacedock the center view shows; at most every ON_SCREEN_EVERY ms
+// One refresh of each runs at a time; while it runs every caller gets the last answer (only a caller with
+// no answer at all waits for it). A slow refresh is waited for, never started again: after a call that took
+// more than SLOW_CALL ms the next one starts no sooner than SLOW_FACTOR times its duration after it started.
+// Nothing is refreshed while the window is hidden or another layout is shown; a call made then gets the
+// last answer (or, when there is none yet, one first read).
+export const ON_SCREEN_EVERY = 12000; // never under MIN_EVERY
+export const FLEET_EVERY = 30000;
+export const MIN_EVERY = 5000; // the floor of every timed refresh
+export const SLOW_CALL = 2000;
+export const SLOW_FACTOR = 10;
+const WANT_FOR = 2 * FLEET_EVERY; // a screen that asked for other spacedocks keeps them refreshed this long
+const ST = (globalThis.__fvStore ??= { fleet: null, snaps: null, sd: new Map(), wantSnaps: 0, built: new WeakMap() });
+const entry = () => ({ val: null, tried: false, startAt: -Infinity, endAt: 0, dur: 0, p: null, fresh: false, ok: false });
+ST.fleet ??= entry();
+ST.snaps ??= entry();
+export function resetStore() { ST.fleet = entry(); ST.snaps = entry(); ST.sd = new Map(); ST.wantSnaps = 0; ST.built = new WeakMap(); HERE.m = null; FH.p = null; FH.dir = null; }
+globalThis.__fvStoreReset = resetStore; // tests: a new fake fleetctl starts from nothing
+// The layout shown is not one of FleetView's (shared("layout") names it; unknown = ours).
+export function otherLayout() { try { const n = shared("layout"); return typeof n === "string" && n !== "" && !n.startsWith("fleet-view"); } catch { return false; } }
+export const refreshPaused = () => windowHidden() || otherLayout();
+// When the entry may start its next refresh.
+export function nextRefreshAt(e, every) {
+  const wait = Math.max(every, e.dur > SLOW_CALL ? SLOW_FACTOR * e.dur : 0);
+  return e.startAt + wait;
+}
+// A refresh still marked running long after any call could have ended belonged to a build that went away.
+const REFRESH_LIMIT = 5 * 60000;
+function dropStale(e) { if (e?.p && Date.now() - e.startAt > REFRESH_LIMIT) e.p = null; }
+function startRefresh(e, fetch) {
+  if (e.p) return e.p;
+  const t0 = Date.now();
+  e.startAt = t0;
+  e.fresh = false;
+  e.tried = true;
+  e.p = (async () => {
+    let v = null;
+    try { v = await fetch(); } catch { v = null; }
+    e.dur = Date.now() - t0;
+    e.endAt = Date.now();
+    e.ok = v != null;
+    if (v != null) e.val = v; // a failed refresh keeps the last answer
+    e.p = null;
+    return e.val;
+  })();
+  return e.p;
+}
+// The entry's answer: the last one (starting a refresh when one is due), or the first one, waited for.
+// After a change made from here (`fresh`) the answer is a new one, read after the running one.
+async function fromEntry(e, every, fetch) {
+  if (e.fresh) {
+    if (e.p) await e.p;
+    return e.fresh ? startRefresh(e, fetch) : e.p ?? e.val;
+  }
+  if (e.p) return e.val != null ? e.val : e.p;
+  if (!e.tried) return startRefresh(e, fetch);
+  if (!refreshPaused() && Date.now() >= nextRefreshAt(e, every)) {
+    const p = startRefresh(e, fetch);
+    return e.val != null ? e.val : p;
+  }
+  return e.val;
+}
+// Something was changed from here (a write): the next read of each refresh is a new answer.
+export function storeChanged() {
+  for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e) e.fresh = true;
+}
+const FLEET_TIMEOUT = 120000;
+async function fetchFleet(snapshots) {
+  const r = await fleetctl(["screen", "fleet"], { json: true, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
+  const j = r.ok && r.json && typeof r.json === "object" && Array.isArray(r.json.groups) ? r.json : null;
+  if (!j) noteOldFleetctl(r);
+  return j;
+}
+// A fleetctl older than this FleetView has no `screen fleet` / `screen snapshot`: say so on screen.
+function noteOldFleetctl(r) {
+  if (/not a fleetctl command|Usage: fleetctl screen/i.test(String(r?.err ?? ""))) noteFleetctl(new Error("this fleetctl is older than FleetView (it has no `screen fleet`); run `fleetctl upgrade`"));
+}
+// Everything fleet-wide (the last answer of `screen fleet`), or null when fleetctl has never answered.
+// `fresh`: the person just changed something from here and waits to see it.
+export async function fleetData({ fresh = false } = {}) {
+  if (demo()) return null;
+  const f = ST.fleet, s = ST.snaps;
+  dropStale(f);
+  dropStale(s);
+  if (fresh) f.fresh = true;
+  const wanted = Date.now() - ST.wantSnaps < WANT_FOR;
+  if (wanted && !s.p && (s.fresh || !s.tried || (!refreshPaused() && Date.now() >= nextRefreshAt(s, FLEET_EVERY)))) {
+    if (s.fresh && f.p) await f.p; // never beside the running one
+    if (!s.p && !f.p) {
+      // The others are wanted and due: one call answers them and the fleet. The fleet keeps its own pace
+      // (a slow call with every snapshot does not hold back the plain fleet refresh).
+      const p = startRefresh(s, () => fetchFleet(true));
+      f.tried = true;
+      f.fresh = false;
+      f.p = p.then((v) => {
+        f.startAt = s.startAt;
+        if (s.ok) { f.val = v; f.ok = true; f.endAt = s.endAt; }
+        f.p = null;
+        return f.val;
+      });
+      if (fresh) return f.p;
+    }
+  }
+  return fromEntry(f, FLEET_EVERY, () => fetchFleet(false));
+}
+// The snapshot of every spacedock (the last answer of `screen fleet --snapshots`): { fleet: { name: snapshot } }.
+async function othersData() {
+  ST.wantSnaps = Date.now();
+  const s = ST.snaps;
+  const wait = s.val == null || s.fresh; // the very first answer, or the one after a change made from here
+  await fleetData();
+  if (wait && s.p) await s.p;
+  return s.val?.snapshots ?? null;
+}
+// The spacedock the center view shows, or null.
+export function slugOnScreen() {
+  if (centerShown() !== "mp-view") return null;
+  const v = view();
+  return v.kind === "project" && v.slug ? v.slug : null;
+}
+const snapKey = (sd) => (isLocalFleet(sd.fleet) ? "local" : String(sd.fleet));
+const okSnap = (j) => (j && typeof j === "object" && !Array.isArray(j) && "plan" in j ? j : null);
+// One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
+// the newest answer there is, or null.
+export async function spacedockData(sd) {
+  if (!sd?.path || demo()) return null;
+  const fromOthers = () => okSnap(ST.snaps.val?.snapshots?.[snapKey(sd)]?.[sd.name]);
+  if (slugOnScreen() === sd.slug) {
+    let e = ST.sd.get(sd.slug);
+    if (!e) ST.sd.set(sd.slug, (e = entry()));
+    dropStale(e);
+    const fetch = async () => okSnap((await fleetctlFor(sd.fleet, ["screen", "snapshot"], { json: true, root: sd.path, name: sd.name, events: isLocalFleet(sd.fleet) ? undefined : true }, FLEET_TIMEOUT)).json);
+    const other = fromOthers();
+    // A spacedock just opened shows what the others' refresh already has while its own first read runs.
+    if (!e.tried && other) { e.tried = true; e.val = other; e.startAt = ST.snaps.startAt; e.endAt = ST.snaps.endAt; }
+    const own = await fromEntry(e, ON_SCREEN_EVERY, fetch);
+    return ST.snaps.endAt > e.endAt && other ? other : own ?? other;
+  }
+  const all = await othersData();
+  const own = ST.sd.get(sd.slug);
+  const other = okSnap(all?.[snapKey(sd)]?.[sd.name]);
+  return own?.val && own.endAt > ST.snaps.endAt ? own.val : other ?? own?.val ?? null;
+}
+// For the status bar's tooltip: what each refresh did last.
+export function storeDebug() {
+  const d = (e) => (e ? { age: e.endAt ? Date.now() - e.endAt : null, ms: e.dur, ok: e.ok, busy: Boolean(e.p) } : null);
+  return { fleet: d(ST.fleet), others: d(ST.snaps), onScreen: d(ST.sd.get(slugOnScreen() ?? "")), paused: refreshPaused() };
 }
 // The name the human speaks under in the mailbox.
 export const HUMAN_NAME = "ty";
@@ -607,13 +805,10 @@ export function coreRow(m) {
 export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}@` : "", m.host || m.name].join("") : `${m.user}@${m.host}:${m.port ?? 22}`);
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
-  if (!HERE.m) {
-    const h = await fleetctl(["sector", "here"], { json: true });
-    if (h.ok && typeof h.json?.name === "string" && h.json.name.trim()) HERE.m = hereRow(h.json);
-  }
+  const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
+  if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);
-  const r = await fleetctl(["sector", "ls"], { json: true });
-  let list = r.ok ? arr(Array.isArray(r.json) ? r.json : r.json?.machines) : null;
+  let list = f?.sectors ? arr(Array.isArray(f.sectors) ? f.sectors : f.sectors.machines) : null;
   if (list === null) {
     try { list = arr(JSON.parse((await hc(["machine", "ls", "--json"])).stdout || "{}").machines); } catch { list = []; }
   }
@@ -640,10 +835,11 @@ export async function herdrMachines(own = []) {
   return out;
 }
 // Secrets come from `fleetctl secret list --json` (never a value): { name, kind, owned_by, shared_with, created_at }.
+// They come with the fleet-wide refresh (plan task 157): no program of their own.
 export async function loadSecrets() {
   if (demo()) return DEMO_SECRETS;
-  const r = await fleetctl(["secret", "list"], { json: true });
-  return arr(r.ok ? r.json : []).map((s) => ({ ...s, projects: arr(s.projects), agents: arr(s.agents ?? s.shared_with) }));
+  const f = await fleetData();
+  return arr(f?.secrets).map((s) => ({ ...s, projects: arr(s.projects), agents: arr(s.agents ?? s.shared_with) }));
 }
 // Machine locks: <fleet home>/locks.json. loadLocks() also caches them for lockOf() (sync, for rendering).
 export async function loadLocks() {
@@ -1430,8 +1626,8 @@ export const unreachableText = (u) => `sector ${u.name} unreachable: ${u.reason}
 // When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
 export async function listFleets() {
   if (demo()) return [{ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true }];
-  const r = await fleetctl(["fleet", "ls"], { json: true }, 20000);
-  const { fleets, unreachable } = parseFleetListing(r.ok ? r.json : null);
+  const f = await fleetData();
+  const { fleets, unreachable } = parseFleetListing(f?.fleets ?? null);
   lastUnreachable = unreachable;
   return fleets;
 }
@@ -1466,13 +1662,15 @@ export async function listSpacedockGroups() {
     const items = [...DEMO_LOOSE, DEMO_PROJECT, { ...DEMO_PROJECT, name: "AI Research", slug: "demo-ai", color: "#6f9fd0", status: "active", agents: [] }, { ...DEMO_PROJECT, name: "DevOps Tools", slug: "demo-devops", color: "#c98a62", agents: [] }, { ...DEMO_PROJECT, name: "Data Pipeline", slug: "demo-data", color: "#5fa89a", agents: [] }];
     return [{ fleet: "local", displayName: "local", label: "This fleet", local: true, ok: true, err: "", spacedocks: items }];
   }
+  // One fleet-wide refresh lists every fleet's spacedocks and roster (plan task 157).
+  const data = await fleetData();
   const fleets = await listFleets();
+  const byFleet = new Map(arr(data?.groups).map((g) => [isLocalFleet(g?.fleet) ? "local" : String(g?.fleet), g]));
   const groups = await Promise.all(
     fleets.map(async (f) => {
-      const [sdRes, agRes] = await Promise.all([
-        fleetctlFor(f.name, ["spacedock", "ls"], { json: true }, 20000),
-        fleetctlFor(f.name, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
-      ]);
+      const g = byFleet.get(isLocalFleet(f.name) ? "local" : f.name);
+      const sdRes = g ? { ok: Boolean(g.ok), json: g.spacedocks, err: String(g.err ?? "") } : { ok: false, json: null, err: data ? "not listed" : "fleetctl did not answer" };
+      const agRes = { ok: Array.isArray(g?.agents), json: g?.agents ?? null };
       const rawList = sdRes.ok && Array.isArray(sdRes.json) ? sdRes.json : [];
       const fleetAgents = agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, f.name)) : [];
       const spacedocks = rawList
@@ -1530,32 +1728,16 @@ export async function loadProject(slug) {
   }
   if (!sd) return null;
   const fleet = sd.fleet;
-  // One fleetctl program per spacedock answers everything a refresh needs (plan task 152). A fleet whose
-  // fleetctl is older than `screen snapshot` is asked with the single commands instead.
-  const snap = sd.path ? await fleetctlFor(fleet, ["screen", "snapshot"], { json: true, root: sd.path, name: sd.name }, 30000).catch(() => ({ ok: false, json: null })) : { ok: false, json: null };
-  const S = snap.ok && snap.json && typeof snap.json === "object" && "plan" in snap.json ? snap.json : null;
+  // One snapshot per spacedock answers everything a screen needs (plan tasks 152 and 157); no screen asks
+  // fleetctl anything else. The plan built from one snapshot is kept, so a screen that asks again before
+  // the next refresh does not build it again.
+  const S = await spacedockData(sd);
   const part = (k) => ({ ok: S ? S[k] != null : false, json: S ? S[k] : null });
-  const extra = (cmd, rootOpt) =>
-    sd.path ? fleetctlFor(fleet, cmd, { json: true, [rootOpt]: sd.path }, 20000).catch(() => ({ ok: false, json: null })) : Promise.resolve({ ok: false, json: null });
-  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes, resvRes] = S
-    ? [part("plan"), part("show"), part("agents"), part("ships"), part("berths"), part("holds"), part("health"), part("reservations")]
-    : await Promise.all([
-      sd.path ? fleetctlFor(fleet, ["plan", "list"], { json: true, root: sd.path }, 20000) : Promise.resolve({ ok: false, json: null }),
-      fleetctlFor(fleet, ["spacedock", "show", sd.name], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
-      fleetctlFor(fleet, ["agent", "list"], { json: true }, 20000).catch(() => ({ ok: false, json: null })),
-      extra(["ship", "ls"], "repo"),
-      extra(["berth", "ls"], "repo"),
-      extra(["hold", "list"], "root"),
-      extra(["plan", "health"], "root"),
-      extra(["fighter", "reservations"], "repo"),
-    ]);
-  let rawPlan = planRes.ok && Array.isArray(planRes.json) ? planRes.json : null;
-  if (rawPlan === null && sd.path && !S) {
-    const taskRes = await fleetctlFor(fleet, ["task", "list"], { json: true, root: sd.path }, 20000).catch(() => ({ ok: false, json: null }));
-    if (taskRes.ok && Array.isArray(taskRes.json)) rawPlan = taskRes.json;
-  }
+  const [planRes, showRes, agRes, shipRes, berthRes, holdRes, healthRes, resvRes] =
+    [part("plan"), part("show"), part("agents"), part("ships"), part("berths"), part("holds"), part("health"), part("reservations")];
+  const rawPlan = planRes.ok && Array.isArray(planRes.json) ? planRes.json : null;
   const planItems = arr(rawPlan).filter((x) => x && typeof x === "object");
-  const view = buildPlanView(planItems, {
+  const view = (S && ST.built.get(S)?.machine === fleet ? ST.built.get(S).view : null) ?? buildPlanView(planItems, {
     ships: shipRes.ok && Array.isArray(shipRes.json) ? shipRes.json : [],
     berths: berthRes.ok && Array.isArray(berthRes.json) ? berthRes.json : [],
     holds: holdRes.ok && Array.isArray(holdRes.json) ? holdRes.json : [],
@@ -1567,7 +1749,7 @@ export async function loadProject(slug) {
   const { tasks, spaceStations, ships } = view;
   const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
   const agentList = withCommanders(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents).filter((a) => !a.commander), fleet, sd.name);
-  return {
+  const out = {
     ...sd,
     dir: sd.path,
     status: show?.status ?? sd.status ?? "active",
@@ -1585,6 +1767,8 @@ export async function loadProject(slug) {
     tasks,
     memory: null,
   };
+  if (S) ST.built.set(S, { machine: fleet, view });
+  return out;
 }
 export const loadSpacedock = loadProject;
 
@@ -1618,9 +1802,9 @@ export async function loadEvents(slug) {
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
   if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
-  // A spacedock of another fleet: that fleet reads its own ledger.
-  const r = await fleetctlFor(sd.fleet, ["screen", "events"], { json: true, root: sd.path }, 20000).catch(() => ({ ok: false, json: null }));
-  return r.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
+  // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
+  const S = await spacedockData(sd);
+  return Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
 }
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
@@ -1702,14 +1886,16 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
   const alive = key ? claimJob(`watch:${key}`) : () => true;
   let last = null, lastAt = 0;
-  const gate = idleGate(every);
+  // Plan task 157: a reload reads the store, which starts no program while the window is hidden, so a
+  // hidden window still reloads (every 30 s) from what the store has; a screen made while hidden loads at once.
+  const gate = idleGate(every, Math.max(every, 30000));
   const go = (cx) => {
     if (shown && !shown()) return; // a hidden screen reads nothing (plan task 152)
     if (last && typeof last.is_done === "function" && !last.is_done() && Date.now() - lastAt < 60000) return;
     lastAt = Date.now();
     last = reload(cx);
   };
-  if (!windowHidden() && (!shown || shown())) { gate(); go(cx); } else gate.due();
+  if (!shown || shown()) { gate(); go(cx); } else gate.due();
   repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
   cx.spawn(async (cx) => {
     let at = 0;
@@ -1719,7 +1905,7 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
       await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
       if (!alive()) return;
       at = Date.now();
-      if (windowHidden()) continue;
+      if (refreshPaused()) continue;
       dropReads();
       gate.woke();
       go(cx);
@@ -2181,7 +2367,11 @@ export async function loadUsageByEngine(project) {
   return out;
 }
 // Local processor, memory and disk (`fleetctl stats --json --path <home>`): the disk is the home folder's, not the app's current folder.
-export const loadLocalStats = () => hp(["stats"], { json: true, path: statsPath() }, 15000);
+// It comes with the fleet-wide refresh (plan task 157): no program of its own.
+export async function loadLocalStats() {
+  const f = await fleetData();
+  return f?.stats && typeof f.stats === "object" ? { ok: true, out: "", json: f.stats } : { ok: false, out: "", json: null };
+}
 // The usage of one agent: the sessions that ran in the folder of one of its own terminals (its berth), and
 // nothing else. The logs say where a session ran, not who the agent was, so an agent with no terminal in the
 // list, or with no session there, has no figures (null) rather than its provider's totals.

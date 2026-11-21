@@ -1,11 +1,11 @@
-// `fleetctl screen snapshot --root <path> [--name <spacedock>]` (plan task 152): everything one
-// FleetView refresh of one spacedock needs, answered by a single fleetctl program instead of eight.
-// Each part is exactly what the command named below prints with --json, or null when that
-// command failed:
+// `fleetctl screen snapshot --root <path> [--name <spacedock>] [--events]` (plan tasks 152 and 157):
+// everything one FleetView refresh of one spacedock needs, answered by a single fleetctl program
+// instead of eight. Each part is exactly what the command named below prints with --json, or null
+// when that command failed:
 //   plan (plan list, falling back to task list), show (spacedock show <name>), agents (agent list),
 //   ships (ship ls), berths (berth ls), holds (hold list), health (plan health),
-//   reservations (fighter reservations).
-// The parts are read in this one process, one after another; the output is one JSON object.
+//   reservations (fighter reservations), and with --events the last ledger records (screen events).
+// The parts are read in this one process; the output is one JSON object.
 import { resolve } from "node:path";
 
 export type Run = (
@@ -14,10 +14,14 @@ export type Run = (
   err: (line: string) => void,
 ) => number | Promise<number>;
 
+/** How many ledger records a snapshot carries with --events. */
+export const SNAPSHOT_EVENTS = 300;
+
 /** The argument lists of every part, for a spacedock at `root` (a path) named `name`. */
 export function snapshotParts(
   root: string,
   name: string | undefined,
+  events = false,
 ): [string, string[]][] {
   const repo = ["--json", "--repo", root];
   const at = ["--json", "--root", root];
@@ -32,23 +36,114 @@ export function snapshotParts(
     ["holds", ["hold", "list", ...at]],
     ["health", ["plan", "health", ...at]],
     ["reservations", ["fighter", "reservations", ...repo]],
+    ...(events
+      ? [
+          [
+            "events",
+            [
+              "screen",
+              "events",
+              "--json",
+              "--root",
+              root,
+              "--limit",
+              String(SNAPSHOT_EVENTS),
+            ],
+          ] as [string, string[]],
+        ]
+      : []),
   ];
 }
 
-async function part(run: Run, args: string[]): Promise<unknown> {
-  const lines: string[] = [];
-  try {
-    const code = await run(
-      args,
-      (l) => lines.push(l),
-      () => {},
-    );
-    if (code !== 0) return null;
-    return JSON.parse(lines.join("\n"));
-  } catch {
-    return null;
-  }
+/** Reads one part: its JSON output, or null when it failed or printed no JSON. */
+export type ReadPart = (args: string[]) => Promise<unknown>;
+
+/** Runs `fn` over `items` with at most `n` running at once, keeping their order. */
+export async function inPool<T, R>(
+  items: T[],
+  n: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i] as T);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(n, items.length)) }, worker),
+  );
+  return out;
 }
+
+/** Every part of one spacedock's snapshot, read with `read` (at most `concurrency` at once). */
+export async function assembleSnapshot(
+  read: ReadPart,
+  root: string,
+  name: string | undefined,
+  events = false,
+  concurrency = 1,
+): Promise<Record<string, unknown>> {
+  const parts = snapshotParts(root, name, events);
+  const values = await inPool(parts, concurrency, ([, a]) => read(a));
+  const out: Record<string, unknown> = {};
+  parts.forEach(([key], i) => {
+    out[key] = values[i] ?? null;
+  });
+  if (!Array.isArray(out.plan))
+    out.plan = await read(["task", "list", "--json", "--root", root]);
+  return out;
+}
+
+/** A part read in this process with fleetctl's own command table. */
+export function localPart(run: Run): ReadPart {
+  return async (args) => {
+    const lines: string[] = [];
+    try {
+      const code = await run(
+        args,
+        (l) => lines.push(l),
+        () => {},
+      );
+      if (code !== 0) return null;
+      return JSON.parse(lines.join("\n"));
+    } catch {
+      return null;
+    }
+  };
+}
+
+export interface SnapshotArgs {
+  root: string;
+  name?: string;
+  events: boolean;
+}
+
+/** The words after `screen snapshot`, or null when one is not understood. */
+export function parseSnapshotArgs(args: string[]): SnapshotArgs | null {
+  let root = ".";
+  let name: string | undefined;
+  let events = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const v = args[i + 1];
+    if (a === "--json") continue;
+    if (a === "--events") events = true;
+    else if (a === "--root" && v !== undefined) {
+      root = v;
+      i++;
+    } else if (a === "--name" && v !== undefined) {
+      name = v;
+      i++;
+    } else return null;
+  }
+  return { root, name, events };
+}
+
+export const SNAPSHOT_USAGE =
+  "Usage: fleetctl screen snapshot --root <path> [--name <spacedock>] [--events]";
 
 export async function runScreenSnapshot(
   args: string[],
@@ -58,26 +153,17 @@ export async function runScreenSnapshot(
     err: (line: string) => void;
   },
 ): Promise<number> {
-  let root = ".";
-  let name: string | undefined;
-  for (let i = 0; i < args.length; i += 2) {
-    const v = args[i + 1];
-    if (args[i] === "--json") i--;
-    else if (args[i] === "--root" && v !== undefined) root = v;
-    else if (args[i] === "--name" && v !== undefined) name = v;
-    else {
-      io.err(
-        "Usage: fleetctl screen snapshot --root <path> [--name <spacedock>]",
-      );
-      return 1;
-    }
+  const a = parseSnapshotArgs(args);
+  if (!a) {
+    io.err(SNAPSHOT_USAGE);
+    return 1;
   }
-  root = resolve(root);
-  const out: Record<string, unknown> = {};
-  for (const [key, a] of snapshotParts(root, name))
-    out[key] = await part(io.run, a);
-  if (!Array.isArray(out.plan))
-    out.plan = await part(io.run, ["task", "list", "--json", "--root", root]);
+  const out = await assembleSnapshot(
+    localPart(io.run),
+    resolve(a.root),
+    a.name,
+    a.events,
+  );
   io.out(JSON.stringify(out));
   return 0;
 }

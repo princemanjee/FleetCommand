@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts } from "./lib.js";
+import { demo, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -66,6 +66,13 @@ export function parseProbe(out) {
   };
 }
 
+// The fleetctl programs FleetView started in the last minute, for the status bar's debug tooltip (plan task 157).
+export function fleetctlTip() {
+  const r = fleetctlRate();
+  const by = Object.entries(r.by).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ×${n}`).join(", ");
+  return `\nfleetctl: ${r.perMinute} started in the last minute (${r.total} in all) · ${r.alive} running · ${r.waiting} waiting${by ? `\n${by}` : ""}`;
+}
+
 export class Status {
   init(cx) {
     this.s = null;
@@ -94,7 +101,9 @@ export class Status {
     // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
-    if (!active) return; // a hidden window reads nothing (plan task 152)
+    // Plan task 157: the stats come with the fleet-wide refresh, which starts nothing while the window is
+    // hidden; reading what it has starts no program, so a hidden window still shows the last figures.
+    if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
     this.localAt = Date.now();
     this.busy = true;
     cx.spawn(async (cx) => {
@@ -193,7 +202,7 @@ export class Status {
     out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
     out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : NaN, OK, storeTip));
     out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : this.machines.length ? OK : t.dim, text: `${this.machines.length - offline.length}/${this.machines.length} online`,
-      tip: offline.length ? `Offline: ${offline.join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer",
+      tip: (offline.length ? `Offline: ${offline.join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
       const main = r.wins[0]?.[1];

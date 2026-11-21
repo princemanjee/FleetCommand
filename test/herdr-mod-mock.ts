@@ -39,6 +39,9 @@ let currentHcHandler: HcHandler = defaultHcHandler;
 let currentAgentsList: Array<Record<string, unknown>> = [];
 let currentTerminalsList: Array<Record<string, unknown>> = [];
 let currentZoom = 1;
+let currentHome: string | null = null;
+let currentNextCommand: () => Promise<string | null> = async () => null;
+let currentAppHome: string | null = null;
 let currentWindowState: {
   buttons: boolean;
   active: boolean;
@@ -59,12 +62,175 @@ export const writeTextFileCalls: Array<{
   snapshot: string | null;
 }> = [];
 
-export function setExecHandler(fn: ExecHandler): void {
-  currentExecHandler = fn;
-  // A new fake program means new answers: drop what the mod kept from the old one (plan task 152).
-  const reads = (globalThis as { __fvReads?: { cache: Map<string, unknown> } })
-    .__fvReads;
-  reads?.cache.clear();
+// FleetView asks fleetctl for `screen fleet` and `screen snapshot`, each made of single commands
+// (plan task 157). A fake that answers the single commands is asked for each part here, the way
+// the real fleetctl assembles them; `raw: true` passes those two commands to the fake itself.
+const parseOut = (r: ExecResult | undefined): unknown => {
+  if (!r || r.code !== 0) return null;
+  try {
+    return JSON.parse(String(r.stdout ?? "").replace(/^﻿/, ""));
+  } catch {
+    return null;
+  }
+};
+function emulating(fn: ExecHandler): ExecHandler {
+  return async (command, args = [], options) => {
+    const a = args.map(String);
+    // fleetctl.json may name leading arguments ("run", "cli.ts"): the command starts after them.
+    const at = a.findIndex(
+      (w, i) =>
+        (w === "screen" && (a[i + 1] === "fleet" || a[i + 1] === "snapshot")) ||
+        w === "--fleet",
+    );
+    if (at < 0) return fn(command, args, options);
+    const lead = a.slice(0, at);
+    let rest = a.slice(at);
+    let prefix: string[] = [];
+    if (rest[0] === "--fleet") {
+      prefix = rest.slice(0, 2);
+      rest = rest.slice(2);
+    }
+    if (rest[0] !== "screen" || (rest[1] !== "fleet" && rest[1] !== "snapshot"))
+      return fn(command, args, options);
+    const opt = (k: string) => {
+      const i = rest.indexOf(k);
+      return i >= 0 ? rest[i + 1] : undefined;
+    };
+    const ask = async (pre: string[], words: string[]) => {
+      try {
+        return parseOut(
+          await fn(command, [...lead, ...pre, ...words], options),
+        );
+      } catch {
+        return null;
+      }
+    };
+    const snapshot = async (pre: string[], root: string, name?: string) => {
+      // A fake that runs the real fleetctl answers the snapshot itself.
+      const direct = await ask(pre, [
+        "screen",
+        "snapshot",
+        "--json",
+        "--root",
+        root,
+        ...(name ? ["--name", name] : []),
+        ...(pre.length ? ["--events"] : []),
+      ]);
+      if (
+        direct &&
+        typeof direct === "object" &&
+        !Array.isArray(direct) &&
+        "plan" in direct
+      )
+        return direct as Record<string, unknown>;
+      const out: Record<string, unknown> = {
+        plan: await ask(pre, ["plan", "list", "--json", "--root", root]),
+        ...(name
+          ? { show: await ask(pre, ["spacedock", "show", name, "--json"]) }
+          : {}),
+        agents: await ask(pre, ["agent", "list", "--json"]),
+        ships: await ask(pre, ["ship", "ls", "--json", "--repo", root]),
+        berths: await ask(pre, ["berth", "ls", "--json", "--repo", root]),
+        holds: await ask(pre, ["hold", "list", "--json", "--root", root]),
+        health: await ask(pre, ["plan", "health", "--json", "--root", root]),
+        reservations: await ask(pre, [
+          "fighter",
+          "reservations",
+          "--json",
+          "--repo",
+          root,
+        ]),
+      };
+      if (!Array.isArray(out.plan))
+        out.plan = await ask(pre, ["task", "list", "--json", "--root", root]);
+      if (pre.length)
+        out.events = await ask(pre, [
+          "screen",
+          "events",
+          "--json",
+          "--root",
+          root,
+        ]);
+      return out;
+    };
+    if (rest[1] === "snapshot") {
+      const root = opt("--root") ?? ".";
+      const out = await snapshot(prefix, root, opt("--name"));
+      return { code: 0, stdout: JSON.stringify(out), stderr: "" };
+    }
+    const listed = (await ask([], ["fleet", "ls", "--json"])) as {
+      fleets?: Array<{ name: string; local?: boolean; compatible?: boolean }>;
+      unreachable?: unknown[];
+    } | null;
+    const fleets =
+      listed && Array.isArray(listed.fleets)
+        ? listed
+        : {
+            fleets: [{ name: "local", local: true, compatible: true }],
+            unreachable: [],
+          };
+    const groups: Array<Record<string, unknown>> = [];
+    for (const f of fleets.fleets ?? []) {
+      if (!f.local && f.compatible === false) continue;
+      const pre = f.local ? [] : ["--fleet", f.name];
+      const sdR = await fn(
+        command,
+        [...lead, ...pre, "spacedock", "ls", "--json"],
+        options,
+      ).catch((e: unknown) => ({ code: 1, stdout: "", stderr: String(e) }));
+      groups.push({
+        fleet: f.local ? "local" : f.name,
+        ok: sdR.code === 0,
+        err:
+          sdR.code === 0 ? "" : String(sdR.stderr || "fleetctl failed").trim(),
+        spacedocks: parseOut(sdR),
+        agents: await ask(pre, ["agent", "list", "--json"]),
+        bearings: await ask(pre, ["bearings", "--json"]),
+      });
+    }
+    const statsPath = opt("--stats-path");
+    const out: Record<string, unknown> = {
+      fleets,
+      groups,
+      sectors: await ask([], ["sector", "ls", "--json"]),
+      here: await ask([], ["sector", "here", "--json"]),
+      home: await ask([], ["fleet", "home", "--json"]),
+      supervisor: await ask([], ["watch", "supervisor", "--json"]),
+      secrets: await ask([], ["secret", "list", "--json"]),
+      stats: statsPath
+        ? await ask([], ["stats", "--json", "--path", statsPath])
+        : null,
+    };
+    if (rest.includes("--snapshots")) {
+      const all: Record<string, Record<string, unknown>> = {};
+      for (const g of groups) {
+        const mine: Record<string, unknown> = {};
+        all[String(g.fleet)] = mine;
+        const pre = g.fleet === "local" ? [] : ["--fleet", String(g.fleet)];
+        for (const s of Array.isArray(g.spacedocks) ? g.spacedocks : [])
+          if (s && typeof s.name === "string" && typeof s.path === "string")
+            mine[s.name] = await snapshot(pre, s.path, s.name);
+      }
+      out.snapshots = all;
+    }
+    return { code: 0, stdout: JSON.stringify(out), stderr: "" };
+  };
+}
+
+export function setExecHandler(
+  fn: ExecHandler,
+  o: { raw?: boolean } = {},
+): void {
+  currentExecHandler = o.raw ? fn : emulating(fn);
+  // A new fake program means new answers: drop what the mod kept from the old one (plan tasks 152, 157).
+  const g = globalThis as {
+    __fvReads?: { cache: Map<string, unknown> };
+    __fvStoreReset?: () => void;
+    __fvSlots2?: { same?: Map<string, unknown> };
+  };
+  g.__fvReads?.cache.clear();
+  g.__fvSlots2?.same?.clear();
+  g.__fvStoreReset?.();
 }
 
 export function setReadTextFileHandler(fn: ReadTextFileHandler): void {
@@ -89,6 +255,20 @@ export function setAgentsList(list: Array<Record<string, unknown>>): void {
 
 export function setTerminalsList(list: Array<Record<string, unknown>>): void {
   currentTerminalsList = list;
+}
+
+/** What nextCommand() answers; a running app's waits until a command comes. */
+export function setNextCommand(fn: () => Promise<string | null>): void {
+  currentNextCommand = fn;
+}
+
+/** Points home() and appHome() at other folders (null: the real home folder). */
+export function setHomes(o: {
+  home?: string | null;
+  appHome?: string | null;
+}): void {
+  if (o.home !== undefined) currentHome = o.home;
+  if (o.appHome !== undefined) currentAppHome = o.appHome;
 }
 
 export function setZoom(zoom: number): void {
@@ -168,11 +348,11 @@ mock.module("gpui-base", () => ({
 mock.module("herdr", () => ({
   exec: (command: string, args?: string[], options?: { timeout?: number }) =>
     currentExecHandler(command, args, options),
-  home: () => homedir(),
-  appHome: () => homedir(),
+  home: () => currentHome ?? homedir(),
+  appHome: () => currentAppHome ?? homedir(),
   checking: () => false,
   pickFolder: async () => null,
-  nextCommand: async () => null,
+  nextCommand: () => currentNextCommand(),
   readTextFile: (path: string) => currentReadTextFileHandler(path),
   writeTextFile: async (
     path: string,

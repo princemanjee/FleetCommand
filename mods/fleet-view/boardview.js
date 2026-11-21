@@ -6,16 +6,16 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { emptyLine } from "./ide.js";
-import { card, iconEl, fleetctlFor, OK, WARN, BAD, INFO } from "./lib.js";
+import { card, iconEl, fleetctlFor, refreshPaused, ON_SCREEN_EVERY, OK, WARN, BAD, INFO } from "./lib.js";
 import { fleetBar } from "./fleetsel.js";
 
 const B = (globalThis.__fvBoard ??= { by: {} });
-const REFRESH_MS = 5000;
+const REFRESH_MS = ON_SCREEN_EVERY; // plan task 157: no faster than the spacedock on screen
 
 // Load (or reload) one project's board; the tab asks every render and this runs at most once per REFRESH_MS.
 function ensure(p, cx) {
   const s = (B.by[p.slug] ??= { at: 0, busy: false, board: null, err: "" });
-  if (s.busy || Date.now() - s.at < REFRESH_MS) return s;
+  if (s.busy || (s.at && (refreshPaused() || Date.now() - s.at < REFRESH_MS))) return s;
   s.busy = true;
   fleetctlFor(p.fleet, ["board"], { json: true, root: p.dir ?? p.path }, 30000).then((r) => {
     s.at = Date.now(); s.busy = false;
