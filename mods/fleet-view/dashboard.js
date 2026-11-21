@@ -382,7 +382,8 @@ function tiles(t, G, X, cw) {
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
-    { label: "Agents working", value: G.working.length, sub: ((c) => `of ${agentsAll} · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`)(shipCounts(S.projects)), values: pad(HIST.working, G.working.length), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } },
+    // The value is the agent map's Neutral Zone count (lib.shipCounts: a firstmate worker whose turn ended while its task is in progress is working).
+    ...((c) => [{ label: "Agents working", value: c.working, sub: `of ${agentsAll} · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`, values: pad(HIST.working, c.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(G.needs) : "all clear", (() => { try { const d = openDecisionCount(S.projects); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },

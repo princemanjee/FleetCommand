@@ -920,17 +920,61 @@ export function toolName(app) {
 //   gone     = past ships: no terminal, work finished and landed (done) longer ago than the "past ships" setting.
 export const PAST_DEFAULT_DAYS = 1;
 export const pastShipsDays = () => { const d = Number(shared("mp.pastShipsDays")); return Number.isFinite(d) && d !== 0 ? d : PAST_DEFAULT_DAYS; }; // -1 = never
+// A worker's tasks: the ones that name it (x.agent, a firstmate queue item's id) and, for a build worker, the plan task
+// whose number its name carries ("fc-t109-fix" and "fc-t109-rebase" both belong to t109). The tasks are indexed once per
+// tasks array (a WeakMap: a data refresh brings new arrays), so every lookup in a render is a few Map gets and no
+// expression is built per task or per worker.
+const REF_RX = /^[a-z0-9]+-t([0-9a-z]+)(?:-|$)/i;
+export const refKey = (ref) => String(ref ?? "").replace(/[^0-9A-Za-z]/g, "").toLowerCase();
+export const nameRef = (name) => { const m = REF_RX.exec(String(name ?? "")); return m ? m[1].toLowerCase() : null; };
+const pushTo = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
+const WT = new WeakMap();
+export function taskIndexOf(tasks) {
+  const list = arr(tasks);
+  let I = WT.get(list);
+  if (I) return I;
+  I = { byAgent: new Map(), byId: new Map(), byRef: new Map() };
+  for (const x of list) {
+    if (!x || isEpic(x)) continue;
+    if (x.agent) pushTo(I.byAgent, x.agent, x);
+    pushTo(I.byId, String(x.id), x);
+    if (x.ref != null) { const r = refKey(x.ref); if (r) pushTo(I.byRef, r, x); }
+  }
+  if (Array.isArray(tasks)) WT.set(list, I);
+  return I;
+}
+export function workerTasksOf(p, a) {
+  const name = a?.name;
+  if (name == null) return [];
+  const I = taskIndexOf(p?.tasks);
+  const out = new Set(I.byAgent.get(name) ?? []);
+  if (p?.fm) for (const x of I.byId.get(String(name)) ?? []) out.add(x);
+  const r = nameRef(name);
+  if (r) for (const x of I.byRef.get(r) ?? []) out.add(x);
+  return [...out];
+}
 export function shipState(p, a, live) {
-  const mine = arr(p?.tasks).filter((x) => x && !isEpic(x) && (x.agent === a.name || (p?.fm && x.id === a.name)));
+  const mine = workerTasksOf(p, a);
   const open = mine.filter((x) => x.status === "doing" || x.status === "todo");
   const blk = mine.find((x) => x.status === "blocked");
   const fin = mine.filter((x) => x.status === "done" || x.status === "review");
-  const T = (x) => `#${x.id} ${x.title}`;
+  const T = (x) => (x.ref != null ? `t${x.ref} ${x.title}` : `#${x.id} ${x.title}`);
   const lastFin = fin[fin.length - 1];
   if (live?.status === "working") return { state: "working", why: "its terminal is working now" };
   if (blk) return { state: "blocked", why: `${T(blk)} is blocked: ${blk.blocked_reason || "waits on your decision"}` };
   if (live) {
     if (isWaiting(a.name, live)) return { state: "waiting", why: "it stopped at a question, prompt or approval" };
+    // A firstmate worker takes its orders from firstmate, not from the owner. Live and not working:
+    //   its task in progress   -> working (its turn ended while the task runs, e.g. a long command)
+    //   its task finished      -> Spacedock, naming the task (the terminal stays open until the work is landed)
+    //   no task recorded for it -> Spacedock (a helper terminal that finished its turn)
+    // Only a question, prompt or approval (above) puts it in Federation Space.
+    if (p?.fm) {
+      const doing = mine.find((x) => x.status === "doing");
+      if (doing) return { state: "working", why: `on ${T(doing)}; its terminal reads ${live.status || "idle"} (its turn ended while its task is in progress)` };
+      if (fin.length && !open.length) return { state: "review", why: `finished ${T(lastFin)} (${lastFin.status === "review" ? "waiting to land" : "landed"})` };
+      if (!mine.length) return { state: "review", why: "its turn ended; no task in firstmate's records (a helper terminal)" };
+    }
     if (fin.length && !open.length) return { state: "review", why: `finished ${T(lastFin)} (${lastFin.status === "review" ? "in review" : "done"})` };
     return { state: "waiting", why: open.length ? `its turn ended; ${T(open[0])} is not finished` : "its turn ended; no finished work is recorded for it" };
   }
@@ -1655,10 +1699,12 @@ export function taskSets(projects) {
   }
   return out;
 }
-// Agents working right now, one definition (dashboard "Agents working", map header): live status working.
+// Agents working right now, one definition (dashboard "Agents working", map header): the ships shipState puts in the
+// Neutral Zone, so the header's number is the ships drawn there (a firstmate worker whose turn ended while its task is in
+// progress counts as working).
 export function workingAgents(projects) {
   let n = 0;
-  for (const p of projects ?? []) for (const a of p.agents ?? []) if (liveAgent(p, a.name)?.status === "working") n++;
+  for (const p of projects ?? []) for (const a of p.agents ?? []) if (shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
   return n;
 }
 
@@ -1683,7 +1729,7 @@ export function openProjectSpace(project) {
   if (sp) run("space.select", { id: sp.id });
 }
 export function currentTask(project, name) {
-  const mine = project.tasks.filter((x) => x.agent === name);
+  const mine = taskIndexOf(project.tasks).byAgent.get(name) ?? [];
   return mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
 }
 export function nextTask(project, name) {
