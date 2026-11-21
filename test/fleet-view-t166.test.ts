@@ -52,3 +52,22 @@ describe("Editor on Herdr machines (t166)", () => {
     );
   });
 });
+
+describe("Machines overview keys and the Editor command (t166)", () => {
+  it("'.' on a machine row opens the machine's actions, not an empty menu", () => {
+    expect(src("vmview.js")).toContain(
+      'ref: { kind: "machine", name: r.m.name } })',
+    );
+    expect(src("vmview.js")).not.toContain(
+      'ref: { kind: "vm", name: r.m.name }',
+    );
+  });
+  it("a column sort is obeyed; this machine leads only the name order", () => {
+    expect(src("vmview.js")).toContain('if (MS.sort === "name") shown.sort(');
+  });
+  it("go:vm:<machine>@editor opens the editor", () => {
+    expect(src("palette.js")).toContain(
+      'if (kind === "vm" && gm[4] === "editor") { import("./editor.js").then((m) => m.openEditor(gm[2]))',
+    );
+  });
+});

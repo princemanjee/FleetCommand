@@ -266,8 +266,8 @@ export function machinesOverview(ws, t, cx) {
     }
   };
   shown.sort((a, b) => { const va = val(a), vb = val(b); return (va == null ? a.m.name.localeCompare(b.m.name) : va - vb || a.m.name.localeCompare(b.m.name)) * MS.dir; });
-  // This machine always leads the list.
-  shown.sort((a, b) => Number(Boolean(b.m.here)) - Number(Boolean(a.m.here)));
+  // This machine leads the list in name order; a column sort is obeyed (task 166: CPU ascending kept it first).
+  if (MS.sort === "name") shown.sort((a, b) => Number(Boolean(b.m.here)) - Number(Boolean(a.m.here)));
   // Groups (by first project or name prefix), largest first; "none" = one flat list.
   const groups = new Map();
   for (const r of shown) {
@@ -362,7 +362,7 @@ export function machinesOverview(ws, t, cx) {
         .when(r.projects.length > 1, (x) => x.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`+${r.projects.length - 1}`)))
         .when(!r.projects.length, (x) => x.child(div().text_size(T.text.xs).text_color(t.dim).child("—")))))
       .child(h_flex().id(`mp-mo-l-${r.m.name}`).flex_none().w(20).justify_end().when(Boolean(r.lock), (e) => e.tooltip(lockTip(r.lock)).child(iconEl("lock", WARN, 12))));
-    return ws.navMark ? ws.navMark(el, { key: `vm:${r.m.name}`, open: () => openVm(r.m.name), ref: { kind: "vm", name: r.m.name } }) : el;
+    return ws.navMark ? ws.navMark(el, { key: `vm:${r.m.name}`, open: () => openVm(r.m.name), ref: { kind: "machine", name: r.m.name } }) : el;
   };
   const body = v_flex().w_full();
   let left = MS.limit, total = shown.length;
