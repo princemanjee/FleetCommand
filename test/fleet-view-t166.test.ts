@@ -121,3 +121,13 @@ describe("a mod reload drops the old copy's running refreshes (t166)", () => {
     );
   });
 });
+
+describe("Decisions title (t166)", () => {
+  it("the header count follows what the page lists", () => {
+    const d = src("decisions.js");
+    expect(d).toContain(
+      "const shownN = groups.reduce((s, g) => s + g.waiting, 0);",
+    );
+    expect(d).toContain('setShared("mp.decisions", { n: shownN, level })');
+  });
+});

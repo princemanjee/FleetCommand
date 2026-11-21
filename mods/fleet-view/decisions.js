@@ -15,7 +15,7 @@ import {
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
-import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar } from "./fleetsel.js";
+import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -318,6 +318,14 @@ export function decisionsView(ws, t, cx, openForm) {
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const projects = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], sel);
   const groups = build(projects);
+  // The header and the activity-bar badge say what this page lists (task 166: the title said 14 while the page
+  // listed 15, the count published at the last load lagging the plans read since).
+  const shownN = groups.reduce((s, g) => s + g.waiting, 0);
+  const pub = shared("mp.decisions");
+  if (sel === ALL_FLEETS && pub?.n !== shownN) {
+    const level = groups.some((g) => g.level === "red") ? "red" : shownN ? "yellow" : null;
+    cx.timer.after(1, () => { try { setShared("mp.decisions", { n: shownN, level }); } catch {} });
+  }
   const v = shared("mp.view") ?? {};
   if (v.slug !== G.lastSlug) {
     G.lastSlug = v.slug;
