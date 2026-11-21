@@ -70,10 +70,14 @@ describe("fleet-view forms (plan task 138)", () => {
     base = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-t138-")));
     home = joinPath(p, base, "home");
     resetSharedStore();
-    setExecHandler(async (_c, args = []) => {
-      calls.push([...args]);
-      return fleetctl(args);
-    });
+    // The real fleetctl answers FleetView's `screen fleet` and `screen snapshot` itself (plan task 157).
+    setExecHandler(
+      async (_c, args = []) => {
+        calls.push([...args]);
+        return fleetctl(args);
+      },
+      { raw: true },
+    );
     lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
     form = await import(pathToFileURL(joinPath(p, modDir, "form.js")).href);
   });

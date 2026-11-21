@@ -20,7 +20,7 @@ export const FLEET_FLAG_USAGE =
   "Usage: fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]";
 
 /** The fleetctl program on the other Sector; FLEETCTL_REMOTE_PROGRAM overrides the name. */
-function remoteProgram(env: Record<string, string | undefined>): string {
+export function remoteProgram(env: Record<string, string | undefined>): string {
   const v = env.FLEETCTL_REMOTE_PROGRAM;
   return v === undefined || v === "" ? "fleetctl" : v;
 }

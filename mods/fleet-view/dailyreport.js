@@ -4,7 +4,7 @@
 // <fleet home>/daily-report.json remembers the day it ran, so restarts and several windows run it once.
 // Runs in demo mode too: it only reads and writes real project files, never the demo data.
 import { readTextFile, writeTextFile } from "herdr";
-import { hp, fleetHome, claimJob, repeat } from "./lib.js";
+import { hp, fleetHome, claimJob, repeat, refreshPaused } from "./lib.js";
 import { dayOf } from "./activity.js";
 
 const HOUR = 8;
@@ -32,7 +32,7 @@ async function maybeRun() {
 
 export function startDailyReport(cx) {
   const alive = claimJob("daily-report");
-  const tick = (cx) => { if (alive()) cx.spawn(async () => { await maybeRun(); }); };
+  const tick = (cx) => { if (alive() && !refreshPaused()) cx.spawn(async () => { await maybeRun(); }); }; // plan task 157: nothing while hidden
   cx.timer.after(45000, tick);
   repeat(cx, 10 * 60 * 1000, tick, alive);
 }

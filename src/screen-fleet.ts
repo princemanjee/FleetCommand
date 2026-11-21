@@ -1,0 +1,372 @@
+// FleetView's reads, one fleetctl program each (plan task 157).
+//
+// `fleetctl screen fleet [--snapshots] [--stats-path <path>] [--json]`: everything fleet-wide one
+// FleetView refresh needs, in one JSON object:
+//   fleets      what `fleet ls --json` prints ({ fleets, unreachable })
+//   groups      one entry per reachable, compatible fleet: { fleet, ok, err, spacedocks, agents, bearings }
+//               (`spacedock ls --json`, `agent list --json` and `bearings --json` of that fleet)
+//   sectors     `sector ls --json`, here `sector here --json`, home `fleet home --json`
+//   supervisor  `watch supervisor --json`, stats `stats --json --path <path>` (with --stats-path)
+//   secrets     `secret list --json` (names and sharing only, never a value)
+//   snapshots   with --snapshots: { <fleet>: { <spacedock>: <screen snapshot> } } for every
+//               spacedock of every group (another fleet's with its last ledger records)
+// A part that failed is null.
+//
+// `fleetctl --fleet <sector> screen snapshot ...`: the other fleet's own snapshot. When that
+// fleet's fleetctl is older and has no `screen snapshot`, this program asks it for each part
+// instead, so FleetView still starts one program on this machine.
+//
+// Other fleets are reached through herdr-core, one connection per program.
+import { askVersion, listFleets, remoteProgram } from "./fleets.ts";
+import type { FleetListing } from "./fleets.ts";
+import { createHcClient, type HcClient } from "./herdr/client.ts";
+import {
+  type ConnectOptions,
+  connectHc,
+  type HcSession,
+} from "./herdr/transport.ts";
+import {
+  assembleSnapshot,
+  inPool,
+  localPart,
+  parseSnapshotArgs,
+  type ReadPart,
+  type Run,
+  SNAPSHOT_USAGE,
+} from "./screen-snapshot.ts";
+import { execOnSector } from "./sector.ts";
+import { getVersion } from "./version.ts";
+
+export interface Captured {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Runs a fleetctl command in another fleet and returns what it printed. */
+export type RemoteRun = (fleet: string, args: string[]) => Promise<Captured>;
+
+export interface Remote {
+  run: RemoteRun;
+  /** Every fleet the core reaches (null when the core cannot be reached). */
+  listing: () => Promise<FleetListing | null>;
+  close: () => void;
+}
+
+const parse = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+/** One herdr-core connection for this program; each fleet's version is asked once. */
+export function hcRemote(
+  o: {
+    connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+    connectOptions?: ConnectOptions;
+    env?: Record<string, string | undefined>;
+    version?: string;
+    /** Seconds one remote command may run. */
+    timeout?: number;
+  } = {},
+): Remote {
+  let session: HcSession | undefined;
+  let client: Promise<HcClient> | undefined;
+  const versions = new Map<string, Promise<string | { reason: string }>>();
+  const mine = o.version ?? getVersion();
+  const program = remoteProgram(o.env ?? process.env);
+  const open = () => {
+    client ??= (async () => {
+      session = await (o.connect ?? connectHc)(o.connectOptions);
+      const c = createHcClient(session);
+      await c.hello();
+      return c;
+    })();
+    return client;
+  };
+  const versionOf = (c: HcClient, fleet: string) => {
+    let v = versions.get(fleet);
+    if (!v) {
+      v = askVersion(c, fleet, program).then((a) =>
+        "version" in a ? a.version : a,
+      );
+      versions.set(fleet, v);
+    }
+    return v;
+  };
+  return {
+    async run(fleet, args) {
+      try {
+        const c = await open();
+        const v = await versionOf(c, fleet);
+        if (typeof v !== "string")
+          return {
+            code: 1,
+            stdout: "",
+            stderr: `fleet ${fleet} is not reachable: ${v.reason}`,
+          };
+        if (v !== mine)
+          return {
+            code: 1,
+            stdout: "",
+            stderr: `fleet ${fleet} runs fleetctl ${v}, this is ${mine}: refusing to command it`,
+          };
+        const r = await execOnSector(c, [program, ...args], {
+          on: fleet,
+          timeout: o.timeout ?? 120,
+        });
+        const text = (b: Uint8Array) => Buffer.from(b).toString("utf8");
+        if (r.timedOut)
+          return {
+            code: 124,
+            stdout: text(r.stdout),
+            stderr: `fleet ${fleet} timed out after ${r.ms} ms`,
+          };
+        return {
+          code: r.code ?? 1,
+          stdout: r.truncated ? "" : text(r.stdout),
+          stderr: r.truncated ? "output too long" : text(r.stderr),
+        };
+      } catch (e) {
+        return {
+          code: 1,
+          stdout: "",
+          stderr: e instanceof Error ? e.message : String(e),
+        };
+      }
+    },
+    async listing() {
+      try {
+        const c = await open();
+        const l = await listFleets(c, { version: mine, env: o.env });
+        for (const f of l.fleets)
+          if (!f.local) versions.set(f.name, Promise.resolve(f.version));
+        return l;
+      } catch {
+        return null;
+      }
+    },
+    close() {
+      session?.close();
+    },
+  };
+}
+
+// An older fleetctl prints the usage of `screen` (or of `screen snapshot`) for words it does not know.
+const OLDER = /Usage: fleetctl screen/;
+
+/**
+ * Another fleet's snapshot of one spacedock: its own `screen snapshot`, or the parts one by one when
+ * its fleetctl is older (`older` remembers such fleets for the rest of this program).
+ */
+export async function remoteSnapshot(
+  remote: RemoteRun,
+  fleet: string,
+  root: string,
+  name: string | undefined,
+  events: boolean,
+  older: Set<string> = new Set(),
+): Promise<Record<string, unknown> | null> {
+  if (!older.has(fleet)) {
+    const r = await remote(fleet, [
+      "screen",
+      "snapshot",
+      "--json",
+      "--root",
+      root,
+      ...(name ? ["--name", name] : []),
+      ...(events ? ["--events"] : []),
+    ]);
+    const j = r.code === 0 ? parse(r.stdout) : null;
+    if (j && typeof j === "object" && !Array.isArray(j) && "plan" in j)
+      return j as Record<string, unknown>;
+    if (!OLDER.test(`${r.stderr}\n${r.stdout}`)) return null;
+    older.add(fleet);
+  }
+  const read: ReadPart = async (args) => {
+    const r = await remote(fleet, args);
+    return r.code === 0 ? parse(r.stdout) : null;
+  };
+  return assembleSnapshot(read, root, name, events, 3);
+}
+
+/** `fleetctl --fleet <sector> screen snapshot ...`. */
+export async function runRemoteSnapshotCommand(
+  fleet: string,
+  args: string[],
+  io: { out: (line: string) => void; err: (line: string) => void },
+  remote: Remote = hcRemote(),
+): Promise<number> {
+  const a = parseSnapshotArgs(args);
+  if (!a) {
+    io.err(SNAPSHOT_USAGE);
+    return 1;
+  }
+  try {
+    const snap = await remoteSnapshot(
+      remote.run,
+      fleet,
+      a.root,
+      a.name,
+      a.events,
+    );
+    if (!snap) {
+      io.err(`fleetctl screen snapshot: fleet ${fleet} did not answer`);
+      return 1;
+    }
+    io.out(JSON.stringify(snap));
+    return 0;
+  } finally {
+    remote.close();
+  }
+}
+
+export const SCREEN_FLEET_USAGE =
+  "Usage: fleetctl screen fleet [--snapshots] [--stats-path <path>] [--json]";
+
+interface Group {
+  fleet: string;
+  ok: boolean;
+  err: string;
+  spacedocks: unknown;
+  agents: unknown;
+  bearings: unknown;
+}
+
+/** `fleetctl screen fleet ...`. `run` is fleetctl's own command table (this process). */
+export async function runScreenFleet(
+  args: string[],
+  io: {
+    run: Run;
+    out: (line: string) => void;
+    err: (line: string) => void;
+  },
+  remote: Remote = hcRemote(),
+): Promise<number> {
+  let snapshots = false;
+  let statsPath: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--json") continue;
+    if (a === "--snapshots") snapshots = true;
+    else if (a === "--stats-path" && args[i + 1] !== undefined)
+      statsPath = args[++i];
+    else {
+      io.err(SCREEN_FLEET_USAGE);
+      return 1;
+    }
+  }
+  const local = localPart(io.run);
+  // What a local command printed, and its error line when it failed.
+  const localFull = async (a: string[]) => {
+    const lines: string[] = [];
+    const errs: string[] = [];
+    let code = 1;
+    try {
+      code = await io.run(
+        a,
+        (l) => lines.push(l),
+        (l) => errs.push(l),
+      );
+    } catch (e) {
+      errs.push(e instanceof Error ? e.message : String(e));
+    }
+    return {
+      code,
+      json: code === 0 ? parse(lines.join("\n")) : null,
+      err: errs.join("\n").trim(),
+    };
+  };
+  try {
+    const listing = (await remote.listing()) ?? {
+      fleets: [
+        {
+          name: "local",
+          local: true,
+          version: getVersion(),
+          reachable: true as const,
+          compatible: true,
+        },
+      ],
+      unreachable: [],
+    };
+    const fleets = listing.fleets.filter((f) => f.local || f.compatible);
+    const groups: Group[] = await Promise.all(
+      fleets.map(async (f): Promise<Group> => {
+        if (f.local) {
+          const [sd, ag, br] = await Promise.all([
+            localFull(["spacedock", "ls", "--json"]),
+            localFull(["agent", "list", "--json"]),
+            localFull(["bearings", "--json"]),
+          ]);
+          return {
+            fleet: "local",
+            ok: sd.code === 0,
+            err: sd.code === 0 ? "" : sd.err || "fleetctl failed",
+            spacedocks: sd.json,
+            agents: ag.json,
+            bearings: br.json,
+          };
+        }
+        const [sd, ag, br] = await Promise.all([
+          remote.run(f.name, ["spacedock", "ls", "--json"]),
+          remote.run(f.name, ["agent", "list", "--json"]),
+          remote.run(f.name, ["bearings", "--json"]),
+        ]);
+        return {
+          fleet: f.name,
+          ok: sd.code === 0,
+          err: sd.code === 0 ? "" : sd.stderr.trim() || "fleetctl failed",
+          spacedocks: sd.code === 0 ? parse(sd.stdout) : null,
+          agents: ag.code === 0 ? parse(ag.stdout) : null,
+          bearings: br.code === 0 ? parse(br.stdout) : null,
+        };
+      }),
+    );
+    const out: Record<string, unknown> = {
+      fleets: listing,
+      groups,
+      sectors: await local(["sector", "ls", "--json"]),
+      here: await local(["sector", "here", "--json"]),
+      home: await local(["fleet", "home", "--json"]),
+      supervisor: await local(["watch", "supervisor", "--json"]),
+      secrets: await local(["secret", "list", "--json"]),
+      stats: statsPath
+        ? await local(["stats", "--json", "--path", statsPath])
+        : null,
+    };
+    if (snapshots) {
+      const older = new Set<string>();
+      const all: Record<string, Record<string, unknown>> = {};
+      for (const g of groups) {
+        const list = (Array.isArray(g.spacedocks) ? g.spacedocks : []).filter(
+          (s): s is { name: string; path: string } =>
+            Boolean(s) &&
+            typeof s === "object" &&
+            typeof (s as { name?: unknown }).name === "string" &&
+            typeof (s as { path?: unknown }).path === "string",
+        );
+        const mine: Record<string, unknown> = {};
+        all[g.fleet] = mine;
+        if (g.fleet === "local") {
+          for (const s of list)
+            mine[s.name] = await assembleSnapshot(local, s.path, s.name);
+        } else {
+          const snaps = await inPool(list, 2, (s) =>
+            remoteSnapshot(remote.run, g.fleet, s.path, s.name, true, older),
+          );
+          list.forEach((s, i) => {
+            mine[s.name] = snaps[i] ?? null;
+          });
+        }
+      }
+      out.snapshots = all;
+    }
+    io.out(JSON.stringify(out));
+    return 0;
+  } finally {
+    remote.close();
+  }
+}

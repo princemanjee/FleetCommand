@@ -3,7 +3,7 @@
 // This module runs no timers and sends no nudges or restarts; it only reads what the watcher
 // did for display and forwards manual Stop / Start signals to the watcher.
 import { shared } from "herdr";
-import { fleetctl, setSharedIf } from "./lib.js";
+import { fleetctl, setSharedIf, fleetData } from "./lib.js";
 import { compareTasks } from "./counts.js";
 
 const isEpic = (x) => x?.kind === "epic";
@@ -39,10 +39,11 @@ export function readyFor(p, name) {
 
 // Read what the watcher's supervisor rules last observed and did (display only).
 export async function loadSupervisorState() {
-  const r = await fleetctl(["watch", "supervisor"], { json: true }, 15000);
-  if (!r.ok || !r.json || typeof r.json !== "object") return null;
-  setSharedIf("mp.supervisor", r.json, ["updated"]);
-  return r.json;
+  // It comes with the fleet-wide refresh (plan task 157): no program of its own.
+  const s = (await fleetData())?.supervisor;
+  if (!s || typeof s !== "object") return null;
+  setSharedIf("mp.supervisor", s, ["updated"]);
+  return s;
 }
 
 // The watcher's last recorded status and action for one agent, or null.

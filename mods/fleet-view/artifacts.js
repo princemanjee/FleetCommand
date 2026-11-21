@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, fleetctlFor, isLocalFleet } from "./lib.js";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS } from "./planmodel.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
@@ -75,8 +75,8 @@ async function spacedockPlans() {
   const out = [];
   for (const sd of await listProjects().catch(() => [])) {
     if (!sd || sd.loose || !sd.path) continue;
-    const r = await fleetctlFor(sd.fleet, ["plan", "list"], { json: true, root: sd.path }, 20000).catch(() => null);
-    if (r?.ok && Array.isArray(r.json)) out.push(spacedockPlanEntry(sd, r.json));
+    const plan = (await spacedockData(sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
+    if (Array.isArray(plan)) out.push(spacedockPlanEntry(sd, plan));
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
