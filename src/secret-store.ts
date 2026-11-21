@@ -6,7 +6,13 @@
 // the fleet home as `secrets.json`, never the value, so a search of the fleet home
 // finds names but no value. Each secret is one entry in the OS store under the
 // service `fleetctl`. Standard library only.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { getFleetHome, type FleetHomeOptions } from "./fleet-home.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 import {
@@ -272,7 +278,7 @@ export async function shareSecret(
 // Command line
 
 export const SECRET_USAGE = [
-  "Usage: fleetctl secret set <name> <value|-> [--kind <kind>] [--agent <agent>]  (- reads the value from standard input)",
+  "Usage: fleetctl secret set <name> <value|-|--value-file <path>> [--kind <kind>] [--agent <agent>]  (- reads standard input; --value-file reads the file and deletes it)",
   "       fleetctl secret get <name>",
   "       fleetctl secret list [--json]",
   "       fleetctl secret remove <name>",
@@ -302,6 +308,7 @@ interface ParsedSecretArgs {
   kind?: string;
   agent?: string;
   withAgent?: string;
+  valueFile?: string;
   json: boolean;
 }
 
@@ -327,6 +334,12 @@ function parseSecretArgs(rest: string[]): ParsedSecretArgs {
         throw new SecretError("--with needs a value");
       parsed.withAgent = v;
     } else if (a.startsWith("--with=")) parsed.withAgent = a.slice(7);
+    else if (a === "--value-file") {
+      const v = rest[++i];
+      if (v === undefined || v.startsWith("--"))
+        throw new SecretError("--value-file needs a path");
+      parsed.valueFile = v;
+    } else if (a.startsWith("--value-file=")) parsed.valueFile = a.slice(13);
     else if (a === "--json") parsed.json = true;
     else if (a.startsWith("--")) throw new SecretError(`unknown option ${a}`);
     else parsed.positional.push(a);
@@ -368,13 +381,29 @@ export async function runSecretCommand(
       return 1;
     }
     if (verb === "set") {
-      if (parsed.positional.length !== 2)
+      if (parsed.positional.length !== (parsed.valueFile ? 1 : 2))
         throw new SecretError(SECRET_USAGE[0] as string);
       const name = parsed.positional[0] as string;
-      let value = parsed.positional[1] as string;
-      // "-" takes the value from standard input, so it never sits on a command line.
-      if (value === "-")
-        value = (await (o.stdin ?? readProcessStdin)()).replace(/\r?\n$/, "");
+      let value: string;
+      if (parsed.valueFile) {
+        // A caller with no standard input (the screens) hands the value over in a file it made; it is read
+        // and deleted at once, so the value never sits on a command line or stays on disk.
+        const file = parsed.valueFile;
+        try {
+          value = readFileSync(file, "utf8").replace(/\r?\n$/, "");
+        } catch {
+          throw new SecretError(`cannot read --value-file ${file}`);
+        } finally {
+          try {
+            rmSync(file, { force: true });
+          } catch {}
+        }
+      } else {
+        value = parsed.positional[1] as string;
+        // "-" takes the value from standard input, so it never sits on a command line.
+        if (value === "-")
+          value = (await (o.stdin ?? readProcessStdin)()).replace(/\r?\n$/, "");
+      }
       await storeSecret(name, value, {
         ...opts,
         kind: parsed.kind,

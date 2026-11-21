@@ -7,6 +7,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -449,5 +450,39 @@ describe("value size limit (B11)", () => {
     });
     expect(code).toBe(1);
     expect(errs.join("")).toContain("stub failed");
+  });
+});
+
+describe("secret set --value-file (t156: the screens have no standard input)", () => {
+  test("reads the value from the file, deletes the file, and refuses a missing one", async () => {
+    const values = new Map<string, string>();
+    const backend = {
+      set: async (k: { name: string }, v: string) => void values.set(k.name, v),
+      get: async (k: { name: string }) => values.get(k.name) ?? null,
+      remove: async (k: { name: string }) => values.delete(k.name),
+    };
+    const home = mkdtempSync(join(tmpdir(), "fc-vf-"));
+    const errs: string[] = [];
+    const outs: string[] = [];
+    const o = {
+      out: (l: string) => void outs.push(l),
+      err: (l: string) => void errs.push(l),
+      home,
+      platform: process.platform as "win32" | "darwin" | "linux",
+      backend,
+    };
+    const file = join(home, "v.tmp");
+    writeFileSync(file, "s3cret-value\n");
+    expect(await runSecretCommand(["set", "vf", "--value-file", file], o)).toBe(
+      0,
+    );
+    expect(values.get("vf") ?? [...values.values()][0]).toBe("s3cret-value");
+    expect(existsSync(file)).toBe(false);
+    expect(outs).toContain("set vf");
+    expect(
+      await runSecretCommand(["set", "vf2", "--value-file", file], o),
+    ).toBe(1);
+    expect(errs.join("\n")).toContain("cannot read --value-file");
+    rmSync(home, { recursive: true, force: true });
   });
 });
