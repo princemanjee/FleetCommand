@@ -6,7 +6,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverlay, props, hc, layout } from "herdr";
 import {
-  MOD, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
+  MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo,
   showTerminalsFor, engineHas, } from "./lib.js";
@@ -353,7 +353,7 @@ export class Header {
       const m = this.machines.find((x) => x.name === v.name);
       const st = vmStats()[v.name];
       const [label, color] = vmHealth(st);
-      const sub = m ? `${st?.os || m.os || "Unknown OS"} · ${m.user}@${m.host}:${m.port ?? 22}` : "";
+      const sub = m ? `${st?.os || m.os || "Unknown OS"} · ${machineAddress(m)}${m.here ? " · this machine" : ""}` : "";
       const sure = this.confirmRemove === `vm:${v.name}`;
       const actions = m ? h_flex().gap(T.sp.xs).items_center()
         .child(act("mp-h-vssh", "terminal", "Open editor + terminal  (Alt+2)", () => pickTab("editor")))

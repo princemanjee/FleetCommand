@@ -138,7 +138,7 @@ export class Status {
         if (m.local) {
           const s = this.s;
           st = s ? { ok: true, cpu: s.cpu, rx: 0, tx: 0, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
-            disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: "Windows", cores: null, uptime: null }
+            disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: null, uptime: null }
             : { ok: false, err: "Measuring…" };
         } else
         try {

@@ -82,12 +82,13 @@ export function runCommand(c) {
   if (cm) { applyBridgeColour(cm[1].trim()); return; }
   if (c === "lcars-frame-on") { setLcarsFrame(true); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
-  // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab, without switching terminal spaces.
-  const gm = /^go:(project:(.+?)|[a-z]+)(?:@([a-z]+))?$/.exec(String(c));
+  // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab and "go:vm:<name>[@<tab>]" a
+  // machine's page, without switching terminal spaces.
+  const gm = /^go:(?:project:(.+?)|vm:(.+?)|([a-z]+))(?:@([a-z]+))?$/.exec(String(c));
   if (gm) {
-    const kind = gm[2] ? "project" : gm[1];
-    setShared("mp.view", kind === "project" ? { kind, slug: gm[2], tab: gm[3] ?? "overview" } : { kind, ...(gm[3] ? { tab: gm[3] } : {}), at: Date.now() });
-    if (kind === "project") setShared("mp.project", gm[2]);
+    const kind = gm[1] ? "project" : gm[2] ? "vm" : gm[3];
+    setShared("mp.view", kind === "project" ? { kind, slug: gm[1], tab: gm[4] ?? "overview" } : kind === "vm" ? { kind, name: gm[2], tab: gm[4] ?? "overview" } : { kind, ...(gm[4] ? { tab: gm[4] } : {}), at: Date.now() });
+    if (kind === "project") setShared("mp.project", gm[1]);
     showCenter("mp-view");
     return;
   }

@@ -25,10 +25,46 @@ import type {
   MachineListResult,
   RunResult,
 } from "./herdr/types.ts";
+import { hostname } from "node:os";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
 export const SECTOR_USAGE =
-  "Usage: fleetctl sector ls [--json] | sector import [--file <ssh-config>] [--dry-run] [--json]";
+  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json]";
+
+/** This machine, the one fleetctl runs on: the core's machine list (`sector ls`) never holds it. */
+export interface HereMachine {
+  /** This fleet's name for it (the fleet settings' name), else its host name. */
+  name: string;
+  /** Its host name. */
+  host: string;
+  /** "Windows", "macOS" or "Linux". */
+  os: string;
+}
+
+export function osLabel(platform: string): string {
+  if (platform === "win32") return "Windows";
+  if (platform === "darwin") return "macOS";
+  return platform === "linux" ? "Linux" : platform;
+}
+
+/** This machine, named as its fleet names it. */
+export function hereMachine(
+  o: { fleetHome?: string; host?: string; platform?: string } = {},
+): HereMachine {
+  const host = o.host ?? hostname();
+  let name = "";
+  try {
+    name = readFleetSettings(o.fleetHome ?? getFleetHome())?.name ?? "";
+  } catch {
+    name = "";
+  }
+  return {
+    name: name.trim() || host,
+    host,
+    os: osLabel(o.platform ?? process.platform),
+  };
+}
 export const EXEC_USAGE =
   "Usage: fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]";
 
@@ -179,6 +215,8 @@ export interface SectorCommandOptions {
   /** Raw output for `exec`: the program's own bytes. Default: process.stdout. */
   writeOut?: (bytes: Uint8Array) => void;
   writeErr?: (bytes: Uint8Array) => void;
+  /** The fleet home `sector here` reads this machine's name from (default: the fleet home). */
+  fleetHome?: string;
   /** How to reach the core; tests pass a fake. Default: connectHc. */
   connect?: (opts?: ConnectOptions) => Promise<HcSession>;
   connectOptions?: ConnectOptions;
@@ -223,6 +261,18 @@ export async function runSectorCommand(
   o: SectorCommandOptions,
 ): Promise<number> {
   if (args[0] === "import") return runSectorImport(args.slice(1), o);
+  if (args[0] === "here") {
+    const rest = args.slice(1);
+    if (rest.some((a) => a !== "--json")) {
+      o.err(SECTOR_USAGE);
+      return 1;
+    }
+    const here = hereMachine({ fleetHome: o.fleetHome });
+    if (rest.includes("--json")) o.out(JSON.stringify(here));
+    else
+      o.out(`${here.name.padEnd(24)} this machine  ${here.host} (${here.os})`);
+    return 0;
+  }
   if (args[0] !== "ls") {
     o.err(SECTOR_USAGE);
     return 1;

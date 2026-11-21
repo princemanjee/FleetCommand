@@ -508,16 +508,42 @@ function jsonl(text) {
   }
   return out;
 }
-// Machines are the Sectors the core knows (`fleetctl sector ls --json`: { machines: [...] }).
+// Every machine in the fleet: this one first (`fleetctl sector here --json`, marked local and "here"), then each
+// machine the terminal core knows (`fleetctl sector ls --json`: { machines: [...] }), with the core's state. The
+// core's list never holds this machine. Core machines are probed through the core (herdr: true), not over ssh.
+// When fleetctl cannot list them, the core is asked directly (hc machine ls); nothing has to be added by hand.
+const HERE = (globalThis.__fvHere ??= { m: null });
+export function resetHere() { HERE.m = null; }
+export const osName = (os = hostOs()) => (os === "windows" ? "Windows" : os === "macos" ? "macOS" : "Linux");
+export function hereRow(json, os = hostOs()) {
+  const name = typeof json?.name === "string" && json.name.trim() ? json.name.trim() : "this-machine";
+  const host = typeof json?.host === "string" ? json.host : "";
+  return { name, host, user: "", port: 0, sudo: false, os: typeof json?.os === "string" && json.os ? json.os : osName(os),
+    desc: `This machine: you are on it${host ? ` (${host})` : ""}`, local: true, here: true, herdr: true, state: "here" };
+}
+export function coreRow(m) {
+  const target = String(m?.target ?? "");
+  const at = target.lastIndexOf("@");
+  const state = String(m?.state ?? "unknown");
+  return { ...m, name: String(m?.name ?? ""), user: m?.user ?? (at > 0 ? target.slice(0, at) : ""), host: m?.host ?? (at >= 0 ? target.slice(at + 1) : target),
+    herdr: true, state, desc: m?.desc ?? `Terminal core machine · ${state}` };
+}
+// user@host:port for an SSH machine; the host alone for this machine and for one the terminal core reaches.
+export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}@` : "", m.host || m.name].join("") : `${m.user}@${m.host}:${m.port ?? 22}`);
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
+  if (!HERE.m) {
+    const h = await fleetctl(["sector", "here"], { json: true });
+    if (h.ok && typeof h.json?.name === "string" && h.json.name.trim()) HERE.m = hereRow(h.json);
+  }
+  const here = HERE.m ?? hereRow(null);
   const r = await fleetctl(["sector", "ls"], { json: true });
-  const list = arr(Array.isArray(r.json) ? r.json : r.json?.machines);
-  return list.map((m) => {
-    const target = String(m?.target ?? "");
-    const at = target.lastIndexOf("@");
-    return { ...m, name: String(m?.name ?? ""), user: m?.user ?? (at > 0 ? target.slice(0, at) : ""), host: m?.host ?? (at >= 0 ? target.slice(at + 1) : target) };
-  }).sort((a, b) => a.name.localeCompare(b.name));
+  let list = r.ok ? arr(Array.isArray(r.json) ? r.json : r.json?.machines) : null;
+  if (list === null) {
+    try { list = arr(JSON.parse((await hc(["machine", "ls", "--json"])).stdout || "{}").machines); } catch { list = []; }
+  }
+  const others = list.filter((m) => m?.name && m.name !== here.name).map(coreRow).sort((a, b) => a.name.localeCompare(b.name));
+  return [here, ...others];
 }
 // Herdr's own machines that Fleet-View has no entry for, shaped like machine rows.
 // `herdr: true` marks them: probed through Herdr's connection (status.js) instead of the ssh alias.
