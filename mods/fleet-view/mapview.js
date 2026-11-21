@@ -1,7 +1,9 @@
 // Agent map (full-width view, shared("mp.view") = { kind: "map" }): every agent of every project as a ship
 // on a Starfleet sector map. Where a ship sits says what it is doing (semantic zones):
 //   Neutral Zone = working · Federation Space = waiting for your orders · Ion Nebula = blocked · Spacedock = finished · Mothball Yard = stood down.
-// Movement is native GPUI motion (transition on left/top). Click a ship: a card shows its task, a mini
+// The map holds still: every ship is drawn at its slot, worked out on each draw from the map's size, its zoom and the
+// ships alone (no animation, no wandering, no random place), so the same fleet always lands in the same place and a
+// ship only moves when its state, the fleet or the window changes. Click a ship: a card shows its task, a mini
 // kanban and actions (Chat, Assign task, Open, Start/Stop). Drag a ship: Mothball Yard = stop, Neutral Zone = start /
 // resume, onto another ship = hand over the current task (always confirmed; demo mode only toasts).
 // Keys (workspace.js onKey → mapKey): Tab / arrows cycle ships, Enter opens the card, Esc closes, c chat, t task, o open.
@@ -13,11 +15,11 @@ import { T } from "./tokens.js";
 import { kbd } from "./ide.js";
 import {
   demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
-  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, workingAgents, selectProject, showCenter, projectBase,
+  projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter, projectBase,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, } from "./lib.js";
 import { openForm } from "./form.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
@@ -27,13 +29,15 @@ const MAP = `mods/${MOD}/icons/starfleet-map.jpg`;
 const IW = 1376, IH = 768;
 const MAX = 60; // ships drawn; the rest are counted ("+N")
 const IDLE_C = "#9aa3ad";
-// Zones in image coordinates (0-1): where ships of a state sit (rect) and where its sign stands.
+// Zones in image coordinates (0-1): where ships of a state sit (rect) and where its sign stands. The outer edges sit at
+// 0.035 / 0.965 (the map always shows 0.03-0.97 of the picture, so the outermost labels are not cut by the window edge).
+// Spacedock is the whole centre column: finished build workers dock there.
 export const ZONES = {
-  working: { place: "Neutral Zone", meaning: "Working (battle)", color: OK, rect: [0.61, 0.09, 0.98, 0.47], sign: [0.75, 0.06] },
-  waiting: { place: "Federation Space", meaning: "Waiting for your orders", color: WARN, rect: [0.02, 0.60, 0.43, 0.98], sign: [0.22, 0.555] },
-  blocked: { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD, rect: [0.61, 0.60, 0.98, 0.98], sign: [0.77, 0.555] },
-  review: { place: "Spacedock", meaning: "Docked · finished", color: INFO, rect: [0.43, 0.27, 0.59, 0.72], sign: [0.50, 0.745] },
-  idle: { place: "Mothball Yard", meaning: "Stood down", color: IDLE_C, rect: [0.02, 0.09, 0.43, 0.47], sign: [0.22, 0.06] },
+  working: { place: "Neutral Zone", meaning: "Working (battle)", color: OK, rect: [0.61, 0.09, 0.965, 0.47], sign: [0.75, 0.06] },
+  waiting: { place: "Federation Space", meaning: "Waiting for your orders", color: WARN, rect: [0.035, 0.60, 0.43, 0.965], sign: [0.22, 0.555] },
+  blocked: { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD, rect: [0.61, 0.60, 0.965, 0.965], sign: [0.77, 0.555] },
+  review: { place: "Spacedock", meaning: "Docked · finished", color: INFO, rect: [0.435, 0.09, 0.605, 0.965], sign: [0.52, 0.06] },
+  idle: { place: "Mothball Yard", meaning: "Stood down", color: IDLE_C, rect: [0.035, 0.09, 0.43, 0.47], sign: [0.22, 0.06] },
 };
 const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle"];
 export const STATE_EN = { working: "Working", waiting: "Waiting for your orders", blocked: "Blocked · waits on you", review: "Finished (docked)", idle: "Idle", stopped: "Stood down", gone: "Past ship" };
@@ -46,7 +50,7 @@ const BBOX = [0.94, 0.94];
 
 const S = (globalThis.__fvMap ??= {
   at: 0, loading: 0, projects: [], pos: {}, sel: null, kb: null, drag: null, panStart: null, pan: { x: 0, y: 0 }, zoom: 1,
-  filter: null, W: 0, H: 0, confirm: null, legend: true, lastTick: 0, snapUntil: 0, cardH: 300, keys: [], facts: [],
+  filter: null, W: 0, H: 0, confirm: null, legend: true, lastTick: 0, cardH: 300, keys: [], facts: [],
 });
 S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 };
 
@@ -71,86 +75,71 @@ function refresh(cx) {
   });
 }
 
-// One agent's place on the map.
+// One agent's place on the map. Its tasks come from the index lib.workerTasksOf keeps per data refresh (by name, queue id
+// and the plan number in the worker's name), so this is a few Map lookups per ship on every draw.
 function factsOf(p, a) {
   const live = liveAgent(p, a.name);
-  const cur = currentTask(p, a.name);
-  const mine = p.tasks.filter((x) => x.agent === a.name);
+  const mine = workerTasksOf(p, a);
+  const cur = currentTask(p, a.name) ?? mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
   const { state, why } = shipState(p, a, live);
   return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
 }
 
-// ------------------------------------------------------------ motion
-const rnd = (a, b) => a + Math.random() * (b - a);
+// ------------------------------------------------------------ layout
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-function placeIn(zone, from, self) {
-  const [x0, y0, x1, y1] = ZONES[zone].rect;
-  const pick = () => (from ? [clamp(from[0] + rnd(-0.07, 0.07), x0, x1), clamp(from[1] + rnd(-0.05, 0.05), y0, y1)] : [rnd(x0, x1), rnd(y0, y1)]);
-  let best = pick(), bestD = -1;
-  for (let i = 0; i < 6; i++) {
-    const c = i ? pick() : best;
-    let d = Infinity;
-    for (const [k, p] of Object.entries(S.pos)) if (k !== self && p.zone === zone) d = Math.min(d, Math.hypot(p.u - c[0], (p.v - c[1]) * 1.8));
-    if (d > 0.05) return c;
-    if (d > bestD) { bestD = d; best = c; }
-  }
-  return best;
+const byRank = (a, b) => RANK[a.state] - RANK[b.state] || a.a.name.localeCompare(b.a.name) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+// Every zone is a grid of slots: room above the ship for its "!" or "z z", the ship, and two label lines under it. Ships
+// take the slots in a fixed order (state, name), so labels never overlap and nothing wanders. A zone holds as many slots
+// as fit; when its ships do not fit even at the smallest size, its last slot is a "+N more" object for the rest.
+function zoneGrid(G, z, n) {
+  const [x0, y0, x1, y1] = ZONES[z].rect;
+  const Wd = (x1 - x0) * G.iw, Hd = (y1 - y0) * G.ih;
+  const top = Math.round(G.g * 0.5) + 2;
+  const cw = G.lw + 10, chh = top + G.gh + 36;
+  const colsMax = Math.max(1, Math.floor(Wd / cw)), rowsMax = Math.max(1, Math.floor(Hd / chh));
+  return { x0, y0, Wd, Hd, top, chh, colsMax, cap: colsMax * rowsMax, fits: Math.ceil(n / colsMax) <= rowsMax };
 }
-function posOf(f) {
-  let p = S.pos[f.key];
-  if (!p) {
-    const [u, v] = placeIn(f.zone, null, f.key);
-    p = S.pos[f.key] = { u, v, zone: f.zone, dur: 0, next: Date.now() + rnd(500, 4000) };
-  } else if (p.zone !== f.zone) {
-    const [u, v] = placeIn(f.zone, null, f.key);
-    Object.assign(p, { u, v, zone: f.zone, dur: Math.round(rnd(3800, 5200)), next: Date.now() + 6500 });
+const zonesOf = (shown) => { const by = {}; for (const f of shown) if (ZONES[f.zone]) (by[f.zone] ??= []).push(f); return by; };
+// The ship size: the largest step at which every zone holds its ships. Worked out afresh on every draw from the map's size,
+// its zoom and the ships, never from the last draw, so it cannot step up and down from one draw to the next.
+const SHRINK = [1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5];
+export function fitShips(shown) {
+  const by = Object.entries(zonesOf(shown));
+  let G = null;
+  for (const s of SHRINK) {
+    G = geo(s);
+    if (by.every(([z, l]) => zoneGrid(G, z, l.length).fits)) break;
   }
-  return p;
+  return G;
 }
-// Every zone is a grid of slots (label width x ship + two label lines); ships take the slots
-// in a fixed order, so labels never overlap and nothing wanders. If a zone has more ships than slots, all ships shrink a
-// step (S.shrink) on the next draw, down to a floor; the Ion Nebula's blocked-task objects go under its ships.
+// Each shown ship's slot (S.pos[key] = { u, v, zone, lw, hidden }) and each full zone's "+N more" (S.more). A pure function
+// of the geometry and the ships: the same input gives the same positions.
 export function packZones(G, shown) {
-  const by = {};
-  for (const f of shown) (by[f.zone] ??= []).push(f);
-  let need = 1;
   S.blkTop = 0;
-  for (const [z, list] of Object.entries(by)) {
-    const Z = ZONES[z];
-    if (!Z) continue;
-    const [x0, y0, x1, y1] = Z.rect;
-    const Wd = (x1 - x0) * G.iw, Hd = (y1 - y0) * G.ih;
-    const cw = G.lw + 10, chh = G.gh + 38;
+  S.more = {};
+  for (const [z, list] of Object.entries(zonesOf(shown))) {
+    const Z = zoneGrid(G, z, list.length);
     const n = list.length;
-    const cols = Math.max(1, Math.min(n, Math.floor(Wd / cw)));
-    const rows = Math.ceil(n / cols);
-    const cellW = Wd / cols, cellH = z === "blocked" ? chh : Math.max(chh, Hd / Math.max(rows, 1));
-    if (rows * chh > Hd) need = Math.min(need, Hd / (rows * chh));
-    if (z === "blocked") S.blkTop = rows * chh;
-    list.sort((a, b) => RANK[a.state] - RANK[b.state] || a.a.name.localeCompare(b.a.name));
-    list.forEach((f, i) => {
+    const slots = Math.min(n, Z.cap), draw = n > Z.cap ? Z.cap - 1 : n;
+    const cols = Math.max(1, Math.min(slots, Z.colsMax)), rows = Math.ceil(slots / cols);
+    const cellW = Z.Wd / cols, cellH = z === "blocked" ? Z.chh : Math.max(Z.chh, Z.Hd / rows);
+    const lw = Math.max(40, Math.min(G.lw, Math.floor(cellW) - 6)); // a label never runs into the next slot or zone
+    if (z === "blocked") S.blkTop = rows * Z.chh;
+    list.sort(byRank);
+    const at = (i) => {
       const c = i % cols, r = Math.floor(i / cols);
-      const inRow = r === rows - 1 ? n - cols * (rows - 1) : cols;
-      const u = (x0 * G.iw + (c + 0.5 + (cols - inRow) / 2) * cellW) / G.iw;
-      const v = (y0 * G.ih + r * cellH + G.gh + 4) / G.ih;
-      const p = S.pos[f.key];
-      if (!p) S.pos[f.key] = { u, v, zone: f.zone, dur: 0, next: Infinity };
-      else if (Math.abs(p.u - u) > 1e-4 || Math.abs(p.v - v) > 1e-4 || p.zone !== f.zone) Object.assign(p, { u, v, dur: p.zone !== f.zone ? 2400 : 900, zone: f.zone, next: Infinity });
+      const inRow = r === rows - 1 ? slots - cols * (rows - 1) : cols;
+      return [(Z.x0 * G.iw + (c + 0.5 + (cols - inRow) / 2) * cellW) / G.iw, (Z.y0 * G.ih + r * cellH + Z.top + G.gh) / G.ih];
+    };
+    list.forEach((f, i) => {
+      if (i >= draw) { S.pos[f.key] = { u: 0, v: 0, zone: z, lw, hidden: true }; return; }
+      const [u, v] = at(i);
+      S.pos[f.key] = { u, v, zone: z, lw, hidden: false };
     });
+    if (draw < n) { const [u, v] = at(draw); S.more[z] = { u, v, lw, list: list.slice(draw) }; }
   }
-  const want = need < 0.98 ? clamp((S.shrink ?? 1) * Math.max(need, 0.8), 0.5, 1) : Math.min(1, (S.shrink ?? 1) * 1.02);
-  if (Math.abs(want - (S.shrink ?? 1)) > 0.01) { S.shrink = want; return true; }
-  return false;
 }
-function stroll(f, now) {
-  const p = S.pos[f.key];
-  if (!p) return false;
-  const sleepy = f.state === "stopped";
-  const [u, v] = placeIn(p.zone, [p.u, p.v], f.key);
-  const dur = Math.round(sleepy ? rnd(4000, 6000) : rnd(2000, 4000));
-  Object.assign(p, { u, v, dur, next: now + dur + (sleepy ? rnd(5000, 10000) : rnd(1000, 3000)) });
-  return true;
-}
+// The map re-reads the fleet every 6 s while it is shown. Nothing else redraws it on a timer.
 function ensureTick(cx) {
   if (Date.now() - S.lastTick < 3000) return;
   S.lastTick = Date.now();
@@ -160,22 +149,11 @@ function ensureTick(cx) {
     if (!mine() || view().kind !== "map") { if (mine()) S.lastTick = 0; try { task?.cancel(); } catch {} return; }
     S.lastTick = Date.now();
     if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
-    if (S.drag?.moved || S.panStart) return;
-    const now = Date.now();
-    let n = 0;
-    for (const f of S.facts) {
-      if (n >= 8) break;
-      if (f.key === S.sel) continue;
-      const p = S.pos[f.key];
-      if (f.key === S.hover) continue;
-      if (p && p.next !== Infinity && now >= p.next && stroll(f, now)) n++;
-    }
-    if (n) cx.notify();
   });
 }
 
 // ------------------------------------------------------------ geometry
-export function geo() {
+export function geo(shrink = 1) {
   const W = Math.max(200, S.W || 1000), H = Math.max(200, S.H || 700);
   const cover = Math.max(W / IW, H / IH);
   const fit = Math.min(W / (IW * BBOX[0]), H / (IH * BBOX[1]));
@@ -185,8 +163,8 @@ export function geo() {
   const ox = axis(W, iw, FOCUS[0], S.pan.x), oy = axis(H, ih, FOCUS[1], S.pan.y);
   S.pan.x = iw <= W ? 0 : ox - (W / 2 - FOCUS[0] * iw);
   S.pan.y = ih <= H ? 0 : oy - (H / 2 - FOCUS[1] * ih);
-  const g = Math.round(clamp((iw / IW) * 40 * (S.shrink ?? 1), 20, 72));
-  return { W, H, iw, ih, ox, oy, g, gh: Math.round(g * 1.225), lw: Math.round(clamp(g * 2.1, 92, 150)) };
+  const g = Math.round(clamp((iw / IW) * 40 * shrink, 20, 72));
+  return { W, H, iw, ih, ox, oy, g, gh: Math.round(g * 1.225), lw: Math.round(clamp(g * 2.1, 80, 150)) };
 }
 const shipNo = (name) => [...String(name)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 4;
 const ghostImg = (name, sleepy) => `mods/${MOD}/icons/ships/ship-${shipNo(name)}-${sleepy ? "sleep" : "awake"}.png`;
@@ -206,7 +184,7 @@ function ghostAt(G, lx, ly, except) {
   for (const f of S.facts) {
     if (f.key === except) continue;
     const p = S.pos[f.key];
-    if (!p) continue;
+    if (!p || p.hidden) continue; // a ship behind "+N more" is not on the map
     const x = G.ox + p.u * G.iw, y = G.oy + p.v * G.ih - G.gh / 2;
     const d = Math.hypot(x - lx, y - ly);
     if (d < bd) { bd = d; best = f; }
@@ -329,9 +307,7 @@ function drop(G, f, d, cx) {
     } else if (f.state === "working") say(`${f.a.name} is already working`, "Click the toast to watch its terminal.", "info", { live: f.live });
     else resume(f);
   } else say("Nothing happens there", "Drop on the Neutral Zone to start or resume, the Mothball Yard to stop, or on another ship to hand over the task.", "info");
-  const p = S.pos[f.key];
-  if (p) { const [nu, nv] = placeIn(p.zone, null, f.key); Object.assign(p, { u: nu, v: nv, dur: 1800, next: Date.now() + 4000 }); }
-  cx.notify();
+  cx.notify(); // the ship goes back to its slot on this draw
 }
 
 // ------------------------------------------------------------ keys (workspace.js onKey)
@@ -368,7 +344,7 @@ const stopDown = (_e, cx) => cx.stop_propagation();
 function panel(t) {
   return h_flex().rounded(T.r.panel).bg(alpha(t.surface, "eb")).border_1().border_color(t.border).shadow_md();
 }
-function ghostEl(t, G, f, now, dropOn) {
+function ghostEl(t, G, f, dropOn) {
   const p = S.pos[f.key];
   const dragging = S.drag?.moved && S.drag.key === f.key;
   const u = dragging ? S.drag.u : p.u, v = dragging ? S.drag.v : p.v;
@@ -377,8 +353,6 @@ function ghostEl(t, G, f, now, dropOn) {
   const sleepy = f.state === "stopped";
   const c = STATE_C[f.state];
   const { g, gh } = G;
-  const dur = now < S.snapUntil ? 140 : p.dur || 0;
-  const bob = 1800 + (f.key.length * 137) % 900;
   const req = f.a.startReq;
   const reqTxt = req ? (req.state === "refused" ? "start refused" : `start requested ${reqTime(req)}`) : "";
   const tip = `${f.a.name} · ${f.p.loose ? "loose agent" : f.p.name} · on ${f.mach ?? "this PC"}${f.tool ? ` · ${f.tool}` : ""}\n${STATE_EN[f.state]}: ${f.why}${req ? ` · ${reqTxt}${req.reason ? `: ${req.reason}` : ""}` : ""}`;
@@ -391,10 +365,11 @@ function ghostEl(t, G, f, now, dropOn) {
   else shadow = ring.bg("#00000055");
   const bubble = (txt, bg, fg = "#ffffff") => h_flex().absolute().top(-Math.round(g * 0.32)).left(Math.round(g * 0.72)).size(Math.round(clamp(g * 0.42, 14, 22))).rounded_full()
     .items_center().justify_center().bg(bg).border_1().border_color("#1b2824").text_size(T.text.xs).font_semibold().text_color(fg).child(txt);
-  const labelW = G.lw;
+  const labelW = p.lw ?? G.lw; // the slot's width: never wider than its cell
+  // No animated left/top and no bob: a ship is drawn exactly at its slot. (A native left/top transition kept ships showing
+  // an earlier layout's positions after every resize and refresh, and the bob and the bouncing "!" moved them on every frame.)
   const el = div().id(`mp-map-g-${f.key}`).absolute().left(Math.round(G.ox + u * G.iw - g / 2)).top(Math.round(G.oy + v * G.ih - gh)).w(g).h(gh)
     .cursor_pointer().tooltip(tip)
-    .when(!dragging && dur > 0, (e) => e.transition("left", { duration: dur, easing: "ease-in-out" }).transition("top", { duration: dur, easing: "ease-in-out" }))
     .when(Boolean(dim), (e) => e.opacity(0.28))
     .on_mouse_down("left", (ev, _cx) => { S.drag = { key: f.key, x: ev.position.x, y: ev.position.y, t: Date.now(), moved: false }; })
     .on_click((_e, cx) => { if (S.drag?.moved) return; S.drag = null; select(S.sel === f.key ? null : f.key, cx); })
@@ -403,12 +378,11 @@ function ghostEl(t, G, f, now, dropOn) {
     .when(sel || kb || dropOn, (e) => e.child(div().absolute().left(-Math.round(g * 0.2)).top(gh - Math.round(g * 0.26)).w(Math.round(g * 1.4)).h(Math.round(g * 0.46)).rounded_full()
       .border_2().border_color(dropOn ? "#ffffff" : t.accent)))
     .child(div().absolute().left(0).top(0).w(g).h(gh)
-      .when(!sleepy && !dragging, (e) => e.loop("top", { from: 0, to: -Math.max(3, Math.round(g * 0.1)), period: bob }))
       .when(sleepy, (e) => e.opacity(0.6))
       .child(image(ghostImg(f.a.name, sleepy)).w(g).h(gh)))
     .when(Boolean(req), (e) => e.child(h_flex().absolute().top(gh + 20).left(Math.round((g - labelW) / 2)).w(labelW).justify_center()
       .child(div().h(15).px(T.sp.sm).rounded(T.r.chip).bg(req.state === "refused" ? alpha(BAD, "dd") : alpha(INFO, "dd")).text_size(T.text.micro).text_color("#ffffff").child(reqTxt))))
-    .when(f.state === "waiting", (e) => e.child(bubble("!", WARN).loop("top", { from: -Math.round(g * 0.32), to: -Math.round(g * 0.46), period: 900 })))
+    .when(f.state === "waiting", (e) => e.child(bubble("!", WARN)))
     .when(f.state === "blocked", (e) => e.child(bubble("!", BAD)))
     .when(sleepy, (e) => e.child(div().absolute().top(-Math.round(g * 0.3)).left(Math.round(g * 0.7)).text_size(T.text.sm).font_semibold().text_color("#e8efe9")
       .loop("opacity", { from: 0.2, to: 1, period: 2400 }).child("z z")))
@@ -425,7 +399,8 @@ function signs(t, G, counts, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
     const n = z === "blocked" ? (counts.blockedTasks ?? 0) : counts[z] ?? 0;
     const hot = dropZone === z;
-    const x = Math.round(G.ox + Z.sign[0] * G.iw), y = Math.round(G.oy + Z.sign[1] * G.ih);
+    // never under the chips panel / counts bar at the top when the picture is cropped
+    const x = Math.round(G.ox + Z.sign[0] * G.iw), y = Math.max(Math.round(G.oy + Z.sign[1] * G.ih), T.sp.lg + 70);
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 90).top(y - 11).w(180).justify_center()
       .child(h_flex().h(22).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(hot ? alpha(Z.color, "ee") : "#0d1410d0")
         .border_1().border_color(hot ? "#ffffff" : alpha(Z.color, "aa"))
@@ -455,7 +430,7 @@ function countsBar(t, by, extra, nb = 0) {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(String(by[k]))).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
   const parts = [part("working", "working"), part("waiting", "waiting for orders"), nb ? part("blockedT", "blocked") : null, part("review", "finished"), part("idle", "idle"), part("stopped", "stood down")].filter(Boolean);
-  const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); S.snapUntil = Date.now() + 400; cx.notify(); }, tip, { size: 22 });
+  const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
     .on_mouse_down("left", stopDown)
     .children(parts.length ? parts : [div().text_size(T.text.xs).text_color(t.dim).child("No agents")])
@@ -463,9 +438,11 @@ function countsBar(t, by, extra, nb = 0) {
     .child(div().w(1).h(14).bg(t.border))
     .child(zoomBtn("mp-map-zout", "minus", "Zoom out  (wheel)", () => { S.zoom = clamp(S.zoom / 1.25, 0.6, 2.6); }))
     .child(div().id("mp-map-zreset").w(36).text_center().text_size(T.text.xs).text_color(t.muted).cursor_pointer().tooltip("Reset zoom")
-      .on_click((_e, cx) => { S.zoom = 1; S.pan = { x: 0, y: 0 }; S.snapUntil = Date.now() + 400; cx.notify(); }).child(`${Math.round(S.zoom * 100)}%`))
+      .on_click((_e, cx) => { S.zoom = 1; S.pan = { x: 0, y: 0 }; cx.notify(); }).child(`${Math.round(S.zoom * 100)}%`))
     .child(zoomBtn("mp-map-zin", "plus", "Zoom in  (wheel)", () => { S.zoom = clamp(S.zoom * 1.25, 0.6, 2.6); }));
 }
+// The read times change every 3 s: they are set in a fixed-width face, so the strip (anchored at the right) keeps its width.
+const MONO = "JetBrains Mono";
 // When what is running was last read from each machine; a machine that could not be read says
 // so in red instead of its ships looking current. And the past ships (off the map), with the setting for when they leave.
 function syncStrip(t, past) {
@@ -475,9 +452,9 @@ function syncStrip(t, past) {
     .children(rows.map((r) => h_flex().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(r.ok ? "#0d1410d0" : alpha(BAD, "e6"))
       .tooltip(r.ok ? `What is running on ${r.machine ?? "this PC"} was read at ${hms(r.at)} (every 3 s)` : `${r.machine ?? "This PC"} could not be read: ${r.err}. Its ships show the last state read at ${hms(r.at)}, not now.`)
       .child(div().flex_none().size(6).rounded_full().bg(r.ok ? OK : "#ffffff"))
-      .child(div().text_size(T.text.micro).text_color("#ffffff").child(r.ok ? `${machineShort(r.machine)} ${hms(r.at)}` : `${machineShort(r.machine)}: not read since ${hms(r.at)}`))))
+      .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(r.ok ? `${machineShort(r.machine)} ${hms(r.at)}` : `${machineShort(r.machine)}: not read since ${hms(r.at)}`))))
     .child(h_flex().h(20).px(T.sp.sm).items_center().rounded(T.r.chip).bg("#0d1410d0").tooltip("firstmate's projects, plans, tasks and queue (both homes) are re-read every 60 s")
-      .child(div().text_size(T.text.micro).text_color("#ffffff").child(`tasks ${hms(fmDataAt())}`)))
+      .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(`tasks ${hms(fmDataAt())}`)))
     .child(h_flex().id("mp-map-past").h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg("#0d1410d0").cursor_pointer()
       .tooltip(`Ships whose work is finished and landed and whose terminal is gone leave the map after ${days < 0 ? "never" : `${days} day${days === 1 ? "" : "s"}`}. Click for the list.`)
       .on_click((_e, cx) => { S.pastOpen = !S.pastOpen; cx.notify(); })
@@ -537,7 +514,9 @@ export function blockedObjects(t, G, list) {
   const L = G.ox + x0 * G.iw, Tp = G.oy + y0 * G.ih + (S.blkTop ?? 0);
   let Wr = (x1 - x0) * G.iw, Hr = Math.max(60, (y1 - y0) * G.ih - (S.blkTop ?? 0));
   const lgL = G.W - (S.legend ? 330 : 90) - T.sp.lg - 8, lgT = G.H - (S.legend ? 240 : 44) - T.sp.lg - 8;
-  if (L + Wr > lgL && Tp + Hr > lgT) { if (lgL - L >= Wr * 0.55) Wr = lgL - L; else Hr = Math.max(Hr * 0.4, lgT - Tp); }
+  // They step left of the legend whenever there is room for two objects, else above it; and never past the map's right edge.
+  if (L + Wr > lgL && Tp + Hr > lgT) { if (lgL - L >= 150) Wr = lgL - L; else Hr = Math.max(40, lgT - Tp); }
+  Wr = Math.max(60, Math.min(Wr, G.W - 8 - L));
   const cols = clamp(Math.round(Math.sqrt((n * (Wr / Hr)) / 1.5)), 1, n);
   const rows = Math.ceil(n / cols);
   const cw = Wr / cols, ch = Hr / rows;
@@ -563,6 +542,33 @@ export function blockedObjects(t, G, list) {
         .child(div().max_w(lw - 14).truncate().text_size(T.text.xs).font_medium().text_color("#ffe9e6").child(it.x.title))
         .child(div().max_w(lw - 14).truncate().text_size(T.text.micro).text_color("#f0b5ae").child(held ? `${proj} · held for your call` : proj)));
   });
+}
+// A full zone's last slot: "+N more", the ships it does not draw (the zone's sign counts them too). Click: their list.
+function moreObjects(t, G) {
+  return Object.entries(S.more ?? {}).map(([z, m]) => {
+    const x = Math.round(G.ox + m.u * G.iw), y = Math.round(G.oy + m.v * G.ih);
+    return v_flex().id(`mp-map-more-${z}`).absolute().left(x - Math.round(m.lw / 2)).top(y - G.gh).w(m.lw).h(G.gh + 18).items_center().justify_center().cursor_pointer()
+      .on_mouse_down("left", stopDown).on_click((_e, cx) => { S.moreOpen = S.moreOpen === z ? null : z; cx.notify(); })
+      .tooltip(`${m.list.length} more ships in ${ZONES[z].place}: ${m.list.map((f) => f.a.name).join(", ")}\nClick for the list.`)
+      .child(h_flex().h(26).px(T.sp.md).items_center().rounded(T.r.ctrl).bg("#0d1410e0").border_1().border_color(alpha(ZONES[z].color, "cc"))
+        .child(div().text_size(T.text.sm).font_semibold().text_color("#eef3ee").child(`+${m.list.length} more`)));
+  });
+}
+function morePanel(t) {
+  const z = S.moreOpen, m = S.more?.[z];
+  if (!m) return null;
+  return v_flex().id("mp-map-morep").absolute().top(T.sp.lg + T.h.btn + 36).right(T.sp.lg).w(380).max_h(440).p(T.sp.md).gap(T.sp.xs).rounded(T.r.panel)
+    .bg(alpha(t.surface, "f2")).border_1().border_color(t.border).shadow_md().on_mouse_down("left", stopDown).on_scroll_wheel((_e, cx) => cx.stop_propagation())
+    .child(h_flex().items_center().gap(T.sp.sm)
+      .child(div().flex_1().text_size(T.text.xs).font_medium().text_color(t.muted).child(`${ZONES[z].place} · ${m.list.length} more (not drawn: the zone is full)`))
+      .child(iconButton(t, "mp-map-more-x", "x", (_e, cx) => { S.moreOpen = null; cx.notify(); }, "Close", { size: 18 })))
+    .child(v_flex().id("mp-map-more-list").overflow_y_scrollbar().max_h(360)
+      .children(m.list.map((f, i) => h_flex().id(`mp-map-more-${i}`).flex_none().h(24).px(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.chip).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).tooltip(f.why).on_click(() => openPage(f))
+        .child(div().flex_none().size(T.dot).rounded_full().bg(STATE_C[f.state]))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).child(f.a.name))
+        .child(machineChip(t, f.mach, T.text.micro))
+        .child(div().flex_none().max_w(170).truncate().text_size(T.text.xs).text_color(t.muted).child(f.why)))));
 }
 function blockedPanel(t, G, list) {
   const [x0, y0, x1] = ZONES.blocked.rect;
@@ -599,7 +605,8 @@ function blockedPanel(t, G, list) {
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
 const COL_SHORT = { backlog: "Backlog", todo: "To do", doing: "Doing", review: "Review", blocked: "Blocked", done: "Done" };
 function card(t, G, f) {
-  const p = S.pos[f.key];
+  const p0 = S.pos[f.key];
+  const p = p0?.hidden ? (S.more?.[p0.zone] ?? p0) : p0; // a ship behind "+N more": the card stands by that object
   const CW = 312;
   const gx = G.ox + p.u * G.iw, gy = G.oy + p.v * G.ih;
   const off = Math.max(G.g * 0.8, 80);
@@ -700,8 +707,7 @@ export function mapView(ws, t, cx) {
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
   const every = S.projects.flatMap((p) => p.agents.map((a) => factsOf(p, a)));
   const past = [...every.filter((f) => f.state === "gone"), ...S.projects.flatMap((p) => arr(p.pastAgents).map((a) => factsOf(p, a)))];
-  const all = every.filter((f) => f.state !== "gone")
-    .sort((x, y) => RANK[x.state] - RANK[y.state] || x.a.name.localeCompare(y.a.name));
+  const all = every.filter((f) => f.state !== "gone").sort(byRank);
   const shown = all.slice(0, MAX);
   if (S.pendingSel) { const f = shown.find((x) => x.a.name === S.pendingSel || x.key === S.pendingSel); if (f) { S.sel = f.key; S.kb = f.key; S.pendingSel = null; } }
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
@@ -714,7 +720,7 @@ export function mapView(ws, t, cx) {
   const nBlocked = TS.blocked.length;
   const fpB = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
   const blockedShown = S.filter === "__loose" ? [] : fpB ? TS.blocked.filter(({ p }) => p.slug === fpB.slug || projectBase(p) === projectBase(fpB)) : TS.blocked;
-  by.working = workingAgents(S.projects);
+  by.working ??= 0; // the Neutral Zone's ships (shipState), as lib.workingAgents counts them
   by.blockedT = nBlocked;
   zc.blockedTasks = blockedShown.length;
   const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting${nBlocked ? ` · ${nBlocked} blocked` : ""}` : "No agents";
@@ -727,11 +733,18 @@ export function mapView(ws, t, cx) {
       S.filter = null; S.zoom = 1.5; S.pan = { x: 0, y: 0 };
       const g0 = geo();
       S.pan = { x: (FOCUS[0] - (Z.rect[0] + Z.rect[2]) / 2) * g0.iw, y: (FOCUS[1] - (Z.rect[1] + Z.rect[3]) / 2) * g0.ih };
-      S.snapUntil = Date.now() + 400;
     }
   }
-  const G = geo();
-  const now = Date.now();
+  // "map-zoom:<percent>" (palette.js) sets the map's zoom as the +/- buttons do; the request is cleared once taken.
+  const mzr = shared("mp.mapZoomReq");
+  if (mzr && mzr.at !== S.zoomAt) {
+    S.zoomAt = mzr.at;
+    if (Date.now() - mzr.at < 15000) { S.zoom = clamp(Number(mzr.zoom) || 1, 0.6, 2.6); S.pan = { x: 0, y: 0 }; }
+    cx.spawn(async () => setShared("mp.mapZoomReq", null));
+  }
+  // One layout per draw, before anything reads a ship's place: the ship size that fits, then every ship's slot.
+  const G = fitShips(shown);
+  packZones(G, shown);
   const dm = shared("mp.devMap");
   if (dm && dm.at !== S.devMapAt) {
     S.devMapAt = dm.at;
@@ -740,13 +753,11 @@ export function mapView(ws, t, cx) {
     const f = dm.drop && shown.find((x) => x.a.name === dm.drop.who);
     const o = dm.drop && shown.find((x) => x.a.name === dm.drop.on);
     if (f) {
-      for (const x of shown) posOf(x);
       const tp = o ? S.pos[o.key] : null, z = ZONES[dm.drop.on];
       const u = tp ? tp.u : z ? (z.rect[0] + z.rect[2]) / 2 : 0.5, v = tp ? tp.v : z ? (z.rect[1] + z.rect[3]) / 2 : 0.5;
       cx.timer.after(1, (cx) => drop(G, f, { u, v, lx: G.ox + u * G.iw, ly: G.oy + v * G.ih - G.gh / 2 }, cx));
     }
   }
-  if (packZones(G, shown)) cx.timer.after(1, (cx) => cx.notify());
   let dropZone = null, dropKey = null;
   if (S.drag?.moved) {
     const o = ghostAt(G, S.drag.lx, S.drag.ly, S.drag.key);
@@ -762,7 +773,7 @@ export function mapView(ws, t, cx) {
       let zm = 1;
       try { zm = Number(settings()?.zoom) || 1; } catch {}
       const w = size.width / zm, h = size.height / zm;
-      if (Math.abs(w - S.W) > 2 || Math.abs(h - S.H) > 2) { S.W = w; S.H = h; S.snapUntil = Date.now() + 400; cx.notify(); }
+      if (Math.abs(w - S.W) > 2 || Math.abs(h - S.H) > 2) { S.W = w; S.H = h; cx.notify(); }
     })
     .on_mouse_down("left", (ev, cx) => {
       if (S.drag && Date.now() - S.drag.t < 80) return;
@@ -784,7 +795,6 @@ export function mapView(ws, t, cx) {
         if (!S.panStart.moved && Math.hypot(dx, dy) < 4) return;
         S.panStart.moved = true;
         S.pan = { x: S.panStart.px + dx, y: S.panStart.py + dy };
-        S.snapUntil = Date.now() + 200;
         cx.notify();
       }
     })
@@ -805,14 +815,14 @@ export function mapView(ws, t, cx) {
       S.zoom = z1;
       const iw = G.iw * (z1 / z0), ih = G.ih * (z1 / z0);
       S.pan = { x: (lx - u * iw) - (G.W / 2 - FOCUS[0] * iw), y: (ly - v * ih) - (G.H / 2 - FOCUS[1] * ih) };
-      S.snapUntil = Date.now() + 400;
       cx.stop_propagation();
       cx.notify();
     })
     .child(image(MAP).absolute().left(Math.round(G.ox)).top(Math.round(G.oy)).w(Math.round(G.iw)).h(Math.round(G.ih)))
     .children(signs(t, G, zc, dropZone))
     .children(blockedObjects(t, G, blockedShown))
-    .children(order.map((f) => ghostEl(t, G, f, now, f.key === dropKey)))
+    .children(order.filter((f) => !S.pos[f.key]?.hidden).map((f) => ghostEl(t, G, f, f.key === dropKey)))
+    .children(moreObjects(t, G))
     .when(!S.at, (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
       .child(panel(t).px(T.pad.card).h(T.h.row).items_center().text_size(T.text.sm).text_color(t.muted).child("Hailing the fleet…"))))
     .when(S.at > 0 && all.length === 0, (e) => e.child(h_flex().absolute().top(0).left(0).size_full().items_center().justify_center()
@@ -823,6 +833,7 @@ export function mapView(ws, t, cx) {
     .child(countsBar(t, by, all.length - shown.length, nBlocked))
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
+    .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))
     .when(Boolean(S.blList) && blockedShown.length > 0, (e) => e.child(blockedPanel(t, G, blockedShown)))
     .child(legend(t))
     .when(Boolean(sel) && !S.drag?.moved, (e) => e.child(card(t, G, sel)))

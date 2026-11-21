@@ -1180,7 +1180,7 @@ describe("fleet-view layout and mod", () => {
     const mapState = (
       globalThis as unknown as {
         __fvMap?: {
-          pos: Record<string, { u: number; v: number; next: number }>;
+          pos: Record<string, { u: number; v: number; hidden: boolean }>;
         };
       }
     ).__fvMap;
@@ -1188,7 +1188,7 @@ describe("fleet-view layout and mod", () => {
     for (let i = 0; i < ships.length; i++) {
       const pi = mapState?.pos[ships[i]?.key ?? ""];
       expect(pi).toBeDefined();
-      expect(pi?.next).toBe(Number.POSITIVE_INFINITY);
+      expect(pi?.hidden).toBe(false);
       for (let j = i + 1; j < ships.length; j++) {
         if (ships[i]?.zone !== ships[j]?.zone) continue;
         const pj = mapState?.pos[ships[j]?.key ?? ""];

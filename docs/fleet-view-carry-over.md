@@ -59,3 +59,42 @@ Where `fleet-view` had already moved on in Tasks 75, 76, and 77 (re-pointing the
 
 - `bun run check` (lint, format check, typecheck, full test suite including `test/fleet-view.test.ts` and `test/screen-helpers.test.ts`, and `fleetctl --version`) and `bun run check:secrets` pass on macOS.
 - `herdr-app check mods/fleet-view` was not executed on this macOS machine because `herdr-app check` hangs here (per task instructions); static module-loading tests in `test/fleet-view.test.ts` import every `mods/fleet-view/*.js` module under `herdr`/`gpui-kit`/`gpui-base` stubs and verify that only `gpui-kit.d.ts`-supported `fs/promises` APIs and no global `Buffer` are used. Running `herdr-app check mods/fleet-view` on Windows and on a macOS machine where `herdr-app` does not hang remains for sector verification.
+
+## 4. Repair Rounds 6 and 7 (20 Nov), carried by hand
+
+The first carry-over took the repair record through round 4. Two later HyperView rounds fixed the agent map; they are carried here under `fleet-view`'s names, keeping its `fleetctl` calls. No HyperView file was copied.
+
+### Carried
+
+| Round | Repair | Where in `fleet-view` |
+| --- | --- | --- |
+| 6 | One index per data refresh, Map lookups only: a worker's tasks by name, queue id and the plan number in its name (`fc-t109-fix` belongs to `t109`), built once per tasks list with one precompiled expression, never an expression per task or worker inside a render | `lib.js`: `taskIndexOf` (a WeakMap per tasks array; a refresh brings new arrays), `workerTasksOf`, `nameRef`, `refKey`; `shipState` and `currentTask` use it; `mapview.js` `factsOf` uses it instead of a scan per ship |
+| 6 | Answers unchanged by the index | `test/fleet-view-map-stable.test.ts`: index against a plain scan over 1,500 tasks |
+| 7 | Ships drawn at their slot on every draw; the animated `left`/`top` removed | `mapview.js` `ghostEl` |
+| 7 | Slots with room above the ship for its "!", capacity per zone, "+N more" object and its list (each row opens the ship's page) | `mapview.js` `packZones`, `moreObjects`, `morePanel` |
+| 7 | A ship size that settles instead of stepping up and down | `mapview.js` `fitShips`: carried as a stateless choice (see "What else moved" below) rather than round 7's hysteresis |
+| 7 | Label width can narrow to 80 (was 92) | `mapview.js` `geo` |
+| 7 | Zone edges at 0.035 / 0.965; Spacedock the whole centre column, its sign beside the others; signs never under the chips panel; Ion Nebula objects step left of the legend and never past the map's edge | `mapview.js` `ZONES`, `signs`, `blockedObjects` |
+| 7 | Finished build workers dock in Spacedock naming their task; a firstmate worker live but not working with its task in progress is working; only a question, prompt or approval is "waiting for your orders" | `lib.js` `shipState` |
+| 7 | One "working" count: the map header and the dashboard's "Agents working" tile count the Neutral Zone's ships | `lib.js` `workingAgents`; `mapview.js` header; `dashboard.js` tile |
+| 7 | `map-zoom:<percent>` command (60-260 %) | `palette.js` (`fleet-view.map-zoom:<percent>`); `mapview.js` reads `mp.mapZoomReq` |
+
+### Not carried, with the reason
+
+| Repair-record item | Why |
+| --- | --- |
+| Round 6 `taskLine`, `safeTaskLine`, the "Task counts unavailable" fallback, `lineText`/`taskLineEl` and the kept task line per refresh; round 7 `faultBy` and the "marked in progress, no terminal" label | They belong to round 5's task line, which `fleet-view` never took: its map header, dashboard and plan map count with `taskSets` (linear, one pass, no worker lookups). There is no task line to keep or to fail. |
+| Round 6 `agentTask` (the task each ship is on, by index) | `fleet-view`'s ships name their task through `shipState`'s reason and `currentTask`, both now on the index. |
+| Round 6 `taskIndex` cache keyed on the window's live agents, 4 kept indexes, 2 s rebuild | The index here is keyed on the tasks array itself (WeakMap), which is new exactly when the data is read again; task status is read from the task objects at lookup time, so an in-place status change (task panel) is never stale. |
+| Round 6/7 changes to `artifacts.js` (plan map fallback) | Depend on `taskLine`/`safeTaskLine` (round 5), not in `fleet-view`. |
+| Round 7 hysteresis (`fit > 1.15` to grow) | Replaced by `fitShips`, which picks the largest size that fits from the input alone, so it cannot oscillate at all. |
+| Firstmate data-layout reads, `~/.herdr` reads, owner names and machine names in comments | Repository rules. |
+
+### What else moved (beyond rounds 6 and 7)
+
+The live map was jittering for reasons the HyperView rounds did not cover, because `fleet-view` kept more of the older motion code:
+
+- **Bob.** Every awake ship moved its picture up and down without pause (`loop("top")`, 2-2.7 s), and a waiting ship's "!" bounced (`loop("top")`, 0.9 s). On the owner's screen the ship moved 6 device pixels between screenshots. Both are removed. The ring under a ship and the blocked objects' rings still pulse in brightness, but nothing changes position.
+- **Ship size feedback loop.** `packZones` changed `S.shrink` from the last draw's result (shrink if a zone overflowed, otherwise grow 2 %), and every change asked for another draw 1 ms later. On the old zones it never settled in 2,753 of 20,358 window/fleet combinations (e.g. 3 finished ships in a 700 px map: 0.93 ↔ 0.96 forever). That was an endless redraw loop, with every draw restarting a 900 ms glide of every ship. Now `fitShips` picks the size from the input alone, and nothing redraws on its own.
+- **Wandering.** `stroll` / `placeIn` moved a ship to a random spot every few seconds after it was dragged (`Math.random`), and `packZones` pulled it back. Removed: a dropped ship returns to its slot.
+- **Read times.** The read-time chips at the top right (every 3 s) are set in a fixed-width face, so the right-anchored strip keeps its width.
