@@ -9,7 +9,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip,
-  machineOnline, engineHas, } from "./lib.js";
+  machineOnline, engineHas, isLocalFleet, machineAddress, } from "./lib.js";
 import { shared } from "herdr";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
@@ -89,7 +89,8 @@ export function vmView(ws, t, v) {
   const m = ws.machines.find((x) => x.name === v.name);
   if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
   const st = vmStats()[m.name];
-  const attached = ws.projects.filter((p) => p.machines.includes(m.name));
+  // A spacedock lives on its fleet's machine (this fleet's on this machine), besides those attached by hand.
+  const attached = ws.projects.filter((p) => p.machines.includes(m.name) || (!p.loose && !p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name)));
   const projects = attached.filter((p) => !p.loose);
   const agents = attached.flatMap((p) => p.agents.filter((a) => !arr(a.machines).length || arr(a.machines).includes(m.name)).map((a) => ({ a, p })));
   const tab = v.tab ?? "overview";
@@ -167,8 +168,9 @@ export function vmView(ws, t, v) {
           .when(Boolean(st?.err), (el) => el.child(ws.metaRow(t, "Error", st.err, BAD)))
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
           .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
-          .child(ws.metaRow(t, "Address", `${m.user}@${m.host}:${m.port ?? 22}`))
-          .child(m.herdr ? ws.metaRow(t, "Connection", "Herdr machine (added in Herdr)") : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
+          .child(ws.metaRow(t, "Address", machineAddress(m)))
+          .child(m.here ? ws.metaRow(t, "Connection", "This machine: the terminal core runs here")
+            : m.herdr ? ws.metaRow(t, "Connection", `Terminal core machine · ${m.state ?? "unknown"}`) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
           .when(Boolean(m.desc), (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
@@ -230,7 +232,9 @@ export function machinesOverview(ws, t, cx) {
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
   const rows = machines.map((m) => {
     const st = stats[m.name];
-    const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && p.machines.includes(m.name)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
+    // A spacedock lives on its fleet's machine: this fleet's on this machine, another fleet's on that Sector.
+    const livesOn = (p) => p.machines.includes(m.name) || (!p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name));
+    const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && livesOn(p)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
     return { m, st, on: machineOnline(m, stats), health: vmHealth(st), projects, lock: lockOf(m.name) };
   });
   const counts = Object.fromEntries(STATUS.map(([k, , f]) => [k, rows.filter(f).length]));
@@ -247,6 +251,8 @@ export function machinesOverview(ws, t, cx) {
     }
   };
   shown.sort((a, b) => { const va = val(a), vb = val(b); return (va == null ? a.m.name.localeCompare(b.m.name) : va - vb || a.m.name.localeCompare(b.m.name)) * MS.dir; });
+  // This machine always leads the list.
+  shown.sort((a, b) => Number(Boolean(b.m.here)) - Number(Boolean(a.m.here)));
   // Groups (by first project or name prefix), largest first; "none" = one flat list.
   const groups = new Map();
   for (const r of shown) {
@@ -329,7 +335,8 @@ export function machinesOverview(ws, t, cx) {
       .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(hc))
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.name))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.m.host ?? "")))
+        .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child([r.m.host ?? "", r.m.here || !r.m.herdr ? "" : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
       .child(div().flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))

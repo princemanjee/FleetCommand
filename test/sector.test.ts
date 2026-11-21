@@ -6,6 +6,9 @@
 // The same command on macOS and Windows: bun test test/sector.test.ts
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
 import { createHcClient, type HcTransport } from "../src/herdr/client.ts";
 import {
   connectHc,
@@ -21,6 +24,8 @@ import {
   readSectorFile,
   runExecCommand,
   runOnSector,
+  hereMachine,
+  osLabel,
   runSectorCommand,
   writeSectorFile,
 } from "../src/sector.ts";
@@ -242,6 +247,49 @@ describe("fleetctl sector ls", () => {
     const c = capture();
     expect(await runSectorCommand(["nope"], c.opts)).toBe(1);
     expect(await runSectorCommand(["ls", "--x"], c.opts)).toBe(1);
+  });
+});
+
+describe("fleetctl sector here", () => {
+  test("names this machine as its fleet does, with its host name and system", () => {
+    const home = mkdtempSync(join(tmpdir(), "fleetctl-here-"));
+    try {
+      expect(
+        hereMachine({ fleetHome: home, host: "box", platform: "darwin" }),
+      ).toEqual({ name: "box", host: "box", os: "macOS" });
+      writeFileSync(
+        join(home, "settings.json"),
+        JSON.stringify({ name: "studio" }),
+      );
+      expect(
+        hereMachine({ fleetHome: home, host: "box", platform: "win32" }),
+      ).toEqual({ name: "studio", host: "box", os: "Windows" });
+      expect(osLabel("linux")).toBe("Linux");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("--json prints one object and needs no core", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fleetctl-here-"));
+    try {
+      const c = capture();
+      const code = await runSectorCommand(["here", "--json"], {
+        ...c.opts,
+        fleetHome: home,
+        connect: async () => {
+          throw new HcCoreNotRunningError("none");
+        },
+      });
+      expect(code).toBe(0);
+      expect(JSON.parse(c.out[0] as string)).toMatchObject({
+        name: hostname(),
+        host: hostname(),
+      });
+      expect(await runSectorCommand(["here", "--x"], c.opts)).toBe(1);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

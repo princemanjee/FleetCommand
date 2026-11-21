@@ -14,7 +14,7 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, engineHas, fleetctlBanner, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlBanner, isLocalFleet, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview } from "./vmview.js";
@@ -441,13 +441,17 @@ export class Workspace {
       .child(div().flex_1().min_w(24).child(meter(t, v, null, 5)))
       .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.muted).text_right().child(pct(v)));
     const rm = `mp-pm-rm-${n}`;
+    // The machine a spacedock lives on: this machine for this fleet's spacedocks, the Sector for another fleet's.
+    const lives = !p.herdr && !p.fm && (isLocalFleet(p.fleet) ? Boolean(m?.here) : p.fleet === n);
+    const attached = p.herdr || p.machines.includes(n);
+    const sub = st && !st.ok ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
     return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(12).items_center().border_t_1().border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openVm(n))
       .child(div().relative().flex_none().child(tile(n, { kind: "vm", size: 22, radius: 6 }))
         .child(div().absolute().right(-2).bottom(-2).size(8).rounded_full().bg(color).border_2().border_color(t.surface)))
       .child(v_flex().w(nameW).flex_none().min_w(0)
         .child(div().text_size(T.text.sm).font_medium().truncate().child(n))
-        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(st && !st.ok ? BAD : t.muted).truncate().child(st && !st.ok ? label : st?.os || m?.os || m?.host || "")))
+        .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(st && !st.ok ? BAD : t.muted).truncate().child(sub)))
       .child(h_flex().flex_1().min_w(0).gap(16).child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
@@ -455,7 +459,7 @@ export class Workspace {
         .child(iconEl("users", t.dim, 13)).child(div().text_size(T.text.xs).text_color(t.muted).child(`${who.length} agent${who.length === 1 ? "" : "s"}`))))
       .when(full, (el) => el.child(h_flex().flex_none().gap(4)
         .child(iconButton(t, `mp-pm-ssh-${n}`, "terminal", () => openSsh(n, p), "Open editor", { filled: true }))
-        .when(p.herdr || engineHas("project", "detach"), (el) => el.child(p.herdr && (p.base ?? p.machines).includes(n)
+        .when(attached && (p.herdr || engineHas("project", "detach")), (el) => el.child(p.herdr && (p.base ?? p.machines).includes(n)
           ? iconButton(t, rm, "unlink", () => toast(`${n} is where ${p.name} runs`, "It is not attached from here, so it cannot be detached.", "info"), `${n} is where it runs; nothing to detach`, { filled: true, color: t.dim })
           : this.confirm === rm
           ? iconButton(t, `${rm}-sure`, "unlink", (_e, cx) => {
@@ -466,15 +470,24 @@ export class Workspace {
           : iconButton(t, rm, "unlink", (_e, cx) => { this.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (this.confirm === rm) { this.confirm = null; cx.notify(); } }); }, "Detach from project (the machine stays)", { filled: true })))));
   }
 
+  // A spacedock's machines: the ones attached to it, or, with none attached, every machine in the fleet with the one
+  // it lives on first (nothing to add by hand).
+  machineNames(p) {
+    if (p.machines.length || p.herdr || p.fm) return p.machines;
+    const all = this.machines ?? [];
+    const home = isLocalFleet(p.fleet) ? all.find((m) => m.here)?.name : p.fleet;
+    return [home, ...all.map((m) => m.name).filter((n) => n !== home)].filter(Boolean);
+  }
   machinesCard(t, p, full) {
+    const names = this.machineNames(p);
     return card(t, full ? "mp-pm" : "mp-ov-vms").overflow_hidden()
-      .child(cardHeader(t, `Machines (${p.machines.length})`, full
+      .child(cardHeader(t, `Machines (${names.length})`, full
         ? h_flex().gap(8)
           .when(p.herdr || engineHas("project", "attach"), (el) => el.child(button(t, "mp-pm-attach", "Attach Existing", () => openForm("vm-attach", { project: p.slug, attached: p.machines }), { small: true, ghost: true, iconName: "unlink" })))
           .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-pm-new", "New Machine", () => openForm("vm-add", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
         : null))
-      .when(p.machines.length === 0, (el) => el.child(emptyLine(t, "mp-pm-empty", "No machines attached.", (p.herdr || engineHas("project", "attach")) ? ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })] : null)))
-      .children(p.machines.map((n) => this.machineRow(t, p, n, full)));
+      .when(names.length === 0, (el) => el.child(emptyLine(t, "mp-pm-empty", "No machines attached.", (p.herdr || engineHas("project", "attach")) ? ["Attach one", () => openForm("vm-attach", { project: p.slug, attached: p.machines })] : null)))
+      .children(names.map((n) => this.machineRow(t, p, n, full)));
   }
 
   // ------------------------------------------------------------ agent page

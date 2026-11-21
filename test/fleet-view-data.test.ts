@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
@@ -26,8 +26,17 @@ interface Lib {
   resetFleetHome: () => void;
   projectDir: (slug: string) => string;
   loadMachines: () => Promise<
-    Array<{ name: string; user: string; host: string }>
+    Array<{
+      name: string;
+      user: string;
+      host: string;
+      here?: boolean;
+      local?: boolean;
+      herdr?: boolean;
+      state?: string;
+    }>
   >;
+  resetHere: () => void;
   loadSecrets: () => Promise<
     Array<{
       name: string;
@@ -86,8 +95,20 @@ describe("fleet-view data comes from fleetctl and the fleet home (plan task 132,
           code: 0,
           stdout: JSON.stringify({
             machines: [
-              { name: "zed", target: "bob@zed.example", host: "zed", id: "2" },
-              { name: "rohan", target: "ann@10.0.0.2", host: "rohan", id: "1" },
+              {
+                name: "zed",
+                target: "bob@zed.example",
+                host: "zed",
+                id: "2",
+                state: "disconnected",
+              },
+              {
+                name: "rohan",
+                target: "ann@10.0.0.2",
+                host: "rohan",
+                id: "1",
+                state: "connected",
+              },
             ],
           }),
           stderr: "",
@@ -124,11 +145,18 @@ describe("fleet-view data comes from fleetctl and the fleet home (plan task 132,
     expect(list[0]?.owned_by).toBe("fleet");
   });
 
-  it("lists machines from `sector ls --json`, sorted, with user and host", async () => {
+  it("lists every machine: this one first (`sector here`), then the core's (`sector ls`), sorted, with state", async () => {
+    lib.resetHere();
     const list = await lib.loadMachines();
-    expect(list.map((m) => m.name)).toEqual(["rohan", "zed"]);
-    expect(list[0]?.user).toBe("ann");
-    expect(list[1]?.user).toBe("bob");
+    // No fleet settings in this fleet home: this machine is named by its host name.
+    expect(list.map((m) => m.name)).toEqual([hostname(), "rohan", "zed"]);
+    expect(list[0]?.here).toBe(true);
+    expect(list[0]?.local).toBe(true);
+    expect(list[1]?.user).toBe("ann");
+    expect(list[1]?.herdr).toBe(true);
+    expect(list[1]?.state).toBe("connected");
+    expect(list[2]?.user).toBe("bob");
+    expect(list[2]?.state).toBe("disconnected");
   });
 
   it("reads locks and secret uses from the fleet home", async () => {
