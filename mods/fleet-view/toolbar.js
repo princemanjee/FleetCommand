@@ -501,10 +501,11 @@ export class VmTermEmpty {
         .child(svg(icon(err ? "alert" : st.editor ? "layout" : "terminal")).size(17).text_color(err ? "#d57c74" : t.accent).when(!err, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 1200 }))))
       .child(div().text_size(T.text.base).text_color(t.foreground).child(err ? (st.install ? "Neovim is needed for the editor" : st.retry === "key" ? `Could not install the SSH key on ${st.vm}` : st.editor ? `Could not open the editor on ${st.vm}` : `Could not connect to ${st.vm}`) : st.label ?? `Connecting to ${st.vm ?? "machine"}…`))
       .when(err, (el) => el.child(div().max_w(520).text_size(T.text.xs).text_color(t.muted).text_center().whitespace_normal().child(st.err ?? ""))
-        .child(h_flex().gap(8)
+        // A Herdr-connected machine (or this computer) is not reachable by the SSH editor: retry and key install cannot help.
+        .when(!st.noRetry, (el) => el.child(h_flex().gap(8)
           .when(Boolean(st.install), (el) => el.child(button(t, "mp-ed-install", "Install Neovim", () => import("./editor.js").then((m) => m.installNvim(st.vm)), { small: true, primary: true, iconName: "plus" })))
           .when(!st.install, (el) => el.child(button(t, "mp-vmterm-retry", "Try Again", () => (st.retry === "key" ? installKey(st.vm) : st.editor ? import("./editor.js").then((m) => m.openEditor(st.vm)) : connectVm(st.vm)), { small: true, primary: true, iconName: "loader" })))
-          .when(st.retry !== "key" && !st.install, (el) => el.child(button(t, "mp-vmterm-key", "Install SSH Key", () => installKey(st.vm), { small: true, iconName: "key" })))));
+          .when(st.retry !== "key" && !st.install, (el) => el.child(button(t, "mp-vmterm-key", "Install SSH Key", () => installKey(st.vm), { small: true, iconName: "key" }))))));
   }
 }
 
