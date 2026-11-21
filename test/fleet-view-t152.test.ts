@@ -41,7 +41,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
   let base: string;
   let fleetHome: string;
   let lib: Mod;
-  let calls: string[][];
+  let calls: string[][] = [];
   const answers = new Map<string, ExecResult>();
   let inflight = 0;
   let peak = 0;

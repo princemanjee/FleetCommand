@@ -35,12 +35,12 @@ test("the table lists every distinct command the screens call", () => {
   const rows = buildRows(root).map((r) => r.hp);
   expect(rows).toEqual(called);
   expect(called.length).toBeGreaterThan(40);
+  // `stats` is read inside `screen fleet` now (plan task 157), so the screens no longer call it themselves.
   for (const c of [
     "task set",
     "task note",
     "secret share",
     "vm trust",
-    "stats",
     "approve",
     "reject",
   ])
