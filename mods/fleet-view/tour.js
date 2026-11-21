@@ -287,9 +287,12 @@ export class Tour {
   // The real form, in tutorial mode, beside the bubble (both centred together in the clickable box).
   openForm(f, cx) {
     const zm = zoomNow();
+    // Centre in the part of the window the root box really covers (as render() does for the bubble):
+    // above zoom 1 the root box is larger than the window, so centring in it put the form off-screen.
     const aw = this.rootW || 1600, ah = this.rootH || 900;
-    const fw = f.w ?? 480, fh = Math.round(Math.min(ah - 2 * M, 760));
-    const fx = Math.max(M, Math.round((aw - (fw + GAP + GW)) / 2)), fy = Math.max(M, Math.round((ah - fh) / 2));
+    const AW = Math.min(aw, aw / zm), AH = Math.min(ah, ah / zm);
+    const fw = f.w ?? 480, fh = Math.round(Math.min(AH - 2 * M, 760));
+    const fx = Math.max(M, Math.round((AW - (fw + GAP + GW)) / 2)), fy = Math.max(M, Math.round((AH - fh) / 2));
     this.closeForm();
     this.formRect = [fx, fy, fw, fh];
     // Overlay sizes and spots are layout px (scaled by the zoom like this window), so pass them as they are.

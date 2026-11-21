@@ -31,3 +31,26 @@ describe("task panel controls (t156)", () => {
     );
   });
 });
+
+describe("machine editor on a Herdr-connected machine (t156)", () => {
+  it("offers no Try Again / Install SSH Key when the SSH editor cannot reach it", () => {
+    expect(src("editor.js")).toMatch(
+      /state: "error", editor: true, noRetry: true, at: Date\.now\(\),\s*err: m\.local/,
+    );
+    expect(src("toolbar.js")).toContain(
+      ".when(!st.noRetry, (el) => el.child(h_flex().gap(8)",
+    );
+  });
+});
+
+describe("tour form step (t156)", () => {
+  it("centres the tutorial form in the window part the root box covers, not the whole root box", () => {
+    const tour = src("tour.js");
+    expect(tour).toContain(
+      "const AW = Math.min(aw, aw / zm), AH = Math.min(ah, ah / zm);",
+    );
+    expect(tour).toContain(
+      "Math.round((AW - (fw + GAP + GW)) / 2)), fy = Math.max(M, Math.round((AH - fh) / 2));",
+    );
+  });
+});
