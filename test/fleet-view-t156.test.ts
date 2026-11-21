@@ -315,12 +315,13 @@ describe("Tokens & Access sharing and revoke (t156)", () => {
     expect(sec).toContain('.child(shared || "Not shared")');
   });
 
-  it("Revoke runs fleetctl secret remove; unshare, which fleetctl lacks, is refused plainly", () => {
+  it("Revoke runs fleetctl secret remove; unshare runs fleetctl secret unshare per agent", () => {
     const lib = src("lib.js");
     expect(lib).toContain(
       'if (pos[0] === "secret" && pos[1] === "rm") pos[1] = "remove";',
     );
-    expect(lib).toMatch(/"nudges flush",\s*"secret unshare",\s*\]\);/);
+    expect(lib).not.toMatch(/"secret unshare",\s*\]\);/);
+    expect(lib).toContain('(a === "secret" && (b === "share" || b === "unshare"))');
   });
 });
 
