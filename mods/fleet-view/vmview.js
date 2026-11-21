@@ -39,7 +39,8 @@ export function attachState(p, m) {
     const on = arr(p.machines).includes(m.name);
     // Without the engine's project attach, a spacedock elsewhere cannot be attached here: it is left out of the list.
     if (!on && !engineHas("project", "attach")) return { on, fixed: null, why: "", hidden: true };
-    if (m.herdr && on) return { on, fixed: "not in SSH list", why: `${m.name} is connected through Herdr, not in Fleet-View's SSH list, and the engine only detaches machines in that list. Add ${m.name} with Add Machine, then detach it here.` };
+    // fleetctl attaches and detaches a sector by name (`spacedock attach|detach`): every machine the core knows toggles.
+    if (m.herdr && on && !engineHas("project", "detach")) return { on, fixed: "not in SSH list", why: `${m.name} is connected through Herdr, not in Fleet-View's SSH list, and the engine only detaches machines in that list. Add ${m.name} with Add Machine, then detach it here.` };
     return { on, fixed: null, why: "" };
   }
   const home = k === "herdr" ? (arr(p.base ?? p.machines)[0] ?? null) : (p.fmMachine ?? null); // null: this computer
@@ -58,7 +59,7 @@ export async function toggleAttach(p, m) {
   if (st.fixed) return { title: `${p.name} stays on ${m.name}`, body: st.why, level: "info" };
   if (demo()) return { title: `Not ${on ? "detached" : "attached"}`, body: "Demo mode: nothing was changed.", level: "info" };
   const real = projectKind(p) === "real";
-  if (real && m.herdr && !on) return { title: `Cannot attach ${m.name} to ${p.name}`, body: `${m.name} is connected through Herdr, not in Fleet-View's SSH list. Add it with Add Machine first.`, level: "info" };
+  if (real && m.herdr && !on && !engineHas("project", "attach")) return { title: `Cannot attach ${m.name} to ${p.name}`, body: `${m.name} is connected through Herdr, not in Fleet-View's SSH list. Add it with Add Machine first.`, level: "info" };
   try {
     if (real) {
       const r = await hp(["project", on ? "detach" : "attach", m.name], { p: p.slug });

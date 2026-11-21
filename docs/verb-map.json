@@ -34,16 +34,16 @@
       "fleetctl": "fleetctl agent set <name> [--risk <level>] [--lead on|off] [--autorestart on|off] [--desc <text>]",
       "output": "text: ok",
       "status": "implemented",
-      "note": "the same roster fields (risk, lead, autorestart, desc); the machine access joins spacedock attach when it lands"
+      "note": "the same roster fields (risk, lead, autorestart, desc); the machines of a spacedock are set with spacedock attach"
     },
     {
       "hp": "approve",
       "args": "<id>",
       "hpOutput": "text: approved; a message to the agent goes to the project chat",
-      "fleetctl": "fleetctl approve <id> [--note <text>]",
+      "fleetctl": "fleetctl approve <id> [--note <text>] [--root <path>]",
       "output": "text: approved",
-      "status": "planned",
-      "note": "a risk-level approval request (hp ask); the open decision comes from report needs-decision, the decision itself has no command yet"
+      "status": "implemented",
+      "note": "answers a risk-level approval request (fleetctl ask); the screens name the spacedock with --root"
     },
     {
       "hp": "colors",
@@ -112,18 +112,18 @@
       "hp": "project attach",
       "args": "<vm>",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl spacedock attach <sector>",
-      "output": "text: attached <sector>",
-      "status": "planned",
-      "note": "binds a machine to the project for its agents; today remote work goes through fleetctl exec --on <sector>"
+      "fleetctl": "fleetctl spacedock attach <sector> [--spacedock <name>]",
+      "output": "text: attached <sector> (or already attached <sector>)",
+      "status": "implemented",
+      "note": "records the sector on the spacedock in the registry (spacedock ls shows it as machines); it adds no machine to the core and stores no credential, and remote work still runs through fleetctl exec --on <sector>"
     },
     {
       "hp": "project detach",
       "args": "<vm>",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl spacedock detach <sector>",
-      "output": "text: detached <sector>",
-      "status": "planned",
+      "fleetctl": "fleetctl spacedock detach <sector> [--spacedock <name>]",
+      "output": "text: detached <sector> (or <sector> was not attached)",
+      "status": "implemented",
       "note": "the reverse of attach"
     },
     {
@@ -166,19 +166,19 @@
       "hp": "reject",
       "args": "<id>",
       "hpOutput": "text: rejected; a message to the agent goes to the project chat",
-      "fleetctl": "fleetctl reject <id> [--note <text>]",
+      "fleetctl": "fleetctl reject <id> [--note <text>] [--root <path>]",
       "output": "text: rejected",
-      "status": "planned",
-      "note": "the other answer to a risk-level approval request (hp ask); the revise note travels with it, and no decision command exists yet"
+      "status": "implemented",
+      "note": "the other answer to an approval request (fleetctl ask); the revise note travels with it as --note"
     },
     {
       "hp": "report daily",
       "args": "",
       "hpOutput": "text: one line per project (sent m<id> for the day, or skipped)",
-      "fleetctl": "fleetctl report daily [--date <yyyy-MM-dd>] [--all]",
-      "output": "text: one line per spacedock",
-      "status": "planned",
-      "note": "the daily summary as a mailbox message; the ledger already holds the reports and events, so the command composes and sends"
+      "fleetctl": "fleetctl report daily [--date <yyyy-MM-dd>] [--all] [--json]",
+      "output": "text: one line per spacedock (with --all); the day's figures of one spacedock without it",
+      "status": "implemented",
+      "note": "the daily summary, composed from the plan, the ledger and the session logs; fleetctl prints it and sends no mailbox message"
     },
     {
       "hp": "secret rm",
@@ -250,16 +250,16 @@
       "fleetctl": "fleetctl task add --title <text> [--parent <id>] [--desc <text>] [--status <s>] [--priority <p>] [--after <ids>]",
       "output": "text: added <id>",
       "status": "implemented",
-      "note": "--for <agent> becomes a later fleetctl dispatch <task> (the owner takes the task); --kind epic and --epic <id> become --parent <epic id>"
+      "note": "--for <agent> becomes fleetctl task assign <id> --for <agent> after the add; --kind epic and --epic <id> become --parent <epic id>"
     },
     {
       "hp": "task assign",
       "args": "<id>",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task assign <id> --for <agent>",
+      "fleetctl": "fleetctl task assign <id> (--for <agent> | --clear)",
       "output": "text: ok",
-      "status": "planned",
-      "note": "the plan store has no owner field yet; dispatch is the implicit assignment"
+      "status": "implemented",
+      "note": "the task's agent field in the plan store; dispatch still gives a Commander the berth and the brief"
     },
     {
       "hp": "task done",
@@ -274,19 +274,19 @@
       "hp": "task handoff",
       "args": "<id>",
       "hpOutput": "text: handed #<id> to <agent> (m<id>, ack requested)",
-      "fleetctl": "fleetctl task handoff <id> --to <agent> --note <text>",
+      "fleetctl": "fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
       "output": "text: handed over <id> to <agent>",
-      "status": "planned",
-      "note": "an assignment plus a steering message to the new owner; until then the screen does it with the inbox and the task verbs"
+      "status": "implemented",
+      "note": "assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note"
     },
     {
       "hp": "task note",
       "args": "<id> <text>",
       "hpOutput": "text: ok",
-      "fleetctl": "fleetctl task note <id> <line>",
+      "fleetctl": "fleetctl task note <id> <line> [--by <agent>]",
       "output": "text: ok",
-      "status": "planned",
-      "note": "appends a comment to the task; the plan store has no note field yet"
+      "status": "implemented",
+      "note": "appends a comment (time, author, text) to the task in the plan store"
     },
     {
       "hp": "task rm",
@@ -294,8 +294,8 @@
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl task rm <id>",
       "output": "text: removed <id>",
-      "status": "planned",
-      "note": "the plan store cannot delete an item yet"
+      "status": "implemented",
+      "note": "removes a task nothing depends on; one with a berth, a follower (--after) or a held decision is refused"
     },
     {
       "hp": "task set",
@@ -321,7 +321,7 @@
       "hpOutput": "json: { project, at, agents: { <name>: { engine, input, output, cache_read, cache_write, sessions, last } } }",
       "fleetctl": "fleetctl usage --json --repo <spacedock folder> --under <spacedock folder>",
       "output": "json: { days: [{ day, input, output, cacheRead, cacheWrite, tokens, costUsd, unpriced, agents: { <provider>: { input, output, cacheRead, cacheWrite, tokens, costUsd } } }], total }; per day and provider, not per agent name; with --under: only the sessions that ran in that folder, `total.sessions`, and `folders` (provider, folder, tokens, sessions)",
-      "status": "planned",
+      "status": "implemented",
       "note": "the per-agent token usage of the workspace panel, from the provider session logs"
     },
     {
@@ -331,7 +331,7 @@
       "fleetctl": "fleetctl sector add <name> --host <host> --user <user> [--port <n>] [--value <password>]",
       "output": "text: added <name>",
       "status": "planned",
-      "note": "a machine becomes a sector (a herdr-core machine); the password goes to the operating-system secret store"
+      "note": "a machine becomes a sector (a herdr-core machine); the password goes to the operating-system secret store; it handles a machine or sudo password, which is the owner's decision, so the control stays hidden"
     },
     {
       "hp": "vm password",
@@ -340,7 +340,7 @@
       "fleetctl": "fleetctl sector password <name> [--value <password>]",
       "output": "text: ok",
       "status": "planned",
-      "note": "replaces the stored SSH password"
+      "note": "replaces the stored SSH password; it handles a machine or sudo password, which is the owner's decision, so the control stays hidden"
     },
     {
       "hp": "vm rm",
@@ -349,7 +349,7 @@
       "fleetctl": "fleetctl sector rm <name>",
       "output": "text: removed <name>",
       "status": "planned",
-      "note": "removes the sector from the core's machine list; the machine itself is untouched"
+      "note": "removes the sector from the core's machine list; the machine itself is untouched; deleting a machine is the owner's decision, so the control stays hidden"
     },
     {
       "hp": "vm set",
@@ -358,7 +358,7 @@
       "fleetctl": "fleetctl sector set <name> [--host <host>] [--port <n>] [--user <user>] [--desc <text>] [--sudo on|off]",
       "output": "text: ok",
       "status": "planned",
-      "note": "edits the sector record; the sudo switch travels with it"
+      "note": "edits the sector record; the sudo switch travels with it; it handles a machine or sudo password, which is the owner's decision, so the control stays hidden"
     },
     {
       "hp": "vm sudo",
@@ -367,7 +367,7 @@
       "fleetctl": "fleetctl sector sudo <name> --user <user> [--value <password>]",
       "output": "text: ok",
       "status": "planned",
-      "note": "stores the sudo password in the operating-system secret store"
+      "note": "stores the sudo password in the operating-system secret store; it handles a machine or sudo password, which is the owner's decision, so the control stays hidden"
     },
     {
       "hp": "vm trust",
@@ -376,16 +376,16 @@
       "fleetctl": "fleetctl sector trust <name>",
       "output": "text: ok",
       "status": "planned",
-      "note": "installs the SSH key in a terminal the human can type into; the app polls the core terminal for the result"
+      "note": "installs the SSH key in a terminal the human can type into; the app polls the core terminal for the result; it handles a machine or sudo password, which is the owner's decision, so the control stays hidden"
     },
     {
       "hp": "worktree diff",
       "args": "<id>",
       "hpOutput": "json: { task, branch, target, source, machine, path, pruned, merged, scope, base, ahead, behind, dirty, files: [{ path, status, additions, deletions, truncated, diff }] }",
-      "fleetctl": "fleetctl berth diff <task> [--file <path>] [--scope uncommitted] --json",
-      "output": "json: the same shape",
-      "status": "planned",
-      "note": "the task branch against the default branch, uncommitted work included; the berth is that worktree"
+      "fleetctl": "fleetctl berth diff <task> [--file <path>] [--scope all|uncommitted] --json",
+      "output": "json: the same shape; source and machine are empty (a berth is in the spacedock's own repository on this machine), merged is true or false, a file is added, modified, deleted or untracked",
+      "status": "implemented",
+      "note": "the task branch against the default branch, uncommitted and untracked work included; the berth is that worktree, and a berth that is gone is read from its branch (pruned)"
     },
     {
       "hp": "worktree merge",
@@ -394,7 +394,7 @@
       "fleetctl": "fleetctl berth merge <task>",
       "output": "text: merged <branch> into <default> (<sha>)",
       "status": "planned",
-      "note": "merges the berth branch into the default branch (--no-ff) and refuses on conflicts"
+      "note": "merges the berth branch into the default branch (--no-ff) and refuses on conflicts; a merge needs the owner's word, so the command is not built and the control stays hidden"
     },
     {
       "hp": "worktree prune",

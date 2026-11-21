@@ -100,10 +100,21 @@ export interface PlanItem {
   after?: string[];
   /** Tasks only. */
   priority?: Priority;
-  /** Tasks only: the agent the task is for, set by `task add|set --assignee`; `dispatch` still puts the Commander on it. */
+  /** Tasks only: the agent the task is for, set by `task add|set --assignee`, `task assign` and `task handoff`; `dispatch` still puts the Commander on it. */
   assignee?: string;
   /** Tasks only: set when the task is a decision held for the Fleet Admiral. */
   hold?: Hold;
+  /** Tasks only: comments on the task, oldest first (`task note`). */
+  notes?: TaskNote[];
+}
+
+/** One comment on a task. */
+export interface TaskNote {
+  /** When it was written (ISO 8601). */
+  ts: string;
+  /** Who wrote it: an agent name, or `admiral`. */
+  by: string;
+  text: string;
 }
 
 export const HOLD_STATES = ["open", "deferred", "answered"] as const;
@@ -148,7 +159,7 @@ const BASE_KEYS = [
   "completed",
   "blocked_reason",
 ];
-const TASK_KEYS = ["ref", "after", "priority", "assignee", "hold"];
+const TASK_KEYS = ["ref", "after", "priority", "assignee", "hold", "notes"];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -164,6 +175,11 @@ function quoted(list: readonly string[]): string {
 
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const ITEM_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/;
+
+/** An agent name follows the id rules: letters, digits, "-", "_" and ".". */
+function isAgentName(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 64 && ITEM_ID_PATTERN.test(v);
+}
 
 export function isValidItemId(id: string): boolean {
   return (
@@ -357,6 +373,23 @@ export function validatePlan(value: unknown): string[] {
 
     if (isTask && it.hold !== undefined)
       for (const p of validateHold(it.hold, byId)) out.push(`${at}.hold${p}`);
+    if (isTask && it.notes !== undefined) {
+      if (!Array.isArray(it.notes)) out.push(`${at}.notes: expected an array`);
+      else
+        (it.notes as unknown[]).forEach((n, j) => {
+          if (
+            !isObject(n) ||
+            typeof n.ts !== "string" ||
+            n.ts === "" ||
+            !isAgentName(n.by) ||
+            typeof n.text !== "string" ||
+            n.text.trim() === ""
+          )
+            out.push(
+              `${at}.notes[${j}]: expected { ts, by, text } with a time, an agent name and a text`,
+            );
+        });
+    }
 
     const li = LEVELS.indexOf(it.level as Level);
     if (li === 0) {
@@ -843,4 +876,128 @@ export async function moveItem(
     };
   });
   return r;
+}
+
+const NO_PLAN =
+  "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>";
+
+function requireTaskItem(plan: Plan, id: string): PlanItem {
+  const item = findItem(plan, id);
+  if (item.level !== "task")
+    throw new PlanError(
+      `${item.id} is ${article(item.level)} ${item.level}, not a task`,
+    );
+  return item;
+}
+
+function checkAgentName(name: string, what: string): void {
+  if (!isAgentName(name))
+    throw new PlanError(
+      `${what} "${name}" is not an agent name: use letters, digits, "-", "_" and "." (up to 64 characters)`,
+    );
+}
+
+/** Append a comment to a task; returns the task and the note. */
+export async function noteItem(
+  root: string,
+  id: string,
+  text: string,
+  by: string,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; note: TaskNote }> {
+  if (text.trim() === "") throw new PlanError("the note text is empty");
+  checkAgentName(by, "the author");
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    const note: TaskNote = {
+      ts: (o.planNow?.() ?? new Date()).toISOString(),
+      by,
+      text,
+    };
+    const item: PlanItem = {
+      ...before,
+      notes: [...(before.notes ?? []), note],
+    };
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? item : i)),
+      },
+      result: { item, note },
+    };
+  });
+}
+
+/**
+ * Assign a task to an agent, or to nobody with `agent: null`. Returns the task and who had it
+ * before; assigning it to the agent that already has it changes nothing.
+ */
+export async function assignItem(
+  root: string,
+  id: string,
+  agent: string | null,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; from: string | null; changed: boolean }> {
+  if (agent !== null) checkAgentName(agent, "the agent");
+  return updatePlan<{
+    item: PlanItem;
+    from: string | null;
+    changed: boolean;
+  }>(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    const from = before.assignee ?? null;
+    if (from === agent)
+      return {
+        plan: undefined,
+        result: { item: before, from, changed: false },
+      };
+    const item: PlanItem = { ...before };
+    if (agent === null) delete item.assignee;
+    else item.assignee = agent;
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? item : i)),
+      },
+      result: { item, from, changed: true },
+    };
+  });
+}
+
+/**
+ * Remove one item from the plan. An item other items depend on stays: one with children, a
+ * task another task comes after, and a task a held decision gates are refused, each with the
+ * ids that need it.
+ */
+export async function removeItem(
+  root: string,
+  id: string,
+  o: PlanOptions = {},
+): Promise<PlanItem> {
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const item = findItem(current, id);
+    const ids = (list: PlanItem[]) => list.map((i) => i.id).join(", ");
+    const children = childrenOf(current, id);
+    if (children.length > 0)
+      throw new PlanError(
+        `${id} has ${children.length === 1 ? "a child" : "children"} (${ids(children)}); remove ${children.length === 1 ? "it" : "them"} first`,
+      );
+    const followers = current.items.filter((i) => i.after?.includes(id));
+    if (followers.length > 0)
+      throw new PlanError(
+        `${id} must be done before ${ids(followers)}; change --after there first`,
+      );
+    const holds = current.items.filter((i) => i.hold?.origin === id);
+    if (holds.length > 0)
+      throw new PlanError(
+        `${id} is gated by the held decision ${ids(holds)}; answer or remove it first`,
+      );
+    return {
+      plan: { ...current, items: current.items.filter((i) => i.id !== id) },
+      result: item,
+    };
+  });
 }

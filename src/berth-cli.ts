@@ -1,4 +1,4 @@
-// Command line for `fleetctl berth get|return|ls`.
+// Command line for `fleetctl berth get|return|ls|diff`.
 import {
   type Berth,
   BerthError,
@@ -6,17 +6,21 @@ import {
   listBerths,
   returnBerth,
 } from "./berth.ts";
+import { berthDiff } from "./berth-diff.ts";
 import { shipOf } from "./dispatch.ts";
-import { findItem, findRepoRoot, readPlan } from "./plan-store.ts";
+import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 
 const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [--json]
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
-       fleetctl berth ls [--repo <path>] [--json]`;
+       fleetctl berth ls [--repo <path>] [--json]
+       fleetctl berth diff <task> [--scope all|uncommitted] [--file <path>] [--repo <path>] [--json]`;
 
 interface Parsed {
   positional: string[];
   repo: string;
   ship?: string;
+  scope?: string;
+  file?: string;
   json: boolean;
   force: boolean;
   discard: boolean;
@@ -42,6 +46,8 @@ function parse(args: string[], allowed: string[]): Parsed {
       if (v === undefined || v.startsWith("--"))
         throw new BerthError(`${a} needs a value`);
       if (a === "--repo") p.repo = v;
+      else if (a === "--scope") p.scope = v;
+      else if (a === "--file") p.file = v;
       else p.ship = v;
     }
   }
@@ -105,9 +111,34 @@ export function berthMain(
       else for (const b of berths) out(line(b));
       return 0;
     }
+    if (sub === "diff") {
+      const p = parse(rest, ["--scope", "--file", "--repo", "--json"]);
+      if (p.positional.length !== 1) throw new BerthError(USAGE);
+      if (
+        p.scope !== undefined &&
+        p.scope !== "all" &&
+        p.scope !== "uncommitted"
+      )
+        throw new BerthError(
+          `--scope takes all or uncommitted, got ${p.scope}`,
+        );
+      const d = berthDiff(p.repo, p.positional[0] as string, {
+        scope: p.scope as "all" | "uncommitted" | undefined,
+        file: p.file,
+      });
+      if (p.json) out(JSON.stringify(d));
+      else {
+        out(
+          `${d.task}: ${d.branch} against ${d.target} (${d.base}), ${d.ahead} ahead, ${d.behind} behind, ${d.dirty} uncommitted`,
+        );
+        for (const f of d.files)
+          out(`${f.status}\t+${f.additions}\t-${f.deletions}\t${f.path}`);
+      }
+      return 0;
+    }
     throw new BerthError(USAGE);
   } catch (e) {
-    if (e instanceof BerthError) {
+    if (e instanceof BerthError || e instanceof PlanError) {
       for (const l of e.message.split("\n")) err(`fleetctl berth: ${l}`);
       return 1;
     }

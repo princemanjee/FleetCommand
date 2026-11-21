@@ -494,8 +494,8 @@ describe("fleet-view layout and mod", () => {
       ["maintain"],
       ["nudges", "flush"],
       ["install"],
-      ["task", "rm", "T1"],
-      ["project", "attach", "m"],
+      ["vm", "add", "m"],
+      ["vm", "password", "m"],
     ]) {
       const r = await lib.hp(c);
       expect(r.ok).toBe(false);
@@ -848,9 +848,10 @@ describe("fleet-view layout and mod", () => {
     expect(
       vmviewMod.attachState?.(realProj, { name: "mac", herdr: true }),
     ).toEqual({
+      // fleetctl detaches a sector by name (plan task P1.SS2.SH1.T2): the chip toggles.
       on: true,
-      fixed: "not in SSH list",
-      why: expect.stringContaining("not in Fleet-View's SSH list"),
+      fixed: null,
+      why: "",
     });
 
     // setLocalAttach / writeHerdrFile write through writeTextFile

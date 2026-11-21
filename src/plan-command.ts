@@ -1,9 +1,10 @@
 // `fleetctl plan ...` and `fleetctl task ...` (plan task P2.SS3.SH2.T1): the command line over
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 import { readFileSync, writeFileSync } from "node:fs";
+import { BerthError, listBerths } from "./berth.ts";
 import { repoName } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
-import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
+import { ADMIRAL, MailboxError, say } from "./mailbox.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -13,20 +14,23 @@ import {
 import {
   addItem,
   article,
+  assignItem,
   childrenOf,
   findItem,
   findRepoRoot,
-  importPlan,
   type ItemChanges,
+  importPlan,
   LEVELS,
   type Level,
   listItems,
   moveItem,
+  noteItem,
   PlanError,
   type PlanItem,
   PRIORITIES,
   type Priority,
   readPlan,
+  removeItem,
   requirePlan,
   STATUSES,
   type Status,
@@ -35,6 +39,7 @@ import {
   setItem,
   updatePlan,
 } from "./plan-store.ts";
+import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
 export interface PlanCommandOptions {
   out: (line: string) => void;
@@ -43,6 +48,8 @@ export interface PlanCommandOptions {
   cwd?: string;
   platform?: Platform;
   home?: string;
+  /** The environment the default author is read from (`FLEET_AGENT`); default the process's own. */
+  env?: Record<string, string | undefined>;
 }
 
 type Group = "plan" | "task";
@@ -66,6 +73,10 @@ const VALUE_FLAGS: Record<string, string[]> = {
   start: [],
   done: [],
   block: ["reason"],
+  note: ["by"],
+  assign: ["for"],
+  handoff: ["to", "note", "by"],
+  rm: [],
   import: [],
   export: [],
   health: [],
@@ -76,6 +87,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   health: ["json", "record"],
   list: ["json"],
   init: [],
+  assign: ["clear"],
 };
 
 export const PLAN_USAGE = [
@@ -86,7 +98,11 @@ export const PLAN_USAGE = [
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
-  "       fleetctl task add|list|show|set|start|done|block ...   (the same verbs, tasks only; task add takes --parent but no --level)",
+  "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
+  "       fleetctl task note <id> <line> [--by <agent>]",
+  "       fleetctl task assign <id> (--for <agent> | --clear)",
+  "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
+  "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -223,7 +239,15 @@ function showItem(
   }
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
+  for (const n of item.notes ?? [])
+    lines.push(`note: ${n.ts} ${n.by}: ${n.text}`);
   return lines;
+}
+
+/** Who writes a note or hands a task over: `--by`, else `FLEET_AGENT`, else the Fleet Admiral. */
+function author(p: Parsed, o: PlanCommandOptions): string {
+  const env = ((o.env ?? process.env).FLEET_AGENT ?? "").trim();
+  return str(p, "by") ?? (env !== "" ? env : ADMIRAL);
 }
 
 function requireTask(item: PlanItem, group: Group): void {
@@ -240,10 +264,13 @@ export async function runPlanCommand(
   o: PlanCommandOptions,
 ): Promise<number> {
   const name = `fleetctl ${group}`;
-  const verb = args[0] === "ls" ? "list" : args[0];
+  const verb =
+    args[0] === "ls" ? "list" : args[0] === "remove" ? "rm" : args[0];
+  // note, assign and handoff are about a task's owner and comments: `task` only.
+  const TASK_ONLY = ["note", "assign", "handoff"];
   const allowed =
     group === "plan"
-      ? Object.keys(VALUE_FLAGS)
+      ? Object.keys(VALUE_FLAGS).filter((v) => !TASK_ONLY.includes(v))
       : Object.keys(VALUE_FLAGS).filter(
           (v) =>
             v !== "import" && v !== "export" && v !== "health" && v !== "init",
@@ -435,6 +462,88 @@ export async function runPlanCommand(
         );
         return 0;
       }
+      case "note": {
+        expectPositional(p, verb, 2);
+        await noteItem(
+          root,
+          p.positional[0] as string,
+          p.positional[1] as string,
+          author(p, o),
+          so,
+        );
+        o.out("ok");
+        return 0;
+      }
+      case "assign": {
+        expectPositional(p, verb, 1);
+        const agent = str(p, "for");
+        const clear = p.flags.get("clear") === true;
+        if ((agent === undefined) === !clear)
+          throw new PlanError("assign needs --for <agent> or --clear");
+        await assignItem(root, p.positional[0] as string, agent ?? null, so);
+        o.out("ok");
+        return 0;
+      }
+      case "handoff": {
+        expectPositional(p, verb, 1);
+        const id = p.positional[0] as string;
+        const to = str(p, "to");
+        if (to === undefined) throw new PlanError("handoff needs --to <agent>");
+        const by = author(p, o);
+        const r = await assignItem(root, id, to, so);
+        const words = str(p, "note");
+        const text =
+          `Task ${id} (${r.item.title}) is handed over to you` +
+          (r.from !== null && r.from !== to ? ` from ${r.from}` : "") +
+          (words !== undefined && words.trim() !== "" ? `: ${words}` : ".");
+        // The steering message to the new owner, and the same line kept on the task.
+        try {
+          await say(root, by, to, text.replace(/[\r\n]+/g, " "), {
+            ...so,
+            task: id,
+          });
+        } catch (e) {
+          if (e instanceof MailboxError)
+            throw new PlanError(
+              `${id} is assigned to ${to}, but the message was not sent: ${e.message}`,
+            );
+          throw e;
+        }
+        await noteItem(
+          root,
+          id,
+          `Handed over to ${to}${words !== undefined && words.trim() !== "" ? `: ${words}` : ""}`,
+          by,
+          so,
+        );
+        o.out(`handed over ${id} to ${to}`);
+        return 0;
+      }
+      case "rm": {
+        expectPositional(p, verb, 1);
+        const id = p.positional[0] as string;
+        const item = findItem(requirePlan(root, so), id);
+        requireTask(item, group);
+        // A berth is the task's work in progress; the task stays while it has one.
+        if (item.level === "task") {
+          let berths: ReturnType<typeof listBerths> = [];
+          try {
+            berths = listBerths(root, pathOpts);
+          } catch (e) {
+            if (!(e instanceof BerthError)) throw e;
+          }
+          const berth = berths.find(
+            (b) => b.task.toLowerCase() === id.toLowerCase(),
+          );
+          if (berth !== undefined)
+            throw new PlanError(
+              `${id} has a berth (${berth.path}); land or tear it down first (fleetctl teardown ${id})`,
+            );
+        }
+        await removeItem(root, id, so);
+        o.out(`removed ${id}`);
+        return 0;
+      }
       default: {
         expectPositional(p, verb, 1);
         const id = p.positional[0] as string;
@@ -454,6 +563,10 @@ export async function runPlanCommand(
     }
   } catch (e) {
     if (e instanceof LedgerError) {
+      o.err(`${name} ${verb}: ${e.message}`);
+      return 1;
+    }
+    if (e instanceof MailboxError) {
       o.err(`${name} ${verb}: ${e.message}`);
       return 1;
     }

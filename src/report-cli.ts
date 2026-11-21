@@ -1,11 +1,16 @@
 // `fleetctl report daily`, `fleetctl usage` and `fleetctl stats` (plan task 70).
 import { homedir } from "node:os";
-import { buildDailyReport, formatDaily } from "./daily-report.ts";
+import {
+  buildDailyReport,
+  type DailyReport,
+  formatDaily,
+} from "./daily-report.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
 
 export const DAILY_USAGE =
-  "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path>]";
+  "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path> | --all]";
 export const USAGE_USAGE =
   "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>]";
 export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
@@ -21,6 +26,7 @@ function parse(args: string[], values: string[]) {
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--json") flags.set("json", true);
+    else if (a === "--all" && values.includes("all")) flags.set("all", true);
     else if (a.startsWith("--") && values.includes(a.slice(2))) {
       const v = args[++i];
       if (v === undefined) throw new Error(`${a} needs a value`);
@@ -85,7 +91,29 @@ export async function runReportQuery(
       }
       return 0;
     }
-    const f = parse(args, ["date", "repo"]);
+    const f = parse(args, ["date", "repo", "all"]);
+    if (f.has("all")) {
+      // One line for each registered spacedock, in the registry's order; nothing is sent.
+      if (f.has("repo")) throw new Error("give --repo or --all, not both");
+      const date = checkDay(f.get("date"));
+      const all: (DailyReport & { name: string })[] = [];
+      const lines: string[] = [];
+      for (const s of listSpacedocks({ home })) {
+        if (!s.exists) {
+          lines.push(`${s.name}: skipped (its folder is missing)`);
+          continue;
+        }
+        const r = buildDailyReport({ date, repo: s.path, home });
+        all.push({ name: s.name, ...r });
+        lines.push(
+          `${s.name}: ${r.tasks.total} tasks, ${r.tasks.done.length} reported done, ${r.tasks.reported.length} reported on, ${r.events.total} events, ${r.decisions.open.length} decisions open, ${r.usage.total.tokens} tokens`,
+        );
+      }
+      if (f.has("json")) io.out(JSON.stringify(all, null, 2));
+      else if (lines.length === 0) io.out("no spacedocks registered");
+      else for (const l of lines) io.out(l);
+      return 0;
+    }
     const r = buildDailyReport({
       date: checkDay(f.get("date")),
       repo: f.get("repo") as string | undefined,
