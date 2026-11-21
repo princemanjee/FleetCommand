@@ -5,6 +5,7 @@
 // herdr-core session where both are found, and skips cleanly where either is absent.
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   cpSync,
@@ -31,7 +32,9 @@ import {
   type KeyMap,
   mergeKeys,
   readKeyMap,
+  readUiHistory,
   runInstallCommand,
+  UI_HISTORY_FILE,
   UI_INSTALL_USAGE,
   type UiCopyEntry,
   uiCopyPlan,
@@ -992,6 +995,89 @@ describe("install ui: upgrading an installed FleetCommand", () => {
     const keys = readKeyMap(join(home, "keys.json")) as KeyMap;
     expect(keys["layout:fleet-view"]?.["ctrl-alt-shift-f12"]).toBe(
       "fleet-view.dashboard",
+    );
+  });
+});
+
+describe("install ui: a FleetCommand copy older than the installer", () => {
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  /** A package whose history lists the given older file contents (package path -> text). */
+  function packageWithHistory(older: Record<string, string>): string {
+    const pkg = packageCopy();
+    // Every file as the package has it now, plus the older contents given.
+    const history: Record<string, string[]> = {};
+    const modDir = join(pkg, "mods", "fleet-view");
+    for (const rel of relFiles(modDir))
+      history[`mods/fleet-view/${rel}`] = [
+        createHash("sha256")
+          .update(readFileSync(join(modDir, rel)))
+          .digest("hex"),
+      ];
+    for (const [path, text] of Object.entries(older))
+      history[path] = [...(history[path] ?? []), sha(text)];
+    writeFileSync(join(pkg, UI_HISTORY_FILE), JSON.stringify(history));
+    return pkg;
+  }
+  /** A mod and layout copied by hand from an earlier FleetCommand: no fleetctl file, no manifest. */
+  function handCopy(home: string, pkg: string, mainJs: string): string {
+    const mod = join(home, "mods", "fleet-view");
+    cpSync(join(pkg, "mods", "fleet-view"), mod, { recursive: true });
+    writeFileSync(join(mod, "main.js"), mainJs);
+    mkdirSync(join(home, "layouts"), { recursive: true });
+    writeFileSync(join(home, "layouts", "fleet-view.json"), '{"old":1}\n');
+    return mod;
+  }
+
+  it("is upgraded when every file holds a version FleetCommand shipped, and the screens are pointed at fleetctl", () => {
+    const pkg = packageWithHistory({
+      "mods/fleet-view/main.js": "// first build\n",
+      "layouts/fleet-view.json": '{"old":1}\n',
+    });
+    const home = tempDir("home-");
+    const mod = handCopy(home, pkg, "// first build\n");
+    const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("mod fleet-view: upgraded");
+    expect(r.out).toContain("layout fleet-view: upgraded");
+    expect(r.out).toContain("fleetctl: the screens run /x/fleetctl");
+    expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
+      readFileSync(join(pkg, "mods", "fleet-view", "main.js"), "utf8"),
+    );
+    expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
+  });
+
+  it("is kept when one file holds content FleetCommand never shipped, and says the screens were not pointed", () => {
+    const pkg = packageWithHistory({
+      "mods/fleet-view/main.js": "// first build\n",
+    });
+    const home = tempDir("home-");
+    const mod = handCopy(home, pkg, "// edited by hand\n");
+    const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "mod fleet-view: already present, kept (use --force to replace it)",
+    );
+    expect(r.out).toContain(
+      "layout fleet-view: already present, kept (use --force to replace it)",
+    );
+    expect(r.out.some((l) => l.startsWith("fleetctl: the screens run"))).toBe(
+      false,
+    );
+    expect(r.out.some((l) => l.startsWith("fleetctl: not recorded"))).toBe(
+      true,
+    );
+    expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
+      "// edited by hand\n",
+    );
+    expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(false);
+  });
+
+  it("the committed history knows the first FleetView, and never a shared theme", () => {
+    const history = readUiHistory(join(root, UI_HISTORY_FILE));
+    expect(history["mods/fleet-view/main.js"]?.length ?? 0).toBeGreaterThan(1);
+    expect(history["layouts/fleet-view.json"]?.length ?? 0).toBeGreaterThan(0);
+    expect(Object.keys(history).some((k) => k.includes("hyper-view"))).toBe(
+      false,
     );
   });
 });

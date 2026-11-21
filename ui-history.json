@@ -1,0 +1,870 @@
+{
+  "layouts/fleet-view-lcars.json": [
+    "3c7623cc428661c9b9dbc3a0e38b4400f8462926a451561c59544d3791be25a1"
+  ],
+  "layouts/fleet-view.json": [
+    "83f5edb705cb2d594e536ebc7a03d111b666df5579a5fa6ccb73abe421fb3817",
+    "b4a46c74dc95b71947ee34f2313d9a6ac76934c81c1b2f5a60147b52fe277de1"
+  ],
+  "mods/fleet-view/LICENSE": [
+    "9621954330c5e5c11a87f078bb75e327cde2e84f9dd2edcf1a0a3410ce11fdc3"
+  ],
+  "mods/fleet-view/LICENSE-LCARS": [
+    "8243a5e3f4e725a97a50cf979955b425ffea2fc7e702e710f702f31aba8aea8d"
+  ],
+  "mods/fleet-view/actions.js": [
+    "0ca2308383e79a400a04533953474ed6ad6dabeb9b1680bc1ad0d1e364f831eb",
+    "3be6659735949dfc07cd51de5e57d41850f8cb0b1bb4ac60d52d1f9ee9038450",
+    "4938e6356e2adf8835df2770668102718f6e88705e0201e653ceb646fde9a467",
+    "5659dfc827d1eece196d800275508db641e2683cdffb39339c629b6ab0719422",
+    "786164e60973afdc254ed0f30a98bb3a3ba1dd1d5f4b950690590653c0528a71",
+    "d1299114f00d1254691929cea96fc1b42025015218579f2ff2a154aaa0395ecd",
+    "da7f9bf6fa5324cbf613287c0afa2ebaa7fa9170ff73e03561699097112d6077",
+    "ecf28bed796764d86c19bd3cfa6a97dbcb5359fcb41f3b47f0f980797479f0b6",
+    "f1b71229c2ae41c6ce18a7962d8b638509fb4ce5f82d068f51c0bf98aa316840"
+  ],
+  "mods/fleet-view/activity.js": [
+    "200389fb0b1dd1adc7644dc09a1b2c4f350300b1665d4b0f9bfcd657c0f5e0bc",
+    "30796da147bd5b2a5dd15f4e52ab643dc568a2ed6e54224f82b49be132bae7bd",
+    "5eae53a658367d2ea3e1aeac0560225be7d5c93c19143e375f739214b2824eb6",
+    "64ff3cb04ea0b0b2f722d16cc050f16bacff08012906e62d766b122ff8de9ac7",
+    "6f2d31d18485b93161abb52865cf37828a755b0be5449444b4138cfdbcbd8a05",
+    "b1e5e45244d4dd6515c52afade8777c7bdb011a4c6e86271fd1062a9fc1c0e61",
+    "ca96f8fa8c11eca08df1476d7896586e515b1084427abd51c66ee043fa889a7e",
+    "d04d89fd652b6ac32de6cf8245835d06b20ea12c7749cb1acc5d1d855001e7fe",
+    "ef7d35842b360d0cee727e27f6cc4df49b5953ec07d5f8d197bf96f52eb8d5cb"
+  ],
+  "mods/fleet-view/activity.ps1": [
+    "543c9956bb42d001b7ac8288d0b86702aa6dfebf37f10d04538589ad1e53074c"
+  ],
+  "mods/fleet-view/activityview.js": [
+    "83c0a43dbfc6a96802f851b08e9440e6eb5e72305ae0a1fb6ebc927e359b5c30",
+    "cfc4634a9b1cf9a968608e26f5ef59ab312ad5e209a9f88736b564fb23f87c61"
+  ],
+  "mods/fleet-view/agentsview.js": [
+    "182dc07d3ba1901e197d44e0500065ea9f274124ff7a101e5723f8655c2b1f29",
+    "29d58c5b14ed3d623a8df3b73d108adcb886e6dffc5698a848b30e9fa4491ce9",
+    "6a5c31a5e22b46c297a85653fa992f4a06e7f8e67b08bad7497d38434f5ad50b",
+    "edf77deca17f05d6470cb04c8754f10bd1f88c9907a4bb59669caf0c0c29e75b",
+    "f5dd1611f371c4b2a6dd9f3a21de46d0fb618da021a3c98080f9405915589fa2"
+  ],
+  "mods/fleet-view/artifacts.js": [
+    "7181fa276b6b50e8e8437413908ab1946f00b3a4ccc8830b180888829216aa3f",
+    "b3d2ccfd3d2a0a37cebb6aa996493ead464000386270dfd949e086e0fc51c61e",
+    "b526e256482bac5b66061f970c2a5a1b1afcd8d15ee1b4dcffea2255a1b32a7c",
+    "de266769397ff9b90327d22749e496807e09fb2f460d3bc5713f62119083cb18"
+  ],
+  "mods/fleet-view/askpass.cmd": [
+    "eed6fb518369ca2970aec21a060cf8298ea5f236d1d037f64caae13680d15f9a"
+  ],
+  "mods/fleet-view/attention.js": [
+    "15a3c472f1502c8cea8040341214905acd0c91c1c7d80a59407d756c6acb7859",
+    "30c480fe758ffb4e65fe239dd1dfa96f8b67a4adf794189934a69ad4d7d0d511",
+    "b36fde9733430b3eb81555e2c4b546eb68fe08dc848ce2569ed46e98761d1454"
+  ],
+  "mods/fleet-view/boardview.js": [
+    "2daa255be025190b6231804e75d3da257acd9679bbea86faf4a60270c976c57f",
+    "786cee5c6a7f572f86076b8262c107efb9162b1c01236ce6876c228341f58c8c",
+    "efd9a630d33d3ea796d6b2b589833b948e4ce4dab55a711b44ea4a9116f01b2c"
+  ],
+  "mods/fleet-view/bridgecolours.js": [
+    "4232b92b6d7d6dc187ae53fec961bc94109a35e287a9332f595d23cd0d742e0f",
+    "898e9cfaf8ffd3ed6088b686dc8c950fb9209cce73471b5f11d91c9f9c09dc82"
+  ],
+  "mods/fleet-view/charts.js": [
+    "214ca4dd41f0e56c200af9077c4e920ad7794e44e6f0b6a4ef73f326cb847330",
+    "e9ea559a4fa651822bc67b46b4904d1830131b661c90092054babc16f47cdbba"
+  ],
+  "mods/fleet-view/chat.js": [
+    "15422c57dad8a986b780ebcb0a057dd27eb590a2dc838e60a4ecafad514742d0",
+    "425ade36a772e8db9f58a595b696d9d8b643246955c8dab09bf2081f3e6ae6be",
+    "69922d514e04901bd8f7e3cd4ca6c2d4caf204c5117c3fd77456a93883dc5ac4",
+    "83130c2763526bc7b3d225a3538e4c1e39073f0bff6b4ec45790493b7fc44a1e",
+    "9e7d6b3f55ada83a9ddc8c5490428450866d6e37b92d7a01d1d8abd45976106f",
+    "f6d63d6266a51e200b8e9ea9343b0972b1d12e3fec5e709b7f3b1e0937b2231f"
+  ],
+  "mods/fleet-view/clipboard.js": [
+    "280a80dae4a47613c0a69efe56197aa490a888de0e66140af975ae266eaafe8c",
+    "6a8377961c17c32905dc1317bf8f7325998af941bea235d22c9495d3732faf3f",
+    "a51c1d843a39a9e85f345120bbf0bb4a187bfb56ef79170e22deb8a55247d2ca",
+    "c071c1ceb645b6a99441588f2f837c9c3e159d20bb9a717613b21319ceff1749",
+    "c27479ee417b87ef13e5d5245abc4f822af84fe9041ec47d2e19313369119c23"
+  ],
+  "mods/fleet-view/counts.js": [
+    "9476bce55afed3846d7db6c4d4ac184d0ab350ab91b26c0233cf0546c20c6ddb",
+    "fced8a6572cc2dedb4653ac271ac03e660b7d57fbfbae741264d7258b1555063"
+  ],
+  "mods/fleet-view/dailyreport.js": [
+    "0c931e5105556964ba2a96dfec79c6e98b85b25b3c78a70be085006e299828f6",
+    "72dee10389bb5d77a170f73eda21f07c5554eae60f2764b0c56936bd654c68a5",
+    "b164a5972eddae05c26cfe1ea0d2616e82592c03477603b67a988a3ee540aca2"
+  ],
+  "mods/fleet-view/dashboard.js": [
+    "164d104542a5b6c0ff8392b68f1cff1cc97922fe5e420949ff9426424c2c8992",
+    "175097bba2ba8770210213bfda1d5c7a088deb62c39308a581b9cad5636499bf",
+    "51b87858ebf2fa6944aff562c55501e2bf9e102779e34bec1f6a3449472fa743",
+    "5c73b9d56ece99274088ff77be948c9e7aee0dbb172afa155912882fbd487019",
+    "6227421b5dea4f55c8a4bc23e9d0d417295fbcdc9443ac7a751c33c758965dd7",
+    "778ba4a545ba7828268b02d3f4d0b57cd99b2c558ba5146d27f15d26ccc33468",
+    "b5482c335c840151431a2d002b14723e6e23dbdd5559207014dac98d910132d9",
+    "d052d5a15215ae1260b4b450594e246e6c63df25b46846472291915f4226d985",
+    "fc144cf6942553d0112ee2dde79bac8d646dd9d6a018890849868198a014a9d2"
+  ],
+  "mods/fleet-view/decisions.js": [
+    "0a9b9d6a1357fa1746b636124359168810ea273fe4870913a00dbe29caf03939",
+    "89e87c195b4dd101bca9686d65f3d83352137b4d2cee304b46d9619d6f8f0a5e",
+    "8a31bce921f113caa889ccd64a19a620ce9decba2428f6d678a8743e7383ae72",
+    "ce1291a71f51373e5348e7d040ab31385e195a4fe93b30b67d7fc06d8640bc12",
+    "e8a762d65ac2f0b32e31ebec423586f0cad926963820adee0d7dd1e56ce8dd50"
+  ],
+  "mods/fleet-view/demo.js": [
+    "518e459effd10896ddd0dc933a3393e89f0e1c89e5384070124525d688afe371"
+  ],
+  "mods/fleet-view/devbridge.js": [
+    "f9ccd7e7d2d9d3d276718158fff393ed3869a22dd5b89321cb2cbbb71961050e"
+  ],
+  "mods/fleet-view/editor.js": [
+    "1369daadecc79ab7834f48bffee8c21db147177bb50e62d955741178623626b2",
+    "171d690a489cb1d22d63d6920489353ebfb4bc08012e9d2172a650030087860e",
+    "408a3c44c4ce73e47f7139387e600ad5d054d550344a35f04dedbae2b8ff65cd",
+    "49b525438b6f5b068f344efadfe3b157e2ff53afaabbc3427138e411e11637d2",
+    "cf9e92027063fe4d62111f69ae23362c4c80ccfd44052f623716f0f981504c6f",
+    "d1d4d6fbb55abc8b9c22d6fdd122dc82066860b9d54dd25b1f01d262e72ccc4b"
+  ],
+  "mods/fleet-view/extusage.js": [
+    "1761e635e6803345819323bdb67ecb5aa1f19f64bb8e03b410f45888b1741886"
+  ],
+  "mods/fleet-view/fleetsel.js": [
+    "140bc0728fdae3431ba498b2a22883a555dc48545cd33d2e81cc8912a8329f68",
+    "d2300a06012ff894cf25fbcf75f4fa6691f6188afb418ec72b963ae619d07f43"
+  ],
+  "mods/fleet-view/fonts/Antonio-Bold.ttf": [
+    "70740d066bf42b71ff155a866f9c16d1613fd2d8a10b9cd6172a8119bca3a9dd"
+  ],
+  "mods/fleet-view/fonts/Antonio-Regular.ttf": [
+    "d8c122ad13d9764ee0cb248e5d290bce43851b64ffb69d53ca179076f451d34f"
+  ],
+  "mods/fleet-view/fonts/OFL.txt": [
+    "ae9b0c095633e822543effab407a4ecc9baa0181ba16e767310a8cf343020823"
+  ],
+  "mods/fleet-view/form.js": [
+    "2399b4f9e780070b6820f7c323aab8924ef517ee52b4a4dbcfb45cc809b99a55",
+    "28d91cbffefdc1eed8591b2dad669e0743eb422f926370f53b9128a3a8480f51",
+    "36edc3bfab885ed57413ef90bf37296a6eeac2dadb17cfb41b1ce388deddae13",
+    "6069e9d30dc7b1a647a31c6c2a8d987bd227a5a30695c6eb5544a782ecff3fb5",
+    "7764c4c9bb86dd0ee7023c4b6a7f96aa34f2f5decb67dd5c8277e21c3ce8adff",
+    "8fce99173f6af61f1c4d9d8fe1fdc1b6eab669622efb2665b52fd94da447753d",
+    "a38f60924bcb24058322b2f1dd82b41c10c7667c5176663a8994955cd173baf9",
+    "b6ba4a653c14cb74c834957c5c9fbf2559a40fd839784c6a6ca496d32dbfc5c7",
+    "b75496753a716b6cd1853099e707dde4dadd704f474662198648baf48179ce1e",
+    "e5c8a19be0c04e03359934f4e273de6dbcdffd03d36610c09883291d0cfe76c6"
+  ],
+  "mods/fleet-view/gpui-kit.d.ts": [
+    "6258d95fbb65c8930f99c0ec5fc15a489bc1a04d02e3bcd76c36463c07891dae"
+  ],
+  "mods/fleet-view/hp.ps1": [
+    "82d8daad22808623f1c13f6ce98c74286f2218113e5275c5b0008ff4640e7180"
+  ],
+  "mods/fleet-view/icons/activity.svg": [
+    "28f5dd949521e9b9a83fc008543a57ff5a2e50de4cdf511760c65e3c553e7718"
+  ],
+  "mods/fleet-view/icons/agent-map.jpg": [
+    "f759cf3cdfb263b009f0bee020a5b7df0375ba3562d59c5a797ef246d3e251cc"
+  ],
+  "mods/fleet-view/icons/alert.svg": [
+    "c71fd2638df5ace7900d74c51f215cc4ddb96c37bda7d614c7bf774dc2bf9ec7"
+  ],
+  "mods/fleet-view/icons/bell-off.svg": [
+    "d93dfdaddfeeba4b21107cfb1895bec236d83588f1347a3e9f66dec04ec4fa8e"
+  ],
+  "mods/fleet-view/icons/bell.svg": [
+    "505f250eac002a79a2565ca94420e7c446c424d45e835e5989ec270ade6076a2"
+  ],
+  "mods/fleet-view/icons/bot.svg": [
+    "715ebf26ed226a399863d84fa1dadfa1512ce88533b21e0a01393a255e68a168"
+  ],
+  "mods/fleet-view/icons/box.svg": [
+    "c6fdc356a6af1d490b51eefa0e61ceca8f0e7fcb77f49fa4be4d86e0728d3ad7"
+  ],
+  "mods/fleet-view/icons/braces.svg": [
+    "8816e35d5f63b5073db9fba12d19cfcfe49ec298d2b72e021ef7a7c36d15ca50"
+  ],
+  "mods/fleet-view/icons/brain.svg": [
+    "80a9f89e0d6525a61f4e5378f28c7ab09144052bfda086555caa887d5072bf20"
+  ],
+  "mods/fleet-view/icons/bucket.svg": [
+    "952634de3b954fca81f8ddfa513d15d741322df103766e5bb372eacc22023222"
+  ],
+  "mods/fleet-view/icons/calendar.svg": [
+    "0307dae78611002f58957fbaac19ad17016a5edb62be856d04509b482670bfe8"
+  ],
+  "mods/fleet-view/icons/check-circle.svg": [
+    "082d91d78ba1bdbf596c5ccb45eefd050771c4d0abef474c262fb2a2ba5965fa"
+  ],
+  "mods/fleet-view/icons/check-square.svg": [
+    "925680632737723a80ef1ff36509df39f596660e6f2097ec47941ab86cea5eaf"
+  ],
+  "mods/fleet-view/icons/check.svg": [
+    "b530d60d6c39c3ff4aa172743239767ced4b2f1ebf3309c06dc15335a64076cc"
+  ],
+  "mods/fleet-view/icons/chevron-down.svg": [
+    "197fa79b777d0e08a13d82005615716e9219b2cca04c0beff78d49593816fea2"
+  ],
+  "mods/fleet-view/icons/chevron-left.svg": [
+    "dc7c29df20e2deb2e6da89f0baa12ccfa048e3e8119a5f55aa35621bfc65aa44"
+  ],
+  "mods/fleet-view/icons/chevron-right.svg": [
+    "25097f0d049f4b24b4ba7880bbcd6853a65165c16021d3ee6f8123380aac4f80"
+  ],
+  "mods/fleet-view/icons/chevron-up.svg": [
+    "79c4a9b094afdec51882efbb94d896aafe46fe222cfbe21346994ed19e1c4dfc"
+  ],
+  "mods/fleet-view/icons/clock.svg": [
+    "16bcffe716b8f66395459cddd8eb3768521a81a2c310f8f4066523a17be4ca13"
+  ],
+  "mods/fleet-view/icons/cloud.svg": [
+    "374b9a9a69c1ebf3fa5d115ae56cee812367a75e87cbfb0f1163edb99324940f"
+  ],
+  "mods/fleet-view/icons/compass.svg": [
+    "9dd31ee63ac83797bb20d6f5cea235203a47c2882321c072decd712818516147"
+  ],
+  "mods/fleet-view/icons/container.svg": [
+    "8b5f992a6d0c313a205110fc05a26c576305ad07ddd951c3bb8b949fcaf8a173"
+  ],
+  "mods/fleet-view/icons/copy.svg": [
+    "b4dcc93b8b2adfb1107eb38aec749549bbe15a90150ae1877f466057adae9a5e"
+  ],
+  "mods/fleet-view/icons/cpu.svg": [
+    "a7c94e2d7db5776ec1c4d50639f8278398c3957e6e24a355601bc4418b955c64"
+  ],
+  "mods/fleet-view/icons/cursor.svg": [
+    "14ab34b74fa1321b3c76208bd6c466d34df5b0acfc809c8e531c6d057d09efdd"
+  ],
+  "mods/fleet-view/icons/database.svg": [
+    "b5caf489ec02b7d76d416741504897671399db0dbe070decfad2a2dcd353c944"
+  ],
+  "mods/fleet-view/icons/external.svg": [
+    "a16407b222e31a5d893ae818d5f6d9e0321bf1a531030e49a3749b6406c12686"
+  ],
+  "mods/fleet-view/icons/file-plus.svg": [
+    "b978b78b79d519337aee56c27f71721f04f5417532428856a6190ac69669ce6a"
+  ],
+  "mods/fleet-view/icons/file-text.svg": [
+    "f30151886f5792396c748b82f4328832042e439cfead4a41eaaf549d85622c64"
+  ],
+  "mods/fleet-view/icons/flame.svg": [
+    "4ef168546b892b4d47576ceca86716956d71de453ea7003b73d0413e004c15cf"
+  ],
+  "mods/fleet-view/icons/flask.svg": [
+    "3f380283b9c31d179694c886ad643446bc87fbf22f86fab17ebf05af2082577d"
+  ],
+  "mods/fleet-view/icons/gamepad.svg": [
+    "24094a5fda0d98406c5dd32fce6dc7c9a852030edd0f4aa66b83fda91f1f17c8"
+  ],
+  "mods/fleet-view/icons/ghost.svg": [
+    "715ebf26ed226a399863d84fa1dadfa1512ce88533b21e0a01393a255e68a168"
+  ],
+  "mods/fleet-view/icons/ghosts/5fa89a-awake.svg": [
+    "224ac16f8865d82e527687b3adef0be14cc32b64d3ec601fa28838e969d6a980"
+  ],
+  "mods/fleet-view/icons/ghosts/5fa89a-sleep.svg": [
+    "1912e701dc1cf894a2e780af25207056e9fabe3b2e8a89c18c6cac6f355452b4"
+  ],
+  "mods/fleet-view/icons/ghosts/6f9fd0-awake.svg": [
+    "4d6b55904b4621b10fdefc5479948ca65d28251370c16ed39e4b155e6a35396e"
+  ],
+  "mods/fleet-view/icons/ghosts/6f9fd0-sleep.svg": [
+    "1c547cd377b514a646442188890d31144b485018a307bf436e2d110fa3d5e6b4"
+  ],
+  "mods/fleet-view/icons/ghosts/6fb0bb-awake.svg": [
+    "44fcefe02e8659ae54bbdb8ef154d3c5c4a5c2232c030ed11021687a7c6ab992"
+  ],
+  "mods/fleet-view/icons/ghosts/6fb0bb-sleep.svg": [
+    "12eba9b2da93bc1ea2de78150fe9f958c1c4e83f03cf82aaf6908ccd82924ff5"
+  ],
+  "mods/fleet-view/icons/ghosts/7c8fb5-awake.svg": [
+    "cc4ea2bf584e15599edf9ba60ce87af82763d9d194a868810294a8c1abf29fb9"
+  ],
+  "mods/fleet-view/icons/ghosts/7c8fb5-sleep.svg": [
+    "1ccfa488018c4d0e9c11fdb99b26ee99eff4b4d7b4bbe0d59394028137d50094"
+  ],
+  "mods/fleet-view/icons/ghosts/7fb08a-awake.svg": [
+    "6cd5c997010a1e6093466407fd1eec4f8234eb6b961719fbf4c27a799cabdfc5"
+  ],
+  "mods/fleet-view/icons/ghosts/7fb08a-sleep.svg": [
+    "567353574e22d291130aa3868b3aa982d6ab748b02daee936954af8d165925e1"
+  ],
+  "mods/fleet-view/icons/ghosts/8aa4c8-awake.svg": [
+    "f0d6ccddc9a15ecd7ee600330ce488d5c09c40961090ce1287b6238143a2b44e"
+  ],
+  "mods/fleet-view/icons/ghosts/8aa4c8-sleep.svg": [
+    "f25c4e2be8548abc794918ef2ff3538f157ebbc9a32ddd2221d0b368342641c7"
+  ],
+  "mods/fleet-view/icons/ghosts/9bb373-awake.svg": [
+    "ffb4c72d9dd3af3f0266d0ed0a769e0820886341c9a0d6e55b73ff15954d581e"
+  ],
+  "mods/fleet-view/icons/ghosts/9bb373-sleep.svg": [
+    "18dc547e7c7f8069340b8d24097fae8139dd5699dd519753b50dce002b7eb48d"
+  ],
+  "mods/fleet-view/icons/ghosts/a593c2-awake.svg": [
+    "ea8a1675f426245cbb2a66edd9526f8a053d4f650dc22680ac3f845b22f7fcc7"
+  ],
+  "mods/fleet-view/icons/ghosts/a593c2-sleep.svg": [
+    "aec86bb2ffd7764e7555a06b3e5c724a35b9e2b224a9e1b5ba9a133fe5441153"
+  ],
+  "mods/fleet-view/icons/ghosts/c48aa3-awake.svg": [
+    "d75fc73a1337e0d83b2bd0cdc8775541404d036d274fe94f45468f5e2d6aa21c"
+  ],
+  "mods/fleet-view/icons/ghosts/c48aa3-sleep.svg": [
+    "ba2cd2ce9ecd292bc17aee92b6eb8f476e052cc0ed4e958fe9b1b40a59e2ad96"
+  ],
+  "mods/fleet-view/icons/ghosts/c97a7a-awake.svg": [
+    "66d7b82d123c99eb4295816e9851d8f24209c8f6d7fb99fdc11b8c37375c6724"
+  ],
+  "mods/fleet-view/icons/ghosts/c97a7a-sleep.svg": [
+    "13d4ee08062bd54c5c1a2670afc6189d45fc95d93d8622229e75e847771f75c2"
+  ],
+  "mods/fleet-view/icons/ghosts/c98a62-awake.svg": [
+    "61f92dd62d001790b646b9db50afddc0a40b615d8d55026e24150628047aec12"
+  ],
+  "mods/fleet-view/icons/ghosts/c98a62-sleep.svg": [
+    "55296ca20c8bf15727c7db2c74f8c58d192befebe10bafed2026ba5c3c4e7766"
+  ],
+  "mods/fleet-view/icons/ghosts/d4a35a-awake.svg": [
+    "962e92f480dcac6143ef156d7c70c64f49c241652a11dd5fec0242757944d28e"
+  ],
+  "mods/fleet-view/icons/ghosts/d4a35a-sleep.svg": [
+    "243f17ce6461086dbcd901ec2f86dacd461407367e53b44827f2bf57c3ef9e0b"
+  ],
+  "mods/fleet-view/icons/git-branch.svg": [
+    "e68bef36eb10d6a29d062f04779d8298ed1429b8dcf226d26506294a23745028"
+  ],
+  "mods/fleet-view/icons/git-merge.svg": [
+    "c8eeaf72ce33386c6338a41d6e41ce12152b5ea35a49d1ff7f218b535f0fb9bf"
+  ],
+  "mods/fleet-view/icons/git.svg": [
+    "f8e4a1fe342b35a1f95e24919e813a7f99d9884ce6b1bc231dba3c2c1100086b"
+  ],
+  "mods/fleet-view/icons/globe.svg": [
+    "87c12628028629ce584ade8ca8247fe3ee19c0af40945994e35adcf67c662051"
+  ],
+  "mods/fleet-view/icons/hard-drive.svg": [
+    "cecd19948dd1e7c861bd73b1e6ac351010a7ad43f1365edfd3f931f5a9a23195"
+  ],
+  "mods/fleet-view/icons/hexagon.svg": [
+    "33c40c63cc53122bae530fc567001e65554181c1823430a52d184791fd8660fb"
+  ],
+  "mods/fleet-view/icons/inbox.svg": [
+    "af7262b1f7e17928a3578d6ffe2e558bc770ed859c552da88f35b6621d39fc9a"
+  ],
+  "mods/fleet-view/icons/key.svg": [
+    "df20fc19f92b05e5231181ceeda4bf9db8a65f80a56ac63cb0413c8ee20f1d8e"
+  ],
+  "mods/fleet-view/icons/layers.svg": [
+    "e7bf3739ce7a2a5442244b874f465336c9c5a76a305161caac4146f96fb8deae"
+  ],
+  "mods/fleet-view/icons/layout.svg": [
+    "edc5f10a6281f9e44846ef6731c19bd93b26da3af5979963029d3f8f8d1fbb48"
+  ],
+  "mods/fleet-view/icons/leaf.svg": [
+    "f2ff5524d2f4dd03847386b9b619322afefd8abe6cbcd7e9066a877d76756cbb"
+  ],
+  "mods/fleet-view/icons/list.svg": [
+    "c00e84c546dd463242c930384035bb017714a9334385d129aa9cf9eda0c88258"
+  ],
+  "mods/fleet-view/icons/loader.svg": [
+    "a2132eaa21d920e386f3009c2b2e23711e70aedff16a5934d1073bdf3b3972bc"
+  ],
+  "mods/fleet-view/icons/lock.svg": [
+    "1ee38bada51bba09d2a1c0ecece02ac22b6c0fe1bbc17857bbc14e6783946fdc"
+  ],
+  "mods/fleet-view/icons/logo.svg": [
+    "5b9c0ed43b79f4439b714c02dd83a3f8d4c051a592ebf371f273043b665ad824"
+  ],
+  "mods/fleet-view/icons/loop.svg": [
+    "5c987c10b1c8aa946e77b0e14148ad73f01884b62cd4b49d22526197360ca203"
+  ],
+  "mods/fleet-view/icons/map.svg": [
+    "42e5592043aefbf9aa4098273fbf1d4503d379084dcd4fa308bb7f743aa873ac"
+  ],
+  "mods/fleet-view/icons/maximize.svg": [
+    "4395d14568a7562b85bbcbb724b07a8d12c6a536c06ecb223eb2482e80c64bfe"
+  ],
+  "mods/fleet-view/icons/memory.svg": [
+    "df79d0fe87fde0c455007f87fff0f11a80508fbe4be0717f32d0a0b84be6d72a"
+  ],
+  "mods/fleet-view/icons/messages.svg": [
+    "538933ae179cf6ee1f8fd4e69bd458adb6a3a8f1e8d3efe31e9e6f0e1a0ed4bf"
+  ],
+  "mods/fleet-view/icons/minimize.svg": [
+    "3e3b002facdc403077d3d49d505533fa9fa03c8a250ad8aae7cd6e0f2cbd1aa8"
+  ],
+  "mods/fleet-view/icons/minus.svg": [
+    "f149a306efc953e3cbb3606d584f6633b2ea0ab2447a29ebac019572fc24a12d"
+  ],
+  "mods/fleet-view/icons/monitor.svg": [
+    "c8657d76f233ac98a5751903e3ab4fa736053494cbdc15ba3c201eeabbf2e646"
+  ],
+  "mods/fleet-view/icons/more.svg": [
+    "a2c861746ee7c4edbf9b0bb830803326e95105d75e6697a41a92d8907d29675b"
+  ],
+  "mods/fleet-view/icons/network.svg": [
+    "b495f0062f3fd8dd6c1352e4c742ff5798dd2d7f1570e2ab1e709f1fcd9554e0"
+  ],
+  "mods/fleet-view/icons/paperclip.svg": [
+    "906838c4f0fc32822be3ed231f252192d924f57d08d919df59a2fa9081ca5160"
+  ],
+  "mods/fleet-view/icons/pause.svg": [
+    "d786d8ea7fc1e22dc4e188001825b439e16c1601b47349afcd85ba4ed263bbc3"
+  ],
+  "mods/fleet-view/icons/pencil.svg": [
+    "a9868d2b623e268663fdef45f6b771bb5926a3f599e28b4bdb8baf31819914cc"
+  ],
+  "mods/fleet-view/icons/pin.svg": [
+    "5b98f90b12f66c6468ff077605867045cdf6766be95d3378f9ce2c052a58afb5"
+  ],
+  "mods/fleet-view/icons/plan/debris.png": [
+    "02f4b3e316003ff3f3458f8112df3148c7977d7ab4ec1f64abb83301490b8a89"
+  ],
+  "mods/fleet-view/icons/plan/dogfight.png": [
+    "d4c88b62696595f2617a0101c5328b302a2d4ea604db0b9add6d6b04f4145566"
+  ],
+  "mods/fleet-view/icons/plan/enemy-0.png": [
+    "3167c5782124b992514d414d0256e75bc15b7630937580068a2df5a1fe564351"
+  ],
+  "mods/fleet-view/icons/plan/enemy-1.png": [
+    "483135eb50057acdb8843fba22fa27436643e92fc7168b261975b63942bf2ea6"
+  ],
+  "mods/fleet-view/icons/plan/enemy-2.png": [
+    "e7c8b7a73136c193eafeb73a9e7ce2809aea2e5b4cf1c8fc56e80a0c29834e5e"
+  ],
+  "mods/fleet-view/icons/plan/enemy-3.png": [
+    "0b0e55061912bc29c8eecb219dd2f291bde38a3dc2e1703cedfe31e9edd2e09a"
+  ],
+  "mods/fleet-view/icons/plan/planet.png": [
+    "e74e9805a2263a478c904f6b5ff160b5bd2fdcaef8869872c24a054500f814be"
+  ],
+  "mods/fleet-view/icons/plan/station.png": [
+    "96cc52e10f8cb58540358e26ccd3423eb620b740d095f6bad41b4f3da04c740f"
+  ],
+  "mods/fleet-view/icons/play.svg": [
+    "1b94209505af753387e26f7deb08c432c4b54a22b917a827a366849a0d14be74"
+  ],
+  "mods/fleet-view/icons/plus.svg": [
+    "2b9a2e22b4c367eea96a8757ac9a358e59a5b05a435c0e12a30b27ae77ba26b4"
+  ],
+  "mods/fleet-view/icons/rocket.svg": [
+    "8d538357468a01d4c9c4f87755777218929ad6a37ae358d9220fbd9561600e73"
+  ],
+  "mods/fleet-view/icons/search.svg": [
+    "168ce68763acd594b9590eeb35ea645450da0932cd2a619ceafb60cfe178e9ee"
+  ],
+  "mods/fleet-view/icons/send.svg": [
+    "86879ea15d4b7c3c913ea46b6035bc4613226e3208379f17405318edd0f04169"
+  ],
+  "mods/fleet-view/icons/server.svg": [
+    "66a3064e583002521ee16bef50f903f2804a8c80c64a549cc35533907c9117d3"
+  ],
+  "mods/fleet-view/icons/settings.svg": [
+    "624d32fbe7eb22912893c520cebddeb7f7e864e1f233001e79f7d4069b489222"
+  ],
+  "mods/fleet-view/icons/shield-check.svg": [
+    "80c78cd3bfb2d252fe3aae7b08ec7780d8344d8003736a82c8497abd657a8b5b"
+  ],
+  "mods/fleet-view/icons/shield.svg": [
+    "c8e7c9c75f8a94b8a6726a163716f5bd51e700c76d5d4bb7d8702a8ed327fba1"
+  ],
+  "mods/fleet-view/icons/ships/ship-0-awake.png": [
+    "96c93c5cd9b6fd05209b606c4f8ff94534a414d0e8aad0f0564f8ac86933da42"
+  ],
+  "mods/fleet-view/icons/ships/ship-0-sleep.png": [
+    "15145ff2971c280e42a9722eb0b2e7a4a4806209462032b7cf1c3934aeb66133"
+  ],
+  "mods/fleet-view/icons/ships/ship-1-awake.png": [
+    "5a1caf935f9fba0acf6d92937a5f2d81416fb0df2cabf4328a0c22b07ab93b3d"
+  ],
+  "mods/fleet-view/icons/ships/ship-1-sleep.png": [
+    "cc260eba9cefd44005e5bbfd3c1a38d09c231ad332076ae4aa3f1a5c94647327"
+  ],
+  "mods/fleet-view/icons/ships/ship-2-awake.png": [
+    "ce1c4f87e4174a5058a94f29cd9191be28e94c90ef26d03dfdae9524af604e15"
+  ],
+  "mods/fleet-view/icons/ships/ship-2-sleep.png": [
+    "30f7578c088e6d739d72ff0744fb6e16550a0b61a384ba63331daae0e6600502"
+  ],
+  "mods/fleet-view/icons/ships/ship-3-awake.png": [
+    "65c1ae3fa1746fe405dee7991f4fff30d07bb33741e0f3a7ae9d0fb5e3af4581"
+  ],
+  "mods/fleet-view/icons/ships/ship-3-sleep.png": [
+    "eeee966709e370a935febf633f747248e687e865f54474925b84908e24b41617"
+  ],
+  "mods/fleet-view/icons/shopping.svg": [
+    "559a1ef49e6b381ba8d138f7e7f749fb3f78a8cd0a0d9f1c47f45b6d62cd312a"
+  ],
+  "mods/fleet-view/icons/sidebar.svg": [
+    "d10b914e1fd53c0f6740fcdec975a4758e0a93134742b48dc9f29c9d52808f79"
+  ],
+  "mods/fleet-view/icons/splash/arm-a.svg": [
+    "37bcf93ff71b70ca2c0114c2cba7e2335e17dcef9ceaaf462c3e4c39bbb58fda"
+  ],
+  "mods/fleet-view/icons/splash/arm-b.svg": [
+    "fb257630f3073e3fbc69916b5d8f3e7625719eea2b51c51bc293db405d7dcc7a"
+  ],
+  "mods/fleet-view/icons/splash/body.svg": [
+    "956101ff76631f0fa6b7fcfee8b2f5f7b553e2181bb341070527204208ee2c49"
+  ],
+  "mods/fleet-view/icons/splash/eyes-happy.svg": [
+    "f53c0e8a36e572cafee826a0e057c165fef1bb52d6293c76b81f6081f99774c1"
+  ],
+  "mods/fleet-view/icons/splash/eyes.svg": [
+    "272f155bb631674e64c88098bdad24cfce039b4b23848488c77774d509a03642"
+  ],
+  "mods/fleet-view/icons/splash/mouth-smile.svg": [
+    "fc36ccb82609f9f0aaba3d6c74b4f37f7e67550498539a39098b85f1518f7386"
+  ],
+  "mods/fleet-view/icons/splash/mouth.svg": [
+    "d6f218aa80a76380f5b984667f3e5c67c09ba1b0486804eacd23e4b228e851dd"
+  ],
+  "mods/fleet-view/icons/square.svg": [
+    "2babebbf1e6ad0209522b8814af25cffa27e079257d3500a32e7476e02421524"
+  ],
+  "mods/fleet-view/icons/starfleet-map.jpg": [
+    "7acf53229798cc6bc7b47ed2f8898b0da3cd0bbe82080d894293618029d090c7"
+  ],
+  "mods/fleet-view/icons/terminal.svg": [
+    "88518b20f13ef2ab8b7a7c42da640504ae994f7b00690762ba54a84eb13a489b"
+  ],
+  "mods/fleet-view/icons/unlink.svg": [
+    "93a34c58b6dd263ffe2ed140cc020ab415e50c77c5d3fa56abf281d2983b5baa"
+  ],
+  "mods/fleet-view/icons/users.svg": [
+    "0e79faa09e2d128c137bbf048c76765d2c4f9d4db2330089fd0c0dcf79a6354a"
+  ],
+  "mods/fleet-view/icons/wallet.svg": [
+    "8c752b83b98f9a9759b7a5ca29cbf9a8573c633819e0542403e87246b3f6f5b0"
+  ],
+  "mods/fleet-view/icons/webhook.svg": [
+    "bb5ba34d09464ea2567020d6023f7e1c056c611b5ce8e33fbf2193b486aaf7d5"
+  ],
+  "mods/fleet-view/icons/wheel.svg": [
+    "eacd6a552e212ee07d07209f380f99127172f8728aa15d4306eafd2e13218da4"
+  ],
+  "mods/fleet-view/icons/x.svg": [
+    "6d5f55b5752650c744c7044b2575a2319fed52a7294db62206680f95fbdabd43"
+  ],
+  "mods/fleet-view/icons/zap.svg": [
+    "ea54df0dd683b9dfc4615ad21d627fd4c8680082b02b428dbe1c39edc1b64b6a"
+  ],
+  "mods/fleet-view/ide.js": [
+    "96167288612fba3f6d48036cc26ab9432a4476019f5171b826a4e137b2879759"
+  ],
+  "mods/fleet-view/jsconfig.json": [
+    "76f43dd8eb9005eee9ed713cc437052788bd3900bfb81f9b71d6f0a609e47f5c"
+  ],
+  "mods/fleet-view/keys.json": [
+    "5dd237fa84a30bcf02cb0c42f563cc77a7b1c5ffc9c0e9a80c020f85fd7b15dc",
+    "89ea10f1f53a9a13dd0dd2596ae21e87abf1ebb535b8d0f5397555e81607ca43"
+  ],
+  "mods/fleet-view/lcars.js": [
+    "4373e57e7fe943213dd19aae9160c734749ab0d69217912ada66ea939ccdf084"
+  ],
+  "mods/fleet-view/lib.js": [
+    "01dd3039f84662702d4aef6da9693bf81f9c33c66da1b604827dbef08091b5ad",
+    "0ae793ed1a1e6cd63adf7319eefe0a0193b412ac2d3c0e53b611b590f0647a1e",
+    "1872334133d08414026cf6e7b0f7d8f4614641f59ccd62a5a24972dfb8271502",
+    "30191558a4490f667588c13cf0b2406a0707301b832c6291ce0cebc7cdae8182",
+    "32ea1525696514105f61ddf0010fd6233205d13490f052236f8327b0c98b4491",
+    "37075ff09b268842c31e31ae9175e57c5a3632939f03ee05a0c6966294c6034b",
+    "3daef7cc92e02ec3e4619a767536b07f9ff6805d724caf9d2440a903f864e1b9",
+    "45822a5fc9adbe234309d8a018efcd6933e8fc48b92ea4308ab07242eb93e6f6",
+    "538f91f2320fc2055112502c21eb6d2a974c4bfde0c4dfd2cea8abe8166bdb12",
+    "6a82cca2e09135b33a5df4ac21aa39678179319e7c4b8dd57f7c04f32436e89a",
+    "6eebd5899b5f036cd799dff8dd497b3d71963dad18914e9cc0b7be0d238e9b9d",
+    "796c9cac456b70eaa9e9d8b960b6e7a4694c0ca4e4017073aca3095babed68de",
+    "81877b0c339d61cb16cfab769f7c494819f6d8e71614d2081e5ffa13a6724388",
+    "8d01425a06ad68477a8703ba3eeb1c671b17f9d8449279b453396029fdcdb136",
+    "8dd4c15edc08785bbb92ec583c56d65f9367f25e289f6498e066aed0526c6498",
+    "9dd4a22cacba67feb0fbaed9ba76cc5d08e4855b8d9ddd9ae9a8b4837197c9fb",
+    "a1f10bf66e4626fed09df2587daa9ebab0ee1ddf08395c27789705b27bbdc372",
+    "a8622584714c080b91effa392ecb989310c017b51fca2fd290c6a765734b919d",
+    "ad84a6ee2ea7f9bc5e70a294dc5bad4b56c1d00d0d3425ac0bcda264b6c2f275",
+    "adbbfabe9cd4cc0f8a73de9d448b0d8a0467b8f2c32f6cfd3ddaaf196f3a4342",
+    "ae3636bc2f45b66c6225af4b7f3c70dc3a496f8c640262a7d58bb1f598676f77",
+    "bb94093e4149e55daed0301bd7dc4325404205fe624b001cc1a9b975c8fee5d9",
+    "bc4f801cb229fe424d09d078bcd0e14ca70ef0673d7e920395c37ea007b0c4f5",
+    "bf0b170c2a9e0b6e642182a108cede2a8d890815cad2b2e69ee24808ef0c765e",
+    "d4b567dd9af4db8e055ae3f5538c916a1b4a7761cffc429069ae2e27dafaebd6",
+    "e087587e7cc9b700825584f7523cbf92c675a81c4c4501cae3b09b52195012ae",
+    "e749299060f7720de0a85ca492b9858604020a4dab7bd4a04db8da6ced49028e",
+    "ecbb374cb889eeed5dfbd4cfc5314aae4a4651d52858b19bcdc4e14e7065b20b",
+    "f109cec0695a09f52b90c16c63c2c47cafd6381f5de2d0f5381c9ad356be6229",
+    "fb3c610d9c4a0bb16d870ac665215c5610d63c25126edcb13f2f3fa5e00e7488",
+    "ffa79078527cca328cec652d62b1fd729016779b13fcb525b3680a23d018e362"
+  ],
+  "mods/fleet-view/mailbox.js": [
+    "0269344cd0dd05921ae0fd3aff4de46583b51360a676b595bc0d00670d82b34b",
+    "25e080850844d3faac6be009cf1109678ecdf8e612457b89bc4ccfc2832f91e6",
+    "4c356fbaef106f49e1c93bb117a770edbb28c0c68a5ba1e5b0b8b214b1939885",
+    "6ac54b8da702e1e5daf250d1375b4078b454f45c4e26f68869d0bc7f8593f28c",
+    "72cf40c226dd7291d58008a8908030ae171c6ded2515827a8725a199b88937c8",
+    "96e84566df3e5076c1c71450aa015a264397a0a70338732d5fb23fab566e1ba5",
+    "b4ea2e2ace42a207a3e59cbca8763be8d1be2fe2b072a5b9d09901caf6ca050e"
+  ],
+  "mods/fleet-view/main.js": [
+    "471d63a42a963aa69470763683ad82e7dafcb0ea217943adaa9674fdb036e452",
+    "4baa26b341911100af81a2b9fb64292f26e66f4b1eda961976f7768a9663c14e",
+    "b1f4ea67ad3c40389edbeab2100425d6a4ce274e52187be576ba5fff31e76c14",
+    "b860159423dfeed5fd527ea9726191bc2aa08ebebb867c3925356e2ab5fc2c35",
+    "d50929702b1d29fe654abed5a3f69d9770d7c23d6fca280ebf92fd59a597f417"
+  ],
+  "mods/fleet-view/maintenance.js": [
+    "b8b8f0bf0d1967e43384a80172f8bcc012863b0aac4baed23bf7f3efa7d91807",
+    "d70268ed09f698951b6bb7c4ab60271dc1540acccca088c2f3acae19f820da62",
+    "f34bd60f3fcdbea421efe1012f42748a933dc2214d10ead041d3c0ad5ab99d91"
+  ],
+  "mods/fleet-view/mapview.js": [
+    "2950368f96712b842b30052fbfe8767909854353106f2423b25b67f1ff800c4d",
+    "2fafc07948e450b4b5304b8eba1af730a35bdf96cd8422e0978e5683790a8daa",
+    "4512f98dc338d93820bf3d8a6e660c6eb43df40b6bd56e8df2b61a99eaccbee4",
+    "5a2c366bc758cffc653d3b7cdc74a62bdedc2aec5ac24ed302deaf45d67bd047",
+    "6d67e3405d68aedfdf45f01de5dc22ccf96d561153ace2039ce540df5c5aee4e",
+    "7539f1b1f331379bcb9605d55f994a6a9310cb2ad8a0f78951cd46074715eb46",
+    "84f00676161a07ebeb6ef2b5bbda79ccd4f2b65a2dc2b572031a3011386c1c75",
+    "9967dd6af2113c2db129981ff10533affcf8472fcce443955141394493f26c25",
+    "9c9504b06027b9a3a77d40a073fe5fe6e3a91ab9fc6a6a6c9a427e7b56367aaa"
+  ],
+  "mods/fleet-view/mod.json": [
+    "85627b12c1b9c9ec0367d1c04e64d2cdd57c55a46cd4d3448ec5f7562e9854b1"
+  ],
+  "mods/fleet-view/notifier.js": [
+    "001db6cb7354df53c59751b2573ce03cefd2cfb3644f2a9ab4920e77563994b9",
+    "5f9a2c8f4ce595304ab12f0164c3199a88f0afaac33a03ce970c8add92724107",
+    "e540c7e05e28d69bbba1a1fac19d7c9673afabda7b2100d61d6f17d0c1f95282"
+  ],
+  "mods/fleet-view/nudgetext.js": [
+    "154335c92766a3049f8d2d02638500dd13e22bf07bffc27276124f4f49951804"
+  ],
+  "mods/fleet-view/nvim/colors/fleet-view.lua": [
+    "730ebe190d2643e7ff9a73b90e351c0d6f96c7ceda29e3c0b3b9c413862b89f6"
+  ],
+  "mods/fleet-view/nvim/demo-repo.json": [
+    "8d2ad128253a99d5c8e739448aae6428ab9402e5bac3caf2da3d4b78003f8e76"
+  ],
+  "mods/fleet-view/nvim/init.lua": [
+    "2cfa8e99a19feac4bf8de5effa669572b9ae78fcb726acc0eb66eff40801d8a4",
+    "43fe810ed902a3bc05ed9918f43b6b19374d13410b8a24e818d70440c63451da"
+  ],
+  "mods/fleet-view/palette.js": [
+    "139e479b020bf9ec523b1d7cc62ec8d59b505436af3e214204785adf64ccf79a",
+    "17f5b70bc4a40f33811614514079fff9955fc7c576159ad6fcffe499fd54089d",
+    "1e5d9bc6ac73a31a56bce0dd4b045d8cd8f59815078fabd1626d4b3fa22637ca",
+    "3f0b2a84fa749abec2e6bd7fa67a18a6532dea8372136d8c9965f697440a0f7d",
+    "6964f2d889b243db52e2a980527a82bdc5cfa00d0e2e80386b5fee2a41525231",
+    "9449912387970a9cf5d50e50895b5e58d8004b405df9d09a652e7796f9cf230f",
+    "add4bc93a82d14ddb43597cbf68067c86b6994feffe7933b30af3a4a37e72ec0",
+    "bd6e0c9ffaf1b061fee4a40581e47a53364744e0bf95a3696bbaa24d96f98997",
+    "be21f974c9829804d3ec74c81ba2941de0565219f13d9c128acddbe9a0300d59",
+    "c8f40ebc09c5ef44e98ac5853c34f69963d6eff7e080a2227799f62a37c8cb78",
+    "f6cf88d56bf655b1c7982e9b1ddc5e49bcbf92afe9c0adb26bcf454447260311"
+  ],
+  "mods/fleet-view/planmodel.js": [
+    "1d9f597bb4a487a3b8ea6aa9f45d10921cabaf8f7b01f712c674d36cb3b16022"
+  ],
+  "mods/fleet-view/planview.js": [
+    "3ba8ce53d501279efff30325795a0f82fff0237ac70425f9d9d0c6cab0ac40a9",
+    "77bb9adf8632c9ae5349e5b1087cd5ecaef917230daf31be7cc7bd5d8c320da4"
+  ],
+  "mods/fleet-view/prdata.js": [
+    "620cfce670a490aee303bc10b605f0369aa316b74ae86c145a4c4eb4b1ff1859",
+    "6528905dd84fd018b666582d5207f903a76adb6ad7a40e4e2a413b3d265d955d",
+    "b0e1bdc3145f795b590a7a4cef32cd19c1a492a5730489aee344c6403136c724",
+    "b97fc3ce915acbee71451e47626ae0a1db9f2de770564631172f9030ace22b33"
+  ],
+  "mods/fleet-view/projectactivity.js": [
+    "4067f67f2e5586cc079ec3efaad466295c5afc223e326c37c868b146f4047c05",
+    "5aeb724e2ea4a6f3c1f6f5cb61781a349c01e585d09b45d8a834fbaa41d78e49"
+  ],
+  "mods/fleet-view/prs.js": [
+    "09f02cd090b5d17b7496c2cb7422d19abe36ad698deb21e811875c3df651c577",
+    "43f1bf2f7e314dd15a977f7f4e795715076fa44ae2fc29970a909f0fade8db6e",
+    "8d5c93060ccf322ec8e84e2899ad8f70a8f9c8dd5ac937bb7f8927e8a83377e0"
+  ],
+  "mods/fleet-view/review.js": [
+    "767bb734a75ee780a06d51b270488f78857660556cf03975f10cb2ed10c87e5a",
+    "cd6ababc56cf5f84e9745976454bb8fa65bfcff9005c07c7314242f083d93a82",
+    "e7ba1e6ec9bfec9d5e9f8611eeca667b92a86d34573ba937ab5022f7d76d4f01"
+  ],
+  "mods/fleet-view/search.js": [
+    "218fa79d3aa2bc50e83dd5d68f4cf31c1bda0cd38e400ba08a7f6398296ca6f3",
+    "9c655716a14dba6f2f8db6cc971f98810bb1895cb435b4f31821ef103583e38b"
+  ],
+  "mods/fleet-view/secretkinds.js": [
+    "48f811c7ad7932de21371904fa3d022ec8e289ad00fb3615c03a98e7914b6a70",
+    "e8c5164886f1932b4f70dde72f09f7608c6bef70f880333702571cf8e42eb7cd"
+  ],
+  "mods/fleet-view/secrets.js": [
+    "0f4a08e69c050a04eae3897b0e1c69bf18e3c261a0b8be5410166ab1c8e3f77b",
+    "922a577c6bf3835823313f5046293f5cf5d5711825905a0d78dbde5ea206f6c0",
+    "aa4c748d1df4ac40495ab22a2dd990cc37baf3a70c31c29b046a992bd1933f4c",
+    "ad49316e73baf9a7962ce20c87b01b68b12ba7dbec34e40fb847ddec8a5cb7eb",
+    "beb13a26c78f5332169b7224e7ce0bfe2f60ba12bd67af0ea39deef639d41274",
+    "e5cef36f1882b06539581f76b170fb809b032ca1a15c5a1e7c7a519391110b53",
+    "f40b8bb625f793d2da7c36aa6720bc82661c1585c2cb9baeb433c84a700ea9d9"
+  ],
+  "mods/fleet-view/secretwizard.js": [
+    "259f6fab77a6734925d45aa731d84f9806924ffd35d92bcee8a47748e473a0c7",
+    "9e1885977e9aed49e9dd5fffbfe2072eaab8570de0785a3251730e36548fe1b5",
+    "be33501425dcaddccf32d7f7be8731aff6178a59f3acc430cc613777070aa966",
+    "c19988f87280f21dacdbb6afb498fd50a7e9fd80a1825de33ec9fc5c7f915315",
+    "cb9a52ff5176187f10dd251c14ec6b977e3e78b9f2763541af31b3494315d9ea",
+    "cdf8367d311a16f0b128960cf0e38a8c3f244d9dd18c63deaa8644e65bab2134"
+  ],
+  "mods/fleet-view/shortcuts.js": [
+    "290d431250e8bb4a4dac6b9be7c47f7a6af639964df6d2659aa91109f78b0683",
+    "8fb6058f651cf909262f8f9ee22464fde5bf8e671a4f4f6501e453f1a1405f09",
+    "9119e1b632a9d76269330f05d8daa760792bf087d2069dff33329d693b54cda9",
+    "aee4bcbd6e4975cda4a5e5b8a66ce95a792d5d065c1dce5659f855cf90fb670d",
+    "bcaa5215f822ab95fac273c47dc8cc505b6f26be0ae99e6d6c560f9bd2b742ab",
+    "fbe5082df9416e981fef1d0de0bf75c85f0b4222b43a32be8a6b4c5e0b92a75d"
+  ],
+  "mods/fleet-view/sidebar.js": [
+    "1c8d49558ebb71b2da90f0f173f9fae54fe742c332d89da448a5518b07883db3",
+    "299effb6c27f2a7a1916eb7b8d40b5b7790aba303f3e5871b26c9e1cebe1b473",
+    "2ec8605ff48d43b4b9553ad7d0bdebf8d5275546df2a5f232f7b4bbbedf803bf",
+    "38ea7766b28c2583872ee3d840f32567f69722c6cc762af57a8be2a568db2362",
+    "3fde039a0add7a38187033fdfde4f45acf5c6803fefc4c8a4541b4ed9537a643",
+    "5bb71bb39545394001a8ab71bd3ef372b22346dfbabc22ddc1b4694292e4c0d9",
+    "67e1ffcca94b576780d3ff4475878da206ac12be90b14bdd6b5bb43169c52422",
+    "6e892af827fa2646c6944298889728c92b9e388a3a6b768d2b8a69766d3dd83e",
+    "73a366b095f3548143d974a05c794db6ce7e2ef1ad5e3f1b496dab62b1a5df45",
+    "75f083c1330fb7010b703c27800750a72a5df76de7a844867fd18171b5061b8b",
+    "a503bf53e5cb359fc8910c30114406f3c7576c46e06e83421448ca3c60c33710",
+    "ab71c491a7aaa5159ddb37caa2e6985eb49ee2c23b29a11bcf8250ac4196df90",
+    "ad39f75831899c29cf267660b632bd7ed7f5afe5100cadd17eb48860ca187452",
+    "b09b7c50724040c9cfaa1bea034c26e2baa1f0be792a5b0452b4f47347458d75",
+    "e062bf82fd0a51debb996ca6e85c3dcb43c6315c3c10c2b06fff837c9cd6590d",
+    "ed95119cde412f696d7d613ce5142656486d95cf37dd7716a71d5fa17a96cd4f",
+    "f05a993a4570fb8d14bc3c5cd96b319667e02283a46c7e0fe4d400a427e07c6d",
+    "f2f1c43035213961fbe70cda79673cafe758a2a446e9d8817103d9f621dce7ce"
+  ],
+  "mods/fleet-view/spendview.js": [
+    "13e25deea307931289c551db45d271a148b3e27e16669131fd5dfa8110ea1db6",
+    "99da96abeebaf645e23cd8eb6d2c90111eeb10b0b408875f1d5fa16c54a9579e"
+  ],
+  "mods/fleet-view/splash.js": [
+    "293d3a795394906688d23092de7bfb31505fe1b7f909f64d629f57586a6e507f"
+  ],
+  "mods/fleet-view/status.js": [
+    "294eb758199a7c3f8485db9b22e5a87b2dc1e5f8352ffac7f637fe150a887ae1",
+    "2d7d8f44ea66447985da77d08533faac7fe6b4c7c349a54347dc514262591a87",
+    "32be2c879ae81634e0c41750b1bd252e8b480747c43d3b111cdafc7db29867e0",
+    "42c2ad911ba5b1e2a184eb2e6d21eb5649b13678cff52c291f4b4c11f46dc03a",
+    "7e1844a8c817675c09a1311fd7cfc3e916faa7c32f832cfca1838eeb006a3180",
+    "87a1ebcc49657a6d8fbb1b7dc527477d2985b0c5196d02ea3d4c1036d64f89a5",
+    "8fd1ebd629f94abf255b0923f09750b8343b7c7008917bd613301efc0949547e",
+    "905b762b0589842b0ce709288645ca17477f6582c3a60a5faa514c6a56eaf6e7",
+    "d5566577a84591b82265d40ebea75d7b3f6ffe171525f372d04477b9a965e65b",
+    "e20dc261ce162c6d027173683e11a2cfd3c7d7a0babd3cf2582a571e50a73cd0",
+    "e50aa27f1d2679f53bba07d76a22c2363b3782c956c4579294dbf60da27e32b2",
+    "e98bbd7ede80f44fdaf29805772d78d3d3d6141a5ff433ecd60ce8477b672c7b",
+    "f45c5408589950aa2ade4d91313f4ebd170db7986ffc809d0450ac6e87ca94ca"
+  ],
+  "mods/fleet-view/supervisor.js": [
+    "42a789eddff95710505ead1367243ca56af13be046ff0a145b1b5665081481a5",
+    "6bb7919d7ded416002cba9278b48380b64509a03ece89a672fff1c58b5adbc71",
+    "c768237fc92dc57cdcf42393856124064b36216461913496d9d373016768eb3e",
+    "d450c1b75f58ef17796943875e8bede40d9186241d1c45e978edac78638619a7"
+  ],
+  "mods/fleet-view/taskpanel.js": [
+    "01988c49d3919cc03116494e498c1eb52b2946cba953578c56a7fbd3ddfde3d0",
+    "10296a27993e4fded398a1af74c3a75773e6b3d9699dfa293612fc4ecd5b592a",
+    "249099cbd6826ffc717cded20fa0262a9e5e76f044b245040c4905186d95dc39",
+    "2818b5814fec5fa800515fcbdce6690e65101461d8b3e98cd25b22f4537929ab",
+    "815f9ae3d78ba32a3184dc87b69df9a7b9dc1d4aef37ac2db14f46347cdd2871",
+    "820cc818462dc0815ec2cad79942652c1682c4a1ae625a03d8f1e99f4dabc43f",
+    "94ebe8941a841b7aa168c122aa18aecb26ad02248dc439b70d22c91b74283100",
+    "a07ab5bd6c0c4a60f1f04df5c0a0f4ddc30bd1876fbba8e608391dbdd8a305b1",
+    "e2176a09dda6f5001664745ec4b84cd85e4cce955fb39b2c0782d83a577deead"
+  ],
+  "mods/fleet-view/teams.js": [
+    "5e37076b0cf517acb93326db82db9ee33a545c34330fd9554ff5ddb171071e98",
+    "9d9f5327776487bd9605e9e06b0da62555b0abacbdc9560cbeb1f95ff14ef7e5"
+  ],
+  "mods/fleet-view/toast.js": [
+    "096e0463e24cde470e0068092078de6a018f6314995b79fbd3393f28083b1a32"
+  ],
+  "mods/fleet-view/tokens.js": [
+    "ca3214fcb705aaa839d3e9db32a169c16b838c8d08bc06d728981d60ad024294"
+  ],
+  "mods/fleet-view/toolbar.js": [
+    "02945d6728cdfca5465bebee9b4619bdab21415c254ca70044ca7ec9860a089b",
+    "0de72bb81913eb3b1d88856956b1983ed56c4dbc8356bceea0422491d934eaa7",
+    "50e6df140c2d46328be67e77a69aa4713a9e639c59cc109537e960660b68ebec",
+    "54db90cd2ec1cf1531b93ab6ba5e089e7fe5bcbd425e8f6eaeb8f070a168a3d5",
+    "5a0f787a47245340102d72bee827e0385db95f615f63248e60e484808576687d",
+    "6fc536f4d140b46f8a48ba393b92e8323afc4011901c1f85279b0ddfa4cf3fb0",
+    "7dccfabb3d3aecd313c315afba1f4c5cfc69e12414d17bb08e5902c8ec9262b4",
+    "7f2ad30282131a2bf93f127c538bd33406fffd87290460e246827f5c9f99401b",
+    "87220ea545f99e741fd7adf4ce67c0c5d2503fb679117a7526ad14249adffb6c",
+    "9a8c05a6fb9a24d30aa81413e3feb0d8ed60a76da23b47122873fd57232a03db",
+    "a1e30d87bfdefb01fcae298ab26c0f2d068177d497ee0b2ecd5c5f84eaf04de9",
+    "ab8636c76c88ef671f5665911f381b6eb295dd8c387b5b66c42dc91d38921d5f",
+    "bd62abfc5e374ce4b84513c5ffecbb32d4d6805ec09ce9653a84bd2cd86b9d88",
+    "ce82d3e177a7c77c452fd4deaee9ba315db340d1dbe6b3a82aa9a04c7329d548",
+    "d155a157783b31d3fccba411931a670e73b4495bfa491a155055cbd2e55a86d9",
+    "d9eed0e5f897479b7af481fbac6140323cbb5e792e7ebe1cd6ee07b9a658a1eb",
+    "e1d06d3505c5391b28cc4cd6225b4c8c9ac87ffa56fb254f57e874aba6973520"
+  ],
+  "mods/fleet-view/topologyview.js": [
+    "67082ba7230f3ea7654bb845b404cb8341737d14d432882067a677ee0a02e965",
+    "748af23fbbf1f245fac9963ce94429b4069e9fa0ba889571ca22e60d3c85d18a",
+    "96653bbd2baafef6fb518a2d6844a5352d31c973e1be07e8e31eeb6f22e0189b",
+    "b3be6370adca1c9d6307537b9b4e8eaa8f9c519d05dc26767cb568779272517d"
+  ],
+  "mods/fleet-view/tour.js": [
+    "f0c24d0bcc7c02e2c19faffee7a515fa91247591d476f236b67199b9173d14bf"
+  ],
+  "mods/fleet-view/vmimport.js": [
+    "6416d9acb73f6e805059a626b3973483901fda713946112757155f0a4b391607",
+    "98d240aa81535df4c7bbe8c1c48269f23115b6f48263018649b7e8ff247c4baf"
+  ],
+  "mods/fleet-view/vmview.js": [
+    "1974f1446fd5398de66af928a57d7e66f5b7d21f06c467f8096a553420307737",
+    "4d0b98404b60c86014f869b91fb08a2c7e1f7a65482f9442c556d8d899d56399",
+    "5ac9c2e7c62a096d53f6b2dfe70818f0a4f0ede659e81d59ceeb8884fcda4079",
+    "b7238a472166849a66d1b324ea0ea47787d5002bfefead81d8b170578feb532f"
+  ],
+  "mods/fleet-view/workspace.js": [
+    "1c2fe68b1f4cc181a611369fb7234702054a7bd068ece26be1a4f7347c1dc873",
+    "2bc5b84721088a72104baa35cbcb681a93d3debaa2d587d51955bdef339bf328",
+    "2bdfe4ca8c2f2a44f3bd5c63e849889dde1e5091335c02defe95989abc321378",
+    "2be0f60371505134d3e07b89d70cf683dbf677ff4342b046d7ee1943b045a9bc",
+    "2e5437c326ce20da254c0304962953adeeba531d2a030cf29648a7da84d7b8e2",
+    "398ecb98b4e3575cb867fcbfe88307499f20bf96c8267f02d5583c7bcfebdc71",
+    "410820e6f0dc6e67085b753fcb761b4b4dd220054ff9cbf2cfa1fbc68f840eb9",
+    "428086bd34e929e5bcfb4f1a29b6341416b2a9acb9bbf0ff6551e02098f7ee3b",
+    "4d1eb805cfb7e395389fdb8eae5d4ef676ce240d8532c3b606dcee3b7ef38f24",
+    "54b621e5e32ba00c729a99443d2bdbc1e2d1a993f62d617c2ee5c3a2bcc02bc0",
+    "5808e5e518233c1d535f6861c17038211989bd52f059b6e1f5afd49d26dc1097",
+    "5e79b192fd7a71c7842dd6fcc1926943e491eb517aac119f33a2e378d05704be",
+    "63800391142a10903595cd6fb3f1306bf3d4b7d3f2808030503bdbad30fc8b71",
+    "66d197e1453c0fe45ae16f65f6fb974ff671e63695bfff5c4546ef4abef1de38",
+    "77e87f7a17d11440756fd9086b46a1b1dd6aa0e97ab28ebbd41a3649f7aa336b",
+    "781ac795ec4ef5503b02b78ff6a6c192e26fef9f4e1263fb9bf5af5aef33248e",
+    "82ce88df6961d0103a306fe9a4c4f49b9b6455408ea4cd237ee6cb76cc187ab9",
+    "9c55eec2314d2ab31b602fcd338213b27bcbda569f19eadd0fe7ca71116f8af4",
+    "b4c17f4a7257833cd4fde33c5d11b85f2334604ae873d7e72b2e544aeaa73161",
+    "d3cdb0620908161da2da4f40df5df6421e948f66a449976f5755bf2c3a51dd9f",
+    "d90d3414151395b87a7a7b8d584d8dda8ec4bd4c1e91446b5587544c382ac94a",
+    "dfab708bd2283820144495e8e7918412b28dffaf4cde01de462a211f208d2f92",
+    "e2491656de0c2fd749e04b887186aea517d4cfe37a7411dfe9a9a8560b3d31f7",
+    "e2da724249df98573b38772185cfccc8f8a01cb14c2bfe9c53f8937d77da5580",
+    "e837246173e881db4c985acbe40c84e63fa3df7f35eee1c21a42f52ffa8419c4"
+  ],
+  "themes/fleet-view-lcars.json": [
+    "2291175d0a33fbe17f92526f3cfe79a92700a813326af236fbd6cb785f32a90f"
+  ],
+  "themes/fleet-view-nightdrive.json": [
+    "247b566bda79ed0c05146256530ff5c6d961372956ac50431ebf61d639e2e7d1"
+  ]
+}

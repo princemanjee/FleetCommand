@@ -68,6 +68,14 @@ export type UiInstallState =
  * so a later install can tell FleetCommand's own copy (upgraded) from the person's (kept). */
 export const UI_MANIFEST_FILE = "fleetcommand-ui.json";
 
+/** In the package root: the sha256 of every version of every file FleetCommand's own entries
+ * ever held (see scripts/generate-ui-history.ts), keyed by forward-slash package path. */
+export const UI_HISTORY_FILE = "ui-history.json";
+
+/** Earlier file digests of FleetCommand's own entries, keyed by package path
+ * (`layouts/fleet-view.json`, `mods/fleet-view/lib.js`). */
+export type UiHistory = Record<string, string[]>;
+
 /** The manifest: entry key (`layouts/fleet-view.json`, `mods/fleet-view`) -> content digest. */
 export type UiManifest = Record<string, string>;
 
@@ -329,6 +337,50 @@ export function entryDigest(path: string, isMod: boolean): string | undefined {
   }
 }
 
+/** True when every file of the entry holds a version FleetCommand itself shipped for that path. */
+function heldShippedVersions(entry: UiCopyEntry, history: UiHistory): boolean {
+  const key = manifestKey(entry);
+  const shipped = (path: string, file: string): boolean => {
+    const list = history[path];
+    if (list === undefined) return false;
+    try {
+      return list.includes(
+        createHash("sha256").update(readFileSync(file)).digest("hex"),
+      );
+    } catch {
+      return false;
+    }
+  };
+  if (entry.category !== "mods") return shipped(key, entry.to);
+  let files: string[];
+  try {
+    files = modFiles(entry.to);
+  } catch {
+    return false;
+  }
+  return (
+    files.length > 0 &&
+    files.every((rel) =>
+      shipped(`${key}/${rel}`, hostJoin(entry.to, ...rel.split("/"))),
+    )
+  );
+}
+
+/** Read the package's history; empty where there is none or it is malformed. */
+export function readUiHistory(file: string): UiHistory {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (!isPlainObject(v)) return {};
+    const out: UiHistory = {};
+    for (const [k, list] of Object.entries(v))
+      if (Array.isArray(list))
+        out[k] = list.filter((d): d is string => typeof d === "string");
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /** Read the home's manifest; empty where there is none or it is not a JSON object of strings. */
 export function readUiManifest(file: string): UiManifest {
   try {
@@ -347,14 +399,17 @@ export function readUiManifest(file: string): UiManifest {
  * What an install will do with each entry, without touching the home. A free name is
  * installed; with `force` a taken one is replaced. Otherwise a taken entry that already holds
  * the package's content is `current`; FleetCommand's own older copy is `upgraded` (a mod folder
- * holding the fleetctl file only `install ui` writes, or an entry still holding what the
- * manifest says an earlier install put there); anything else is the person's and is kept.
+ * holding the fleetctl file only `install ui` writes, an entry still holding what the
+ * manifest says an earlier install put there, or one holding a version FleetCommand itself
+ * shipped, as the package's history lists, such as a copy made before the installer existed);
+ * anything else is the person's and is kept.
  */
 export function decideCopyPlan(
   entries: UiCopyEntry[],
-  opts: { force?: boolean; manifest?: UiManifest },
+  opts: { force?: boolean; manifest?: UiManifest; history?: UiHistory },
 ): UiCopyEntry[] {
   const manifest = opts.manifest ?? {};
+  const history = opts.history ?? {};
   return entries.map((entry): UiCopyEntry => {
     if (!existsSync(entry.to)) return { ...entry, state: "installed" };
     if (opts.force) return { ...entry, state: "replaced" };
@@ -364,7 +419,8 @@ export function decideCopyPlan(
       return { ...entry, state: "current" };
     const ours =
       (isMod && existsSync(hostJoin(entry.to, FLEETCTL_FILE))) ||
-      (have !== undefined && manifest[manifestKey(entry)] === have);
+      (have !== undefined && manifest[manifestKey(entry)] === have) ||
+      heldShippedVersions(entry, history);
     return { ...entry, state: ours ? "upgraded" : "kept" };
   });
 }
@@ -757,6 +813,7 @@ export function runInstallCommand(
   const plan = decideCopyPlan(uiCopyPlan(root, home, opts), {
     force,
     manifest,
+    history: readUiHistory(joinPath(p, root, UI_HISTORY_FILE)),
   });
   const modKeys: { mod: string; map: KeyMap }[] = [];
   for (const entry of plan) {
@@ -803,10 +860,12 @@ export function runInstallCommand(
   // too, so it always names the fleetctl in use; never into a mod folder that is not FleetCommand's.
   const invocation = fleetctlInvocation(opts);
   let fleetctlFor: string | undefined;
+  let pointed = false;
   if (invocation !== undefined) {
     for (const entry of entries) {
       if (entry.category !== "mods" || entry.state === "kept") continue;
       if (!existsSync(entry.to)) continue;
+      pointed = true;
       // Unchanged content is not written again: a saved file reloads the live mod.
       writeIfChanged(
         joinPath(p, entry.to, FLEETCTL_FILE),
@@ -955,7 +1014,11 @@ export function runInstallCommand(
     )
       opts.out("keys: no changes");
   }
-  if (fleetctlFor !== undefined)
+  if (fleetctlFor !== undefined && !pointed)
+    opts.out(
+      "fleetctl: not recorded, because no FleetCommand mod was installed or upgraded (a kept mod is not FleetCommand's to change)",
+    );
+  else if (fleetctlFor !== undefined)
     opts.out(`fleetctl: the screens run ${fleetctlFor}`);
   else
     opts.out(
