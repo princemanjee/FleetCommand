@@ -29,6 +29,19 @@ export const statsPath = () => String(home() ?? "") || undefined;
 const BUILD = {};
 globalThis.__fvBuildNow = BUILD;
 export const isCurrentBuild = () => globalThis.__fvBuildNow === BUILD;
+// A live upgrade reloads only the layout on screen (Herdr rebuilds the shown layout's views); the other
+// layout's views keep this build until they are shown again (plan task 161). A view of an old build asks, as it
+// is rendered, for its layout to be rebuilt, at most once every 10 s, and says it is updating meanwhile.
+export function staleRenew(cx, now = Date.now()) {
+  if (isCurrentBuild()) return false;
+  if (!BUILD.renewAt || now - BUILD.renewAt > 10000) {
+    BUILD.renewAt = now;
+    const name = shared("layout") === "fleet-view-lcars" ? "fleet-view-lcars" : "fleet-view";
+    const go = () => { try { run("layout.switch", { name }); } catch {} };
+    if (cx?.timer?.after) cx.timer.after(1, go); else go();
+  }
+  return true;
+}
 const FB = (globalThis.__fvFleetctl ??= { command: null, args: [], at: 0, p: null, problem: null });
 export const fleetctlFile = () => `${slash(appHome())}/mods/${MOD}/fleetctl.json`;
 export function parseFleetctlFile(text) {
