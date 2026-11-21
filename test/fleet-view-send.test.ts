@@ -109,7 +109,8 @@ describe("V25: a secret goes on standard input", () => {
       );
     }
     const wiz = readFileSync(joinPath(p, modDir, "secretwizard.js"), "utf8");
-    expect(wiz).toContain('["secret", "set", name, "-"]');
+    // The app's exec has no standard input: the value goes through a file fleetctl reads and deletes.
+    expect(wiz).toContain('["secret", "set", name], { "value-file": file,');
     for (const bad of ["provider:", "scopes:", "expires:", "fields:"]) {
       expect(
         wiz.slice(
