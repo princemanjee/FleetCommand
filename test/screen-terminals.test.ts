@@ -47,7 +47,7 @@ describe("agent terminals (plan task 159)", () => {
     expect(within("/Users/me/x", "/Users/Me/x")).toBe(false);
   });
 
-  it("counts a program that reports an app, or a dispatched one; never a plain shell or a finished one", () => {
+  it("counts a program that reports a status, or a dispatched one; never a plain shell or a finished one", () => {
     expect(
       isAgentTerminal(
         term({
@@ -62,6 +62,11 @@ describe("agent terminals (plan task 159)", () => {
       ),
     ).toBe(true);
     expect(isAgentTerminal(term({ address: "t3" }))).toBe(false);
+    expect(
+      isAgentTerminal(
+        term({ address: "t5", status: { state: "working" } as never }),
+      ),
+    ).toBe(true);
     expect(
       isAgentTerminal(
         term({

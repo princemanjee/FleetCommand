@@ -13,7 +13,7 @@ import {
   ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest,
-  agentMachine, machineChip,
+  agentMachine, machineChip, toolName, arr,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
@@ -36,10 +36,11 @@ export function agentFacts(ws, p, a) {
   // Model: the newest session's, else the agent's most used one.
   const sess = items.find((x) => x.s && x.s !== "hp");
   const model = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
-  const machines = (a.machines ?? []).length ? a.machines.filter((m) => p.machines.includes(m)) : p.machines;
+  // A running terminal is on one machine whatever the spacedock lists (plan task 159).
+  const machines = a.term ? arr(a.machines) : (a.machines ?? []).length ? a.machines.filter((m) => p.machines.includes(m)) : p.machines;
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
-    engine: ENGINES[a.app]?.name ?? (a.term ? String(a.term.app ?? a.app ?? "agent") : a.herdr ? a.role || a.app : "Claude Code"),
+    engine: a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
     status: live ? STATUS_EN[live.status] ?? live.status : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines: !(a.machines ?? []).length,
