@@ -150,10 +150,8 @@ export function taskPanel(host, t, tp) {
       .child(div().size(T.dot).rounded_full().bg(pcolor)).child(div().text_size(T.text.sm).text_color(t.foreground).child(plabel)).child(chevron()),
     Object.keys(PRIO).map((k) => ({ key: k, label: PRIO[k][0], on: k === (x.priority ?? "normal"), lead: div().size(T.dot).rounded_full().bg(PRIO[k][1]),
       pick: (_e, cx) => { if (k === x.priority) return; if (!isEngineProject(p)) return notHere("Priority"); x.priority = k; act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", priority: k }); } })), 150);
-  const moreDd = dropdown("more",
-    h_flex().id("mp-tp-more").size(28).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip("Task actions").child(svg(icon("more")).size(T.icon.toolbar)),
-    [
+  // Task actions: only what fleetctl offers; with nothing to offer there is no button (an empty menu read as broken).
+  const moreItems = [
       ...(!engineHas("task", "assign") ? [] : [{ key: "assign", label: "Reassign…", lead: iconEl("users", t.muted, 13), pick: () => openForm("task-assign", { project: p.slug, task: x.id }) }]),
       ...(!engineHas("task", "rm") ? [] : [{ key: "rm", label: host.tpConfirm === key ? "Click again to delete" : "Delete task", danger: true, lead: iconEl("x", BAD, 13), keepOpen: host.tpConfirm !== key,
         pick: (_e, cx) => {
@@ -163,7 +161,11 @@ export function taskPanel(host, t, tp) {
           closeTaskPanel();
           act(cx, ["task", "rm", String(x.id)], { p: p.slug }, `Deleted #${x.id}`);
         } }]),
-    ], 200, "top_right");
+  ];
+  const moreDd = moreItems.length === 0 ? null : dropdown("more",
+    h_flex().id("mp-tp-more").size(28).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Task actions").child(svg(icon("more")).size(T.icon.toolbar)),
+    moreItems, 200, "top_right");
 
   const live = x.agent ? liveAgent(p, x.agent) : null;
   const events = taskEvents(host, x, key);
@@ -454,7 +456,7 @@ function changesTab(host, t, p, x, w) {
     .child(v_flex().gap(6)
       .child(section("Worktree"))
       .when(!w, (el) => el.child(div().text_size(T.text.xs).line_height(1.45).text_color(t.dim).whitespace_normal()
-        .child(`No worktree. An agent gets one with hp task start ${x.id} --source <name>: its own branch and folder.`)))
+        .child(isEngineProject(p) ? `No berth yet. fleetctl dispatch ${x.id} gives a Commander its own berth and branch.` : `No worktree. An agent gets one with hp task start ${x.id} --source <name>: its own branch and folder.`)))
       .when(Boolean(w) && !wtState(p, x), (el) => el.child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(w.branch))
         .when(engineHas("worktree", "diff"), (el) => el.child(button(t, "mp-tp-wt-load", "Show diff", (_e, cx) => { wtLoad(cx, p, x); cx.notify(); }, { small: true })))))
@@ -462,7 +464,7 @@ function changesTab(host, t, p, x, w) {
     .child(v_flex().gap(4)
       .child(section("Commits & merge requests", links.length))
       .when(links.length === 0, (el) => el.child(div().text_size(T.text.xs).line_height(1.45).text_color(t.dim).whitespace_normal()
-        .child("None yet. Agents add them with hp task link.")))
+        .child(isEngineProject(p) ? "None yet." : "None yet. Agents add them with hp task link.")))
       .children(links.slice().reverse().map((l, i) => {
         const [klabel, kcolor] = KIND[l.kind] ?? KIND.commit;
         const ref = linkRef(l);
@@ -502,7 +504,7 @@ function terminalTab(host, t, p, x, w, live, events) {
         ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)
         : button(t, "mp-tp-term-req", "Ask firstmate to start it", () => { askFirstmateStart(p, agent, `asked from task #${x.id}`); }, { small: true, iconName: "play" })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && !p.fm, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Ended. Start it in its Herdr space."))))
-    .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Assign an agent to work on this task (… → Reassign).")))
+    .when(!x.agent, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(isEngineProject(p) ? `No Commander on this task. fleetctl dispatch ${x.id} puts one on it.` : "Assign an agent to work on this task (… → Reassign).")))
     .when(Boolean(w), (el) => el.child(h_flex().min_h(T.h.rowDense).gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(liveWt ? t.foreground : t.dim)
@@ -512,7 +514,7 @@ function terminalTab(host, t, p, x, w, live, events) {
       }, { small: true, ghost: true })))))
     .child(v_flex().gap(4)
       .child(h_flex().h(24).items_center().child(div().flex_1().text_size(T.text.xs).font_medium().text_color(t.muted).child("Recent commands")))
-      .when(tools.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("None logged yet (hp ssh / hp log).")))
+      .when(tools.length === 0, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(isEngineProject(p) ? "None logged yet." : "None logged yet (hp ssh / hp log).")))
       .children(tools.map((e, i) => h_flex().id(`mp-tp-tool-${i}`).h(T.h.rowDense - 4).gap(8).items_center().tooltip(e.text)
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("$"))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(e.text))
