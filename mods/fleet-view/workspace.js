@@ -17,7 +17,7 @@ import {
   agentMachine, machineChip, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
-import { vmView, machinesOverview } from "./vmview.js";
+import { vmView, machinesOverview, msInput } from "./vmview.js";
 import { secretsView, settingsView } from "./secrets.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
@@ -72,6 +72,7 @@ export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
+    try { msInput(); } catch {} // the Machines search field, same reason
     this.project = null;
     this.events = [];
     this.machines = [];

@@ -410,6 +410,7 @@ const NO_ENGINE_COMMAND = new Set([
   "mr show", "mr approve", "mr comment",
   "task note", "task assign", "task release", "task handoff", "task rm",
   "nudges flush",
+  "secret unshare",
 ]);
 const engineKey = (positional) => {
   const [a, b] = (positional ?? []).map(String);
@@ -474,16 +475,19 @@ function spacedockOf(p, resolve) {
 }
 export function toFleetctlCalls(positional, options = {}, resolve = cachedSpacedock) {
   const pos = (positional ?? []).map(String);
+  // Revoke: fleetctl's word is `secret remove` (the screens say rm).
+  if (pos[0] === "secret" && pos[1] === "rm") pos[1] = "remove";
   const opts = { ...(options ?? {}) };
   const [a, b] = pos;
   const scoped = (a === "task" && ["start", "block", "done", "set"].includes(b))
     || (a === "agent" && (b === "set" || b === "rm"))
     || (a === "secret" && b === "share")
     || (a === "say" && pos.length === 2)
+    || a === "approve" || a === "reject"
     || a === "usage"
     || (a === "project" && (b === "set" || b === "rm"));
   if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
-  const { p, as, to } = opts;
+  const { p, as, to, note } = opts;
   // `task block` takes the reason (fleetctl stores it); no other verb here has one.
   const keepReason = a === "task" && b === "block";
   for (const k of ["p", "as", "reason", "note", "to", "task"]) if (!(k === "reason" && keepReason)) delete opts[k];
@@ -500,6 +504,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   // `project rm` is `fleetctl decommission <folder>`: it refuses a berth with unlanded work, and keeps the repository.
   if (a === "project" && b === "rm") { delete opts.confirm; return [call(["decommission", sd.path], {}, sd)]; }
   if (a === "project") return [call(["spacedock", "set", sd.name], {}, sd)];
+  // `approve|reject <id>`: an approval request in this spacedock's ledger; the note goes along (Revise).
+  if (a === "approve" || a === "reject") return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];
   if (a === "say") return [call(["say", to ? String(to) : "all", pos[1]], { ...(as ? { from: as } : {}), root: sd.path }, sd)];
   const who = opts.with ? [String(opts.with)] : (sd.agents ?? []).map((x) => String(x?.name ?? "")).filter(Boolean);
   return who.map((w) => call(pos, { with: w }, sd));
@@ -1924,7 +1930,12 @@ export function mapLedgerEvent(rec) {
     return { ...base, type: "message", from, to: who(String(d.to ?? "all")), text: String(d.text ?? ""), thread: d.thread ?? rec.id, task };
   }
   if (rec.kind === "approval.ask") {
-    return { ...base, type: "approval", from, to: who(String(d.to ?? "all")), text: String(d.prompt ?? ""), thread: d.thread ?? rec.id, task };
+    // approvalId: what `fleetctl approve|reject <id>` takes (the request's record id).
+    return { ...base, type: "approval", approvalId: rec.id, from, to: who(String(d.to ?? "all")), text: String(d.prompt ?? ""), thread: d.thread ?? rec.id, task };
+  }
+  if (rec.kind === "approval.decide") {
+    // answers: the approval request this decision closes (the Mailbox drops it).
+    return { ...base, type: "system", from: who(String(d.by ?? rec.actor ?? "")), to: "all", text: `${d.decision ?? "decided"} ${d.request ?? ""}`.trim(), answers: d.request ?? null, task };
   }
   if (rec.kind === "ship.report" || rec.kind === "ship.status") {
     return { ...base, type: "task", from, to: "all", text: String(d.line ?? ""), task: d.task ?? null };

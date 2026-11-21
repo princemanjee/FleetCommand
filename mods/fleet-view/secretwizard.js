@@ -123,7 +123,9 @@ export class SecretWizard {
     if (!name) err = "Required: Name";
     else if (!edit && this.secrets.some((s) => s.name === name)) err = `A secret named ${name} already exists.`;
     else {
-      const miss = this.visibleFields().find((f) => !f.optional && !f.choices && !v(f.key));
+      // fleetctl keeps no type fields (host, env variable…), so an edit cannot show them filled in: only a new
+      // secret has to name them.
+      const miss = edit ? null : this.visibleFields().find((f) => !f.optional && !f.choices && !v(f.key));
       if (miss) err = `Required: ${miss.label}`;
       else if (!edit && !String(this.values.value ?? "").trim()) err = `Required: ${this.type.secret?.label ?? "Value"}`;
       else if (v("expires") && !DATE_RE.test(v("expires"))) err = "Expires: use YYYY-MM-DD";
@@ -148,9 +150,13 @@ export class SecretWizard {
     const raw = String(this.values.value ?? "");
     const value = this.type.secret?.multiline ? raw.replace(/\r\n/g, "\n").trim() : raw.trim();
     // fleetctl's form: secret set <name> <value|-> [--kind <kind>]; the value is read from standard input.
-    const r = await hp(["secret", "set", name, "-"], { kind: this.prov.id }, 60000, value);
-    if (!r.ok) return r.err;
-    const real = r.out.split(/\r?\n/).pop().trim() || name;
+    // Editing with the value left "unchanged": only the sharing changes, the stored value is not set again.
+    let real = name;
+    if (!(this.p.edit && !value)) {
+      const r = await hp(["secret", "set", name, "-"], { kind: this.prov.id }, 60000, value);
+      if (!r.ok) return r.err;
+      real = r.out.split(/\r?\n/).pop().trim() || name;
+    }
     const had = new Set(this.p.edit?.projects ?? []);
     const failed = [];
     for (const s of this.share) if (!had.has(s)) { const x = await hp(["secret", "share", real], { p: s }); if (!x.ok) failed.push(`${s}: ${x.err}`); }
@@ -287,8 +293,9 @@ export class SecretWizard {
         .when(!edit, (el) => el.child(h_flex().gap(4).items_center().children([1, 2, 3].map((n) => div().w(n === this.step ? 16 : 6).h(6).rounded_full()
           .bg(n <= this.step ? t.accent : t.border))))))
       .child(scrollY("mp-sw-body", v_flex().px(24).max_h(600)
-        .child(body)
-        .when(Boolean(this.error), (el) => el.child(div().mt(12).p(8).rounded(T.r.ctrl).bg(t.hover).text_size(T.text.xs).text_color(t.blocked).whitespace_normal().child(this.error))), { grow: false }))
+        .child(body), { grow: false }))
+      // The error sits outside the scrolling body, next to the buttons, so a long form never hides it.
+      .when(Boolean(this.error), (el) => el.child(div().flex_none().mx(24).mt(12).p(8).rounded(T.r.ctrl).bg(t.hover).text_size(T.text.xs).text_color(t.blocked).whitespace_normal().child(this.error)))
       // Footer like every other dialog: key hints left (Enter submits on the last step), buttons right.
       .child(h_flex().flex_none().px(24).pt(T.sp.xl).pb(T.sp.xl).gap(T.sp.md).items_center()
         .child(h_flex().flex_1().min_w(0).gap(T.sp.xs).items_center().text_size(T.text.xs).text_color(t.dim)

@@ -43,7 +43,8 @@ export function secretsView(ws, t) {
     const kind = typeLabel(s), color = s.kind === "sudo" ? WARN : prov.color, glyph = s.kind === "sudo" ? "shield" : prov.glyph;
     const where = [String(s.host || s.url || "").replace(/^https?:\/\//, ""), s.user].filter(Boolean).join(" · ");
     const u = lastUse[s.name], n = count[s.name] ?? 0;
-    const shared = s.projects.map(projName).join(", ");
+    // fleetctl shares with agents (shared_with), not spacedocks: name them when no spacedock is listed.
+    const shared = s.projects.length ? s.projects.map(projName).join(", ") : s.agents.join(", ");
     const rm = `mp-sec-rm-${s.name}`;
     const hot = hovered("sec", s.name) || ws.confirm === rm;
     return trackHover(h_flex().id(`mp-sec-${s.name}`).h(T.h.row).px(12).gap(12).items_center().border_t_1().border_color(t.border).hover((st) => st.bg(t.hover)), "sec", s.name)
@@ -53,7 +54,7 @@ export function secretsView(ws, t) {
         .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(kind)))
       .when(showWhere, (el) => el.child(div().w(200).flex_none().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(where || "—")))
       .child(h_flex().id(`mp-sec-sh-${s.name}`).w(180).flex_none().min_w(0).when(Boolean(shared), (el) => el.tooltip(shared))
-        .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(s.projects.length ? t.muted : t.dim).child(s.projects.length ? shared : "Not shared")))
+        .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(shared ? t.muted : t.dim).child(shared || "Not shared")))
       .child(h_flex().id(`mp-sec-ex-${s.name}`).w(110).flex_none().min_w(0).when(Boolean(s.expires), (el) => el.tooltip(`Expires ${String(s.expires).slice(0, 10)}`)).child(expiryEl(t, s)))
       .when(showUse, (el) => el.child(h_flex().w(156).flex_none().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(u ? t.muted : t.dim).child(u ? (u.by === "ty" ? "You" : u.by) : "Never"))

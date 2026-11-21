@@ -635,6 +635,13 @@ export class Sidebar {
     const mode = modeOf(v);
     const M = modeViews();
     if (JSON.stringify(M[mode] ?? null) !== JSON.stringify(v)) { M[mode] = v; cx.timer.after(1, () => setShared("mp.modeView", { ...M })); }
+    const fresh = (x) => Boolean(x?.at) && Date.now() - x.at < 4000;
+    const tp = shared("mp.taskPanel");
+    const tpAt = tp?.at ?? null;
+    // A task panel opened together with the move to another mode (e.g. Decisions → "Open task"): the mode's
+    // panels and the task panel's need for the chat column are one change, so two slides do not fight.
+    const tpNew = tpAt !== this.tpAt && fresh(tp);
+    let modeMoved = false;
     const lk = layoutKey();
     if (G.__fvModeLayout === undefined) G.__fvModeLayout = lk;
     if (G.__fvModeLayout !== lk) {
@@ -644,22 +651,21 @@ export class Sidebar {
       G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { forceMode(mode); cx.notify(); });
     } else if (G.__fvModeNow !== mode) {
+      modeMoved = true;
       G.__fvModeLayout = lk;
       G.__fvModeNow = mode;
-      G.__fvChatAuto = false;
+      G.__fvChatAuto = tpNew && wantedLayout(mode).right === "hidden";
       G.__fvFit = JSON.stringify(wantedLayout(mode));
-      cx.timer.after(1, (cx) => { applyMode(mode, cx); cx.notify(); });
+      cx.timer.after(1, (cx) => { applyMode(mode, cx, tpNew ? "open" : undefined); cx.notify(); });
     } else if (G.__fvFit !== JSON.stringify(wantedLayout(mode))) {
       // The window got narrower or wider: the panels fold to their rails or open again (toolbar.js fitPanels).
       G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { applyMode(mode, cx); cx.notify(); });
     }
-    const fresh = (x) => Boolean(x?.at) && Date.now() - x.at < 4000;
-    const tp = shared("mp.taskPanel");
-    const tpAt = tp?.at ?? null;
     if (tpAt !== this.tpAt) {
       this.tpAt = tpAt;
-      if (fresh(tp) && chatState() === "hidden") { G.__fvChatAuto = true; cx.timer.after(1, (cx) => setChat("open", cx)); }
+      if (modeMoved) { /* applyMode above opens the chat for it */ }
+      else if (fresh(tp) && chatState() === "hidden") { G.__fvChatAuto = true; cx.timer.after(1, (cx) => setChat("open", cx)); }
       else if (!tp && G.__fvChatAuto) { G.__fvChatAuto = false; if (wantedLayout(mode).right === "hidden") cx.timer.after(1, (cx) => setChat("hidden", cx)); }
     }
     const cg = shared("mp.chatGo"), fz = shared("mp.focus");
