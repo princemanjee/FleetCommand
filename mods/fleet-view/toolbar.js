@@ -98,8 +98,21 @@ export function setChat(state, cx) {
   }
   togglePanel(RIGHT, cx); // open <-> rail
 }
-// Puts the explorer and the chat the way the mode wants them (defaults + remembered overrides).
-export function wantedLayout(mode) { return { ...(MODES[mode] ?? MODES.dash), ...((shared("mp.modeLayout") ?? {})[mode] ?? {}) }; }
+// The page keeps at least this much width; below it the chat, then the explorer, fold to their rails (task 154:
+// at half the window's width both columns kept their full widths and the page and its header got none).
+export const MIN_CENTER = 420;
+// The window's width, as the status bar (which spans it) last measured it; 0 until then.
+export const windowWidth = () => Number(shared("mp.winW")) || 0;
+export function fitPanels(want, width) {
+  if (!(width > 0)) return want;
+  const px = (l, r) => (l === "rail" ? LEFT.rail : LEFT.open) + (r === "hidden" ? 0 : r === "rail" ? RIGHT.rail : RIGHT.open);
+  let { left, right } = want;
+  if (width - px(left, right) < MIN_CENTER && right === "open") right = "rail";
+  if (width - px(left, right) < MIN_CENTER && left === "open") left = "rail";
+  return { ...want, left, right };
+}
+// Puts the explorer and the chat the way the mode wants them (defaults + remembered overrides), folded to fit the window.
+export function wantedLayout(mode) { return fitPanels({ ...(MODES[mode] ?? MODES.dash), ...((shared("mp.modeLayout") ?? {})[mode] ?? {}) }, windowWidth()); }
 export function applyMode(mode, cx) {
   const want = wantedLayout(mode);
   if ((want.left === "rail") !== isCollapsed(LEFT)) togglePanel(LEFT, cx);

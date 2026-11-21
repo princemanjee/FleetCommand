@@ -641,11 +641,17 @@ export class Sidebar {
       // Another layout is shown: its panels are at that layout's own sizes, so the mode is set outright.
       G.__fvModeLayout = lk;
       G.__fvModeNow = mode;
+      G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { forceMode(mode); cx.notify(); });
     } else if (G.__fvModeNow !== mode) {
       G.__fvModeLayout = lk;
       G.__fvModeNow = mode;
       G.__fvChatAuto = false;
+      G.__fvFit = JSON.stringify(wantedLayout(mode));
+      cx.timer.after(1, (cx) => { applyMode(mode, cx); cx.notify(); });
+    } else if (G.__fvFit !== JSON.stringify(wantedLayout(mode))) {
+      // The window got narrower or wider: the panels fold to their rails or open again (toolbar.js fitPanels).
+      G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { applyMode(mode, cx); cx.notify(); });
     }
     const fresh = (x) => Boolean(x?.at) && Date.now() - x.at < 4000;
