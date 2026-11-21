@@ -13,7 +13,7 @@ const KSM = new WeakMap();
 const KS = (o) => { let s = KSM.get(o); if (!s) KSM.set(o, (s = {})); return s; };
 import { liveBars } from "./charts.js";
 
-const LOCAL_EVERY = 5000;
+const LOCAL_EVERY = 10000;
 const VM_EVERY = 15000;
 
 // Two CPU/network samples 1 s apart, memory, disk "/", OS, cores, uptime.
@@ -94,7 +94,7 @@ export class Status {
     // Probe local stats: every 5 s while the window is active, every 30 s otherwise.
     let active = true;
     try { active = win().active !== false; } catch {}
-    if (!active && Date.now() - (this.localAt ?? 0) < 30000) return;
+    if (!active) return; // a hidden window reads nothing (plan task 152)
     this.localAt = Date.now();
     this.busy = true;
     cx.spawn(async (cx) => {

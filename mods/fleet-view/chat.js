@@ -86,7 +86,7 @@ export class Chat {
     this.tpSeenAt = shared("mp.taskPanel")?.at;
     this.otSeen = shared("mp.openTask")?.at;
     try { KC(this).fh = cx.focus_handle(); } catch {}
-    watchData(cx, (cx) => this.reload(cx), 3000, "chat");
+    watchData(cx, (cx) => this.reload(cx), 3000, "chat", () => !chatHidden());
     cx.spawn(async () => this.ensureRoom());
   }
 

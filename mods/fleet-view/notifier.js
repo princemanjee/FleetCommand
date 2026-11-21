@@ -6,7 +6,7 @@
 // seeded silently on the first run (and after demo mode), so old items never pop up.
 // Off with the bell in the Mailbox (mailbox.json "notify"); nothing in demo mode.
 import { notify, nextCommand } from "herdr";
-import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction } from "./lib.js";
+import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate } from "./lib.js";
 import { loadMailbox, notifyOn } from "./mailbox.js";
 
 const EVERY = 10000;
@@ -31,8 +31,9 @@ export function startNotifier(cx) {
       else import("./palette.js").then((m) => m.runCommand(c)).catch(() => {});
     }
   });
+  const gate = idleGate(EVERY, 60000); // backs off while nothing changes; a hidden window checks once a minute (plan task 152)
   repeat(cx, EVERY, (cx) => {
-    if (busy) return;
+    if (busy || !gate()) return;
     busy = true;
     cx.spawn(async () => { try { await check(); } catch {} busy = false; });
   }, alive);

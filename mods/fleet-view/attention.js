@@ -4,7 +4,7 @@
 // (only when it changes), so avatars get an amber ring (lib.agentAvatar), project rows a count badge,
 // and Ctrl+J / the palette "Jump to next waiting" cycles through them (cmux-style "jump to latest").
 import { shared, setShared, run } from "herdr";
-import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal } from "./lib.js";
+import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal, idleGate } from "./lib.js";
 import { loadMailbox } from "./mailbox.js";
 
 let started = false;
@@ -15,13 +15,14 @@ export function startAttention(cx) {
   const alive = claimJob("attention"); // a hot reload supersedes the old build's timer
   started = true;
   let tick = 0, busy = 0;
+  const mailGate = idleGate(9000, 0); // plan task 152: the mailbox read backs off while nothing changes and stops while the window is hidden
   const step = (cx) => {
     if (!alive() || (busy && Date.now() - busy < 60000)) return; // one step at a time
     busy = Date.now();
     cx.spawn(async () => {
     try {
       // Live statuses are cheap (every 3 s); the mailbox reads every project's files (every 9 s).
-      if (tick++ % 3 === 0) {
+      if (tick++ % 3 === 0 && mailGate()) {
         projects = await listAllProjects();
         const { items, done } = await loadMailbox();
         mail = items.filter((it) => !it.auto && !done.has(it.id) && (it.kind === "ask" || it.kind === "approval"));
