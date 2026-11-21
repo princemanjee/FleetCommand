@@ -117,6 +117,13 @@ describe("drift and wakes", () => {
     const wakes = wakeQueuePaths(home);
     const watch = async () => {
       const stop = new AbortController();
+      // Wait for passes of the loop, not for time: pass 1 runs the monitor, pass 2 classifies
+      // what it wrote, pass 3 proves nothing more follows.
+      let passes = 0;
+      let reached = () => {};
+      const enough = new Promise<void>((r) => {
+        reached = r;
+      });
       const done = runWatcher({
         fleetHome: home,
         connect: null,
@@ -124,8 +131,11 @@ describe("drift and wakes", () => {
         monitorMs: 1,
         pollMs: 20,
         signal: stop.signal,
+        onPass: () => {
+          if (++passes >= 4) reached();
+        },
       });
-      await new Promise((r) => setTimeout(r, 1500));
+      await enough;
       stop.abort();
       await done;
     };

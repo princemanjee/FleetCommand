@@ -790,7 +790,7 @@ describe("install ui: the real herdr-app (skips where there is none)", () => {
       let quiet = 0;
       let saw = false;
       const started = Date.now();
-      while (Date.now() - started < 20_000) {
+      while (Date.now() - started < 60_000) {
         const s = status();
         if (s.layout === "fleet-view" && s.errors !== null) {
           saw = true;

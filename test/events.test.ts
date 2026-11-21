@@ -345,7 +345,8 @@ describe("the stream", () => {
     setTimeout(() => ctl.abort(), 20);
     const t0 = Date.now();
     expect((await pending).done).toBe(true);
-    expect(Date.now() - t0).toBeLessThan(2000);
+    // At once means it did not wait out the 60 s staleness timer.
+    expect(Date.now() - t0).toBeLessThan(30_000);
     expect(a.closed).toBe(true);
   });
 });

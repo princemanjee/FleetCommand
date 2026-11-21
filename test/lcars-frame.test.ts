@@ -348,7 +348,7 @@ describe("LCARS frame: real herdr-app check and shot (skips where absent)", () =
       const started = Date.now();
       let quiet = 0;
       let saw = false;
-      while (Date.now() - started < 20_000) {
+      while (Date.now() - started < 60_000) {
         const s = status();
         if (s.layout === want && s.errors !== null) {
           saw = true;

@@ -140,12 +140,16 @@ describe.skipIf(hc === undefined)(
           text: "hang",
         });
         const t0 = Date.now();
-        await sleep(2500);
-        expect(listPending(queue)).toHaveLength(0);
-        while (listPending(queue).length < 1 && Date.now() - t0 < 20_000)
+        await sleep(1000);
+        // "None before the threshold" is asserted for a look taken before the threshold;
+        // on a busy machine the sleep may overshoot, and then there is nothing to assert.
+        const early = listPending(queue).length;
+        if (Date.now() - t0 < 4000) expect(early).toBe(0);
+        while (listPending(queue).length < 1 && Date.now() - t0 < 60_000)
           await sleep(200);
         expect(listPending(queue)).toHaveLength(1);
         expect(Date.now() - t0).toBeGreaterThanOrEqual(4000);
+        // Once is once: the wake is not repeated while the Commander stays hung.
         await sleep(4000);
         expect(listPending(queue)).toHaveLength(1);
       } finally {

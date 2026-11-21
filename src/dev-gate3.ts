@@ -328,6 +328,56 @@ export function samplePowershell(): PsProcess[] {
   return out;
 }
 
+/**
+ * Parent of every process, sampled directly with no shell; `undefined` where the system
+ * cannot tell (the watch then counts every new PowerShell, as before).
+ */
+export function sampleParents(): Map<number, number> | undefined {
+  const r =
+    PLATFORM === "win32"
+      ? spawnSync(
+          "wmic",
+          ["process", "get", "ProcessId,ParentProcessId", "/format:csv"],
+          { encoding: "utf8", windowsHide: true, timeout: 30_000 },
+        )
+      : spawnSync("ps", ["-eo", "pid=,ppid="], {
+          encoding: "utf8",
+          windowsHide: true,
+          timeout: 30_000,
+        });
+  if (r.error !== undefined || r.status !== 0) return undefined;
+  const parents = new Map<number, number>();
+  for (const line of (r.stdout ?? "").split(/\r?\n/)) {
+    const nums = line
+      .trim()
+      .split(PLATFORM === "win32" ? "," : /\s+/)
+      .map((x) => x.trim());
+    // posix: pid ppid. wmic csv: Node,ParentProcessId,ProcessId.
+    const [a, b] =
+      PLATFORM === "win32" ? [nums[2], nums[1]] : [nums[0], nums[1]];
+    if (a === undefined || b === undefined || !/^\d+$/.test(a)) continue;
+    if (!/^\d+$/.test(b)) continue;
+    parents.set(Number(a), Number(b));
+  }
+  return parents.size > 0 ? parents : undefined;
+}
+
+/** True when `pid` is `root` or one of its descendants in `parents`. */
+export function isDescendant(
+  parents: Map<number, number>,
+  pid: number,
+  root: number,
+): boolean {
+  const seen = new Set<number>();
+  let at: number | undefined = pid;
+  while (at !== undefined && !seen.has(at)) {
+    if (at === root) return true;
+    seen.add(at);
+    at = parents.get(at);
+  }
+  return false;
+}
+
 interface PsWatch {
   /** PowerShell processes that started after the baseline. */
   started: PsProcess[];
@@ -335,7 +385,7 @@ interface PsWatch {
 }
 
 /**
- * Watch for a PowerShell process that starts after the baseline. One may already be
+ * Watch for a PowerShell process that this run starts after the baseline. One may already be
  * running when the gate begins (the terminal it runs in) and is not the gate's; only a
  * process that appears afterwards fails the run.
  */
@@ -349,7 +399,13 @@ function startPsWatch(): PsWatch {
     for (const p of samplePowershell()) {
       if (known.has(p.pid)) continue;
       known.add(p.pid);
-      if (!baseline.has(p.pid)) started.push(p);
+      if (baseline.has(p.pid)) continue;
+      // Only a PowerShell this run started counts: another test suite or terminal on a
+      // busy machine starts its own. Where the system cannot tell the parent, count all.
+      const parents = sampleParents();
+      if (parents !== undefined && !isDescendant(parents, p.pid, process.pid))
+        continue;
+      started.push(p);
     }
   };
   timer = setInterval(tick, 500);

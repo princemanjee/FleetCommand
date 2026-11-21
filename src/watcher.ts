@@ -226,6 +226,8 @@ export interface WatchOptions {
   coreRetryMs?: number;
   /** How long a working Commander's screen may stay unchanged before one wake. Default 10 min. */
   staleMs?: number;
+  /** Called at the end of every pass of the loop; lets a test wait for passes, not for time. */
+  onPass?: () => void;
   /** How often the Commanders' screens are read. Default 30 s. */
   staleScanMs?: number;
   /** How often open pull requests are verified on both machines; `null` never. Default 60 s. */
@@ -692,6 +694,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         utimesSync(paths.pid, now, now);
         lastBeat = Date.now();
       }
+      o.onPass?.();
       await sleep(o.pollMs ?? 500, undefined, { signal: stop.signal }).catch(
         () => {},
       );

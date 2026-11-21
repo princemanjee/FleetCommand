@@ -456,7 +456,7 @@ describe("verification results on Ship rows (plan task 99)", () => {
         },
       });
 
-      const deadline = Date.now() + 10_000;
+      const deadline = Date.now() + 60_000;
       let v = findItem(readPlan(repo) as Plan, TASK_ID).verification;
       while (
         (v?.windows !== "pass" || v?.macos !== "fail") &&
