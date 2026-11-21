@@ -366,3 +366,30 @@ describe("chat quick answers (t156)", () => {
     );
   });
 });
+
+describe("bridge settings theme (t156)", () => {
+  it("Appearance and Bridge colours apply layout.set through the herdr-app CLI", () => {
+    const sec = src("secrets.js");
+    expect(sec).toContain(
+      'exec("herdr-app", ["do", "layout.set", "--layout", JSON.stringify(a.args.layout)]',
+    );
+    expect(sec).not.toMatch(
+      /for \(const a of actions\) run\(a\.name, a\.args\);/,
+    );
+  });
+});
+
+describe("agent Remove (t156)", () => {
+  it("ends the agent's terminal before the roster call, while the menu is still open", () => {
+    const ac = src("actions.js");
+    const rm = ac.slice(
+      ac.indexOf(
+        '{ id: "rm", title: "Remove", icon: "x", danger: true, go: async () => {',
+      ),
+    );
+    const kill = rm.indexOf('run("terminal.kill", { terminal: term.address })');
+    const roster = rm.indexOf('await change(["agent", "rm", name]');
+    expect(kill).toBeGreaterThan(0);
+    expect(roster).toBeGreaterThan(kill);
+  });
+});

@@ -197,9 +197,11 @@ async function agentActions({ slug, name }) {
         : { id: "lead", title: "Set as lead", icon: "users", sub: `now ${leadOf(p) ?? "none"}`, go: () => change(["agent", "set", name], { p: slug, lead: "on" }, `${name} is now the team lead`) },
       { id: "rm", title: "Remove", icon: "x", danger: true, go: async () => {
         // Its terminal as it is now (it may have started since the menu opened), read before the roster row goes.
+        // Ended first, in the same turn as the click: this menu closes as it runs, and a command sent after the
+        // fleetctl call came back was lost (the roster row went, the terminal stayed).
         const term = liveAgent(p, name) ?? live;
-        if (!(await change(["agent", "rm", name], { p: slug }, `Removed ${name}`)) || demo()) return;
-        if (term) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
+        if (term && !demo()) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
+        await change(["agent", "rm", name], { p: slug }, `Removed ${name}`);
       } },
     ],
   };
