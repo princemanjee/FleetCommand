@@ -1,0 +1,111 @@
+// Task 154 (Mac acceptance): a spacedock page opened by its plain name ("go:project:wipEout", the
+// form a person types or a link carries) loaded the spacedock under its full key ("local:wipEout")
+// and then showed its loading skeleton for ever, because the page waited for a project whose key
+// equals the name. The view now takes the loaded spacedock's key.
+import { beforeAll, describe, expect, it } from "bun:test";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import {
+  type ExecResult,
+  resetSharedStore,
+  resetWindowState,
+  setAgentsList,
+  setExecHandler,
+  setTerminalsList,
+} from "./herdr-mod-mock.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Mod = any;
+
+const fleetAnswer = {
+  fleets: {
+    fleets: [
+      {
+        name: "local",
+        local: true,
+        version: "0.1.0",
+        reachable: true,
+        compatible: true,
+      },
+    ],
+    unreachable: [],
+  },
+  groups: [
+    {
+      fleet: "local",
+      ok: true,
+      err: "",
+      spacedocks: [{ name: "alpha", path: "/work/alpha" }],
+      agents: [],
+      bearings: null,
+    },
+  ],
+  sectors: [],
+  here: { name: "mac", host: "mac" },
+  home: null,
+  supervisor: null,
+  secrets: [],
+  stats: null,
+  terminals: [],
+};
+const snapshot = {
+  plan: [],
+  show: null,
+  agents: [],
+  ships: [],
+  berths: [],
+  holds: [],
+  health: null,
+  reservations: [],
+  terminals: null,
+};
+
+describe("a spacedock page opened by its plain name (task 154)", () => {
+  let lib: Mod;
+  beforeAll(async () => {
+    lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    resetSharedStore();
+    resetWindowState();
+    setAgentsList([]);
+    setTerminalsList([]);
+    setExecHandler(
+      async (_command, args = []): Promise<ExecResult> => {
+        const a = args.map(String);
+        if (a.includes("screen") && a.includes("fleet"))
+          return { code: 0, stdout: JSON.stringify(fleetAnswer), stderr: "" };
+        if (a.includes("screen") && a.includes("snapshot"))
+          return { code: 0, stdout: JSON.stringify(snapshot), stderr: "" };
+        return { code: 1, stdout: "", stderr: "not in this test" };
+      },
+      { raw: true },
+    );
+  });
+
+  it("loads under a key other than the name, and the view takes that key", async () => {
+    const v = { kind: "project", slug: "alpha", tab: "tasks" };
+    const loaded = await lib.loadProject("alpha");
+    expect(loaded).not.toBeNull();
+    expect(loaded.slug).not.toBe("alpha");
+    expect(lib.canonicalProjectView(v, loaded)).toEqual({
+      kind: "project",
+      slug: loaded.slug,
+      tab: "tasks",
+    });
+  });
+
+  it("leaves a view that already names the loaded spacedock, and every other view, alone", async () => {
+    const loaded = await lib.loadProject("alpha");
+    const v = { kind: "project", slug: loaded.slug, tab: "overview" };
+    expect(lib.canonicalProjectView(v, loaded)).toBeNull();
+    expect(lib.canonicalProjectView({ kind: "map" }, loaded)).toBeNull();
+    expect(lib.canonicalProjectView(v, null)).toBeNull();
+  });
+
+  it("the workspace applies it after loading the page", async () => {
+    const src = await Bun.file(joinPath(p, modDir, "workspace.js")).text();
+    expect(src).toContain("canonicalProjectView(v, p)");
+  });
+});

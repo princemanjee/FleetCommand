@@ -892,6 +892,14 @@ function cacheSpacedocks(list) {
     if (s?.slug) SPACEDOCK_CACHE.set(s.slug, s);
   }
 }
+// The view to show instead of `v` when its spacedock was found under another key than the one it names
+// (its plain name instead of "local:<name>"); null when the view already names the loaded spacedock.
+export function canonicalProjectView(v, p) {
+  if (!v || v.kind !== "project" || !p || !p.slug || p.slug === v.slug) return null;
+  return { ...v, slug: p.slug };
+}
+const sameJson = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export const sameView = (a, b) => sameJson(a ?? null, b ?? null);
 export function cachedSpacedock(slug) {
   if (!slug) return null;
   if (SPACEDOCK_CACHE.has(slug)) return SPACEDOCK_CACHE.get(slug);
