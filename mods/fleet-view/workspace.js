@@ -382,7 +382,9 @@ export class Workspace {
   }
 
   // Width available to content inside the scroll area (padding and scrollbar removed).
-  contentW() { let zm = 1; try { zm = Number(settings()?.zoom) || 1; } catch {} return Math.max(320, Math.floor(this.width / zm) - 40 - 1); }
+  // on_size_change reports the view in window pixels (scaled by the app zoom); layout is in app units.
+  layoutW() { let zm = 1; try { zm = Number(settings()?.zoom) || 1; } catch {} return (this.width ?? 1000) / zm; }
+  contentW() { return Math.max(320, Math.floor(this.layoutW()) - 40 - 1); }
 
   // ------------------------------------------------------------ agents
   // The Agents tab (sortable table + bulk actions) and Overview's summary live in agentsview.js.
@@ -439,7 +441,7 @@ export class Workspace {
     const stats = vmStats();
     const m = this.machines.find((x) => x.name === n);
     const st = stats[n]; const [label, color] = vmHealth(st);
-    const W = this.width;
+    const W = this.layoutW();
     const nameW = W > 1100 ? 220 : 170;
     const showSpark = full && W > 1180, showWho = full && W > 1000;
     const who = p.agents.filter((a) => !(a.machines ?? []).length || a.machines.includes(n)).map((a) => a.name);
@@ -841,7 +843,7 @@ export class Workspace {
     const dev = shared("mp.devEpicOpen");
     if (dev?.at && dev.at !== this.devEpicAt) { this.devEpicAt = dev.at; this.epicOpen[dev.id] = true; }
     const ORDER = { doing: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5 };
-    const w = Math.floor(this.width ?? 900) - 2 * T.sp.xxl;
+    const w = Math.floor(this.layoutW()) - 2 * T.sp.xxl;
     const showWhen = w >= 640, showLeadName = w >= 560;
     const newEpic = () => openForm("task-add", { project: p.slug, asEpic: true });
     // Plan state in plain words: needs plan / awaiting approval / revise / in progress / done.
@@ -1064,7 +1066,7 @@ export class Workspace {
       .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(total)));
     // Widths come from the view's own measured width (minus its 24 px gutters), never from the board's size.
     const GAP = T.sp.md, MIN = 200;
-    const avail = Math.max(320, Math.floor(this.width) - 2 * T.sp.xxl - 2);
+    const avail = Math.max(320, Math.floor(this.layoutW()) - 2 * T.sp.xxl - 2);
     const perRow = (avail - GAP * (COLS.length - 1)) / COLS.length >= MIN ? COLS.length : 3;
     const colW = Math.floor((avail - GAP * (perRow - 1)) / perRow);
     this.boardColW = colW; // card titles wrap to the width they get (taskCard)
