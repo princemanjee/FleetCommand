@@ -262,7 +262,8 @@ export class Status {
       .when(Boolean(x.bars), (el) => el.child(liveBars(`mp-sb-bars-${x.id}`, x.bars[0]?.length > 1 ? x.bars[0] : [0, 0], x.bars[1], 20, 10, { max: 100 })));
     return h_flex().id("mp-status").size_full().pl(T.sp.sm).pr(T.sp.sm).gap(T.sp.xxs).items_center().bg(t.chrome).border_t_1().border_color(t.border)
       .when(Boolean(KS(this).fh), (el) => el.track_focus(KS(this).fh)).key_context("HvStatus").on_key_down((e, cx) => this.key(e, cx))
-      .on_size_change(measure("status"))
+      // The status bar spans the window: its width is the window's, which folds the side panels when narrow.
+      .on_size_change((size) => { measure("status")(size); const w = Math.round(size.width); if (Math.abs(w - (Number(shared("mp.winW")) || 0)) >= 8) setShared("mp.winW", w); })
       .children(items.filter((x) => x.side === "l").map(cell))
       .child(div().flex_1().min_w(0))
       .children(items.filter((x) => x.side === "r").map(cell));

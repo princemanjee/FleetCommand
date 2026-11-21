@@ -205,3 +205,23 @@ describe("a new fleetctl recorded while the old one failed (task 154)", () => {
     resetReadTextFileHandler();
   });
 });
+
+describe("a narrow window (task 154)", () => {
+  it("folds the chat, then the explorer, so the page keeps its width; a wide window keeps both open", async () => {
+    const tb = await import(
+      pathToFileURL(joinPath(p, modDir, "toolbar.js")).href
+    );
+    const open = { left: "open", right: "open" };
+    expect(tb.fitPanels(open, 1280)).toEqual(open);
+    // 640 px (half the window): 268 + 380 left the page nothing.
+    expect(tb.fitPanels(open, 640)).toEqual({ left: "rail", right: "rail" });
+    // In between, the chat folds first.
+    expect(tb.fitPanels(open, 900)).toEqual({ left: "open", right: "rail" });
+    // A hidden chat stays hidden; an unknown width changes nothing.
+    expect(tb.fitPanels({ left: "open", right: "hidden" }, 760)).toEqual({
+      left: "open",
+      right: "hidden",
+    });
+    expect(tb.fitPanels(open, 0)).toEqual(open);
+  });
+});
