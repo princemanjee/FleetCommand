@@ -80,6 +80,7 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
       pathToFileURL(joinPath(p, modDir, "decisions.js")).href
     )) as {
       build: (ps: unknown[]) => {
+        project: string;
         waiting: number;
         plan: unknown[];
         review: { x: { id: string } }[];
@@ -87,8 +88,9 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
     };
     const groups = mod.build([
       {
-        name: "repo",
-        path: "/nowhere/repo",
+        // A name no other test uses: the module is shared with decisions.test.ts, whose bearings it still holds.
+        name: "t166-review-only",
+        path: "/nowhere/t166-review-only",
         agents: [],
         tasks: [
           { id: "T1", title: "a choice", status: "blocked" },
@@ -97,10 +99,10 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
         ],
       },
     ]);
-    expect(groups).toHaveLength(1);
-    expect(groups[0]?.plan).toHaveLength(1);
-    expect(groups[0]?.review.map((r) => r.x.id)).toEqual(["T2"]);
-    expect(groups[0]?.waiting).toBe(2);
+    const g = groups.find((x) => x.project === "t166-review-only");
+    expect(g?.plan).toHaveLength(1);
+    expect(g?.review.map((r) => r.x.id)).toEqual(["T2"]);
+    expect(g?.waiting).toBe(2);
   });
 });
 
