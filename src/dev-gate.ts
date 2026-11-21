@@ -39,7 +39,7 @@ import { runGate5Command } from "./dev-gate5.ts";
 import { runZeroTokenCommand } from "./zero-token.ts";
 
 export const GATE_USAGE =
-  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 3 [--mod <folder>]\n       fleetctl dev gate 4\n       fleetctl dev gate 5";
+  "Usage: fleetctl dev gate 1 [--class <ship class>]\n       fleetctl dev gate 2 [--window <seconds>]\n       fleetctl dev gate 3 [--mod <folder>]\n       fleetctl dev gate 4\n       fleetctl dev gate 5 [--shot <folder>]";
 
 export const TASK = "E1.F1.S1.T1";
 export const SHIP = "E1.F1.S1";

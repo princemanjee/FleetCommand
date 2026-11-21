@@ -10,7 +10,9 @@
 // fake on a local port, `gh` is a stateful fake program, and the migration Sectors are stand-in
 // agent environments (a fake program, a free-disk figure and a memory secret store).
 // The panels are checked through the data they draw from (the same `fleetctl` commands and
-// arguments the FleetView screens run); no screenshot of the open window is taken.
+// arguments the FleetView screens run). `--shot <folder>` adds a ninth step that opens the real
+// window in a Herdr home of its own against a private core, shows each panel on the first fleet,
+// requires that the window reports no error, and saves one screenshot per panel in the folder.
 // A PASS line names no machine-specific path. Standard library only; paths go through ./paths.ts.
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -25,18 +27,30 @@ import {
 } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
+import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AlertCommand, handleRecord } from "./alerts.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { commission } from "./commission.ts";
-import { firstLine, selfCommand } from "./dev-gate.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import {
+  firstLine,
+  type GateCore,
+  selfCommand,
+  startCore,
+} from "./dev-gate.ts";
+import {
+  defaultFleetSettings,
+  listSpacedocks,
+  readFleetSettings,
+  writeFleetSettings,
+} from "./fleet-home.ts";
 import { extractFleetFlag, runInFleet } from "./fleets.ts";
 import type { HcSession } from "./herdr/transport.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { type AgentEnv, localEndpoint, runMigrate } from "./migrate.ts";
 import type { MemoryAgentEnv } from "./migrate-memory.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import { findHerdrApp, runInstallCommand } from "./install.ts";
+import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { addItem, type Plan, readPlan } from "./plan-store.ts";
 import { main } from "./cli.ts";
 import { verifyItem } from "./pr-verify.ts";
@@ -52,7 +66,158 @@ import type { Exec } from "./verify-sectors.ts";
 import { getVersion } from "./version.ts";
 import { runWatcher } from "./watcher.ts";
 
-export const GATE5_USAGE = "Usage: fleetctl dev gate 5";
+export const GATE5_USAGE = "Usage: fleetctl dev gate 5 [--shot <folder>]";
+
+/** The panels the `--shot` step shows, in order: the screenshot's name and the FleetView command that opens it. */
+export function gate5Panels(
+  spacedock: string,
+): { name: string; command: string }[] {
+  return [
+    { name: "topology", command: "fleet-view.topology" },
+    { name: "board", command: `fleet-view.go:project:${spacedock}@board` },
+    { name: "spend", command: "fleet-view.spend" },
+    { name: "decisions", command: "fleet-view.decisions" },
+    {
+      name: "pull-requests",
+      command: `fleet-view.go:project:${spacedock}@prs`,
+    },
+  ];
+}
+
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * Open the real window on one fleet and save a screenshot of each panel. The window gets a Herdr
+ * home of its own and a private core, so the window and the core in use are never reached. Throws
+ * with the reason when a program is missing, the window reports an error or a picture is not saved.
+ */
+export async function shootGate5Window(o: {
+  fleetHome: string;
+  spacedock: string;
+  shotDir: string;
+}): Promise<string[]> {
+  const hc = resolveProgram("hc", {
+    platform: PLAT.platform,
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile(PLAT.platform),
+  });
+  if (hc === undefined)
+    throw new Error("no hc program on PATH: install herdr-core");
+  const app = findHerdrApp({ includeDefault: true });
+  if (app === undefined)
+    throw new Error(
+      "no herdr-app program: set HERDR_APP_PATH or install herdr-app",
+    );
+  mkdirSync(o.shotDir, { recursive: true });
+  // A short path: the window's socket lives in its home, and macOS sockets allow 104 bytes.
+  const appHome = mkdtempSync(
+    p(PLAT.platform === "win32" ? tmpdir() : "/tmp", "fg5-"),
+  );
+  let core: GateCore | undefined;
+  let kid: ReturnType<typeof spawn> | undefined;
+  let env: Record<string, string | undefined> = {};
+  const run = (args: string[], timeout = 30_000) =>
+    spawnSync(app, args, { env, encoding: "utf8", windowsHide: true, timeout });
+  const status = (): { layout?: string; errors?: string[] } | undefined => {
+    const r = run(["status"]);
+    if (r.status !== 0) return undefined;
+    try {
+      return JSON.parse(r.stdout ?? "");
+    } catch {
+      return undefined;
+    }
+  };
+  try {
+    core = startCore(hc, o.fleetHome);
+    env = { ...core.env, HERDR_APP_HOME: appHome };
+    delete env.HERDR_APP_PATH;
+    const lines: string[] = [];
+    const installed = runInstallCommand(["ui"], {
+      out: (l) => lines.push(l),
+      err: (l) => lines.push(l),
+      herdrHome: appHome,
+      env,
+      srcDir: import.meta.dir,
+      execPath: process.execPath,
+      ask: () => false,
+    });
+    if (installed !== 0)
+      throw new Error(
+        `fleetctl install ui failed: ${firstLine(lines.join("\n"))}`,
+      );
+    // A new Herdr home opens its welcome over the window, and no command closes it: say it was read.
+    writeFileSync(
+      p(appHome, "shared.json"),
+      JSON.stringify({ "frame.welcomed": "finished" }),
+    );
+    kid = spawn(app, [], { env, stdio: "ignore", detached: true });
+    kid.on("error", () => {});
+    kid.unref();
+
+    const limit = 60_000 * gateSlack();
+    let up = Date.now();
+    while (status() === undefined) {
+      if (Date.now() - up > limit) throw new Error("the window did not open");
+      await sleep(500);
+    }
+    if (run(["do", "layout.switch", "--name", "fleet-view"]).status !== 0)
+      throw new Error("the window did not switch to the fleet-view layout");
+    up = Date.now();
+    while (status()?.layout !== "fleet-view") {
+      if (Date.now() - up > limit)
+        throw new Error("the fleet-view layout did not show");
+      await sleep(400);
+    }
+
+    const saved: string[] = [];
+    for (const panel of gate5Panels(o.spacedock)) {
+      const r = run(["do", panel.command]);
+      if (r.status !== 0)
+        throw new Error(
+          `the ${panel.name} panel did not open: ${firstLine(`${r.stderr}${r.stdout}`)}`,
+        );
+      // The panel reads its data from fleetctl after it opens; an error shows in the window's status.
+      await sleep(3_000);
+      const s = status();
+      if (s === undefined)
+        throw new Error(
+          `the window stopped answering on the ${panel.name} panel`,
+        );
+      if ((s.errors ?? []).length > 0)
+        throw new Error(
+          `the window reports an error on the ${panel.name} panel: ${firstLine((s.errors ?? []).join("; "))}`,
+        );
+      const file = p(o.shotDir, `gate5-${panel.name}.png`);
+      rmSync(file, { force: true });
+      const shot = run(["shot", file]);
+      const bytes = existsSync(file) ? readFileSync(file) : undefined;
+      if (
+        shot.status !== 0 ||
+        bytes === undefined ||
+        bytes.length < 2_000 ||
+        !PNG_MAGIC.every((b, i) => bytes[i] === b)
+      )
+        throw new Error(`no screenshot of the ${panel.name} panel was saved`);
+      saved.push(file);
+    }
+    return saved;
+  } finally {
+    if (kid !== undefined) {
+      run(["do", "app.quit"], 15_000);
+      try {
+        if (kid.pid !== undefined) process.kill(kid.pid, "SIGTERM");
+      } catch {
+        // already gone
+      }
+    }
+    core?.stop();
+    try {
+      rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
+    } catch {
+      // the temporary home is left for system cleanup
+    }
+  }
+}
 
 const PLAT = { platform: process.platform as Platform };
 const PLANET = "P1";
@@ -332,6 +497,8 @@ function migrationSector(
 
 export async function runGate5(o: {
   out: (line: string) => void;
+  /** Also open the real window and save a screenshot of each panel in this folder. */
+  shotDir?: string;
 }): Promise<number> {
   const root = realpathSync(mkdtempSync(p(tmpdir(), "fc-g5-")));
   const homeA = p(root, "fleet-a");
@@ -995,6 +1162,33 @@ export async function runGate5(o: {
         clean(repoP);
       },
     );
+
+    if (o.shotDir !== undefined) {
+      const shotDir = o.shotDir;
+      await step(
+        "window",
+        "the open window shows the topology, board, spend, decisions and pull request panels with no error, and a screenshot of each is saved",
+        async () => {
+          // The window's fleetctl reads the service address from the fleet's settings: name the
+          // stand-in there, or the Spend panel would ask the service this machine really runs.
+          writeFleetSettings(homeA, {
+            ...(readFleetSettings(homeA) ?? defaultFleetSettings()),
+            starfleet_command: gwA,
+          });
+          const saved = await shootGate5Window({
+            fleetHome: homeA,
+            spacedock:
+              listSpacedocks({ fleetHome: homeA, home: userHome })[0]?.name ??
+              "alpha",
+            shotDir,
+          });
+          check(
+            saved.length === gate5Panels("x").length,
+            "a panel has no screenshot",
+          );
+        },
+      );
+    }
   } finally {
     for (const s of servers) {
       s.closeAllConnections();
@@ -1023,12 +1217,15 @@ export async function runGate5Command(
   args: string[],
   o: { out: (line: string) => void; err: (line: string) => void },
 ): Promise<number> {
-  if (args.length > 0) {
+  let shotDir: string | undefined;
+  if (args.length === 2 && args[0] === "--shot" && args[1] !== "")
+    shotDir = resolvePath(args[1] as string);
+  else if (args.length > 0) {
     o.err(GATE5_USAGE);
     return 1;
   }
   try {
-    return await runGate5({ out: o.out });
+    return await runGate5({ out: o.out, shotDir });
   } catch (e) {
     o.err(`fleetctl dev gate: ${e instanceof Error ? e.message : String(e)}`);
     return 1;

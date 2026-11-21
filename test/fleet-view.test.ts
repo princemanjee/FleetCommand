@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { checkMod, findHerdrApp } from "../src/install.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
   type ExecResult,
@@ -660,30 +661,24 @@ describe("fleet-view layout and mod", () => {
     expect(noCore.err.length).toBeGreaterThan(0);
   });
 
-  it("herdr-app check passes when herdr-app executable is found", () => {
-    const candidates = [
-      process.env.HERDR_APP_PATH,
-      process.env.LOCALAPPDATA
-        ? joinPath(
-            p,
-            process.env.LOCALAPPDATA,
-            "Programs",
-            "herdr-app",
-            "herdr-app.exe",
-          )
-        : undefined,
-      "/Applications/herdr-app.app/Contents/MacOS/herdr-app",
-      "herdr-app",
-    ].filter(Boolean) as string[];
-
-    const herdrBin = candidates.find((cand) => existsSync(cand)) ?? null;
-    if (herdrBin) {
-      const res = spawnSync(herdrBin, ["check", modDir], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        timeout: 30000,
+  it("herdr-app check passes on mods/fleet-view where herdr-app is installed", () => {
+    // The same finder `fleetctl install ui` uses, so the check runs wherever the app is installed
+    // (on macOS it is ~/.local/bin/herdr-app or Herdr.app, which a fixed list of paths missed).
+    const program = findHerdrApp({ includeDefault: true });
+    if (program === undefined) {
+      console.log("skip: herdr-app is not installed on this machine");
+      return;
+    }
+    // A Herdr home of its own: the check runs the mod's init for real.
+    const home = mkdtempSync(joinPath(p, tmpdir(), "fc-fv-check-"));
+    try {
+      const r = checkMod(program, modDir, {
+        env: { ...process.env, HERDR_APP_HOME: home },
       });
-      expect(res.status).toBe(0);
+      expect(r.lines.join("\n")).toContain("check passed");
+      expect(r.code).toBe(0);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
     }
   });
 
