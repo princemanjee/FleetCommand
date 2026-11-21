@@ -51,12 +51,15 @@ export function within(folder: string, root: string): boolean {
   return f === r || f.startsWith(r.endsWith("/") ? r : `${r}/`);
 }
 
-/** A program that reports what it does (OSC 7501) with an app name, or a dispatched one, is an agent. */
+/** A program that reports what it does (OSC 7501), or a dispatched one, is an agent. */
 export function isAgentTerminal(t: Terminal): boolean {
   if (!t || t.state !== "live") return false;
   const labels = t.labels ?? {};
   if (labels["fleet.role"]) return true;
-  return Boolean(t.status && typeof t.status.app === "string" && t.status.app);
+  // herdr-core: a plain program reports no status at all; a harness reports one (OSC 7501).
+  return Boolean(
+    t.status && typeof t.status.state === "string" && t.status.state,
+  );
 }
 
 const machineOf = (address: string) =>
@@ -100,7 +103,7 @@ export function agentTerminals(
       address,
       machine,
       name: t.name ?? null,
-      app: t.status?.app ?? labels["fleet.class"] ?? null,
+      app: t.status?.app ?? labels["fleet.class"] ?? t.foreground?.name ?? null,
       state: t.status?.state ?? "unknown",
       msg: t.status?.msg ?? null,
       folder,
