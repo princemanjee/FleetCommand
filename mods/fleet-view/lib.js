@@ -44,8 +44,13 @@ export function primeFleetctl(now = Date.now()) {
   FB.at = now;
   FB.p = readTextFile(fleetctlFile()).then((t) => {
     const c = parseFleetctlFile(t);
+    const changed = FB.read && ((c?.command ?? null) !== FB.command || JSON.stringify(c?.args ?? []) !== JSON.stringify(FB.args));
     FB.command = c?.command ?? null;
     FB.args = c?.args ?? [];
+    // Another program was recorded (a new install or upgrade): the last program's error no longer holds, and
+    // the screens read again now rather than at their next refresh (task 154: the banner named the new
+    // program with the old one's error for two minutes).
+    if (changed) { FB.problem = null; storeChanged(); }
   }).catch(() => {}).finally(() => { FB.read = true; });
   return FB.p;
 }

@@ -7,7 +7,9 @@ import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
   type ExecResult,
+  resetReadTextFileHandler,
   resetSharedStore,
+  setReadTextFileHandler,
   sharedStore,
   resetWindowState,
   setAgentsList,
@@ -181,5 +183,25 @@ describe("two copies of one screen, one per layout (task 154)", () => {
     (globalThis as { __fvBuildNow?: unknown }).__fvBuildNow = {};
     for (const t of timers) t.fn(cx);
     expect(timers.map((t) => t.cancelled)).toEqual(timers.map(() => true));
+  });
+});
+
+describe("a new fleetctl recorded while the old one failed (task 154)", () => {
+  it("drops the old error once the file names another program", async () => {
+    const lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    let file = JSON.stringify({ command: "/bin/fleetctl-missing", args: [] });
+    setReadTextFileHandler(async () => file);
+    lib.resetFleetctl();
+    await lib.primeFleetctl(1);
+    lib.noteFleetctl(new Error("cannot run /bin/fleetctl-missing"));
+    expect(lib.fleetctlProblem()).not.toBeNull();
+    // The same file read again keeps the error; a file naming another program drops it.
+    await lib.primeFleetctl(20000);
+    expect(lib.fleetctlProblem()).not.toBeNull();
+    file = JSON.stringify({ command: "/bin/fleetctl", args: [] });
+    await lib.primeFleetctl(40000);
+    expect(lib.fleetctlProblem()).toBeNull();
+    expect(lib.fleetctlBin()).toBe("/bin/fleetctl");
+    resetReadTextFileHandler();
   });
 });
