@@ -8,17 +8,37 @@ import { PlanError } from "./plan-store.ts";
 import { resumeShip, ShieldError } from "./shield.ts";
 import { mergeTask } from "./ship-merge.ts";
 import { shipReport, ShipReportError } from "./ship-report.ts";
-import { launchShip, listShips, ShipError } from "./ship.ts";
+import { launchShip, listShips, ShipError, type ShipSummary } from "./ship.ts";
 import { landShip, signOffShip } from "./ship-land.ts";
 
 const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--captain] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]
-       fleetctl ship show <sprint-id> [--repo <path>]
+       fleetctl ship show <sprint-id> [--json] [--repo <path>]
        fleetctl ship merge <task> [--repo <path>]
        fleetctl ship signoff <sprint-id> <the Fleet Admiral's words> [--repo <path>]
        fleetctl ship land <sprint-id> [--repo <path>]
        fleetctl ship report <state> <line> [--ship <sprint-id>] [--key <slug>]
        fleetctl ship resume <sprint-id> [--budget <usd>] [--daily <usd>] [--weekly <usd>] [--monthly <usd>] [--url <address>] [--force] [--repo <path>] [--json]`;
+
+/** One readable line for a Ship: id, status, class, commanding officer, branch, active Commanders, hold. */
+export function describeShip(s: ShipSummary): string {
+  const co = s.commanding_officer;
+  const officer =
+    co.task !== undefined ? `${co.rank} (${co.task})` : String(co.rank);
+  const parts = [
+    `${s.sprint}  ${s.status ?? "not in the plan"}`,
+    `class ${s.ship_class}`,
+    `led by ${officer}`,
+    `branch ${s.branch}${s.head !== undefined ? ` at ${s.head.slice(0, 7)}` : ""}`,
+    s.active_commanders.length === 0
+      ? "no Commanders at work"
+      : `Commanders: ${s.active_commanders.join(", ")}`,
+  ];
+  if (s.held !== undefined)
+    parts.push(`held since ${s.held.since}: ${s.held.cause}`);
+  if (s.hold !== undefined) parts.push("held: budget shield reached");
+  return parts.join("; ");
+}
 
 interface Io {
   out: (line: string) => void;
@@ -180,19 +200,21 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
       return 0;
     }
     if (sub === "ls" || sub === "show") {
-      const p = parse(rest, ["repo"], sub === "ls" ? ["json"] : []);
+      const p = parse(rest, ["repo"], ["json"]);
       if (p.positional.length !== (sub === "ls" ? 0 : 1))
         throw new ShipError(USAGE);
       const { ships, problems } = listShips(p.repo, { home });
       for (const m of problems) io.err(`fleetctl ship: ${m}`);
       if (sub === "ls") {
-        io.out(JSON.stringify(ships));
+        if (p.flags.has("json")) io.out(JSON.stringify(ships));
+        else if (ships.length === 0) io.out("no Ships launched");
+        else for (const s of ships) io.out(describeShip(s));
         return problems.length > 0 ? 1 : 0;
       }
       const one = ships.find((s) => s.sprint === p.positional[0]);
       if (one === undefined)
         throw new ShipError(`Ship ${p.positional[0]} is not launched`);
-      io.out(JSON.stringify(one));
+      io.out(p.flags.has("json") ? JSON.stringify(one) : describeShip(one));
       return 0;
     }
     throw new ShipError(USAGE);

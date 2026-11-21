@@ -140,7 +140,7 @@ const groupOf = (it) => (it.kind === "task" ? it.status : it.kind);
 function refresh(cx) {
   S.loading = true;
   cx.spawn(async (cx) => {
-    try { const r = await loadMailbox(); S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); } catch {}
+    try { const r = await loadMailbox(); S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; } catch { S.failed = true; }
     S.at = now(); S.loading = false;
     cx.notify();
   });
@@ -339,6 +339,8 @@ function navItem(it) {
 export function mailboxView(ws, t, cx) {
   if (!S.loading && now() - S.at > 3000) refresh(cx);
   const openN = countOpen();
+  // The header and the sidebar badge say what this list says: one count, from the list that is shown.
+  if (S.at > 0 && !S.failed) publishCount(openN);
   const snoozedN = S.items.filter((x) => !isDone(x) && snoozedUntil(x)).length;
   const doneN = S.items.filter(isDone).length;
   const match = (x) => (S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));

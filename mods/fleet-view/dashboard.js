@@ -37,29 +37,37 @@ const S = {
 };
 
 // ------------------------------------------------------------ data
-async function load() {
-  const out = [];
-  for (const p0 of await listAllProjects()) {
+// The spacedock list comes first and the screen shows it at once; each project's tasks and events are
+// filled in as they arrive, so a slow fleetctl shows a partly filled dashboard, never a blank one.
+async function load(onPartial) {
+  const list = await listAllProjects();
+  const out = list.map((p0) => ({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: [], events: [] }));
+  onPartial?.(out.slice());
+  await Promise.all(list.map(async (p0, i) => {
     const full = await loadProject(p0.slug).catch(() => null);
     const since = Date.now() - 31 * DAY;
     const events = arr(await loadEvents(p0.slug).catch(() => [])).filter((e) => ms(e.ts) >= since).map((e) => ({ ts: e.ts }));
-    out.push({ ...(full ?? {}), ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(full?.tasks), events });
-  }
+    out[i] = { ...(full ?? {}), ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(full?.tasks), events };
+    onPartial?.(out.slice());
+  }));
   return out;
 }
 function refresh(cx) {
   S.loading = Date.now();
   cx.spawn(async (cx) => {
+    const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
     try {
-      S.projects = await load();
-      S.machines = await loadMachines();
+      S.projects = await load((part) => { S.projects = part; stamp(); });
+    } catch {}
+    try { S.machines = await loadMachines(); } catch {}
+    try {
       const mb = await loadMailbox(); // same items as the Mailbox: questions, approvals, blocked and review tasks
       S.mail = needsYouItems(mb.items, mb.done);
       S.blockedReview = blockedReviewCounts(mb.items, mb.done);
       publishCount(needsYouCount(mb.items, mb.done));
     } catch {}
-    S.at = Date.now(); S.loading = 0;
-    cx.notify();
+    S.loading = 0;
+    stamp();
   });
 }
 

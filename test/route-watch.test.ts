@@ -205,7 +205,7 @@ describe("StarFleet Command goes down and comes back", () => {
     const out: string[] = [];
     process.env.FLEET_HOME = home;
     await main(
-      ["ship", "ls", "--repo", repo],
+      ["ship", "ls", "--json", "--repo", repo],
       (l) => out.push(l),
       () => {},
     );

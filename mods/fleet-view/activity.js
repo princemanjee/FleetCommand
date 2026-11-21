@@ -16,10 +16,11 @@ import { exec, appHome, agents, window as win } from "herdr";
 import * as fs from "fs/promises";
 import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome } from "./lib.js";
 import { demoActivity } from "./demo.js";
+import { briefOf, stripPasted } from "./counts.js";
 
 // VER 2 rebuilds every cache once, so sessions stored as "unknown" are read again with the
 // firstmate branch rule below (claudeLine).
-const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 2;
+const MAX_ITEMS = 2000, KEEP_DAYS = 400, SHORT_DAYS = 60, CAP = 6 * 1024 * 1024, VER = 3;
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/${MOD}/.gen`;
 const normDir = (p) => String(p ?? "").replace(/\\/g, "/").replace(/^\/([a-zA-Z])\//, (_m, d) => `${d.toUpperCase()}:/`).replace(/\/+$/, "");
 const A = (globalThis.__fvActivity ??= { P: {}, seen: null, busy: 0, lastFull: 0, polls: 0, err: null, ver: 0, savedAt: {}, dirty: {}, dirs: {}, agents: {} });
@@ -40,6 +41,9 @@ const SEARCH_RX = /^(rg|grep|egrep|findstr|select-string|sls|fd|find|ag|ack)\b/i
 const READ_RX = /^(cat|head|tail|less|more|nl|bat|type|get-content|gc)\b|^sed\s+-n\b/i;
 // The start prompt (lib.js startAgent) reads as "Session started: <goal>".
 function promptLabel(text) {
+  const brief = briefOf(text);
+  if (brief) return clip(`Session started: ${brief.kind} Task ${brief.task}`, 120);
+  text = stripPasted(text);
   if (!AGENT_RX.test(text)) return clip(text, 120);
   const goal = text.match(/Task from the human:\s*([\s\S]+)$/)?.[1];
   return clip(goal ? `Session started: ${goal}` : "Session started", 120);
@@ -238,7 +242,7 @@ function claudeLine(P, f, j) {
     const c = j.message.content;
     if (typeof c === "string" || (Array.isArray(c) && c.some((b) => b?.type === "text"))) {
       const text = typeof c === "string" ? c : c.filter((b) => b?.type === "text").map((b) => b.text).join("\n");
-      if (!f.agent && !j.isSidechain) { const m = text.match(AGENT_RX); if (m) f.agent = m[1]; }
+      if (!f.agent && !j.isSidechain) { const m = text.match(AGENT_RX); if (m) f.agent = m[1]; else { const b = briefOf(text); if (b) f.agent = b.agent; } }
       if (j.isMeta || j.isCompactSummary || j.isSidechain) return;
       const cmd = text.match(/<command-name>([^<]+)<\/command-name>(?:[\s\S]*?<command-args>([^<]*)<\/command-args>)?/);
       if (cmd) { if (!/^\/?(clear|exit)$/.test(cmd[1].trim())) push(P, f, { t, k: "prompt", l: clip(`${cmd[1].trim()} ${cmd[2] ?? ""}`, 100) }); return; }
@@ -302,7 +306,7 @@ function codexLine(P, f, j) {
       case "message": {
         if (p.role !== "user") return;
         const text = textOf(p.content);
-        if (!f.agent) { const m = text.match(AGENT_RX); if (m) f.agent = m[1]; }
+        if (!f.agent) { const m = text.match(AGENT_RX); if (m) f.agent = m[1]; else { const b = briefOf(text); if (b) f.agent = b.agent; } }
         return;
       }
       case "function_call": startTool(P, f, t, codexTool(p.name, p.arguments), p.call_id, codexToolName(p.name, p.arguments)); return;
@@ -323,7 +327,7 @@ function codexLine(P, f, j) {
     switch (p.type) {
       case "user_message": {
         const text = String(p.message ?? "");
-        if (!f.agent) { const m = text.match(AGENT_RX); if (m) f.agent = m[1]; }
+        if (!f.agent) { const m = text.match(AGENT_RX); if (m) f.agent = m[1]; else { const b = briefOf(text); if (b) f.agent = b.agent; } }
         if (text.trim()) f.lastPrompt = push(P, f, { t, k: "prompt", l: promptLabel(text) });
         return;
       }
