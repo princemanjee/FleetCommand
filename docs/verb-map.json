@@ -244,15 +244,6 @@
       "note": "the Spend and usage view (plan task 95): one day of StarFleet Command spend, each Ship's shield, and Claude Code and Codex usage from the session logs; hp() runs fleetctl directly, so the legacy case only refuses"
     },
     {
-      "hp": "stats",
-      "args": "",
-      "hpOutput": "text: cpu%|ram_used|ram_total|disk_used|disk_total (bytes)",
-      "fleetctl": "fleetctl stats --json --path <home folder>",
-      "output": "json: { cpu, ram_used, ram_total, disk_used, disk_total }",
-      "status": "planned",
-      "note": "the machine numbers of the status bar; for this machine, or a sector through exec"
-    },
-    {
       "hp": "task add",
       "args": "",
       "hpOutput": "text: #<id> (with the routed owner when --for auto or an epic lead)",
