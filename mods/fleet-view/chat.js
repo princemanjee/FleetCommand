@@ -363,7 +363,7 @@ export class Chat {
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on
   // one line, consecutive messages from the same sender grouped under it; task and command events and
   // system notes are single dim lines aligned to the message text (no cards).
-  item(t, e, i, prev) {
+  item(t, e, i, prev, list = []) {
     const p = this.project;
     const TEXT_X = 16 + 20 + 8; // left edge of message text: px + avatar + gap
     if (e.type === "system") {
@@ -388,6 +388,8 @@ export class Chat {
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
     const askedMe = !mine && e.to === "ty";
+    // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
+    const answered = askedMe && list.slice(i + 1).some((x) => (x.from === "ty" && x.to === e.from) || (e.approvalId != null && x.answers === e.approvalId));
     const listKb = Boolean(KC(this).fh?.is_focused?.());
     const kbSel = listKb && this.selMsg === i && this.hoverMsg == null;
     // Key hints (A R W) while the row is hovered or keyboard-selected.
@@ -427,7 +429,7 @@ export class Chat {
           .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
         .child(div().text_size(T.text.xs).line_height(`${T.lh.sm}px`).whitespace_normal().text_color(t.foreground).child(e.text))
         // A question to you: answer with one click.
-        .when(askedMe, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
+        .when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
           .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key))))))
       // Hover: reply straight to the sender (icon button, top right of the row).
       .when(hovered && !mine, (el) => el.child(h_flex().absolute().top(grouped ? 0 : 8).right(12).child(
@@ -597,7 +599,7 @@ export class Chat {
           .child(isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
         .when(!p, (el) => el.child(this.picker(t)))
-        .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1]))))))
+        .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
       .when(Boolean(p), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(`Replying to ${this.replyTo.from}: ${this.replyTo.text}`))
