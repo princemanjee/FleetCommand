@@ -72,7 +72,7 @@ export const hasViewSearch = (v) => v.kind === "project" && v.tab === "tasks";
 export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
-    try { msInput(); } catch {} // the Machines search field, same reason
+    try { msInput(this); } catch {} // the Machines search field, same reason
     this.project = null;
     this.events = [];
     this.machines = [];

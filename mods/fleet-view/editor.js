@@ -67,10 +67,27 @@ async function locateUnix(names) {
 }
 
 // Everything that differs between a real machine (ssh) and demo mode (local sample repo).
+// How the editor reaches a machine Herdr connects (not one in Fleet-View's SSH list), set when it opens (task 166):
+// this computer is edited in place, another Herdr machine over the SSH login Herdr itself uses (its "user@host").
+const REACH = new Map();
+async function learnReach(vm) {
+  const m = (await loadMachines().catch(() => [])).find((x) => x.name === vm);
+  const reach = reachFor(m);
+  if (reach) REACH.set(vm, reach); else REACH.delete(vm);
+  return m;
+}
+export function reachFor(m) {
+  if (!m?.herdr) return null;
+  if (m.local) return { local: true, host: null };
+  const target = String(m.target ?? (m.user && m.host ? `${m.user}@${m.host}` : ""));
+  return target ? { local: false, host: target } : null;
+}
+const c2 = (vm) => ctxFor(vm);
 function ctxFor(vm) {
   const d = demo();
+  const reach = d ? null : REACH.get(vm) ?? null;
   return {
-    vm, demo: d,
+    vm, demo: d, local: Boolean(reach?.local), host: reach?.host ?? sshAlias(vm), herdrOn: reach && !reach.local ? vm : null,
     name: `${d ? "edd" : "ed"}-${slug(vm)}`.slice(0, 32),
     pipe: nvimListenAddress(hostOs(), `${d ? "demo-" : ""}${slug(vm)}`),
     state: `${fleetHome()}/editor/${safe(vm)}${d ? ".demo" : ""}.json`,
@@ -158,7 +175,8 @@ async function ensureShell(c) {
   let t = await liveTerm(c.shell);
   if (t) return t.address;
   await hc(["rm", c.shell]).catch(() => {});
-  const argv = c.demo ? ["--cwd", String(c.root)] : ["--", "ssh", sshAlias(c.vm)];
+  // Demo: a shell in the workspace; this computer: a shell here; a Herdr machine: that machine's own shell; else SSH.
+  const argv = c.demo ? ["--cwd", String(c.root)] : c.local ? ["--cwd", String(home())] : c.herdrOn ? ["--on", c.herdrOn] : ["--", "ssh", c.host];
   const r = await hc(["run", "--bg", "--json", "--name", c.shell, "--no-parent", "--outlive-parent", ...argv]).catch(() => ({ stdout: "" }));
   t = parseJson(r.stdout);
   return t?.address ?? null;
@@ -174,11 +192,10 @@ export async function openEditor(vm) {
       label: c.demo ? `Preparing the demo workspace for ${vm}…` : `Opening the editor on ${vm}…` });
     await bindBlocks([barBlock(vm), emptyBlock()], { gap: 8 });
     if (!c.demo) {
-      const m = (await loadMachines().catch(() => [])).find((x) => x.name === vm);
-      if (m?.herdr) {
+      const m = await learnReach(vm);
+      if (m?.herdr && !REACH.has(vm)) {
         setShared("mp.vmterm", { vm, state: "error", editor: true, noRetry: true, at: Date.now(),
-          err: m.local ? "This is this computer: the editor works over SSH to the machines in Fleet-View's list. Open your files here with any local editor."
-            : `${vm} is connected through Herdr, not through Fleet-View's SSH list, so the editor (nvim over SSH) cannot reach it. Open a Herdr space on ${vm} for a terminal there, or add it with Add Machine (host and user) to use the editor.` });
+          err: `Herdr gives no SSH login for ${vm}, so the editor (nvim over SSH) cannot reach it. Open a Herdr space on ${vm} for a terminal there, or add it with Add Machine (host and user) to use the editor.` });
         return;
       }
     }
@@ -186,6 +203,7 @@ export async function openEditor(vm) {
     if (!tools.nvim) {
       setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, at: Date.now(),
         err: c.demo ? "Neovim is not installed on this computer. Install it once (with Git and ripgrep); the demo opens a sample project in it."
+          : c2(vm).local ? "Neovim is not installed on this computer. Install it once (with Git and ripgrep); it edits this computer's files."
           : "Neovim is not installed on this computer. Install it once (with Git and ripgrep); it edits the machine's files over SSH." });
       return;
     }
@@ -199,26 +217,27 @@ export async function openEditor(vm) {
     // A socket file left by an earlier editor makes nvim refuse its address (a Windows pipe vanishes with its owner).
     if (hostOs() !== "windows") await fs.rm(c.pipe, { force: true }).catch(() => {});
     const vars = [
-      c.demo ? "let g:hv_local=1" : `let g:hv_host=${vimStr(sshAlias(vm))}`,
+      c2(vm).demo || c2(vm).local ? "let g:hv_local=1" : `let g:hv_host=${vimStr(c2(vm).host)}`,
       `let g:hv_name=${vimStr(vm)}`,
       `let g:hv_state=${vimStr(c.state)}`,
       tools.rg ? `let g:hv_rg=${vimStr(tools.rg)}` : null,
       tools.fd ? `let g:hv_fd=${vimStr(tools.fd)}` : null,
       `set background=${isLight(theme()) ? "light" : "dark"}`,
     ].filter(Boolean).join(" | ");
-    const cwd = c.demo ? ["--cwd", String(c.root)] : [];
+    const cwd = c.demo ? ["--cwd", String(c.root)] : c2(vm).local ? ["--cwd", String(home())] : [];
     const r = await hc(["run", "--bg", "--json", "--name", c.name, "--no-parent", "--outlive-parent", ...cwd, "--",
       tools.nvim, "--listen", c.pipe, "-u", String(initPath()), "--cmd", vars]).catch((e) => ({ stdout: "", stderr: String(e) }));
     t = parseJson(r.stdout);
     if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, err: (r.stderr || "Could not start Neovim").trim(), at: Date.now() }); return; }
   }
   setShared("mp.vmterm", { vm, state: "live", editor: true, address: t.address, at: Date.now() });
-  const sh = termOpen(vm) ? await ensureShell(c) : null;
+  const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
   await blocks(vm, { terminal: t.address }, sh);
   run("pane.focus", { terminal: t.address });
 }
 
 export async function toggleTerminal(vm) {
+  if (!demo() && !REACH.has(vm)) await learnReach(vm);
   const c = ctxFor(vm);
   const next = !termOpen(vm);
   setShared("mp.edTerm", { ...(shared("mp.edTerm") ?? {}), [vm]: next });
