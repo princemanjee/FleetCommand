@@ -321,7 +321,9 @@ describe("Tokens & Access sharing and revoke (t156)", () => {
       'if (pos[0] === "secret" && pos[1] === "rm") pos[1] = "remove";',
     );
     expect(lib).not.toMatch(/"secret unshare",\s*\]\);/);
-    expect(lib).toContain('(a === "secret" && (b === "share" || b === "unshare"))');
+    expect(lib).toContain(
+      '(a === "secret" && (b === "share" || b === "unshare"))',
+    );
   });
 });
 
@@ -343,5 +345,14 @@ describe("New Secret hands the value over without standard input (t156)", () => 
     );
     expect(sw).not.toContain('hp(["secret", "set", name, "-"]');
     expect(sw).toContain('.replace(/^set /, "")');
+  });
+});
+
+describe("go:project:<name> (t156)", () => {
+  it("a spacedock named without its fleet opens that spacedock", () => {
+    const pal = src("palette.js");
+    expect(pal).toContain(
+      'if (kind === "project") gm[1] = cachedSpacedock(gm[1])?.slug ?? gm[1];',
+    );
   });
 });

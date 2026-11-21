@@ -15,7 +15,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
-  askFirstmateStart, engineHas,
+  askFirstmateStart, engineHas, cachedSpacedock,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -89,6 +89,9 @@ export function runCommand(c) {
   const gm = /^go:(?:project:(.+?)|vm:(.+?)|([a-z]+))(?:@([a-z]+))?$/.exec(String(c));
   if (gm) {
     const kind = gm[1] ? "project" : gm[2] ? "vm" : gm[3];
+    // A spacedock named without its fleet ("accept3" for "local:accept3") is the spacedock of that name, not a
+    // blank page under a slug nothing has.
+    if (kind === "project") gm[1] = cachedSpacedock(gm[1])?.slug ?? gm[1];
     setShared("mp.view", kind === "project" ? { kind, slug: gm[1], tab: gm[4] ?? "overview" } : kind === "vm" ? { kind, name: gm[2], tab: gm[4] ?? "overview" } : { kind, ...(gm[4] ? { tab: gm[4] } : {}), at: Date.now() });
     if (kind === "project") setShared("mp.project", gm[1]);
     showCenter("mp-view");
