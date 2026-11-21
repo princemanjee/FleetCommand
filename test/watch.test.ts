@@ -1,7 +1,9 @@
 // Plan task 48: `fleetctl watch`. Starting it twice leaves one process, and stopping and
 // restarting it loses no ledger record. Real watcher processes run against throwaway
 // repositories and a throwaway fleet home; HC_SESSION names a session that does not exist, so
-// the watcher never reaches a real core. The same command in PowerShell and zsh:
+// the watcher never reaches a real core. B26: every watcher this file starts is tracked, and
+// a stop is only believed once the watcher's pid is dead, on either system. The same command
+// in PowerShell and zsh:
 // bun test test/watch.test.ts
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
@@ -19,7 +21,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
 import { selfCommand } from "../src/dev-gate.ts";
 import { appendEvent } from "../src/ledger.ts";
+import { startWatcherBackground } from "../src/watch-cli.ts";
+import { processAlive, processEnd } from "../src/proc.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
+import { forgetBackground, trackBackground } from "./track-processes.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-watch-")));
 const fleetHome = join(base, "home");
@@ -90,6 +95,8 @@ describe("fleetctl watch", () => {
     const first = fleetctl("watch", "--background");
     expect(first.status).toBe(0);
     expect(first.stdout).toContain("started");
+    const firstPid = runningWatcher(paths)?.pid as number;
+    trackBackground(firstPid, "the watcher the first stop ends");
     const second = fleetctl("watch", "--background");
     expect(second.status).toBe(0);
     expect(second.stdout).toContain("already running");
@@ -109,21 +116,49 @@ describe("fleetctl watch", () => {
     // Stop, write while it is down, restart: nothing lost, nothing repeated.
     expect(fleetctl("watch", "stop").stdout).toContain("stopped");
     expect(runningWatcher(paths)).toBeUndefined();
+    expect(processAlive(firstPid)).toBe(false);
+    forgetBackground(firstPid);
     await write(4);
     expect(fleetctl("watch", "--background").stdout).toContain("started");
+    const restartedPid = runningWatcher(paths)?.pid as number;
+    trackBackground(restartedPid, "the restarted watcher");
     await until(() => handledIds().length >= 12);
     await sleep(1000);
     expect(handledIds()).toEqual(ids);
 
     // A killed watcher (no chance to clean up) loses nothing either.
-    const pid = runningWatcher(paths)?.pid as number;
-    process.kill(pid, "SIGKILL");
+    processEnd(restartedPid);
     await until(() => runningWatcher(paths) === undefined);
+    expect(processAlive(restartedPid)).toBe(false);
+    forgetBackground(restartedPid);
     await write(2);
     expect(fleetctl("watch", "--background").stdout).toContain("started");
+    const thirdPid = runningWatcher(paths)?.pid as number;
+    trackBackground(thirdPid, "the third watcher");
     await until(() => handledIds().length >= 14);
     expect(new Set(handledIds())).toEqual(new Set(ids));
     expect(fleetctl("watch", "stop").status).toBe(0);
+    expect(processAlive(thirdPid)).toBe(false);
+    forgetBackground(thirdPid);
+  });
+
+  test("stop ends the detached process, not just the lock", async () => {
+    // Its own fleet home, so this start and stop touch no lock of the file's watcher.
+    const home = join(base, "stop-home");
+    mkdirSync(home, { recursive: true });
+    const r = await startWatcherBackground(home, {
+      ...process.env,
+      FLEET_HOME: home,
+      HC_SESSION: "no-such-watch-test-session",
+    });
+    if (!r.ok) throw new Error(`startWatcherBackground: ${r.problem}`);
+    expect(r.started).toBe(true);
+    trackBackground(r.pid, "the watcher the stop ends");
+    expect(await stopWatcher(home)).toBe(true);
+    // It is gone, not merely off the lock: the pid is dead on either system.
+    expect(processAlive(r.pid)).toBe(false);
+    forgetBackground(r.pid);
+    rmSync(home, { recursive: true, force: true });
   });
 
   test("a spacedock registered later is followed too", async () => {
@@ -134,10 +169,13 @@ describe("fleetctl watch", () => {
       { env, stdio: "ignore" },
     );
     await until(() => runningWatcher(paths)?.pid === child.pid);
+    trackBackground(child.pid as number, "the later-registered watcher");
     const dock = repo("dock2");
     const { record } = await appendEvent(dock, { kind: "test.write" });
     await until(() => handledIds().includes(record.id));
     expect(handledIds().length).toBe(before + 1);
     await stopWatcher(fleetHome);
+    expect(processAlive(child.pid as number)).toBe(false);
+    forgetBackground(child.pid as number);
   });
 });
