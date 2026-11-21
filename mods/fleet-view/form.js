@@ -93,6 +93,12 @@ function resolveAfterIds(raw, tasks = []) {
 }
 
 // Create a task (or Planet/epic) in the chosen spacedock through the fleet that owns it.
+// The agent picker's value as the plan's assignee: "Any" (team) is none, "@lead" is the spacedock's lead.
+export function assigneeFor(value, sd) {
+  if (value == null || value === "" || value === "team") return undefined;
+  if (value === "@lead") return (sd?.agents ?? []).find((x) => x?.lead)?.name || undefined;
+  return String(value);
+}
 export async function createTaskInSpacedock(sd, values = {}, extra = {}) {
   if (!sd?.path) return { ok: false, err: "Choose a spacedock first." };
   const title = String(values.title ?? "").trim();
@@ -123,6 +129,7 @@ export async function createTaskInSpacedock(sd, values = {}, extra = {}) {
     status: values.status || "todo",
     desc: desc || undefined,
     after: afterIds.length ? afterIds.join(",") : undefined,
+    assignee: assigneeFor(values.for, sd),
   });
   if (!r.ok) return { ok: false, err: r.err };
   return { ok: true, id: parseAddedId(r.out), parent: sprint.id, fleet, spacedock: sd.name, path: sd.path, epic: false };
@@ -407,20 +414,32 @@ export class Form {
     this.teamPick(TEAMS[0].id);
     cx.spawn(async (cx) => { this.customTeams = (await loadCustomTeams()).teams; cx.notify(); });
     this.build(cx);
-    cx.spawn(async (cx) => {
-      this.data.machines = await loadMachines();
-      this.data.fleets = await listFleets();
-      this.data.projects = await listProjects();
-      this.data.secrets = await loadSecrets();
-      const targetSlug = this.values.spacedock || this.p.project || this.data.projects[0]?.slug || "";
-      if (targetSlug) this.data.project = await loadProject(targetSlug);
+    // Each list arrives on its own and the form takes it at once: one slow or failing call (the machines
+    // ask Herdr) no longer leaves the Spacedock, Agent and Ship dropdowns empty (plan task 164).
+    const refresh = () => {
       this.spec = spec(this.p, this.data);
       for (const f of this.spec.fields) if ((f.type === "choice" || f.type === "multi" || f.type === "seg") && (this.values[f.key] === undefined || this.values[f.key] === "")) this.values[f.key] = f.value;
       if (this.p.mode) this.values.mode = this.p.mode;
-      const accessNames = this.p.kind === "loose-agent" ? this.data.machines.map((m) => m.name) : (this.data.project?.machines ?? []);
-      this.access = Object.fromEntries(accessNames.map((n) => [n, { on: this.p.kind !== "loose-agent", sudo: false }]));
       if (this.p.kind === "task-add" && !this.values.for) this.values.for = this.spec.fields.find((f) => f.key === "for")?.value ?? "";
       if (this.p.kind === "task-assign" && !this.values.for) this.values.for = this.spec.fields[0]?.value ?? "";
+    };
+    const setAccess = () => {
+      const accessNames = this.p.kind === "loose-agent" ? this.data.machines.map((m) => m.name) : (this.data.project?.machines ?? []);
+      this.access = Object.fromEntries(accessNames.map((n) => [n, { on: this.p.kind !== "loose-agent", sudo: false }]));
+    };
+    const take = (key, load, fallback) => cx.spawn(async (cx) => {
+      try { this.data[key] = await load(); } catch { this.data[key] = fallback; }
+      refresh(); setAccess(); cx.notify();
+    });
+    take("machines", loadMachines, []);
+    take("fleets", listFleets, undefined);
+    take("secrets", loadSecrets, []);
+    cx.spawn(async (cx) => {
+      try { this.data.projects = await listProjects(); } catch { this.data.projects = []; }
+      refresh(); cx.notify();
+      const targetSlug = this.values.spacedock || this.p.project || this.data.projects[0]?.slug || "";
+      if (targetSlug) { try { this.data.project = await loadProject(targetSlug); } catch {} }
+      refresh(); setAccess();
       cx.notify();
     });
   }

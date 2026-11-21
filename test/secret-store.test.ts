@@ -314,7 +314,7 @@ describe("fleetctl secret (command line)", () => {
     expect(r.out).toEqual([`already shared ${name} with cmd-2`]);
     r = await fleetctl("share", name);
     expect(r.code).toBe(1);
-    expect(r.err[0]).toContain("fleetctl secret share <name> --with <agent>");
+    expect(r.err[0]).toContain("fleetctl secret share <name>");
     const unknown = `never-${randomBytes(2).toString("hex")}`;
     r = await fleetctl("share", unknown, "--with", "cmd-2");
     expect(r.code).toBe(1);
@@ -335,7 +335,35 @@ describe("fleetctl secret (command line)", () => {
     expect(r.out).toEqual([`${name} was not shared with cmd-3`]);
     r = await fleetctl("unshare", name);
     expect(r.code).toBe(1);
-    expect(r.err[0]).toContain("fleetctl secret unshare <name> --with <agent>");
+    expect(r.err[0]).toContain("fleetctl secret unshare <name>");
+    await dropSecret(name, { backend });
+  });
+
+  test("sharing has a spacedock scope: the record names the spacedocks, letting go of the last takes the agents it gave (t164)", async () => {
+    const backend = new FakeBackend();
+    const { name, value } = once("cli-spacedock");
+    await storeSecret(name, value, { backend });
+    let r = await fleetctl(
+      "share",
+      name,
+      "--spacedock",
+      "alpha",
+      "--with",
+      "cmd-1",
+    );
+    expect(r.out).toEqual([`shared ${name} with cmd-1 and spacedock alpha`]);
+    await fleetctl("share", name, "--spacedock", "beta", "--with", "cmd-1");
+    const rec = () => listSecrets({ backend }).find((x) => x.name === name);
+    expect(rec()?.shared_spacedocks).toEqual(["alpha", "beta"]);
+    r = await fleetctl("unshare", name, "--spacedock", "alpha");
+    expect(r.out).toEqual([`unshared ${name} from spacedock alpha`]);
+    expect(rec()?.shared_spacedocks).toEqual(["beta"]);
+    expect(rec()?.shared_with).toEqual(["cmd-1"]);
+    await fleetctl("unshare", name, "--spacedock", "beta");
+    expect(rec()?.shared_spacedocks).toEqual([]);
+    expect(rec()?.shared_with).toEqual([]);
+    r = await fleetctl("unshare", name, "--spacedock", "beta");
+    expect(r.out).toEqual([`${name} was not shared with spacedock beta`]);
     await dropSecret(name, { backend });
   });
 

@@ -58,8 +58,9 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "ref",
     "after",
     "priority",
+    "assignee",
   ],
-  set: ["title", "desc", "status", "ref", "after", "priority"],
+  set: ["title", "desc", "status", "ref", "after", "priority", "assignee"],
   list: ["level", "status", "parent"],
   show: [],
   start: [],
@@ -81,10 +82,10 @@ export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
   "       fleetctl task add|list|show|set|start|done|block ...   (the same verbs, tasks only; task add takes --parent but no --level)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -154,6 +155,16 @@ function int(p: Parsed, name: string): number | undefined {
   return Number(v);
 }
 
+/** `--assignee <agent>`; `none` takes the assignee off (set). The name is checked like an agent's. */
+function assigneeOf(p: Parsed): string | undefined {
+  const v = str(p, "assignee");
+  if (v === undefined) return undefined;
+  if (v === "none") return "";
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v))
+    throw new PlanError(`--assignee: not an agent name: "${v}"`);
+  return v;
+}
+
 function ids(p: Parsed, name: string): string[] | undefined {
   const v = str(p, name);
   if (v === undefined) return undefined;
@@ -200,6 +211,7 @@ function showItem(
   if (item.level === "task") {
     lines.push(`priority: ${item.priority}`);
     lines.push(`ref: ${item.ref}`);
+    if (item.assignee !== undefined) lines.push(`assignee: ${item.assignee}`);
     lines.push(
       `after: ${item.after && item.after.length > 0 ? item.after.join(", ") : "none"}`,
     );
@@ -390,6 +402,7 @@ export async function runPlanCommand(
             ref: int(p, "ref"),
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
+            assignee: assigneeOf(p),
           },
           { ...so, strictId: true },
         );
@@ -406,6 +419,7 @@ export async function runPlanCommand(
           ref: int(p, "ref"),
           after: ids(p, "after"),
           priority: pick(p, "priority", PRIORITIES) as Priority | undefined,
+          assignee: assigneeOf(p),
         };
         if (changes.title !== undefined && changes.title.trim() === "")
           throw new PlanError("--title cannot be empty");
