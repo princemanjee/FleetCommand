@@ -19,7 +19,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents,
-  agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage } from "./toolbar.js";
@@ -177,7 +177,7 @@ export class Sidebar {
     this.focusAt = shared("mp.focus")?.at;
     globalThis.__fvOaSeen ??= shared("mp.openAgent")?.at ?? 0;
     this.loadLimits(cx);
-    repeat(cx, LIMITS_EVERY, (cx) => { if (!refreshPaused()) this.loadLimits(cx); }, claimJob("sidebar.limits"));
+    repeat(cx, LIMITS_EVERY, (cx) => { if (!storePaused()) this.loadLimits(cx); }, claimJob("sidebar.limits")); // plan task 159: also unfocused
     watchData(cx, (cx) => this.reload(cx), 4000, "sidebar");
   }
 

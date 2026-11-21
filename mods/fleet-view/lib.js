@@ -1263,6 +1263,11 @@ export function shipState(p, a, live) {
       if (!mine.length) return { state: "review", why: "its turn ended; no task in firstmate's records (a helper terminal)" };
     }
     if (fin.length && !open.length) return { state: "review", why: `finished ${T(lastFin)} (${lastFin.status === "review" ? "in review" : "done"})` };
+    // Plan task 159: "waiting for your orders" means it needs the owner. A Commander takes its orders from the
+    // First Mate, never from him; an agent terminal that reports `done` finished its turn and is only still open.
+    // Both dock (Spacedock). Only an agent left `idle` (seen, waiting for its next message) waits on him.
+    if (a.commander) return { state: "review", why: open.length ? `its turn ended; ${T(open[0])} is not finished (it reports to the First Mate)` : "its turn ended (it reports to the First Mate)" };
+    if (a.term && live.status !== "idle") return { state: "review", why: `finished its turn (${live.status || "done"}); its terminal is still open` };
     return { state: "waiting", why: open.length ? `its turn ended; ${T(open[0])} is not finished` : "its turn ended; no finished work is recorded for it" };
   }
   if (a.startReq?.state === "pending") return { state: "waiting", why: `start requested ${reqTime(a.startReq)}, waiting for firstmate` };

@@ -240,6 +240,44 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(src("status.js")).toContain("fleetAgents(this.projects ?? [])");
   });
 
+  it("only an agent that needs the owner waits for his orders: finished terminals and Commanders dock", async () => {
+    const all = await lib.listAllProjects();
+    const zone = (addr: string) => {
+      const x = lib.fleetAgents(all).find(({ a }: Mod) => a.address === addr);
+      return lib.shipState(x.p, x.a, lib.liveAgent(x.p, x.a.name)).state;
+    };
+    expect(zone("mac/t7")).toBe("review"); // reports done: finished, its terminal still open
+    expect(zone("t2")).toBe("review"); // a Commander idles for the First Mate, not for the owner
+    expect(zone("t1")).toBe("working");
+    expect(lib.shipCounts(all).waiting).toBe(0);
+    setTerminalsList([
+      { address: "t1", state: "live", status: "working", agent: "claude-code" },
+      {
+        address: "t2",
+        name: "cmd-P1.T1",
+        state: "live",
+        status: "idle",
+        agent: "claude-code",
+        labels: {
+          "fleet.role": "commander",
+          "fleet.spacedock": "alpha",
+          "fleet.task": "P1.T1",
+        },
+      },
+      {
+        address: "mac/t7",
+        state: "live",
+        status: "idle",
+        agent: "antigravity",
+      },
+      { address: "t3", state: "live", status: "blocked", agent: "claude-code" },
+    ]);
+    expect(zone("mac/t7")).toBe("waiting"); // left idle: waits for its next message
+    expect(zone("t3")).toBe("waiting"); // stopped at a question or approval
+    expect(zone("t2")).toBe("review");
+    expect(lib.shipCounts(all).waiting).toBe(2);
+  });
+
   it("a terminal that ended is no longer live, before fleetctl's next answer", async () => {
     setTerminalsList([
       { address: "t1", state: "finished", status: "", agent: "claude-code" },

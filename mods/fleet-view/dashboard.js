@@ -335,13 +335,15 @@ function series() {
   if (other.some(Boolean)) act.push({ name: "Other", color: "#6b6b80", v: other });
   if (loose.some(Boolean)) act.push({ name: "Loose agents", color: "#5f7f76", v: loose });
   const seen = new Set(), done = new Array(N).fill(0), created = new Array(N).fill(0);
-  let openNow = 0;
+  let openNow = 0, undated = 0;
   const tasks = [];
   for (const p of real) for (const x of p.tasks) {
     if (isEpic(x)) continue;
     const k = taskKey(p, x);
     if (seen.has(k)) continue; seen.add(k); tasks.push(x);
-    if (x.status === "done") { const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
+    // A task finished before the plan kept dates (or imported finished) has no completion day: it is counted
+    // apart, not as "not done this week" (plan task 156: 0 done in 7 days while 133 were done).
+    if (x.status === "done") { if (!x.completed) undated++; const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
     const c = at(x.created); if (c >= 0) created[c]++;
   }
   if (D) for (let i = 0; i < N - 1; i++) { done[i] += wave(i, 3, 4, 2); created[i] += wave(i, 5, 4, 2); }
@@ -352,7 +354,7 @@ function series() {
   const claude = tok.map((x) => x.claude ?? 0), codex = tok.map((x) => x.codex ?? 0);
   if (D && !claude.some(Boolean) && !codex.some(Boolean)) for (let i = 0; i < N; i++) { claude[i] = wave(i, 2, 9, 4) * 61000 + (i === N - 1 ? 180000 : 0); codex[i] = wave(i, 4, 5, 3) * 47000; }
   const ext = D ? { gemini: new Array(N).fill(0), agy: new Array(N).fill(0) } : extDays(tok.map((x) => x.day));
-  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, claude, codex, gemini: ext.gemini, agy: ext.agy, tasks };
+  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, gemini: ext.gemini, agy: ext.agy, tasks };
   return SER;
 }
 const sum = (a, from = 0, to = a.length) => a.slice(from, to).reduce((s, x) => s + x, 0);
@@ -395,7 +397,7 @@ function tiles(t, G, X, cw) {
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(G.needs) : "all clear", (() => { try { const d = openDecisionCount(S.projects); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
-    { label: "Tasks done · 7d", value: d7, sub: `${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, values: X.done, spark: INFO },
+    { label: "Tasks done · 7d", value: d7, sub: [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO },
     { label: "Open tasks", value: TSd.open, sub: `${blocked} blocked · ${review} in review · ${TSd.open - TSd.board} backlog · read ${hms(fmDataAt())}`, values: X.open, spark: "#9aa3ad" },
     { label: "Machines online", value: M.length ? `${up.length}/${M.length}` : "0", color: up.length < M.length ? WARN : null, sub: `read ${liveSync().map((r) => `${r.machine ? "Mac" : "PC"} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpuHist, spark: t.accent, onClick: () => setShared("mp.view", { kind: "machines" }) },
     { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.gemini[i]), spark: CLAUDE },

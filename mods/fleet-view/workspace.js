@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
 import {
-  view, centerShown, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, watchData, claimJob, repeat,
+  view, centerShown, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
   agentAvatar, tile, grid, gridCols, iconEl, iconButton, button, meter, pill, card, empty, tabsBar,
   STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, INFO, statusColor, colorFor, fmtTime, fmtDate, ago, pct, clear,
@@ -94,7 +94,7 @@ export class Workspace {
     this.focusAt = shared("mp.focus")?.at;
     watchData(cx, (cx) => this.reload(cx), 4000, "view", () => centerShown() === "mp-view");
     startActivity(cx, () => this.projects); // session-log timeline + tokens per day (activity.js)
-    repeat(cx, 5 * 60 * 1000, (cx) => { if (!refreshPaused()) this.loadUsage(cx, true); }, claimJob("view.usage"));
+    repeat(cx, 5 * 60 * 1000, (cx) => { if (!storePaused()) this.loadUsage(cx, true); }, claimJob("view.usage")); // plan task 159: an unfocused window still reads, every 5 min
     // Project Activity (full view): the list's scroll handle and the pinned day header (re-render when the
     // top row moved into another day); the daily Mailbox report (dailyreport.js, once per day).
     this.agentPickState();
