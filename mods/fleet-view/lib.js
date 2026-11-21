@@ -610,7 +610,13 @@ async function runFleetctl(positional, options, timeout, input) {
     RC.cache.clear();
     RC.changed++;
     storeChanged(); // something was changed from here: the screens' next read is a new answer (plan task 157)
-    return runFleetctlNow(positional, options, timeout, input);
+    const r = await runFleetctlNow(positional, options, timeout, input);
+    // Again once it has answered: a timed refresh that started while the change ran took the first mark and
+    // read the state before the change (task 166: after Commission the new spacedock was not in the list, so the
+    // form opened another one).
+    RC.cache.clear();
+    storeChanged();
+    return r;
   }
   const key = JSON.stringify([positional, options ?? {}]);
   const kept = RC.cache.get(key);
