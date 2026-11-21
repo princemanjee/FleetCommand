@@ -15,24 +15,41 @@ const load = (f: string): Promise<any> =>
 describe("panels the layout shows against the remembered state (task 162)", () => {
   it("a collapsed explorer at its open width, or a hidden chat still on screen, is stray", async () => {
     const tb = await load("toolbar.js");
-    const ok = { leftCollapsed: true, chatHidden: true, leftPx: 48, rightPx: 0 };
+    const ok = {
+      leftCollapsed: true,
+      chatHidden: true,
+      leftPx: 48,
+      rightPx: 0,
+    };
     expect(tb.strayFrom(ok)).toBe(false);
     // The live upgrade left both columns at the layout file's sizes: blank explorer and blank chat.
     expect(tb.strayFrom({ ...ok, leftPx: 268 })).toBe(true);
     expect(tb.strayFrom({ ...ok, rightPx: 380 })).toBe(true);
     // An open explorer and chat are fine; sizes not known are not guessed.
     expect(
-      tb.strayFrom({ leftCollapsed: false, chatHidden: false, leftPx: 268, rightPx: 380 }),
+      tb.strayFrom({
+        leftCollapsed: false,
+        chatHidden: false,
+        leftPx: 268,
+        rightPx: 380,
+      }),
     ).toBe(false);
     expect(
-      tb.strayFrom({ leftCollapsed: true, chatHidden: true, leftPx: null, rightPx: null }),
+      tb.strayFrom({
+        leftCollapsed: true,
+        chatHidden: true,
+        leftPx: null,
+        rightPx: null,
+      }),
     ).toBe(false);
   });
 
   it("the sidebar sets the mode's panels outright once the state has been stray for a while", () => {
     const sb = src("sidebar.js");
     expect(sb).toContain("strayPanels()");
-    expect(sb).toMatch(/__fvStray > 1500\) \{ G\.__fvStray = 0; cx\.timer\.after\(1, \(cx\) => \{ forceMode\(mode\)/);
+    expect(sb).toMatch(
+      /__fvStray > 1500\) \{ G\.__fvStray = 0; cx\.timer\.after\(1, \(cx\) => \{ forceMode\(mode\)/,
+    );
   });
 });
 
@@ -51,7 +68,9 @@ describe("a Planet is not a second blocked Task (task 162)", () => {
     expect(c.tasksOnly(undefined)).toEqual([]);
     const ws = src("workspace.js");
     expect(ws).toContain("const tasks = tasksOnly(p.tasks);");
-    expect(ws).toContain('for (const x of tasks.filter((x) => x.status === "blocked"))');
+    expect(ws).toContain(
+      'for (const x of tasks.filter((x) => x.status === "blocked"))',
+    );
   });
 });
 
@@ -60,16 +79,26 @@ describe("a background-task notice is not a prompt (task 162)", () => {
     const a = await load("activity.js");
     const P = a._test.newProject();
     const line = (message: unknown) =>
-      JSON.stringify({ type: "user", timestamp: "2026-11-21T12:00:00Z", sessionId: "s", message });
+      JSON.stringify({
+        type: "user",
+        timestamp: "2026-11-21T12:00:00Z",
+        sessionId: "s",
+        message,
+      });
     a._test.ingest(
       P,
       { prov: "claude" },
       [
-        line({ content: "<task-notification>\n<task-id>b797inhje</task-id>\n<status>completed</status></task-notification>" }),
+        line({
+          content:
+            "<task-notification>\n<task-id>b797inhje</task-id>\n<status>completed</status></task-notification>",
+        }),
         line({ content: "build the thing" }),
       ].join("\n"),
     );
-    const prompts = a._test.actItemsOf(P).filter((x: { k: string }) => x.k === "prompt");
+    const prompts = a._test
+      .actItemsOf(P)
+      .filter((x: { k: string }) => x.k === "prompt");
     expect(prompts.map((x: { l: string }) => x.l)).toEqual(["build the thing"]);
     // Caches written before the rule hold the notice; the version moves so they are read again.
     expect(src("activity.js")).toMatch(/VER = 4;/);
@@ -90,7 +119,9 @@ describe("this computer's machine page (task 162)", () => {
 
   it("the disk tooltip does not say 'checking…' for a cleanup this build has no command for", () => {
     const st = src("status.js");
-    expect(st).toContain('engineHas("maintain") ? "Herdr data size: checking…" : "This computer: disk"');
+    expect(st).toContain(
+      'engineHas("maintain") ? "Herdr data size: checking…" : "This computer: disk"',
+    );
   });
 
   it("Settings names the real rate of the figures for this computer", () => {
