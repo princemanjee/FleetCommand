@@ -39,6 +39,7 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { processAlive, processEnd } from "./proc.ts";
 import {
   DEFAULT_STALE_MS,
   DEFAULT_STALE_SCAN_MS,
@@ -111,15 +112,6 @@ interface PidBody {
   started: string;
 }
 
-function pidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
 function readPid(file: string): PidBody | undefined {
   try {
     const b = JSON.parse(readFileSync(file, "utf8")) as PidBody;
@@ -137,7 +129,7 @@ export function runningWatcher(paths: WatcherPaths): PidBody | undefined {
   if (b === undefined) return undefined;
   try {
     const fresh = Date.now() - statSync(paths.pid).mtimeMs < STALE_MS;
-    return pidAlive(b.pid) && fresh ? b : undefined;
+    return processAlive(b.pid) && fresh ? b : undefined;
   } catch {
     return undefined;
   }
@@ -712,7 +704,13 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   return { ok: true };
 }
 
-/** Ask the running watcher to stop and wait for it; returns false when none was running. */
+/**
+ * Ask the running watcher to stop and wait until its process is gone; returns
+ * false when none was running. The signal asks, `processEnd` (win32: `taskkill /F`,
+ * POSIX: `SIGKILL`) ends it when the signal did not reach the detached process,
+ * and the lock is released only once the pid is dead, so a stop never reports
+ * success while the watcher is still running.
+ */
 export async function stopWatcher(
   fleetHome: string,
   timeoutMs = 10_000,
@@ -726,8 +724,12 @@ export async function stopWatcher(
     // already gone
   }
   const deadline = Date.now() + timeoutMs;
-  while (pidAlive(holder.pid) && Date.now() < deadline) await sleep(50);
-  if (pidAlive(holder.pid)) process.kill(holder.pid, "SIGKILL");
+  while (processAlive(holder.pid) && Date.now() < deadline) await sleep(50);
+  if (processAlive(holder.pid)) {
+    processEnd(holder.pid);
+    const end = Date.now() + 5_000;
+    while (processAlive(holder.pid) && Date.now() < end) await sleep(50);
+  }
   // A killed watcher cannot remove its lock; its process is gone, so the lock is stale.
   if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
     releaseWatcher(paths, holder.token);

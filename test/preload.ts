@@ -28,6 +28,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
+import { failIfBackgroundAlive } from "./track-processes.ts";
 
 /** The real fleet home's spacedock registry file, as the environment named it before the run. */
 export const realRegistry = join(getFleetHome(), "spacedocks.json");
@@ -79,4 +80,5 @@ afterAll(() => {
       `the test run changed the real fleet home's spacedock registry (${realRegistry}): a test or gate ran without a temporary FLEET_HOME`,
     );
   }
+  failIfBackgroundAlive();
 });

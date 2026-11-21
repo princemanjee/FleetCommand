@@ -10,10 +10,12 @@ import { join } from "node:path";
 import { createHcClient } from "../src/herdr/client.ts";
 import { HcCoreNotRunningError } from "../src/herdr/transport.ts";
 import { findFirstMate, HQ_USAGE, runHqCommand } from "../src/hq.ts";
+import { processAlive } from "../src/proc.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
 import { main } from "../src/cli.ts";
 import { startWatcherBackground } from "../src/watch-cli.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
+import { forgetBackground, trackBackground } from "./track-processes.ts";
 
 const base = mkdtempSync(join(tmpdir(), "fc-hq-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -100,6 +102,7 @@ describe.skipIf(hc === undefined)(
       const savedHome = process.env.FLEET_HOME;
       process.env.FLEET_HOME = fleetHome;
       const focused: string[] = [];
+      let watcherPid: number | undefined;
       const run = async (): Promise<{ code: number; out: string[] }> => {
         const out: string[] = [];
         const code = await runHqCommand(["--cwd", dir], {
@@ -115,7 +118,13 @@ describe.skipIf(hc === undefined)(
               ...core.env,
               FLEET_HOME: fleetHome,
             });
-            return r.ok ? undefined : r.problem;
+            if (r.ok) {
+              // B26: the detached watcher must be dead when the test ends.
+              watcherPid = r.pid;
+              trackBackground(r.pid, "the hq watcher");
+              return undefined;
+            }
+            return r.problem;
           },
           harness: { program: process.execPath, args: [fake] },
         });
@@ -149,6 +158,11 @@ describe.skipIf(hc === undefined)(
         expect(runningWatcher(watcherPaths(fleetHome))).toBeDefined();
       } finally {
         await stopWatcher(fleetHome);
+        if (watcherPid !== undefined) {
+          // The stop must have ended the process, not just released the lock.
+          expect(processAlive(watcherPid)).toBe(false);
+          forgetBackground(watcherPid);
+        }
         session.close();
         if (savedHome === undefined) delete process.env.FLEET_HOME;
         else process.env.FLEET_HOME = savedHome;
