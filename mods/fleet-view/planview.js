@@ -64,7 +64,7 @@ function treeView(host, t, p, s) {
   return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
     const isTask = item.level === "task";
     const click = (_e, cx) => {
-      if (isTask) { s.sel = item.id; s.tab = "chat"; } else { s.scope = s.scope === item.id ? null : item.id; }
+      if (isTask) selectTask(p, s, item.id); else { s.scope = s.scope === item.id ? null : item.id; }
       if (hasKids && !isTask) { open ? s.open.delete(item.id) : s.open.add(item.id); }
       cx.notify();
     };
@@ -91,7 +91,7 @@ function board(host, t, p, s) {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
       return v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
-        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { s.sel = x.id; s.tab = "chat"; cx.notify(); })
+        .cursor_pointer().hover((e) => e.bg(t.hover)).on_click((_e, cx) => { selectTask(p, s, x.id); cx.notify(); })
         .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(x.title))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
@@ -115,6 +115,27 @@ const call = async (p, c) => {
   return r.ok ? { text: r.out || "done" } : { error: r.err };
 };
 
+// The Chat message field. Made in the click that selects a task, never during render (InputState.new cannot
+// run in render; plan task 156), with one submit handler that sends to the task selected at that time.
+function sendChat(p, s, cx) {
+  const id = s.sel;
+  const text = s.input?.value().trim();
+  if (!id || !text) return;
+  cx.spawn(async (cx) => {
+    const r = await fc(p, chatCall(id, text, rootOf(p)));
+    if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message queued for ${id}`, "success"); } else toast("Not sent", r.err, "error");
+    cx.notify();
+  });
+}
+function selectTask(p, s, id) {
+  s.sel = id;
+  s.tab = "chat";
+  if (!s.input) {
+    s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
+    s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
+  }
+}
+
 function panelBody(host, t, p, s, x) {
   const root = rootOf(p);
   const st = s.panel;
@@ -125,19 +146,12 @@ function panelBody(host, t, p, s, x) {
     return div().text_size(T.text.xs).text_color(v.error ? BAD : t.foreground).whitespace_normal().child(v.error ?? v.text);
   };
   if (s.tab === "chat") {
-    s.input ??= InputState.new({ placeholder: "Message the Commander on this task…" });
-    const send = (_e, cx) => {
-      const text = s.input.value().trim();
-      if (!text) return;
-      cx.spawn(async (cx) => {
-        const r = await fc(p, chatCall(x.id, text, root));
-        if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message queued for ${x.id}`, "success"); } else toast("Not sent", r.err, "error");
-        cx.notify();
-      });
-    };
-    s.input.on?.("submit", send);
+    const send = (_e, cx) => sendChat(p, s, cx);
     return v_flex().gap(T.sp.md).child(div().text_size(T.text.xs).text_color(t.dim).child("Messages go to the Commander's steering inbox and survive a restart."))
-      .child(Input.new(s.input).h(28)).child(button(t, "mp-plan-send", "Send", send, { primary: true, small: true, iconName: "send" }));
+      // on_click (after the view's own mouse-down took focus) gives the keyboard to the field
+      .when(Boolean(s.input), (el) => el.child(h_flex().id("mp-plan-msg").on_click(() => { try { s.input.focus(); } catch {} }).w_full().min_w(0).h(T.h.inputLg).px(8).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
+        .child(Input.new(s.input).flex_1().h(28).text_size(T.text.sm).text_color(t.foreground))))
+      .child(button(t, "mp-plan-send", "Send", send, { primary: true, small: true, iconName: "send" }));
   }
   if (s.tab === "diff") {
     const load = runPanel(host, p, "diff", async () => {
@@ -203,6 +217,7 @@ export function planTab(host, t, p, cx) {
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
-      .child(scrollY("mp-plan-board", board(host, t, p, s), { grow: false })))
+      // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
+      .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
     .when(Boolean(x) && x.level === "task", (el) => el.child(taskPanelView(host, t, p, s, x)));
 }

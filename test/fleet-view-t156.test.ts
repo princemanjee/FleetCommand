@@ -151,3 +151,54 @@ describe("project views lay out in app units at any zoom (t156)", () => {
     expect(raw).toEqual([]);
   });
 });
+
+describe("Plan tab task panel (t156)", () => {
+  it("makes the Chat message field in the click, not during render", () => {
+    const pv = src("planview.js");
+    // the only InputState.new is inside selectTask, which the click handlers call
+    const made = pv.split("\n").filter((l) => l.includes("InputState.new("));
+    expect(made.length).toBe(1);
+    expect(pv).toMatch(
+      /function selectTask\(p, s, id\) \{[\s\S]*?InputState\.new\(/,
+    );
+    expect(pv).not.toContain("s.input ??= InputState.new");
+    expect(pv).toContain("if (isTask) selectTask(p, s, item.id);");
+    expect(pv).toContain("selectTask(p, s, x.id); cx.notify();");
+  });
+
+  it("gives the message field a frame that takes the focus on click", () => {
+    const pv = src("planview.js");
+    expect(pv).toMatch(
+      /h_flex\(\)\.id\("mp-plan-msg"\)\.on_click\(\(\) => \{ try \{ s\.input\.focus\(\); \} catch \{\} \}\)/,
+    );
+    expect(pv).toContain("Input.new(s.input).flex_1()");
+  });
+
+  it("lets the board scroll sideways when the task panel is open", () => {
+    const pv = src("planview.js");
+    expect(pv).toMatch(
+      /div\(\)\.id\("mp-plan-board"\)[^\n]*\.overflow_x_scrollbar\(\)/,
+    );
+    expect(pv).not.toContain('scrollY("mp-plan-board"');
+  });
+});
+
+describe("Project Access on a spacedock with no agents (t156)", () => {
+  it("says so instead of closing as if the token had been shared", () => {
+    const fm = src("form.js");
+    expect(fm).toMatch(
+      /const adding = all\.some\(\(x\) => want\.has\(x\.name\) && !\(x\.projects \?\? \[\]\)\.includes\(slug\)\);/,
+    );
+    expect(fm).toMatch(
+      /if \(adding && !\(\(await this\.resolveSpacedock\(\)\)\?\.agents \?\? \[\]\)\.length\) return "This spacedock has no agents yet\./,
+    );
+  });
+});
+
+describe("project Settings breadcrumb (t156)", () => {
+  it("names the Settings tab, not the raw key", () => {
+    expect(src("toolbar.js")).toContain(
+      '{ resources: "Machines", settings: "Settings" }[v.tab]',
+    );
+  });
+});

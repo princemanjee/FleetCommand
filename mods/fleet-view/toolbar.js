@@ -340,7 +340,7 @@ export class Header {
       .when(Boolean(status), (el) => el.child(div().w(T.sp.xs)).child(status));
     const reveal = (sec) => () => setShared("mp.focus", { to: "sidebar", reveal: sec, at: Date.now() });
     const act = (id, ic, tip, onClick, opts) => iconButton(t, id, ic, onClick, tip, { size: 26, ...(opts ?? {}) });
-    const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines" }[v.tab] ?? String(v.tab ?? "Overview"));
+    const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines", settings: "Settings" }[v.tab] ?? String(v.tab ?? "Overview"));
     const agentPill = (la) => (la ? pill(t, { working: "Working", blocked: "Waiting for you", done: "Finished", idle: "Idle" }[la.status] ?? la.status, la.status === "working" ? OK : la.status === "blocked" ? WARN : "#9aa3ad") : pill(t, "Stopped", "#9aa3ad"));
 
     if (v.kind === "project") {

@@ -801,7 +801,12 @@ export class Form {
         if (demo()) { toast("Demo mode", "Nothing was changed.", "info"); return null; }
         const want = new Set(v.creds ?? []);
         const fails = [];
-        for (const x of await loadSecrets()) {
+        const all = await loadSecrets();
+        // fleetctl shares a token with each agent of the spacedock: with no agent nothing would be shared,
+        // and Save used to close as if it had been (plan task 156).
+        const adding = all.some((x) => want.has(x.name) && !(x.projects ?? []).includes(slug));
+        if (adding && !((await this.resolveSpacedock())?.agents ?? []).length) return "This spacedock has no agents yet. A token is shared with its agents: add an agent first, then share the token.";
+        for (const x of all) {
           const has = (x.projects ?? []).includes(slug);
           if (want.has(x.name) === has) continue;
           const r = await hp(["secret", want.has(x.name) ? "share" : "unshare", x.name], { p: slug });
