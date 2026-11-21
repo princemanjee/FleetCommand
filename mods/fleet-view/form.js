@@ -710,8 +710,10 @@ export class Form {
         const mine = list.filter((x) => x.fleet === fleet);
         // The typed path may differ from the registered one (separators, case, trailing slash, relative form):
         // compare normalised, then fall back to the one spacedock that was not there before.
-        const match = mine.find((x) => samePath(x.path, path)) ?? mine.find((x) => !before.has(x.slug)) ?? mine[0];
+        // Never another spacedock in its place (task 166: the first one in the list, FleetCommand, was opened).
+        const match = mine.find((x) => samePath(x.path, path)) ?? mine.find((x) => !before.has(x.slug));
         if (match) selectProject(match.slug, "overview");
+        else toast("Commissioned", `${path} is a spacedock now; it shows in the list at the next refresh.`, "success");
         showCenter("mp-view");
         return null;
       }

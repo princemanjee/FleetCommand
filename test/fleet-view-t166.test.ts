@@ -131,3 +131,19 @@ describe("Decisions title (t166)", () => {
     expect(d).toContain('setShared("mp.decisions", { n: shownN, level })');
   });
 });
+
+describe("Commission Spacedock (t166)", () => {
+  it("a write marks the store changed again once fleetctl answered", () => {
+    const lib = src("lib.js");
+    expect(lib).toMatch(
+      /const r = await runFleetctlNow\(positional, options, timeout, input\);[\s\S]{0,400}RC\.cache\.clear\(\);\s*storeChanged\(\);\s*return r;/,
+    );
+  });
+  it("never opens another spacedock in place of the new one", () => {
+    const f = src("form.js");
+    expect(f).toContain(
+      "const match = mine.find((x) => samePath(x.path, path)) ?? mine.find((x) => !before.has(x.slug));",
+    );
+    expect(f).not.toContain("?? mine[0];");
+  });
+});
