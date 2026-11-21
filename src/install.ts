@@ -2,10 +2,12 @@
 // Herdr home, the folder herdr-app reads (`~/.config/herdr-app`, `HERDR_APP_HOME` picks
 // another). The package ships with the program — beside the compiled binary, or the source
 // tree when run from it — and holds `layouts/`, `mods/` and `themes/`, laid out like the
-// Herdr home. Nothing is ever overwritten: a taken name is refused (`--force` replaces
-// it), each mod's own `keys.json` is merged into the home's `keys.json`, and a key the
-// person already uses is asked about before it is replaced. `herdr-app check` runs on
-// every mod the call installed. Standard library only; every path goes through ./paths.ts.
+// Herdr home. Running it again upgrades FleetCommand's own copies (the mod, which carries the
+// fleetctl file only this command writes, and every entry still as an earlier install left it,
+// per the home's fleetcommand-ui.json); anything else under a taken name is the person's and is
+// refused (`--force` replaces it). Each mod's own `keys.json` is merged into the home's
+// `keys.json`, and a key the person already uses is asked about before it is replaced.
+// `herdr-app check` runs on every mod the call wrote. Standard library only.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -18,8 +20,9 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { posix, win32 } from "node:path";
+import { join as hostJoin, posix, win32 } from "node:path";
 import {
   type FileProbe,
   fsIsFile,
@@ -50,8 +53,22 @@ export const UI_CATEGORIES: readonly UiCategory[] = [
   "themes",
 ];
 
-/** What one install did to the home for an entry. */
-export type UiInstallState = "installed" | "kept" | "replaced";
+/** What one install did to the home for an entry: `current` already is the package's copy,
+ * `upgraded` was FleetCommand's own older copy and now is the package's, `kept` is the
+ * person's (or was changed by hand) and was left alone. */
+export type UiInstallState =
+  | "installed"
+  | "kept"
+  | "replaced"
+  | "upgraded"
+  | "current";
+
+/** The file, in the Herdr home, recording what `install ui` put there and its content digest,
+ * so a later install can tell FleetCommand's own copy (upgraded) from the person's (kept). */
+export const UI_MANIFEST_FILE = "fleetcommand-ui.json";
+
+/** The manifest: entry key (`layouts/fleet-view.json`, `mods/fleet-view`) -> content digest. */
+export type UiManifest = Record<string, string>;
 
 /** One file or folder the install copied, refused, or replaced. */
 export interface UiCopyEntry {
@@ -257,17 +274,118 @@ export function uiCopyPlan(
   return entries;
 }
 
+/** The states in which an install wrote the entry. */
+const CHANGED_STATES: ReadonlySet<UiInstallState> = new Set([
+  "installed",
+  "replaced",
+  "upgraded",
+]);
+
+/** The manifest key of one entry: its category and name, forward-slash. */
+export function manifestKey(entry: UiCopyEntry): string {
+  return `${entry.category}/${entry.name}`;
+}
+
+/** A mod folder's top-level names that belong to the home, not the package: the fleetctl
+ * file install writes and what the app generates there (dot names such as `.gen`). */
+function isHomeOwnedModName(name: string): boolean {
+  return name === FLEETCTL_FILE || name.startsWith(".");
+}
+
+/** A mod folder's files as sorted forward-slash relative paths, without home-owned names. */
+function modFiles(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string, rel: string): void => {
+    for (const name of readdirSync(d).sort()) {
+      if (rel === "" && isHomeOwnedModName(name)) continue;
+      const full = hostJoin(d, name);
+      const r = rel === "" ? name : `${rel}/${name}`;
+      if (statSync(full).isDirectory()) walk(full, r);
+      else out.push(r);
+    }
+  };
+  walk(dir, "");
+  return out.sort();
+}
+
+/** The content digest of one entry (a file, or a mod folder without its home-owned names);
+ * undefined where it is not there or cannot be read. */
+export function entryDigest(path: string, isMod: boolean): string | undefined {
+  try {
+    if (!existsSync(path) || statSync(path).isDirectory() !== isMod)
+      return undefined;
+    const h = createHash("sha256");
+    if (!isMod) return h.update(readFileSync(path)).digest("hex");
+    for (const rel of modFiles(path)) {
+      h.update(`${rel}\n`);
+      h.update(readFileSync(hostJoin(path, ...rel.split("/"))));
+      h.update("\n");
+    }
+    return h.digest("hex");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read the home's manifest; empty where there is none or it is not a JSON object of strings. */
+export function readUiManifest(file: string): UiManifest {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (!isPlainObject(v)) return {};
+    const out: UiManifest = {};
+    for (const [k, d] of Object.entries(v))
+      if (typeof d === "string") out[k] = d;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 /**
- * Copy the plan's entries into the home. An entry whose home path is taken is refused and
- * left byte for byte (`state: "kept"`); with `force` it is removed and the package's copy
- * takes its place (`state: "replaced"`). Returns the entries with their final states.
+ * What an install will do with each entry, without touching the home. A free name is
+ * installed; with `force` a taken one is replaced. Otherwise a taken entry that already holds
+ * the package's content is `current`; FleetCommand's own older copy is `upgraded` (a mod folder
+ * holding the fleetctl file only `install ui` writes, or an entry still holding what the
+ * manifest says an earlier install put there); anything else is the person's and is kept.
+ */
+export function decideCopyPlan(
+  entries: UiCopyEntry[],
+  opts: { force?: boolean; manifest?: UiManifest },
+): UiCopyEntry[] {
+  const manifest = opts.manifest ?? {};
+  return entries.map((entry): UiCopyEntry => {
+    if (!existsSync(entry.to)) return { ...entry, state: "installed" };
+    if (opts.force) return { ...entry, state: "replaced" };
+    const isMod = entry.category === "mods";
+    const have = entryDigest(entry.to, isMod);
+    if (have !== undefined && have === entryDigest(entry.from, isMod))
+      return { ...entry, state: "current" };
+    const ours =
+      (isMod && existsSync(hostJoin(entry.to, FLEETCTL_FILE))) ||
+      (have !== undefined && manifest[manifestKey(entry)] === have);
+    return { ...entry, state: ours ? "upgraded" : "kept" };
+  });
+}
+
+/**
+ * Carry out the decided entries (see `decideCopyPlan`, which runs first when `decided` is not
+ * set). `installed` and `replaced` copy the package's entry in (a replaced one is removed
+ * first); `upgraded` writes the package's files over the old copy, in place so the app (which
+ * reloads a mod when a file is saved) never finds it missing, and removes files the package no
+ * longer has, keeping a mod's home-owned names; `current` and `kept` leave it byte for byte.
  */
 export function applyCopyPlan(
   entries: UiCopyEntry[],
-  opts: { force?: boolean; platform?: Platform },
+  opts: {
+    force?: boolean;
+    platform?: Platform;
+    manifest?: UiManifest;
+    decided?: boolean;
+  },
 ): UiCopyEntry[] {
   const platform = opts.platform ?? (process.platform as Platform);
-  return entries.map((entry) => {
+  const plan = opts.decided ? entries : decideCopyPlan(entries, opts);
+  return plan.map((entry) => {
     // A mod's fleetctl.json names one machine's fleetctl: never copied, written for the home below.
     const filter = (src: string) =>
       !(
@@ -277,22 +395,68 @@ export function applyCopyPlan(
             platform,
           })
       );
-    if (!existsSync(entry.to)) {
+    const recursive = entry.category === "mods";
+    if (entry.state === "installed") {
       mkdirSync(dirnameOf(entry.to, platform), { recursive: true });
-      cpSync(entry.from, entry.to, {
-        recursive: entry.category === "mods",
-        filter,
-      });
-      return { ...entry, state: "installed" };
+      cpSync(entry.from, entry.to, { recursive, filter });
+    } else if (entry.state === "replaced") {
+      rmSync(entry.to, { recursive: true, force: true });
+      cpSync(entry.from, entry.to, { recursive, filter });
+    } else if (entry.state === "upgraded") {
+      if (!recursive) cpSync(entry.from, entry.to, { force: true });
+      else {
+        // Only files whose bytes differ are written: every saved file reloads the live mod.
+        for (const rel of modFiles(entry.from)) {
+          const src = hostJoin(entry.from, ...rel.split("/"));
+          const dst = hostJoin(entry.to, ...rel.split("/"));
+          if (!sameFile(src, dst)) {
+            mkdirSync(dirnameOf(dst, platform), { recursive: true });
+            cpSync(src, dst, { force: true });
+          }
+        }
+        const wanted = new Set(modFiles(entry.from));
+        for (const rel of modFiles(entry.to))
+          if (!wanted.has(rel))
+            rmSync(joinPath({ platform }, entry.to, ...rel.split("/")), {
+              force: true,
+            });
+        removeEmptyFolders(entry.to, true);
+      }
     }
-    if (!opts.force) return { ...entry, state: "kept" };
-    rmSync(entry.to, { recursive: true, force: true });
-    cpSync(entry.from, entry.to, {
-      recursive: entry.category === "mods",
-      filter,
-    });
-    return { ...entry, state: "replaced" };
+    return entry;
   });
+}
+
+/** True when both files exist and hold the same bytes. */
+function sameFile(a: string, b: string): boolean {
+  try {
+    return readFileSync(a).equals(readFileSync(b));
+  } catch {
+    return false;
+  }
+}
+
+/** Write a text file unless it already holds exactly this text. */
+function writeIfChanged(file: string, text: string): void {
+  try {
+    if (readFileSync(file, "utf8") === text) return;
+  } catch {
+    // Not there yet.
+  }
+  writeFileSync(file, text, "utf8");
+}
+
+/** Remove folders left empty inside a mod folder (never its home-owned names or itself). */
+function removeEmptyFolders(dir: string, top: boolean): boolean {
+  let empty = true;
+  for (const name of readdirSync(dir)) {
+    const full = hostJoin(dir, name);
+    if (top && isHomeOwnedModName(name)) empty = false;
+    else if (statSync(full).isDirectory() && removeEmptyFolders(full, false))
+      rmSync(full, { recursive: true, force: true });
+    else empty = false;
+  }
+  return empty && !top;
 }
 
 /**
@@ -583,7 +747,12 @@ export function runInstallCommand(
     );
     return 1;
   }
-  const plan = uiCopyPlan(root, home, opts);
+  const manifestFile = joinPath(p, home, UI_MANIFEST_FILE);
+  const manifest = readUiManifest(manifestFile);
+  const plan = decideCopyPlan(uiCopyPlan(root, home, opts), {
+    force,
+    manifest,
+  });
   const modKeys: { mod: string; map: KeyMap }[] = [];
   for (const entry of plan) {
     if (entry.category !== "mods") continue;
@@ -600,9 +769,9 @@ export function runInstallCommand(
     }
   }
 
-  // Require herdr-app before touching the home whenever a mod will be installed or replaced.
+  // Require herdr-app before touching the home whenever a mod will be installed, replaced or upgraded.
   const willInstallMod = plan.some(
-    (e) => e.category === "mods" && (!existsSync(e.to) || force),
+    (e) => e.category === "mods" && CHANGED_STATES.has(e.state),
   );
   let program: string | undefined;
   if (willInstallMod) {
@@ -618,28 +787,33 @@ export function runInstallCommand(
     }
   }
 
-  const entries = applyCopyPlan(plan, { force, platform: p.platform });
+  const entries = applyCopyPlan(plan, {
+    force,
+    platform: p.platform,
+    decided: true,
+  });
 
   // Tell every mod of the package which fleetctl installed it, by full path, so the app finds it
-  // even when fleetctl is not on the PATH the app was started with. Written for a kept mod too:
-  // it is FleetCommand's own small file, not the person's, and it must name the fleetctl in use.
+  // even when fleetctl is not on the PATH the app was started with. Written for an up-to-date mod
+  // too, so it always names the fleetctl in use; never into a mod folder that is not FleetCommand's.
   const invocation = fleetctlInvocation(opts);
   let fleetctlFor: string | undefined;
   if (invocation !== undefined) {
     for (const entry of entries) {
-      if (entry.category !== "mods" || !existsSync(entry.to)) continue;
-      writeFileSync(
+      if (entry.category !== "mods" || entry.state === "kept") continue;
+      if (!existsSync(entry.to)) continue;
+      // Unchanged content is not written again: a saved file reloads the live mod.
+      writeIfChanged(
         joinPath(p, entry.to, FLEETCTL_FILE),
         `${JSON.stringify(invocation, null, 2)}
 `,
-        "utf8",
       );
     }
     fleetctlFor = [invocation.command, ...invocation.args].join(" ");
   }
 
-  // Merge the keys of every mod this call installed or replaced, asking before a key the
-  // person already uses is replaced.
+  // Merge the keys of every mod this call installed, replaced or upgraded (an upgrade can bring
+  // new keys), asking before a key the person already uses is replaced.
   const ask =
     opts.ask ??
     ((question: string) =>
@@ -664,7 +838,7 @@ export function runInstallCommand(
   const keyKept: KeyMove[] = [];
   for (const entry of entries) {
     if (entry.category !== "mods") continue;
-    if (entry.state !== "installed" && entry.state !== "replaced") continue;
+    if (!CHANGED_STATES.has(entry.state)) continue;
     const modKey = modKeys.find((m) => m.mod === entry.name);
     if (modKey === undefined) continue;
     const merged = mergeKeys(keys, modKey.map, decide);
@@ -675,11 +849,9 @@ export function runInstallCommand(
     keyKept.push(...merged.kept);
   }
 
-  // The check runs on every mod this call installed or replaced, through `herdr-app check`.
+  // The check runs on every mod this call installed, replaced or upgraded, through `herdr-app check`.
   const toCheck = entries.filter(
-    (e) =>
-      e.category === "mods" &&
-      (e.state === "installed" || e.state === "replaced"),
+    (e) => e.category === "mods" && CHANGED_STATES.has(e.state),
   );
   if (toCheck.length > 0 && program !== undefined) {
     for (const entry of toCheck) {
@@ -692,6 +864,23 @@ export function runInstallCommand(
   const failed = entries.find(
     (e) => e.check !== undefined && e.check.code !== 0,
   );
+
+  // Record what is now FleetCommand's own copy, so the next install upgrades it and keeps the rest.
+  const nextManifest: UiManifest = { ...manifest };
+  for (const e of entries) {
+    if (e.state === "kept") continue;
+    const d = entryDigest(e.to, e.category === "mods");
+    if (d !== undefined) nextManifest[manifestKey(e)] = d;
+  }
+  if (JSON.stringify(nextManifest) !== JSON.stringify(manifest)) {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(
+      manifestFile,
+      `${JSON.stringify(nextManifest, null, 2)}
+`,
+      "utf8",
+    );
+  }
 
   if (failed === undefined && keysChanged) {
     mkdirSync(home, { recursive: true });
@@ -741,6 +930,8 @@ export function runInstallCommand(
         `${label} ${shown}: already present, kept (use --force to replace it)`,
       );
     else if (e.state === "replaced") opts.out(`${label} ${shown}: replaced`);
+    else if (e.state === "upgraded") opts.out(`${label} ${shown}: upgraded`);
+    else if (e.state === "current") opts.out(`${label} ${shown}: up to date`);
     else opts.out(`${label} ${shown}: installed`);
   }
   if (modKeys.length > 0) {

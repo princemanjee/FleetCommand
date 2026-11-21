@@ -85,7 +85,7 @@ Install the packaged `fleet-view` layout, mod, themes (`hyper-view-dark`, `hyper
 fleetctl install ui
 ```
 
-- Existing layouts, mods, and themes are kept untouched unless you pass `--force`.
+- Running it again upgrades FleetCommand's own copies: the `fleet-view` mod, and every layout and theme still as an earlier `fleetctl install ui` left it (recorded in `fleetcommand-ui.json` in the Herdr home). Only files whose content changed are written. Anything else under a name the package also uses (for example HyperView's `hyper-view-dark` and `hyper-view-light` themes, or a layout you edited) is kept untouched unless you pass `--force`, which replaces all of them.
 - Missing keybindings are added to `keys.json`; conflicting bindings prompt before replacing (or replace automatically with `--force`).
 - `fleetctl install ui` automatically runs `herdr-app check` on the installed mod and exits non-zero if `herdr-app` is missing or the check fails. (Set `HERDR_APP_PATH` if `herdr-app` is installed in a non-standard path.)
 - Switch the open Herdr window to FleetView with `Ctrl+Shift+L` → `fleet-view`, or from the command line:
@@ -93,6 +93,25 @@ fleetctl install ui
 ```sh
 herdr-app do layout.switch --name fleet-view
 ```
+
+### Upgrade FleetCommand (one command)
+
+To update an installed FleetCommand, the program and the FleetView screens together, from an updated source checkout:
+
+```sh
+git pull
+bun run upgrade
+```
+
+`bun run upgrade` builds this system's release binary into `dist/` and runs its `fleetctl upgrade`. With a release folder instead of a checkout, run the new binary's own command from that folder (`.\fleetctl-windows-x64.exe upgrade` on Windows, `./fleetctl-macos-arm64 upgrade` on macOS).
+
+`fleetctl upgrade`:
+
+- puts the new binary in place of the `fleetctl` the screens run and the `fleetctl` on `PATH` (on Windows the old one is kept beside it as `fleetctl.exe.old`, because a running program can be renamed but not overwritten); `--to <path>` names the place instead;
+- runs `fleetctl install ui` from the package beside the new binary, which upgrades the `fleet-view` mod and FleetCommand's layouts and themes as described above and keeps everything else;
+- points the screens at the installed path (never at the build folder), and checks that the installed program answers `--version`.
+
+Herdr reloads a mod when one of its files changes, so the open window picks up the new screens without a restart. A second run reports everything as up to date and writes nothing.
 
 If you are migrating from HyperView and want `hp` shims beside `fleetctl`, optionally run:
 
