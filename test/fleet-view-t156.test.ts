@@ -132,3 +132,22 @@ describe("new task in an epic (t156)", () => {
     );
   });
 });
+
+describe("project views lay out in app units at any zoom (t156)", () => {
+  it("the Tasks board, Epics and Machines widths are the measured width divided by the app zoom", () => {
+    const ws = src("workspace.js");
+    expect(ws).toContain("layoutW() {");
+    expect(ws).toMatch(/return \(this\.width \?\? 1000\) \/ zm;/);
+    // no layout decision reads the raw (zoomed) width
+    const raw = ws
+      .split("\n")
+      .filter(
+        (l) =>
+          /this\.width/.test(l) &&
+          !/layoutW\(\) \{|this\.width = |Math\.abs\(size\.width - this\.width\)/.test(
+            l,
+          ),
+      );
+    expect(raw).toEqual([]);
+  });
+});
