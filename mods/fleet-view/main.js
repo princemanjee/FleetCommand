@@ -9,7 +9,7 @@ import { Workspace } from "./workspace.js";
 import { Chat } from "./chat.js";
 import { Status } from "./status.js";
 import { Form } from "./form.js";
-import { overlayOpened, overlaySeen, overlayClosed } from "./lib.js";
+import { overlayOpened, overlaySeen, overlayClosed, staleRenew } from "./lib.js";
 import { startDevBridge } from "./devbridge.js";
 import { EditorBar } from "./editor.js";
 import { Splash, showSplash } from "./splash.js";
@@ -51,6 +51,8 @@ export default class MacProjects extends View {
 
   render(cx) {
     if (this.overlayId) overlaySeen(this.overlayId);
+    // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
+    if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
     return this.part ? this.part.render(cx) : div().child("fleet-view: unknown role");
   }
 }

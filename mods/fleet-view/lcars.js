@@ -9,7 +9,7 @@ import {
   spaces, agents, machines, run, props, setAgentOrder, window,
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
-import { MOD, icon, hostOs, openPath, openSettings, showCenter } from "./lib.js";
+import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -159,11 +159,11 @@ class LcarsPart {
     this.shep = undefined;
     if (isChecking() || !cx?.timer) return;
     if (this.part === "top" || this.part === "bottom") {
-      cx.timer.every(15000, (c) => { this.now = Date.now(); c.notify(); });
+      repeat(cx, 15000, (c) => { this.now = Date.now(); c.notify(); }, isCurrentBuild); // ends with its build (task 161)
     }
     if (this.part === "side" || this.part === "bottom") {
       this.poll(cx);
-      cx.timer.every(POLL, (c) => this.poll(c));
+      repeat(cx, POLL, (c) => this.poll(c), isCurrentBuild);
     }
   }
 
@@ -173,6 +173,10 @@ class LcarsPart {
     cx.spawn(async (c) => {
       let next = null;
       try { next = await shepherdr(); } catch {}
+      // The bottom bar counts the fleet's own agents, not Herdr's panes in this window (task 161, note F11).
+      if (this.part === "bottom") {
+        try { const f = shipCounts(await listAllProjects(), { tasksKnown: false }); if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
+      }
       this.polling = 0;
       if (JSON.stringify(next) !== JSON.stringify(this.shep)) { this.shep = next; c.notify(); }
     });
@@ -315,7 +319,8 @@ class LcarsPart {
 
   bottom() {
     const crew = agents() ?? [];
-    const count = (s) => crew.filter((a) => a.status === s).length;
+    const F = this.fleet;
+    const count = (s) => F ? ({ working: F.working, blocked: F.blocked + F.waiting, done: F.review })[s] ?? 0 : crew.filter((a) => a.status === s).length;
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
