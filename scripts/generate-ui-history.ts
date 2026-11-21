@@ -47,9 +47,9 @@ for (const line of raw.split("\n")) {
   if (m === null) continue;
   const [, blob, path] = m as unknown as [string, string, string];
   if (/^0+$/.test(blob) || !owned(path)) continue;
-  let set = blobs.get(path);
-  if (set === undefined) blobs.set(path, (set = new Set()));
+  const set = blobs.get(path) ?? new Set<string>();
   set.add(blob);
+  blobs.set(path, set);
 }
 
 // Read every blob once through one `cat-file --batch` and hash its bytes.
