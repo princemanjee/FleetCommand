@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents } from "./lib.js";
+import { demo, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -109,7 +109,7 @@ export class Status {
     cx.spawn(async (cx) => {
       try {
         const r = await loadLocalStats();
-        let cpu, ramUsed, ramTotal, diskUsed, diskTotal;
+        let cpu, ramUsed, ramTotal, diskUsed, diskTotal, uptime = null, cores = null;
         if (r.ok && r.json && typeof r.json === "object") {
           const d = r.json;
           cpu = Number(d.cpu?.usagePercent ?? d.cpu);
@@ -117,11 +117,13 @@ export class Status {
           ramTotal = Number(d.memory?.totalBytes ?? d.ram_total);
           diskUsed = Number(d.disk?.usedBytes ?? d.disk_used ?? 0);
           diskTotal = Number(d.disk?.totalBytes ?? d.disk_total ?? 0);
+          uptime = Number(d.uptimeSeconds) > 0 ? Number(d.uptimeSeconds) : null;
+          cores = Number(d.cpu?.cores) > 0 ? Number(d.cpu.cores) : null;
         } else if (r.ok && r.out) {
           [cpu, ramUsed, ramTotal, diskUsed, diskTotal] = r.out.split("|").map(Number);
         }
         if (r.ok && Number.isFinite(cpu)) {
-          this.s = { cpu, ramUsed, ramTotal, diskUsed, diskTotal };
+          this.s = { cpu, ramUsed, ramTotal, diskUsed, diskTotal, uptime, cores };
           const push = (k, v) => { this.local[k].push(v); if (this.local[k].length > 30) this.local[k].shift(); };
           push("cpu", cpu);
           push("ram", ramTotal > 0 ? (100 * ramUsed) / ramTotal : 0);
@@ -146,8 +148,9 @@ export class Status {
         let st;
         if (m.local) {
           const s = this.s;
-          st = s ? { ok: true, cpu: s.cpu, rx: 0, tx: 0, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
-            disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: null, uptime: null }
+          // Network is not measured for this computer: null, not a zero that reads as an idle link (task 162).
+          st = s ? { ok: true, cpu: s.cpu, rx: null, tx: null, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
+            disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null }
             : { ok: false, err: "Measuring…" };
         } else
         try {
@@ -175,7 +178,7 @@ export class Status {
     const storeTip = st?.ok ? `Fleet data: ${fmtBytes(st.bytes)}`
       + `\nEvents database ${fmtBytes(st.parts?.db ?? 0)} · projects ${fmtBytes(st.parts?.projects ?? 0)} · editor plugins ${fmtBytes(st.parts?.nvim ?? 0)}`
       + `\nLast cleanup at ${fmtTime(st.at)} (old events archived, logs capped, temp files removed; every 6 h)`
-      : "Herdr data size: checking…";
+      : engineHas("maintain") ? "Herdr data size: checking…" : "This computer: disk";
     const slug = currentSlug();
     const p = (this.projects ?? []).find((x) => x.slug === slug);
     const name = p ? (p.loose ? p.agents?.[0]?.name ?? p.name : p.name) : null;

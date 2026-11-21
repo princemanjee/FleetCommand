@@ -96,7 +96,8 @@ export function vmView(ws, t, v) {
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
 
-  const netMetric = (id) => metric(ws, t, id, "network", INFO, "Network", st?.ok ? rate((st.rx ?? 0) + (st.tx ?? 0)) : "–", st?.ok ? `↓ ${rate(st.rx)}  ·  ↑ ${rate(st.tx)}` : "");
+  const netKnown = Number.isFinite(st?.rx) && Number.isFinite(st?.tx); // null: not measured here
+  const netMetric = (id) => metric(ws, t, id, "network", INFO, "Network", st?.ok && netKnown ? rate(st.rx + st.tx) : "–", st?.ok && netKnown ? `↓ ${rate(st.rx)}  ·  ↑ ${rate(st.tx)}` : "");
 
   if (tab === "metrics") {
     return v_flex().gap(16)

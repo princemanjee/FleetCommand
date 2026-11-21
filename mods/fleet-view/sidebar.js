@@ -22,7 +22,7 @@ import {
   agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
-import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage } from "./toolbar.js";
+import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
 const LIMITS_EVERY = 3 * 60 * 1000;
 const winLabel = (m) => (m === 300 ? "5h" : m === 10080 ? "Week" : m >= 40000 ? "Month" : m ? `${Math.round(m / 60)}h` : "");
@@ -662,6 +662,12 @@ export class Sidebar {
       G.__fvFit = JSON.stringify(wantedLayout(mode));
       cx.timer.after(1, (cx) => { applyMode(mode, cx); cx.notify(); });
     }
+    // The panels the layout shows disagree with the remembered state for more than a moment (a slide takes 0.2 s):
+    // set them outright, as for another layout (task 162).
+    if (!modeMoved && strayPanels()) {
+      if (!G.__fvStray) G.__fvStray = Date.now();
+      else if (Date.now() - G.__fvStray > 1500) { G.__fvStray = 0; cx.timer.after(1, (cx) => { forceMode(mode); cx.notify(); }); }
+    } else G.__fvStray = 0;
     if (tpAt !== this.tpAt) {
       this.tpAt = tpAt;
       if (modeMoved) { /* applyMode above opens the chat for it */ }

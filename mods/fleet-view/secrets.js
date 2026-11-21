@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { exec, layout, run, settings, shared, setShared } from "herdr";
 import {
   iconEl, button, card, empty, ago, tile, fleetHome, hpCmd, hp, toast, pill, iconButton, BAD, WARN,
-  splitRow, sideCol, clear,
+  splitRow, sideCol, clear, FLEET_EVERY,
 } from "./lib.js";
 import { openForm } from "./form.js";
 import { typeOf, typeLabel, daysLeft } from "./secretkinds.js";
@@ -144,7 +144,7 @@ export function settingsView(ws, t) {
         .child(ws.metaRow(t, "Secret values", "The operating system's secret store (never in a file)"))))
     .child(card(t, "mp-set-refresh").child(cardHeader(t, "Monitoring"))
       .child(v_flex().px(12).pb(12)
-        .child(ws.metaRow(t, "This computer", "every 5 s"))
+        .child(ws.metaRow(t, "This computer", `about every ${FLEET_EVERY / 1000} s`))
         .child(ws.metaRow(t, "Virtual machines", "every 15 s over SSH"))
         .child(ws.metaRow(t, "Projects & chat", "live (file watch)"))))
     .child(card(t, "mp-set-layout").child(cardHeader(t, "Layout"))

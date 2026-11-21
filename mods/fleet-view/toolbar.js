@@ -238,6 +238,14 @@ function layoutPxOf(id) {
     return Number.isFinite(px) ? px : null;
   } catch { return null; }
 }
+// A column shown at a size the remembered state does not ask for: a collapsed explorer still at its open width,
+// or a hidden chat still on screen. Both draw an empty panel (task 162: after a live upgrade the layout came back
+// at its file's sizes while the remembered state said "rail" and "hidden"). Pure, so a test can set the figures.
+export function strayFrom({ leftCollapsed, chatHidden: hidden, leftPx, rightPx }) {
+  return (Boolean(leftCollapsed) && Number.isFinite(leftPx) && leftPx > LEFT.rail + 40)
+    || (Boolean(hidden) && Number.isFinite(rightPx) && rightPx > 0);
+}
+export const strayPanels = () => strayFrom({ leftCollapsed: isCollapsed(LEFT), chatHidden: chatHidden(), leftPx: layoutPxOf(LEFT.id), rightPx: layoutPxOf(RIGHT.id) });
 // Opens the project "…" menu (header button; dev bridge: shared "mp.devMenu").
 export const openProjectMenu = (p) => (rememberFocus("pmenu"), openOverlay({ mod: MOD, props: { role: "pmenu", project: p.slug, name: p.name, desc: p.desc ?? "" }, kind: "popup", width: 230, height: 190 }));
 
