@@ -12,7 +12,9 @@ describe("task panel controls (t156)", () => {
     const tp = src("taskpanel.js");
     expect(tp).toContain("moreItems.length === 0 ? null : dropdown(");
     // the header only adds the button when there is one
-    expect(tp).toMatch(/\.when\(Boolean\(extra\), \(el\) => el\.child\(extra\)\)/);
+    expect(tp).toMatch(
+      /\.when\(Boolean\(extra\), \(el\) => el\.child\(extra\)\)/,
+    );
   });
 
   it("a fleetctl spacedock's task is told fleetctl commands, not hp ones", () => {
@@ -23,7 +25,9 @@ describe("task panel controls (t156)", () => {
       .filter((l) => /\.child\(.*\bhp (task|ssh)\b/.test(l));
     expect(hints.length).toBeGreaterThan(0);
     for (const l of hints) expect(l).toMatch(/isEngineProject\(p\) \? /);
-    expect(tp).toContain("fleetctl dispatch ${x.id}");
-    expect(tp).not.toMatch(/\.child\("Assign an agent to work on this task \(… → Reassign\)\."\)/);
+    expect(tp).toContain(`fleetctl dispatch ${"$"}{x.id}`);
+    expect(tp).not.toMatch(
+      /\.child\("Assign an agent to work on this task \(… → Reassign\)\."\)/,
+    );
   });
 });
