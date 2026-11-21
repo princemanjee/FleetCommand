@@ -105,6 +105,34 @@ export function applyMode(mode, cx) {
   if ((want.left === "rail") !== isCollapsed(LEFT)) togglePanel(LEFT, cx);
   setChat(want.right, cx);
 }
+// The shown layout, told apart by its top-level parts (fleet-view and fleet-view-lcars share every inner id).
+export function layoutKey() {
+  try {
+    const tree = layout();
+    const top = tree?.root ?? tree;
+    return JSON.stringify((top?.children ?? []).map((c) => c?.id ?? null));
+  } catch { return ""; }
+}
+// Another layout was switched to (the LCARS frame on or off): its panels start at its own sizes, whatever the
+// shared state says, so the mode's panels are set outright, without a slide (task 154: on the map the LCARS
+// frame kept an empty explorer and an empty chat column open).
+export function forceMode(mode) {
+  const want = wantedLayout(mode);
+  const rail = want.left === "rail";
+  setShared(LEFT.key, rail);
+  run("layout.resize", { id: LEFT.id, px: rail ? LEFT.rail : LEFT.open });
+  if (want.right === "hidden") {
+    setShared("mp.chatHidden", true);
+    if (shared("mp.chatFull")) setShared("mp.chatFull", false);
+    run("layout.resize", { id: RIGHT.id, px: 0 });
+    run("layout.hide", { id: RIGHT.id });
+  } else {
+    setShared(RIGHT.key, want.right === "rail");
+    setShared("mp.chatHidden", false);
+    run("layout.show", { id: RIGHT.id });
+    run("layout.resize", { id: RIGHT.id, px: want.right === "rail" ? RIGHT.rail : RIGHT.open });
+  }
+}
 // A manual change of a panel: remembered for the mode of the open view.
 export function rememberLayout(part, state) {
   const mode = modeOf(view());

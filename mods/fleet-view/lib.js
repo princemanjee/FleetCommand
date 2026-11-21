@@ -25,6 +25,10 @@ export const statsPath = () => String(home() ?? "") || undefined;
 // the PATH is used. The file is read again every 15 s, so a new install is picked up without a restart.
 // Each build of this module that loaded (a saved file reloads every module), for the debug tooltip.
 (globalThis.__fvLibBuilds ??= []).push(Date.now());
+// This build of the module: the newest one loaded is the one whose screen loops run (see watchData).
+const BUILD = {};
+globalThis.__fvBuildNow = BUILD;
+export const isCurrentBuild = () => globalThis.__fvBuildNow === BUILD;
 const FB = (globalThis.__fvFleetctl ??= { command: null, args: [], at: 0, p: null, problem: null });
 export const fleetctlFile = () => `${slash(appHome())}/mods/${MOD}/fleetctl.json`;
 export function parseFleetctlFile(text) {
@@ -1994,7 +1998,12 @@ export function idleGate(every, hiddenEvery = 0, now = () => Date.now()) {
 // A reload that returns a Task (cx.spawn) is not started again while the previous one still runs.
 export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
-  const alive = key ? claimJob(`watch:${key}`) : () => true;
+  // A loop ends when a newer build of the mod loads (it would race the new one), not when another copy of
+  // the same screen starts: the fleet-view and LCARS layouts each keep their own copy of a screen alive, and
+  // the copy started last took every other copy's loop, so the LCARS status bar kept "0 agents" (task 154).
+  // Reads come from the shared store, so a second copy starts no program.
+  void key;
+  const alive = isCurrentBuild;
   let last = null, lastAt = 0;
   // Plan task 157: a reload reads the store, which starts no program while the window is hidden, so a
   // hidden window still reloads (every 30 s) from what the store has; a screen made while hidden loads at once.

@@ -22,7 +22,7 @@ import {
   agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
-import { LEFT, isCollapsed, MODES, modeOf, applyMode, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage } from "./toolbar.js";
+import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage } from "./toolbar.js";
 
 const LIMITS_EVERY = 3 * 60 * 1000;
 const winLabel = (m) => (m === 300 ? "5h" : m === 10080 ? "Week" : m >= 40000 ? "Month" : m ? `${Math.round(m / 60)}h` : "");
@@ -635,7 +635,15 @@ export class Sidebar {
     const mode = modeOf(v);
     const M = modeViews();
     if (JSON.stringify(M[mode] ?? null) !== JSON.stringify(v)) { M[mode] = v; cx.timer.after(1, () => setShared("mp.modeView", { ...M })); }
-    if (G.__fvModeNow !== mode) {
+    const lk = layoutKey();
+    if (G.__fvModeLayout === undefined) G.__fvModeLayout = lk;
+    if (G.__fvModeLayout !== lk) {
+      // Another layout is shown: its panels are at that layout's own sizes, so the mode is set outright.
+      G.__fvModeLayout = lk;
+      G.__fvModeNow = mode;
+      cx.timer.after(1, (cx) => { forceMode(mode); cx.notify(); });
+    } else if (G.__fvModeNow !== mode) {
+      G.__fvModeLayout = lk;
       G.__fvModeNow = mode;
       G.__fvChatAuto = false;
       cx.timer.after(1, (cx) => { applyMode(mode, cx); cx.notify(); });
