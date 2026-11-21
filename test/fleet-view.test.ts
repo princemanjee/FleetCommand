@@ -184,6 +184,71 @@ describe("fleet-view layout and mod", () => {
     }
   });
 
+  it("a spacedock's agents include its live dispatched Commanders, from the terminals' fleet labels", async () => {
+    type Ag = {
+      name: string;
+      address?: string;
+      role: string;
+      task?: string;
+      class: string;
+    };
+    const lib = (await loadLib()) as unknown as {
+      commandersOf: (fleet: string, sd: string, list: unknown[]) => Ag[];
+      withCommanders: (
+        a: Ag[],
+        fleet: string,
+        sd: string,
+        list: unknown[],
+      ) => Ag[];
+    };
+    const labels = (sd: string, task: string) => ({
+      "fleet.spacedock": sd,
+      "fleet.role": "commander",
+      "fleet.task": task,
+      "fleet.class": "claude-code",
+    });
+    const terms = [
+      {
+        address: "t38",
+        name: "cmd-p1.t1",
+        state: "live",
+        labels: labels("acc", "P1.T1"),
+      },
+      {
+        address: "t39",
+        name: "cmd-p1.t2",
+        state: "dead",
+        labels: labels("acc", "P1.T2"),
+      },
+      {
+        address: "t40",
+        name: "cmd-x",
+        state: "live",
+        labels: labels("other", "X"),
+      },
+      { address: "t41", name: "plain shell", state: "live", labels: null },
+      {
+        address: "mac/t5",
+        name: "cmd-remote",
+        state: "live",
+        labels: labels("acc", "R1"),
+      },
+    ];
+    const local = lib.commandersOf("local", "acc", terms);
+    expect(local.map((a) => [a.name, a.address, a.role, a.task])).toEqual([
+      ["cmd-p1.t1", "t38", "commander", "P1.T1"],
+    ]);
+    expect(lib.commandersOf("mac", "acc", terms).map((a) => a.name)).toEqual([
+      "cmd-remote",
+    ]);
+    // The roster comes first and a name it already holds is not added twice.
+    const roster = [{ name: "cmd-p1.t1", role: "lead", class: "codex" }];
+    expect(
+      lib.withCommanders(roster, "local", "acc", terms).map((a) => a.role),
+    ).toEqual(["lead"]);
+    expect(lib.withCommanders([], "local", "none", terms)).toEqual([]);
+  });
+
   it("engine function builds plain fleetctl arguments with no base64 packing", async () => {
     const lib = await loadLib();
     expect(lib.fleetctlBin()).toBe("fleetctl");
@@ -225,7 +290,11 @@ describe("fleet-view layout and mod", () => {
       primeFleetctl: (now?: number) => Promise<void>;
       resetFleetctl: () => void;
       fleetctlFile: () => string;
-      fleetctlProblem: () => { reason: string; command: string } | null;
+      fleetctlProblem: () => {
+        reason: string;
+        command: string;
+        slow?: boolean;
+      } | null;
       fleetctlProblemText: () => string;
     };
     expect(lib.parseFleetctlFile(null)).toBeNull();
@@ -276,6 +345,23 @@ describe("fleet-view layout and mod", () => {
       await lib.hp(["spacedock", "ls"], { json: true });
       expect(lib.fleetctlProblem()).toBeNull();
       expect(lib.fleetctlProblemText()).toBe("");
+
+      // A call the app stopped at its time limit: fleetctl is there but slow, so the notice says so and
+      // never sends the person to reinstall.
+      setExecHandler(async () => {
+        throw new Error(
+          "`herdr.exec`: /opt/fleetctl took longer than 20 s and was stopped",
+        );
+      });
+      await lib.hp(["spacedock", "ls"], { json: true });
+      expect(lib.fleetctlProblem()?.slow).toBe(true);
+      expect(lib.fleetctlProblemText()).toContain(
+        "fleetctl is answering slowly",
+      );
+      expect(lib.fleetctlProblemText()).not.toContain("install ui");
+      setExecHandler(async () => ({ code: 0, stdout: "[]", stderr: "" }));
+      await lib.hp(["spacedock", "ls"], { json: true });
+      expect(lib.fleetctlProblem()).toBeNull();
 
       // The very first call, before the file is read, with no fleetctl on PATH: it runs the recorded one.
       lib.resetFleetctl();

@@ -18,6 +18,7 @@ import {
   readSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -412,6 +413,9 @@ export function applyCopyPlan(
           if (!sameFile(src, dst)) {
             mkdirSync(dirnameOf(dst, platform), { recursive: true });
             cpSync(src, dst, { force: true });
+            // Windows keeps the source's modified time on a copy; stamp it now so the app sees a new file.
+            const now = new Date();
+            utimesSync(dst, now, now);
           }
         }
         const wanted = new Set(modFiles(entry.from));

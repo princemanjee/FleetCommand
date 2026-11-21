@@ -250,6 +250,19 @@ describe("fleet-view lookups: worker and task index", () => {
     // the queue-id rule is firstmate's only
     const real = { ...fm, fm: false };
     expect(lib.workerTasksOf(real, { name: "fc-queue-a" })).toEqual([]);
+    // a dispatched Commander names its Task in its terminal's fleet.task label
+    const cmdr = { name: "cmd-p1.ss1.sh1.t1", task: "t110" };
+    expect(ids(lib.workerTasksOf(real, cmdr))).toEqual(["t110"]);
+    // so a finished Commander docks in Spacedock instead of waiting for orders
+    const done = [{ id: "P1.T1", title: "One line", status: "done" }];
+    const sd = { slug: "local:acc", name: "acc", tasks: done, agents: [] };
+    expect(
+      lib.shipState(
+        sd,
+        { name: "cmd-p1.t1", task: "P1.T1" },
+        { status: "idle", address: "t38" },
+      ).state,
+    ).toBe("review");
     // one index per tasks list, rebuilt when a refresh brings a new list
     expect(lib.taskIndexOf(tasks)).toBe(lib.taskIndexOf(tasks));
     expect(lib.taskIndexOf([...tasks])).not.toBe(lib.taskIndexOf(tasks));

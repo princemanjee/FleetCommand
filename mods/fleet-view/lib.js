@@ -46,14 +46,19 @@ export function resetFleetctl() { FB.command = null; FB.args = []; FB.at = 0; FB
 export const fleetctlBin = () => FB.command ?? "fleetctl";
 // The whole argument list for one fleetctl call (the recorded leading arguments, then the call's own).
 export const fleetctlArgv = (args = []) => [...FB.args, ...args.map(String)];
-// What went wrong the last time fleetctl could not be started, or null: { reason, command }.
+// What went wrong the last fleetctl call, or null: { reason, command, slow }. `slow` is a call that started
+// and was stopped by the time limit: fleetctl is there and answering slowly, so reinstalling is not the fix.
 export const fleetctlProblem = () => FB.problem;
+export const isTimeoutError = (error) => /took longer than|timed out|time ?limit|timeout/i.test(String(error?.message ?? error ?? ""));
 export function noteFleetctl(error) {
-  FB.problem = error == null ? null : { reason: String(error?.message ?? error).trim() || "it could not be started", command: [fleetctlBin(), ...FB.args].join(" ") };
+  FB.problem = error == null ? null : { reason: String(error?.message ?? error).trim() || "it could not be started", command: [fleetctlBin(), ...FB.args].join(" "), slow: isTimeoutError(error) };
 }
-// The plain sentence every screen shows while fleetctl cannot be started.
+// The plain sentence every screen shows while fleetctl cannot be started, or answers too slowly.
 export function fleetctlProblemText(problem = FB.problem) {
   if (!problem) return "";
+  if (problem.slow)
+    return `fleetctl is answering slowly (${problem.command}): ${problem.reason}. `
+      + "The computer is busy or many fleetctl calls are running at once; FleetView tries again on its next refresh. Nothing needs reinstalling.";
   return `FleetView cannot run fleetctl (${problem.command}): ${problem.reason}. `
     + "Fix: run `fleetctl install ui` once more from the fleetctl you use (it records that program's full path for FleetView), "
     + "or put fleetctl on your PATH and restart Herdr.";
@@ -949,6 +954,8 @@ export function workerTasksOf(p, a) {
   const I = taskIndexOf(p?.tasks);
   const out = new Set(I.byAgent.get(name) ?? []);
   if (p?.fm) for (const x of I.byId.get(String(name)) ?? []) out.add(x);
+  // A dispatched Commander names its Task in its terminal's fleet.task label (commandersOf).
+  if (a?.task != null) for (const x of I.byId.get(String(a.task)) ?? []) out.add(x);
   const r = nameRef(name);
   if (r) for (const x of I.byRef.get(r) ?? []) out.add(x);
   return [...out];
@@ -1144,6 +1151,35 @@ export async function listAllProjects() {
   const fm = await fmProjects();
   const att = await localAttached();
   return [...real, ...[...fm, ...herdrProjects(real, fm)].map((p) => withAttached(p, att))].map(stripPast);
+}
+
+// The live Commanders (and Captains) dispatched into one spacedock: the core's terminals carry the labels
+// `fleetctl dispatch` set (fleet.spacedock, fleet.task, fleet.role, fleet.class). The roster (`agent list`)
+// never holds them, so without this a spacedock with a working Commander showed "No agents yet" and no ship.
+// Read from the app's own terminal list: no program is started. A remote fleet's addresses carry its machine prefix.
+export function commandersOf(fleet, spacedock, list) {
+  let all = list;
+  if (all === undefined) { try { all = terminals(); } catch { all = []; } }
+  const local = isLocalFleet(fleet);
+  return arr(all)
+    .filter((t) => t && t.labels && t.labels["fleet.spacedock"] === spacedock && t.labels["fleet.role"] && String(t.state ?? "live") === "live")
+    .filter((t) => { const addr = String(t.address ?? ""); return local ? !addr.includes("/") : addr.startsWith(`${fleet}/`); })
+    .map((t) => normalizeAgent({
+      name: String(t.name ?? t.address),
+      address: String(t.address ?? ""),
+      role: t.labels["fleet.role"],
+      class: t.labels["fleet.class"] ?? t.agent ?? "claude-code",
+      task: t.labels["fleet.task"] ?? null,
+      ship: t.labels["fleet.ship"] ?? null,
+      kind: t.labels["fleet.kind"] ?? null,
+      commander: true,
+    }, fleet));
+}
+// Roster agents, then the dispatched ones the roster does not already name.
+export function withCommanders(agentList, fleet, spacedock, list) {
+  const out = arr(agentList);
+  const names = new Set(out.map((a) => a.name));
+  return [...out, ...commandersOf(fleet, spacedock, list).filter((c) => !names.has(c.name))];
 }
 
 function normalizeAgent(a, fleet) {
@@ -1381,7 +1417,7 @@ export async function listSpacedockGroups() {
           registered_at: s.registered_at ?? null,
           writable: true,
           machines: [],
-          agents: fleetAgents,
+          agents: withCommanders(fleetAgents, f.name, String(s.name)),
         }))
         .sort((a, b) => a.name.localeCompare(b.name));
       return {
@@ -1447,7 +1483,7 @@ export async function loadProject(slug) {
   const sprints = planItems.filter((x) => x.level === "sprint");
   const { tasks, spaceStations, ships } = view;
   const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
-  const agentList = agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents);
+  const agentList = withCommanders(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents).filter((a) => !a.commander), fleet, sd.name);
   return {
     ...sd,
     dir: sd.path,
@@ -1599,6 +1635,9 @@ export function liveAgent(project, name) {
     return live ? { address: live.address, status: hcStatus(live), name: live.name, app: live.agent, remote: true, machine: mach } : null;
   }
   if (project.herdr) return agents().find((a) => a.space === project.space && (a.tab_name || String(a.tab_index ?? a.address)) === name) ?? null;
+  // A dispatched Commander is known by its terminal: its tab is named after its Task, not after it.
+  const known = arr(project.agents).find((x) => x.name === name);
+  if (known?.address) { const w = agents().find((a) => a.address === known.address); if (w) return w; }
   return agents().find((a) => a.space_name === project.name && a.tab_name === name) ?? null;
 }
 // A terminal's state as the terminal manager reports it. A job started as a shell reports no agent status at all;
