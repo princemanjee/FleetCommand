@@ -183,7 +183,7 @@ async function stepProject(d) {
   const v = view();
   const i = v.kind === "project" ? all.findIndex((p) => p.slug === v.slug) : -1;
   const next = all[i < 0 ? (d > 0 ? 0 : all.length - 1) : (i + d + all.length) % all.length];
-  selectProject(next.slug, v.kind === "project" ? v.tab ?? "overview" : "overview");
+  selectProject(next.slug); // keeps the open tab, except an agent's page (that agent is the last spacedock's)
   openProjectSpace(next);
   showCenter("mp-view");
 }

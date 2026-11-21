@@ -378,7 +378,7 @@ function spec(p, data) {
           { key: "branch", label: "Default branch", value: src.branch ?? "main" },
           { key: "secret", label: "Token (Tokens & Access)", type: "choice", optional: true, value: src.secret ?? "", show: remote,
             choices: [["", "Auto by host"], ...(data.secrets ?? []).filter((x) => /git|bitbucket|azdo/.test(`${x.provider ?? x.kind}`)).map((x) => [x.name, x.name])] },
-          { key: "local", label: "Local folder on this PC", optional: true, ph: hostOs() === "windows" ? "C:\\code\\repo" : "/path/to/repo", value: locs.find((l) => l.type === "local")?.path ?? "" },
+          { key: "local", label: "Local folder on this computer", optional: true, ph: hostOs() === "windows" ? "C:\\code\\repo" : "/path/to/repo", value: locs.find((l) => l.type === "local")?.path ?? "" },
           { key: "vms", label: "VM paths, one per line: machine:/path [deployed [service]]", type: "textarea", rows: 3, optional: true, value: vms, ph: "web-frontend-01:/srv/app deployed nginx" },
         ],
       };

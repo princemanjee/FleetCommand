@@ -1095,7 +1095,11 @@ describe("fleet-view layout and mod", () => {
       lib.agentMachine?.(proj, proj.agents[0], { address: "mac-studio/t5" }),
     ).toBe("mac-studio");
     expect(lib.machineShort?.("mac-studio")).toBe("Mac");
-    expect(lib.machineShort?.(null)).toBe("PC");
+    expect(lib.machineShort?.(null, "windows")).toBe("PC");
+    // This computer is named by its own system, never "PC" on a Mac (task 154).
+    expect(lib.machineShort?.(null, "macos")).toBe("Mac");
+    expect(lib.machineShort?.(null, "linux")).toBe("Linux");
+    expect(lib.machineShort?.("desktop-7q", "macos")).toBe("desktop");
     expect(lib.toolName?.("claude-code")).toBe("Claude Code");
     expect(lib.toolName?.("antigravity")).toBe("Antigravity");
 
