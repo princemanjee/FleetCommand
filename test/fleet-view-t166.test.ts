@@ -148,4 +148,13 @@ describe("Commission Spacedock (t166)", () => {
     );
     expect(f).not.toContain("?? mine[0];");
   });
+  it("a folder inside a repository that is a spacedock already is not reported as commissioned", () => {
+    const f = src("form.js");
+    expect(f).toContain(
+      "const already = /^no changes: (.+?) is already commissioned\\r?$/m.exec(String(r.out ?? \"\"));",
+    );
+    expect(f).toContain(
+      "if (already && !samePath(already[1].trim(), path)) return `Nothing was commissioned:",
+    );
+  });
 });

@@ -705,6 +705,10 @@ export class Form {
         const before = new Set((await listProjects()).map((x) => x.slug));
         const r = await fleetctlFor(fleet, ["commission", path]);
         if (!r.ok) return r.err;
+        // fleetctl commissions the git repository the folder is in. A folder inside a repository that is a
+        // spacedock already changes nothing (task 166: the form said "Commissioned" and nothing was made).
+        const already = /^no changes: (.+?) is already commissioned\r?$/m.exec(String(r.out ?? ""));
+        if (already && !samePath(already[1].trim(), path)) return `Nothing was commissioned: ${path} is inside the repository ${already[1].trim()}, which is a spacedock already. Give the repository's own folder, or make ${path} a git repository first (git init).`;
         clearSpacedockCache();
         const list = await listProjects();
         const mine = list.filter((x) => x.fleet === fleet);
