@@ -605,16 +605,18 @@ export function dropReads(minAge = 1500) {
   const now = Date.now();
   for (const [k, v] of RC.cache) if (now - v.at >= minAge) RC.cache.delete(k);
 }
+// A change from here: kept answers and reads still running are both from before it.
+function forgetReads() { RC.cache.clear(); RC.flight.clear(); RC.gen = (RC.gen ?? 0) + 1; }
 async function runFleetctl(positional, options, timeout, input) {
   if (input !== undefined || !isReadCall(positional)) {
-    RC.cache.clear();
+    forgetReads();
     RC.changed++;
     storeChanged(); // something was changed from here: the screens' next read is a new answer (plan task 157)
     const r = await runFleetctlNow(positional, options, timeout, input);
     // Again once it has answered: a timed refresh that started while the change ran took the first mark and
     // read the state before the change (task 166: after Commission the new spacedock was not in the list, so the
     // form opened another one).
-    RC.cache.clear();
+    forgetReads();
     storeChanged();
     return r;
   }
@@ -624,13 +626,16 @@ async function runFleetctl(positional, options, timeout, input) {
   let p = RC.flight.get(key);
   if (p && Date.now() - (p.at ?? 0) > (Number(timeout) || 60000) + GRACE) p = null; // left by a build that went away
   if (!p) {
+    const gen = RC.gen ?? 0;
     p = runFleetctlNow(positional, options, timeout, input)
       .then((r) => {
-        RC.cache.set(key, { at: Date.now(), r }); // a failure is kept too: a refused or failing call is not retried by every screen
+        // A read that started before a change from here ended answers with the state before it: it is not kept
+        // (task 166: after Remove of the last agent the next read was that old answer, and the agent stayed on screen).
+        if ((RC.gen ?? 0) === gen) RC.cache.set(key, { at: Date.now(), r }); // a failure is kept too: a refused or failing call is not retried by every screen
         if (r.ok && RC.last.get(key) !== r.out) { RC.last.set(key, r.out); RC.changed++; } // an answer that differs: something changed
         return r;
       })
-      .finally(() => RC.flight.delete(key));
+      .finally(() => { if (RC.flight.get(key) === p) RC.flight.delete(key); });
     p.at = Date.now();
     RC.flight.set(key, p);
   }

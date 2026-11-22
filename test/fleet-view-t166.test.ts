@@ -147,7 +147,7 @@ describe("Commission Spacedock (t166)", () => {
   it("a write marks the store changed again once fleetctl answered", () => {
     const lib = src("lib.js");
     expect(lib).toMatch(
-      /const r = await runFleetctlNow\(positional, options, timeout, input\);[\s\S]{0,400}RC\.cache\.clear\(\);\s*storeChanged\(\);\s*return r;/,
+      /const r = await runFleetctlNow\(positional, options, timeout, input\);[\s\S]{0,400}forgetReads\(\);\s*storeChanged\(\);\s*return r;/,
     );
   });
   it("never opens another spacedock in place of the new one", () => {
