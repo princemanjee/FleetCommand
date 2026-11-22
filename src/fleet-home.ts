@@ -83,6 +83,8 @@ export interface FleetSettings {
   memory_alpha?: Record<string, unknown>;
   /** Tactical bridge colour palette setting (`fleetctl colors`, decision D11). */
   bridge_colors?: "none" | "nightdrive" | "lcars";
+  /** The text editor the Editor page starts, e.g. "nvim" or "code -w"; unset = $VISUAL, $EDITOR, then what is installed. */
+  editor?: string;
 }
 
 export function defaultFleetSettings(
@@ -130,6 +132,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.memory_alpha === undefined
         ? {}
         : { memory_alpha: parsed.memory_alpha }),
+      ...(typeof parsed.editor === "string" && parsed.editor.trim() !== ""
+        ? { editor: parsed.editor.trim() }
+        : {}),
       ...(parsed.bridge_colors === "none" ||
       parsed.bridge_colors === "nightdrive" ||
       parsed.bridge_colors === "lcars"

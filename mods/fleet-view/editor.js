@@ -182,6 +182,37 @@ async function ensureShell(c) {
   return t?.address ?? null;
 }
 
+// No Neovim here: the Editor page starts the best plain editor the machine has (fleetctl checks, in order: the
+// editor setting, $VISUAL, $EDITOR, nvim, vim, vi, nano, Git's vim and notepad on Windows). A machine reached over
+// SSH is asked over SSH. When there is none the page says so and names what was looked for.
+export async function openPlainEditor(c, vm) {
+  const ssh = c.demo || c.local ? [] : ["--ssh", String(c.host)];
+  const r = await execFleetctl(["screen", "find-editor", ...ssh], { timeout: 60000 });
+  const rep = parseJson(r.stdout);
+  if (!rep) {
+    setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: `Could not look for an editor: ${(r.stderr || r.stdout || "no answer").trim().split(/?
+/)[0]}` });
+    return;
+  }
+  if (!rep.found) { setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: rep.message ?? `No text editor was found on ${rep.where}. Looked for: ${(rep.looked ?? []).join(", ")}.` }); return; }
+  if (c.demo) {
+    try { await ensureDemoWorkspace(c, await findTools()); } catch (e) {
+      setShared("mp.vmterm", { vm, state: "error", editor: true, err: `Could not create the demo workspace: ${e?.message ?? e}`, at: Date.now() });
+      return;
+    }
+  }
+  const prog = [rep.found.path, ...(rep.found.args ?? [])];
+  const where = c.demo ? ["--cwd", String(c.root), "--"] : c.local ? ["--cwd", String(home()), "--"] : c.herdrOn ? ["--on", c.herdrOn, "--"] : ["--", "ssh", "-t", c.host];
+  await hc(["rm", c.name]).catch(() => {});
+  const started = await hc(["run", "--bg", "--json", "--name", c.name, "--no-parent", "--outlive-parent", ...where, ...prog]).catch((e) => ({ stdout: "", stderr: String(e) }));
+  const t = parseJson(started.stdout);
+  if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: `Could not start ${rep.found.name} on ${rep.where}: ${(started.stderr || "no terminal was opened").trim()}` }); return; }
+  setShared("mp.vmterm", { vm, state: "live", editor: true, plain: rep.found.name, address: t.address, at: Date.now() });
+  const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
+  await blocks(vm, { terminal: t.address }, sh);
+  run("pane.focus", { terminal: t.address });
+}
+
 export async function openEditor(vm) {
   const c = ctxFor(vm);
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
@@ -200,13 +231,7 @@ export async function openEditor(vm) {
       }
     }
     const tools = await findTools();
-    if (!tools.nvim) {
-      setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, at: Date.now(),
-        err: c.demo ? "Neovim is not installed on this computer. Install it once (with Git and ripgrep); the demo opens a sample project in it."
-          : c2(vm).local ? "Neovim is not installed on this computer. Install it once (with Git and ripgrep); it edits this computer's files."
-          : "Neovim is not installed on this computer. Install it once (with Git and ripgrep); it edits the machine's files over SSH." });
-      return;
-    }
+    if (!tools.nvim) { await openPlainEditor(c, vm); return; }
     if (c.demo) {
       try { await ensureDemoWorkspace(c, tools); } catch (e) {
         setShared("mp.vmterm", { vm, state: "error", editor: true, err: `Could not create the demo workspace: ${e?.message ?? e}`, at: Date.now() });
