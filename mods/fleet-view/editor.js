@@ -190,8 +190,7 @@ export async function openPlainEditor(c, vm) {
   const r = await execFleetctl(["screen", "find-editor", ...ssh], { timeout: 60000 });
   const rep = parseJson(r.stdout);
   if (!rep) {
-    setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: `Could not look for an editor: ${(r.stderr || r.stdout || "no answer").trim().split(/?
-/)[0]}` });
+    setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: `Could not look for an editor: ${(r.stderr || r.stdout || "no answer").trim().split(/\r?\n/)[0]}` });
     return;
   }
   if (!rep.found) { setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: rep.message ?? `No text editor was found on ${rep.where}. Looked for: ${(rep.looked ?? []).join(", ")}.` }); return; }

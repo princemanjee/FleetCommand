@@ -465,6 +465,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([
       "screen sleep",
+      "screen find-editor",
       "screen write-tree",
       "screen activity",
       "topology",

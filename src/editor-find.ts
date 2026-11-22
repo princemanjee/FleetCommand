@@ -4,12 +4,7 @@
 // and finally notepad. The check runs on the machine where the editor will run: this one, or a
 // remote one over ssh. The mod only starts what this reports; it holds no per-system code.
 import { spawnSync } from "node:child_process";
-import {
-  fsIsFile,
-  joinPath,
-  type Platform,
-  resolveProgram,
-} from "./paths.ts";
+import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 
 /** Editors tried after the configured ones, in order. */
 export const SEARCH_ORDER = ["nvim", "vim", "vi", "nano"] as const;

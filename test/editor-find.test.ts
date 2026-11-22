@@ -30,19 +30,37 @@ function fake(
 
 describe("findEditor order", () => {
   it("prefers the setting, then $VISUAL, then $EDITOR", async () => {
-    const have = { code: "/c/code", emacs: "/e/emacs", nano: "/n/nano", vim: "/v/vim" };
+    const have = {
+      code: "/c/code",
+      emacs: "/e/emacs",
+      nano: "/n/nano",
+      vim: "/v/vim",
+    };
     const r = await findEditor(
       fake("posix", have, { VISUAL: "emacs", EDITOR: "nano" }),
       "code -w",
     );
-    expect(r.found).toMatchObject({ name: "code", args: ["-w"], source: "setting" });
-    const v = await findEditor(fake("posix", have, { VISUAL: "emacs", EDITOR: "nano" }));
+    expect(r.found).toMatchObject({
+      name: "code",
+      args: ["-w"],
+      source: "setting",
+    });
+    const v = await findEditor(
+      fake("posix", have, { VISUAL: "emacs", EDITOR: "nano" }),
+    );
     expect(v.found?.source).toBe("VISUAL");
-    const e = await findEditor(fake("posix", have, { VISUAL: "missing", EDITOR: "nano" }));
+    const e = await findEditor(
+      fake("posix", have, { VISUAL: "missing", EDITOR: "nano" }),
+    );
     expect(e.found).toMatchObject({ name: "nano", source: "EDITOR" });
   });
   it("then nvim, vim, vi, nano", async () => {
-    const all = { nvim: "/a/nvim", vim: "/a/vim", vi: "/a/vi", nano: "/a/nano" };
+    const all = {
+      nvim: "/a/nvim",
+      vim: "/a/vim",
+      vi: "/a/vi",
+      nano: "/a/nano",
+    };
     expect((await findEditor(fake("posix", all))).found?.name).toBe("nvim");
     delete (all as any).nvim;
     expect((await findEditor(fake("posix", all))).found?.name).toBe("vim");
@@ -53,7 +71,11 @@ describe("findEditor order", () => {
   });
   it("a Mac with only the built-in editors gets vim", async () => {
     const r = await findEditor(
-      fake("posix", { vim: "/usr/bin/vim", vi: "/usr/bin/vi", nano: "/usr/bin/nano" }),
+      fake("posix", {
+        vim: "/usr/bin/vim",
+        vi: "/usr/bin/vi",
+        nano: "/usr/bin/nano",
+      }),
     );
     expect(r.found?.path).toBe("/usr/bin/vim");
     expect(r.looked).toEqual(["nvim", "vim"]);
@@ -62,12 +84,25 @@ describe("findEditor order", () => {
     const git = win("C:", "Program Files", "Git", "cmd", "git.exe");
     const gvim = win("C:", "Program Files", "Git", "usr", "bin", "vim.exe");
     const r = await findEditor(
-      fake("windows", { git, [gvim]: gvim, notepad: win("C:", "Windows", "notepad.exe") }),
+      fake("windows", {
+        git,
+        [gvim]: gvim,
+        notepad: win("C:", "Windows", "notepad.exe"),
+      }),
     );
     expect(r.found?.path).toBe(gvim);
-    const n = await findEditor(fake("windows", { notepad: win("C:", "Windows", "notepad.exe") }));
+    const n = await findEditor(
+      fake("windows", { notepad: win("C:", "Windows", "notepad.exe") }),
+    );
     expect(n.found?.name).toBe("notepad");
-    expect(n.looked).toEqual(["nvim", "vim", "vi", "nano", "vim from Git for Windows", "notepad"]);
+    expect(n.looked).toEqual([
+      "nvim",
+      "vim",
+      "vi",
+      "nano",
+      "vim from Git for Windows",
+      "notepad",
+    ]);
   });
   it("notepad is not tried on a posix machine", async () => {
     const r = await findEditor(fake("posix", { notepad: "/x/notepad" }));
@@ -82,7 +117,14 @@ describe("no editor", () => {
     expect(r.found).toBeNull();
     const msg = noEditorMessage(r);
     expect(msg).toContain("No text editor was found on test machine");
-    for (const n of ["the editor setting (code)", "nvim", "vim", "vi", "nano", "notepad"])
+    for (const n of [
+      "the editor setting (code)",
+      "nvim",
+      "vim",
+      "vi",
+      "nano",
+      "notepad",
+    ])
       expect(msg).toContain(n);
   });
   it("an unreachable machine is reported as that, not as no editor", async () => {
@@ -93,7 +135,9 @@ describe("no editor", () => {
     }));
     const r = await findEditor(host);
     expect(r.found).toBeNull();
-    expect(noEditorMessage(r)).toContain("Could not check someone@host.invalid");
+    expect(noEditorMessage(r)).toContain(
+      "Could not check someone@host.invalid",
+    );
   });
 });
 
@@ -104,7 +148,8 @@ describe("remote check over ssh", () => {
       calls.push({ cmd, args });
       return {
         status: 0,
-        stdout: "ENV VISUAL \nENV EDITOR \nFOUND vim\t/usr/bin/vim\nFOUND vi\t/usr/bin/vi\n",
+        stdout:
+          "ENV VISUAL \nENV EDITOR \nFOUND vim\t/usr/bin/vim\nFOUND vi\t/usr/bin/vi\n",
         stderr: "",
       };
     });
@@ -130,7 +175,9 @@ describe("remote check over ssh", () => {
 describe("splitCommand", () => {
   it("splits a program from its arguments, honouring quotes", () => {
     expect(splitCommand("code -w")).toEqual({ program: "code", args: ["-w"] });
-    expect(splitCommand(`"${win("C:", "Program Files", "x", "e.exe")}" --wait`)).toEqual({
+    expect(
+      splitCommand(`"${win("C:", "Program Files", "x", "e.exe")}" --wait`),
+    ).toEqual({
       program: win("C:", "Program Files", "x", "e.exe"),
       args: ["--wait"],
     });
@@ -152,17 +199,26 @@ describe("fleetctl screen find-editor", () => {
   });
   it("rejects an unknown argument", async () => {
     const errs: string[] = [];
-    const code = await runScreenCommand(["find-editor", "--bogus", "x"], () => {}, (l) => errs.push(l));
+    const code = await runScreenCommand(
+      ["find-editor", "--bogus", "x"],
+      () => {},
+      (l) => errs.push(l),
+    );
     expect(code).toBe(1);
   });
 });
 
 describe("the mod starts what fleetctl found (no per-system code)", () => {
   const p = { platform: process.platform as Platform };
-  const ed = readFileSync(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "editor.js"), "utf8");
+  const ed = readFileSync(
+    joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "editor.js"),
+    "utf8",
+  );
   it("asks fleetctl, and states the names when none exists", () => {
     expect(ed).toContain('["screen", "find-editor", ...ssh]');
-    expect(ed).toContain("if (!tools.nvim) { await openPlainEditor(c, vm); return; }");
+    expect(ed).toContain(
+      "if (!tools.nvim) { await openPlainEditor(c, vm); return; }",
+    );
     expect(ed).toContain("No text editor was found on");
     expect(ed).toContain('["--", "ssh", "-t", c.host]');
   });
