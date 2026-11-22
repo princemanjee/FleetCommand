@@ -28,7 +28,12 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
-import { findEditor, localHost, noEditorMessage, sshHost } from "./editor-find.ts";
+import {
+  findEditor,
+  localHost,
+  noEditorMessage,
+  sshHost,
+} from "./editor-find.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import { isReservedWindowsName, stripBom, type Platform } from "./paths.ts";
@@ -300,11 +305,13 @@ async function runFindEditor(
     else throw new Error(`unexpected argument: ${args[i]}`);
   }
   setting ??= readFleetSettings(getFleetHome())?.editor;
-  const report = await findEditor(
-    ssh ? sshHost(ssh) : localHost(),
-    setting,
+  const report = await findEditor(ssh ? sshHost(ssh) : localHost(), setting);
+  out(
+    JSON.stringify({
+      ...report,
+      message: report.found ? null : noEditorMessage(report),
+    }),
   );
-  out(JSON.stringify({ ...report, message: report.found ? null : noEditorMessage(report) }));
   return 0;
 }
 
@@ -322,10 +329,11 @@ export function runScreenCommand(
     return new Promise((done) => setTimeout(() => done(0), ms));
   }
   try {
-    if (args[0] === "find-editor") return runFindEditor(args.slice(1), out).catch((e) => {
-      err(`fleetctl screen: ${(e as Error).message}`);
-      return 1;
-    });
+    if (args[0] === "find-editor")
+      return runFindEditor(args.slice(1), out).catch((e) => {
+        err(`fleetctl screen: ${(e as Error).message}`);
+        return 1;
+      });
     if (args[0] === "events") {
       let root = ".";
       let limit = 2000;
