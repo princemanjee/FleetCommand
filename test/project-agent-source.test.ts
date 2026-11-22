@@ -186,6 +186,7 @@ test("project list, show and set", async () => {
     "missing",
     "name",
     "path",
+    "portable",
     "registered_at",
     "sources",
     "status",
