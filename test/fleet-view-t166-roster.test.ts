@@ -11,6 +11,7 @@ import {
   setExecHandler,
   setHomes,
   setReadTextFileHandler,
+  setTerminalsList,
 } from "./herdr-mod-mock.ts";
 
 let base = "";
@@ -89,6 +90,7 @@ describe("Roster after Remove (t166)", () => {
     });
     setHomes({ home: base, appHome: join(base, "app") });
     setReadTextFileHandler(async () => null);
+    setTerminalsList([]); // another file's terminals must not add a Commander to this roster
     setExecHandler(fake, { raw: true });
     lib = await import(
       pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js"))
