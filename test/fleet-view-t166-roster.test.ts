@@ -27,7 +27,10 @@ const snap = () => ({
   reservations: [],
 });
 let delay = 0;
-function fake(_cmd: string, args: string[] = []) {
+function fake(
+  _cmd: string,
+  args: string[] = [],
+): Promise<{ code: number; stdout: string; stderr: string }> {
   const w = args.map(String);
   if (w[0] === "screen" && w[1] === "fleet") {
     // What fleetctl read when it started: a slow answer still names the agents of that moment.
@@ -57,7 +60,7 @@ function fake(_cmd: string, args: string[] = []) {
     if (w.includes("--snapshots")) out.snapshots = { local: { alpha: snap() } };
     const answer = { code: 0, stdout: JSON.stringify(out), stderr: "" };
     return delay
-      ? new Promise((r) => setTimeout(() => r(answer), delay))
+      ? new Promise<typeof answer>((r) => setTimeout(() => r(answer), delay))
       : Promise.resolve(answer);
   }
   if (w[0] === "screen" && w[1] === "snapshot")
