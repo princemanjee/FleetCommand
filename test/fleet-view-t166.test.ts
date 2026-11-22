@@ -134,6 +134,15 @@ describe("Decisions title (t166)", () => {
   });
 });
 
+describe("Mod reload (t166)", () => {
+  it("drops the old copy's program slots, queued starts, merged reads and reads in flight", () => {
+    const lib = src("lib.js");
+    expect(lib).toMatch(
+      /export function dropOldRuns\(\) \{[\s\S]{0,700}SLOTS\.held\.clear\(\); SLOTS\.queue\.length = 0; SLOTS\.same\.clear\(\);\s*RC\.flight\.clear\(\);\s*\}/,
+    );
+  });
+});
+
 describe("Commission Spacedock (t166)", () => {
   it("a write marks the store changed again once fleetctl answered", () => {
     const lib = src("lib.js");
