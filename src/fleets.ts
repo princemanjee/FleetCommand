@@ -5,17 +5,28 @@
 // so the other fleet keeps working while this machine is off. A fleet whose
 // version differs from this one is listed but never commanded. Nothing here
 // creates, signals or removes a terminal. Standard library only.
+
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import {
+  defaultFleetSettings,
+  getFleetHome,
+  listSpacedocks,
+  readFleetSettings,
+  writeFleetSettings,
+} from "./fleet-home.ts";
+import { normalizePath, type Platform } from "./paths.ts";
+import { projectsRoot } from "./portable-path.ts";
 import {
   execOnSector,
   listSectors,
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
-import { getFleetHome } from "./fleet-home.ts";
 import { getVersion } from "./version.ts";
 
 export const FLEET_USAGE =
-  "Usage: fleetctl fleet ls [--json] | fleet home [--json]";
+  "Usage: fleetctl fleet ls [--json] | fleet home [--json] | fleet root [<folder> | --clear] [--json]";
 export const FLEET_FLAG_USAGE =
   "Usage: fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]";
 
@@ -122,6 +133,7 @@ export async function runFleetCommand(
     o.out(args.includes("--json") ? JSON.stringify({ home }) : home);
     return 0;
   }
+  if (args[0] === "root") return runFleetRoot(args.slice(1), o);
   if (args[0] !== "ls" || args.slice(1).some((a) => a !== "--json")) {
     o.err(FLEET_USAGE);
     return 1;
@@ -229,4 +241,64 @@ export async function runInFleet(
     },
     `--fleet ${fleet}`,
   );
+}
+
+/**
+ * `fleetctl fleet root [<folder> | --clear] [--json]`: this machine's projects folder. A folder
+ * under it is written `~/<rest>` on every machine, so the same project reads the same everywhere
+ * and `--root ~/<rest>` finds it on any of them. With no argument it prints the folder and each
+ * spacedock's portable path.
+ */
+export function runFleetRoot(args: string[], o: FleetsOptions): number {
+  const json = args.includes("--json");
+  const clear = args.includes("--clear");
+  const rest = args.filter((a) => a !== "--json" && a !== "--clear");
+  if (
+    rest.length > 1 ||
+    rest.some((a) => a.startsWith("--")) ||
+    (clear && rest.length > 0)
+  ) {
+    o.err(FLEET_USAGE);
+    return 1;
+  }
+  const home = getFleetHome();
+  if (clear || rest.length === 1) {
+    const settings = readFleetSettings(home) ?? defaultFleetSettings();
+    const next = { ...settings };
+    delete next.projects_root;
+    if (rest.length === 1) {
+      const dir = normalizePath(rest[0] as string, {
+        platform: process.platform as Platform,
+        home: homedir(),
+      });
+      let isDir = false;
+      try {
+        isDir = existsSync(dir) && statSync(dir).isDirectory();
+      } catch {
+        isDir = false;
+      }
+      if (!isDir) {
+        o.err(`fleetctl fleet root: not a folder on this machine: ${rest[0]}`);
+        return 1;
+      }
+      next.projects_root = dir;
+    }
+    writeFleetSettings(home, next);
+  }
+  const root = projectsRoot({ fleetHome: home });
+  const spacedocks = listSpacedocks().map((s) => ({
+    name: s.name,
+    path: s.path,
+    portable: s.portable,
+  }));
+  if (json) o.out(JSON.stringify({ root, home: homedir(), spacedocks }));
+  else {
+    o.out(
+      root === null
+        ? `no projects folder set: ~ is the home folder (${homedir()})`
+        : `projects folder: ${root} (shown as ~ on every machine)`,
+    );
+    for (const s of spacedocks) o.out(`${s.name.padEnd(20)} ${s.portable}`);
+  }
+  return 0;
 }

@@ -1893,6 +1893,8 @@ export async function listSpacedockGroups() {
           slug: spacedockSlug(f.name, s.name),
           path: String(s.path ?? ""),
           dir: String(s.path ?? ""),
+          // The folder as every machine writes it (`~/<rest>` under that machine's projects folder).
+          portable: String(s.portable ?? ""),
           fleet: f.name,
           fleetName: f.displayName,
           fleetLabel: f.label,
@@ -2378,6 +2380,9 @@ export function spaceTermChoices(spaceId) {
 // header, legend and Ion Nebula). Tasks of every project except loose agents, each counted once.
 // One project wherever it is: a spacedock is known by its name, so the clones of one project on several machines
 // (wipEout on this PC and on the Mac) are one project in fleet-wide counts (plan task 159).
+// The folder of a spacedock as the screens show it: the portable form, the same on every machine, when
+// its fleet gives one; commands still get `path`, the folder's own name on the machine that holds it.
+export const shownPath = (p) => String(p?.portable || p?.dir || p?.path || "");
 export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.fleet != null && !p.loose && !p.herdr && p.name ? `sd:${String(p.name).toLowerCase()}` : p?.slug);
 // The clones of one project on several machines hold the same task under the same id and title; two different
 // plans that share a name (this PC's FleetCommand and the Mac's) reuse ids for other tasks, so the title is part

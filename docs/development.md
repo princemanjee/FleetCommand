@@ -535,6 +535,18 @@ Plan task 50. The watcher classifies each ledger record with the rules in `src/w
 
 The check is `bun test --timeout 120000 test/wake-queue.test.ts`, the same in PowerShell and zsh. Unit tests cover the queue, the hook and delivery against a scripted client. The timing test starts a real watcher and a fake harness as the First Mate in a private core and checks that a routine working line produces no message and a blocked report produces exactly one within 10 seconds; it skips where there is no `hc`.
 
+## Portable paths
+
+Each machine's fleet may name one projects folder: `projects_root` in the fleet home's `settings.json`, set with `fleetctl fleet root <folder>` and removed with `fleetctl fleet root --clear` (`src/portable-path.ts`). A folder under it is written `~/<rest>` with forward slashes, so `W:\Code\Github\Firstmate\Projects\REA` on the PC and `~/Documents/GitHub/firstmate/projects/REA` on the Mac are both `~/REA` once each machine has named its folder. With no projects folder set, `~` is the home folder. A folder outside it keeps its full path.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl fleet root [--json]` | Print this machine's projects folder and every spacedock's portable path. |
+| `fleetctl fleet root <folder>` | Set the projects folder (it must exist on this machine). |
+| `fleetctl fleet root --clear` | Remove it. |
+
+`fleetctl spacedock ls --json` carries `portable` beside `path`, and FleetView shows it (project settings, the sidebar's tooltip and search) for every fleet. `path` stays the folder's own name on the machine that holds it, and is what commands are sent. Any command's `--root` also takes the portable form on every machine (`fleetctl --fleet <sector> task list --root ~/REA`): `findRepoRoot` turns it into that machine's folder, and tries the projects folder too when a shell already turned `~` into the home folder and that folder does not exist. The check is `bun test test/portable-path.test.ts`, the same in PowerShell and zsh. **Not covered:** a run across two real machines; each machine must run `fleetctl fleet root` once before its paths match.
+
 ## Other fleets
 
 Plan task 58. Each Sector that has FleetCommand is its own fleet, with its own ledger, watcher and First Mate (decision D17). `src/fleets.ts` lists them and commands them from here through herdr-core, so a fleet goes on working while this machine is off.
