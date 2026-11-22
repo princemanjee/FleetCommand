@@ -3,73 +3,73 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
+import { runApprovalCommand } from "./approvals.ts";
 import { berthMain } from "./berth-cli.ts";
+import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
+import { runColorsCommand } from "./colors.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
-import { listSpacedocks } from "./fleet-home.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
-import { runPrListCommand } from "./pr-list.ts";
-import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runGateCommand } from "./gate.ts";
 import { runHcCommand } from "./hc-cli.ts";
-import { invokedAsHp, runHpCommand } from "./hp.ts";
-import { runHqCommand } from "./hq.ts";
 import {
   runAnswerCommand,
   runBearingsCommand,
   runHoldCommand,
 } from "./hold.ts";
+import { invokedAsHp, runHpCommand } from "./hp.ts";
+import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
-import { runMemoryCommand } from "./memory-cli.ts";
+import { runInstallCommand } from "./install.ts";
 import { LedgerError } from "./ledger.ts";
-import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
-import { runRosterCommand } from "./roster.ts";
 import { runMailboxCommand } from "./mailbox.ts";
-import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
+import { runMemoryCommand } from "./memory-cli.ts";
+import { runMigrate } from "./migrate.ts";
 import { runPlanCommand } from "./plan-command.ts";
+import { runPrListCommand } from "./pr-list.ts";
+import { runPrVerifyCommand } from "./pr-verify.ts";
+import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
-import { runMigrate } from "./migrate.ts";
+import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
-import {
-  runApiWithSecret,
-  runGitWithSecret,
-  runWithSecrets,
-} from "./secret-run.ts";
-import { runSecretCommand } from "./secret-store.ts";
-import { runShipCommand } from "./ship-cli.ts";
-import { runSkillsLint } from "./skills-lint.ts";
-import { runScreenCommand } from "./screen-helpers.ts";
 import {
   hcRemote,
   runRemoteSnapshotCommand,
   runScreenFleet,
   spacedockTerminals,
 } from "./screen-fleet.ts";
+import { runScreenCommand } from "./screen-helpers.ts";
 import { runScreenSnapshot } from "./screen-snapshot.ts";
+import {
+  runApiWithSecret,
+  runGitWithSecret,
+  runWithSecrets,
+} from "./secret-run.ts";
+import { runSecretCommand } from "./secret-store.ts";
+import { runExecCommand, runSectorCommand } from "./sector.ts";
+import { runShipCommand } from "./ship-cli.ts";
+import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
-import { runExecCommand, runSectorCommand } from "./sector.ts";
+import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
+import { runTopologyCommand } from "./topology.ts";
+import { runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
 import { runWatchCommand } from "./watch-cli.ts";
-import { runApprovalCommand } from "./approvals.ts";
-import { runTopologyCommand } from "./topology.ts";
-import { runBoardCommand } from "./board-cli.ts";
-import { runInstallCommand } from "./install.ts";
-import { runUpgradeCommand } from "./upgrade.ts";
-import { runColorsCommand } from "./colors.ts";
 
 const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
 
@@ -445,8 +445,7 @@ export function main(
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });
   (helpRequested ? out : err)(
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls|show|set|rm (or project ...) | source add|set|ls|show|rm | agent join|set|list|rm|lead|card | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | answer <id> [--option O] [--words W] | bearings [--json|--schema] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share|unshare | run --secret <name> -- <program> | api <url> --secret <name> | git --secret <name> -- <git args> | sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status|supervisor|manual-stop|reset-restarts | lint agents [file] | lint skills [folder|file] | dev gate 1 | dev gate 2 [--window S] | dev gate 3 [--mod F] | dev gate 4 | dev gate 5 | dev zero-token [--class C] [--window S] | ship launch <sprint-id> [--class C] [--budget USD] [--captain] | ship signoff <sprint-id> <words> | ship land <sprint-id> | ship ls [--json] | ship show <sprint-id> | ship merge <task> | ship report <state> <line> [--ship <sprint-id>] [--key <slug>] | ship resume <sprint-id> [--budget USD] [--daily USD] [--weekly USD] [--monthly USD] | fighter launch|accept|ls|reservations | fleet ls [--json] | migrate starfleet-command --to <sector> [--dry-run] [--copy] | migrate memory-alpha --to <sector> [--dry-run] [--json] | migrate --undo | migrate --finish [--yes] | fleet home [--json] | topology [--local] [--json] | route status|detect|start|stop|sync|use|harden|tunnel|provider|complete|usage|shield|refused|resolve|prove | spend [--by spacedock|ship|rank|task] [--since D] [--until D] [--ship <sprint-id>] [--reconcile] [--json] | spend panel [--date D] [--json] | wake ls|hook|deliver | captain start|stop|send|ack <sprint-id> | pr create --task <id>|--ship <id> | pr verify|approve|merge --task <id>|--ship <id> | pr list [--json] | hq [--class C] [--model M] [--cwd DIR] [--json] | gate status [--json] | gate run <task> | report daily [--date D] [--json] | usage [--since D] [--json] | stats [--json] | say <to> <text> | thread <id> | mailbox inbox|ack|view | decide <decision> [--why <reason>] | remember <text> | recall <word> | search <phrase> | memory status [--json]|designate|adopt|hub start|writer claim|release|file report|file decision|hooks install --harness H|conduit create|ls|rm|route|sitrep|file|search|queue|flush|backup [--json] | ask <prompt> | approve <id> | reject <id> | wait-approval <id> | screen activity <request> <response> | screen write-tree <bundle> <root> | screen find-editor [--ssh <login>] [--setting <cmd>] | screen sleep <ms> | screen snapshot --root <path> [--name <spacedock>] [--events] | screen fleet [--snapshots] [--stats-path <path>] | board [--json] [--root <path>] | hp <hp command>|install [--dir D] | install ui [--ui-dir D] [--home D] [--force] [--json] | upgrade [--to <path>] [--home D] [--ui-dir D] | colors [none|nightdrive|lcars] [--home D] [--no-apply] [--json] (any command in another fleet: fleetctl --fleet <sector> <command>)",
-    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls|show|set|rm (or project ...) | source add|set|ls|show|rm | agent join|set|list|rm|lead|card | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | answer <id> [--option O] [--words W] | bearings [--json|--schema] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share | run --secret <name> -- <program> | api <url> --secret <name> | git --secret <name> -- <git args> | sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status|supervisor|manual-stop|reset-restarts | lint agents [file] | lint skills [folder|file] | dev gate 1 | dev gate 2 [--window S] | dev gate 3 [--mod F] | dev gate 4 | dev gate 5 [--shot <folder>] | dev zero-token [--class C] [--window S] | ship launch <sprint-id> [--class C] [--budget USD] [--captain] | ship signoff <sprint-id> <words> | ship land <sprint-id> | ship ls [--json] | ship show <sprint-id> | ship merge <task> | ship report <state> <line> [--ship <sprint-id>] [--key <slug>] | ship resume <sprint-id> [--budget USD] [--daily USD] [--weekly USD] [--monthly USD] | fighter launch|accept|ls|reservations | fleet ls [--json] | migrate starfleet-command --to <sector> [--dry-run] [--copy] | migrate memory-alpha --to <sector> [--dry-run] [--json] | migrate --undo | migrate --finish [--yes] | fleet home [--json] | topology [--local] [--json] | route status|detect|start|stop|sync|use|harden|tunnel|provider|complete|usage|shield|refused|resolve|prove | spend [--by spacedock|ship|rank|task] [--since D] [--until D] [--ship <sprint-id>] [--reconcile] [--json] | spend panel [--date D] [--json] | wake ls|hook|deliver | captain start|stop|send|ack <sprint-id> | pr create --task <id>|--ship <id> | pr verify|approve|merge --task <id>|--ship <id> | pr list [--json] | hq [--class C] [--model M] [--cwd DIR] [--json] | gate status [--json] | gate run <task> | report daily [--date D] [--json] | usage [--since D] [--json] | stats [--json] | say <to> <text> | thread <id> | mailbox inbox|ack|view | decide <decision> [--why <reason>] | remember <text> | recall <word> | search <phrase> | memory status [--json]|designate|adopt|hub start|writer claim|release|file report|file decision|hooks install --harness H|conduit create|ls|rm|route|sitrep|file|search|queue|flush|backup [--json] | ask <prompt> | approve <id> | reject <id> | wait-approval <id> | screen activity <request> <response> | screen write-tree <bundle> <root> | screen sleep <ms> | screen snapshot --root <path> [--name <spacedock>] [--events] | screen fleet [--snapshots] [--stats-path <path>] | board [--json] [--root <path>] | hp <hp command>|install [--dir D] | install ui [--ui-dir D] [--home D] [--force] [--json] | upgrade [--to <path>] [--home D] [--ui-dir D] | colors [none|nightdrive|lcars] [--home D] [--no-apply] [--json] (any command in another fleet: fleetctl --fleet <sector> <command>)",
+    "Usage: fleetctl --version | commission [path] | charter check [path] | spacedock ls|show|set|rm (or project ...) | source add|set|ls|show|rm | agent join|set|list|rm|lead|card | berth get|return|ls | report <state> <line> [--key <slug>] | plan <verb> | task <verb> | hold <task>|answer|defer|list | answer <id> [--option O] [--words W] | bearings [--json|--schema] | brief render --task <id> [--kind build|scout] | import firstmate <home> [--on <sector>] [--dry-run] [--json] | inbox send|list|ack | doctor [path] [--fix] | decommission [path] [--force] | secret set|get|list|remove|share|unshare | run --secret <name> -- <program> | api <url> --secret <name> | git --secret <name> -- <git args> | sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | exec --on <sector> -- <program> [args...] | hc discover|status [--json] | agent ls|launch|close | events [--terminal T] [--label k=v] [--json] [--count N] [--timeout S] | dispatch <task> [--kind build|scout] [--class C] [--model M] | teardown <task> [--force] | recover | watch [--background] | watch stop|status|supervisor|manual-stop|reset-restarts | lint agents [file] | lint skills [folder|file] | dev gate 1 | dev gate 2 [--window S] | dev gate 3 [--mod F] | dev gate 4 | dev gate 5 [--shot <folder>] | dev zero-token [--class C] [--window S] | ship launch <sprint-id> [--class C] [--budget USD] [--captain] | ship signoff <sprint-id> <words> | ship land <sprint-id> | ship ls [--json] | ship show <sprint-id> | ship merge <task> | ship report <state> <line> [--ship <sprint-id>] [--key <slug>] | ship resume <sprint-id> [--budget USD] [--daily USD] [--weekly USD] [--monthly USD] | fighter launch|accept|ls|reservations | fleet ls [--json] | migrate starfleet-command --to <sector> [--dry-run] [--copy] | migrate memory-alpha --to <sector> [--dry-run] [--json] | migrate --undo | migrate --finish [--yes] | fleet home [--json] | topology [--local] [--json] | route status|detect|start|stop|sync|use|harden|tunnel|provider|complete|usage|shield|refused|resolve|prove | spend [--by spacedock|ship|rank|task] [--since D] [--until D] [--ship <sprint-id>] [--reconcile] [--json] | spend panel [--date D] [--json] | wake ls|hook|deliver | captain start|stop|send|ack <sprint-id> | pr create --task <id>|--ship <id> | pr verify|approve|merge --task <id>|--ship <id> | pr list [--json] | hq [--class C] [--model M] [--cwd DIR] [--json] | gate status [--json] | gate run <task> | report daily [--date D] [--json] | usage [--since D] [--json] | stats [--json] | say <to> <text> | thread <id> | mailbox inbox|ack|view | decide <decision> [--why <reason>] | remember <text> | recall <word> | search <phrase> | memory status [--json]|designate|adopt|hub start|writer claim|release|file report|file decision|hooks install --harness H|conduit create|ls|rm|route|sitrep|file|search|queue|flush|backup [--json] | ask <prompt> | approve <id> | reject <id> | wait-approval <id> | screen activity <request> <response> | screen write-tree <bundle> <root> | screen find-editor [--ssh <login>] [--setting <cmd>] | screen sleep <ms> | screen snapshot --root <path> [--name <spacedock>] [--events] | screen fleet [--snapshots] [--stats-path <path>] | board [--json] [--root <path>] | hp <hp command>|install [--dir D] | install ui [--ui-dir D] [--home D] [--force] [--json] | upgrade [--to <path>] [--home D] [--ui-dir D] | colors [none|nightdrive|lcars] [--home D] [--no-apply] [--json] (any command in another fleet: fleetctl --fleet <sector> <command>)",
   );
   return helpRequested ? 0 : 1;
 }
