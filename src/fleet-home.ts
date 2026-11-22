@@ -2,6 +2,7 @@
 //
 // Each Sector (machine) is its own fleet (decision D17), with a fleet home on each
 // machine containing its settings, fleet name, and spacedock registry. Standard library only.
+
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
 } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { toPortable } from "./portable-path.ts";
 import { sectorOf } from "./verify-sectors.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
@@ -85,6 +87,11 @@ export interface FleetSettings {
   bridge_colors?: "none" | "nightdrive" | "lcars";
   /** The text editor the Editor page starts, e.g. "nvim" or "code -w"; unset = $VISUAL, $EDITOR, then what is installed. */
   editor?: string;
+  /**
+   * This machine's projects folder (`fleetctl fleet root`): a folder under it is shown as
+   * `~/<rest>` on every machine; see src/portable-path.ts.
+   */
+  projects_root?: string;
 }
 
 export function defaultFleetSettings(
@@ -140,6 +147,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       parsed.bridge_colors === "lcars"
         ? { bridge_colors: parsed.bridge_colors }
         : {}),
+      ...(typeof parsed.projects_root === "string" &&
+      parsed.projects_root.trim() !== ""
+        ? { projects_root: parsed.projects_root }
+        : {}),
     };
   } catch {
     return null;
@@ -184,6 +195,8 @@ export interface SpacedockEntry {
 }
 
 export interface SpacedockRecord extends SpacedockEntry {
+  /** The path in the form that reads the same on every machine, `~/<rest>` under the projects folder. */
+  portable?: string;
   exists: boolean;
   missing: boolean;
   gone: boolean;
@@ -276,6 +289,8 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
     return {
       name: e.name,
       path: norm,
+      // The same folder as every machine writes it (src/portable-path.ts).
+      portable: toPortable(norm, { home: opts.home, fleetHome: homeDir }),
       registered_at: e.registered_at,
       ...(e.desc !== undefined ? { desc: e.desc } : {}),
       ...(e.status !== undefined ? { status: e.status } : {}),

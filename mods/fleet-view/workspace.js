@@ -14,7 +14,7 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -1098,11 +1098,11 @@ export class Workspace {
   // ------------------------------------------------------------ project settings
   settingsTab(t, p) {
     if (!isEngineProject(p)) return v_flex().gap(16).child(card(t, "mp-ps-main").child(cardHeader(t, "Project", null))
-      .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "Folder", p.dir || "—")).child(this.metaRow(t, "Description", p.desc || "—"))
+      .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "Folder", shownPath(p) || "—")).child(this.metaRow(t, "Description", p.desc || "—"))
         .child(div().pt(8).text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(engineRefusal(p, p.name)))));
     return v_flex().gap(16)
       .child(card(t, "mp-ps-main").child(cardHeader(t, "Project", button(t, "mp-ps-edit", "Edit", () => openForm("project-edit", { project: p.slug, name: p.name, desc: p.desc ?? "" }), { small: true })))
-        .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "ID", p.slug)).child(this.metaRow(t, "Folder", p.dir))
+        .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "ID", p.slug)).child(this.metaRow(t, "Folder", shownPath(p)))
           .child(this.metaRow(t, "Description", p.desc || "—"))))
       .child(card(t, "mp-ps-danger").child(cardHeader(t, "Delete project", this.confirmButton(t, "mp-ps-rm", "Delete Project", (_e, cx) => {
           cx.spawn(async (cx) => {
@@ -1116,6 +1116,6 @@ export class Workspace {
           });
         }, { small: true, iconName: "x" }).tooltip("Stops its agents and removes the project from the fleet. Machines and secrets stay."))))
       .when(engineHas("project", "docs"), (el) => el.child(card(t, "mp-ps-agents").child(cardHeader(t, "Agent instructions", button(t, "mp-ps-docs", "Regenerate AGENTS.md", (_e, cx) => this.act(cx, ["project", "docs"], { p: p.slug }, "AGENTS.md regenerated"), { small: true })))
-        .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${p.dir}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md")))));
+        .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${shownPath(p)}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md")))));
   }
 }

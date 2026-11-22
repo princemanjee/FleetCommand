@@ -4,6 +4,7 @@
 // Every write holds the same exclusive-create lock as the ledger and replaces the file by an
 // atomic rename, so readers see the old plan or the new one, never half of one. Standard
 // library only.
+
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -17,6 +18,7 @@ import {
 import { SILO_DIR } from "./commission.ts";
 import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform, stripBom } from "./paths.ts";
+import { fromPortable } from "./portable-path.ts";
 
 export const PLAN_FILE = "plan.json";
 
@@ -415,7 +417,8 @@ function plat(o: PlanOptions): Platform {
 /** The root of the git repository containing `start`. */
 export function findRepoRoot(start: string, o: PlanOptions = {}): string {
   const p = { platform: plat(o), home: o.home };
-  const dir = normalizePath(start, p);
+  // A portable path (`~/REA`) names the same spacedock on every machine.
+  const dir = fromPortable(start, p);
   if (!existsSync(dir) || !statSync(dir).isDirectory())
     throw new PlanError(`not a folder: ${start}`);
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {

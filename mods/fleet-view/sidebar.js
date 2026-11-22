@@ -155,7 +155,7 @@ export function buildSpacedockGroups(projects, q = "") {
     const spacedocks = [];
     for (const p of g.spacedocks) {
       const agentHit = query ? (p.agents ?? []).filter((a) => hit(a.name)) : [];
-      if (query && !fleetHit && !hit(p.name) && !hit(p.path) && !agentHit.length) continue;
+      if (query && !fleetHit && !hit(p.name) && !hit(p.path) && !hit(p.portable) && !agentHit.length) continue;
       spacedocks.push({ p, agentHit });
     }
     if (spacedocks.length) out.push({ ...g, items: spacedocks });
@@ -303,7 +303,7 @@ export class Sidebar {
           const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
           const openP = (tb) => () => { selectProject(p.slug, tb); if (p.local !== false) openProjectSpace(p); showCenter("mp-view"); };
-          const tip = [p.name, p.fleetLabel, p.path, p.missing ? "missing folder" : null, offline ? "a machine is offline" : null, working ? `${working} working` : null].filter(Boolean).join(" · ");
+          const tip = [p.name, p.fleetLabel, p.portable || p.path, p.missing ? "missing folder" : null, offline ? "a machine is offline" : null, working ? `${working} working` : null].filter(Boolean).join(" · ");
           rows.push({
             key, parent: flKey, level: 2, label: p.name, sec, fleet: p.fleet, local: p.local, path: p.path, writable: p.writable !== false,
             icon: () => tile(p.name, { kind: "project", size: 14, color: p.color, radius: 3 }), exp: open,
