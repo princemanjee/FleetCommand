@@ -28,6 +28,8 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
+import { findEditor, localHost, noEditorMessage, sshHost } from "./editor-find.ts";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
 import { isReservedWindowsName, stripBom, type Platform } from "./paths.ts";
 import { claudeLogDir, codexLogDir } from "./session-logs.ts";
@@ -284,6 +286,28 @@ export function writeTree(
   return n;
 }
 
+/** `screen find-editor [--ssh <login>] [--setting <cmd>]`: prints the EditorReport as JSON. */
+async function runFindEditor(
+  args: string[],
+  out: (line: string) => void,
+): Promise<number> {
+  let ssh: string | undefined;
+  let setting: string | undefined;
+  for (let i = 0; i < args.length; i += 2) {
+    const v = args[i + 1];
+    if (args[i] === "--ssh" && v !== undefined) ssh = v;
+    else if (args[i] === "--setting" && v !== undefined) setting = v;
+    else throw new Error(`unexpected argument: ${args[i]}`);
+  }
+  setting ??= readFleetSettings(getFleetHome())?.editor;
+  const report = await findEditor(
+    ssh ? sshHost(ssh) : localHost(),
+    setting,
+  );
+  out(JSON.stringify({ ...report, message: report.found ? null : noEditorMessage(report) }));
+  return 0;
+}
+
 export function runScreenCommand(
   args: string[],
   out: (line: string) => void,
@@ -298,6 +322,10 @@ export function runScreenCommand(
     return new Promise((done) => setTimeout(() => done(0), ms));
   }
   try {
+    if (args[0] === "find-editor") return runFindEditor(args.slice(1), out).catch((e) => {
+      err(`fleetctl screen: ${(e as Error).message}`);
+      return 1;
+    });
     if (args[0] === "events") {
       let root = ".";
       let limit = 2000;
@@ -333,7 +361,7 @@ export function runScreenCommand(
     return 1;
   }
   err(
-    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] | screen sleep <ms>",
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen sleep <ms>",
   );
   return 1;
 }
