@@ -303,7 +303,7 @@ function spec(p, data) {
         title: `${String(d.key ?? "").length <= 4 ? `${d.key} · ` : ""}${d.project ?? "Decision"}`, submit: "Record decision", icon: "check-circle",
         fields: [
           ...(opts.length ? [{ key: "choice", label: d.title ?? "Decision", type: "choice", dropdown: true, value: String(Math.max(0, (d.options ?? []).indexOf(d.answer?.choice ?? ""))), choices: [...opts, ["__custom", "None of these: use my instruction below"]] }] : []),
-          ...(d.why ? [{ key: "why", label: "Why this is recommended", type: "note", optional: true, text: d.why }] : []),
+          ...(d.why ? [{ key: "why", label: d.whyLabel ?? "Why this is recommended", type: "note", optional: true, text: d.why }] : []),
           { key: "text", label: opts.length ? "Custom instruction or decision (optional)" : d.title ?? "Your decision", type: "textarea", rows: opts.length ? 4 : 7, optional: opts.length > 0, value: d.answer?.text ?? "", ph: opts.length ? "Leave empty to go with the option chosen above" : "Write your decision or instruction" },
         ],
       };

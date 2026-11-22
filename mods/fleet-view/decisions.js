@@ -64,6 +64,37 @@ export function answerArgs(group, hold, { mode, index = 0, words = "" }) {
   return out;
 }
 
+// A blocked plan task that no recorded decision covers has no options on file, so its dialog shows the task's
+// question and everything the plan says about it, and takes the decision in the Fleet Admiral's own words.
+export const PLAN_OPTION = "Decide in my own words";
+export function planDecision(g, it) {
+  const { x, p } = it;
+  const why = [x.blocked_reason, x.desc].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n\n");
+  return {
+    project: g?.project ?? p?.name ?? "",
+    path: p?.path ?? g?.path ?? "",
+    fleet: g?.fleet ?? "local",
+    task: String(x.id),
+    key: String(x.id),
+    title: x.title,
+    options: [],
+    recommended: false,
+    blocking: true,
+    note: "",
+    why,
+    whyLabel: "What the plan says",
+    answer: null,
+  };
+}
+// The arguments of `fleetctl hold` that put such a task's question on record, so the words can be its answer.
+export function planHoldArgs(d) {
+  const args = ["hold", String(d.task)];
+  if (d.path) args.push("--root", d.path);
+  return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record."];
+}
+// The id `fleetctl hold` gave the new decision ("held <id>: ...").
+export const heldId = (out) => /^held (\S+):/m.exec(String(out ?? ""))?.[1] ?? null;
+
 // Converts a `fleetctl bearings --json` document into the spacedock groups `build()` renders.
 // Each group carries the fleet that owns it (`fleet` on a group of a merged document, "local" otherwise), so a
 // same-named spacedock of two fleets stays two groups and an answer goes to the fleet the decision came from.
@@ -276,6 +307,7 @@ export async function loadDecisions(force = false) {
 
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
 export async function saveDecision(d, choice, text) {
+  if (d?.task) return savePlanDecision(d, text);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
   const custom = choice === "__custom" || !choice;
@@ -302,6 +334,24 @@ export async function saveDecision(d, choice, text) {
   G.at = 0;
   await loadDecisions(true).catch(() => {});
   return null;
+}
+
+// A decision on a blocked plan task with no decision on record: the question goes on record with
+// `fleetctl hold <task>`, then the words are its answer. Returns an error message or null.
+async function savePlanDecision(d, text) {
+  const words = String(text ?? "");
+  if (words.trim() === "") return "Write your decision.";
+  const fleet = d.fleet ?? "local";
+  const holdArgs = planHoldArgs(d);
+  const held = await fleetctlFor(fleet, holdArgs);
+  if (!held.ok) return held.err || "Could not put the decision on record.";
+  const id = heldId(held.out ?? held.stdout);
+  if (!id) return "The decision was put on record but its id could not be read; reopen Decisions and decide it there.";
+  const answer = answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
+  const r = await fleetctlFor(fleet, answer);
+  G.at = 0;
+  await loadDecisions(true).catch(() => {});
+  return r.ok ? null : r.err || "Could not record the decision.";
 }
 
 // ------------------------------------------------------------ view
@@ -408,8 +458,10 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
         .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-          .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; open the task to add a decision or unblock it.`)))
-      .child(div().flex_none().child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true })));
+          .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
+      .child(h_flex().flex_none().gap(T.sp.sm).items_center()
+        .child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true }))
+        .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it) }); cx.stop_propagation(); }, { primary: true, small: true })));
   };
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
