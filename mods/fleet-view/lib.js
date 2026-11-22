@@ -2045,6 +2045,11 @@ export function dropOldRuns() {
   FB.p = null; FB.at = 0;
   FH.p = FH.dir ? Promise.resolve() : null;
   WATCH.p = null;
+  // The old copy's programs are never answered here either: their slots, their queued starts and the reads
+  // merged into them would hold every later call until their time limit (task 166: the second Commission
+  // after an upgrade waited on a `screen fleet` no program was running for).
+  SLOTS.held.clear(); SLOTS.queue.length = 0; SLOTS.same.clear();
+  RC.flight.clear();
 }
 if ((globalThis.__fvRun = (globalThis.__fvRun ?? 0) + 1) > 1) dropOldRuns();
 export function herdrRelevant(paths) {
