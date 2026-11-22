@@ -754,12 +754,16 @@ export async function fleetData({ fresh = false } = {}) {
   dropStale(f);
   dropStale(s);
   if (fresh) f.fresh = true;
+  // A caller after a change made from here waits for the new answer, also when the combined refresh below
+  // takes the fleet's turn (task 166: the list read after Commission came back without the new spacedock).
+  const wantNew = () => f.fresh;
   // An answer from a fleetctl older than this FleetView (no agent terminals) is read again once (plan task 159).
   if (f.val && !("terminals" in f.val) && !f.p && !f.oldOnce) { f.oldOnce = true; f.fresh = true; }
   const wanted = Date.now() - ST.wantSnaps < WANT_FOR;
   if (wanted && !s.p && (s.fresh || !s.tried || (!storePaused() && Date.now() >= nextRefreshAt(s, FLEET_EVERY)))) {
     if (s.fresh && f.p) await f.p; // never beside the running one
     if (!s.p && !f.p) {
+      const waitNew = fresh || wantNew();
       // The others are wanted and due: one call answers them and the fleet. The fleet keeps its own pace
       // (a slow call with every snapshot does not hold back the plain fleet refresh).
       const p = startRefresh(s, () => fetchFleet(true));
@@ -771,7 +775,7 @@ export async function fleetData({ fresh = false } = {}) {
         f.p = null;
         return f.val;
       });
-      if (fresh) return f.p;
+      if (waitNew) return f.p;
     }
   }
   return fromEntry(f, FLEET_EVERY, () => fetchFleet(false));
