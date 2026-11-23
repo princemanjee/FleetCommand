@@ -645,6 +645,26 @@ function findLiveTerminal(
   });
 }
 
+/**
+ * The First Mate's terminal, for a chat message to it. The First Mate is left out of every other nudge (it takes
+ * its orders from the owner, not from the watcher), and it serves every spacedock of its fleet from its own space,
+ * so `findLiveTerminal` never finds it; but a message the owner writes to it in the chat must reach it.
+ */
+export function findFirstMateTerminal(
+  terminals: readonly Terminal[],
+  agent: string,
+): Terminal | undefined {
+  return terminals.find(
+    (t) =>
+      t.state !== "finished" &&
+      t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
+      (agent === FIRST_MATE_ROLE ||
+        t.name === agent ||
+        t.labels?.[LABEL_AGENT] === agent ||
+        t.labels?.[LABEL_HERDR_TAB] === agent),
+  );
+}
+
 function sendNudgeOptions(t: Terminal): { if?: "idle" } {
   // Only guard with `if: "idle"` when the core's raw status word is "idle" (a harness in
   // "done" is also idle to agentState(), while herdr-core's `if: "idle"` matches "idle").
@@ -1756,7 +1776,9 @@ export async function scanChatNudges(
     const lastOwner = runtime.ownerNudgedAt.get(key);
     if (lastChat !== undefined && now - lastChat < throttleMs) continue;
     if (lastOwner !== undefined && now - lastOwner < throttleMs) continue;
-    const live = findLiveTerminal(terminals, target.dockName, target.agent);
+    const live =
+      findLiveTerminal(terminals, target.dockName, target.agent) ??
+      findFirstMateTerminal(terminals, target.agent);
     if (live === undefined || agentState(live) !== "idle") continue;
     runtime.chatNudgedAt.set(key, now);
     try {
