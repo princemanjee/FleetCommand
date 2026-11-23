@@ -8,7 +8,7 @@ import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverla
 import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
-  say, isEngineProject, projectKind, demo, showFirstMate,
+  say, isEngineProject, projectKind, demo, showFirstMate, tourSizes,
   terminalButton, activeSpace, engineHas, } from "./lib.js";
 import { openForm } from "./form.js";
 import { isLcarsFrameOn } from "./lcars.js";
@@ -231,6 +231,10 @@ const KH = new WeakMap();
 const KHs = (o) => { let s = KH.get(o); if (!s) KH.set(o, (s = {})); return s; };
 // Header block height (layouts/fleet-view.json "mp-header"): the breadcrumb row alone.
 export const HEADER_SINGLE = 40;
+export const HEADER_DOUBLE = 76;
+// Below this width (app units) the controls go on a second row of the header.
+export const HEADER_NARROW = 820;
+export const headerTwoRows = (w) => Number.isFinite(w) && w > 0 && w < HEADER_NARROW;
 function layoutPxOf(id) {
   try {
     const walk = (n) => { if (!n || typeof n !== "object") return null; if (n.id === id) return n; for (const c of n.children ?? []) { const f = walk(c); if (f) return f; } return walk(n.root); };
@@ -290,8 +294,11 @@ export class Header {
     if (this.fitPx === px && Date.now() - (this.fitChk ?? 0) < 2000) return;
     this.fitPx = px;
     this.fitChk = Date.now();
-    const cur = layoutPxOf("mp-header");
-    if (cur == null || Math.abs(cur - px) < 1) return;
+    // The layout may not report the block's height; then the last height asked for (the layout file's 40 at first)
+    // stands for it, so going to two rows and back still resizes it.
+    const cur = layoutPxOf("mp-header") ?? this.sentPx ?? HEADER_SINGLE;
+    if (Math.abs(cur - px) < 1) return;
+    this.sentPx = px;
     cx.timer.after(1, () => run("layout.resize", { id: "mp-header", px }));
   }
 
@@ -321,8 +328,10 @@ export class Header {
     }
     if (KHs(this).fh) (globalThis.__fvFH ??= {}).header = KHs(this).fh;
     this.kbOn = Boolean(KHs(this).fh?.is_focused?.());
-    // One slim row everywhere (40 px): the layout block follows after a layout reset.
-    this.fit(cx, HEADER_SINGLE);
+    // One slim row (40 px) where everything fits; two rows when the header is narrow (a small screen, or the chat
+    // panel open), so the controls and the First Mate button drop below the breadcrumb instead of off the edge.
+    this.two = headerTwoRows(tourSizes().header?.w);
+    this.fit(cx, this.two ? HEADER_DOUBLE : HEADER_SINGLE);
     const termTip = () => {
       const sp = activeSpace();
       const lead = sp ? (shared("mp.leadTerm") ?? {})[sp.id]?.name : null;
@@ -470,21 +479,23 @@ export class Header {
       .on_size_change(measure("header"))
       .on_hover((h, cx) => { if (this.hover !== h) { this.hover = h; cx.notify(); } })
       .when(collapsed && window().buttons, (el) => el.child(windowDots(t, this.hover, "mp-h")))
-      .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
+      .when(this.two, (el) => el.flex_wrap().content_center().gap_y(T.sp.xs))
+      .child(h_flex().when(this.two, (e) => e.w_full()).when(!this.two, (e) => e.flex_1()).min_w(0).gap(T.sp.md).items_center().child(div().flex_shrink_1().min_w(0).max_w_full().overflow_hidden().child(crumbs))
         // The subtitle (fleet and folder) gives way long before the breadcrumb does (task 154: at full width with
         // the chat open, the folder path kept its room while the spacedock's name shrank to one letter).
         .when(Boolean(sub), (el) => el.child(div().flex_shrink(60).min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
-      .when(this.kbOn, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
-      .when(Boolean(actions), (el) => el.child(actions))
-      .when(Boolean(seg), (el) => el.child(div().flex_none().w(1).h(16).bg(t.border)).child(seg))
-      // The First Mate is one click away on every page (the owner could not find its terminal).
-      .child(h_flex().id("mp-h-first-mate").flex_none().h(26).px(T.sp.md).gap(T.sp.xs).rounded(T.r.ctrl).items_center().cursor_pointer()
-        .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
-        .tooltip("Show the First Mate's terminal")
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click(() => showFirstMate())
-        .child(svg(icon("bot")).size(13).text_color(t.foreground))
-        .child(div().text_size(T.text.sm).font_medium().child("First Mate")));
+      .child(h_flex().flex_none().gap(T.sp.lg).items_center().when(this.two, (e) => e.w_full().justify_end())
+        .when(this.kbOn && !this.two, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
+        .when(Boolean(actions), (el) => el.child(actions))
+        .when(Boolean(seg), (el) => el.child(div().flex_none().w(1).h(16).bg(t.border)).child(seg))
+        // The First Mate is one click away on every page (the owner could not find its terminal).
+        .child(h_flex().id("mp-h-first-mate").flex_none().h(26).px(T.sp.md).gap(T.sp.xs).rounded(T.r.ctrl).items_center().cursor_pointer()
+          .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
+          .tooltip("Show the First Mate's terminal")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => showFirstMate())
+          .child(svg(icon("bot")).size(13).text_color(t.foreground))
+          .child(div().text_size(T.text.sm).font_medium().child("First Mate"))));
   }
 }
 
