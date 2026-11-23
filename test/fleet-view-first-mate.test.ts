@@ -262,3 +262,40 @@ describe("fleet-view: a First Mate on every machine", () => {
     }
   });
 });
+
+describe("fleet-view: the terminal button with no agent picked", () => {
+  it("opens this machine's First Mate, not the lead agent of a space shared from another machine", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.setAgentsList([
+      {
+        address: "Mac-Studio/t11r",
+        name: "cmd-p1.ss2.sh1.t1",
+        space: "FleetCommand",
+        tab_name: "x",
+      },
+      {
+        address: "t3",
+        name: "first-mate",
+        space: "fleet-hq",
+        tab_name: "first-mate",
+      },
+    ]);
+    mock.runCalls.length = 0;
+    try {
+      expect(
+        lib.terminalButton(null, {
+          kind: "project",
+          slug: "sd",
+          tab: "activity",
+        }),
+      ).toBe("shown");
+      expect(mock.runCalls).toContainEqual({
+        name: "agent.focus",
+        args: { terminal: "t3" },
+      });
+    } finally {
+      mock.setAgentsList([]);
+    }
+  });
+});
