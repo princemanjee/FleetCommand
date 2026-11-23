@@ -2388,7 +2388,15 @@ export function showFirstMate() {
   showCenter("mp-terms");
   return "shown";
 }
-export function terminalButton(project = null) {
+export function terminalButton(project = null, v = null) {
+  // An agent's page is open (an agent picked in the sidebar): the button means that agent's terminal, the First
+  // Mate's when it is the First Mate, not the lead agent of whatever space happens to be open.
+  if (!demo() && v?.kind === "project" && v.tab === "agent" && v.agent) {
+    const fm = firstMateTerminal();
+    const a = arr(project?.agents).find((x) => x?.name === v.agent);
+    if (a?.firstMate || (fm && (v.agent === fm.name || v.agent === "first-mate" || a?.address === fm.address))) return showFirstMate();
+    if (project) { showAgentTerminal(project, v.agent, liveAgent(project, v.agent)); return "shown"; }
+  }
   if (demo()) { const on = centerShown() === "mp-terms"; showCenter(on ? "mp-view" : "mp-terms"); return on ? "hidden" : "shown"; }
   const sp = activeSpace();
   if (!sp) { toast("No space is open", "Open a space in Herdr first: the terminal button shows its lead agent's terminal.", "info"); return "none"; }
