@@ -2366,6 +2366,28 @@ function onScreen(sp, term) {
 }
 // One press of the button. `project`: the page's spacedock, when it is loaded (its lead names the tab).
 // Answers what it did: "shown", "hidden", "gone" (it said so and offered the others) or "none".
+// The First Mate's terminal on this machine: from fleetctl's fleet-wide list (role first-mate), else the app's own
+// list (the space `fleetctl hq` gives it, fleet-hq, or a terminal named first-mate). null when none is running.
+export function firstMateTerminal() {
+  try {
+    const t = (fleetTerminals() ?? []).find((x) => x && x.role === FIRST_MATE_ROLE && x.launched === "fleetcommand" && (x.fleet ?? "local") === "local" && !terminalGone(x));
+    if (t?.address) return { address: String(t.address), name: String(t.name || "first-mate") };
+  } catch {}
+  try {
+    const a = (agents() ?? []).find((x) => x && (x.space === "fleet-hq" || x.tab_name === "first-mate" || x.name === "first-mate"));
+    if (a?.address) return { address: String(a.address), name: String(a.name || "first-mate") };
+  } catch {}
+  return null;
+}
+// The header's First Mate button (every page): bring the First Mate's terminal to the front, whatever space is open.
+export function showFirstMate() {
+  if (demo()) { showCenter("mp-terms"); return "shown"; }
+  const fm = firstMateTerminal();
+  if (!fm) { toast("No First Mate is running", "Start one with `fleetctl hq`; it opens in the First Mate space.", "info"); return "none"; }
+  run("agent.focus", { terminal: fm.address });
+  showCenter("mp-terms");
+  return "shown";
+}
 export function terminalButton(project = null) {
   if (demo()) { const on = centerShown() === "mp-terms"; showCenter(on ? "mp-view" : "mp-terms"); return on ? "hidden" : "shown"; }
   const sp = activeSpace();
