@@ -170,3 +170,47 @@ describe("fleet-view: the First Mate button", () => {
     expect(src).toContain("showFirstMate()");
   });
 });
+
+describe("fleet-view: the terminal button on the First Mate's page", () => {
+  it("shows the First Mate, not the lead agent of the open space", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.setAgentsList([
+      { address: "t9", name: "cmd-x", space: "FleetCommand", tab_name: "x" },
+      {
+        address: "t11n",
+        name: "first-mate",
+        space: "fleet-hq",
+        tab_name: "first-mate",
+      },
+    ]);
+    mock.runCalls.length = 0;
+    try {
+      const project = {
+        slug: "sd-fc",
+        name: "FleetCommand",
+        agents: [{ name: "first-mate", firstMate: true, address: "t11n" }],
+      };
+      const v = {
+        kind: "project",
+        slug: "sd-fc",
+        tab: "agent",
+        agent: "first-mate",
+      };
+      expect(lib.terminalButton(project, v)).toBe("shown");
+      expect(mock.runCalls).toContainEqual({
+        name: "agent.focus",
+        args: { terminal: "t11n" },
+      });
+      expect(
+        mock.runCalls.some(
+          (c) =>
+            c.name === "agent.focus" &&
+            (c.args as { terminal: string }).terminal === "t9",
+        ),
+      ).toBe(false);
+    } finally {
+      mock.setAgentsList([]);
+    }
+  });
+});

@@ -336,7 +336,7 @@ export class Header {
           .tooltip(child === "mp-terms" ? termTip() : `${label}  Ctrl+\``)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           // Task 163: the terminal button means the lead agent's terminal of the space on screen, from every page.
-          .on_click(() => { if (child === "mp-terms") terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null); else showCenter(child); })
+          .on_click(() => { if (child === "mp-terms") terminalButton(v.kind === "project" && this.project?.slug === v.slug ? this.project : null, v); else showCenter(child); })
           .child(svg(icon(ic)).size(13));
       }));
     const crumbs = (items, lead, status) => h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.sm)
