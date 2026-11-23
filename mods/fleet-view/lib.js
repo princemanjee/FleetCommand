@@ -2379,12 +2379,30 @@ export function firstMateTerminal() {
   } catch {}
   return null;
 }
-// The header's First Mate button (every page): bring the First Mate's terminal to the front, whatever space is open.
-export function showFirstMate() {
+// Every First Mate the fleet-wide list knows: this machine's first, then one per other machine (each fleet has its
+// own, decision D17). Each is { address, name, machine, remote, label }; a remote address is `machine/tN`.
+export function firstMates(list = null) {
+  const out = [];
+  const here = firstMateTerminal();
+  if (here) out.push({ ...here, machine: null, remote: false, label: "First Mate" });
+  try {
+    for (const t of list ?? fleetTerminals() ?? []) {
+      if (!t || t.role !== FIRST_MATE_ROLE || t.launched !== "fleetcommand" || !t.machine || terminalGone(t)) continue;
+      const address = String(t.address).includes("/") ? String(t.address) : `${t.machine}/${t.address}`;
+      if (out.some((x) => x.address === address)) continue;
+      out.push({ address, name: String(t.name || "first-mate"), machine: String(t.machine), remote: true, label: `First Mate · ${t.machine}` });
+    }
+  } catch {}
+  return out;
+}
+// The header's First Mate button (every page): bring a First Mate's terminal to the front, whatever space is open.
+// With no argument it is this machine's (else the first one known); a remote one opens over the page.
+export function showFirstMate(fm = null) {
   if (demo()) { showCenter("mp-terms"); return "shown"; }
-  const fm = firstMateTerminal();
-  if (!fm) { toast("No First Mate is running", "Start one with `fleetctl hq`; it opens in the First Mate space.", "info"); return "none"; }
-  run("agent.focus", { terminal: fm.address });
+  const pick = fm ?? firstMates()[0] ?? null;
+  if (!pick) { toast("No First Mate is running", "Start one with `fleetctl hq`; it opens in the First Mate space.", "info"); return "none"; }
+  if (pick.remote) { run("terminal.peek", { terminal: pick.address }); return "shown"; }
+  run("agent.focus", { terminal: pick.address });
   showCenter("mp-terms");
   return "shown";
 }
