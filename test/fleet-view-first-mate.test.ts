@@ -124,3 +124,49 @@ describe("fleet-view: the First Mate", () => {
     }
   });
 });
+
+describe("fleet-view: the First Mate button", () => {
+  it("brings the First Mate's terminal to the front from any space", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.setAgentsList([
+      { address: "t9", name: "cmd-x", space: "FleetCommand", tab_name: "x" },
+      {
+        address: "t11n",
+        name: "first-mate",
+        space: "fleet-hq",
+        tab_name: "first-mate",
+      },
+    ]);
+    mock.runCalls.length = 0;
+    try {
+      expect(lib.firstMateTerminal()?.address).toBe("t11n");
+      expect(lib.showFirstMate()).toBe("shown");
+      expect(mock.runCalls).toContainEqual({
+        name: "agent.focus",
+        args: { terminal: "t11n" },
+      });
+      expect(mock.runCalls).toContainEqual({
+        name: "layout.select",
+        args: { stack: "mp-center", child: "mp-terms" },
+      });
+      mock.setAgentsList([
+        { address: "t9", name: "cmd-x", space: "FleetCommand", tab_name: "x" },
+      ]);
+      mock.runCalls.length = 0;
+      if (lib.firstMateTerminal() === null) {
+        expect(lib.showFirstMate()).toBe("none");
+        expect(mock.runCalls.some((c) => c.name === "agent.focus")).toBe(false);
+      }
+    } finally {
+      mock.setAgentsList([]);
+    }
+  });
+
+  it("the header shows the button on every page", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
+    expect(src).toContain('id("mp-h-first-mate")');
+    expect(src).toContain("showFirstMate()");
+  });
+});

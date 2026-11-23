@@ -8,7 +8,7 @@ import { theme, window, run, spaces, shared, setShared, openOverlay, closeOverla
 import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
-  say, isEngineProject, projectKind, demo,
+  say, isEngineProject, projectKind, demo, showFirstMate,
   terminalButton, activeSpace, engineHas, } from "./lib.js";
 import { openForm } from "./form.js";
 import { isLcarsFrameOn } from "./lcars.js";
@@ -476,7 +476,15 @@ export class Header {
         .when(Boolean(sub), (el) => el.child(div().flex_shrink(60).min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sub))))
       .when(this.kbOn, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
       .when(Boolean(actions), (el) => el.child(actions))
-      .when(Boolean(seg), (el) => el.child(div().flex_none().w(1).h(16).bg(t.border)).child(seg));
+      .when(Boolean(seg), (el) => el.child(div().flex_none().w(1).h(16).bg(t.border)).child(seg))
+      // The First Mate is one click away on every page (the owner could not find its terminal).
+      .child(h_flex().id("mp-h-first-mate").flex_none().h(26).px(T.sp.md).gap(T.sp.xs).rounded(T.r.ctrl).items_center().cursor_pointer()
+        .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
+        .tooltip("Show the First Mate's terminal")
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click(() => showFirstMate())
+        .child(svg(icon("bot")).size(13).text_color(t.foreground))
+        .child(div().text_size(T.text.sm).font_medium().child("First Mate")));
   }
 }
 
