@@ -214,3 +214,13 @@ describe("fleet-view: the terminal button on the First Mate's page", () => {
     }
   });
 });
+
+describe("fleet-view: the header on a narrow screen", () => {
+  it("goes to two rows below the narrow width, so no control falls off the edge", async () => {
+    const bar = await load("toolbar.js");
+    expect(bar.headerTwoRows(1200)).toBe(false);
+    expect(bar.headerTwoRows(bar.HEADER_NARROW - 1)).toBe(true);
+    expect(bar.headerTwoRows(undefined)).toBe(false);
+    expect(bar.HEADER_DOUBLE).toBeGreaterThan(bar.HEADER_SINGLE);
+  });
+});
