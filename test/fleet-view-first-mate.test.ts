@@ -166,8 +166,8 @@ describe("fleet-view: the First Mate button", () => {
   it("the header shows the button on every page", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
-    expect(src).toContain('id("mp-h-first-mate")');
-    expect(src).toContain("showFirstMate()");
+    expect(src).toContain("mp-h-first-mate");
+    expect(src).toContain("showFirstMate(fm)");
   });
 });
 
@@ -222,5 +222,43 @@ describe("fleet-view: the header on a narrow screen", () => {
     expect(bar.headerTwoRows(bar.HEADER_NARROW - 1)).toBe(true);
     expect(bar.headerTwoRows(undefined)).toBe(false);
     expect(bar.HEADER_DOUBLE).toBeGreaterThan(bar.HEADER_SINGLE);
+  });
+});
+
+describe("fleet-view: a First Mate on every machine", () => {
+  it("lists this machine's First Mate and the other machine's, and opens the remote one over the page", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.setAgentsList([
+      {
+        address: "t11n",
+        name: "first-mate",
+        space: "fleet-hq",
+        tab_name: "first-mate",
+      },
+    ]);
+    mock.runCalls.length = 0;
+    try {
+      const list = [
+        terminal({ address: "t11n", machine: null }),
+        terminal({
+          address: "Prince-Desktop/t4",
+          machine: "Prince-Desktop",
+          fleet: "Prince-Desktop",
+        }),
+      ];
+      const fms = lib.firstMates(list);
+      expect(fms.map((x: { label: string }) => x.label)).toEqual([
+        "First Mate",
+        "First Mate · Prince-Desktop",
+      ]);
+      expect(lib.showFirstMate(fms[1])).toBe("shown");
+      expect(mock.runCalls).toContainEqual({
+        name: "terminal.peek",
+        args: { terminal: "Prince-Desktop/t4" },
+      });
+    } finally {
+      mock.setAgentsList([]);
+    }
   });
 });
