@@ -833,6 +833,26 @@ describe("watcher supervisor rules (unit)", () => {
     });
     expect(a2).toHaveLength(0);
 
+    // A message to the First Mate reaches its terminal, though it lives in its own space and is not supervised.
+    const tMate = makeTerminal({
+      address: "tm",
+      name: "first-mate",
+      labels: {
+        "fleet.role": "first-mate",
+        "herdr.space": "fleet-hq",
+        "herdr.tab": "first-mate",
+      },
+      status: { state: "done" } as never,
+    });
+    const mateCore = scriptedCore([tAlice, tBob, tMate]);
+    await say(repo, ADMIRAL, "first-mate", "are you there?", mirror);
+    const am = await scanChatNudges(mateCore.client, rt, {
+      fleetHome: home,
+      now: 5_000 + 1,
+    });
+    expect(am.map((x) => x.agent)).toEqual(["first-mate"]);
+    expect(mateCore.sent[0]?.terminal).toBe("tm");
+
     // Team message without @mentions wakes lead alice.
     await say(repo, ADMIRAL, "all", "Status update please", mirror);
     const a3 = await scanChatNudges(core.client, rt, {
