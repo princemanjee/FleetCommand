@@ -216,7 +216,7 @@ export function runPowerShellWithFolder(
 
 /**
  * Append $env:FLEET_PATH_FOLDER to the user path as Windows stores it: the raw registry value,
- * so entries such as %USERPROFILE%\bin stay unexpanded, written back as an expandable string.
+ * so entries such as %USERPROFILE%\bin stay unexpanded, written back with the type it had.
  * Setting and clearing a throwaway user variable then tells Windows the environment changed,
  * so new PowerShell windows see the new path.
  */
@@ -224,8 +224,9 @@ export function appendToPathScript(key: string): string {
   return [
     `$key = Get-Item -Path '${key}'`,
     "$raw = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+    "$kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { 'ExpandString' }",
     "$next = if ($raw) { $raw.TrimEnd(';') + ';' + $env:FLEET_PATH_FOLDER } else { $env:FLEET_PATH_FOLDER }",
-    `Set-ItemProperty -Path '${key}' -Name 'Path' -Value $next -Type ExpandString`,
+    `Set-ItemProperty -Path '${key}' -Name 'Path' -Value $next -Type $kind`,
   ].join("; ");
 }
 
