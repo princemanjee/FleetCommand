@@ -193,34 +193,62 @@ export interface WindowsPath {
   addToUser(folder: string): void;
 }
 
-/** The real Windows path, through PowerShell's [Environment]; the change reaches new windows. */
+/**
+ * Run a PowerShell script with `folder` in the environment variable FLEET_PATH_FOLDER. The
+ * folder never becomes part of the script text, so spaces, quotes and `;` in it stay data.
+ */
+export function runPowerShellWithFolder(
+  script: string,
+  folder: string,
+): { status: number | null; stdout: string; stderr: string } {
+  const r = spawnSync("powershell", ["-NoProfile", "-Command", script], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 30_000,
+    env: { ...process.env, FLEET_PATH_FOLDER: folder },
+  });
+  return {
+    status: r.status,
+    stdout: r.stdout ?? "",
+    stderr: r.stderr ?? (r.error ? String(r.error) : ""),
+  };
+}
+
+/**
+ * Append $env:FLEET_PATH_FOLDER to the user path as Windows stores it: the raw registry value,
+ * so entries such as %USERPROFILE%\bin stay unexpanded, written back as an expandable string.
+ * Setting and clearing a throwaway user variable then tells Windows the environment changed,
+ * so new PowerShell windows see the new path.
+ */
+export function appendToPathScript(key: string): string {
+  return [
+    `$key = Get-Item -Path '${key}'`,
+    "$raw = $key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')",
+    "$next = if ($raw) { $raw.TrimEnd(';') + ';' + $env:FLEET_PATH_FOLDER } else { $env:FLEET_PATH_FOLDER }",
+    `Set-ItemProperty -Path '${key}' -Name 'Path' -Value $next -Type ExpandString`,
+  ].join("; ");
+}
+
+const ADD_TO_USER_PATH = [
+  appendToPathScript("HKCU:\\Environment"),
+  "[Environment]::SetEnvironmentVariable('FLEET_PATH_CHANGED', '1', 'User')",
+  "[Environment]::SetEnvironmentVariable('FLEET_PATH_CHANGED', $null, 'User')",
+].join("; ");
+
+/** The real Windows path; reads are expanded, so they compare with real folders. */
 const realWindowsPath: WindowsPath = {
   read() {
     const get = (scope: string): string => {
-      const r = spawnSync(
-        "powershell",
-        [
-          "-NoProfile",
-          "-Command",
-          `[Environment]::GetEnvironmentVariable('Path','${scope}')`,
-        ],
-        { encoding: "utf8", windowsHide: true, timeout: 30_000 },
+      const r = runPowerShellWithFolder(
+        `[Environment]::GetEnvironmentVariable('Path','${scope}')`,
+        "",
       );
-      return r.status === 0 ? (r.stdout ?? "").trim() : "";
+      return r.status === 0 ? r.stdout.trim() : "";
     };
     return { user: get("User"), machine: get("Machine") };
   },
   addToUser(folder) {
-    const r = spawnSync(
-      "powershell",
-      [
-        "-NoProfile",
-        "-Command",
-        "$p=[Environment]::GetEnvironmentVariable('Path','User'); $f=$args[0]; [Environment]::SetEnvironmentVariable('Path', ($(if ($p) { $p.TrimEnd(';') + ';' } else { '' }) + $f), 'User')",
-        folder,
-      ],
-      { encoding: "utf8", windowsHide: true, timeout: 30_000 },
-    );
+    const r = runPowerShellWithFolder(ADD_TO_USER_PATH, folder);
     if (r.status !== 0)
       throw new Error((r.stderr || r.stdout || "powershell failed").trim());
   },

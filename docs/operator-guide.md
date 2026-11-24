@@ -109,6 +109,7 @@ bun run upgrade
 
 - puts the new binary in place of the `fleetctl` the screens run and the `fleetctl` on `PATH` (on Windows the old one is kept beside it as `fleetctl.exe.old`, because a running program can be renamed but not overwritten); `--to <path>` names the place instead;
 - runs `fleetctl install ui` from the package beside the new binary, which upgrades the `fleet-view` mod and FleetCommand's layouts and themes as described above and keeps everything else;
+- on Windows, says whether each folder it put the program in is on the Windows path, and adds it to your user path when it is not, so new PowerShell windows find `fleetctl`;
 - points the screens at the installed path (never at the build folder), and checks that the installed program answers `--version`.
 
 Herdr reloads a mod when one of its files changes, so the open window picks up the new screens without a restart. A second run reports everything as up to date and writes nothing.
@@ -600,7 +601,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 
 | # | Step | Command | Expected outcome |
 | --- | --- | --- | --- |
-| 1 | Verify `fleetctl` | `fleetctl --version` | Prints semantic version (e.g. `0.1.0`), exit `0` |
+| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.1.0 (abc1234 2026-11-24)`), exit `0` |
 | 2 | Verify `herdr-core` | `fleetctl hc status` | Prints core version, exit `0` |
 | 3 | Install FleetView UI | `fleetctl install ui` | Installs `fleet-view` layout, mod, themes, merges `keys.json`, `herdr-app check` exits `0` |
 | 4 | Create/enter git repo | `git init` + initial commit | Clean git repository (`git status --porcelain` empty) |

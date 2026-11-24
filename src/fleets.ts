@@ -60,6 +60,15 @@ export interface FleetListing {
   unreachable: { name: string; reason: string }[];
 }
 
+/**
+ * Whether two `fleetctl --version` answers are the same release. The answer names the build
+ * after the version (`0.1.0 (abc1234 2026-11-24)`), and builds of one release command each
+ * other, so only the version before the build is compared.
+ */
+export function sameRelease(a: string, b: string): boolean {
+  return a.split(" ")[0] === b.split(" ")[0];
+}
+
 /** What a Sector's `fleetctl --version` printed, or why it did not answer. */
 export async function askVersion(
   client: Parameters<typeof execOnSector>[0],
@@ -115,7 +124,7 @@ export async function listFleets(
         local: false,
         version: a.version,
         reachable: true,
-        compatible: a.version === mine,
+        compatible: sameRelease(a.version, mine),
       });
     else unreachable.push({ name: m.name, reason: a.reason });
   });
@@ -148,11 +157,11 @@ export async function runFleetCommand(
       else {
         for (const f of listing.fleets)
           o.out(
-            `${f.name.padEnd(24)} ${f.version.padEnd(12)} reachable${f.compatible ? "" : " (version differs: not commanded)"}`,
+            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.compatible ? "" : " (version differs: not commanded)"}`,
           );
         for (const u of listing.unreachable)
           o.out(
-            `${u.name.padEnd(24)} ${"-".padEnd(12)} not reachable: ${u.reason}`,
+            `${u.name.padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`,
           );
       }
       return 0;
@@ -219,7 +228,7 @@ export async function runInFleet(
         o.err(`fleet ${fleet} is not reachable: ${asked.reason}`);
         return 1;
       }
-      if (asked.version !== mine) {
+      if (!sameRelease(asked.version, mine)) {
         o.err(
           `fleet ${fleet} runs fleetctl ${asked.version}, this is ${mine}: refusing to command it`,
         );
