@@ -11,7 +11,8 @@ import {
   readBridgeLog,
   shipBranchOf,
 } from "./bridge-log.ts";
-import { BerthError, checkTaskName } from "./berth.ts";
+import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
+import { CharterError, loadCharter } from "./charter.ts";
 import { appendEvent } from "./ledger.ts";
 import { sendInbox } from "./inbox.ts";
 import type { Platform } from "./paths.ts";
@@ -81,6 +82,175 @@ function officerInbox(log: BridgeLog): string {
   return log.commanding_officer.task ?? `sprint-${log.sprint}`;
 }
 
+/** The identity a commit is made with where git has none configured. */
+function commitEnv(root: string): NodeJS.ProcessEnv | undefined {
+  return git(root, ["var", "GIT_COMMITTER_IDENT"]).status === 0
+    ? undefined
+    : {
+        GIT_AUTHOR_NAME: "fleetctl",
+        GIT_AUTHOR_EMAIL: "fleetctl@localhost",
+        GIT_COMMITTER_NAME: "fleetctl",
+        GIT_COMMITTER_EMAIL: "fleetctl@localhost",
+      };
+}
+
+/**
+ * Merge the branch of `task` into the default branch under the charter's `merge.policy`:
+ * `fast-forward` only moves the branch when it has not moved on, `merge-commit` makes a merge
+ * commit, `squash` one commit named after the Task, and `pull-request` is refused. The new
+ * commit is built in the object database first, so a conflict changes nothing. Where the
+ * default branch is checked out, that copy must have nothing uncommitted and is moved with a
+ * fast-forward to the new commit; elsewhere only the branch moves.
+ */
+async function mergeIntoDefault(
+  root: string,
+  sprint: string,
+  task: string,
+  title: string,
+  popts: { platform: Platform; home?: string },
+): Promise<MergeResult> {
+  let policy: string;
+  try {
+    policy = loadCharter(root, popts).charter.merge.policy;
+  } catch (e) {
+    throw new ShipError(
+      e instanceof CharterError ? e.problems.join("; ") : String(e),
+    );
+  }
+  if (policy === "pull-request")
+    throw new ShipError(
+      `this repository's merge rule is pull-request; open one with fleetctl pr create --task ${task}`,
+    );
+  let branch: string;
+  try {
+    branch = defaultBase(root);
+  } catch (e) {
+    throw new ShipError((e as Error).message);
+  }
+  if (branch.startsWith("origin/"))
+    throw new ShipError(
+      `the default branch exists only as ${branch}; check it out locally first`,
+    );
+  const taskBranch = `${TASK_BRANCH_PREFIX}${task}`;
+  const ref = `refs/heads/${branch}`;
+  const old = git(root, ["rev-parse", "--verify", `${ref}^{commit}`]);
+  if (old.status !== 0)
+    throw new ShipError(`the default branch ${branch} does not exist`);
+  const theirs = git(root, [
+    "rev-parse",
+    "--verify",
+    `refs/heads/${taskBranch}^{commit}`,
+  ]);
+  if (theirs.status !== 0)
+    throw new ShipError(`the branch ${taskBranch} does not exist`);
+  const result: MergeResult = {
+    outcome: "merged",
+    ship: sprint,
+    branch,
+    task,
+    head: old.out,
+    files: [],
+    warnings: [],
+  };
+  if (
+    git(root, ["merge-base", "--is-ancestor", theirs.out, old.out]).status === 0
+  ) {
+    result.outcome = "up-to-date";
+    return result;
+  }
+  const where = checkedOutAt(root, branch);
+  if (where !== undefined) {
+    const dirty = git(where, ["status", "--porcelain"]);
+    if (dirty.status !== 0 || dirty.out !== "")
+      throw new ShipError(
+        `${where} has changes not committed on ${branch}; commit or put them aside first (nothing was merged)`,
+      );
+  }
+
+  let next: string;
+  const ahead =
+    git(root, ["merge-base", "--is-ancestor", old.out, theirs.out]).status ===
+    0;
+  if (policy === "fast-forward") {
+    if (!ahead)
+      throw new ShipError(
+        `${branch} has moved on since ${taskBranch} started; ask the agent to rebase on ${branch}, or set merge.policy to merge-commit (nothing was merged)`,
+      );
+    next = theirs.out;
+  } else {
+    const mt = git(root, [
+      "merge-tree",
+      "--write-tree",
+      "--name-only",
+      "--no-messages",
+      old.out,
+      theirs.out,
+    ]);
+    if (mt.status === 1) {
+      const lines = mt.out.split(/\r?\n/).slice(1);
+      result.outcome = "conflict";
+      result.files = [...new Set(lines.filter((l) => l !== ""))];
+      return result;
+    }
+    if (mt.status !== 0)
+      throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
+    const tree = mt.out.split(/\r?\n/)[0] as string;
+    next = need(
+      root,
+      policy === "squash"
+        ? ["commit-tree", tree, "-p", old.out, "-m", `${task}: ${title}`]
+        : [
+            "commit-tree",
+            tree,
+            "-p",
+            old.out,
+            "-p",
+            theirs.out,
+            "-m",
+            `Merge ${taskBranch} into ${branch}`,
+          ],
+      commitEnv(root),
+    );
+  }
+
+  if (where !== undefined) {
+    // The owner's copy moves with the branch; `next` descends from its HEAD.
+    const ff = git(where, ["merge", "--ff-only", "--quiet", next]);
+    if (ff.status !== 0)
+      throw new ShipError(
+        `could not move ${where} to the merge: ${ff.err || ff.out}`,
+      );
+  } else {
+    const up = git(root, [
+      "update-ref",
+      "-m",
+      `ship merge ${task}`,
+      ref,
+      next,
+      old.out,
+    ]);
+    if (up.status !== 0)
+      throw new ShipError(
+        `${branch} changed while merging; nothing was moved, run the merge again`,
+      );
+  }
+  result.head = next;
+  try {
+    await appendEvent(
+      root,
+      {
+        kind: SHIP_MERGE_EVENT,
+        actor: "fleetctl",
+        data: { ship: sprint, task, branch, from: old.out, to: next, policy },
+      },
+      popts,
+    );
+  } catch (e) {
+    result.warnings.push(`ledger record not written: ${(e as Error).message}`);
+  }
+  return result;
+}
+
 /** Merge the branch of `task` into the integration branch of its Ship. */
 export async function mergeTask(
   repo: string,
@@ -110,10 +280,10 @@ export async function mergeTask(
     throw new ShipError(`${task} is not a Task of a Ship`);
   const sprint = item.parent;
   const log = readBridgeLog(root, sprint, popts);
+  // A Ship that was never launched has no integration branch: the Task lands on the
+  // default branch, the way its berth started from it.
   if (log === undefined)
-    throw new ShipError(
-      `Ship ${sprint} is not launched; run fleetctl ship launch ${sprint}`,
-    );
+    return mergeIntoDefault(root, sprint, task, item.title, popts);
   const branch = log.branch === shipBranchOf(sprint) ? log.branch : "";
   const taskBranch = `${TASK_BRANCH_PREFIX}${task}`;
   const shipRef = `refs/heads/${branch}`;
