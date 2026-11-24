@@ -82,10 +82,11 @@ describe.skipIf(findHc() === undefined)(
         "PASS status",
         "PASS inbox",
         "PASS report",
+        "PASS merge",
         "PASS teardown",
         "PASS clean",
       ]);
-      expect(out.at(-1)).toBe("gate 1: PASS (14 of 14 steps)");
+      expect(out.at(-1)).toBe("gate 1: PASS (15 of 15 steps)");
       expect(code).toBe(0);
       // a PASS line names no machine-specific path, so the output is the same on both systems
       for (const l of steps.filter((x) => x.startsWith("PASS")))

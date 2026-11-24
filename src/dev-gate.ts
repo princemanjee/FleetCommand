@@ -654,6 +654,53 @@ export async function runGate(o: GateOptions): Promise<number> {
     );
 
     await step(
+      "merge",
+      "the Commander's commit is merged into the default branch with no Ship launched, and a second merge changes nothing",
+      () => {
+        // The stand-in harness writes nothing, so the gate makes the Commander's commit.
+        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
+        must(git(berthPath, "add", "gate-work.txt"), "git add");
+        must(
+          git(
+            berthPath,
+            "-c",
+            "user.name=fleetctl gate",
+            "-c",
+            "user.email=gate@localhost",
+            "commit",
+            "-q",
+            "-m",
+            "gate work",
+          ),
+          "git commit",
+        );
+        const head = must(git(berthPath, "rev-parse", "HEAD"), "git rev-parse");
+        const merged = must(
+          fleetctl(["ship", "merge", TASK]),
+          "fleetctl ship merge",
+        );
+        if (!merged.out.startsWith(`merged ${TASK} into `))
+          throw new Error(`unexpected output: ${firstLine(merged.out)}`);
+        const branch = must(
+          git(repo, "rev-parse", "--abbrev-ref", "HEAD"),
+          "git rev-parse",
+        ).out;
+        if (
+          must(git(repo, "rev-parse", branch), "git rev-parse").out !== head.out
+        )
+          throw new Error(`${branch} did not move to the Commander's commit`);
+        const again = must(
+          fleetctl(["ship", "merge", TASK]),
+          "the second fleetctl ship merge",
+        );
+        if (!again.out.includes("already part of"))
+          throw new Error(
+            `the second merge did something: ${firstLine(again.out)}`,
+          );
+      },
+    );
+
+    await step(
       "teardown",
       "fleetctl teardown closes the terminal and removes the berth, and a second run does nothing",
       () => {
