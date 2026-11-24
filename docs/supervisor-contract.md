@@ -1,6 +1,6 @@
 # FleetCommand supervisor contract
 
-`fleetctl hq` copies this file into the First Mate's own folder, the fleet home, as its `AGENTS.md`, and starts the First Mate there; it never starts inside a repo.
+`fleetctl hq` writes this contract, built into the program, into the First Mate's own folder (`first-mate/` in the fleet home) as its `AGENTS.md`, and starts the First Mate there; it never starts inside a repo. After editing this file, run `bun run generate:contract`.
 
 This is the supervisor contract for the First Mate, the agent that runs a fleet for the Fleet Admiral.
 A Commander launched into a berth follows the brief `fleetctl brief render` gave it, including its steering inbox; it does not become a supervisor by loading this file.

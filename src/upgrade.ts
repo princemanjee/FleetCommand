@@ -181,8 +181,91 @@ export interface UpgradeOptions
   srcDir?: string;
   execPath?: string;
   isFile?: FileProbe;
+  /** The Windows path to check and add to; tests pass a stand-in. */
+  windowsPath?: WindowsPath;
   /** How the placed program's version is read; tests pass a stand-in. */
   version?: (program: string) => string | undefined;
+}
+
+/** The Windows user and machine path, read and added to as Windows stores them. */
+export interface WindowsPath {
+  read(): { user: string; machine: string };
+  addToUser(folder: string): void;
+}
+
+/** The real Windows path, through PowerShell's [Environment]; the change reaches new windows. */
+const realWindowsPath: WindowsPath = {
+  read() {
+    const get = (scope: string): string => {
+      const r = spawnSync(
+        "powershell",
+        [
+          "-NoProfile",
+          "-Command",
+          `[Environment]::GetEnvironmentVariable('Path','${scope}')`,
+        ],
+        { encoding: "utf8", windowsHide: true, timeout: 30_000 },
+      );
+      return r.status === 0 ? (r.stdout ?? "").trim() : "";
+    };
+    return { user: get("User"), machine: get("Machine") };
+  },
+  addToUser(folder) {
+    const r = spawnSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-Command",
+        "$p=[Environment]::GetEnvironmentVariable('Path','User'); $f=$args[0]; [Environment]::SetEnvironmentVariable('Path', ($(if ($p) { $p.TrimEnd(';') + ';' } else { '' }) + $f), 'User')",
+        folder,
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 30_000 },
+    );
+    if (r.status !== 0)
+      throw new Error((r.stderr || r.stdout || "powershell failed").trim());
+  },
+};
+
+/** A folder written the way Windows compares them: no case, no trailing slash. */
+function folderKey(folder: string): string {
+  return folder.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+}
+
+/**
+ * On Windows, make sure PowerShell finds fleetctl in each folder it was placed in: say so when
+ * the folder is on the user or machine path, else add it to the user path and say that. Other
+ * systems use the shell's own path, which the upgrade already went by.
+ */
+function ensureOnWindowsPath(
+  folders: string[],
+  winPath: WindowsPath,
+  out: (line: string) => void,
+): string | undefined {
+  const { user, machine } = winPath.read();
+  const listed = new Set(
+    `${user};${machine}`
+      .split(";")
+      .filter((f) => f.trim() !== "")
+      .map(folderKey),
+  );
+  for (const folder of folders) {
+    if (listed.has(folderKey(folder))) {
+      out(
+        `fleetctl: ${folder} is on your Windows path, so PowerShell finds fleetctl`,
+      );
+      continue;
+    }
+    try {
+      winPath.addToUser(folder);
+    } catch (e) {
+      return `could not add ${folder} to your Windows user path: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    listed.add(folderKey(folder));
+    out(
+      `fleetctl: added ${folder} to your Windows user path; new PowerShell windows will find fleetctl`,
+    );
+  }
+  return undefined;
 }
 
 function programVersion(program: string): string | undefined {
@@ -295,6 +378,23 @@ export function runUpgradeCommand(
     }
   }
   if (targets.length > 0) screens = targets[0] as string;
+  if (platform === "win32") {
+    const folders: string[] = [];
+    for (const t of targets.length > 0 ? targets : [running]) {
+      const folder = joinPath({ platform }, t, "..");
+      if (!folders.some((f) => folderKey(f) === folderKey(folder)))
+        folders.push(folder);
+    }
+    const problem = ensureOnWindowsPath(
+      folders,
+      opts.windowsPath ?? realWindowsPath,
+      opts.out,
+    );
+    if (problem !== undefined) {
+      opts.err(`fleetctl upgrade: ${problem}`);
+      return 1;
+    }
+  }
 
   const code = runInstallCommand(installArgs, {
     ...installOpts,

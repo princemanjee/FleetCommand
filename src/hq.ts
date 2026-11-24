@@ -35,6 +35,7 @@ import {
 } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
 import { startWatcherBackground } from "./watch-cli.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 
@@ -76,7 +77,7 @@ export interface HqOptions {
   watcher?: () => Promise<string | undefined>;
   /** A program to run in place of the Ship Class's own (tests use a stand-in harness). */
   harness?: { program: string; args: string[] };
-  /** The supervisor contract to copy (default: docs/supervisor-contract.md of this program). */
+  /** A supervisor contract file to copy in place of the built-in one (tests). */
   contractFile?: string;
 }
 
@@ -158,28 +159,6 @@ function focusInHerdrApp(address: string): string | undefined {
   return undefined;
 }
 
-/** The supervisor contract's file name, in the repo's docs/ and beside a release binary. */
-const CONTRACT_NAME = "supervisor-contract.md";
-
-/**
- * The supervisor contract shipped with this program: docs/ of the checkout when it runs from
- * source, else the copy the release puts beside the binary. Undefined when neither exists.
- */
-export function supervisorContractFile(opts: {
-  /** `import.meta.dir` of the running program. */
-  srcDir: string;
-  /** `process.execPath` of the running program. */
-  execPath: string;
-  exists?: (file: string) => boolean;
-}): string | undefined {
-  const p = { platform: process.platform as Platform };
-  const exists = opts.exists ?? existsSync;
-  return [
-    joinPath(p, opts.srcDir, "..", "docs", CONTRACT_NAME),
-    joinPath(p, opts.execPath, "..", CONTRACT_NAME),
-  ].find(exists);
-}
-
 /** Whether `dir` or a folder above it is a git repository. */
 function insideRepo(dir: string): boolean {
   const p = { platform: process.platform as Platform };
@@ -194,21 +173,27 @@ function insideRepo(dir: string): boolean {
 
 /**
  * Make `dir` the First Mate's folder: the supervisor contract as AGENTS.md, and a CLAUDE.md
- * that loads it. Returns a problem in plain words, or undefined when the folder is ready.
+ * that loads it. The contract is the one built into this program (docs/supervisor-contract.md
+ * when it was built), unless `contractFile` names another. Returns a problem in plain words,
+ * or undefined when the folder is ready.
  */
 export function prepareFirstMateFolder(
   dir: string,
-  contractFile: string,
+  contractFile?: string,
 ): string | undefined {
   const p = { platform: process.platform as Platform };
-  if (!existsSync(contractFile))
+  if (contractFile !== undefined && !existsSync(contractFile))
     return `the supervisor contract was not found at ${contractFile}`;
+  const contract =
+    contractFile === undefined
+      ? SUPERVISOR_CONTRACT
+      : readFileSync(contractFile, "utf8");
   if (insideRepo(dir))
     return `${dir} is inside a repo, and the First Mate starts only outside one (default: the fleet home); pass --cwd with a folder outside any repo`;
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
-    `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md on every start of the First Mate; edit that file, not this copy. -->\n\n${readFileSync(contractFile, "utf8")}`,
+    `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md on every start of the First Mate; edit that file, not this copy. -->\n\n${contract}`,
   );
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
   return undefined;
@@ -279,14 +264,7 @@ export async function runHqCommand(
           getFleetHome(),
           FIRST_MATE_NAME,
         );
-      const contract =
-        o.contractFile ??
-        supervisorContractFile({
-          srcDir: import.meta.dir,
-          execPath: process.execPath,
-        }) ??
-        `docs/${CONTRACT_NAME} (not found in this checkout or beside ${process.execPath})`;
-      const problem = prepareFirstMateFolder(dir, contract);
+      const problem = prepareFirstMateFolder(dir, o.contractFile);
       if (problem !== undefined) {
         o.err(`fleetctl hq: ${problem}`);
         return 1;
