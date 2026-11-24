@@ -6,7 +6,15 @@
 // no real window or terminal is touched. Skips where there is no `hc`.
 // The same command in PowerShell and zsh: bun test --timeout 120000 test/hq.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -30,6 +38,10 @@ import { forgetBackground, trackBackground } from "./track-processes.ts";
 
 const base = mkdtempSync(join(tmpdir(), "fc-hq-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+/** A folder path compared without case, slash style or a trailing slash. */
+const norm = (d: string): string =>
+  realpathSync(d).replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
 
 describe("fleetctl hq usage and lookup", () => {
   test("an unknown option prints the usage and exits 1", async () => {
@@ -168,7 +180,7 @@ describe.skipIf(hc === undefined)(
     });
     afterAll(() => core?.stop());
 
-    test("without the contract it says so and starts nothing", async () => {
+    test("without the supervisor contract it says so and starts nothing", async () => {
       const err: string[] = [];
       const empty = join(base, "empty");
       mkdirSync(empty);
@@ -178,17 +190,39 @@ describe.skipIf(hc === undefined)(
         connectOptions: { env: core.env, timeoutMs: 60_000 },
         focus: () => undefined,
         watcher: async () => undefined,
+        contractFile: join(base, "no-such", "supervisor-contract.md"),
       });
       expect(code).toBe(1);
-      expect(err.join("\n")).toContain("AGENTS.md");
+      expect(err.join("\n")).toContain("supervisor-contract.md");
+      expect(existsSync(join(empty, "AGENTS.md"))).toBe(false);
+    });
+
+    test("it refuses to start the First Mate inside a repo", async () => {
+      const err: string[] = [];
+      const repo = join(base, "a-repo");
+      mkdirSync(join(repo, ".git"), { recursive: true });
+      const inside = join(repo, "sub");
+      mkdirSync(inside);
+      const contract = join(base, "refuse-contract.md");
+      writeFileSync(contract, "# supervisor\n");
+      const code = await runHqCommand(["--cwd", inside], {
+        out: () => {},
+        err: (l) => err.push(l),
+        connectOptions: { env: core.env, timeoutMs: 60_000 },
+        focus: () => undefined,
+        watcher: async () => undefined,
+        contractFile: contract,
+      });
+      expect(code).toBe(1);
+      expect(err.join("\n")).toContain("inside a repo");
+      expect(existsSync(join(inside, "AGENTS.md"))).toBe(false);
     });
 
     test("the first run opens one First Mate terminal, the second attaches to it", async () => {
       const fleetHome = join(base, "home");
       mkdirSync(fleetHome, { recursive: true });
-      const dir = join(base, "contract");
-      mkdirSync(dir);
-      writeFileSync(join(dir, "AGENTS.md"), "# contract\n");
+      const contract = join(base, "supervisor-contract.md");
+      writeFileSync(contract, "# supervisor contract\n");
       // A stand-in harness as the First Mate's program, and the watcher from the real code
       // in the private core's environment, with a throwaway fleet home.
       const fake = join(import.meta.dir, "fixtures", "fake-harness.mjs");
@@ -199,7 +233,8 @@ describe.skipIf(hc === undefined)(
       let watcherPid: number | undefined;
       const run = async (): Promise<{ code: number; out: string[] }> => {
         const out: string[] = [];
-        const code = await runHqCommand(["--cwd", dir], {
+        // No --cwd: the First Mate starts in its own folder, the fleet home.
+        const code = await runHqCommand([], {
           out: (l) => out.push(l),
           err: (l) => out.push(`err: ${l}`),
           connectOptions: { env: core.env, timeoutMs: 60_000 },
@@ -226,6 +261,7 @@ describe.skipIf(hc === undefined)(
             return r.problem;
           },
           harness: { program: process.execPath, args: [fake] },
+          contractFile: contract,
         });
         return { code, out };
       };
@@ -244,6 +280,15 @@ describe.skipIf(hc === undefined)(
           ).terminals;
         expect(await labelled()).toHaveLength(1);
         const address = (await labelled())[0]?.address as string;
+        // It runs in the fleet home, which holds the supervisor contract as AGENTS.md and a
+        // CLAUDE.md that loads it.
+        expect(norm((await labelled())[0]?.cwd ?? "")).toBe(norm(fleetHome));
+        expect(readFileSync(join(fleetHome, "AGENTS.md"), "utf8")).toContain(
+          "# supervisor contract",
+        );
+        expect(readFileSync(join(fleetHome, "CLAUDE.md"), "utf8")).toBe(
+          "@AGENTS.md\n",
+        );
         expect(runningWatcher(watcherPaths(fleetHome))).toBeDefined();
         // Placed for the Herdr window the way a Commander is: both labels, and kept.
         const placedAs = (await labelled())[0];

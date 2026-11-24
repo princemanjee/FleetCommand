@@ -1,1 +1,1 @@
-@docs/agent-contract.md
+@AGENTS.md
