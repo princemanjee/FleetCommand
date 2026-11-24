@@ -126,3 +126,86 @@ test("a plan that already has done tasks without acceptance still loads and chan
   expect(r.code).toBe(0);
   expect(statusOf(repo, "T1")).toBe("done");
 });
+
+test("emptying the plan and importing one with done tasks is refused", async () => {
+  const repo = await repoWithTask();
+  for (const id of ["T1", "S1", "F1", "P1"])
+    expect((await cmd("plan", ["rm", id], repo)).code).toBe(0);
+  const file = join(base, `import${n++}.json`);
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(planFile(repo), "utf8")),
+      items: [
+        {
+          id: "P1",
+          level: "epic",
+          parent: null,
+          title: "E",
+          status: "backlog",
+          desc: "",
+        },
+        {
+          id: "F1",
+          level: "feature",
+          parent: "P1",
+          title: "F",
+          status: "backlog",
+          desc: "",
+        },
+        {
+          id: "S1",
+          level: "sprint",
+          parent: "F1",
+          title: "S",
+          status: "backlog",
+          desc: "",
+        },
+        {
+          id: "T1",
+          level: "task",
+          parent: "S1",
+          title: "T",
+          status: "done",
+          desc: "",
+          ref: 1,
+          after: [],
+          priority: "normal",
+        },
+      ],
+    }),
+  );
+  const r = await cmd("plan", ["import", file], repo);
+  expect(r.code).toBe(1);
+  expect(requirePlan(repo).items).toHaveLength(0);
+});
+
+test("a decision answer cannot be brought in by importing a plan", async () => {
+  const repo = await repoWithTask();
+  const plan = JSON.parse(readFileSync(planFile(repo), "utf8"));
+  const t1 = plan.items.find((i: { id: string }) => i.id === "T1");
+  t1.status = "done";
+  t1.hold = {
+    origin: "T1",
+    prompt: "made up",
+    options: ["yes"],
+    reasons: "",
+    state: "answered",
+    answer: { option: "yes", words: "made up", at: new Date().toISOString() },
+  };
+  const file = join(base, `import${n++}.json`);
+  writeFileSync(file, JSON.stringify(plan));
+  const r = await cmd("plan", ["import", file, "--replace"], repo);
+  expect(r.code).toBe(1);
+  expect(statusOf(repo, "T1")).not.toBe("done");
+});
+
+test("reopening a done task clears its acceptance, so done needs a new one", async () => {
+  const repo = await repoWithTask();
+  expect((await cmd("task", ["accept", "T1", "good"], repo)).code).toBe(0);
+  expect((await cmd("task", ["done", "T1"], repo)).code).toBe(0);
+  const reopened = await cmd("task", ["set", "T1", "--status", "todo"], repo);
+  expect(reopened.err).toEqual([]);
+  expect(findItem(requirePlan(repo), "T1").accepted).toBeUndefined();
+  expect((await cmd("task", ["done", "T1"], repo)).code).toBe(1);
+});

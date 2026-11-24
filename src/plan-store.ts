@@ -464,10 +464,18 @@ export function validatePlan(value: unknown): string[] {
 
 /** Set only by `acceptItem`: the one write allowed to record an acceptance. */
 const WRITES_ACCEPTANCE = Symbol("writes acceptance");
+/** Set only through `answeringDecision`: the write that answers a decision. */
+const WRITES_ANSWER = Symbol("writes answer");
+
+/** The options for the write that answers a decision (`fleetctl hold answer`, src/hold.ts). */
+export function answeringDecision(o: PlanOptions): PlanOptions {
+  return { ...o, [WRITES_ANSWER]: true };
+}
 
 export interface PlanOptions
   extends Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> {
   [WRITES_ACCEPTANCE]?: boolean;
+  [WRITES_ANSWER]?: boolean;
   platform?: Platform;
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
@@ -571,22 +579,31 @@ function writeAtomic(file: string, text: string): void {
 function acceptanceProblems(
   before: Plan | undefined,
   after: Plan,
-  writesAcceptance: boolean,
+  writes: { acceptance: boolean; answer: boolean },
 ): string[] {
   const out: string[] = [];
-  if (before === undefined || before.items.length === 0) return out;
-  const was = new Map((before?.items ?? []).map((i) => [i.id, i]));
+  // Only where no plan file exists at all: an emptied plan is checked like any other.
+  if (before === undefined) return out;
+  const was = new Map(before.items.map((i) => [i.id, i]));
   for (const item of after.items) {
     if (item.level !== "task") continue;
     const old = was.get(item.id);
+    // An acceptance may be cleared (a reopened task) but only written by task accept.
     if (
-      !writesAcceptance &&
-      (item.accepted?.words !== old?.accepted?.words ||
-        item.accepted?.at !== old?.accepted?.at)
+      !writes.acceptance &&
+      item.accepted !== undefined &&
+      (item.accepted.words !== old?.accepted?.words ||
+        item.accepted.at !== old?.accepted?.at)
     )
       out.push(
         `${item.id}: only fleetctl task accept records the owner's acceptance`,
       );
+    if (
+      !writes.answer &&
+      item.hold?.state === "answered" &&
+      old?.hold?.state !== "answered"
+    )
+      out.push(`${item.id}: only fleetctl hold answer answers a decision`);
     if (
       item.status === "done" &&
       old?.status !== "done" &&
@@ -624,11 +641,10 @@ export async function updatePlan<T>(
           "that change would make the plan invalid",
           problems,
         );
-      const refused = acceptanceProblems(
-        current,
-        plan,
-        o[WRITES_ACCEPTANCE] === true,
-      );
+      const refused = acceptanceProblems(current, plan, {
+        acceptance: o[WRITES_ACCEPTANCE] === true,
+        answer: o[WRITES_ANSWER] === true,
+      });
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));
       writeAtomic(file, serializePlan(plan));
@@ -880,6 +896,8 @@ function stampStatus(before: PlanItem, status: Status, at: string): PlanItem {
   if (status === "done") next.completed = at;
   else delete next.completed;
   if (status !== "blocked") delete next.blocked_reason;
+  // A done task that is reopened needs the owner's acceptance again.
+  if (before.status === "done" && status !== "done") delete next.accepted;
   return next;
 }
 
