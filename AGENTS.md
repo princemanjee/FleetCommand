@@ -98,3 +98,17 @@ Decisions:
 ## Maintaining this file
 
 Keep it for what almost every session needs. Point to the command or document that owns a detail rather than repeating it, and prefer rewriting a line to adding one. Every `fleetctl` command named here must exist: `fleetctl lint agents` checks that, and that no firstmate script name is left. Keep every safety boundary when editing.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as markdown files under `.scratch/<feature>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles, label = role name. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
