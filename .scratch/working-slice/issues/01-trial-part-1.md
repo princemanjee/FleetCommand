@@ -18,3 +18,10 @@
 5. `fleetctl agent ls` shows the agent and whether it is working, waiting on you or finished.
 
 ## Comments
+
+- 2026-11-24 09:10-09:15, run by the supervisor on the owner's "go", with the installed `fleetctl` (built 2026-11-21 16:31), in a scratch repo at W:/Code/fc-trial\scratch, one real agent on the cheapest model in the owner's Herdr. Each result below is pending the owner's word that it matches what he has seen.
+  1. **Broke.** `fleetctl --version` in PowerShell: "not recognized". The installed copy is in the user's `bin` folder, which only Git Bash has on its path, and it is three days older than `main`.
+  2. **Worked.** Registering the repo created `.fleet/` and registered it; a second run said "no changes"; the repo's own files were untouched (`git status` clean).
+  3. **Worked, clumsily.** One task took five commands: `plan init`, then an epic, a feature and a sprint, then the task. `task add` without them says only "a task needs a parent", not which kind or how to make one.
+  4. **Worked.** `fleetctl dispatch` started the agent in its own isolated copy with a terminal in Herdr, on Haiku; it did the task in about 20 seconds (about $0.02), committed it on its own branch and reported done. Every dispatch also warns "Ship ... is not launched; started from the default branch", which is noise for one task.
+  5. **Partly worked.** `fleetctl agent ls` shows the finished agent as "idle", not finished; only `fleetctl recover` shows its done report. `recover` also listed a task from the Mac with the same task number (P1.SS1.SH1.T2, "orphan"), which is not this repo's. The plan still shows the task as "backlog" after the agent reported done.
