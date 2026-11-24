@@ -4,7 +4,13 @@
 // branch only if it still has the value it was read at. No working tree is touched, so
 // `git status --porcelain` on the Planetary Surface stays empty. A conflict changes nothing;
 // it is recorded and sent to the Ship's commanding officer with the files named.
+//
+// A Task whose Ship was never launched merges into the default branch instead (working
+// slice, ticket 26). That is the one case that touches a working tree: the copy where the
+// default branch is checked out is fast-forwarded to the merge, so its files follow.
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import {
   addMergedTask,
   type BridgeLog,
@@ -12,7 +18,7 @@ import {
   shipBranchOf,
 } from "./bridge-log.ts";
 import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
-import { CharterError, loadCharter } from "./charter.ts";
+import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
 import { appendEvent } from "./ledger.ts";
 import { sendInbox } from "./inbox.ts";
 import type { Platform } from "./paths.ts";
@@ -82,6 +88,27 @@ function officerInbox(log: BridgeLog): string {
   return log.commanding_officer.task ?? `sprint-${log.sprint}`;
 }
 
+/** The worktree where `branch` is being rebased, or undefined. */
+function rebasingAt(root: string, branch: string): string | undefined {
+  const r = git(root, ["worktree", "list", "--porcelain"]);
+  for (const line of r.out.split(/\r?\n/)) {
+    if (!line.startsWith("worktree ")) continue;
+    const dir = line.slice(9);
+    for (const state of ["rebase-merge", "rebase-apply"]) {
+      const path = git(dir, ["rev-parse", "--git-path", `${state}/head-name`]);
+      if (path.status !== 0) continue;
+      const file = path.out.trim();
+      const full = isAbsolute(file) ? file : join(dir, file);
+      if (
+        existsSync(full) &&
+        readFileSync(full, "utf8").trim() === `refs/heads/${branch}`
+      )
+        return dir;
+    }
+  }
+  return undefined;
+}
+
 /** The identity a commit is made with where git has none configured. */
 function commitEnv(root: string): NodeJS.ProcessEnv | undefined {
   return git(root, ["var", "GIT_COMMITTER_IDENT"]).status === 0
@@ -109,7 +136,7 @@ async function mergeIntoDefault(
   title: string,
   popts: { platform: Platform; home?: string },
 ): Promise<MergeResult> {
-  let policy: string;
+  let policy: MergePolicy;
   try {
     policy = loadCharter(root, popts).charter.merge.policy;
   } catch (e) {
@@ -158,9 +185,17 @@ async function mergeIntoDefault(
     result.outcome = "up-to-date";
     return result;
   }
+  // A rebase of the branch shows it as detached in the worktree list; moving the branch
+  // underneath it would break the rebase, so it is refused.
+  const rebasing = rebasingAt(root, branch);
+  if (rebasing !== undefined)
+    throw new ShipError(
+      `${branch} is being rebased in ${rebasing}; finish or abort the rebase first (nothing was merged)`,
+    );
   const where = checkedOutAt(root, branch);
   if (where !== undefined) {
-    const dirty = git(where, ["status", "--porcelain"]);
+    // Untracked files are left to the fast-forward, which refuses one it would overwrite.
+    const dirty = git(where, ["status", "--porcelain", "--untracked-files=no"]);
     if (dirty.status !== 0 || dirty.out !== "")
       throw new ShipError(
         `${where} has changes not committed on ${branch}; commit or put them aside first (nothing was merged)`,
@@ -190,6 +225,21 @@ async function mergeIntoDefault(
       const lines = mt.out.split(/\r?\n/).slice(1);
       result.outcome = "conflict";
       result.files = [...new Set(lines.filter((l) => l !== ""))];
+      try {
+        await appendEvent(
+          root,
+          {
+            kind: SHIP_MERGE_REFUSED_EVENT,
+            actor: "fleetctl",
+            data: { ship: sprint, task, branch, files: result.files },
+          },
+          popts,
+        );
+      } catch (e) {
+        result.warnings.push(
+          `ledger record not written: ${(e as Error).message}`,
+        );
+      }
       return result;
     }
     if (mt.status !== 0)
@@ -362,16 +412,7 @@ export async function mergeTask(
   const tree = mt.out.split(/\r?\n/)[0] as string;
 
   // Make sure a commit can be made even where no identity is configured.
-  const ident = git(root, ["var", "GIT_COMMITTER_IDENT"]);
-  const env =
-    ident.status === 0
-      ? undefined
-      : {
-          GIT_AUTHOR_NAME: "fleetctl",
-          GIT_AUTHOR_EMAIL: "fleetctl@localhost",
-          GIT_COMMITTER_NAME: "fleetctl",
-          GIT_COMMITTER_EMAIL: "fleetctl@localhost",
-        };
+  const env = commitEnv(root);
   const commit = need(
     root,
     [

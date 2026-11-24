@@ -277,3 +277,35 @@ describe("ship merge of a task whose sprint is not launched", () => {
     expect(r.err.join("\n")).toContain("pull-request");
   });
 });
+
+describe("ship merge into the default branch, guarding the owner's copy", () => {
+  test("a main that is being rebased is refused and nothing moves", async () => {
+    const repo = await repoWithTask();
+    work(repo, "t1", { "one.txt": "1\n" });
+    // A rebase of main that stops on a conflict leaves main mid-rebase (HEAD detached).
+    git(repo, "checkout", "-q", "-b", "side");
+    onMain(repo, "a.txt", "side\n");
+    git(repo, "checkout", "-q", "main");
+    onMain(repo, "a.txt", "main\n");
+    const before = git(repo, "rev-parse", "main");
+    spawnSync("git", ["rebase", "side"], { cwd: repo, encoding: "utf8" });
+    try {
+      const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+      expect(r.code).toBe(1);
+      expect(r.err.join("\n")).toContain("being rebased");
+      expect(git(repo, "rev-parse", "main")).toBe(before);
+    } finally {
+      git(repo, "rebase", "--abort");
+    }
+  });
+
+  test("an untracked file the merge does not touch does not stop it", async () => {
+    const repo = await repoWithTask();
+    work(repo, "t1", { "one.txt": "1\n" });
+    writeFileSync(join(repo, "notes.txt"), "mine\n");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(0);
+    expect(lf(join(repo, "one.txt"))).toBe("1\n");
+    expect(lf(join(repo, "notes.txt"))).toBe("mine\n");
+  });
+});
