@@ -15,7 +15,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
+import {
+  addItem,
+  findItem,
+  requirePlan,
+  whileAccepted,
+} from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-done-")));
@@ -208,4 +213,20 @@ test("reopening a done task clears its acceptance, so done needs a new one", asy
   expect(reopened.err).toEqual([]);
   expect(findItem(requirePlan(repo), "T1").accepted).toBeUndefined();
   expect((await cmd("task", ["done", "T1"], repo)).code).toBe(1);
+});
+
+test("work held to the owner's acceptance runs only while the task is accepted", async () => {
+  const repo = await repoWithTask();
+  let ran = 0;
+  await expect(
+    whileAccepted(repo, "T1", {}, () => {
+      ran++;
+    }),
+  ).rejects.toThrow("fleetctl task accept T1");
+  expect(ran).toBe(0);
+  expect((await cmd("task", ["accept", "T1", "good"], repo)).code).toBe(0);
+  await whileAccepted(repo, "T1", {}, () => {
+    ran++;
+  });
+  expect(ran).toBe(1);
 });
