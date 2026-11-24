@@ -280,7 +280,7 @@ Never merge without the Fleet Admiral's explicit word.
 **Local Ship landing:**
 
 ```sh
-fleetctl ship merge <task-id>                      # merge Commander branch into Ship branch (no checkout); into the default branch when the Ship is not launched
+fleetctl ship merge <task-id>                      # merge Commander branch into Ship branch (no checkout); into the default branch when the Ship is not launched, once you have accepted it (fleetctl task accept)
 fleetctl ship signoff <sprint-id> "Approved to land"
 fleetctl ship land <sprint-id>                     # fast-forward lands Ship branch onto default branch
 ```

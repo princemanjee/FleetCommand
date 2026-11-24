@@ -4,7 +4,7 @@
 
 **Blocked by:** 09, 26
 
-**Status:** ready-for-agent
+**Status:** ready for the owner (built and checked 2026-11-24, not yet accepted)
 
 - [ ] Merging an unaccepted task is refused, and says why
 - [ ] Merging an accepted task lands its branch on main
@@ -16,3 +16,8 @@
 2. Accept it, then merge: main now has its commit.
 
 ## Comments
+
+- 2026-11-24, built in the owner's absence on his instruction "run 25, 26, 09, 10, 13 without me"; waits on his acceptance.
+- Design chosen by the supervisor, open to the owner's change: `fleetctl ship merge <task>` into the default branch (a task whose sprint was never launched, ticket 26) refuses unless the task carries the owner's acceptance, saying "<task> has not been accepted by the owner, so it is not merged; the owner accepts it with fleetctl task accept <task> <your words> (nothing was merged)". Merges into a launched Ship's integration branch (a frozen feature) are not changed.
+- Checks: two new merge tests (refused and nothing moves; merges once accepted); the merge tests' repo helper now accepts the task unless told not to; the end-to-end slice check accepts before it merges (16 steps). Full suite in parts: 621 + 739 + inbox 18 = 1,378 pass, 0 fail.
+- Try-it run by the supervisor in the scratch repo on the unmerged branch from the restart trial: `ship merge P1.SS1.SH1.T2` refused with the message above and main did not move; after `task accept`, the merge passed the acceptance check and was then refused because main had moved on since that branch started (fast-forward rule, ticket 26), again with nothing moved.
