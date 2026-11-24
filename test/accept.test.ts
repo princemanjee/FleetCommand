@@ -1,10 +1,17 @@
-// Ticket 09 (working slice): the owner accepts a task in his own words. The words and the
-// time are kept on the task and shown with it; from inside an agent's isolated copy the
-// command refuses, because only the owner accepts work.
+// Ticket 09 (working slice): the owner accepts a task in their own words. The words and the
+// time are kept on the task and shown with it. The command refuses from inside an agent's
+// isolated copy, from an agent's terminal, and wherever it cannot tell where it runs, because
+// only the owner accepts work.
 // The same command on macOS and Windows: bun test test/accept.test.ts
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBerth } from "../src/berth.ts";
@@ -51,16 +58,21 @@ async function repoWithTask(): Promise<string> {
   return repo;
 }
 
-async function task(args: string[], cwd: string) {
+/** Run `task ...` from `cwd`; `role` stands in for the label of the terminal it runs in. */
+async function task(args: string[], cwd: string, role?: string) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runPlanCommand("task", args, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd,
+    callerRole: async () => role,
   });
   return { code, out, err };
 }
+
+const planText = (repo: string): string =>
+  readFileSync(join(repo, ".fleet", "ledger", "plan.json"), "utf8");
 
 test("accepting records the owner's words and the time, and show prints them", async () => {
   const repo = await repoWithTask();
@@ -77,17 +89,38 @@ test("accepting records the owner's words and the time, and show prints them", a
 
 test("accepting with no words is refused", async () => {
   const repo = await repoWithTask();
+  const before = planText(repo);
   const r = await task(["accept", "T1"], repo);
   expect(r.code).toBe(1);
-  expect(findItem(requirePlan(repo), "T1").accepted).toBeUndefined();
+  expect(planText(repo)).toBe(before);
 });
 
 test("from inside an agent's isolated copy, accepting is refused and says why", async () => {
   const repo = await repoWithTask();
   const { berth } = getBerth(repo, "T1");
+  const before = planText(repo);
   const r = await task(["accept", "T1", "looks", "right"], berth.path);
   expect(r.code).toBe(1);
   expect(r.err.join("\n")).toContain("isolated copy");
   expect(r.err.join("\n")).toContain("only the owner accepts work");
-  expect(findItem(requirePlan(repo), "T1").accepted).toBeUndefined();
+  expect(planText(repo)).toBe(before);
+});
+
+test("from an agent's terminal, accepting is refused even from the repository itself", async () => {
+  const repo = await repoWithTask();
+  const before = planText(repo);
+  const r = await task(["accept", "T1", "looks", "right"], repo, "commander");
+  expect(r.code).toBe(1);
+  expect(r.err.join("\n")).toContain("an agent's terminal");
+  expect(planText(repo)).toBe(before);
+});
+
+test("from a folder that is not in git, accepting is refused rather than guessed", async () => {
+  const repo = await repoWithTask();
+  const outside = join(base, `outside${n++}`);
+  mkdirSync(outside);
+  const before = planText(repo);
+  const r = await task(["accept", "T1", "ok", "--root", repo], outside);
+  expect(r.code).toBe(1);
+  expect(planText(repo)).toBe(before);
 });
