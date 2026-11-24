@@ -4,9 +4,9 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-human
+**Status:** done (findings confirmed by the owner, 2026-11-24 09:28)
 
-- [ ] Every step below was tried and its result recorded as worked or broke, with what was seen
+- [x] Every step below was tried and its result recorded as worked or broke, with what was seen
 
 ## Try it (the owner runs these)
 
@@ -24,3 +24,4 @@
   3. **Broke.** `fleetctl ship merge <task>` refuses with "Ship ... is not launched; run fleetctl ship launch", a frozen feature, so the slice has no working merge. Merged with plain git to continue.
   4. **Worked.** `fleetctl teardown` closed the terminal, removed the isolated copy and kept the branch; a second run said "nothing to tear down". With an unmerged commit it refused and changed nothing; `--force` then worked and still kept the branch.
   5. **Worked, with wrong advice.** After a restart of the private Herdr, `fleetctl recover` named the task "lost" (stopped responding) and said to run `fleetctl teardown`; that teardown then refused because the agent's commit was not merged. The advice should say to merge (or review) first.
+- 2026-11-24 09:28, the owner: "yes", the findings match what he has seen.

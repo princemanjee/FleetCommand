@@ -2,7 +2,7 @@
 
 **What to build:** Merging a task's branch refuses unless the task carries the owner's acceptance. With it, the merge lands under the repo's merge rule.
 
-**Blocked by:** 09
+**Blocked by:** 09, 26
 
 **Status:** ready-for-agent
 

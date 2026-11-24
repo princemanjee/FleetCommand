@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** done (findings confirmed by the owner, 2026-11-24 09:28)
 
-- [ ] Every step below was tried and its result recorded as worked or broke, with what was seen
-- [ ] The scratch repo's own working tree was left unchanged by FleetCommand
+- [x] Every step below was tried and its result recorded as worked or broke, with what was seen
+- [x] The scratch repo's own working tree was left unchanged by FleetCommand
 
 ## Try it (the owner runs these)
 
@@ -25,3 +25,4 @@
   3. **Worked, clumsily.** One task took five commands: `plan init`, then an epic, a feature and a sprint, then the task. `task add` without them says only "a task needs a parent", not which kind or how to make one.
   4. **Worked.** `fleetctl dispatch` started the agent in its own isolated copy with a terminal in Herdr, on Haiku; it did the task in about 20 seconds (about $0.02), committed it on its own branch and reported done. Every dispatch also warns "Ship ... is not launched; started from the default branch", which is noise for one task.
   5. **Partly worked.** `fleetctl agent ls` shows the finished agent as "idle", not finished; only `fleetctl recover` shows its done report. `recover` also listed a task from the Mac with the same task number (P1.SS1.SH1.T2, "orphan"), which is not this repo's. The plan still shows the task as "backlog" after the agent reported done.
+- 2026-11-24 09:28, the owner: "yes", the findings match what he has seen.
