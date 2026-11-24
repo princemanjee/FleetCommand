@@ -16,8 +16,14 @@ import {
 } from "node:fs";
 import { checkTaskName } from "./berth.ts";
 import { loadCharter } from "./charter.ts";
-import { repoName } from "./fleet-home.ts";
+import {
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+  spacedockNameOf,
+} from "./dispatch.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { SILO_DIR } from "./commission.ts";
 import { LedgerError, type LedgerOptions, withLedgerLock } from "./ledger.ts";
@@ -29,9 +35,6 @@ export const INBOX_DIR = "inbox";
 /** The subfolder a message moves to when acknowledged. */
 export const HANDLED_DIR = "handled";
 export const MESSAGE_SUFFIX = ".msg";
-/** The labels `fleetctl dispatch` gives an agent's terminal (dispatch.ts LABEL_TASK, LABEL_SPACEDOCK). */
-const TASK_LABEL = "fleet.task";
-const SPACEDOCK_LABEL = "fleet.spacedock";
 /** The ledger-lock anchor inside a task's inbox; the lock file is `<anchor>.lock`. */
 const LOCK_ANCHOR = "0000.msg";
 
@@ -304,9 +307,10 @@ export function messageForAgent(
 }
 
 /**
- * Tell the running agent of `task` in the repository at `repo` about message `num`, by typing
- * it into the agent's terminal (Herdr pastes it and presses Enter; an agent that is working
- * gets it when its turn ends). Returns what to say after "sent NNNN".
+ * Tell the running agent (the Commander, never a Fighter in its berth) of `task` in the
+ * repository at `repo` about message `num`, by typing it into the agent's terminal: Herdr
+ * pastes it and presses Enter. A blocked agent (a dialog open) is not typed into. Returns
+ * what to say after "sent NNNN".
  */
 async function tellAgent(
   repo: string,
@@ -319,23 +323,31 @@ async function tellAgent(
   const later = "so it reads the message when it next checks its inbox";
   let spacedock: string;
   try {
-    spacedock = loadCharter(repo).charter.name ?? repoName(repo, platform);
-  } catch {
-    spacedock = repoName(repo, platform);
+    spacedock = spacedockNameOf(
+      loadCharter(repo, { platform }).charter,
+      repo,
+      platform,
+    );
+  } catch (e) {
+    return `could not tell the agent (${e instanceof Error ? e.message : String(e)}), ${later}`;
   }
   let c: InboxCore | undefined;
   try {
     c = await core();
     const { terminals } = await c.client.call("terminal.list", {
-      labels: { [TASK_LABEL]: task, [SPACEDOCK_LABEL]: spacedock },
+      labels: {
+        [LABEL_TASK]: task,
+        [LABEL_SPACEDOCK]: spacedock,
+        [LABEL_ROLE]: "commander",
+      },
     });
     const agent = terminals.find((t) => t.state !== "finished");
     if (agent === undefined)
       return `no running agent for task ${task} here, ${later}`;
-    await c.client.call("terminal.send", {
-      terminal: agent.address,
-      text: messageForAgent(task, num, line),
-    });
+    await createTerminalOps(c.client as HcClient).send(
+      agent.address,
+      messageForAgent(task, num, line),
+    );
     return `told the agent in ${agent.address}`;
   } catch (e) {
     return `could not tell the agent (${e instanceof Error ? e.message : String(e)}), ${later}`;
