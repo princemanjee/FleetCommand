@@ -126,3 +126,154 @@ describe("ship merge", () => {
     expect(readFileSync(ledgerPath(repo), "utf8")).toContain("ship.merge");
   });
 });
+
+// Ticket 26 (working slice): a task whose sprint was never launched merges into the default
+// branch, under the repo's merge rule, and the owner's copy of that branch moves with it.
+let unlaunched = 0;
+async function repoWithTask(policy?: string): Promise<string> {
+  const repo = join(base, `plain${unlaunched++}`);
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@example.invalid");
+  git(repo, "config", "user.name", "t");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  git(repo, "add", "a.txt");
+  git(repo, "commit", "-q", "-m", "init");
+  commission(repo);
+  if (policy !== undefined)
+    writeFileSync(
+      join(repo, ".fleet", "ops.toml"),
+      `${readFileSync(join(repo, ".fleet", "ops.toml"), "utf8")}\n[merge]\npolicy = "${policy}"\n`,
+    );
+  writeFileSync(
+    join(repo, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify({ title: "t", project: "p", labels: { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" }, items: [] })}\n`,
+  );
+  await addItem(repo, { level: "epic", id: "P1", title: "Planet" });
+  await addItem(repo, {
+    level: "feature",
+    id: "SS1",
+    parent: "P1",
+    title: "S",
+  });
+  await addItem(repo, {
+    level: "sprint",
+    id: "s1",
+    parent: "SS1",
+    title: "Ship",
+  });
+  await addItem(repo, {
+    level: "task",
+    id: "t1",
+    parent: "s1",
+    title: "Add the one file",
+  });
+  return repo;
+}
+
+/** A checked-out file's text with Windows line endings read as LF (git may convert them). */
+function lf(file: string): string {
+  return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+}
+
+/** A commit straight on main, as the owner would make one. */
+function onMain(repo: string, file: string, text: string): void {
+  writeFileSync(join(repo, file), text);
+  git(repo, "add", file);
+  git(repo, "commit", "-q", "-m", `main ${file}`);
+}
+
+describe("ship merge of a task whose sprint is not launched", () => {
+  test("fast-forwards main, the checked-out copy included, and keeps the task branch", async () => {
+    const repo = await repoWithTask();
+    work(repo, "t1", { "one.txt": "1\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(r.out.join("\n")).toContain("merged t1 into main");
+    expect(git(repo, "rev-parse", "main")).toBe(
+      git(repo, "rev-parse", "fleet/cmd/t1"),
+    );
+    expect(lf(join(repo, "one.txt"))).toBe("1\n");
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    // Again: nothing to do.
+    const again = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(again.code).toBe(0);
+    expect(again.out.join("\n")).toContain("already part of main");
+  });
+
+  test("with fast-forward, a main that moved on is refused and nothing changes", async () => {
+    const repo = await repoWithTask();
+    work(repo, "t1", { "one.txt": "1\n" });
+    onMain(repo, "other.txt", "o\n");
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("moved on");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  test("with merge-commit, a main that moved on gets a merge commit", async () => {
+    const repo = await repoWithTask("merge-commit");
+    work(repo, "t1", { "one.txt": "1\n" });
+    onMain(repo, "other.txt", "o\n");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(0);
+    expect(
+      git(repo, "rev-list", "--parents", "-n", "1", "main").split(" "),
+    ).toHaveLength(3);
+    expect(lf(join(repo, "one.txt"))).toBe("1\n");
+    expect(lf(join(repo, "other.txt"))).toBe("o\n");
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  test("with squash, the task lands as one commit named after it", async () => {
+    const repo = await repoWithTask("squash");
+    work(repo, "t1", { "one.txt": "1\n" });
+    onMain(repo, "other.txt", "o\n");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(0);
+    expect(
+      git(repo, "rev-list", "--parents", "-n", "1", "main").split(" "),
+    ).toHaveLength(2);
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe(
+      "t1: Add the one file",
+    );
+    expect(lf(join(repo, "one.txt"))).toBe("1\n");
+  });
+
+  test("a conflict is refused, names the file and changes nothing", async () => {
+    const repo = await repoWithTask("merge-commit");
+    work(repo, "t1", { "a.txt": "from the task\n" });
+    onMain(repo, "a.txt", "from main\n");
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("a.txt");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+
+  test("uncommitted changes in the owner's copy are refused and kept", async () => {
+    const repo = await repoWithTask();
+    work(repo, "t1", { "one.txt": "1\n" });
+    writeFileSync(join(repo, "a.txt"), "edited, not committed\n");
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("not committed");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe(
+      "edited, not committed\n",
+    );
+  });
+
+  test("a pull-request merge rule is refused with the command to use", async () => {
+    const repo = await repoWithTask("pull-request");
+    work(repo, "t1", { "one.txt": "1\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("pull-request");
+  });
+});
