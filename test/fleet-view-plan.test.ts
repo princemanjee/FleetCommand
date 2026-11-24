@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { commission } from "../src/commission.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { acceptItem } from "../src/plan-store.ts";
 import {
   type ExecResult,
   resetSharedStore,
@@ -128,6 +129,8 @@ describe("fleet-view plan fields (plan task 131)", () => {
     ]);
     must(["task", "add", "--parent", "P1.SS1.SH1", "--title", "Three"]);
     must(["task", "start", "P1.SS1.SH1.T1"]);
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, "P1.SS1.SH1.T3", "accepted for the test");
     must(["task", "done", "P1.SS1.SH1.T3"]);
     for (const a of [
       ["ship", "launch", "P1.SS1.SH1"],

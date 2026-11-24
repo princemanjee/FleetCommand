@@ -462,8 +462,12 @@ export function validatePlan(value: unknown): string[] {
 // ---------------------------------------------------------------------------
 // Locating and reading the store
 
+/** Set only by `acceptItem`: the one write allowed to record an acceptance. */
+const WRITES_ACCEPTANCE = Symbol("writes acceptance");
+
 export interface PlanOptions
   extends Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> {
+  [WRITES_ACCEPTANCE]?: boolean;
   platform?: Platform;
   home?: string;
   /** Require a supplied `id` to follow the plan's `<parent>.<prefix><n>` numbering. */
@@ -557,6 +561,46 @@ function writeAtomic(file: string, text: string): void {
 }
 
 /**
+ * What a change from `before` to `after` would do against the owner's acceptance (working
+ * slice, ticket 10): a task may become done only when the owner accepted it (or, for a
+ * decision, answered it), and only `acceptItem` may write an acceptance. Tasks that were done
+ * already, as in plans made before this rule, are left as they are. A plan stored where there
+ * was none (the first import, a plan carried over from firstmate) is taken as it is; replacing
+ * a plan that has items is checked like any other change.
+ */
+function acceptanceProblems(
+  before: Plan | undefined,
+  after: Plan,
+  writesAcceptance: boolean,
+): string[] {
+  const out: string[] = [];
+  if (before === undefined || before.items.length === 0) return out;
+  const was = new Map((before?.items ?? []).map((i) => [i.id, i]));
+  for (const item of after.items) {
+    if (item.level !== "task") continue;
+    const old = was.get(item.id);
+    if (
+      !writesAcceptance &&
+      (item.accepted?.words !== old?.accepted?.words ||
+        item.accepted?.at !== old?.accepted?.at)
+    )
+      out.push(
+        `${item.id}: only fleetctl task accept records the owner's acceptance`,
+      );
+    if (
+      item.status === "done" &&
+      old?.status !== "done" &&
+      item.accepted === undefined &&
+      item.hold?.state !== "answered"
+    )
+      out.push(
+        `${item.id} cannot be done: the owner has not accepted it; the owner accepts it with fleetctl task accept ${item.id} <your words>`,
+      );
+  }
+  return out;
+}
+
+/**
  * Change the plan under the lock: `fn` gets the current plan (undefined if none) and returns the
  * plan to store plus a result. The new plan is validated before anything is written, so the
  * store never holds an invalid plan. Return `plan: undefined` to leave the store untouched.
@@ -580,6 +624,13 @@ export async function updatePlan<T>(
           "that change would make the plan invalid",
           problems,
         );
+      const refused = acceptanceProblems(
+        current,
+        plan,
+        o[WRITES_ACCEPTANCE] === true,
+      );
+      if (refused.length > 0)
+        throw new PlanError(refused[0] as string, refused.slice(1));
       writeAtomic(file, serializePlan(plan));
     }
     return result;
@@ -939,7 +990,7 @@ export async function acceptItem(
 ): Promise<PlanItem> {
   if (words.trim() === "")
     throw new PlanError("say in your own words what you accept");
-  return updatePlan(root, o, (current) => {
+  return updatePlan(root, { ...o, [WRITES_ACCEPTANCE]: true }, (current) => {
     if (current === undefined) throw new PlanError(NO_PLAN);
     const before = requireTaskItem(current, id);
     const item: PlanItem = {

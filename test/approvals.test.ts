@@ -26,7 +26,7 @@ import { commission } from "../src/commission.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { type Plan, planPath } from "../src/plan-store.ts";
+import { acceptItem, type Plan, planPath } from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
 
@@ -360,6 +360,8 @@ describe("approvals and questions", () => {
     // Bearings is clear and the task can now complete.
     const bearingsAfter = await runCli("bearings", "--json", "--root", root);
     expect(JSON.parse(bearingsAfter.out).decisions).toEqual([]);
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(root, TASK_ID, "accepted for the test");
     const done = await runCli("task", "done", TASK_ID, "--root", root);
     expect(done.code).toBe(0);
   });
@@ -425,6 +427,8 @@ describe("approvals and questions", () => {
     expect(req.hold).toBeUndefined();
     const bearings = await runCli("bearings", "--json", "--root", root);
     expect(JSON.parse(bearings.out).decisions).toEqual([]);
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(root, TASK_ID, "accepted for the test");
     const done = await runCli("task", "done", TASK_ID, "--root", root);
     expect(done.code).toBe(0);
   });

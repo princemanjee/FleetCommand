@@ -1,0 +1,128 @@
+// Ticket 10 (working slice): a task cannot become done unless the owner accepted it, through
+// every way its state can be set, and only `task accept` can write an acceptance.
+// The same command on macOS and Windows: bun test test/done-needs-acceptance.test.ts
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { commission } from "../src/commission.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
+import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
+
+setDefaultTimeout(60_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-done-")));
+process.env.FLEET_HOME = join(base, "home");
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+let n = 0;
+async function repoWithTask(): Promise<string> {
+  const repo = join(base, `repo${n++}`);
+  mkdirSync(repo);
+  spawnSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  commission(repo);
+  await cmd("plan", ["init"], repo);
+  await addItem(repo, { level: "epic", id: "P1", title: "E" });
+  await addItem(repo, { level: "feature", id: "F1", parent: "P1", title: "F" });
+  await addItem(repo, { level: "sprint", id: "S1", parent: "F1", title: "S" });
+  await addItem(repo, { level: "task", id: "T1", parent: "S1", title: "T" });
+  return repo;
+}
+
+async function cmd(group: "plan" | "task", args: string[], repo: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runPlanCommand(group, [...args, "--root", repo], {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    cwd: repo,
+    callerRole: async () => undefined,
+  });
+  return { code, out, err };
+}
+
+const statusOf = (repo: string, id: string) =>
+  findItem(requirePlan(repo), id).status;
+const planFile = (repo: string) => join(repo, ".fleet", "ledger", "plan.json");
+
+test("task done is refused without acceptance and says how to accept", async () => {
+  const repo = await repoWithTask();
+  const r = await cmd("task", ["done", "T1"], repo);
+  expect(r.code).toBe(1);
+  expect(r.err.join("\n")).toContain("fleetctl task accept T1");
+  expect(statusOf(repo, "T1")).not.toBe("done");
+});
+
+test("task set --status done is refused without acceptance", async () => {
+  const repo = await repoWithTask();
+  const r = await cmd("task", ["set", "T1", "--status", "done"], repo);
+  expect(r.code).toBe(1);
+  expect(statusOf(repo, "T1")).not.toBe("done");
+});
+
+test("adding a task that is already done is refused", async () => {
+  const repo = await repoWithTask();
+  const r = await cmd(
+    "task",
+    ["add", "--parent", "S1", "--title", "Done at birth", "--status", "done"],
+    repo,
+  );
+  expect(r.code).toBe(1);
+  expect(requirePlan(repo).items.some((i) => i.title === "Done at birth")).toBe(
+    false,
+  );
+});
+
+test("importing a plan that marks a task done is refused", async () => {
+  const repo = await repoWithTask();
+  const plan = JSON.parse(readFileSync(planFile(repo), "utf8"));
+  plan.items.find((i: { id: string }) => i.id === "T1").status = "done";
+  const file = join(base, `import${n++}.json`);
+  writeFileSync(file, JSON.stringify(plan));
+  const r = await cmd("plan", ["import", file, "--replace"], repo);
+  expect(r.code).toBe(1);
+  expect(statusOf(repo, "T1")).not.toBe("done");
+});
+
+test("an acceptance cannot be written by importing a plan", async () => {
+  const repo = await repoWithTask();
+  const plan = JSON.parse(readFileSync(planFile(repo), "utf8"));
+  plan.items.find((i: { id: string }) => i.id === "T1").accepted = {
+    words: "forged",
+    at: new Date().toISOString(),
+  };
+  const file = join(base, `import${n++}.json`);
+  writeFileSync(file, JSON.stringify(plan));
+  const r = await cmd("plan", ["import", file, "--replace"], repo);
+  expect(r.code).toBe(1);
+  expect(r.err.join("\n")).toContain("task accept");
+  expect(findItem(requirePlan(repo), "T1").accepted).toBeUndefined();
+});
+
+test("with the owner's acceptance, done works through each command", async () => {
+  const repo = await repoWithTask();
+  expect((await cmd("task", ["accept", "T1", "good"], repo)).code).toBe(0);
+  const r = await cmd("task", ["done", "T1"], repo);
+  expect(r.err).toEqual([]);
+  expect(r.code).toBe(0);
+  expect(statusOf(repo, "T1")).toBe("done");
+});
+
+test("a plan that already has done tasks without acceptance still loads and changes", async () => {
+  // Plans made before this rule keep their done tasks; only a new move to done is checked.
+  const repo = await repoWithTask();
+  const plan = JSON.parse(readFileSync(planFile(repo), "utf8"));
+  plan.items.find((i: { id: string }) => i.id === "T1").status = "done";
+  writeFileSync(planFile(repo), JSON.stringify(plan));
+  const r = await cmd("task", ["set", "T1", "--title", "Renamed"], repo);
+  expect(r.err).toEqual([]);
+  expect(r.code).toBe(0);
+  expect(statusOf(repo, "T1")).toBe("done");
+});
