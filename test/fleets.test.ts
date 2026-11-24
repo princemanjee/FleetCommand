@@ -127,6 +127,27 @@ describe("fleetctl fleet ls", () => {
     expect(c.execs.some((e) => e.on === "asleep")).toBe(false);
   });
 
+  // `--version` names the build too; the same release built from another commit or day, or
+  // run from source, is the same version for commanding.
+  test("a fleet on the same release but another build is compatible", async () => {
+    const release = V.split(" ")[0] as string;
+    const c = core([
+      { name: "mac", version: `${release} (abc1234 2026-11-20)` },
+    ]);
+    const cap = capture();
+    expect(
+      await runFleetCommand(["ls", "--json"], {
+        ...cap.opts,
+        connect: c.connect,
+      }),
+    ).toBe(0);
+    const listing = JSON.parse(cap.out[0] as string);
+    expect(listing.fleets[1]).toMatchObject({
+      name: "mac",
+      compatible: true,
+    });
+  });
+
   test("plain output says which fleet is not commanded", async () => {
     const c = core([{ name: "old-box", version: "0.0.1" }]);
     const cap = capture();

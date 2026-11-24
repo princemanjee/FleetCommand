@@ -27,8 +27,15 @@ if (!existsSync(path)) {
 const r = spawnSync(path, ["--version"], { encoding: "utf8" });
 const got = r.stdout.trim();
 console.log(`${path} --version -> ${got}`);
-if (r.status !== 0 || got !== pkg.version) {
-  console.error(`expected ${pkg.version}`);
+// A release binary names its build after the version: `0.1.0 (abc1234 2026-11-24)`.
+if (
+  r.status !== 0 ||
+  !/^\S+ \(\S+ \d{4}-\d{2}-\d{2}\)$/.test(got) ||
+  !got.startsWith(`${pkg.version} (`)
+) {
+  console.error(
+    `expected ${pkg.version} followed by the build's commit and date`,
+  );
   process.exit(1);
 }
 console.log("ok");

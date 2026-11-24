@@ -20,6 +20,8 @@ import type { Platform } from "../src/paths.ts";
 import {
   parseUpgradeArgs,
   placeProgram,
+  appendToPathScript,
+  runPowerShellWithFolder,
   runUpgradeCommand,
   UPGRADE_USAGE,
   upgradeTargets,
@@ -253,6 +255,53 @@ describe("fleetctl upgrade", () => {
       expect(r.out).toContain(
         `fleetctl: ${bin} is on your Windows path, so PowerShell finds fleetctl`,
       );
+    },
+  );
+
+  // The real Windows path code hands the folder to PowerShell; this runs real PowerShell with
+  // a script that only prints what it received, so the user's path is never touched.
+  it.skipIf(platform !== "win32")(
+    "a folder reaches PowerShell as one exact value, never as code",
+    () => {
+      for (const folder of [
+        "C:\\Program Files\\a b",
+        "C:\\x; Write-Output INJECTED",
+        "C:\\it's $(here)",
+      ]) {
+        const r = runPowerShellWithFolder(
+          "Write-Output $env:FLEET_PATH_FOLDER",
+          folder,
+        );
+        expect(r.status).toBe(0);
+        expect(r.stdout.trim()).toBe(folder);
+      }
+    },
+  );
+
+  // The path-writing script, run for real against a throwaway registry key (never the user's
+  // Environment key): it appends the folder and keeps an unexpanded entry unexpanded.
+  it.skipIf(platform !== "win32")(
+    "the path script appends the folder and keeps unexpanded entries as they are",
+    () => {
+      const key = `HKCU:\\Software\\FleetCommandTest-${process.pid}`;
+      const ps = (s: string) => runPowerShellWithFolder(s, "C:\\new dir; x");
+      expect(
+        ps(
+          `New-Item -Path '${key}' -Force | Out-Null; New-ItemProperty -Path '${key}' -Name Path -Value '%USERPROFILE%\\bin;C:\\Other;' -PropertyType ExpandString | Out-Null`,
+        ).status,
+      ).toBe(0);
+      try {
+        expect(ps(appendToPathScript(key)).status).toBe(0);
+        const r = ps(
+          `(Get-Item -Path '${key}').GetValue('Path', '', 'DoNotExpandEnvironmentNames'); (Get-Item -Path '${key}').GetValueKind('Path')`,
+        );
+        expect(r.stdout.trim().split(/\r?\n/)).toEqual([
+          "%USERPROFILE%\\bin;C:\\Other;C:\\new dir; x",
+          "ExpandString",
+        ]);
+      } finally {
+        ps(`Remove-Item -Path '${key}' -Recurse -Force`);
+      }
     },
   );
 

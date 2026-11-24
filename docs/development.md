@@ -34,7 +34,7 @@ Line endings are LF everywhere (`.gitattributes`).
 
 All build from any of the three systems with the one command. The version is imported from `package.json` when the code is bundled, so the binary embeds it and reads nothing from disk at run time. The artifacts need no Bun or Node on the machine that runs them.
 
-`bun run release:verify` runs the artifact for the current system with `--version` and checks that it prints the `package.json` version. To check a build end to end, run `bun run release && bun run release:verify`; it is the same command in PowerShell, Git Bash and zsh.
+`bun run release:verify` runs the artifact for the current system with `--version` and checks that it prints the `package.json` version followed by the build's commit and date, for example `0.1.0 (abc1234 2026-11-24)` (a run from source prints `0.1.0 (source checkout)`). To check a build end to end, run `bun run release && bun run release:verify`; it is the same command in PowerShell, Git Bash and zsh.
 
 ## Linux smoke test (decision D12)
 
