@@ -21,6 +21,9 @@ for (const category of ["layouts", "mods", "themes"]) {
   rmSync(`dist/${category}`, { recursive: true, force: true });
   cpSync(category, `dist/${category}`, { recursive: true });
 }
+// The First Mate's contract beside the binaries, where `fleetctl hq` looks for it when it
+// runs from a release rather than a checkout.
+cpSync("docs/supervisor-contract.md", "dist/supervisor-contract.md");
 // The history of FleetCommand's own entries, so an install upgrades a copy older than the
 // installer: made fresh from git where this is a checkout, else the committed copy.
 const history = spawnSync(
