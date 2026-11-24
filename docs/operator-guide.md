@@ -203,7 +203,7 @@ git status --porcelain
 
 ### Starting headquarters (First Mate and watcher)
 
-Launch or focus the First Mate terminal (started in the fleet home with the supervisor contract loaded) and make sure the background watcher is running:
+Launch or focus the First Mate terminal (started in its own folder in the fleet home, with the supervisor contract loaded) and make sure the background watcher is running:
 
 ```sh
 fleetctl hq

@@ -1,5 +1,5 @@
-// `fleetctl lint agents [file]` (plan task 53): checks that every `fleetctl` command AGENTS.md
-// names in code (a backtick span or a fenced block) exists, and that no firstmate script
+// `fleetctl lint agents [file]` (plan task 53): checks that every `fleetctl` command a contract
+// (AGENTS.md, the agent contract, or docs/supervisor-contract.md) names in code (a backtick span or a fenced block) exists, and that no firstmate script
 // reference (`bin/fm-...`) is left. Standard library only; the file is found with ./paths.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";

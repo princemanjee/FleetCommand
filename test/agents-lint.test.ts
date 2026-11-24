@@ -16,18 +16,26 @@ import { joinPath, type Platform } from "../src/paths.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const p = { platform: process.platform as Platform };
 // The First Mate's contract; AGENTS.md is the agent contract (test/agent-contract.test.ts).
-const agentsFile = joinPath(p, here, "..", "docs", "supervisor-contract.md");
+const supervisorContract = joinPath(
+  p,
+  here,
+  "..",
+  "docs",
+  "supervisor-contract.md",
+);
 
 test("the supervisor contract names only fleetctl commands that exist", () => {
-  expect(lintAgentsText(readFileSync(agentsFile, "utf8"))).toEqual([]);
+  expect(lintAgentsText(readFileSync(supervisorContract, "utf8"))).toEqual([]);
 });
 
 test("the supervisor contract has no bin/fm- reference", () => {
-  expect(readFileSync(agentsFile, "utf8").includes("bin/fm-")).toBe(false);
+  expect(readFileSync(supervisorContract, "utf8").includes("bin/fm-")).toBe(
+    false,
+  );
 });
 
 test("the supervisor contract uses the D4 rank names", () => {
-  const text = readFileSync(agentsFile, "utf8");
+  const text = readFileSync(supervisorContract, "utf8");
   for (const r of [
     "Fleet Admiral",
     "First Mate",
@@ -41,7 +49,7 @@ test("the supervisor contract uses the D4 rank names", () => {
 });
 
 test("the supervisor contract keeps all five prime directives", () => {
-  const text = readFileSync(agentsFile, "utf8");
+  const text = readFileSync(supervisorContract, "utf8");
   for (const d of [
     "**Never write to a project.**",
     "**Never merge without the Fleet Admiral's explicit word.**",
@@ -93,7 +101,7 @@ test("fleetctl lint agents passes on the supervisor contract and fails on a bad 
   const err: string[] = [];
   expect(
     main(
-      ["lint", "agents", agentsFile],
+      ["lint", "agents", supervisorContract],
       (l) => out.push(l),
       (l) => err.push(l),
     ),

@@ -26,7 +26,9 @@ import {
   firstMateLabels,
   HQ_USAGE,
   placeFirstMate,
+  prepareFirstMateFolder,
   runHqCommand,
+  supervisorContractFile,
 } from "../src/hq.ts";
 import type { WindowRequest } from "../src/dispatch.ts";
 import { processAlive } from "../src/proc.ts";
@@ -54,6 +56,45 @@ describe("fleetctl hq usage and lookup", () => {
       ),
     ).toBe(1);
     expect(err.join("\n")).toBe(HQ_USAGE);
+  });
+
+  test("the supervisor contract is found from source and beside a release binary", () => {
+    const src = join(base, "checkout", "src");
+    const fromSource = join(base, "checkout", "docs", "supervisor-contract.md");
+    const bin = join(base, "dist", "fleetctl.exe");
+    const beside = join(base, "dist", "supervisor-contract.md");
+    const has =
+      (...files: string[]) =>
+      (f: string) =>
+        files.includes(f);
+    expect(
+      supervisorContractFile({
+        srcDir: src,
+        execPath: bin,
+        exists: has(fromSource, beside),
+      }),
+    ).toBe(fromSource);
+    expect(
+      supervisorContractFile({
+        srcDir: "/$bunfs/root",
+        execPath: bin,
+        exists: has(beside),
+      }),
+    ).toBe(beside);
+    expect(
+      supervisorContractFile({ srcDir: src, execPath: bin, exists: has() }),
+    ).toBeUndefined();
+  });
+
+  test("the copied contract says where it comes from", () => {
+    const dir = join(base, "mate-header");
+    const contract = join(base, "header-contract.md");
+    writeFileSync(contract, "# supervisor contract\n");
+    expect(prepareFirstMateFolder(dir, contract)).toBeUndefined();
+    const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    expect(text).toContain("Written by `fleetctl hq`");
+    expect(text).toContain("docs/supervisor-contract.md");
+    expect(text).toContain("# supervisor contract");
   });
 
   // B24r: the no-core failure carries the kind, like `fleetctl recover` and the others do.
@@ -280,15 +321,18 @@ describe.skipIf(hc === undefined)(
           ).terminals;
         expect(await labelled()).toHaveLength(1);
         const address = (await labelled())[0]?.address as string;
-        // It runs in the fleet home, which holds the supervisor contract as AGENTS.md and a
-        // CLAUDE.md that loads it.
-        expect(norm((await labelled())[0]?.cwd ?? "")).toBe(norm(fleetHome));
-        expect(readFileSync(join(fleetHome, "AGENTS.md"), "utf8")).toContain(
+        // It runs in its own folder under the fleet home, away from the fleet home's own
+        // files (secrets.json among them), and that folder holds the supervisor contract as
+        // AGENTS.md and a CLAUDE.md that loads it.
+        const mateDir = join(fleetHome, "first-mate");
+        expect(norm((await labelled())[0]?.cwd ?? "")).toBe(norm(mateDir));
+        expect(readFileSync(join(mateDir, "AGENTS.md"), "utf8")).toContain(
           "# supervisor contract",
         );
-        expect(readFileSync(join(fleetHome, "CLAUDE.md"), "utf8")).toBe(
+        expect(readFileSync(join(mateDir, "CLAUDE.md"), "utf8")).toBe(
           "@AGENTS.md\n",
         );
+        expect(existsSync(join(fleetHome, "AGENTS.md"))).toBe(false);
         expect(runningWatcher(watcherPaths(fleetHome))).toBeDefined();
         // Placed for the Herdr window the way a Commander is: both labels, and kept.
         const placedAs = (await labelled())[0];

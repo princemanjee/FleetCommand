@@ -158,15 +158,26 @@ function focusInHerdrApp(address: string): string | undefined {
   return undefined;
 }
 
-/** The supervisor contract shipped with this program. */
-function defaultContractFile(): string {
-  return joinPath(
-    { platform: process.platform as Platform },
-    import.meta.dir,
-    "..",
-    "docs",
-    "supervisor-contract.md",
-  );
+/** The supervisor contract's file name, in the repo's docs/ and beside a release binary. */
+const CONTRACT_NAME = "supervisor-contract.md";
+
+/**
+ * The supervisor contract shipped with this program: docs/ of the checkout when it runs from
+ * source, else the copy the release puts beside the binary. Undefined when neither exists.
+ */
+export function supervisorContractFile(opts: {
+  /** `import.meta.dir` of the running program. */
+  srcDir: string;
+  /** `process.execPath` of the running program. */
+  execPath: string;
+  exists?: (file: string) => boolean;
+}): string | undefined {
+  const p = { platform: process.platform as Platform };
+  const exists = opts.exists ?? existsSync;
+  return [
+    joinPath(p, opts.srcDir, "..", "docs", CONTRACT_NAME),
+    joinPath(p, opts.execPath, "..", CONTRACT_NAME),
+  ].find(exists);
 }
 
 /** Whether `dir` or a folder above it is a git repository. */
@@ -197,7 +208,7 @@ export function prepareFirstMateFolder(
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
-    readFileSync(contractFile, "utf8"),
+    `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md on every start of the First Mate; edit that file, not this copy. -->\n\n${readFileSync(contractFile, "utf8")}`,
   );
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
   return undefined;
@@ -260,11 +271,22 @@ export async function runHqCommand(
     let mate = await listMate();
     let launched = false;
     if (mate === undefined) {
-      const dir = parsed.cwd ?? getFleetHome();
-      const problem = prepareFirstMateFolder(
-        dir,
-        o.contractFile ?? defaultContractFile(),
-      );
+      // Its own folder under the fleet home, away from the fleet home's files (secrets.json).
+      const dir =
+        parsed.cwd ??
+        joinPath(
+          { platform: process.platform as Platform },
+          getFleetHome(),
+          FIRST_MATE_NAME,
+        );
+      const contract =
+        o.contractFile ??
+        supervisorContractFile({
+          srcDir: import.meta.dir,
+          execPath: process.execPath,
+        }) ??
+        `docs/${CONTRACT_NAME} (not found in this checkout or beside ${process.execPath})`;
+      const problem = prepareFirstMateFolder(dir, contract);
       if (problem !== undefined) {
         o.err(`fleetctl hq: ${problem}`);
         return 1;
