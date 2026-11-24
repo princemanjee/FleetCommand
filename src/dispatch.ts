@@ -60,6 +60,15 @@ export const DISPATCH_EVENT = "ship.dispatch";
 export const DISPATCH_FAILED_EVENT = "ship.dispatch_failed";
 
 /** Labels this module puts on a Commander's terminal. */
+/** A repository's spacedock name, as its agents' terminals carry it: the charter's, else the folder's. */
+export function spacedockNameOf(
+  charter: Pick<Charter, "name">,
+  repo: string,
+  platform: Platform,
+): string {
+  return charter.name ?? repoName(repo, platform);
+}
+
 export const LABEL_TASK = "fleet.task";
 export const LABEL_SHIP = "fleet.ship";
 export const LABEL_SPACEDOCK = "fleet.spacedock";
@@ -250,7 +259,7 @@ export async function dispatchTask(
       );
     }
   }
-  const spacedock = charter.name ?? repoName(repo, platform);
+  const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
   const tab = item.id;
   const name = terminalNameOf(item.id);

@@ -13,8 +13,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
+import { repoName } from "../src/fleet-home.ts";
 import {
   ackInbox,
+  type InboxCommandOptions,
+  type InboxCore,
   InboxError,
   inboxPath,
   listInbox,
@@ -28,14 +31,22 @@ setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-inbox-")));
 // `inbox send` tells the task's running agent through herdr-core. These tests never reach the
 // core in use: a session name no core runs under makes that step report it could not tell.
-process.env.HC_SESSION = `fcinboxnone${process.pid}`;
-for (const v of [
+const HC_VARS = [
+  "HC_SESSION",
   "HC_SOCKET",
   "HC_TERMINAL_SOCKET",
   "HC_TERMINAL_ID",
   "HC_SCOPE",
-])
-  delete process.env[v];
+];
+const savedHc = Object.fromEntries(HC_VARS.map((v) => [v, process.env[v]]));
+for (const v of HC_VARS) delete process.env[v];
+process.env.HC_SESSION = `fcinboxnone${process.pid}`;
+// Put the variables back, so no later test file in the same run inherits the fake session.
+afterAll(() => {
+  for (const v of HC_VARS)
+    if (savedHc[v] === undefined) delete process.env[v];
+    else process.env[v] = savedHc[v];
+});
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const gitEnv: Record<string, string | undefined> = {
@@ -180,7 +191,7 @@ function standInCore(
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   return {
     calls,
-    core: async () => ({
+    core: async (): Promise<InboxCore> => ({
       client: {
         call: async (method: string, params: Record<string, unknown>) => {
           calls.push({ method, params });
@@ -197,7 +208,7 @@ function standInCore(
           if (method === "terminal.send") return { started: true };
           throw new Error(`unexpected ${method}`);
         },
-      },
+      } as unknown as InboxCore["client"],
       close: () => {},
     }),
   };
@@ -207,14 +218,14 @@ async function send(
   repo: string,
   task: string,
   line: string,
-  core: ReturnType<typeof standInCore>["core"] | (() => Promise<never>),
+  core: InboxCommandOptions["core"],
 ): Promise<Run> {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runInboxCommand(["send", task, line, "--root", repo], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
-    core: core as never,
+    core,
   });
   return { code, out, err };
 }
@@ -222,16 +233,17 @@ async function send(
 describe("messages reach the agent", () => {
   test("a message is typed into the running agent of that task in that repo", async () => {
     const repo = sampleRepo();
-    const name = repo.split(/[\\/]/).pop() as string;
+    const name = repoName(repo);
+    const at = (spacedock: string, role: string) => ({
+      "fleet.task": "42",
+      "fleet.spacedock": spacedock,
+      "fleet.role": role,
+    });
     const c = standInCore([
-      {
-        address: "t9",
-        labels: { "fleet.task": "42", "fleet.spacedock": name },
-      },
-      {
-        address: "t3",
-        labels: { "fleet.task": "42", "fleet.spacedock": "another-repo" },
-      },
+      // A Fighter in the same berth carries the same task and repo: it is never told.
+      { address: "t8", labels: at(name, "fighter") },
+      { address: "t9", labels: at(name, "commander") },
+      { address: "t3", labels: at("another-repo", "commander") },
     ]);
     const r = await send(repo, "42", "also add a second line", c.core);
     expect(r.code).toBe(0);

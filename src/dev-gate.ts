@@ -602,14 +602,26 @@ export async function runGate(o: GateOptions): Promise<number> {
     await step(
       "inbox",
       "a steering message reaches the Commander and is listed after send, gone after ack, and a second ack changes nothing",
-      () => {
+      async () => {
+        const turnOf = async (): Promise<number> =>
+          (await listAgents(gateClient as HcClient)).find(
+            (x) => x.address === dispatchedAddress,
+          )?.turn ?? 0;
+        const before = await turnOf();
         const sent = must(
           fleetctl(["inbox", "send", TASK, "keep going"]),
           "fleetctl inbox send",
         );
-        // The running Commander is told, not only the file written.
+        // The running Commander is told, not only the file written: the message starts a
+        // new turn of the Commander's program.
         if (!sent.out.includes("told the agent"))
           throw new Error(`the Commander was not told: ${sent.out.trim()}`);
+        const deadline = Date.now() + (real === undefined ? 30_000 : 240_000);
+        while ((await turnOf()) <= before) {
+          if (Date.now() > deadline)
+            throw new Error("the Commander did not take the message");
+          await new Promise((r) => setTimeout(r, 200));
+        }
         const listed = must(
           fleetctl(["inbox", "list", TASK]),
           "fleetctl inbox list",

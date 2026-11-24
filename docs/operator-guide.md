@@ -235,7 +235,7 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
 
 ### Steering Commanders, decisions, Captains, and Fighters
 
-- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts):
+- **Steer a Commander** (writes a numbered file under `.fleet/ledger/inbox/<task>/` that survives restarts, then types the message into the running Commander's terminal):
   ```sh
   fleetctl inbox send <task-id> "Keep scope to src/auth.ts only."
   fleetctl inbox list <task-id>

@@ -179,7 +179,7 @@ The check (`test/captain.test.ts`) runs against a scripted core and throwaway re
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl inbox send <task> <line> [--root <path>]` | Write the next numbered message. The number is the highest in use, pending or handled, plus one; the choice and the write happen under the ledger's lock, so concurrent sends get distinct numbers. |
+| `fleetctl inbox send <task> <line> [--root <path>]` | Write the next numbered message. The number is the highest in use, pending or handled, plus one; the choice and the write happen under the ledger's lock, so concurrent sends get distinct numbers. Then the running Commander of that task in this repository (never a Fighter) is told: the message is typed into its terminal as `Message NNNN from the supervisor: <line> (when it is handled, run: fleetctl inbox ack <task> <n>)`. It prints `sent NNNN;` and whether the agent was told, had no running agent, or could not be reached; the message is saved in every case and the exit code is 0. |
 | `fleetctl inbox list <task> [--root <path>]` | One line per pending message in number order: number and body; `no messages` when the inbox is empty. |
 | `fleetctl inbox ack <task> <number> [--root <path>]` | Move the message to the task's `handled/` folder. A second acknowledge of the same message succeeds and does nothing; a number that is in neither folder exits non-zero. |
 
@@ -398,7 +398,7 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 | `dispatch` | A Commander is dispatched, and its berth is under `.fleet/spacedock/`. |
 | `agents` | `fleetctl agent ls --json` lists it, and `hc get` shows the labels that place it in the Herdr window (`herdr.space`, `herdr.tab`, `fleet.task`, `fleet.ship`, `fleet.role`). Whether the window shows it cannot be seen from a private core. |
 | `status` | The Commander is seen `working` and then `idle`. |
-| `inbox` | A steering message is listed after send, gone after ack, and a second ack changes nothing. |
+| `inbox` | A steering message reaches the Commander (its turn advances) and is listed after send, gone after ack, and a second ack changes nothing. |
 | `report` | The Commander reports `done` from its berth. |
 | `teardown` | `fleetctl teardown` removes the terminal and the berth, and a second run does nothing. |
 | `clean` | No terminal and no berth is left (`agent ls --all`, `hc ls`, `berth ls`, `git worktree list`). |
