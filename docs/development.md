@@ -486,7 +486,7 @@ The line readers are exported with it (`statusLineVerb` reads through well-forme
 
 ## The supervisor contract
 
-Plan task 53. `AGENTS.md` at the repository root is the First Mate's contract, ported from firstmate's: intake, authority, dispatch, reporting and decisions, with the rank names of decision D4 and a `fleetctl` command wherever firstmate had a `bin/fm-*` script. `fleetctl lint agents [file]` (default `AGENTS.md` in the current folder, code in `src/agents-lint.ts`) fails when a backtick span or fenced block names a `fleetctl` command or subcommand that does not exist, or when the file contains `bin/fm-`. It prints `agents ok: <file>` or one `line N: ...` message per problem. The command table is `FLEETCTL_COMMANDS`; a test requires its first words to match the usage line of `fleetctl`, so a new command must be added to both.
+Plan task 53. `docs/supervisor-contract.md` is the First Mate's contract, ported from firstmate's: intake, authority, dispatch, reporting and decisions, with the rank names of decision D4 and a `fleetctl` command wherever firstmate had a `bin/fm-*` script. `fleetctl lint agents [file]` (default `AGENTS.md` in the current folder, code in `src/agents-lint.ts`) fails when a backtick span or fenced block names a `fleetctl` command or subcommand that does not exist, or when the file contains `bin/fm-`. It prints `agents ok: <file>` or one `line N: ...` message per problem. `AGENTS.md` at the repository root is the agent contract every agent working in the repo loads (`CLAUDE.md` imports it), and the lint covers both files. The command table is `FLEETCTL_COMMANDS`; a test requires its first words to match the usage line of `fleetctl`, so a new command must be added to both.
 
 The check is the same command in PowerShell, Git Bash and zsh: `bun test test/agents-lint.test.ts && bun run fleetctl lint agents`.
 
@@ -597,7 +597,7 @@ Plan task 55. The skills `/ahoy`, `/bearings` and `/stow` live in `skills/<name>
 
 Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code in `src/hq.ts`) starts or attaches the First Mate. The First Mate is one terminal named `first-mate` with the label `fleet.role=first-mate`, the label the wake delivery looks for. It also carries the two labels that place it in the Herdr window (below).
 
-- **First run.** It finds no live terminal with that label, launches the Ship Class (default `claude-code`) in the folder that holds `AGENTS.md` (`--cwd`, else this program's own repository, else the current folder), sends it the instruction to read that contract, and makes sure one watcher runs (the same start as `fleetctl watch --background`, which reports an existing one instead of starting another).
+- **First run.** It finds no live terminal with that label, copies `docs/supervisor-contract.md` into the First Mate's own folder as `AGENTS.md` with a `CLAUDE.md` that loads it, launches the Ship Class (default `claude-code`) there (`--cwd`, else the fleet home; a folder inside a repo is refused), sends it the instruction to read that contract, and makes sure one watcher runs (the same start as `fleetctl watch --background`, which reports an existing one instead of starting another).
 - **Later runs.** It finds the labelled terminal, focuses it in the Herdr window (`herdr-app do pane.focus`; with no window open it says so and still succeeds) and checks the watcher. It never opens a second terminal; a run that loses a race for the first start attaches to the winner.
 - It starts no core: with none running it reports that and exits 1.
 

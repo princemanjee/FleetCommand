@@ -43,6 +43,14 @@ test("an agent starting in the repo is never told it is the First Mate", () => {
   expect(loadedAtStartup()).not.toMatch(/you are the first mate/i);
 });
 
+// Codex and other tools read AGENTS.md itself rather than CLAUDE.md.
+test("an agent tool that reads AGENTS.md is told it is an agent, never the First Mate", () => {
+  const text = readFileSync(joinPath(p, repo, "AGENTS.md"), "utf8");
+  expect(text).toMatch(/you are an agent/i);
+  expect(text).toMatch(/report to the supervisor/i);
+  expect(text).not.toMatch(/you are the first mate/i);
+});
+
 test("the agent contract is short and names only fleetctl commands that exist", () => {
   const top = readFileSync(joinPath(p, repo, "CLAUDE.md"), "utf8");
   const [contract] = imports(top);

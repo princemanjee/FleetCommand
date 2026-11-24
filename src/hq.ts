@@ -1,14 +1,17 @@
 // `fleetctl hq` (plan task 56): start or attach the First Mate. The First Mate is one
 // terminal in herdr-core labelled `fleet.role=first-mate` (the label the wake delivery looks
-// for). The first run launches the harness there, sends it the instruction to load its
-// contract (AGENTS.md) and makes sure one watcher runs; a later run finds the labelled
-// terminal and focuses it in the Herdr window instead of opening another. It starts no core.
+// for). The first run writes the supervisor contract (docs/supervisor-contract.md) into the
+// First Mate's own folder, the fleet home, as AGENTS.md with a CLAUDE.md that loads it,
+// launches the harness there, sends it the instruction to read it and makes sure one watcher
+// runs; a later run finds the labelled terminal and focuses it in the Herdr window instead of
+// opening another. It starts no core. The First Mate never starts inside a repo, where the
+// repo's own contract tells every session it is an agent working one task.
 //
 // The Herdr window places a terminal only by its `herdr.space` and `herdr.tab` labels, so the
 // First Mate carries both (space `fleet-hq`, tab `first-mate`) and the core is asked to keep
 // it, the way `fleetctl dispatch` places a Commander. A First Mate that is already running
 // without them gets them added in place: it is never restarted.
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { AdapterError, findShipClass, launchAgent } from "./adapters.ts";
 import { getFleetHome } from "./fleet-home.ts";
@@ -36,9 +39,9 @@ import { startWatcherBackground } from "./watch-cli.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
-  Starts the First Mate in Herdr with its contract (AGENTS.md) loaded and one watcher
+  Starts the First Mate in Herdr in its own folder with its contract loaded and one watcher
   running, or, when a First Mate terminal already exists, focuses it.
-  --cwd DIR  the folder holding AGENTS.md (default: this program's own repository, else here)`;
+  --cwd DIR  the folder the First Mate starts in, outside any repo (default: the fleet home)`;
 
 /** The terminal's name: `first-mate`. */
 export const FIRST_MATE_NAME = "first-mate";
@@ -73,8 +76,8 @@ export interface HqOptions {
   watcher?: () => Promise<string | undefined>;
   /** A program to run in place of the Ship Class's own (tests use a stand-in harness). */
   harness?: { program: string; args: string[] };
-  /** The folder to look for AGENTS.md in when --cwd is not given. */
-  contractDirs?: string[];
+  /** The supervisor contract to copy (default: docs/supervisor-contract.md of this program). */
+  contractFile?: string;
 }
 
 /** The instruction that loads the contract. */
@@ -155,10 +158,49 @@ function focusInHerdrApp(address: string): string | undefined {
   return undefined;
 }
 
-/** The folder that holds the contract, or undefined. */
-function contractDir(dirs: string[]): string | undefined {
+/** The supervisor contract shipped with this program. */
+function defaultContractFile(): string {
+  return joinPath(
+    { platform: process.platform as Platform },
+    import.meta.dir,
+    "..",
+    "docs",
+    "supervisor-contract.md",
+  );
+}
+
+/** Whether `dir` or a folder above it is a git repository. */
+function insideRepo(dir: string): boolean {
   const p = { platform: process.platform as Platform };
-  return dirs.find((d) => existsSync(joinPath(p, d, "AGENTS.md")));
+  let d = joinPath(p, dir);
+  for (;;) {
+    if (existsSync(joinPath(p, d, ".git"))) return true;
+    const up = joinPath(p, d, "..");
+    if (up === d) return false;
+    d = up;
+  }
+}
+
+/**
+ * Make `dir` the First Mate's folder: the supervisor contract as AGENTS.md, and a CLAUDE.md
+ * that loads it. Returns a problem in plain words, or undefined when the folder is ready.
+ */
+export function prepareFirstMateFolder(
+  dir: string,
+  contractFile: string,
+): string | undefined {
+  const p = { platform: process.platform as Platform };
+  if (!existsSync(contractFile))
+    return `the supervisor contract was not found at ${contractFile}`;
+  if (insideRepo(dir))
+    return `${dir} is inside a repo, and the First Mate starts only outside one (default: the fleet home); pass --cwd with a folder outside any repo`;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    joinPath(p, dir, "AGENTS.md"),
+    readFileSync(contractFile, "utf8"),
+  );
+  writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
+  return undefined;
 }
 
 function parse(
@@ -218,31 +260,13 @@ export async function runHqCommand(
     let mate = await listMate();
     let launched = false;
     if (mate === undefined) {
-      const dir =
-        parsed.cwd ??
-        contractDir(
-          o.contractDirs ?? [
-            joinPath(
-              { platform: process.platform as Platform },
-              import.meta.dir,
-              "..",
-            ),
-            process.cwd(),
-          ],
-        );
-      if (
-        dir === undefined ||
-        !existsSync(
-          joinPath(
-            { platform: process.platform as Platform },
-            dir,
-            "AGENTS.md",
-          ),
-        )
-      ) {
-        o.err(
-          "fleetctl hq: the contract (AGENTS.md) was not found; pass --cwd with the folder that holds it",
-        );
+      const dir = parsed.cwd ?? getFleetHome();
+      const problem = prepareFirstMateFolder(
+        dir,
+        o.contractFile ?? defaultContractFile(),
+      );
+      if (problem !== undefined) {
+        o.err(`fleetctl hq: ${problem}`);
         return 1;
       }
       try {
