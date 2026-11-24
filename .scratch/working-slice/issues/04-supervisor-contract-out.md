@@ -4,11 +4,11 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the owner, 2026-11-24 09:00)
 
-- [ ] The always-loaded file no longer says "You are the First Mate"
-- [ ] Every safety rule of the old contract is present in the new doc
-- [ ] The repo's agent-contract lint passes against the new doc
+- [x] The always-loaded file no longer says "You are the First Mate"
+- [x] Every safety rule of the old contract is present in the new doc
+- [x] The repo's agent-contract lint passes against the new doc
 
 ## Try it (the owner runs these)
 
@@ -16,3 +16,6 @@
 2. Open the new supervisor doc and check the five prime directives are there.
 
 ## Comments
+
+- 2026-11-24, the owner's decisions for this ticket: D1 (a), the First Mate starts in its own folder outside any repo; D2 (i), AGENTS.md is the agent contract and CLAUDE.md imports it. After review, the First Mate's folder is first-mate/ under the fleet home (away from secrets.json), and fleetctl hq copies the contract there on every start, with the release shipping it beside the binary.
+- 2026-11-24 09:00, the owner: "accepted".
