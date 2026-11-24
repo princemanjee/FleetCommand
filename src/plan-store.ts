@@ -610,11 +610,39 @@ function acceptanceProblems(
       item.accepted === undefined &&
       item.hold?.state !== "answered"
     )
-      out.push(
-        `${item.id} cannot be done: the owner has not accepted it; the owner accepts it with fleetctl task accept ${item.id} <your words>`,
-      );
+      out.push(`${item.id} cannot be done: ${notAccepted(item.id)}`);
   }
   return out;
+}
+
+/** Why a task without the owner's acceptance cannot go on, and how the owner gives it. */
+export function notAccepted(id: string): string {
+  return `the owner has not accepted it; the owner accepts it with fleetctl task accept ${id} <your words>`;
+}
+
+/**
+ * Run `fn` only while task `id` carries the owner's acceptance: the plan is read under its
+ * lock and held until `fn` returns, so a reopen that clears the acceptance cannot land in
+ * between. `fn` must be quick and must not write the plan (the lock is not re-entrant).
+ */
+export async function whileAccepted<T>(
+  root: string,
+  id: string,
+  o: PlanOptions,
+  fn: () => T,
+): Promise<T> {
+  requireSilo(root, o);
+  const file = planPath(root, o);
+  return withLedgerLock(file, o, () => {
+    const plan = existsSync(file)
+      ? parsePlan(readFileSync(file, "utf8"), file)
+      : undefined;
+    if (plan === undefined) throw new PlanError(NO_PLAN);
+    const item = requireTaskItem(plan, id);
+    if (item.accepted === undefined)
+      throw new PlanError(`${id} is not merged: ${notAccepted(id)}`);
+    return fn();
+  });
 }
 
 /**

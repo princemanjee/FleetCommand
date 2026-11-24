@@ -11,22 +11,25 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
 import {
   addMergedTask,
   type BridgeLog,
   readBridgeLog,
   shipBranchOf,
 } from "./bridge-log.ts";
-import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
-import { appendEvent } from "./ledger.ts";
 import { sendInbox } from "./inbox.ts";
+import { appendEvent } from "./ledger.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
   findRepoRoot,
+  notAccepted,
+  PlanError,
   type PlanOptions,
   requirePlan,
+  whileAccepted,
 } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
 
@@ -263,26 +266,36 @@ async function mergeIntoDefault(
     );
   }
 
-  if (where !== undefined) {
-    // The owner's copy moves with the branch; `next` descends from its HEAD.
-    const ff = git(where, ["merge", "--ff-only", "--quiet", next]);
-    if (ff.status !== 0)
-      throw new ShipError(
-        `could not move ${where} to the merge: ${ff.err || ff.out}`,
-      );
-  } else {
-    const up = git(root, [
-      "update-ref",
-      "-m",
-      `ship merge ${task}`,
-      ref,
-      next,
-      old.out,
-    ]);
-    if (up.status !== 0)
-      throw new ShipError(
-        `${branch} changed while merging; nothing was moved, run the merge again`,
-      );
+  // The branch moves only while the owner's acceptance stands (ticket 13).
+  const move = (): void => {
+    if (where !== undefined) {
+      // The owner's copy moves with the branch; `next` descends from its HEAD.
+      const ff = git(where, ["merge", "--ff-only", "--quiet", next]);
+      if (ff.status !== 0)
+        throw new ShipError(
+          `could not move ${where} to the merge: ${ff.err || ff.out}`,
+        );
+    } else {
+      const up = git(root, [
+        "update-ref",
+        "-m",
+        `ship merge ${task}`,
+        ref,
+        next,
+        old.out,
+      ]);
+      if (up.status !== 0)
+        throw new ShipError(
+          `${branch} changed while merging; nothing was moved, run the merge again`,
+        );
+    }
+  };
+  try {
+    await whileAccepted(root, task, popts, move);
+  } catch (e) {
+    if (e instanceof PlanError)
+      throw new ShipError(`${e.message} (nothing was merged)`);
+    throw e;
   }
   result.head = next;
   try {
@@ -334,9 +347,10 @@ export async function mergeTask(
   // default branch, the way its berth started from it, and only with the owner's acceptance
   // (working slice, ticket 13).
   if (log === undefined) {
+    // Refused early, before any work; checked again under the plan's lock when main moves.
     if (item.accepted === undefined)
       throw new ShipError(
-        `${task} has not been accepted by the owner, so it is not merged; the owner accepts it with fleetctl task accept ${task} <your words> (nothing was merged)`,
+        `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
       );
     return mergeIntoDefault(root, sprint, task, item.title, popts);
   }
