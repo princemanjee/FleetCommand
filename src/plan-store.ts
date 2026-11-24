@@ -110,7 +110,6 @@ export interface PlanItem {
   accepted?: Acceptance;
 }
 
-/** One comment on a task. */
 /** The owner's acceptance of a task: their own words and when they gave them. */
 export interface Acceptance {
   words: string;
@@ -118,6 +117,7 @@ export interface Acceptance {
   at: string;
 }
 
+/** One comment on a task. */
 export interface TaskNote {
   /** When it was written (ISO 8601). */
   ts: string;
@@ -926,7 +926,6 @@ function checkAgentName(name: string, what: string): void {
     );
 }
 
-/** Append a comment to a task; returns the task and the note. */
 /**
  * Record the owner's acceptance of task `id`: the owner's words and the time. A second
  * acceptance replaces the first. Only the owner runs this; `task accept` refuses from inside
@@ -960,6 +959,7 @@ export async function acceptItem(
   });
 }
 
+/** Append a comment to a task; returns the task and the note. */
 export async function noteItem(
   root: string,
   id: string,

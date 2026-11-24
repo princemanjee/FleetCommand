@@ -2,7 +2,10 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 import { readFileSync, writeFileSync } from "node:fs";
 import { BerthError, listBerths } from "./berth.ts";
+import { LABEL_ROLE } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
 import { LedgerError } from "./ledger.ts";
 import { ADMIRAL, MailboxError, say } from "./mailbox.ts";
 import {
@@ -12,6 +15,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import {
+  acceptItem,
   addItem,
   article,
   assignItem,
@@ -24,7 +28,6 @@ import {
   type Level,
   listItems,
   moveItem,
-  acceptItem,
   noteItem,
   PlanError,
   type PlanItem,
@@ -52,6 +55,32 @@ export interface PlanCommandOptions {
   home?: string;
   /** The environment the default author is read from (`FLEET_AGENT`); default the process's own. */
   env?: Record<string, string | undefined>;
+  /**
+   * The `fleet.role` label of the Herdr terminal this command runs in (`commander`, `fighter`,
+   * `captain`...), or undefined outside an agent's terminal. Default: asks herdr-core about
+   * HC_TERMINAL_ID. Tests pass a stand-in.
+   */
+  callerRole?: () => Promise<string | undefined>;
+}
+
+/** The roles of agents' terminals; the owner's own terminals carry none of them. */
+const AGENT_ROLES = ["commander", "fighter", "captain"];
+
+/** The role label of the terminal named by HC_TERMINAL_ID, asked of herdr-core. */
+async function terminalRole(
+  env: Record<string, string | undefined>,
+): Promise<string | undefined> {
+  const id = (env.HC_TERMINAL_ID ?? "").trim();
+  if (id === "") return undefined;
+  const session = await connectHc();
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const t = await client.call("terminal.get", { terminal: id });
+    return t.labels?.[LABEL_ROLE];
+  } finally {
+    session.close();
+  }
 }
 
 type Group = "plan" | "task";
@@ -471,16 +500,33 @@ export async function runPlanCommand(
       case "accept": {
         if (p.positional.length < 2)
           throw new PlanError("Usage: fleetctl task accept <id> <your words>");
-        // Only the owner accepts work: an agent runs in its isolated copy (a linked worktree).
+        // Only the owner accepts work. An agent runs in its isolated copy (a linked
+        // worktree) and in a terminal labelled with its role; where either cannot be told,
+        // the command refuses rather than guesses.
         let berth: string | undefined;
         try {
           berth = resolveSpacedock(cwd, platform, o.home).berth;
-        } catch {
-          berth = undefined;
+        } catch (e) {
+          throw new PlanError(
+            `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner accepts work, so run it from the repository itself`,
+          );
         }
         if (berth !== undefined)
           throw new PlanError(
             `this is an agent's isolated copy (${berth}), and only the owner accepts work; run it from the repository itself`,
+          );
+        let role: string | undefined;
+        try {
+          role = await (
+            o.callerRole ?? (() => terminalRole(o.env ?? process.env))
+          )();
+        } catch {
+          // No core, or no such terminal: not an agent's terminal herdr-core knows.
+          role = undefined;
+        }
+        if (role !== undefined && AGENT_ROLES.includes(role))
+          throw new PlanError(
+            `this runs in an agent's terminal (${role}), and only the owner accepts work; run it from your own terminal`,
           );
         const id = p.positional[0] as string;
         const item = await acceptItem(
