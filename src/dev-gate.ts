@@ -654,6 +654,29 @@ export async function runGate(o: GateOptions): Promise<number> {
     );
 
     await step(
+      "accept",
+      "the owner's acceptance is refused from the berth and recorded from the repository, in the owner's words",
+      () => {
+        const fromBerth = fleetctl(
+          ["task", "accept", TASK, "gate accepts"],
+          berthPath,
+        );
+        if (fromBerth.code === 0)
+          throw new Error("task accept ran from the Commander's berth");
+        must(
+          fleetctl(["task", "accept", TASK, "gate accepts"]),
+          "fleetctl task accept",
+        );
+        const shown = must(
+          fleetctl(["task", "show", TASK]),
+          "fleetctl task show",
+        );
+        if (!shown.out.includes('"gate accepts"'))
+          throw new Error("task show does not show the acceptance");
+      },
+    );
+
+    await step(
       "merge",
       "the Commander's commit is merged into the default branch with no Ship launched, and a second merge changes nothing",
       () => {
