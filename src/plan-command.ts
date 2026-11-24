@@ -24,6 +24,7 @@ import {
   type Level,
   listItems,
   moveItem,
+  acceptItem,
   noteItem,
   PlanError,
   type PlanItem,
@@ -39,6 +40,7 @@ import {
   setItem,
   updatePlan,
 } from "./plan-store.ts";
+import { resolveSpacedock } from "./report.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
 export interface PlanCommandOptions {
@@ -74,6 +76,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   done: [],
   block: ["reason"],
   note: ["by"],
+  accept: [],
   assign: ["for"],
   handoff: ["to", "note", "by"],
   rm: [],
@@ -100,6 +103,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
+  "       fleetctl task accept <id> <your words>   (the owner accepts the work; never from an agent's isolated copy)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level)",
@@ -239,6 +243,8 @@ function showItem(
   }
   lines.push(`children: ${children}`);
   lines.push(`desc: ${item.desc}`);
+  if (item.accepted !== undefined)
+    lines.push(`accepted: ${item.accepted.at} "${item.accepted.words}"`);
   for (const n of item.notes ?? [])
     lines.push(`note: ${n.ts} ${n.by}: ${n.text}`);
   return lines;
@@ -266,8 +272,8 @@ export async function runPlanCommand(
   const name = `fleetctl ${group}`;
   const verb =
     args[0] === "ls" ? "list" : args[0] === "remove" ? "rm" : args[0];
-  // note, assign and handoff are about a task's owner and comments: `task` only.
-  const TASK_ONLY = ["note", "assign", "handoff"];
+  // note, assign, handoff and accept are about a task's owner and comments: `task` only.
+  const TASK_ONLY = ["note", "assign", "handoff", "accept"];
   const allowed =
     group === "plan"
       ? Object.keys(VALUE_FLAGS).filter((v) => !TASK_ONLY.includes(v))
@@ -460,6 +466,30 @@ export async function runPlanCommand(
             ? `no change: ${id}`
             : `updated ${id}: ${r.changed.join(", ")}`,
         );
+        return 0;
+      }
+      case "accept": {
+        if (p.positional.length < 2)
+          throw new PlanError("Usage: fleetctl task accept <id> <your words>");
+        // Only the owner accepts work: an agent runs in its isolated copy (a linked worktree).
+        let berth: string | undefined;
+        try {
+          berth = resolveSpacedock(cwd, platform, o.home).berth;
+        } catch {
+          berth = undefined;
+        }
+        if (berth !== undefined)
+          throw new PlanError(
+            `this is an agent's isolated copy (${berth}), and only the owner accepts work; run it from the repository itself`,
+          );
+        const id = p.positional[0] as string;
+        const item = await acceptItem(
+          root,
+          id,
+          p.positional.slice(1).join(" "),
+          so,
+        );
+        o.out(`accepted ${id}: "${item.accepted?.words}"`);
         return 0;
       }
       case "note": {

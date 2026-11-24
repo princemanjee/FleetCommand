@@ -133,7 +133,7 @@ The check runs it against throwaway repositories with berths in a temporary dire
 | `fleetctl plan start\|done\|block <id>` | Set the status to `doing`, `done` or `blocked`. Repeating one changes nothing; a done item must be reopened with `set --status`. |
 | `fleetctl plan init [--title <t>] [--project <name>]` | Initialize an empty plan store (`title` and `project` default to the repository's folder name). Repeating it changes nothing (`already initialized`). |
 
-`fleetctl task add|list|show|set|start|done|block` are the same verbs for tasks only (`task add` takes `--parent` and no `--level`). Every command takes `--root <path>` (default: the repository of the current folder).
+`fleetctl task add|list|show|set|start|done|block` are the same verbs for tasks only (`task add` takes `--parent` and no `--level`). `fleetctl task accept <id> <your words>` records the owner's acceptance of a task: their words and the time go on the task as `accepted` and `task show` prints them; a second acceptance replaces the first. It refuses from inside an agent's isolated copy (a linked worktree), because only the owner accepts work. Every command takes `--root <path>` (default: the repository of the current folder).
 
 The check imports a small hand-written plan file (`test/fixtures/plan-sample.json`), exports it, and requires the same tree value for value and key for key; it also has 6 processes add 25 tasks each. It is the same command in PowerShell and zsh: `bun test test/plan-store.test.ts`.
 
@@ -384,7 +384,7 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 
 ## The phase 1 gate
 
-`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (15 of 15 steps)` or `gate 1: FAIL (n of 15 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the Fleet Admiral would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
+`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (16 of 16 steps)` or `gate 1: FAIL (n of 16 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the Fleet Admiral would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
 
 | Step | What it checks |
 | --- | --- |
@@ -400,6 +400,7 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 | `status` | The Commander is seen `working` and then `idle`. |
 | `inbox` | A steering message reaches the Commander (its turn advances) and is listed after send, gone after ack, and a second ack changes nothing. |
 | `report` | The Commander reports `done` from its berth. |
+| `accept` | `fleetctl task accept` is refused from the berth and records the owner's words from the repository, and `task show` shows them. |
 | `merge` | A commit in the berth is merged into the default branch with no Ship launched (`fleetctl ship merge`), and a second merge changes nothing. |
 | `teardown` | `fleetctl teardown` removes the terminal and the berth, and a second run does nothing. |
 | `clean` | No terminal and no berth is left (`agent ls --all`, `hc ls`, `berth ls`, `git worktree list`). |

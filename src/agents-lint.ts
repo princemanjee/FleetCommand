@@ -32,7 +32,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "done",
     "block",
   ],
-  task: ["add", "list", "show", "set", "start", "done", "block"],
+  task: ["add", "list", "show", "set", "start", "done", "block", "accept"],
   brief: ["render"],
   import: ["firstmate"],
   inbox: ["send", "list", "ack"],

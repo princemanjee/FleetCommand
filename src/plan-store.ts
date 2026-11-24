@@ -106,9 +106,18 @@ export interface PlanItem {
   hold?: Hold;
   /** Tasks only: comments on the task, oldest first (`task note`). */
   notes?: TaskNote[];
+  /** Tasks only: the owner's acceptance of the work (`task accept`), in the owner's words. */
+  accepted?: Acceptance;
 }
 
 /** One comment on a task. */
+/** The owner's acceptance of a task: their own words and when they gave them. */
+export interface Acceptance {
+  words: string;
+  /** When it was given (ISO 8601). */
+  at: string;
+}
+
 export interface TaskNote {
   /** When it was written (ISO 8601). */
   ts: string;
@@ -159,7 +168,15 @@ const BASE_KEYS = [
   "completed",
   "blocked_reason",
 ];
-const TASK_KEYS = ["ref", "after", "priority", "assignee", "hold", "notes"];
+const TASK_KEYS = [
+  "ref",
+  "after",
+  "priority",
+  "assignee",
+  "hold",
+  "notes",
+  "accepted",
+];
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === "object" && !Array.isArray(v);
@@ -373,6 +390,18 @@ export function validatePlan(value: unknown): string[] {
 
     if (isTask && it.hold !== undefined)
       for (const p of validateHold(it.hold, byId)) out.push(`${at}.hold${p}`);
+    if (
+      isTask &&
+      it.accepted !== undefined &&
+      (!isObject(it.accepted) ||
+        typeof it.accepted.words !== "string" ||
+        it.accepted.words.trim() === "" ||
+        typeof it.accepted.at !== "string" ||
+        Number.isNaN(Date.parse(it.accepted.at)))
+    )
+      out.push(
+        `${at}.accepted: expected { words, at } with the owner's words and a time`,
+      );
     if (isTask && it.notes !== undefined) {
       if (!Array.isArray(it.notes)) out.push(`${at}.notes: expected an array`);
       else
@@ -898,6 +927,39 @@ function checkAgentName(name: string, what: string): void {
 }
 
 /** Append a comment to a task; returns the task and the note. */
+/**
+ * Record the owner's acceptance of task `id`: the owner's words and the time. A second
+ * acceptance replaces the first. Only the owner runs this; `task accept` refuses from inside
+ * an agent's isolated copy.
+ */
+export async function acceptItem(
+  root: string,
+  id: string,
+  words: string,
+  o: PlanOptions = {},
+): Promise<PlanItem> {
+  if (words.trim() === "")
+    throw new PlanError("say in your own words what you accept");
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    const item: PlanItem = {
+      ...before,
+      accepted: {
+        words: words.trim(),
+        at: (o.planNow?.() ?? new Date()).toISOString(),
+      },
+    };
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? item : i)),
+      },
+      result: item,
+    };
+  });
+}
+
 export async function noteItem(
   root: string,
   id: string,
