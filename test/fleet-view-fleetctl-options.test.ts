@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { commission } from "../src/commission.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { acceptItem } from "../src/plan-store.ts";
 import {
   type ExecResult,
   resetSharedStore,
@@ -169,6 +170,8 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
   const TASK = "P1.SS1.SH1.T1";
 
   it("V1/V2: moves a task to every status column with task set --status", async () => {
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, TASK, "accepted for the test");
     for (const s of [
       "backlog",
       "todo",
@@ -200,6 +203,8 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
   });
 
   it("V1: start, block and done (reason and note are not fleetctl options)", async () => {
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, TASK, "accepted for the test");
     for (const [verb, extra] of [
       ["start", {}],
       ["block", { reason: "x" }],

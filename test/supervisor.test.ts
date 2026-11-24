@@ -38,7 +38,7 @@ import type { Terminal } from "../src/herdr/types.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { ADMIRAL, say } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { addItem, type Plan, setItem } from "../src/plan-store.ts";
+import { acceptItem, addItem, type Plan, setItem } from "../src/plan-store.ts";
 import { joinAgent, runRosterCommand } from "../src/roster.ts";
 import {
   ASK_FRESH_MS,
@@ -468,6 +468,8 @@ describe("watcher supervisor rules (unit)", () => {
     expect(core.sent).toHaveLength(0);
 
     // Finish T1 -> next pass nudges T2 as unblocked.
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, "T1", "accepted for the test");
     await setItem(repo, "T1", { status: "done" });
     const actions = await runSupervisorPass(core.client, rt, {
       fleetHome: home,

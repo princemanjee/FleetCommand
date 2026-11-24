@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import {
+  acceptItem,
   nextId,
   type Plan,
   type PlanItem,
@@ -536,6 +537,8 @@ describe("commands", () => {
     expect(await ok(repo, "plan", "start", id)).toEqual([
       `${id}: blocked -> doing`,
     ]);
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, id, "accepted for the test");
     expect(await ok(repo, "task", "done", id)).toEqual([
       `${id}: doing -> done`,
     ]);
@@ -677,6 +680,8 @@ describe("dates and the block reason", () => {
     expect(item().blocked_reason).toBeUndefined();
     expect(item().started).toBe(started);
     expect(item().completed).toBeUndefined();
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, id, "accepted for the test");
     await ok(repo, "task", "done", id);
     expect(Number.isNaN(Date.parse(item().completed ?? ""))).toBe(false);
     expect(validatePlan(readPlan(repo) as Plan)).toEqual([]);

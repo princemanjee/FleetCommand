@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
-import { type Plan, planPath } from "../src/plan-store.ts";
+import { acceptItem, type Plan, planPath } from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-hold-")));
@@ -200,6 +200,8 @@ describe("held tasks", () => {
         )
       ).code,
     ).toBe(1);
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, T, "accepted for the test");
     const done = await run("task", "done", T, ...root);
     expect(done.code).toBe(0);
   });

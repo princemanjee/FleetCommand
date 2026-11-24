@@ -15,7 +15,7 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
-import { addItem, moveItem, setItem } from "../src/plan-store.ts";
+import { acceptItem, addItem, moveItem, setItem } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 import {
   computeHealth,
@@ -185,6 +185,8 @@ describe("drift and wakes", () => {
       title: "b",
       after: ["T1"],
     });
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(dir, "T1", "accepted for the test");
     await moveItem(dir, "T1", "done");
     await moveItem(dir, "T2", "start");
     expect(computeHealth(dir).findings).toEqual([]);

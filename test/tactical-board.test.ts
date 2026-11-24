@@ -13,13 +13,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runBoardCommand } from "../src/board-cli.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { runBoardCommand } from "../src/board-cli.ts";
-import { appendEvent } from "../src/ledger.ts";
-import { addItem, moveItem } from "../src/plan-store.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
-import { buildBoard, renderBoard, type Board } from "../src/tactical-board.ts";
+import { appendEvent } from "../src/ledger.ts";
+import { acceptItem, addItem, moveItem } from "../src/plan-store.ts";
+import { type Board, buildBoard, renderBoard } from "../src/tactical-board.ts";
 import type { computeHealth } from "../src/vice-admiral.ts";
 
 setDefaultTimeout(120_000);
@@ -84,6 +84,8 @@ async function build(): Promise<string> {
   ] as const)
     await addItem(dir, { level: "item", id, parent: t, title: `Target ${id}` });
   await moveItem(dir, "TG1", "done");
+  // The owner's acceptance comes first (working slice, ticket 10).
+  await acceptItem(dir, "T1", "accepted for the test");
   await moveItem(dir, "T1", "done");
   await moveItem(dir, "SH1", "done");
   await appendEvent(dir, {

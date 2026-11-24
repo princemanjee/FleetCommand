@@ -15,7 +15,7 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { type Plan, planPath } from "../src/plan-store.ts";
+import { acceptItem, type Plan, planPath } from "../src/plan-store.ts";
 import {
   resetSharedStore,
   setAgentsList,
@@ -231,6 +231,8 @@ describe("decisions: options, answers and the screen's logic", () => {
       words,
     });
     // The work they gated can finish now.
+    // The owner's acceptance comes first (working slice, ticket 10).
+    await acceptItem(repo, T1, "accepted for the test");
     expect((await run("task", "done", T1, ...root)).code).toBe(0);
   });
 
