@@ -279,31 +279,33 @@ describe("fleetctl upgrade", () => {
   );
 
   // The path-writing script, run for real against a throwaway registry key (never the user's
-  // Environment key): it appends the folder and keeps an unexpanded entry unexpanded.
-  it.skipIf(platform !== "win32")(
-    "the path script appends the folder and keeps unexpanded entries as they are",
-    () => {
-      const key = `HKCU:\\Software\\FleetCommandTest-${process.pid}`;
-      const ps = (s: string) => runPowerShellWithFolder(s, "C:\\new dir; x");
-      expect(
-        ps(
-          `New-Item -Path '${key}' -Force | Out-Null; New-ItemProperty -Path '${key}' -Name Path -Value '%USERPROFILE%\\bin;C:\\Other;' -PropertyType ExpandString | Out-Null`,
-        ).status,
-      ).toBe(0);
-      try {
-        expect(ps(appendToPathScript(key)).status).toBe(0);
-        const r = ps(
-          `(Get-Item -Path '${key}').GetValue('Path', '', 'DoNotExpandEnvironmentNames'); (Get-Item -Path '${key}').GetValueKind('Path')`,
-        );
-        expect(r.stdout.trim().split(/\r?\n/)).toEqual([
-          "%USERPROFILE%\\bin;C:\\Other;C:\\new dir; x",
-          "ExpandString",
-        ]);
-      } finally {
-        ps(`Remove-Item -Path '${key}' -Recurse -Force`);
-      }
-    },
-  );
+  // Environment key): it appends the folder, keeps an unexpanded entry unexpanded, and keeps
+  // the value's type (Windows stores a user path as either kind).
+  for (const kind of ["ExpandString", "String"])
+    it.skipIf(platform !== "win32")(
+      `the path script appends the folder and keeps a ${kind} path as it was`,
+      () => {
+        const key = `HKCU:\\Software\\FleetCommandTest-${process.pid}-${kind}`;
+        const ps = (s: string) => runPowerShellWithFolder(s, "C:\\new dir; x");
+        expect(
+          ps(
+            `New-Item -Path '${key}' -Force | Out-Null; New-ItemProperty -Path '${key}' -Name Path -Value '%USERPROFILE%\\bin;C:\\Other;' -PropertyType ${kind} | Out-Null`,
+          ).status,
+        ).toBe(0);
+        try {
+          expect(ps(appendToPathScript(key)).status).toBe(0);
+          const r = ps(
+            `(Get-Item -Path '${key}').GetValue('Path', '', 'DoNotExpandEnvironmentNames'); (Get-Item -Path '${key}').GetValueKind('Path')`,
+          );
+          expect(r.stdout.trim().split(/\r?\n/)).toEqual([
+            "%USERPROFILE%\\bin;C:\\Other;C:\\new dir; x",
+            kind,
+          ]);
+        } finally {
+          ps(`Remove-Item -Path '${key}' -Recurse -Force`);
+        }
+      },
+    );
 
   it("with no installed fleetctl it says to pass --to and changes nothing", () => {
     const home = tempDir("h-");
