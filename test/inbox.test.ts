@@ -18,6 +18,7 @@ import {
   InboxError,
   inboxPath,
   listInbox,
+  runInboxCommand,
   sendInbox,
 } from "../src/inbox.ts";
 
@@ -25,6 +26,16 @@ import {
 setDefaultTimeout(60_000);
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-inbox-")));
+// `inbox send` tells the task's running agent through herdr-core. These tests never reach the
+// core in use: a session name no core runs under makes that step report it could not tell.
+process.env.HC_SESSION = `fcinboxnone${process.pid}`;
+for (const v of [
+  "HC_SOCKET",
+  "HC_TERMINAL_SOCKET",
+  "HC_TERMINAL_ID",
+  "HC_SCOPE",
+])
+  delete process.env[v];
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const gitEnv: Record<string, string | undefined> = {
@@ -162,15 +173,113 @@ describe("steering inbox, core", () => {
   });
 });
 
+/** A stand-in core holding the given terminals; it records each call. */
+function standInCore(
+  terminals: { address: string; labels: Record<string, string> }[],
+) {
+  const calls: { method: string; params: Record<string, unknown> }[] = [];
+  return {
+    calls,
+    core: async () => ({
+      client: {
+        call: async (method: string, params: Record<string, unknown>) => {
+          calls.push({ method, params });
+          if (method === "terminal.list")
+            return {
+              terminals: terminals
+                .filter((t) =>
+                  Object.entries(
+                    (params.labels ?? {}) as Record<string, string>,
+                  ).every(([k, v]) => t.labels[k] === v),
+                )
+                .map((t) => ({ ...t, state: "running" })),
+            };
+          if (method === "terminal.send") return { started: true };
+          throw new Error(`unexpected ${method}`);
+        },
+      },
+      close: () => {},
+    }),
+  };
+}
+
+async function send(
+  repo: string,
+  task: string,
+  line: string,
+  core: ReturnType<typeof standInCore>["core"] | (() => Promise<never>),
+): Promise<Run> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runInboxCommand(["send", task, line, "--root", repo], {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    core: core as never,
+  });
+  return { code, out, err };
+}
+
+describe("messages reach the agent", () => {
+  test("a message is typed into the running agent of that task in that repo", async () => {
+    const repo = sampleRepo();
+    const name = repo.split(/[\\/]/).pop() as string;
+    const c = standInCore([
+      {
+        address: "t9",
+        labels: { "fleet.task": "42", "fleet.spacedock": name },
+      },
+      {
+        address: "t3",
+        labels: { "fleet.task": "42", "fleet.spacedock": "another-repo" },
+      },
+    ]);
+    const r = await send(repo, "42", "also add a second line", c.core);
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual(["sent 0001; told the agent in t9"]);
+    const sends = c.calls.filter((x) => x.method === "terminal.send");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.params.terminal).toBe("t9");
+    expect(sends[0]?.params.text).toBe(
+      "Message 0001 from the supervisor: also add a second line (when it is handled, run: fleetctl inbox ack 42 1)",
+    );
+    // Saved first, so nothing is lost if the agent restarts.
+    expect(listInbox(repo, "42").map((m) => m.line)).toEqual([
+      "also add a second line",
+    ]);
+  });
+
+  test("with no running agent for the task, it says the message waits in the inbox", async () => {
+    const repo = sampleRepo();
+    const c = standInCore([]);
+    const r = await send(repo, "42", "steer left", c.core);
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([
+      "sent 0001; no running agent for task 42 here, so it reads the message when it next checks its inbox",
+    ]);
+  });
+
+  test("when Herdr cannot be reached, the message is still saved and it says why", async () => {
+    const repo = sampleRepo();
+    const r = await send(repo, "42", "steer left", async () => {
+      throw new Error("no herdr-core is running here");
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual([
+      "sent 0001; could not tell the agent (no herdr-core is running here), so it reads the message when it next checks its inbox",
+    ]);
+    expect(listInbox(repo, "42")).toHaveLength(1);
+  });
+});
+
 describe("fleetctl inbox (command line)", () => {
   test("the check: send lists, ack removes, a second ack is a no-op", async () => {
     const repo = sampleRepo();
     let r = await fleetctl(repo, "send", "42", "steer left");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["sent 0001"]);
+    expect(r.out[0]).toStartWith("sent 0001; ");
     r = await fleetctl(repo, "send", "42", "steer right");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["sent 0002"]);
+    expect(r.out[0]).toStartWith("sent 0002; ");
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
     expect(r.out).toEqual(["0001  steer left", "0002  steer right"]);

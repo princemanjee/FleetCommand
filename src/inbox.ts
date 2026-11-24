@@ -15,6 +15,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { checkTaskName } from "./berth.ts";
+import { loadCharter } from "./charter.ts";
+import { repoName } from "./fleet-home.ts";
+import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
 import { SILO_DIR } from "./commission.ts";
 import { LedgerError, type LedgerOptions, withLedgerLock } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
@@ -25,6 +29,9 @@ export const INBOX_DIR = "inbox";
 /** The subfolder a message moves to when acknowledged. */
 export const HANDLED_DIR = "handled";
 export const MESSAGE_SUFFIX = ".msg";
+/** The labels `fleetctl dispatch` gives an agent's terminal (dispatch.ts LABEL_TASK, LABEL_SPACEDOCK). */
+const TASK_LABEL = "fleet.task";
+const SPACEDOCK_LABEL = "fleet.spacedock";
 /** The ledger-lock anchor inside a task's inbox; the lock file is `<anchor>.lock`. */
 const LOCK_ANCHOR = "0000.msg";
 
@@ -264,12 +271,77 @@ export const INBOX_USAGE = [
   "       fleetctl inbox ack <task> <number> [--root <path>]",
 ];
 
+/** A connection to herdr-core, enough to find a terminal and type into it. */
+export interface InboxCore {
+  client: Pick<HcClient, "call">;
+  close(): void;
+}
+
 export interface InboxCommandOptions {
   out: (line: string) => void;
   err: (line: string) => void;
   /** Where relative paths and the default repository are taken from. */
   home?: string;
   platform?: Platform;
+  /** How `send` reaches herdr-core to tell the agent; tests pass a stand-in. */
+  core?: () => Promise<InboxCore>;
+}
+
+async function defaultCore(): Promise<InboxCore> {
+  const session = await connectHc();
+  const client = createHcClient(session);
+  await client.hello();
+  return { client, close: () => session.close() };
+}
+
+/** The text typed into an agent for message `num`: the message itself and how to clear it. */
+export function messageForAgent(
+  task: string,
+  num: number,
+  line: string,
+): string {
+  return `Message ${formatNumber(num)} from the supervisor: ${line} (when it is handled, run: fleetctl inbox ack ${task} ${num})`;
+}
+
+/**
+ * Tell the running agent of `task` in the repository at `repo` about message `num`, by typing
+ * it into the agent's terminal (Herdr pastes it and presses Enter; an agent that is working
+ * gets it when its turn ends). Returns what to say after "sent NNNN".
+ */
+async function tellAgent(
+  repo: string,
+  task: string,
+  num: number,
+  line: string,
+  core: () => Promise<InboxCore>,
+  platform: Platform,
+): Promise<string> {
+  const later = "so it reads the message when it next checks its inbox";
+  let spacedock: string;
+  try {
+    spacedock = loadCharter(repo).charter.name ?? repoName(repo, platform);
+  } catch {
+    spacedock = repoName(repo, platform);
+  }
+  let c: InboxCore | undefined;
+  try {
+    c = await core();
+    const { terminals } = await c.client.call("terminal.list", {
+      labels: { [TASK_LABEL]: task, [SPACEDOCK_LABEL]: spacedock },
+    });
+    const agent = terminals.find((t) => t.state !== "finished");
+    if (agent === undefined)
+      return `no running agent for task ${task} here, ${later}`;
+    await c.client.call("terminal.send", {
+      terminal: agent.address,
+      text: messageForAgent(task, num, line),
+    });
+    return `told the agent in ${agent.address}`;
+  } catch (e) {
+    return `could not tell the agent (${e instanceof Error ? e.message : String(e)}), ${later}`;
+  } finally {
+    c?.close();
+  }
 }
 
 function parseInboxArgs(rest: string[]): {
@@ -320,8 +392,17 @@ export async function runInboxCommand(
     const repo = repoRootOf(root, opts);
     const task = positional[0] as string;
     if (verb === "send") {
-      const r = await sendInbox(repo, task, positional[1] as string, opts);
-      o.out(`sent ${formatNumber(r.num)}`);
+      const line = positional[1] as string;
+      const r = await sendInbox(repo, task, line, opts);
+      const told = await tellAgent(
+        repo,
+        task,
+        r.num,
+        line,
+        o.core ?? defaultCore,
+        platform,
+      );
+      o.out(`sent ${formatNumber(r.num)}; ${told}`);
       return 0;
     }
     if (verb === "list") {
