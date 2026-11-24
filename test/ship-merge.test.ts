@@ -18,7 +18,7 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { listInbox } from "../src/inbox.ts";
-import { addItem } from "../src/plan-store.ts";
+import { acceptItem, addItem } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 
 setDefaultTimeout(120_000);
@@ -130,7 +130,8 @@ describe("ship merge", () => {
 // Ticket 26 (working slice): a task whose sprint was never launched merges into the default
 // branch, under the repo's merge rule, and the owner's copy of that branch moves with it.
 let unlaunched = 0;
-async function repoWithTask(policy?: string): Promise<string> {
+/** A repo with one Task t1; the owner has accepted it unless `accepted` is false. */
+async function repoWithTask(policy?: string, accepted = true): Promise<string> {
   const repo = join(base, `plain${unlaunched++}`);
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
@@ -168,6 +169,8 @@ async function repoWithTask(policy?: string): Promise<string> {
     parent: "s1",
     title: "Add the one file",
   });
+  // Merging into the default branch needs the owner's acceptance (ticket 13).
+  if (accepted) await acceptItem(repo, "t1", "accepted for the test");
   return repo;
 }
 
@@ -275,6 +278,29 @@ describe("ship merge of a task whose sprint is not launched", () => {
     const r = await cli(["ship", "merge", "t1", "--repo", repo]);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("pull-request");
+  });
+});
+
+describe("ship merge into the default branch needs the owner's acceptance", () => {
+  test("an unaccepted task is refused, says how to accept, and nothing moves", async () => {
+    const repo = await repoWithTask(undefined, false);
+    work(repo, "t1", { "one.txt": "1\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("fleetctl task accept t1");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
+
+  test("once accepted, the same task merges", async () => {
+    const repo = await repoWithTask(undefined, false);
+    work(repo, "t1", { "one.txt": "1\n" });
+    await acceptItem(repo, "t1", "looks right");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(0);
+    expect(git(repo, "rev-parse", "main")).toBe(
+      git(repo, "rev-parse", "fleet/cmd/t1"),
+    );
   });
 });
 

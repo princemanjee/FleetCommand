@@ -331,9 +331,15 @@ export async function mergeTask(
   const sprint = item.parent;
   const log = readBridgeLog(root, sprint, popts);
   // A Ship that was never launched has no integration branch: the Task lands on the
-  // default branch, the way its berth started from it.
-  if (log === undefined)
+  // default branch, the way its berth started from it, and only with the owner's acceptance
+  // (working slice, ticket 13).
+  if (log === undefined) {
+    if (item.accepted === undefined)
+      throw new ShipError(
+        `${task} has not been accepted by the owner, so it is not merged; the owner accepts it with fleetctl task accept ${task} <your words> (nothing was merged)`,
+      );
     return mergeIntoDefault(root, sprint, task, item.title, popts);
+  }
   const branch = log.branch === shipBranchOf(sprint) ? log.branch : "";
   const taskBranch = `${TASK_BRANCH_PREFIX}${task}`;
   const shipRef = `refs/heads/${branch}`;
