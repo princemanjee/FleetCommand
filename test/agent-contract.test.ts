@@ -1,0 +1,53 @@
+// An agent started in this repo loads a short agent contract.
+// Claude Code loads the repo's CLAUDE.md at startup and follows its `@path` imports, so the
+// test reads CLAUDE.md the same way and checks what an agent ends up being told.
+import { expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { lintAgentsText } from "../src/agents-lint.ts";
+import { joinPath, type Platform } from "../src/paths.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const p = { platform: process.platform as Platform };
+const repo = joinPath(p, here, "..");
+
+/** The files an `@path` line in `text` imports, relative to the repo root. */
+function imports(text: string): string[] {
+  return [...text.matchAll(/^@(\S+)\s*$/gm)].map((m) => m[1] as string);
+}
+
+/** CLAUDE.md with every imported file appended, as an agent starting here would read it. */
+function loadedAtStartup(): string {
+  const claude = joinPath(p, repo, "CLAUDE.md");
+  expect(existsSync(claude)).toBe(true);
+  const top = readFileSync(claude, "utf8");
+  const parts = [top];
+  // Imports resolve from the importing file's folder; CLAUDE.md sits at the repo root.
+  for (const rel of imports(top)) {
+    const file = joinPath(p, repo, rel);
+    expect(existsSync(file)).toBe(true);
+    parts.push(readFileSync(file, "utf8"));
+  }
+  return parts.join("\n");
+}
+
+test("an agent starting in the repo is told it is an agent working one task", () => {
+  const text = loadedAtStartup();
+  expect(text).toMatch(/you are an agent/i);
+  expect(text).toMatch(/one task/i);
+  expect(text).toMatch(/report to the supervisor/i);
+});
+
+test("an agent starting in the repo is never told it is the First Mate", () => {
+  expect(loadedAtStartup()).not.toMatch(/you are the first mate/i);
+});
+
+test("the agent contract is short and names only fleetctl commands that exist", () => {
+  const top = readFileSync(joinPath(p, repo, "CLAUDE.md"), "utf8");
+  const [contract] = imports(top);
+  expect(contract).toBeDefined();
+  const text = readFileSync(joinPath(p, repo, contract as string), "utf8");
+  expect(text.trimEnd().split("\n").length).toBeLessThan(60);
+  expect(lintAgentsText(text)).toEqual([]);
+});
