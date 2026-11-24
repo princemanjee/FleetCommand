@@ -601,12 +601,15 @@ export async function runGate(o: GateOptions): Promise<number> {
 
     await step(
       "inbox",
-      "a steering message is listed after send, gone after ack, and a second ack changes nothing",
+      "a steering message reaches the Commander and is listed after send, gone after ack, and a second ack changes nothing",
       () => {
-        must(
+        const sent = must(
           fleetctl(["inbox", "send", TASK, "keep going"]),
           "fleetctl inbox send",
         );
+        // The running Commander is told, not only the file written.
+        if (!sent.out.includes("told the agent"))
+          throw new Error(`the Commander was not told: ${sent.out.trim()}`);
         const listed = must(
           fleetctl(["inbox", "list", TASK]),
           "fleetctl inbox list",
