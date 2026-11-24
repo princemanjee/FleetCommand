@@ -1,12 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
-import { buildArgs, RELEASE_TARGETS } from "./release-targets.ts";
+import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
 // Build every release artifact into dist/. The Bun executable that runs this
-// script is the one that compiles, so no other toolchain is needed.
+// script is the one that compiles, so no other toolchain is needed. Every binary carries the
+// same build label, so `fleetctl --version` names the commit and date.
+const label = buildLabel();
 for (const t of RELEASE_TARGETS) {
   console.log(`building ${t.file} (${t.target})`);
-  const r = spawnSync(process.execPath, buildArgs(t), { stdio: "inherit" });
+  const r = spawnSync(process.execPath, buildArgs(t, "dist", label), {
+    stdio: "inherit",
+  });
   if (r.status !== 0) {
     console.error(`release build failed for ${t.target}`);
     process.exit(r.status ?? 1);
@@ -21,9 +25,6 @@ for (const category of ["layouts", "mods", "themes"]) {
   rmSync(`dist/${category}`, { recursive: true, force: true });
   cpSync(category, `dist/${category}`, { recursive: true });
 }
-// The First Mate's contract beside the binaries, where `fleetctl hq` looks for it when it
-// runs from a release rather than a checkout.
-cpSync("docs/supervisor-contract.md", "dist/supervisor-contract.md");
 // The history of FleetCommand's own entries, so an install upgrades a copy older than the
 // installer: made fresh from git where this is a checkout, else the committed copy.
 const history = spawnSync(

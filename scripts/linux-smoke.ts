@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { SAMPLE_PLAN, SHIP, TASK } from "../src/dev-gate.ts";
-import { buildArgs, RELEASE_TARGETS } from "./release-targets.ts";
+import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
 /** What the smoke test could not run on Linux, and why. Printed after the steps. */
 export const NOT_TESTED = [
@@ -147,10 +147,14 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
   o.out("fleetctl linux smoke (through WSL)");
   try {
     const bin = join(local, target.file);
-    const built = spawnSync(process.execPath, buildArgs(target, local), {
-      encoding: "utf8",
-      windowsHide: true,
-    });
+    const built = spawnSync(
+      process.execPath,
+      buildArgs(target, local, buildLabel()),
+      {
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    );
     if (built.status !== 0)
       throw new Error(
         `building ${target.file} failed: ${firstLine(built.stderr ?? "")}`,
@@ -185,12 +189,12 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
 
     await step(
       "version",
-      "fleetctl --version prints the package version",
+      "fleetctl --version prints the package version and its build",
       () => {
         const got = must(fleetctl(tmp, "--version"), "fleetctl --version").out;
-        if (got !== pkg.version)
+        if (!got.startsWith(`${pkg.version} (`))
           throw new Error(
-            `printed ${JSON.stringify(got)}, wanted ${pkg.version}`,
+            `printed ${JSON.stringify(got)}, wanted ${pkg.version} with its build`,
           );
       },
     );

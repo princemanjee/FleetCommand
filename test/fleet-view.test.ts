@@ -643,7 +643,7 @@ describe("fleet-view layout and mod", () => {
 
     const ver = await lib.hp(["--version"]);
     expect(ver.ok).toBe(true);
-    expect(ver.out).toBe(pkg.version);
+    expect(ver.out).toBe(`${pkg.version} (source checkout)`);
 
     const stats = await lib.hp(["stats"], { json: true });
     expect(stats.ok).toBe(true);

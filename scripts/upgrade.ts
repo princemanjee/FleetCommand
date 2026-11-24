@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { buildArgs, RELEASE_TARGETS } from "./release-targets.ts";
+import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
 // `bun run upgrade [-- <fleetctl upgrade flags>]`: the one command that updates an installed
 // FleetCommand from this checkout. It compiles this system's release binary into dist/, puts
@@ -21,9 +21,13 @@ if (target === undefined) {
   process.exit(1);
 }
 console.log(`building ${target.file} (${target.target})`);
-const built = spawnSync(process.execPath, buildArgs(target), {
-  stdio: "inherit",
-});
+const built = spawnSync(
+  process.execPath,
+  buildArgs(target, "dist", buildLabel()),
+  {
+    stdio: "inherit",
+  },
+);
 if (built.status !== 0) {
   console.error(`build failed for ${target.target}`);
   process.exit(built.status ?? 1);

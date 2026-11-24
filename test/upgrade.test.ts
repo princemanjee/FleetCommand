@@ -68,13 +68,31 @@ function oldInstall(): { bin: string; exe: string; home: string } {
   return { bin, exe, home };
 }
 
+/** A stand-in for the Windows user and machine path, so no test touches the real one. */
+function fakeWindowsPath(user: string, machine = "") {
+  const added: string[] = [];
+  return {
+    added,
+    read: () => ({ user, machine }),
+    addToUser: (folder: string) => {
+      added.push(folder);
+    },
+  };
+}
+
 function run(
   args: string[],
-  o: { execPath: string; srcDir?: string; path: string },
+  o: {
+    execPath: string;
+    srcDir?: string;
+    path: string;
+    windowsPath?: ReturnType<typeof fakeWindowsPath>;
+  },
 ): { code: number; out: string[]; err: string[] } {
   const out: string[] = [];
   const err: string[] = [];
   const code = runUpgradeCommand(args, {
+    windowsPath: o.windowsPath ?? fakeWindowsPath(o.path),
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     execPath: o.execPath,
@@ -198,6 +216,45 @@ describe("fleetctl upgrade", () => {
     expect(again.out).toContain(`fleetctl: ${exe} is already this build`);
     expect(again.out).toContain("mod fleet-view: up to date");
   });
+
+  it.skipIf(platform !== "win32")(
+    "on Windows it adds the program's folder to the user path when PowerShell would not find it",
+    () => {
+      const { bin, home } = oldInstall();
+      const build = newBuild("new build");
+      const winPath = fakeWindowsPath("C:\\Other", "C:\\Windows");
+      const r = run(["--home", home], {
+        execPath: build,
+        path: bin,
+        windowsPath: winPath,
+      });
+      expect(r.code).toBe(0);
+      expect(winPath.added).toEqual([bin]);
+      expect(r.out).toContain(
+        `fleetctl: added ${bin} to your Windows user path; new PowerShell windows will find fleetctl`,
+      );
+    },
+  );
+
+  it.skipIf(platform !== "win32")(
+    "on Windows it says so when the program's folder is already on the path, and adds nothing",
+    () => {
+      const { bin, home } = oldInstall();
+      const build = newBuild("new build");
+      // Another case and a trailing backslash still count as the same folder.
+      const winPath = fakeWindowsPath(`C:\\Other;${bin.toUpperCase()}\\`);
+      const r = run(["--home", home], {
+        execPath: build,
+        path: bin,
+        windowsPath: winPath,
+      });
+      expect(r.code).toBe(0);
+      expect(winPath.added).toEqual([]);
+      expect(r.out).toContain(
+        `fleetctl: ${bin} is on your Windows path, so PowerShell finds fleetctl`,
+      );
+    },
+  );
 
   it("with no installed fleetctl it says to pass --to and changes nothing", () => {
     const home = tempDir("h-");

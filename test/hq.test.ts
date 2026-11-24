@@ -28,8 +28,8 @@ import {
   placeFirstMate,
   prepareFirstMateFolder,
   runHqCommand,
-  supervisorContractFile,
 } from "../src/hq.ts";
+import { SUPERVISOR_CONTRACT } from "../src/supervisor-contract.generated.ts";
 import type { WindowRequest } from "../src/dispatch.ts";
 import { processAlive } from "../src/proc.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
@@ -58,32 +58,23 @@ describe("fleetctl hq usage and lookup", () => {
     expect(err.join("\n")).toBe(HQ_USAGE);
   });
 
-  test("the supervisor contract is found from source and beside a release binary", () => {
-    const src = join(base, "checkout", "src");
-    const fromSource = join(base, "checkout", "docs", "supervisor-contract.md");
-    const bin = join(base, "dist", "fleetctl.exe");
-    const beside = join(base, "dist", "supervisor-contract.md");
-    const has =
-      (...files: string[]) =>
-      (f: string) =>
-        files.includes(f);
-    expect(
-      supervisorContractFile({
-        srcDir: src,
-        execPath: bin,
-        exists: has(fromSource, beside),
-      }),
-    ).toBe(fromSource);
-    expect(
-      supervisorContractFile({
-        srcDir: "/$bunfs/root",
-        execPath: bin,
-        exists: has(beside),
-      }),
-    ).toBe(beside);
-    expect(
-      supervisorContractFile({ srcDir: src, execPath: bin, exists: has() }),
-    ).toBeUndefined();
+  // The contract is built into the program, so every installed copy carries it wherever it
+  // is placed, with nothing to find beside it.
+  test("the built-in supervisor contract is docs/supervisor-contract.md", () => {
+    expect(SUPERVISOR_CONTRACT).toBe(
+      readFileSync(
+        join(import.meta.dir, "..", "docs", "supervisor-contract.md"),
+        "utf8",
+      ),
+    );
+  });
+
+  test("with no contract file given, the First Mate's folder gets the built-in contract", () => {
+    const dir = join(base, "mate-built-in");
+    expect(prepareFirstMateFolder(dir)).toBeUndefined();
+    const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    expect(text).toContain("**Never write to a project.**");
+    expect(text).toContain("**Report outcomes faithfully.**");
   });
 
   test("the copied contract says where it comes from", () => {
