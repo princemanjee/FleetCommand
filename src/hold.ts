@@ -7,15 +7,16 @@ import { homedir } from "node:os";
 import {
   BEARINGS_SCHEMA,
   type HeldShip,
+  planWork,
   type SpacedockHeldShips,
   type SpacedockWork,
-  planWork,
 } from "./bearings.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import type { Platform } from "./paths.ts";
 import {
+  answeringDecision,
   article,
   findItem,
   findRepoRoot,
@@ -134,7 +135,7 @@ export async function answerHold(
   input: AnswerInput,
   o: PlanOptions = {},
 ): Promise<PlanItem> {
-  return updatePlan(root, o, (current) => {
+  return updatePlan(root, answeringDecision(o), (current) => {
     const plan = requirePlanIn(current);
     const item = heldItem(plan, input.id);
     const hold = item.hold as Hold;
