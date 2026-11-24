@@ -2,7 +2,7 @@
 
 **What to build:** The owner runs the whole flow on one of his real repos, using the new page: register, add a task, start an agent, watch it, message it, review, accept, merge, clean up. He says "accepted". This is the finish line of the reset.
 
-**Blocked by:** 01 to 19, and every fix ticket from 16
+**Blocked by:** 01 to 19, and fix tickets 21 to 28
 
 **Status:** ready-for-human
 
