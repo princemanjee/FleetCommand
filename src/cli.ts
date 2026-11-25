@@ -15,7 +15,12 @@ import { CommissionError, commission } from "./commission.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
-import { findStrayClones, remoteOf } from "./clones.ts";
+import {
+  findStrayClones,
+  readStrayCache,
+  recordStrays,
+  remoteOf,
+} from "./clones.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
@@ -294,11 +299,18 @@ export function main(
     if (sub === "ls" || sub === "list") {
       const rest = args.slice(2);
       const isJson = rest.includes("--json");
+      // Plain listing starts nothing: remote and strays come from the cache a scan left. `--strays` scans now.
+      const scan = rest.includes("--strays");
+      const cache = readStrayCache();
       const list = listSpacedocks().map((s) => {
         if (!s.exists) return s;
-        // The screens name a project by its remote and flag the other clones of it.
-        const remote = remoteOf(s.path);
-        const strays = remote === "" ? [] : findStrayClones(s.path);
+        let remote = cache[s.path]?.remote ?? "";
+        let strays = cache[s.path]?.strays ?? [];
+        if (scan) {
+          remote = remoteOf(s.path);
+          strays = remote === "" ? [] : findStrayClones(s.path);
+          recordStrays(s.path, remote, strays);
+        }
         return {
           ...s,
           ...(remote !== "" ? { remote } : {}),

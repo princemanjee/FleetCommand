@@ -22,7 +22,9 @@ import {
 } from "./commission.ts";
 import {
   findStrayClones,
+  recordStrays,
   registeredCopyElsewhere,
+  remoteOf,
   strayLine,
 } from "./clones.ts";
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
@@ -286,13 +288,16 @@ export function findDoctorFindings(
       const reg = listSpacedocks(copyOpts).find(
         (s) => normalizePath(s.path, p) === root,
       );
-      if (reg !== undefined)
-        for (const stray of findStrayClones(root, copyOpts))
+      if (reg !== undefined) {
+        const found = findStrayClones(root, copyOpts);
+        recordStrays(reg.path, remoteOf(root), found, copyOpts);
+        for (const stray of found)
           findings.push({
             kind: "stray-clones",
             line: strayLine(reg.name, stray, root),
             fixable: false,
           });
+      }
     }
   } catch {
     // the clone search needs a working repository; its absence is reported above
