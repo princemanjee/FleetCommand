@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   rmSync,
   statSync,
@@ -35,7 +36,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const assets = join(here, "..", "assets", "insignia");
-const base = mkdtempSync(join(tmpdir(), "fleetctl-insignia-"));
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-insignia-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 let n = 0;
 const tempDir = (): string => {
