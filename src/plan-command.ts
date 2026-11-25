@@ -7,6 +7,7 @@ import { repoName } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { LedgerError } from "./ledger.ts";
+import { InboxError, sendInbox } from "./inbox.ts";
 import { ADMIRAL, MailboxError, say } from "./mailbox.ts";
 import {
   isAbsolutePath,
@@ -35,8 +36,10 @@ import {
   PRIORITIES,
   type Priority,
   readPlan,
+  rejectItem,
   removeItem,
   requirePlan,
+  requireTaskItem,
   STATUSES,
   type Status,
   type StatusVerb,
@@ -85,6 +88,43 @@ async function terminalRole(
   }
 }
 
+/**
+ * Only the owner or the supervisor accepts or rejects work. An agent runs in its isolated copy
+ * (a linked worktree) and in a terminal labelled with its role; where either cannot be told,
+ * the command refuses rather than guesses.
+ */
+async function assertNotAgent(
+  action: "accept" | "reject",
+  cwd: string,
+  platform: Platform,
+  o: PlanCommandOptions,
+): Promise<void> {
+  const verb = action === "accept" ? "accepts" : "rejects";
+  let berth: string | undefined;
+  try {
+    berth = resolveSpacedock(cwd, platform, o.home).berth;
+  } catch (e) {
+    throw new PlanError(
+      `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner or the supervisor ${verb} work, so run it from the repository itself`,
+    );
+  }
+  if (berth !== undefined)
+    throw new PlanError(
+      `this is an agent's isolated copy (${berth}), and only the owner or the supervisor ${verb} work; run it from the repository itself`,
+    );
+  let role: string | undefined;
+  try {
+    role = await (o.callerRole ?? (() => terminalRole(o.env ?? process.env)))();
+  } catch {
+    // No core, or no such terminal: not an agent's terminal herdr-core knows.
+    role = undefined;
+  }
+  if (role !== undefined && AGENT_ROLES.includes(role))
+    throw new PlanError(
+      `this runs in an agent's terminal (${role}), and only the owner or the supervisor ${verb} work; run it from your own terminal`,
+    );
+}
+
 type Group = "plan" | "task";
 
 const VALUE_FLAGS: Record<string, string[]> = {
@@ -108,6 +148,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   block: ["reason"],
   note: ["by"],
   accept: [],
+  reject: [],
   assign: ["for"],
   handoff: ["to", "note", "by"],
   rm: [],
@@ -135,6 +176,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
+  "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
@@ -319,8 +361,8 @@ export async function runPlanCommand(
   const name = `fleetctl ${group}`;
   const verb =
     args[0] === "ls" ? "list" : args[0] === "remove" ? "rm" : args[0];
-  // note, assign, handoff and accept are about a task's owner and comments: `task` only.
-  const TASK_ONLY = ["note", "assign", "handoff", "accept"];
+  // note, assign, handoff, accept and reject are about a task's owner and comments: `task` only.
+  const TASK_ONLY = ["note", "assign", "handoff", "accept", "reject"];
   const allowed =
     group === "plan"
       ? Object.keys(VALUE_FLAGS).filter((v) => !TASK_ONLY.includes(v))
@@ -518,42 +560,31 @@ export async function runPlanCommand(
       case "accept": {
         if (p.positional.length < 2)
           throw new PlanError("Usage: fleetctl task accept <id> <your words>");
-        // Only the owner or the supervisor accepts work. An agent runs in its isolated copy (a linked
-        // worktree) and in a terminal labelled with its role; where either cannot be told,
-        // the command refuses rather than guesses.
-        let berth: string | undefined;
-        try {
-          berth = resolveSpacedock(cwd, platform, o.home).berth;
-        } catch (e) {
-          throw new PlanError(
-            `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner or the supervisor accepts work, so run it from the repository itself`,
-          );
-        }
-        if (berth !== undefined)
-          throw new PlanError(
-            `this is an agent's isolated copy (${berth}), and only the owner or the supervisor accepts work; run it from the repository itself`,
-          );
-        let role: string | undefined;
-        try {
-          role = await (
-            o.callerRole ?? (() => terminalRole(o.env ?? process.env))
-          )();
-        } catch {
-          // No core, or no such terminal: not an agent's terminal herdr-core knows.
-          role = undefined;
-        }
-        if (role !== undefined && AGENT_ROLES.includes(role))
-          throw new PlanError(
-            `this runs in an agent's terminal (${role}), and only the owner or the supervisor accepts work; run it from your own terminal`,
-          );
+        await assertNotAgent("accept", cwd, platform, o);
         const id = p.positional[0] as string;
-        const item = await acceptItem(
-          root,
-          id,
-          p.positional.slice(1).join(" "),
-          so,
-        );
+        const words = p.positional.slice(1).join(" ");
+        const item = await acceptItem(root, id, words, so);
         o.out(`accepted ${id}: "${item.accepted?.words}"`);
+        return 0;
+      }
+      case "reject": {
+        if (p.positional.length < 2)
+          throw new PlanError("Usage: fleetctl task reject <id> <your words>");
+        await assertNotAgent("reject", cwd, platform, o);
+        const id = p.positional[0] as string;
+        const words = p.positional.slice(1).join(" ").trim();
+        if (words === "")
+          throw new PlanError("say in your own words what is wrong");
+        const plan = requirePlan(root, so);
+        requireTaskItem(plan, id);
+        try {
+          await sendInbox(root, id, words, so);
+        } catch (e) {
+          if (e instanceof InboxError) throw new PlanError(e.message);
+          throw e;
+        }
+        await rejectItem(root, id, so);
+        o.out(`rejected ${id}: "${words}"`);
         return 0;
       }
       case "note": {

@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Rejecting puts the owner's words in the agent's inbox
-- [ ] The task's state goes back to working
-- [ ] Run from inside an isolated copy, the command refuses
+- [x] Rejecting puts the owner's words in the agent's inbox
+- [x] The task's state goes back to working
+- [x] Run from inside an isolated copy, the command refuses
 
 ## Try it (the owner runs these)
 
