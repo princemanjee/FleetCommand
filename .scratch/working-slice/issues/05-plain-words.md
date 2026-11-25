@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] `GLOSSARY.md` exists and lists every plain word with its screen name
-- [ ] The agent contract and the docs it points to use only the plain words
-- [ ] No screen text and no command name changed
+- [x] `GLOSSARY.md` exists and lists every plain word with its screen name
+- [x] The agent contract and the docs it points to use only the plain words
+- [x] No screen text and no command name changed
 
 ## Try it (the owner runs these)
 
