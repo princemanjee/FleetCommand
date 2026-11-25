@@ -9,3 +9,8 @@ if ! command -v bun >/dev/null 2>&1; then
 fi
 
 bun src/secrets-check.ts "$@"
+
+# Broken code cannot be committed: lint, formatting and types must pass too.
+bun run lint
+bun run format:check
+bun run typecheck
