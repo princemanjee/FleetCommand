@@ -1081,7 +1081,7 @@ export async function moveItem(
 const NO_PLAN =
   "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>";
 
-function requireTaskItem(plan: Plan, id: string): PlanItem {
+export function requireTaskItem(plan: Plan, id: string): PlanItem {
   const item = findItem(plan, id);
   if (item.level !== "task")
     throw new PlanError(
@@ -1161,6 +1161,35 @@ export async function acceptItem(
         at: (o.planNow?.() ?? new Date()).toISOString(),
       },
     };
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? item : i)),
+      },
+      result: item,
+    };
+  });
+}
+
+/**
+ * Reject task `id`: returns the task to working ("doing") and clears any previous acceptance.
+ * Only the owner or the supervisor runs this; `task reject` refuses from inside an agent's
+ * isolated copy and from an agent's terminal.
+ */
+export async function rejectItem(
+  root: string,
+  id: string,
+  o: PlanOptions = {},
+): Promise<PlanItem> {
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const before = requireTaskItem(current, id);
+    const item = stampStatus(
+      before,
+      "doing",
+      (o.planNow?.() ?? new Date()).toISOString(),
+    );
+    delete item.accepted;
     return {
       plan: {
         ...current,
