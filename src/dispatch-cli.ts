@@ -19,9 +19,12 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import { commanderGate } from "./local-models.ts";
+import { routeFromFlags } from "./local-route.ts";
+import type { DispatchDeps } from "./dispatch.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]`;
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]
+       fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
   out: (line: string) => void;
@@ -34,6 +37,8 @@ export interface DispatchCommandOptions {
   window?: WindowNamer | null;
   /** Test hooks for reaching the local model server a route may name. */
   probe?: import("./providers.ts").ProbeDeps;
+  /** Test hooks for a local route (secret store, finding Codex, the tunnel). */
+  local?: DispatchDeps["local"];
 }
 
 const VALUE_FLAGS = new Set([
@@ -42,8 +47,13 @@ const VALUE_FLAGS = new Set([
   "model",
   "repo",
   "ready-timeout",
+  "local-server",
+  "local-model",
+  "local-key",
+  "local-on",
+  "local-program",
 ]);
-const SWITCHES = new Set(["json", "no-window"]);
+const SWITCHES = new Set(["json", "no-window", "local"]);
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof DispatchError) return { kind: e.kind, message: e.message };
@@ -116,8 +126,10 @@ export async function runDispatchCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${readySeconds}"`,
       );
-    // The harness: the one named, else the spacedock's charter default.
-    let className = str("class");
+    // A local route: the flags over the fleet home's local-route.json.
+    const localRoute = routeFromFlags(flags, { home: o.home });
+    // The harness: the one named, else Codex for a local route, else the charter's default.
+    let className = str("class") ?? (localRoute === null ? undefined : "codex");
     if (className === undefined) {
       const repo = findRepoRoot(str("repo") ?? ".", { home: o.home });
       className = loadCharter(repo, { home: o.home }).charter.ship
@@ -139,7 +151,9 @@ export async function runDispatchCommand(
         repo: str("repo") ?? ".",
         kind,
         shipClass,
-        model: str("model"),
+        // On a local route the model is the route's, picked by --local-model.
+        model: localRoute === null ? str("model") : undefined,
+        ...(localRoute === null ? {} : { localRoute }),
         ...(readySeconds === undefined
           ? {}
           : { readyTimeoutMs: Number(readySeconds) * 1000 }),
@@ -151,13 +165,14 @@ export async function runDispatchCommand(
         // away the charter says whether the next model is used or the Ship is held.
         routeGate: commanderGate({ home: o.home, probe: o.probe }),
         routing: makeRouting({ client, home: o.home }),
+        ...(o.local === undefined ? {} : { local: o.local }),
       },
     );
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
     if (json) o.out(JSON.stringify(r, null, 2));
     else
       o.out(
-        `dispatched ${r.task} as ${r.address} (${r.class}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
+        `dispatched ${r.task} as ${r.address} (${r.class}${localRoute === null ? "" : ` on the local model ${localRoute.model}`}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
       );
     return 0;
   } catch (e) {
