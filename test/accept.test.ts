@@ -1,7 +1,8 @@
 // Ticket 09 (working slice): the owner accepts a task in their own words. The words and the
 // time are kept on the task and shown with it. The command refuses from inside an agent's
 // isolated copy, from an agent's terminal, and wherever it cannot tell where it runs, because
-// only the owner accepts work.
+// only the owner or the supervisor accepts work. Ticket 29: the supervisor's terminal (the
+// First Mate's, label fleet.role=first-mate) can accept.
 // The same command on macOS and Windows: bun test test/accept.test.ts
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -102,7 +103,9 @@ test("from inside an agent's isolated copy, accepting is refused and says why", 
   const r = await task(["accept", "T1", "looks", "right"], berth.path);
   expect(r.code).toBe(1);
   expect(r.err.join("\n")).toContain("isolated copy");
-  expect(r.err.join("\n")).toContain("only the owner accepts work");
+  expect(r.err.join("\n")).toContain(
+    "only the owner or the supervisor accepts work",
+  );
   expect(planText(repo)).toBe(before);
 });
 
@@ -112,7 +115,25 @@ test("from an agent's terminal, accepting is refused even from the repository it
   const r = await task(["accept", "T1", "looks", "right"], repo, "commander");
   expect(r.code).toBe(1);
   expect(r.err.join("\n")).toContain("an agent's terminal");
+  expect(r.err.join("\n")).toContain(
+    "only the owner or the supervisor accepts work",
+  );
   expect(planText(repo)).toBe(before);
+});
+
+test("from the supervisor's terminal, accepting records the supervisor's words", async () => {
+  const repo = await repoWithTask();
+  const r = await task(
+    ["accept", "T1", "check", "passes", "and", "diff", "in", "scope"],
+    repo,
+    "first-mate",
+  );
+  expect(r.err).toEqual([]);
+  expect(r.code).toBe(0);
+  expect(r.out).toEqual(['accepted T1: "check passes and diff in scope"']);
+  expect(findItem(requirePlan(repo), "T1").accepted?.words).toBe(
+    "check passes and diff in scope",
+  );
 });
 
 test("from a folder that is not in git, accepting is refused rather than guessed", async () => {

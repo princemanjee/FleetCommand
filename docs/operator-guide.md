@@ -283,12 +283,12 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
 
 ### Landing work and tearing down berths
 
-Never merge without the Fleet Admiral's explicit word.
+The First Mate accepts and merges a Commander's task itself once its check passes (`fleetctl task accept`, then `fleetctl ship merge`); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.
 
 **Local Ship landing:**
 
 ```sh
-fleetctl ship merge <task-id>                      # merge Commander branch into Ship branch (no checkout); into the default branch when the Ship is not launched, once you have accepted it (fleetctl task accept)
+fleetctl ship merge <task-id>                      # merge Commander branch into Ship branch (no checkout); into the default branch when the Ship is not launched, once you or the First Mate has accepted it (fleetctl task accept)
 fleetctl ship signoff <sprint-id> "Approved to land"
 fleetctl ship land <sprint-id>                     # fast-forward lands Ship branch onto default branch
 ```

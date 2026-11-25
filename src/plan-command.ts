@@ -133,7 +133,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
-  "       fleetctl task accept <id> <your words>   (the owner accepts the work; never from an agent's isolated copy)",
+  "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
@@ -517,7 +517,7 @@ export async function runPlanCommand(
       case "accept": {
         if (p.positional.length < 2)
           throw new PlanError("Usage: fleetctl task accept <id> <your words>");
-        // Only the owner accepts work. An agent runs in its isolated copy (a linked
+        // Only the owner or the supervisor accepts work. An agent runs in its isolated copy (a linked
         // worktree) and in a terminal labelled with its role; where either cannot be told,
         // the command refuses rather than guesses.
         let berth: string | undefined;
@@ -525,12 +525,12 @@ export async function runPlanCommand(
           berth = resolveSpacedock(cwd, platform, o.home).berth;
         } catch (e) {
           throw new PlanError(
-            `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner accepts work, so run it from the repository itself`,
+            `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner or the supervisor accepts work, so run it from the repository itself`,
           );
         }
         if (berth !== undefined)
           throw new PlanError(
-            `this is an agent's isolated copy (${berth}), and only the owner accepts work; run it from the repository itself`,
+            `this is an agent's isolated copy (${berth}), and only the owner or the supervisor accepts work; run it from the repository itself`,
           );
         let role: string | undefined;
         try {
@@ -543,7 +543,7 @@ export async function runPlanCommand(
         }
         if (role !== undefined && AGENT_ROLES.includes(role))
           throw new PlanError(
-            `this runs in an agent's terminal (${role}), and only the owner accepts work; run it from your own terminal`,
+            `this runs in an agent's terminal (${role}), and only the owner or the supervisor accepts work; run it from your own terminal`,
           );
         const id = p.positional[0] as string;
         const item = await acceptItem(
