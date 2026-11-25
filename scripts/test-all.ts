@@ -8,21 +8,65 @@ import { Glob } from "bun";
 
 export const GROUP_COUNT = 4;
 export const TIMEOUT_MS = "120000";
-/** A group that dies without printing Bun's totals is run again this many times. */
-export const CRASH_RETRIES = 2;
-
 export type Counts = { pass: number; fail: number; skip: number };
 export type GroupResult = {
   files: string[];
   exitCode: number | null;
   counts: Counts | null;
-  /** How many times the group was run again after Bun itself crashed. */
-  retries?: number;
+  /** How many times a crashed group was split in two and run again. */
+  splits?: number;
+  /** Single files that crashed Bun when run on their own. */
+  crashedFiles?: string[];
 };
 
-/** Only a Bun crash (no totals printed) is run again. A group that reports failures never is. */
-export function shouldRetry(r: GroupResult, retriesDone: number): boolean {
-  return r.counts === null && retriesDone < CRASH_RETRIES;
+/** Two contiguous halves of a crashed group; null for one file, which cannot be split. */
+export function halves(files: string[]): [string[], string[]] | null {
+  if (files.length < 2) return null;
+  const mid = Math.ceil(files.length / 2);
+  return [files.slice(0, mid), files.slice(mid)];
+}
+
+/**
+ * Run a group. If Bun crashes (no totals printed), run it again as two halves, splitting further
+ * down to single files, and add the totals up. A single file that still crashes is named in
+ * `crashedFiles`. A group that reports failing tests is never run again.
+ */
+export async function runSplitting(
+  files: string[],
+  run: (files: string[]) => Promise<GroupResult>,
+  onSplit: (files: string[], exitCode: number | null) => void = () => {},
+): Promise<GroupResult> {
+  const r = await run(files);
+  if (r.counts !== null) return { ...r, splits: 0, crashedFiles: [] };
+  const parts = halves(files);
+  if (parts === null) {
+    return {
+      files,
+      exitCode: r.exitCode,
+      counts: null,
+      splits: 0,
+      crashedFiles: [...files],
+    };
+  }
+  onSplit(files, r.exitCode);
+  const sub: GroupResult[] = [];
+  for (const part of parts) sub.push(await runSplitting(part, run, onSplit));
+  const counts: Counts = { pass: 0, fail: 0, skip: 0 };
+  for (const x of sub) {
+    if (!x.counts) continue;
+    counts.pass += x.counts.pass;
+    counts.fail += x.counts.fail;
+    counts.skip += x.counts.skip;
+  }
+  const crashedFiles = sub.flatMap((x) => x.crashedFiles ?? []);
+  const failed = crashedFiles.length > 0 || sub.some((x) => x.exitCode !== 0);
+  return {
+    files,
+    exitCode: failed ? 1 : 0,
+    counts,
+    splits: 1 + sub.reduce((n, x) => n + (x.splits ?? 0), 0),
+    crashedFiles,
+  };
 }
 
 /** Split files (already sorted) into at most `n` contiguous groups of near-equal size. */
@@ -67,12 +111,18 @@ export function summarize(results: GroupResult[]): {
   const notes: string[] = [];
   results.forEach((r, i) => {
     const name = `group ${i + 1} of ${results.length} (${r.files.length} files: ${r.files.join(" ")})`;
-    if (r.retries) {
+    if (r.splits) {
       notes.push(
-        `group ${i + 1} was run again ${r.retries} time(s) after a Bun crash`,
+        `group ${i + 1} crashed Bun and was split into smaller runs (${r.splits} split(s)); totals are added up`,
+      );
+    }
+    for (const f of r.crashedFiles ?? []) {
+      problems.push(
+        `${f} crashed Bun on its own (run alone, no totals printed)`,
       );
     }
     if (r.counts === null) {
+      if (r.crashedFiles?.length) return;
       problems.push(
         `${name} crashed or printed no totals (exit code ${r.exitCode})`,
       );
@@ -81,7 +131,7 @@ export function summarize(results: GroupResult[]): {
     pass += r.counts.pass;
     fail += r.counts.fail;
     skip += r.counts.skip;
-    if (r.exitCode !== 0) {
+    if (r.exitCode !== 0 && (r.counts.fail > 0 || !r.splits)) {
       problems.push(
         `${name} failed (exit code ${r.exitCode}, ${r.counts.fail} failing tests)`,
       );
@@ -133,17 +183,14 @@ if (import.meta.main) {
     console.log(
       `\n=== group ${i + 1} of ${groups.length}: ${g.length} files ===`,
     );
-    let r = await runGroup(g);
-    let retries = 0;
-    while (shouldRetry(r, retries)) {
-      retries++;
-      console.error(
-        `
-Bun crashed in group ${i + 1} (exit code ${r.exitCode}); running the whole group again (${retries} of ${CRASH_RETRIES})`,
-      );
-      r = await runGroup(g);
-    }
-    results.push({ ...r, retries });
+    results.push(
+      await runSplitting(g, runGroup, (f, code) =>
+        console.error(
+          `
+Bun crashed (exit code ${code}) running ${f.length} files; running them again as two halves`,
+        ),
+      ),
+    );
   }
   const s = summarize(results);
   console.log(`\n${s.line}`);
