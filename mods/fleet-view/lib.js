@@ -2406,6 +2406,35 @@ export function showFirstMate(fm = null) {
   showCenter("mp-terms");
   return "shown";
 }
+// What the owner is looking at, as one line the First Mate can read: fleet, spacedock, page, selected task and agent.
+// `over` ({ fleet, project, task }) replaces what is read from the app's shared state (the tests use it).
+export function screenContext(v = view(), over = null) {
+  const o = over ?? {};
+  const fleet = o.fleet ?? shared("mp.fleet");
+  const project = o.project ?? (v?.kind === "project" ? v.slug : null);
+  const tp = shared("mp.taskPanel");
+  const task = o.task ?? (tp && (!v?.slug || tp.slug === v.slug) ? tp.id : null);
+  const page = v?.kind === "project" ? (v.tab ?? "overview") : (v?.kind ?? "dashboard");
+  const bits = [];
+  if (fleet && fleet !== "all") bits.push(`fleet ${fleet}`);
+  if (project) bits.push(`spacedock ${project}`);
+  bits.push(`page ${page}`);
+  if (task) bits.push(`task ${task}`);
+  if (v?.kind === "project" && v.agent) bits.push(`agent ${v.agent}`);
+  return `[Screen: ${bits.join(" · ")}]`;
+}
+// The message the First Mate receives: the screen line, then what the owner typed.
+export const firstMateMessage = (context, text) => `${context}
+${text}`;
+// The header's First Mate button: open the conversation with that First Mate. The chat panel opens (the terminal is
+// one click away in the same button's tooltip row via showFirstMate) and every message it sends carries the screen
+// the button was pressed on.
+export function talkToFirstMate(fm = null) {
+  const pick = fm ?? firstMates()[0] ?? null;
+  if (!pick) { toast("No First Mate is running", "Start one with `fleetctl hq`; it opens in the First Mate space.", "info"); return "none"; }
+  setShared("mp.fmTalk", { address: pick.address, name: pick.name, machine: pick.machine ?? null, label: pick.label ?? "First Mate", context: screenContext(), at: Date.now() });
+  return "opened";
+}
 export function terminalButton(project = null, v = null) {
   // An agent's page is open (an agent picked in the sidebar): the button means that agent's terminal, the First
   // Mate's when it is the First Mate, not the lead agent of whatever space happens to be open.
