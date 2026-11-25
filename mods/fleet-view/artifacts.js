@@ -210,13 +210,19 @@ export function planTree(t, items, ns, labels = null) {
 
 // ------------------------------------------------------------ the plan as a map
 // A tactical map of a plan, drawn with the pictures from icons/plan/. Each top-level item is a ringed
-// Planet, its features are Space Stations in orbit, and every task is an Enemy Target ship beside its station:
+// Planet. Its features orbit it as Romulan D'deridex or Jem'Hadar battleships until they are finished, then as
+// Space Stations. Every task is a target ship (a Jem'Hadar battlecruiser, a Valdore or a Shalimar) beside its feature:
 // untouched while not started, in a dogfight while it is being worked on, on a pulsing magenta ring with "!"
-// while blocked, and debris once it is done. Pressing a target lists its Ship's tasks.
+// while blocked, and debris once it is done. Work items held for the owner are smaller raiders (a Romulan bird of
+// prey, a D-7, a bird of war, a Galor or a Breen cruiser). Pressing a target lists its Ship's tasks.
 const ATTACK = BAD;
 const BLK = "#f062b0"; // blocked, waiting on the owner (its own colour; red is "under attack" here)
 const PIC = (n) => `mods/${MOD}/icons/plan/${n}.png`;
-const HULL = [[34, 29], [44, 31], [50, 26], [34, 36]];
+const HULL = [[44, 33], [48, 36], [52, 39], [56, 42]];
+// The same item always gets the same ship.
+const pick = (key, n) => [...String(key)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
+const taskPic = (id) => `task-${pick(id, 3)}`;
+const itemPic = (id) => `item-${pick(id, 5)}`;
 export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
   const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
   const kids = new Map();
@@ -269,9 +275,18 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
       .when(!isDone && !isHot && !isBlk, (e) => e.opacity(0.6))
       .child(div().absolute().left(0).top(0).w(w).h(h)
         .when(isHot, (e) => e.loop("top", { from: 0, to: -4, period: 1400 + (ti % 3) * 300 }))
-        .child(image(PIC(isHot ? "dogfight" : isDone ? "debris" : `enemy-${hull}`)).w(w).h(h))), tx, ty, w, h));
+        .child(image(PIC(isHot ? "dogfight" : isDone ? "debris" : taskPic(x.id))).w(w).h(h))), tx, ty, w, h));
     if (isBlk) els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).border_1().border_color("#2a0f1f")
       .text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + w / 2 + 2, ty - h / 2, 16, 16));
+    // The task's open work items fly beside it as small raiders: up to three, then "+N".
+    if (isDone) return;
+    const open = (kids.get(x.id) ?? []).filter((y) => y.level === "item" && y.status !== "done");
+    open.slice(0, 3).forEach((y, k) => {
+      const ix = tx + w / 2 + 10, iy = ty - h / 2 + 4 + k * 15;
+      els.push(at(div().id(`mp-pm-${ns}-i-${y.id}`).tooltip(`${y.title}\n${name("item")} · ${(STATE[y.status] ?? STATE.backlog)[0]} · ${x.title}`)
+        .child(image(PIC(itemPic(y.id))).w(20).h(15)), ix, iy, 20, 15));
+    });
+    if (open.length > 3) els.push(at(div().text_size(T.text.micro).text_color("#c9d3e0").child(`+${open.length - 3}`), tx + w / 2 + 10, ty - h / 2 + 49, 24, 12));
   };
   roots.forEach((p, pi) => {
     const cx0 = (pi % cols) * cw + cw / 2, cy0 = Math.floor(pi / cols) * ch + ch / 2 - 6;
@@ -305,7 +320,9 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
         const ta = ((-90 + (ti * 360) / ts.length) * Math.PI) / 180;
         target(x, sx + ring * Math.cos(ta), sy + ring * 0.82 * Math.sin(ta), ti);
       });
-      els.push(at(div().id(`mp-pm-${ns}-s-${s.id}`).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC("station")).w(46).h(43)), sx, sy, 46, 43));
+      const built = sr.state === "done" || s.status === "done";
+      const [fw, fh] = built ? [46, 43] : [64, 48];
+      els.push(at(div().id(`mp-pm-${ns}-s-${s.id}`).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
       els.push(at(h_flex().justify_center().child(h_flex().max_w(190).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(scolor))
         .child(div().truncate().text_size(T.text.xs).text_color("#c9d3e0").child(s.title))
@@ -328,7 +345,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
       els.push(at(div().rounded_full().border_2().border_color(BLK).bg(`${BLK}40`).loop("opacity", { from: 0.5, to: 1, period: 1100 }), tx, ty, 52, 46));
       els.push(at(div().id(`mp-pm-${ns}-h-${i}`).cursor_pointer().tooltip(`${x.title}\nBlocked: held by firstmate for your call (${p.name})\nClick to open Decisions`)
         .on_click(() => setShared("mp.view", { kind: "decisions", slug: p.slug }))
-        .child(image(PIC("enemy-0")).w(34).h(29)), tx, ty, 34, 29));
+        .child(image(PIC(itemPic(`${p.slug}:${x.id}`))).w(44).h(33)), tx, ty, 44, 33));
       els.push(at(h_flex().rounded_full().items_center().justify_center().bg(BLK).text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!"), tx + 19, ty - 15, 16, 16));
       els.push(at(h_flex().justify_center().child(div().max_w(step - 12).truncate().px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").text_size(T.text.xs).text_color("#ffd6ec").child(x.title)), tx, ty + 36, step - 8, 18));
     });
@@ -337,12 +354,14 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
   const legendItem = (pic, w, h, label) => h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(image(PIC(pic)).w(w).h(h)).child(label);
   const legend = h_flex().gap(T.sp.lg).items_center().flex_wrap()
     .child(legendItem("planet", 30, 21, name("epic")))
-    .child(legendItem("station", 22, 21, name("feature")))
-    .child(legendItem("enemy-1", 28, 20, "Target not reached"))
+    .child(legendItem("feature-0", 32, 24, `${name("feature")} not finished`))
+    .child(legendItem("station", 22, 21, `${name("feature")} finished`))
+    .child(legendItem("task-0", 32, 24, "Target not reached"))
+    .child(legendItem("item-3", 24, 18, `${name("item")} still open`))
     .child(legendItem("dogfight", 34, 25, "Under attack"))
     .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted)
       .child(div().relative().w(30).h(24).child(div().absolute().left(0).top(0).w(30).h(24).rounded_full().border_2().border_color(BLK).bg(`${BLK}40`))
-        .child(div().absolute().left(2).top(2).child(image(PIC("enemy-0")).w(26).h(20))))
+        .child(div().absolute().left(2).top(2).child(image(PIC("task-1")).w(26).h(20))))
       .child("Blocked: waiting on you"))
     .child(legendItem("debris", 24, 21, "Destroyed (done)"));
 
