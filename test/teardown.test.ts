@@ -248,7 +248,7 @@ describe("teardown against a fake core and real berths", () => {
     const repo = await sampleRepo();
     const { berth } = getBerth(repo, TASK, { home: base });
     await reportFrom(berth.path, "done", "built it");
-    const core = fakeCore([term()]);
+    const core = fakeCore([term({ cwd: berth.path })]);
     const attempt = () =>
       teardownTask(core.client, { task: TASK, repo }, OPTS).catch(
         (x: unknown) => x as TeardownError,
@@ -304,7 +304,7 @@ describe("teardown against a fake core and real berths", () => {
     await reportFrom(berth.path, "working", "starting");
     await reportFrom(berth.path, "done", "all finished");
     const r = await teardownTask(
-      fakeCore([term()]).client,
+      fakeCore([term({ cwd: berth.path })]).client,
       { task: TASK, repo },
       OPTS,
     );
@@ -414,7 +414,12 @@ describe("teardown against a fake core and real berths", () => {
     const { berth } = getBerth(repo, TASK, { home: base });
     await reportFrom(berth.path, "done", "ok");
     const core = fakeCore([
-      term({ state: "finished", reason: "server_stop", exit_code: 1 }),
+      term({
+        cwd: berth.path,
+        state: "finished",
+        reason: "server_stop",
+        exit_code: 1,
+      }),
     ]);
     const r = await teardownTask(core.client, { task: TASK, repo }, OPTS);
     expect(r.closed).toEqual(["t1"]);
@@ -560,6 +565,41 @@ describe("recover lists only this repo's tasks (ticket 24)", () => {
       [TASK, ["t2"]],
       ["Y1", ["t3"]],
     ]);
+  });
+});
+
+describe("teardown closes only this repo's agent (ticket 30)", () => {
+  test("a same-numbered task's agent in another repo, or on another machine, is left running and not mentioned", async () => {
+    const repo = await sampleRepo();
+    const other = await sampleRepo();
+    const { berth } = getBerth(repo, TASK, { home: base });
+    const { berth: theirs } = getBerth(other, TASK, { home: base });
+    await reportFrom(berth.path, "done", "ok");
+    await reportFrom(theirs.path, "working", "still going");
+    const core = fakeCore([
+      term({ address: "t1", cwd: berth.path }),
+      term({ address: "t2", cwd: theirs.path }),
+      term({ address: "mac/t1", cwd: berth.path }),
+    ]);
+    const r = await teardownTask(core.client, { task: TASK, repo }, OPTS);
+    expect(r.closed).toEqual(["t1"]);
+    expect(JSON.stringify(r)).not.toContain("t2");
+    expect(core.left().map((t) => [t.address, t.state])).toEqual([
+      ["t2", "live"],
+      ["mac/t1", "live"],
+    ]);
+    // the other repo's berth is untouched too
+    expect(listBerths(other)).toHaveLength(1);
+  });
+
+  test("with only another repo's agent for the number, teardown here is a no-op", async () => {
+    const repo = await sampleRepo();
+    const other = await sampleRepo();
+    const { berth: theirs } = getBerth(other, TASK, { home: base });
+    const core = fakeCore([term({ address: "t2", cwd: theirs.path })]);
+    const r = await teardownTask(core.client, { task: TASK, repo }, OPTS);
+    expect(r.action).toBe("nothing");
+    expect(core.left()[0]?.state).toBe("live");
   });
 });
 
