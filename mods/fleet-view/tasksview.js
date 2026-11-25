@@ -1,38 +1,52 @@
-// The tasks page (tickets 17-19): every registered repo's tasks with their state in plain words.
-// Every piece of data comes from fleetctl's JSON output (tasksmodel.js turns it into rows); the page keeps
-// only the last answer and reads fleetctl again every few seconds while it is on screen.
+// The tasks page (tickets 17-19): every registered repo's tasks and every running agent, each with its state
+// in plain words. Every piece of data comes from fleetctl's JSON output (tasksmodel.js turns it into rows); the
+// page keeps only the last answer and reads fleetctl again every few seconds while it is on screen.
 // When fleetctl cannot be read it shows why, in plain words, instead of a list, and recovers at its next read.
-// View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the activity bar or the palette ("Tasks").
+// Clicking an agent opens its terminal. View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the
+// activity bar or the palette ("Tasks").
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, BAD } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD } from "./lib.js";
 import { loadPage, taskRows } from "./tasksmodel.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
 
-const S = (globalThis.__fvTasksPage ??= { at: 0, loading: 0, tickAt: 0, repos: [], tasks: [], error: null });
+const S = (globalThis.__fvTasksPage ??= { at: 0, loading: 0, tickAt: 0, repos: [], tasks: [], agents: [], error: null, agentsError: null });
 
-const run = (args) => execFleetctl(args, { timeout: 30000 });
+const read = (args) => execFleetctl(args, { timeout: 30000 });
 
-/** The page's last answer: { at, repos, tasks, error }. */
+/** The page's last answer: { at, repos, tasks, agents, error, agentsError }. */
 export const tasksPage = () => S;
 
 /** Reads fleetctl once and keeps the answer. */
 export async function refreshTasksPage() {
   S.loading = Date.now();
   try {
-    const page = await loadPage(run, { bin: hpCmd() });
+    const page = await loadPage(read, { bin: hpCmd() });
     S.repos = page.repos;
     S.tasks = taskRows(page.repos);
+    S.agents = page.agents;
     S.error = page.error;
+    S.agentsError = page.agentsError;
   } finally {
     S.loading = 0;
     S.at = Date.now();
   }
   return S;
 }
+
+/** Opens an agent's terminal: focuses it and brings the terminals to the centre, whatever page was shown before. */
+export function openAgentTerminal(address) {
+  run("agent.focus", { terminal: address });
+  showCenter("mp-terms");
+}
+
+const heading = (t, id, text) =>
+  div().id(id).pt(T.sp.md).text_size(T.text.sm).font_medium().text_color(t.foreground).child(text);
+const line = (t, id, color, text) => div().id(id).text_size(T.text.xs).text_color(color).child(text);
 
 export function tasksView(ws, t, cx, now = Date.now()) {
   // A read when the answer is old (one at a time), and a redraw a few seconds on, so a change shows by itself.
@@ -43,19 +57,31 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     cx.timer.after(REFRESH_MS, (cx2) => { try { cx2.notify(); } catch {} });
   }
   const root = v_flex().id("mp-tasks").gap(2).w_full().child(
-    div().id("mp-tasks-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Tasks"),
+    div().id("mp-tasks-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Tasks and agents"),
   );
   if (S.error) {
     root.child(div().id("mp-tasks-err").text_size(T.text.sm).text_color(BAD).child(S.error));
     return root;
   }
   if (!S.at) return root.child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading fleetctl…"));
-  if (!S.repos.length) root.child(div().id("mp-tasks-norepo").text_size(T.text.sm).text_color(t.dim).child("No repos are registered (fleetctl spacedock ls lists none)."));
+
+  root.child(heading(t, "mp-tasks-agents", "Running agents"));
+  if (S.agentsError) root.child(line(t, "mp-tasks-agents-err", BAD, S.agentsError));
+  else if (!S.agents.length) root.child(line(t, "mp-tasks-agents-none", t.dim, "No agent is running"));
+  for (const a of S.agents)
+    root.child(h_flex().id(`mp-tasks-agent-${a.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
+      .cursor_pointer().hover((s) => s.opacity(0.8))
+      .on_click((_e, cx2) => { openAgentTerminal(a.address); cx2.notify(); })
+      .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(a.task ?? "no task"))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(a.title ? `${a.title} · ${a.name}` : a.name))
+      .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
+
+  if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No repos are registered (fleetctl spacedock ls lists none)."));
   for (const r of S.repos) {
-    root.child(div().id(`mp-tasks-repo-${r.name}`).pt(T.sp.md).text_size(T.text.sm).font_medium().text_color(t.foreground).child(r.name));
-    if (r.error) { root.child(div().id(`mp-tasks-repoerr-${r.name}`).text_size(T.text.xs).text_color(BAD).child(r.error)); continue; }
+    root.child(heading(t, `mp-tasks-repo-${r.name}`, `Tasks in ${r.name}`));
+    if (r.error) { root.child(line(t, `mp-tasks-repoerr-${r.name}`, BAD, r.error)); continue; }
     const rows = S.tasks.filter((x) => x.repo === r.name);
-    if (!rows.length) root.child(div().id(`mp-tasks-none-${r.name}`).text_size(T.text.xs).text_color(t.dim).child("No tasks"));
+    if (!rows.length) root.child(line(t, `mp-tasks-none-${r.name}`, t.dim, "No tasks"));
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))

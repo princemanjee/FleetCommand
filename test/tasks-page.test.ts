@@ -21,8 +21,10 @@ import {
   type ExecResult,
   resetReadTextFileHandler,
   resetSharedStore,
+  runCalls,
   setExecHandler,
   setReadTextFileHandler,
+  sharedStore,
 } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
@@ -148,6 +150,52 @@ describe("a plain error instead of an empty list (ticket 18)", () => {
   });
 });
 
+describe("running agents with their task and state (ticket 19)", () => {
+  let model: Mod;
+  beforeAll(async () => {
+    model = await load("tasksmodel.js");
+  });
+
+  it("names every agent state the way the owner reads it", () => {
+    const w = (state: string) => model.agentState(state);
+    expect(w("working")).toBe("working");
+    expect(w("idle")).toBe("waiting");
+    expect(w("blocked")).toBe("waiting on you");
+    expect(w("review")).toBe("ready for you");
+    expect(w("starting")).toBe("starting");
+    expect(w("error")).toBe("stopped with an error");
+  });
+
+  it("finds each agent's task by its terminal name, leaves out ended agents, and prefers a task fleetctl names", () => {
+    const repos = [
+      {
+        name: "app",
+        path: "/r/app",
+        tasks: [
+          { id: "P1.SS1.SH1.T1", title: "one", status: "doing" },
+          { id: "P1.SS1.SH1.T2", title: "two", status: "review" },
+        ],
+      },
+    ];
+    const rows = model.agentRows(
+      [
+        { address: "a", name: "cmd-p1.ss1.sh1.t1", state: "working" },
+        { address: "b", name: "x", task: "P1.SS1.SH1.T2", state: "idle" },
+        { address: "c", name: "cmd-p1.ss1.sh1.t2", state: "exited" },
+        { address: "d", name: "helper", state: "blocked" },
+      ],
+      repos,
+    );
+    expect(
+      rows.map((r: Mod) => [r.address, r.repo, r.task, r.title, r.state]),
+    ).toEqual([
+      ["a", "app", "P1.SS1.SH1.T1", "one", "working"],
+      ["b", "app", "P1.SS1.SH1.T2", "two", "waiting"],
+      ["d", null, null, "", "waiting on you"],
+    ]);
+  });
+});
+
 describe("the page against the stand-in Herdr and the real fleetctl", () => {
   let base: string;
   let home: string;
@@ -177,8 +225,15 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
       throw new Error(`fleetctl ${args.join(" ")}: ${r.stderr}`);
     return r.stdout.trim();
   };
-  // What the page answers to: the real fleetctl.
-  const answer = async (_cmd: string, args: string[] = []) => fleetctl(args);
+  // What the page answers to: the real fleetctl. `agent ls` needs a running core, which this test never
+  // starts: while `agents` is null the real fleetctl answers it (and says no core is running), otherwise
+  // the stand-in answers with these rows in `fleetctl agent ls --json`'s shape.
+  let agents: unknown[] | null = null;
+  const answer = async (_cmd: string, args: string[] = []) => {
+    if (agents !== null && args[0] === "agent" && args[1] === "ls")
+      return { code: 0, stdout: JSON.stringify(agents), stderr: "" };
+    return fleetctl(args);
+  };
   // A stand-in for the window's context: spawn runs at once, timers are recorded.
   const timers: number[] = [];
   const spawned: unknown[] = [];
@@ -332,5 +387,98 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
     expect(view.tasksPage().tasks.map((r: Mod) => r.id)).toEqual(
       tasksOf().map((t) => t.id),
     );
+  });
+
+  it("says plainly why no agents can be listed when no Herdr core is running", async () => {
+    agents = null;
+    await view.refreshTasksPage();
+    const page = view.tasksPage();
+    console.log(`  agents error: ${page.agentsError}`);
+    expect(page.agentsError).toContain("fleetctl agent ls failed");
+    expect(page.agentsError).toContain("no herdr-core is running");
+    expect(page.agents).toEqual([]);
+    // The tasks still show.
+    expect(page.tasks.length).toBe(4);
+  });
+
+  it("lists each running agent with its task and state, and a click opens its terminal every time", async () => {
+    const working = tasksOf()[1] as { id: string; title: string };
+    const name = `cmd-${working.id}`
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, "-");
+    agents = [
+      {
+        address: "w1:t7",
+        name,
+        class: "claude-code",
+        state: "working",
+        status: "working",
+        turn: 3,
+        cwd: repo,
+      },
+      {
+        address: "w1:t9",
+        name: "first-mate",
+        class: "claude-code",
+        state: "idle",
+        status: null,
+        turn: 0,
+        cwd: repo,
+      },
+      {
+        address: "w1:t2",
+        name: "cmd-old",
+        class: "claude-code",
+        state: "exited",
+        status: null,
+        turn: 1,
+        cwd: repo,
+      },
+    ];
+    await view.refreshTasksPage();
+    const page = view.tasksPage();
+    expect(page.agentsError).toBeNull();
+    expect(
+      page.agents.map((a: Mod) => [a.address, a.task, a.title, a.state]),
+    ).toEqual([
+      ["w1:t7", working.id, working.title, "working"],
+      ["w1:t9", null, "", "waiting"],
+    ]);
+    expect(() => view.tasksView({}, theme, cx)).not.toThrow();
+
+    const opened = () =>
+      runCalls.filter(
+        (c) =>
+          c.name === "agent.focus" ||
+          (c.name === "layout.select" &&
+            (c.args as { stack?: string }).stack === "mp-center"),
+      );
+    runCalls.length = 0;
+    view.openAgentTerminal(page.agents[0].address);
+    expect(opened()).toEqual([
+      { name: "agent.focus", args: { terminal: "w1:t7" } },
+      {
+        name: "layout.select",
+        args: { stack: "mp-center", child: "mp-terms" },
+      },
+    ]);
+    // Switch page and back: the page shows its view again, and a click opens the same terminal again.
+    const sidebar = await load("sidebar.js");
+    await sidebar.openMode("dash");
+    expect(sharedStore.get("mp.view")).toEqual({ kind: "dashboard" });
+    await sidebar.openMode("tasks-page");
+    expect(sharedStore.get("mp.view")).toEqual({ kind: "tasks-page" });
+    expect(sharedStore.get("mp.center")).toBe("mp-view");
+    await view.refreshTasksPage();
+    expect(() => view.tasksView({}, theme, cx)).not.toThrow();
+    runCalls.length = 0;
+    view.openAgentTerminal(view.tasksPage().agents[0].address);
+    expect(opened()).toEqual([
+      { name: "agent.focus", args: { terminal: "w1:t7" } },
+      {
+        name: "layout.select",
+        args: { stack: "mp-center", child: "mp-terms" },
+      },
+    ]);
   });
 });
