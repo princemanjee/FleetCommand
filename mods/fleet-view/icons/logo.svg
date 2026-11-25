@@ -1,1 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 1.6 20.4 22.2 12 17.4 3.6 22.2Z" fill="#e8b84a" stroke="#5a4412" stroke-width="1.1" stroke-linejoin="round"/><path d="M12 6.4 15.6 16.3 12 14.3 8.4 16.3Z" fill="#1b2440"/><circle cx="12" cy="11.6" r="1.25" fill="#e8b84a"/></svg>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="-7 0 299 299">
+  <defs>
+    <linearGradient id="circle-color-1" gradientTransform="rotate(25 0.5 0.5)">
+      <stop offset="000%" stop-color="#76580c"/>
+      <stop offset="058%" stop-color="#ecce4e"/>
+      <stop offset="100%" stop-color="#846a41"/>
+    </linearGradient>
+    <radialGradient id="circle-color-2">
+      <stop offset="026%" stop-color="#7c5b0b"/>
+      <stop offset="043%" stop-color="#bc9734"/>
+      <stop offset="058%" stop-color="#fcd35e"/>
+      <stop offset="076%" stop-color="#fffdf0"/>
+      <stop offset="100%" stop-color="#fcde8c"/>
+    </radialGradient>
+    <radialGradient id="circle-color-3" cx="60%" cy="60%">
+      <stop offset="008%" stop-color="#2c2c2c"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </radialGradient>
+    <radialGradient id="dark-fill">
+      <stop offset="027%" stop-color="#171717"/>
+      <stop offset="100%" stop-color="#202020"/>
+    </radialGradient>
+    <radialGradient id="gold-fill" r="350" gradientUnits="userSpaceOnUse">
+      <stop offset="013%" stop-color="#8f6a12"/>
+      <stop offset="032%" stop-color="#fce45e"/>
+      <stop offset="061%" stop-color="#fffdf0"/>
+      <stop offset="100%" stop-color="#fcfb8c"/>
+    </radialGradient>
+    <radialGradient id="gold-stroke">
+      <stop offset="000%" stop-color="#bb8d00"/>
+      <stop offset="057%" stop-color="#dab14a"/>
+      <stop offset="100%" stop-color="#ffe46f"/>
+    </radialGradient>
+    <linearGradient id="gold">
+      <stop offset="000%" stop-color="#0f0206"/>
+      <stop offset="035%" stop-color="#b1880a"/>
+      <stop offset="044%" stop-color="#dab14a"/>
+      <stop offset="052%" stop-color="#ffd633"/>
+      <stop offset="061%" stop-color="#ffe46f"/>
+      <stop offset="100%" stop-color="#fffad9"/>
+    </linearGradient>
+    <linearGradient id="gold-1" gradientTransform="rotate(90 0.5 0.5)">
+      <stop offset="015%" stop-color="#fff6d6"/>
+      <stop offset="027%" stop-color="#ffce40"/>
+      <stop offset="053%" stop-color="#bb8b17"/>
+      <stop offset="100%" stop-color="#ccaa63"/>
+    </linearGradient>
+    <linearGradient href="#gold" id="gold-2" x1="14%" x2="63%" gradientTransform="rotate(93.5 0.5 0.5)"/>
+    <linearGradient href="#gold" id="gold-3" x1="60%" x2="14%" gradientTransform="rotate(90 0.5 0.5)"/>
+    <linearGradient href="#gold" id="gold-4" x1="-100%" x2="100%"/>
+    <linearGradient href="#gold" id="gold-5" x1="91%" x2="-30%" gradientTransform="rotate(90 0.5 0.5)"/>
+    <linearGradient href="#gold" id="gold-6" x1="100%" x2="0%"/>
+    <linearGradient href="#gold" id="gold-7" x1="45%" x2="197%" spreadMethod="reflect"/>
+    <linearGradient href="#gold" id="gold-8" x1="200%" x2="-20%" gradientTransform="rotate(90 0.5 0.5)"/>
+    <path id="delta" stroke="url(#gold-stroke)" stroke-width="1.6" stroke-linejoin="round" d="m 0 0 c -36 52 -49 104 -51 162 12 -12 50 -58 64 -61 9 -2 19 13 36 49 -2 -51 -22 -116 -49 -150 z"/>
+    <use href="#delta" id="delta-1" transform="rotate(111 -23 178) scale(0.21)"/>
+    <use href="#delta" id="delta-2" transform="rotate(129 -10 149) scale(0.23)"/>
+    <use href="#delta" id="delta-3" transform="rotate(158 10 119) scale(0.25)"/>
+    <use href="#delta" id="delta-4" transform="rotate(181 23 93) scale(0.26)"/>
+    <use href="#delta" id="delta-5" transform="rotate(207 37 68) scale(0.27)"/>
+    <use href="#delta" id="delta-6" transform="rotate(223 49 43) scale(0.28)"/>
+    <g id="delta-row-1">
+      <use href="#delta-1"/>
+      <use href="#delta-1" transform="translate(142 149.5) scale(-1 1) translate(-142 -149.5)"/>
+    </g>
+    <g id="delta-row-2">
+      <use href="#delta-2"/>
+      <use href="#delta-2" transform="translate(142 149.5) scale(-1 1) translate(-142 -149.5)"/>
+    </g>
+    <g id="delta-row-3">
+      <use href="#delta-3"/>
+      <use href="#delta-3" transform="translate(142 149.5) scale(-1 1) translate(-142 -149.5)"/>
+    </g>
+    <g id="delta-row-4">
+      <use href="#delta-4"/>
+      <use href="#delta-4" transform="translate(142 149.5) scale(-1 1) translate(-142 -149.5)"/>
+    </g>
+    <g id="delta-row-5">
+      <use href="#delta-5"/>
+      <use href="#delta-5" transform="translate(142 149.5) scale(-1 1) translate(-142 -149.5)"/>
+    </g>
+    <g id="delta-row-6">
+      <use href="#delta-6"/>
+      <use href="#delta-6" transform="translate(142 149.5) scale(-1 1) translate(-142 -149.5)"/>
+    </g>
+    <path id="main-delta" d="m 109.48762 -82.61384 c 8.18932 10.110669 16.00904 20.520687 23.43831 31.202281 9.77788 14.058363 18.87918 28.587273 27.26186 43.5196283 v 219.429 c -3.64496 0.0361 -7.28629 0.42921 -10.85496 1.17192 -8.12367 1.69069 -15.77445 5.16664 -23.03693 9.18022 -9.55564 5.28089 -18.55469 11.52548 -27.162006 18.24204 -12.955124 10.1093 -25.042422 21.29643 -36.56107 33.01624 -18.562426 18.8866 -35.68013 39.18538 -51.278186 60.58556 -10.8989854 14.95316 -21.0583187 30.44541 -30.428441 46.40115 0.762206 -18.57723 1.878747 -37.13993 3.34881 -55.67458 1.95712 -24.67551 4.541219 -49.30402 7.9387094 -73.82275 5.753 -41.52 13.841 -82.721 24.361 -123.296 5.504 -21.226 11.673 -42.282 18.665 -63.064 6.327 -18.805 13.328 -37.386 21.174 -55.609 5.98 -13.89 12.455 -27.578 19.764 -40.818 7.478284 -13.547013 15.823343 -26.611931 24.888546 -39.1526 2.76092 -3.819418 5.58872 -7.590496 8.48165 -11.310922 z"/>
+    <filter id="main-delta-filter">
+      <feTurbulence baseFrequency="10 0"/>
+      <feComposite in="SourceGraphic" operator="arithmetic" k1="1.8"/>
+      <feBlend in2="SourceGraphic"/>
+    </filter>
+  </defs>
+  <circle fill="url(#circle-color-1)" cx="142" cy="157" r="125"/>
+  <circle fill="url(#circle-color-2)" cx="142" cy="157" r="122"/>
+  <circle fill="url(#circle-color-3)" cx="142" cy="157" r="117"/>
+  <g fill="url(#gold-fill)">
+    <use href="#delta-row-1"/>
+    <use href="#delta-row-2"/>
+    <use href="#delta-row-3"/>
+    <use href="#delta-row-4"/>
+    <use href="#delta-row-5"/>
+    <use href="#delta-row-6"/>
+  </g>
+  <g transform="translate(83.387 66.116) scale(0.53458)">
+    <use href="#main-delta" fill="#fff554" filter="url(#main-delta-filter)"/>
+    <use href="#main-delta" opacity="85%" fill="url(#gold-1)"/>
+    <path fill="url(#gold-2)" d="m 232.847 315.252 a 399 399 0 0 0 -16.55 -33.16 c -6.742 -12.069 -14.106 -23.777 -21.465 -35.479 -4.861 -7.729 -9.95 -15.696 -17.569 -20.73 a 32.3 32.3 0 0 0 -11.982 -4.81 v -213.736 a 576 576 0 0 1 34.859 84.785 c 12.338 38.472 20.602 78.19 25.849 118.25 a 810 810 0 0 1 6.858 104.879 z"/>
+    <path fill="url(#gold-3)" d="m 200.14 92.123 c 12.338 38.472 20.602 78.19 25.849 118.25 a 810 810 0 0 1 6.858 104.879 l 4.5 18.85 a 653 653 0 0 0 -0.465 -81.18 c -2.32 -34.09 -7.318 -67.983 -14.593 -101.368 -4.914 -22.547 -10.868 -44.876 -18.178 -66.764 -6.38 -19.104 -13.788 -37.859 -22.013 -56.243 -3.345 -7.478 -6.828 -14.899 -10.694 -22.12 a 233 233 0 0 0 -9.09 -15.512 l -2.126 1.193 5.093 15.23 a 576 576 0 0 1 34.859 84.785 z"/>
+    <path fill="url(#gold-4)" d="m 160.188 -12.24 v -13.29 a 432.3 432.3 0 0 0 -51.013 -69.504 l 0.313 12.421 a 534 534 0 0 1 50.7 74.722 z"/>
+    <path fill="url(#gold-5)" d="m 109.175 -95.035 a 437 437 0 0 0 -48.063 71.68 c -17.512 32.7 -30.796 67.527 -41.795 102.952 -12.707 40.933 -22.419 82.763 -29.944 124.955 -5.175 29.013 -9.321 58.21 -12.369 87.522 -1.475 14.197 -2.694 28.426 -3.263 42.688 -0.57 14.287 -0.49 28.591 -0.394 42.89 q 0.087 12.994 0.19 25.99 l 7.33 -23.508 c 0.761 -18.577 1.878 -37.14 3.348 -55.674 1.957 -24.676 4.541 -49.304 7.939 -73.823 5.753 -41.52 13.84 -82.721 24.361 -123.296 5.504 -21.226 11.673 -42.282 18.665 -63.065 6.326 -18.804 13.327 -37.385 21.173 -55.608 5.98 -13.89 12.457 -27.578 19.764 -40.818 7.479 -13.547 15.824 -26.612 24.889 -39.153 q 4.141 -5.73 8.482 -11.31 z"/>
+    <path fill="url(#gold-6)" d="m -26.463 403.642 a 1214 1214 0 0 1 43.81 -63.44 c 9.114 -12.34 18.467 -24.516 28.455 -36.16 a 427.8 427.8 0 0 1 64.823 -61.29 152 152 0 0 1 14.916 -10.772 c 5.84 -3.7 11.986 -7.021 18.606 -9.012 a 51 51 0 0 1 21.276 -1.718 l -5.235 -9.713 c -3.645 0.036 -7.286 0.43 -10.855 1.172 -8.123 1.69 -15.774 5.167 -23.037 9.18 -9.555 5.281 -18.554 11.526 -27.162 18.243 -12.955 10.109 -25.042 21.296 -36.56 33.016 -18.563 18.886 -35.681 39.185 -51.279 60.585 a 562 562 0 0 0 -30.428 46.401 z"/>
+    <path fill="url(#gold-7)" d="m 110.832 250.281 a 404 404 0 0 1 21.591 -13.494 c 4.87 -2.834 9.84 -5.585 15.207 -7.303 5.366 -1.719 11.203 -2.36 16.651 -0.923 6.056 1.598 11.226 5.654 15.275 10.433 s 7.11 10.296 10.251 15.715 c 8.699 15.009 18.192 29.54 27.237 44.343 a 863 863 0 0 1 20.302 35.05 l -4.499 -18.85 a 399 399 0 0 0 -16.55 -33.16 c -6.742 -12.069 -14.106 -23.777 -21.465 -35.479 -4.861 -7.729 -9.95 -15.696 -17.569 -20.73 a 32.3 32.3 0 0 0 -11.982 -4.81 53.65 53.65 0 0 0 -21.134 1.777 c -6.597 1.922 -12.767 5.1 -18.606 8.722 a 131 131 0 0 0 -17.618 13.096 z"/>
+    <path fill="url(#gold-8)" d="m 160.188 -25.531 v 237.068 l 5.093 9.535 v -213.881 l 2.694 -6.92 z"/>
+  </g>
+  <path fill="url(#dark-fill)" stroke="url(#gold-stroke)" stroke-width="0.4" stroke-linejoin="round" d="m 144.5 44 l 6 86 10 0 -10 8 1 10 -7 -6 -7 6 1 -10 -10 -8 10 0 6 -86 z"/>
+</svg>
