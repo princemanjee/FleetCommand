@@ -13,3 +13,5 @@
 ## Try it (the owner runs these)
 
 1. On the PC, run `bun run test`: it finishes with a pass/fail count and no crash.
+
+- 2026-11-25 (supervisor): the order-dependent failure is fixed (the colors test now restores `process.env` in place) and merged. The crash is not: the worker's two full runs finished, but the supervisor's next full run on the PC (`bun run test`, Bun 1.4.2) ended with "panic(main thread): Segmentation fault at address 0xFFFFFFFFFFFFFFFF", no failing test named. Still open: find the trigger or run the files so the runner cannot crash.
