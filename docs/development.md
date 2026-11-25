@@ -42,7 +42,7 @@ All build from any of the three systems with the one command. The version is imp
 
 ## Verifying both Sectors
 
-No hosted runs: GitHub holds the repository only, and nothing is built or tested there. All verification runs on the Fleet Admiral's own machines.
+No hosted runs: GitHub holds the repository only, and nothing is built or tested there. All verification runs on the owner's own machines.
 
 Local: `bun run verify:sectors` runs `bun install && bun run check` here and, through herdr-core (`hc exec --on`), on the paired Sector, then prints one `windows: pass|fail` line and one `macos: pass|fail` line and exits non-zero if either fails. It detects which side it is on, so the same command works from either Sector. Give it the paired machine (name from `hc machine ls`) and the repository path there with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to the untracked `.verify-sectors.json`. The paired Sector needs a copy of this repository and Bun.
 
@@ -159,7 +159,7 @@ The watcher classifies `ship.status` records with the same wake rules as Command
 
 The check (`test/ship.test.ts`) runs in throwaway repositories, the same command in PowerShell and zsh: `bun test --timeout 120000 test/ship.test.ts`.
 
-`fleetctl ship signoff <sprint-id> <words>` records the Fleet Admiral's merge word, with the Ship branch's commit it covers, as a `ship.signoff` ledger record. `fleetctl ship land <sprint-id>` (code in `src/ship-land.ts`, check `test/ship-land.test.ts`) lands local-only work: it refuses without a sign-off, or when the branch has changed since it. When the default branch has moved, it merges the default branch into the Ship's branch first with no checkout (`git merge-tree` and `git commit-tree`), so the landing is a fast-forward; a conflict, or a Ship branch checked out somewhere, stops it with nothing changed. It then runs `git merge --ff-only` on the Planetary Surface when the default branch is checked out there, which git refuses without changing anything if an uncommitted edit would be overwritten (the files are reported and the Ship branch is put back); otherwise it moves the branch with `git update-ref` and its old value checked. It never resets, stashes, checks out or moves a checked-out branch behind a working tree. It then records `ship.land` and moves the Ship to done. A second run changes nothing. The check is `bun test --timeout 120000 test/ship-land.test.ts`.
+`fleetctl ship signoff <sprint-id> <words>` records the owner's merge word, with the Ship branch's commit it covers, as a `ship.signoff` ledger record. `fleetctl ship land <sprint-id>` (code in `src/ship-land.ts`, check `test/ship-land.test.ts`) lands local-only work: it refuses without a sign-off, or when the branch has changed since it. When the default branch has moved, it merges the default branch into the Ship's branch first with no checkout (`git merge-tree` and `git commit-tree`), so the landing is a fast-forward; a conflict, or a Ship branch checked out somewhere, stops it with nothing changed. It then runs `git merge --ff-only` on the Planetary Surface when the default branch is checked out there, which git refuses without changing anything if an uncommitted edit would be overwritten (the files are reported and the Ship branch is put back); otherwise it moves the branch with `git update-ref` and its old value checked. It never resets, stashes, checks out or moves a checked-out branch behind a working tree. It then records `ship.land` and moves the Ship to done. A second run changes nothing. The check is `bun test --timeout 120000 test/ship-land.test.ts`.
 
 ## Captain for a big Ship
 
@@ -384,7 +384,7 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 
 ## The phase 1 gate
 
-`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (18 of 18 steps)` or `gate 1: FAIL (n of 18 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the Fleet Admiral would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
+`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (18 of 18 steps)` or `gate 1: FAIL (n of 18 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the owner would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
 
 | Step | What it checks |
 | --- | --- |
@@ -409,7 +409,7 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 
 After every step except `core` and `events`, `git status --porcelain` must be empty on the Planetary Surface (the sample repository's own working tree); a step that leaves anything there fails with what it left. A failing step makes the steps that depend on it fail with `not run, <step> failed`, and whatever was dispatched is torn down (forced) before the core is stopped.
 
-By default the Commander is a stand-in harness built into the program (`fleetctl dev harness`: idle at once, working for four seconds after each line it is sent, then done), so a gate run costs no model tokens. `--class claude-code` launches the real harness with its cheapest model and the trivial task instead (about a quarter of a minute more); that run ignores a `.remember/` folder at the repository root, which the Fleet Admiral's own Claude Code hooks can write there.
+By default the Commander is a stand-in harness built into the program (`fleetctl dev harness`: idle at once, working for four seconds after each line it is sent, then done), so a gate run costs no model tokens. `--class claude-code` launches the real harness with its cheapest model and the trivial task instead (about a quarter of a minute more); that run ignores a `.remember/` folder at the repository root, which the owner's own Claude Code hooks can write there.
 
 The check (`test/dev-gate.test.ts`) runs the whole gate and expects every step, `events` included, to pass and the gate to exit 0; it skips where there is no `hc`. It is the same command in PowerShell and zsh: `bun test --timeout 600000 test/dev-gate.test.ts`. The gate itself, the same on both systems: `bun run fleetctl dev gate 1`.
 
@@ -466,12 +466,12 @@ The check is `bun test test/watch.test.ts`, the same in PowerShell and zsh. It s
 
 ## Held tasks
 
-Plan task 54. A decision is a task held for the Fleet Admiral (`src/hold.ts`). A hold is a plan task with a `hold` object (`origin`, `prompt`, `options` with the recommended one first, `reasons`, `state`, and once answered the `answer`); it sits under the origin's Ship, is `blocked` while open and `done` once answered, and its id is `<origin>.D<n>`.
+Plan task 54. A decision is a task held for the owner (`src/hold.ts`). A hold is a plan task with a `hold` object (`origin`, `prompt`, `options` with the recommended one first, `reasons`, `state`, and once answered the `answer`); it sits under the origin's Ship, is `blocked` while open and `done` once answered, and its id is `<origin>.D<n>`.
 
 | Command | Does |
 |---|---|
-| `fleetctl hold <task> --prompt <q> --option <text> [--option ...] --reasons <why the first is recommended>` | Hold the task for the Fleet Admiral. |
-| `fleetctl hold answer <id> --option <text\|number> --words <words>` | Store the option chosen and the Fleet Admiral's exact words (kept byte for byte) and release the hold. |
+| `fleetctl hold <task> --prompt <q> --option <text> [--option ...] --reasons <why the first is recommended>` | Hold the task for the owner. |
+| `fleetctl hold answer <id> --option <text\|number> --words <words>` | Store the option chosen and the owner's exact words (kept byte for byte) and release the hold. |
 | `fleetctl hold defer <id> --until <YYYY-MM-DD>` | Put the question off to a date. A deferred hold still gates its origin. |
 | `fleetctl hold list [--json]` | The open holds of the repository. |
 | `fleetctl bearings [--json\|--schema] [--root <path>]` | The open holds under `decisions`, by spacedock (every registered spacedock, or the one `--root` names), each with the work it gates. A deferred hold shows as `deferred` with its date until that day, then as `open`. |
@@ -619,10 +619,10 @@ The check is `bun test --timeout 120000 test/hq.test.ts`, the same in PowerShell
 
 ## Pull request verification and approved merge
 
-Nothing is checked on GitHub and nothing is read from it (the Fleet Admiral's rule of 2026-11-19). The code is `src/pr-verify.ts`.
+Nothing is checked on GitHub and nothing is read from it (the owner's rule of 2026-11-19). The code is `src/pr-verify.ts`.
 
 - **Verification.** The watcher (`fleetctl watch`, every 60 s, in the background, no model) runs the charter's `verify.check` on the head commit of each open pull request (a task or Ship with a stored `pr`, head = its branch tip) on Windows and on macOS, with the two-Sector runner's pieces from `src/verify-sectors.ts` (`.verify-sectors.json` names the paired machine). The local side checks the commit out in a temporary worktree; the paired side runs `git fetch origin` and a detached checkout of the commit first. Each machine gets one `pr.verify` ledger record with `result` `pass`, `fail` or `not-run`. A machine that cannot be reached, has no paired-machine file, or cannot start the check is `not-run`, never a pass; it is tried again on the next pass and a repeated `not-run` writes nothing. A spacedock without `verify.check` is skipped. `fleetctl pr verify (--task <id> | --ship <id>)` does the same pass once.
-- **Approval.** `fleetctl pr approve (--task <id> | --ship <id>)` records a `pr.approve` record for the pull request. Run it only on the Fleet Admiral's word.
+- **Approval.** `fleetctl pr approve (--task <id> | --ship <id>)` records a `pr.approve` record for the pull request. Run it only on the owner's word.
 - **Merge.** `fleetctl pr merge (--task <id> | --ship <id>) [--root <path>]` merges only when the ledger holds a latest result of `pass` on both machines for the branch's current head commit and an approval for that pull request. Otherwise it exits 1 and names what is missing; a new commit on the branch needs a new pass. It then runs `gh pr merge <url> --match-head-commit <head>` with the flag for `merge.policy` (`--rebase`, `--squash` or `--merge`), records `pr.merge` and queues a wake for the First Mate.
 
 The check (`bun test test/pr-verify.test.ts`, the same in PowerShell and zsh) runs against scratch repositories with a stubbed runner, a stubbed paired machine and a fake `gh`. The machine it runs on is the local Sector and the stub answers for the other, so run it on Windows and on macOS.
@@ -686,7 +686,7 @@ The check is `bun test test/route.test.ts`, the same in PowerShell and zsh: a fa
 
 ## Memory Alpha
 
-Plan task 87. Memory Alpha is the one MemPalace archive for every fleet, held in the Sector the Fleet Admiral designates (`memory_alpha_sector` in the fleet settings; the Windows PC at first). Code: `src/memory-alpha.ts`, `src/memory-cli.ts`. FleetCommand only reads the archive's location and side files; it never writes, mines or rebuilds the archive.
+Plan task 87. Memory Alpha is the one MemPalace archive for every fleet, held in the Sector the owner designates (`memory_alpha_sector` in the fleet settings; the Windows PC at first). Code: `src/memory-alpha.ts`, `src/memory-cli.ts`. FleetCommand only reads the archive's location and side files; it never writes, mines or rebuilds the archive.
 
 - `fleetctl memory designate <sector>` records the designated Sector in this fleet's settings.
 - `fleetctl memory adopt [--archive <path>]` run on the designated Sector reads MemPalace's own settings (`MEMPALACE_PALACE_PATH`, then `palace_path` in `~/.mempalace/config.json`, then `~/.mempalace/palace`) and records that archive and its side files (`chroma.sqlite3`, `config.json`, `knowledge_graph.sqlite3` when present) in the settings under `memory_alpha`. It never starts a second archive: a missing folder is refused. From another Sector use `fleetctl --fleet <sector> memory adopt`, or `--archive` to record the path.
@@ -715,7 +715,7 @@ The check is `bun test test/memory-hooks.test.ts`, the same in PowerShell and zs
 
 ## Rank routes and key provisioning
 
-Plan task 83 (`src/route-sync.ts`). `fleetctl route sync [--dry-run] [--root <path>] [--url <address>] [--json]` makes StarFleet Command match the charter. For each of Captain, Commander and Lieutenant that has a route in the charter's `[routes]`, it creates one combo `fleet-<rank>` (a route may be one model or a comma-separated fallback chain). For each launched Ship it creates one API key per rank, `fleet-<sprint>-<rank>`, allowed only that rank's combo (`allowedModels`). The Vice Admiral calls no model and the First Mate's route is the Fleet Admiral's, so neither gets one. A rank with no route is reported and the command exits 1.
+Plan task 83 (`src/route-sync.ts`). `fleetctl route sync [--dry-run] [--root <path>] [--url <address>] [--json]` makes StarFleet Command match the charter. For each of Captain, Commander and Lieutenant that has a route in the charter's `[routes]`, it creates one combo `fleet-<rank>` (a route may be one model or a comma-separated fallback chain). For each launched Ship it creates one API key per rank, `fleet-<sprint>-<rank>`, allowed only that rank's combo (`allowedModels`). The Vice Admiral calls no model and the First Mate's route is the owner's, so neither gets one. A rank with no route is reported and the command exits 1.
 
 - The key value is returned once by the service and goes to the secret store under `starfleet-key-<sprint>-<rank>` (kind `key`), never to a file, label or ledger record. A key that exists in the service with no value in the store is reported (revoke it there and sync again).
 - Repeatable: it lists the combos and keys, changes only the difference (a combo with other models, a key allowed more than its combo) and a second sync, or `--dry-run`, prints `no changes`. `--dry-run` writes nothing, on the service or in the store.
@@ -771,7 +771,7 @@ The check is `bun test test/sitrep.test.ts` against a fake hub on a local port, 
 
 ## Messaging and mailbox
 
-`src/mailbox.ts` holds messages between agents. A message and an acknowledgement are ledger records (`message.say`, `message.ack`), so the ledger stays the one source of truth. Reads are served by a SQLite index at `.fleet/ledger/mailbox.sqlite` (the standard `node:sqlite` module, bundled with the runtime on both systems). The index is brought up to date from the ledger on every command and rebuilt from the ledger when the file is missing or of another version. The repository must be commissioned. The sender is `--from` or the `FLEET_AGENT` environment variable; `admiral` is the Fleet Admiral's own mailbox. This is separate from the steering inbox above.
+`src/mailbox.ts` holds messages between agents. A message and an acknowledgement are ledger records (`message.say`, `message.ack`), so the ledger stays the one source of truth. Reads are served by a SQLite index at `.fleet/ledger/mailbox.sqlite` (the standard `node:sqlite` module, bundled with the runtime on both systems). The index is brought up to date from the ledger on every command and rebuilt from the ledger when the file is missing or of another version. The repository must be commissioned. The sender is `--from` or the `FLEET_AGENT` environment variable; `admiral` is the owner's own mailbox. This is separate from the steering inbox above.
 
 | Command | What it does |
 | --- | --- |
@@ -779,7 +779,7 @@ The check is `bun test test/sitrep.test.ts` against a fake hub on a local port, 
 | `fleetctl thread <id> [--json]` | Every message of a thread, oldest first, each with its state (`new` or `acknowledged`). |
 | `fleetctl mailbox inbox <agent> [--unread] [--json]` | What the agent was sent, each message once, with its state. |
 | `fleetctl mailbox ack <agent> <message-id>...` | Acknowledge messages (a full id or a unique prefix) for their recipient. A second acknowledge succeeds and changes nothing; a message sent to someone else is refused. |
-| `fleetctl mailbox view [--json]` | The Fleet Admiral's view: unread mail for `admiral` and unread of total for every agent. |
+| `fleetctl mailbox view [--json]` | The owner's view: unread mail for `admiral` and unread of total for every agent. |
 
 The check is the same command in PowerShell and zsh: `bun test test/mailbox.test.ts` (two agents exchange a message; the recipient's inbox shows it once and then as acknowledged).
 
