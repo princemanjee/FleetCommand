@@ -26,6 +26,8 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { closeAgent } from "./adapters.ts";
 import {
   type Berth,
+  berthRootOf,
+  berthTaskOfWorktree,
   checkTaskName,
   inspectBerth,
   listBerths,
@@ -43,7 +45,7 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 import { REPORT_KIND, REPORT_STATES } from "./report.ts";
 
@@ -240,8 +242,30 @@ function spacedockRoot(repo: string, deps: TeardownDeps): string {
 }
 
 /**
+ * Whether a terminal is one of this repo's: on this machine (a connected machine's address is
+ * `machine/t7`) and started in a berth of this repo. A terminal of another repo, or of another
+ * machine, can carry the same task number.
+ */
+export function inThisRepo(
+  t: Pick<Terminal, "address" | "cwd">,
+  berthRoot: string,
+  p: { platform: Platform; home?: string },
+): boolean {
+  if (t.address.includes("/")) return false;
+  if (typeof t.cwd !== "string" || t.cwd === "") return false;
+  let cwd: string;
+  try {
+    cwd = normalizePath(t.cwd, p);
+  } catch {
+    return false;
+  }
+  return berthTaskOfWorktree(cwd, berthRoot, p.platform) !== null;
+}
+
+/**
  * The map of Tasks to terminals, rebuilt from the labels on the core's terminals (finished
- * ones included), the ledger and the berths. It reads only. A Task shows while its Commander
+ * ones included), the ledger and the berths. Only this repo's tasks show: a terminal counts
+ * when it runs on this machine in one of this repo's berths. It reads only. A Task shows while its Commander
  * is live, while its terminal or berth is left over, or while it was dispatched and never
  * torn down; a Task that was torn down cleanly does not show.
  */
@@ -257,9 +281,11 @@ export async function rebuildTaskMap(
   const key = (task: string): string =>
     p.platform === "linux" ? task : task.toLowerCase();
   const names = new Map<string, string>();
+  const berthRoot = berthRootOf(root, p.platform, p.home);
   for (const t of listed.terminals) {
     const task = t.labels?.[LABEL_TASK];
     if (typeof task !== "string") continue;
+    if (!inThisRepo(t, berthRoot, p)) continue;
     byTask.set(key(task), [...(byTask.get(key(task)) ?? []), t]);
     names.set(key(task), task);
   }
