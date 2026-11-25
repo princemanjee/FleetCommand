@@ -1,0 +1,142 @@
+// The Ship's Log screen: the pure parts (tree rows, one conversation, who a reply goes to).
+import { beforeAll, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import "./herdr-mod-mock.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+const src = (f: string) => readFileSync(joinPath(p, modDir, f), "utf8");
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Mod = any;
+
+const node = (id: string, rank: string, parent: string | null, count = 1) => ({
+  id,
+  rank,
+  label: rank,
+  parent,
+  count,
+});
+const log = {
+  nodes: [
+    node("admiral", "fleet-admiral", null),
+    node("first-mate", "first-mate", "admiral"),
+    node("captain-P1.SS1.SH1", "captain", "first-mate"),
+    node("P1.SS1.SH1.T1", "commander", "captain-P1.SS1.SH1"),
+    node("P1.SS1.SH2.T2", "commander", "first-mate"),
+  ],
+  entries: [
+    {
+      id: "a",
+      ts: "2026-11-25T10:00:00Z",
+      kind: "report",
+      from: "P1.SS1.SH2.T2",
+      to: "first-mate",
+      text: "working",
+    },
+    {
+      id: "b",
+      ts: "2026-11-25T10:01:00Z",
+      kind: "say",
+      from: "P1.SS1.SH1.T1",
+      to: "P1.SS1.SH2.T2",
+      text: "which file?",
+    },
+    {
+      id: "c",
+      ts: "2026-11-25T10:02:00Z",
+      kind: "say",
+      from: "P1.SS1.SH2.T2",
+      to: "admiral",
+      text: "may I delete it?",
+    },
+  ],
+};
+
+describe("Ship's Log screen", () => {
+  let m: Mod;
+  beforeAll(async () => {
+    m = await import(pathToFileURL(joinPath(p, modDir, "shipslog.js")).href);
+  });
+
+  it("the tree is one row per agent, depth first, children indented under their rank", () => {
+    const rows = m.treeRows(log.nodes);
+    expect(
+      rows.map((r: { id: string; depth: number }) => [r.id, r.depth]),
+    ).toEqual([
+      ["admiral", 0],
+      ["first-mate", 1],
+      ["captain-P1.SS1.SH1", 2],
+      ["P1.SS1.SH1.T1", 3],
+      ["P1.SS1.SH2.T2", 2],
+    ]);
+  });
+
+  it("the Fleet Admiral row shows the whole log; another agent shows what it sent or was sent", () => {
+    expect(m.conversation(log, "admiral")).toHaveLength(3);
+    expect(
+      m.conversation(log, "P1.SS1.SH2.T2").map((e: { id: string }) => e.id),
+    ).toEqual(["a", "b", "c"]);
+    expect(
+      m.conversation(log, "first-mate").map((e: { id: string }) => e.id),
+    ).toEqual(["a"]);
+    expect(m.conversation(log, "nobody")).toEqual([]);
+  });
+
+  it("a reply goes to the selected agent; on the Fleet Admiral row, to whoever wrote to the owner last", () => {
+    expect(m.replyTarget(log, "P1.SS1.SH1.T1")).toBe("P1.SS1.SH1.T1");
+    expect(m.replyTarget(log, "admiral")).toBe("P1.SS1.SH2.T2");
+    expect(m.replyTarget({ nodes: log.nodes, entries: [] }, "admiral")).toBe(
+      "first-mate",
+    );
+  });
+
+  it("a question to the owner is one the owner has not answered", () => {
+    expect(m.waitingOnOwner(log).map((e: { id: string }) => e.id)).toEqual([
+      "c",
+    ]);
+    const answered = {
+      ...log,
+      entries: [
+        ...log.entries,
+        {
+          id: "d",
+          ts: "2026-11-25T10:03:00Z",
+          kind: "say",
+          from: "admiral",
+          to: "P1.SS1.SH2.T2",
+          text: "yes",
+        },
+      ],
+    };
+    expect(m.waitingOnOwner(answered)).toEqual([]);
+  });
+
+  it("the calls are fleetctl shipslog with the spacedock's path", () => {
+    const sd = { path: "C:/work/app", fleet: "local" };
+    expect(m.readCall(sd)).toEqual([
+      ["shipslog", "--json"],
+      { root: "C:/work/app" },
+    ]);
+    expect(m.sendCall(sd, "P1.SS1.SH2.T2", "use the inbox")).toEqual([
+      ["shipslog", "send", "P1.SS1.SH2.T2", "use the inbox"],
+      { root: "C:/work/app" },
+    ]);
+  });
+
+  it("an empty or two-line reply is not sent", () => {
+    expect(m.sendCall({ path: "x", fleet: "local" }, "a", "  ")).toBeNull();
+    expect(
+      m.sendCall({ path: "x", fleet: "local" }, "a", "one\ntwo"),
+    ).toBeNull();
+  });
+
+  it("is wired in: sidebar, palette, header and a read-only call", () => {
+    expect(src("sidebar.js")).toContain('id: "shipslog"');
+    expect(src("palette.js")).toContain('cmd: "shipslog"');
+    expect(src("toolbar.js")).toContain("shipslog");
+    expect(src("workspace.js")).toContain("shipslogView");
+    expect(src("lib.js")).toContain('["shipslog", "--json"]');
+  });
+});

@@ -76,6 +76,7 @@ export const ACTIVITY = [
   { id: "clipboard", icon: "paperclip", div: "div-science", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
+  { id: "shipslog", icon: "messages", div: "div-communications", label: "Ship's Log", cmd: "shipslog" },
   { id: "tokens", icon: "key", div: "div-security", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
@@ -109,7 +110,7 @@ export async function openMode(mode) {
   const go = (v) => { setShared("mp.view", v); showCenter("mp-view"); };
   const last = modeViews()[mode];
   if (mode === "dash") return go({ kind: "dashboard" });
-  if (mode === "mailbox" || mode === "clipboard" || mode === "artifacts" || mode === "decisions") return go({ kind: mode });
+  if (mode === "mailbox" || mode === "clipboard" || mode === "artifacts" || mode === "decisions" || mode === "shipslog") return go({ kind: mode });
   if (mode === "tokens") return go({ kind: "secrets" });
   if (mode === "map") return go({ kind: "map" });
   if (mode === "topology") return go({ kind: "topology" });

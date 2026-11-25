@@ -22,6 +22,7 @@ import { secretsView, settingsView } from "./secrets.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
+import { shipslogView, loadShipsLog } from "./shipslog.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly } from "./counts.js";
 import { spendView } from "./spendview.js";
@@ -140,6 +141,7 @@ export class Workspace {
       if (v.kind === "clipboard") this.clips = (await loadClips()).items;
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();
+      if (v.kind === "shipslog") await loadShipsLog();
       this.loadedKey = this.key(v);
       cx.notify();
     });
@@ -225,6 +227,7 @@ export class Workspace {
     else if (v.kind === "clipboard") body = clipboardView(this, t, openForm);
     else if (v.kind === "artifacts") body = artifactsView(this, t, cx);
     else if (v.kind === "decisions") body = decisionsView(this, t, cx, openForm);
+    else if (v.kind === "shipslog") body = shipslogView(this, t, cx);
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
     else if (v.kind === "spend") body = spendView(this, t, cx);
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);

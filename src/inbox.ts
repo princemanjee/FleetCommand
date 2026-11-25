@@ -28,7 +28,7 @@ import { connectHc } from "./herdr/transport.ts";
 import { SILO_DIR } from "./commission.ts";
 import { LedgerError, type LedgerOptions, withLedgerLock } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { MAX_LINE } from "./report.ts";
 
 export const INBOX_DIR = "inbox";
@@ -101,7 +101,7 @@ function requireSilo(root: string, o: InboxOptions): void {
 /** The git repository root containing `start`; git's refusals become inbox refusals. */
 function repoRootOf(start: string, o: InboxOptions): string {
   try {
-    return findRepoRoot(start, o);
+    return findSpacedockRoot(start, o);
   } catch (e) {
     if (e instanceof PlanError) throw new InboxError(e.message);
     throw e;
@@ -109,8 +109,24 @@ function repoRootOf(start: string, o: InboxOptions): string {
 }
 
 /** The text of one message file: the header, a blank line, the body. */
-function messageText(line: string, now: Date = new Date()): string {
-  return `from: supervisor\nsent: ${now.toISOString()}\n\n${line}\n`;
+function messageText(
+  line: string,
+  now: Date = new Date(),
+  from = "supervisor",
+): string {
+  return `from: ${from}\nsent: ${now.toISOString()}\n\n${line}\n`;
+}
+
+/** The sender and send time in a message file's header; "supervisor" and "" when absent. */
+export function parseMessageHeader(text: string): {
+  from: string;
+  sent: string;
+} {
+  const i = text.indexOf("\n\n");
+  const head = i === -1 ? text : text.slice(0, i);
+  const get = (k: string) =>
+    new RegExp(`^${k}: *(.*)$`, "m").exec(head)?.[1]?.trim() ?? "";
+  return { from: get("from") || "supervisor", sent: get("sent") };
 }
 
 /** Read the body back out of a message file; a bad shape is an error, not a guess. */
@@ -183,7 +199,7 @@ export async function sendInbox(
   root: string,
   task: string,
   line: string,
-  o: InboxOptions = {},
+  o: InboxOptions & { from?: string } = {},
 ): Promise<{ num: number; file: string }> {
   checkInboxTask(task);
   checkInboxLine(line);
@@ -193,7 +209,7 @@ export async function sendInbox(
   return withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, () => {
     const num = nextNumber(dir, o);
     const file = joinPath(p, dir, `${formatNumber(num)}${MESSAGE_SUFFIX}`);
-    writeAtomic(file, messageText(line));
+    writeAtomic(file, messageText(line, new Date(), o.from));
     return { num, file };
   });
 }
@@ -221,6 +237,62 @@ export function listInbox(
     });
   }
   return out.sort((a, b) => a.num - b.num);
+}
+
+export interface InboxHistoryEntry extends InboxMessage {
+  from: string;
+  sent: string;
+  handled: boolean;
+}
+
+/** Every message of `task`, pending and handled, with its sender and send time; for the log. */
+export function inboxHistory(
+  root: string,
+  task: string,
+  o: InboxOptions = {},
+): InboxHistoryEntry[] {
+  checkInboxTask(task);
+  const p = { platform: plat(o), home: o.home };
+  const dir = inboxPath(root, task, o);
+  const out: InboxHistoryEntry[] = [];
+  const read = (folder: string, handled: boolean) => {
+    if (!existsSync(folder)) return;
+    for (const e of readdirSync(folder, { withFileTypes: true })) {
+      if (!e.isFile()) continue;
+      const m = MESSAGE_RE.exec(e.name);
+      if (m === null) continue;
+      const file = joinPath(p, folder, e.name);
+      const text = readFileSync(file, "utf8");
+      const head = parseMessageHeader(text);
+      out.push({
+        num: Number(m[1]),
+        line: parseMessageBody(text, file),
+        from: head.from,
+        sent: head.sent,
+        handled,
+        file,
+      });
+    }
+  };
+  read(dir, false);
+  read(joinPath(p, dir, HANDLED_DIR), true);
+  return out.sort((a, b) => a.num - b.num);
+}
+
+/** Every task that has an inbox folder here. */
+export function inboxTasks(root: string, o: InboxOptions = {}): string[] {
+  const p = { platform: plat(o), home: o.home };
+  const dir = joinPath(
+    p,
+    normalizePath(root, p),
+    SILO_DIR,
+    "ledger",
+    INBOX_DIR,
+  );
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name);
 }
 
 export interface AckResult {
@@ -290,7 +362,7 @@ export interface InboxCommandOptions {
   core?: () => Promise<InboxCore>;
 }
 
-async function defaultCore(): Promise<InboxCore> {
+export async function defaultCore(): Promise<InboxCore> {
   const session = await connectHc();
   const client = createHcClient(session);
   await client.hello();
@@ -302,8 +374,9 @@ export function messageForAgent(
   task: string,
   num: number,
   line: string,
+  from = "supervisor",
 ): string {
-  return `Message ${formatNumber(num)} from the supervisor: ${line} (when it is handled, run: fleetctl inbox ack ${task} ${num})`;
+  return `Message ${formatNumber(num)} from ${from === "supervisor" ? "the supervisor" : `the ${from}`}: ${line} (when it is handled, run: fleetctl inbox ack ${task} ${num})`;
 }
 
 /**
@@ -312,13 +385,14 @@ export function messageForAgent(
  * pastes it and presses Enter. A blocked agent (a dialog open) is not typed into. Returns
  * what to say after "sent NNNN".
  */
-async function tellAgent(
+export async function tellAgent(
   repo: string,
   task: string,
   num: number,
   line: string,
   core: () => Promise<InboxCore>,
   platform: Platform,
+  from = "supervisor",
 ): Promise<string> {
   const later = "so it reads the message when it next checks its inbox";
   let spacedock: string;
@@ -346,7 +420,7 @@ async function tellAgent(
       return `no running agent for task ${task} here, ${later}`;
     await createTerminalOps(c.client as HcClient).send(
       agent.address,
-      messageForAgent(task, num, line),
+      messageForAgent(task, num, line, from),
     );
     return `told the agent in ${agent.address}`;
   } catch (e) {
