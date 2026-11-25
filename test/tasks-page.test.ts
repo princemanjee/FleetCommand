@@ -76,6 +76,78 @@ describe("task states in plain words (ticket 17)", () => {
   });
 });
 
+describe("a plain error instead of an empty list (ticket 18)", () => {
+  let model: Mod;
+  beforeAll(async () => {
+    model = await load("tasksmodel.js");
+  });
+  const run = (answer: ExecResult | Error) => async (): Promise<ExecResult> => {
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+
+  it("says it cannot find fleetctl when the program cannot be started", async () => {
+    const page = await model.loadPage(
+      run(new Error("cannot run fleetctl: program not found")),
+      { bin: "C:/tools/fleetctl.exe" },
+    );
+    console.log(`  page error: ${page.error}`);
+    expect(page.error).toContain("Cannot find fleetctl");
+    expect(page.error).toContain("C:/tools/fleetctl.exe");
+    expect(page.error).toContain("program not found");
+    expect(page.repos).toEqual([]);
+  });
+
+  it("says fleetctl is slow when it did not answer in time", async () => {
+    const page = await model.loadPage(
+      run(new Error("the program took longer than 30000 ms")),
+      { bin: "fleetctl" },
+    );
+    expect(page.error).toContain("did not answer in time");
+  });
+
+  it("names the command and fleetctl's own message when it fails", async () => {
+    const page = await model.loadPage(
+      run({
+        code: 1,
+        stdout: "",
+        stderr:
+          '{"error":{"kind":"no_home","message":"the fleet home cannot be read"}}',
+      }),
+      { bin: "fleetctl" },
+    );
+    expect(page.error).toBe(
+      "fleetctl spacedock ls failed: the fleet home cannot be read",
+    );
+    const plain = await model.loadPage(
+      run({
+        code: 1,
+        stdout: "",
+        stderr: "fleetctl spacedock ls: no fleet home\n",
+      }),
+      { bin: "fleetctl" },
+    );
+    expect(plain.error).toBe("fleetctl spacedock ls failed: no fleet home");
+  });
+
+  it("says when fleetctl's answer cannot be read", async () => {
+    const page = await model.loadPage(
+      run({ code: 0, stdout: "Usage: fleetctl ...", stderr: "" }),
+      { bin: "fleetctl" },
+    );
+    expect(page.error).toBe(
+      "fleetctl spacedock ls gave an answer the page cannot read",
+    );
+    const notList = await model.loadPage(
+      run({ code: 0, stdout: "{}", stderr: "" }),
+      { bin: "fleetctl" },
+    );
+    expect(notList.error).toBe(
+      "fleetctl spacedock ls gave an answer the page cannot read",
+    );
+  });
+});
+
 describe("the page against the stand-in Herdr and the real fleetctl", () => {
   let base: string;
   let home: string;
@@ -241,5 +313,24 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
     await spawned[0];
     const row = view.tasksPage().tasks.find((r: Mod) => r.id === finished);
     expect(row?.state).toBe("accepted");
+  });
+
+  it("shows why it cannot read fleetctl, and recovers without a reload when fleetctl is back", async () => {
+    setExecHandler(async () => {
+      throw new Error("cannot run fleetctl: program not found");
+    });
+    await view.refreshTasksPage();
+    const broken = view.tasksPage();
+    console.log(`  page error: ${broken.error}`);
+    expect(broken.error).toContain("Cannot find fleetctl");
+    expect(broken.tasks).toEqual([]);
+    expect(() => view.tasksView({}, theme, cx)).not.toThrow();
+    // fleetctl is back: the next refresh shows the tasks again, in the same loaded page.
+    setExecHandler(answer);
+    await view.refreshTasksPage();
+    expect(view.tasksPage().error).toBeNull();
+    expect(view.tasksPage().tasks.map((r: Mod) => r.id)).toEqual(
+      tasksOf().map((t) => t.id),
+    );
   });
 });
