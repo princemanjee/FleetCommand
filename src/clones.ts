@@ -4,7 +4,7 @@
 // and removing one needs the owner's word each time. Linked worktrees (berths) have a `.git`
 // file, not a folder, so they are never taken for clones. Every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { readFileSync, writeFileSync } from "node:fs";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
@@ -83,6 +83,15 @@ function key(path: string, platform: Platform): string {
   return platform === "win32" ? n.toLowerCase() : n;
 }
 
+/** The folder's real name as the disk stores it (links followed, letter case fixed); the name given when it cannot be read. */
+function realOf(dir: string): string {
+  try {
+    return realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
+}
+
 export interface FindClonesOptions {
   platform?: Platform;
   home?: string;
@@ -134,8 +143,11 @@ export function findStrayClones(
   const strays: string[] = [];
   const walk = (dir: string, depth: number, max: number): void => {
     const k = key(dir, platform);
-    if (seen.has(k)) return;
-    seen.add(k);
+    // The same folder reached by two spellings (a symlink, or a different letter case on a
+    // case-insensitive disk such as the Mac's) is looked at once.
+    const real = key(realOf(dir), platform);
+    if (seen.has(real)) return;
+    seen.add(real);
     if (k !== regKey && !k.startsWith(`${regKey}/`) && isCloneRoot(dir, p)) {
       if (remoteOf(dir) === remote) strays.push(dir);
     }
