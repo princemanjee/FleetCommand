@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join as hostJoin, posix, win32 } from "node:path";
 import type { IconHooks } from "./insignia-cli.ts";
+import type { ReaHooks } from "./rea.ts";
 import {
   type FileProbe,
   fsIsFile,
@@ -705,6 +706,9 @@ export interface InstallOptions {
   /** Put the Starfleet insignia on the install (ticket 34); the command line passes the real
    * hooks, a library caller or test passes none and nothing outside the Herdr home is touched. */
   icons?: IconHooks;
+  /** Install REA at the pinned version (REA ticket 01); the command line passes the real hook, a
+   * library caller or test passes none. A failed step is reported and never fails the install. */
+  rea?: ReaHooks;
   /** Name the package folder in place of the one beside the program. */
   uiDir?: string;
   /** Name the Herdr home in place of `HERDR_APP_HOME` or its default. */
@@ -990,11 +994,18 @@ export function runInstallCommand(
     });
   }
 
+  // REA comes with the install; its failure is a line, never a failed install.
+  const reaStep =
+    opts.rea !== undefined && failed === undefined
+      ? opts.rea.install()
+      : undefined;
+
   if (json) {
     opts.out(
       JSON.stringify(
         {
           home,
+          rea: reaStep ?? null,
           source: root,
           fleetctl: invocation ?? null,
           entries: entries.map((e) => ({
@@ -1065,5 +1076,6 @@ export function runInstallCommand(
     if (e.check.code !== 0)
       opts.err(`fleetctl install ui: mod check failed: ${e.name}`);
   }
+  if (reaStep !== undefined) for (const line of reaStep.lines) opts.out(line);
   return failed === undefined ? 0 : 1;
 }

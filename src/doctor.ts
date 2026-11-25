@@ -30,6 +30,7 @@ import {
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { makeRunner, reaLines, reaStatus, type Runner } from "./rea.ts";
 
 /** Everything below this git version is too old for the berth worktrees fleetctl builds. */
 export const MIN_GIT_MAJOR = 2;
@@ -398,7 +399,7 @@ export function runDoctor(
 // ---------------------------------------------------------------------------
 // Command line
 
-export const DOCTOR_USAGE = "Usage: fleetctl doctor [path] [--fix]";
+export const DOCTOR_USAGE = "Usage: fleetctl doctor [path] [--fix] [--json]";
 
 export interface DoctorCommandOptions {
   out: (line: string) => void;
@@ -406,6 +407,8 @@ export interface DoctorCommandOptions {
   /** Where relative paths and the default repository are taken from. */
   home?: string;
   platform?: Platform;
+  /** How REA's programs are run; tests pass a runner over fake programs. */
+  rea?: Runner;
 }
 
 /** Run one `doctor` invocation; returns the exit code. */
@@ -414,13 +417,18 @@ export function runDoctorCommand(
   o: DoctorCommandOptions,
 ): number {
   const fix = args.includes("--fix");
-  const rest = args.filter((a) => a !== "--fix");
+  const json = args.includes("--json");
+  const rest = args.filter((a) => a !== "--fix" && a !== "--json");
   const unknown = rest.find((a) => a.startsWith("--"));
   if (unknown !== undefined || rest.length > 1) {
     o.err(DOCTOR_USAGE);
     return 1;
   }
-  let res: DoctorResult;
+  // REA's section is information: it never changes the exit code (a REA fault never fails the rest).
+  const rea = reaStatus(o.rea ?? makeRunner());
+  const out = (line: string): void => o.out(line);
+  let res: DoctorResult | undefined;
+  let failure: string | undefined;
   try {
     res = runDoctor(rest[0] ?? ".", {
       platform: o.platform,
@@ -428,20 +436,39 @@ export function runDoctorCommand(
       fix,
     });
   } catch (e) {
-    if (e instanceof DoctorError) {
-      o.err(`fleetctl doctor: ${e.message}`);
-      return 1;
-    }
-    throw e;
+    if (!(e instanceof DoctorError)) throw e;
+    failure = e.message;
   }
-  if (res.findings.length === 0) {
-    o.out(`doctor ok: ${res.root}`);
-    return 0;
+  if (json) {
+    out(
+      JSON.stringify(
+        {
+          ok: res !== undefined && res.remaining.length === 0,
+          root: res?.root ?? null,
+          error: failure ?? null,
+          findings: (res?.remaining ?? []).map((f) => f.line),
+          fixed: res?.fixed ?? [],
+          rea,
+        },
+        null,
+        2,
+      ),
+    );
+    return res !== undefined && res.remaining.length === 0 ? 0 : 1;
   }
-  if (fix) {
-    for (const line of res.fixed) o.out(line);
-    if (res.remaining.length === 0) o.out(`doctor ok: ${res.root}`);
-    else for (const f of res.remaining) o.out(f.line);
-  } else for (const f of res.findings) o.out(f.line);
-  return res.remaining.length === 0 ? 0 : 1;
+  let code = 0;
+  if (res === undefined) {
+    o.err(`fleetctl doctor: ${failure}`);
+    code = 1;
+  } else if (res.findings.length === 0) o.out(`doctor ok: ${res.root}`);
+  else {
+    if (fix) {
+      for (const line of res.fixed) o.out(line);
+      if (res.remaining.length === 0) o.out(`doctor ok: ${res.root}`);
+      else for (const f of res.remaining) o.out(f.line);
+    } else for (const f of res.findings) o.out(f.line);
+    code = res.remaining.length === 0 ? 0 : 1;
+  }
+  for (const line of reaLines(rea)) o.out(line);
+  return code;
 }

@@ -78,8 +78,11 @@ describe("doctor checks", () => {
     expect(kinds(repo)).toEqual([]);
     const out: string[] = [];
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(0);
-    expect(out).toHaveLength(1);
-    expect(out[0]).toContain("doctor ok");
+    // The REA section (REA ticket 01) follows the repository report; it has its own tests.
+    const repoLines = out.filter((l) => !l.startsWith("REA"));
+    expect(repoLines).toHaveLength(1);
+    expect(repoLines[0]).toContain("doctor ok");
+    expect(out.some((l) => l.startsWith("REA: pinned"))).toBe(true);
   }, 15000);
 
   test("a missing exclude entry is reported and --fix re-adds it", () => {
@@ -283,7 +286,7 @@ describe("doctor command", () => {
     rmSync(join(repo, ".fleet", "ops.toml"));
     const out: string[] = [];
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(1);
-    expect(out).toHaveLength(2);
+    expect(out.filter((l) => !l.startsWith("REA"))).toHaveLength(2);
     expect(out.join("\n")).toContain("missing exclude entry");
     expect(out.join("\n")).toContain("missing charter .fleet/ops.toml");
   }, 30000);
