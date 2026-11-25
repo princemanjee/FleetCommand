@@ -415,6 +415,7 @@ mock.module("herdr", () => ({
     canvas: "#141414",
   }),
   props: () => ({}),
+  setWindowTitle: () => null,
   openOverlay: () => {},
   closeOverlay: () => {},
   settings: () => ({ zoom: currentZoom }),
