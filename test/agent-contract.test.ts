@@ -85,6 +85,13 @@ test("GLOSSARY.md exists at the repo root and lists every plain word with its sc
   }
 });
 
+function stripCode(markdown: string): string {
+  // Strip fenced code blocks
+  const noFenced = markdown.replace(/```[\s\S]*?```/g, "");
+  // Strip inline code spans
+  return noFenced.replace(/`[^`]*?`/g, "");
+}
+
 test("the agent contract uses plain words and not Commander or First Mate", () => {
   const text = readFileSync(joinPath(p, repo, "AGENTS.md"), "utf8");
   expect(text).toMatch(/\bagent\b/i);
@@ -96,34 +103,36 @@ test("the agent contract uses plain words and not Commander or First Mate", () =
 });
 
 test("the docs pointed to by the agent contract use only the plain words", () => {
-  const whatNotToCommit = readFileSync(
-    joinPath(p, repo, "docs", "what-not-to-commit.md"),
-    "utf8",
-  );
-  expect(whatNotToCommit).not.toMatch(/\bfleet admiral\b/i);
-  expect(whatNotToCommit).toMatch(/\bthe owner\b/i);
+  const docsToCheck = [
+    "AGENTS.md",
+    joinPath(p, "docs", "development.md"),
+    joinPath(p, "docs", "what-not-to-commit.md"),
+    joinPath(p, "docs", "agents", "domain.md"),
+    joinPath(p, "docs", "agents", "issue-tracker.md"),
+    joinPath(p, "docs", "agents", "triage-labels.md"),
+  ];
 
-  const domain = readFileSync(
-    joinPath(p, repo, "docs", "agents", "domain.md"),
-    "utf8",
-  );
-  expect(domain).not.toMatch(/\bcommander\b/i);
-  expect(domain).not.toMatch(/\bfirst mate\b/i);
-  expect(domain).not.toMatch(/\bfleet admiral\b/i);
+  const starfleetPatterns = [
+    /\bcommanders?\b/i,
+    /\bfirst mate\b/i,
+    /\bfleet admiral\b/i,
+    /\bspacedocks?\b/i,
+    /\bberths?\b/i,
+    /\bsectors?\b/i,
+    /\bplanets?\b/i,
+    /\bspace stations?\b/i,
+    /\bships?\b/i,
+    /\btargets?\b/i,
+  ];
 
-  const issueTracker = readFileSync(
-    joinPath(p, repo, "docs", "agents", "issue-tracker.md"),
-    "utf8",
-  );
-  expect(issueTracker).not.toMatch(/\bcommander\b/i);
-  expect(issueTracker).not.toMatch(/\bfirst mate\b/i);
-  expect(issueTracker).not.toMatch(/\bfleet admiral\b/i);
+  for (const rel of docsToCheck) {
+    const filePath = joinPath(p, repo, rel);
+    expect(existsSync(filePath)).toBe(true);
+    const text = readFileSync(filePath, "utf8");
+    const stripped = stripCode(text);
 
-  const triageLabels = readFileSync(
-    joinPath(p, repo, "docs", "agents", "triage-labels.md"),
-    "utf8",
-  );
-  expect(triageLabels).not.toMatch(/\bcommander\b/i);
-  expect(triageLabels).not.toMatch(/\bfirst mate\b/i);
-  expect(triageLabels).not.toMatch(/\bfleet admiral\b/i);
+    for (const pattern of starfleetPatterns) {
+      expect(stripped).not.toMatch(pattern);
+    }
+  }
 });
