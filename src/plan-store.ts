@@ -1024,9 +1024,9 @@ function checkAgentName(name: string, what: string): void {
 }
 
 /**
- * Record the owner's acceptance of task `id`: the owner's words and the time. A second
- * acceptance replaces the first. Only the owner runs this; `task accept` refuses from inside
- * an agent's isolated copy.
+ * Record the acceptance of task `id` by the owner or the supervisor: their words and the time. A second
+ * acceptance replaces the first. Only the owner or the supervisor runs this; `task accept` refuses from inside
+ * an agent's isolated copy and from an agent's terminal.
  */
 export async function acceptItem(
   root: string,

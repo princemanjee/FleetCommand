@@ -12,7 +12,7 @@ Your instructions name the task, what stays out of scope and how your work will 
 
 - Do the task as written. An idea for more work goes in a report, not into your branch.
 - Each task carries plain "try it" steps. Your work is judged by the owner running them, so run them yourself before you report.
-- Only the owner accepts work. Your finished state means "ready for the owner's review", never "accepted".
+- Only the supervisor or the owner accepts work; you never accept your own. Your finished state means "ready for review", never "accepted".
 
 ## Where you work
 
