@@ -17,3 +17,4 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | sprint | Ship | Level 3 of the build plan. |
 | task | Task | Level 4 of the build plan: a discrete unit of work assigned to an agent. |
 | work item | Target | Level 5 of the build plan: an item or checklist step within a task. |
+| REA task | Assimilation | A task whose worker gets the REA (Reverse Engineer Anything) tools to study a program and write a findings report on how a feature works. |
