@@ -18,7 +18,12 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { listInbox } from "../src/inbox.ts";
-import { acceptItem, addItem } from "../src/plan-store.ts";
+import {
+  acceptItem,
+  addItem,
+  findItem,
+  requirePlan,
+} from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 
 setDefaultTimeout(120_000);
@@ -333,5 +338,48 @@ describe("ship merge into the default branch, guarding the owner's copy", () => 
     expect(r.code).toBe(0);
     expect(lf(join(repo, "one.txt"))).toBe("1\n");
     expect(lf(join(repo, "notes.txt"))).toBe("mine\n");
+  });
+});
+
+describe("an accepted, merged task becomes done (ticket 14)", () => {
+  const statusOf = (repo: string) => findItem(requirePlan(repo), "t1").status;
+
+  test("after the merge the task is done", async () => {
+    const repo = await repoWithTask();
+    work(repo, "t1", { "one.txt": "1\n" });
+    expect(statusOf(repo)).not.toBe("done");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(0);
+    expect(statusOf(repo)).toBe("done");
+    const list = await cli(["task", "list", "--root", repo]);
+    expect(list.out.join("\n")).toContain("done");
+  });
+
+  test("a refused merge leaves the task as it was", async () => {
+    const repo = await repoWithTask("fast-forward");
+    work(repo, "t1", { "one.txt": "1\n" });
+    onMain(repo, "other.txt", "x\n");
+    const before = statusOf(repo);
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(statusOf(repo)).toBe(before);
+  });
+
+  test("a conflicting merge leaves the task as it was", async () => {
+    const repo = await repoWithTask("merge-commit");
+    work(repo, "t1", { "a.txt": "theirs\n" });
+    onMain(repo, "a.txt", "mine\n");
+    const before = statusOf(repo);
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(statusOf(repo)).toBe(before);
+  });
+
+  test("an unaccepted task is refused and not done", async () => {
+    const repo = await repoWithTask(undefined, false);
+    work(repo, "t1", { "one.txt": "1\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(statusOf(repo)).not.toBe("done");
   });
 });
