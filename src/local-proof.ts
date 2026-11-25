@@ -10,14 +10,13 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { findShipClass } from "./adapters.ts";
+import { scratchDir } from "./scratch.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { codexRouteArgs, LOCAL_KEY_ENV } from "./local-route.ts";
 import {
@@ -170,7 +169,7 @@ export async function proveHarness(o: ProofOptions): Promise<ProofResult> {
   const platform = o.platform ?? (process.platform as Platform);
   const cls = findShipClass(o.shipClass);
   const started = Date.now();
-  const dir = mkdtempSync(joinPath({ platform }, tmpdir(), "fleet-proof-"));
+  const dir = scratchDir("fleet-proof-");
   writeFileSync(joinPath({ platform }, dir, "slug.mjs"), SLUG_SOURCE);
   writeFileSync(joinPath({ platform }, dir, "check.mjs"), CHECK_SOURCE);
   const result = (
