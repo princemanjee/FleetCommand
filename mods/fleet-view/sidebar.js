@@ -12,14 +12,14 @@
 import { selectedFleet, filterByFleet, showsFleet } from "./fleetsel.js";
 import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
-import { div } from "gpui-kit";
+import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents } from "herdr";
 import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst,
-  agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, } from "./lib.js";
+  agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, } from "./lib.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
@@ -70,13 +70,13 @@ export const ACTIVITY = [
   { id: "dash", icon: "activity", label: "Dashboard", cmd: "dashboard" },
   { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
   { id: "vms", icon: "server", label: "Machines", cmd: "explorer-machines" },
-  { id: "agents", icon: "bot", label: "Agents", cmd: "explorer-agents" },
+  { id: "agents", icon: "bot", img: "logo.svg", label: "Agents", cmd: "explorer-agents" },
   { id: "mailbox", icon: "inbox", label: "Mailbox", cmd: "mailbox" },
   { id: "clipboard", icon: "paperclip", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
   { id: "tokens", icon: "key", label: "Tokens & Access", cmd: "tokens" },
-  { id: "map", icon: "map", label: "Agent map", cmd: "map" },
+  { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
 ];
@@ -505,7 +505,8 @@ export class Sidebar {
         .child(div().absolute().left(0).top(T.sp.md).bottom(T.sp.md).w(2).rounded_full().bg(active ? t.accent : clear))
         .child(h_flex().size(32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
-          .child(iconEl(a.icon, alert ?? (active ? t.foreground : t.dim), 18)))
+          // A colour picture keeps its own colours; the plain icons take the bar's colour.
+          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(22) : iconEl(a.icon, alert ?? (active ? t.foreground : t.dim), 18)))
         .when(Boolean(alert) && dec.n > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, dec.n)))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
