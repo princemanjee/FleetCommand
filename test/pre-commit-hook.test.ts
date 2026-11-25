@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -16,6 +17,25 @@ const repoRoot = resolve(import.meta.dir, "..");
 const hook = join(repoRoot, ".githooks", "pre-commit");
 let scratch = "";
 
+// The shell git itself runs hooks with. On Windows, `sh` is often not on the PATH of a PowerShell
+// session, but Git for Windows ships one beside git, so find it through git.
+function findSh(): string {
+  if (process.platform !== "win32") return "sh";
+  const onPath = spawnSync("where", ["sh"], { encoding: "utf8" });
+  if (onPath.status === 0) return onPath.stdout.split(/\r?\n/)[0] as string;
+  const exec = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
+  const root = resolve(String(exec.stdout ?? "").trim(), "..", "..", "..");
+  for (const rel of [
+    ["bin", "sh.exe"],
+    ["usr", "bin", "sh.exe"],
+  ]) {
+    const candidate = join(root, ...rel);
+    if (existsSync(candidate)) return candidate;
+  }
+  return "sh";
+}
+const sh = findSh();
+
 function git(args: string[], env: Record<string, string> = {}) {
   const r = spawnSync("git", args, {
     cwd: scratch,
@@ -27,7 +47,7 @@ function git(args: string[], env: Record<string, string> = {}) {
 
 // Runs the hook itself, as git runs it, from the scratch repository.
 function runHook() {
-  const r = spawnSync("sh", [hook], {
+  const r = spawnSync(sh, [hook], {
     cwd: scratch,
     encoding: "utf8",
     env: { ...process.env, GIT_CONFIG_COUNT: "0" },

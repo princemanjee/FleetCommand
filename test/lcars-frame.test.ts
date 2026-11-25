@@ -306,7 +306,8 @@ describe("LCARS frame: real herdr-app check and shot (skips where absent)", () =
       const home = mkdtempSync(join(homeParent, "fc-lcars-"));
       const core = startPrivateCore(hc);
       const env: Record<string, string | undefined> = { ...core.env };
-      delete env.HERDR_APP_PATH;
+      // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
+      env.HERDR_APP_PATH = program;
       env.HERDR_APP_HOME = home;
 
       const code = runInstallCommand(["ui"], {
