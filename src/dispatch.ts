@@ -38,6 +38,13 @@ import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import {
+  makeRunner,
+  REA_MCP_SERVER,
+  reaStartProblems,
+  reaStatus,
+  type Runner,
+} from "./rea.ts";
 import { repoName } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import {
@@ -121,7 +128,12 @@ export interface DispatchInput {
   readyTimeoutMs?: number;
 }
 
+/** The model a REA task's worker runs on when none is chosen (REA ticket 04). */
+export const REA_DEFAULT_MODEL = "sonnet";
+
 export interface DispatchDeps {
+  /** Runs `rea`, `node` and `npm` to check REA before a REA task starts; default the real ones. */
+  rea?: Runner;
   /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
   routing?: RoutingResolver;
   platform?: Platform;
@@ -260,6 +272,27 @@ export async function dispatchTask(
       );
     }
   }
+  // A REA task gets REA's MCP server on this one launch, or does not start (ticket 04).
+  let reaArgs: string[] = [];
+  if (item.kind === "rea") {
+    const problems = reaStartProblems(reaStatus(deps.rea ?? makeRunner()));
+    if (problems.length > 0)
+      throw new DispatchError(
+        "rea_unavailable",
+        `${item.id} is a REA task and REA is not ready on this machine: ${problems.join("; ")}`,
+      );
+    if (input.shipClass.mcpServer === undefined)
+      throw new DispatchError(
+        "rea_unavailable",
+        `${item.id} is a REA task and ${input.shipClass.name} cannot be given REA's tools for one session; use claude-code or codex`,
+      );
+    reaArgs = input.shipClass.mcpServer(REA_MCP_SERVER);
+  }
+  const model =
+    input.model ??
+    (item.kind === "rea" && input.shipClass.name === "claude-code"
+      ? REA_DEFAULT_MODEL
+      : undefined);
   const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
   const tab = item.id;
@@ -396,11 +429,14 @@ export async function dispatchTask(
       {
         cwd: berth.path,
         name,
-        ...(input.model === undefined ? {} : { model: input.model }),
+        ...(model === undefined ? {} : { model }),
         message,
-        ...(routed === undefined
+        ...(routed === undefined && reaArgs.length === 0
           ? {}
-          : { env: routed.env, extraArgs: routed.extraArgs }),
+          : {
+              ...(routed === undefined ? {} : { env: routed.env }),
+              extraArgs: [...(routed?.extraArgs ?? []), ...reaArgs],
+            }),
         labels: {
           ...commanderLabels({
             task: item.id,

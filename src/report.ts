@@ -16,7 +16,9 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
-import { markReady, readPlan } from "./plan-store.ts";
+import { REA_REPORT_DIR } from "./brief.ts";
+import { findItem, markReady, readPlan } from "./plan-store.ts";
+import { readdirSync } from "node:fs";
 
 export const REPORT_KIND = "ship.report";
 
@@ -127,6 +129,51 @@ export function resolveSpacedock(
   return { root, berth };
 }
 
+/** A REA task cannot be reported done until its findings report exists (REA ticket 04). */
+function requireReaReport(
+  state: string,
+  root: string,
+  berth: string | undefined,
+  o: ReportOptions,
+): void {
+  if (
+    state !== "done" ||
+    berth === undefined ||
+    !berth.startsWith(BERTH_PREFIX) ||
+    berth.length <= BERTH_PREFIX.length
+  )
+    return;
+  const popts = {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  };
+  const id = berth.slice(BERTH_PREFIX.length);
+  let isRea = false;
+  try {
+    const plan = readPlan(root, popts);
+    isRea = plan !== undefined && findItem(plan, id).kind === "rea";
+  } catch {
+    return;
+  }
+  if (!isRea) return;
+  const top = git(normalizePath(o.cwd ?? ".", popts), [
+    "rev-parse",
+    "--show-toplevel",
+  ]);
+  const dir = joinPath(popts, top ?? root, REA_REPORT_DIR);
+  let found = false;
+  try {
+    for (const d of readdirSync(dir))
+      if (existsSync(joinPath(popts, dir, d, "report.md"))) found = true;
+  } catch {
+    // no folder yet: no report
+  }
+  if (!found)
+    throw new ReportError(
+      `${id} is a REA task: write the findings report at ${REA_REPORT_DIR}/<name>/report.md before reporting done`,
+    );
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -142,6 +189,7 @@ export async function report(
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";
+  requireReaReport(input.state, root, berth, o);
   const res = await appendEvent(
     root,
     { kind: REPORT_KIND, actor: berth, data },
