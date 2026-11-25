@@ -582,7 +582,9 @@ describe("fleetctl dispatch (fake session)", () => {
   test("an unknown class names the known ones", async () => {
     const r = await run([TASK, "--class", "nope"]);
     expect(r.code).toBe(1);
-    expect(r.err.join("\n")).toContain("known: claude-code, codex");
+    expect(r.err.join("\n")).toContain(
+      "known: claude-code, codex, antigravity",
+    );
   });
 
   test("dispatches with the charter's default class and prints the result", async () => {
