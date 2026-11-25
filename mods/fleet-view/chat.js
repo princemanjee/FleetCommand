@@ -11,9 +11,9 @@ import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
-  isEngineProject, sendToAgent, logLocalChat, keepCenter,
+  isEngineProject, sendToAgent, logLocalChat, keepCenter, firstMateMessage,
 } from "./lib.js";
-import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
+import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, setChat, chatState } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
@@ -339,8 +339,25 @@ export class Chat {
     return list.slice(-SHOW);
   }
 
+  // The header's First Mate button (shared "mp.fmTalk"): what you type goes to that First Mate, with the screen it was
+  // pressed on in front of it. The conversation stays on that First Mate until the pill's × is pressed.
+  sendFirstMate(cx, text) {
+    const f = this.fmTo;
+    this.input.set_value("");
+    this.draft = "";
+    cx.spawn(async (cx) => {
+      const err = await sendToAgent(null, f.name, { address: f.address, remote: Boolean(f.machine) }, firstMateMessage(f.context, text));
+      if (err) {
+        toast(`Not delivered to ${f.label}`, err, "error");
+        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+      } else toast(`Sent to ${f.label}`, f.context, "success");
+      cx.notify();
+    });
+  }
+
   send(cx) {
     const text = this.input.value().trim();
+    if (text && this.fmTo) { this.sendFirstMate(cx, text); return; }
     if (!text || !this.project) return;
     this.draft = text;
     // Team by default; exactly one @agent or a reply: a direct message (several @: a team message they answer).
@@ -561,6 +578,18 @@ export class Chat {
         cx.notify();
       });
     }
+    const ft = shared("mp.fmTalk");
+    if (ft && ft.at !== this.ftAt) {
+      this.ftAt = ft.at;
+      this.fmTo = ft;
+      cx.spawn(async (cx) => {
+        if (shared("mp.taskPanel")) setShared("mp.taskPanel", null);
+        if (chatState() === "hidden") setChat("open", cx);
+        else if (isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
+        this.input.focus();
+        cx.notify();
+      });
+    }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }
     // Hidden column (or sliding away / in): an empty panel; the mode decides (toolbar.js setChat).
     if (chatHidden()) return div().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border);
@@ -593,6 +622,9 @@ export class Chat {
         .child(iconButton(t, "mp-chat-full", full ? "minimize" : "maximize", (_e, cx) => this.toggleFull(cx), full ? "Restore width" : "Expand to full width", { color: full ? t.accent : undefined }))
         .child(div().text_size(T.text.sm).font_semibold().child("Chat"))
         .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
+        .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
+          .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`${this.fmTo.context} Press × to go back to the team chat.`)
+          .on_click((_e, cx) => { this.fmTo = null; cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
@@ -601,7 +633,7 @@ export class Chat {
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
         .when(!p, (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
-      .when(Boolean(p), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
+      .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(`Replying to ${this.replyTo.from}: ${this.replyTo.text}`))
           .child(iconButton(t, "mp-reply-x", "x", (_e, cx) => { this.replyTo = null; cx.notify(); }, "Cancel reply", { size: 20 }))))

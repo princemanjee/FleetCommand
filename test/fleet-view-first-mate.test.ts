@@ -299,3 +299,52 @@ describe("fleet-view: the terminal button with no agent picked", () => {
     }
   });
 });
+
+describe("fleet-view: talk to the First Mate from any screen", () => {
+  it("describes the screen: fleet, spacedock, page, selected task and agent", async () => {
+    const lib = await load("lib.js");
+    expect(
+      lib.screenContext(
+        { kind: "project", slug: "alpha", tab: "agent", agent: "cmd-x" },
+        { fleet: "Prince-Desktop", project: "Alpha", task: "T3" },
+      ),
+    ).toBe(
+      "[Screen: fleet Prince-Desktop · spacedock Alpha · page agent · task T3 · agent cmd-x]",
+    );
+    expect(lib.screenContext({ kind: "dashboard" }, {})).toBe(
+      "[Screen: page dashboard]",
+    );
+  });
+
+  it("asking to talk puts the First Mate in the chat with the screen attached", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.sharedStore.set("mp.view", { kind: "settings" });
+    mock.sharedStore.set("mp.fleet", "all");
+    mock.runCalls.length = 0;
+    const fm = {
+      address: "t11n",
+      name: "first-mate",
+      machine: null,
+      remote: false,
+      label: "First Mate",
+    };
+    expect(lib.talkToFirstMate(fm)).toBe("opened");
+    const talk = mock.sharedStore.get("mp.fmTalk") as Record<string, unknown>;
+    expect(talk.address).toBe("t11n");
+    expect(talk.context).toBe("[Screen: page settings]");
+    expect(lib.firstMateMessage(talk.context as string, "hello")).toBe(
+      "[Screen: page settings]\nhello",
+    );
+    mock.sharedStore.delete("mp.fmTalk");
+  });
+
+  it("the header button opens the conversation, and the chat sends it to that First Mate", async () => {
+    const { readFileSync } = await import("node:fs");
+    const bar = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
+    const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    expect(bar).toContain("talkToFirstMate(fm)");
+    expect(chat).toContain("mp.fmTalk");
+    expect(chat).toContain("firstMateMessage");
+  });
+});
