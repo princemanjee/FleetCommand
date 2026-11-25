@@ -89,6 +89,28 @@ describe("findStrayClones", () => {
   });
 });
 
+describe("default scan", () => {
+  test("finds a stray beside the projects folder, outside the registered folder's parent", () => {
+    const area = join(base, "wide");
+    const url = "https://example.invalid/owner/wide.git";
+    const reg = repo(join(area, "firstmate", "projects"), url);
+    const stray = repo(area, url);
+    expect(findStrayClones(reg, { home: join(base, "nohome") })).toEqual([
+      stray,
+    ]);
+  }, 20000);
+
+  test("finds a stray in a usual code folder under the home folder", () => {
+    const home = join(base, "homedir");
+    const url = "https://example.invalid/owner/homey.git";
+    const reg = repo(join(base, "elsewhere", "a", "b", "c", "d"), url);
+    const stray = repo(join(home, "Code", "GitHub"), url);
+    expect(findStrayClones(reg, { home }).map((x) => x.toLowerCase())).toEqual([
+      stray.toLowerCase(),
+    ]); // Windows folders ignore case
+  }, 20000);
+});
+
 describe("doctor and upgrade", () => {
   function registered(area: string, url: string): string {
     const reg = repo(area, url);
@@ -159,13 +181,29 @@ describe("spacedock ls", () => {
     commission(reg);
 
     const stray = repo(area, url);
+    const plain: string[] = [];
+    main(["spacedock", "ls", "--json"], (l) => plain.push(l));
+    const none = JSON.parse(plain.join(String.fromCharCode(10))).find(
+      (s: { path: string }) => s.path === reg,
+    );
+    expect(none.strays).toBeUndefined(); // a plain listing scans nothing
     const out: string[] = [];
-    expect(main(["spacedock", "ls", "--json"], (l) => out.push(l))).toBe(0);
+    expect(
+      main(["spacedock", "ls", "--json", "--strays"], (l) => out.push(l)),
+    ).toBe(0);
     const row = JSON.parse(out.join("\n")).find(
       (s: { path: string }) => s.path === reg,
     );
     expect(row.remote).toBe("example.invalid/owner/ls1");
     expect(row.strays).toEqual([stray]);
+    // the scan left a cache: the plain listing the screens run now shows the strays without scanning
+    const cached: string[] = [];
+    main(["spacedock", "ls", "--json"], (l) => cached.push(l));
+    expect(
+      JSON.parse(cached.join(String.fromCharCode(10))).find(
+        (s: { path: string }) => s.path === reg,
+      ).strays,
+    ).toEqual([stray]);
     const text: string[] = [];
     main(["spacedock", "ls"], (l) => text.push(l));
     expect(text.join("\n")).toContain(`stray clone: ${stray}`);

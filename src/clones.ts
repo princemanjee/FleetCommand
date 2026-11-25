@@ -5,13 +5,32 @@
 // file, not a folder, so they are never taken for clones. Every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
-import { listSpacedocks } from "./fleet-home.ts";
+import { homedir, tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 
 /** Folders the scan never goes into. */
 const SKIP = new Set(["node_modules", ".git", ".fleet", "dist", "target"]);
 /** How far below a scan root the scan looks for clones. */
 export const CLONE_SCAN_DEPTH = 3;
+/** How far the wider roots (the registered folder's ancestors, the usual code folders) are scanned. */
+export const WIDE_SCAN_DEPTH = 2;
+/** The usual places a person keeps code, under the home folder. */
+const CODE_FOLDERS = [
+  "code",
+  "Code",
+  "GitHub",
+  "Github",
+  "Code/GitHub",
+  "Code/Github",
+  "source",
+  "src",
+  "dev",
+  "projects",
+  "repos",
+];
+
 /** Extra folders to scan, separated by the platform's path delimiter. */
 export const CLONE_ROOTS_ENV = "FLEET_CLONE_ROOTS";
 
@@ -27,6 +46,22 @@ export function normalizeRemote(url: string): string {
 
 /** The normalized `origin` remote of the clone at `dir`; "" when it has none or git fails. */
 export function remoteOf(dir: string): string {
+  // A clone keeps its remotes in .git/config; reading it starts no program, which keeps a scan cheap.
+  try {
+    const text = readFileSync(`${dir}/.git/config`, "utf8");
+    let inOrigin = false;
+    for (const line of text.split(String.fromCharCode(10))) {
+      const t = line.trim();
+      if (t.startsWith("[")) inOrigin = /^\[remote\s+"origin"\]$/.test(t);
+      else if (inOrigin) {
+        const m = /^url\s*=\s*(.+)$/.exec(t);
+        if (m !== null) return normalizeRemote(m[1] as string);
+      }
+    }
+    return "";
+  } catch {
+    // not a plain clone folder: ask git
+  }
   const r = spawnSync("git", ["config", "--get", "remote.origin.url"], {
     cwd: dir,
     encoding: "utf8",
@@ -73,23 +108,38 @@ export function findStrayClones(
   const extra = (env[CLONE_ROOTS_ENV] ?? "")
     .split(platform === "win32" ? ";" : ":")
     .filter((s) => s.trim() !== "");
-  const roots = (
-    o.roots ?? [
-      joinPath(p, reg, ".."),
-      ...extra.map((e) => normalizePath(e, p)),
-    ]
-  ).filter((r) => existsSync(r));
+  const home = o.home ?? homedir();
+  const up = (d: string, n: number): string => {
+    let x = d;
+    for (let i = 0; i < n; i++) x = joinPath(p, x, "..");
+    return x;
+  };
+  // The registered folder's parent goes deepest; its ancestors (so a clone beside the
+  // projects folder is found) and the usual code folders get a shallow look.
+  const wide = [
+    up(reg, 2),
+    up(reg, 3),
+    ...CODE_FOLDERS.map((f) => joinPath(p, home, f)),
+    ...extra.map((e) => normalizePath(e, p)),
+  ];
+  const plan: Array<[string, number]> =
+    o.roots !== undefined
+      ? o.roots.map((r): [string, number] => [r, CLONE_SCAN_DEPTH])
+      : [
+          [up(reg, 1), CLONE_SCAN_DEPTH],
+          ...wide.map((r): [string, number] => [r, WIDE_SCAN_DEPTH]),
+        ];
   const regKey = key(reg, platform);
   const seen = new Set<string>();
   const strays: string[] = [];
-  const walk = (dir: string, depth: number): void => {
+  const walk = (dir: string, depth: number, max: number): void => {
     const k = key(dir, platform);
     if (seen.has(k)) return;
     seen.add(k);
     if (k !== regKey && !k.startsWith(`${regKey}/`) && isCloneRoot(dir, p)) {
       if (remoteOf(dir) === remote) strays.push(dir);
     }
-    if (depth >= CLONE_SCAN_DEPTH || k === regKey) return;
+    if (depth >= max || k === regKey) return;
     let names: string[];
     try {
       names = readdirSync(dir);
@@ -100,13 +150,16 @@ export function findStrayClones(
       if (SKIP.has(n) || n.startsWith(".")) continue;
       const child = joinPath(p, dir, n);
       try {
-        if (statSync(child).isDirectory()) walk(child, depth + 1);
+        if (statSync(child).isDirectory()) walk(child, depth + 1, max);
       } catch {
         // unreadable: not a clone we can report
       }
     }
   };
-  for (const r of roots) walk(r, 0);
+  // The system temp folder holds throwaway folders, never a project's second home: skip it as an ancestor.
+  const temp = key(tmpdir(), platform);
+  for (const [r, max] of plan)
+    if (existsSync(r) && key(r, platform) !== temp) walk(r, 0, max);
   return strays;
 }
 
@@ -167,4 +220,58 @@ export function registeredCopyElsewhere(
     return null;
   const match = list.find((s) => s.exists && remoteOf(s.path) === remote);
   return match === undefined ? null : { name: match.name, path: match.path };
+}
+
+// ---------------------------------------------------------------------------
+// the cached stray list the screens read
+
+export interface StrayCacheEntry {
+  remote: string;
+  strays: string[];
+  at: string;
+}
+
+function strayCacheFile(o: FindClonesOptions & { fleetHome?: string }): string {
+  return joinPath(
+    { platform: process.platform as Platform },
+    getFleetHome({
+      platform: o.platform,
+      home: o.home,
+      env: o.env,
+      fleetHome: o.fleetHome,
+    }),
+    "strays.json",
+  );
+}
+
+/** What the last scan found, by spacedock path; empty when none ran. Reads one file, starts nothing. */
+export function readStrayCache(
+  o: FindClonesOptions & { fleetHome?: string } = {},
+): Record<string, StrayCacheEntry> {
+  try {
+    const v = JSON.parse(readFileSync(strayCacheFile(o), "utf8"));
+    return v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Remember one spacedock's scan result for the screens. */
+export function recordStrays(
+  root: string,
+  remote: string,
+  strays: string[],
+  o: FindClonesOptions & { fleetHome?: string } = {},
+): void {
+  const all = readStrayCache(o);
+  all[root] = { remote, strays, at: new Date().toISOString() };
+  try {
+    writeFileSync(
+      strayCacheFile(o),
+      `${JSON.stringify(all, null, 2)}
+`,
+    );
+  } catch {
+    // the cache only saves the screens a scan; without it they show no strays
+  }
 }
