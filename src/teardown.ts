@@ -682,7 +682,10 @@ export async function teardownTask(
     all: true,
     labels: { [LABEL_TASK]: task },
   });
-  const terminals = found.terminals;
+  // The label alone is shared by every repo that has this task number: keep only the
+  // terminals started in this repo's berths, on this machine.
+  const berthRoot = berthRootOf(root, p.platform, p.home);
+  const terminals = found.terminals.filter((t) => inThisRepo(t, berthRoot, p));
   let work: ReturnType<typeof inspectBerth>;
   try {
     work = inspectBerth(root, task, p);
