@@ -11,6 +11,6 @@ fi
 bun src/secrets-check.ts "$@"
 
 # Broken code cannot be committed: lint, formatting and types must pass too.
-bun run lint
+bun run lint --diagnostic-level=error
 bun run format:check
 bun run typecheck
