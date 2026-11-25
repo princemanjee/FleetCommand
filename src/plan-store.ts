@@ -17,7 +17,13 @@ import {
 } from "node:fs";
 import { SILO_DIR } from "./commission.ts";
 import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
-import { joinPath, normalizePath, type Platform, stripBom } from "./paths.ts";
+import {
+  isAbsolutePath,
+  joinPath,
+  normalizePath,
+  type Platform,
+  stripBom,
+} from "./paths.ts";
 import { fromPortable } from "./portable-path.ts";
 
 export const PLAN_FILE = "plan.json";
@@ -530,6 +536,28 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
   const top = r.status === 0 ? r.stdout.trim() : "";
   if (top === "") throw new PlanError(`not inside a git repository: ${start}`);
   return normalizePath(top, p);
+}
+
+/**
+ * The spacedock root for `start`: the git top level when it holds the `.fleet/` silo, else the
+ * main checkout the folder was made from (a berth is a worktree with no silo of its own), else
+ * the top level. Messages from a berth then land in the one ledger the owner reads.
+ */
+export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
+  const p = { platform: plat(o), home: o.home };
+  const top = findRepoRoot(start, o);
+  if (existsSync(joinPath(p, top, SILO_DIR))) return top;
+  const r = spawnSync("git", ["rev-parse", "--git-common-dir"], {
+    cwd: top,
+    encoding: "utf8",
+  });
+  const common = r.status === 0 ? r.stdout.trim() : "";
+  if (common === "") return top;
+  const abs = isAbsolutePath(common, p)
+    ? normalizePath(common, p)
+    : joinPath(p, top, common);
+  const main = normalizePath(joinPath(p, abs, ".."), p);
+  return existsSync(joinPath(p, main, SILO_DIR)) ? main : top;
 }
 
 /** `<repo>/.fleet/ledger/plan.json` for a repository root. */

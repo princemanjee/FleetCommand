@@ -38,6 +38,7 @@ import { invokedAsHp, runHpCommand } from "./hp.ts";
 import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
+import { runShipsLogCommand } from "./ships-log.ts";
 import { runInstallCommand } from "./install.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { LedgerError } from "./ledger.ts";
@@ -363,6 +364,8 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "shipslog")
+    return runShipsLogCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "doctor")
     return runDoctorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "decommission")

@@ -18,7 +18,7 @@ import {
   requireCommissioned,
 } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { MAX_LINE } from "./report.ts";
 
 export const SAY_KIND = "message.say";
@@ -409,7 +409,7 @@ export async function runMailboxCommand(
     const opts: MailboxOptions = { platform, home: o.home };
     let repo: string;
     try {
-      repo = findRepoRoot(flags.get("--root") ?? ".", opts);
+      repo = findSpacedockRoot(flags.get("--root") ?? ".", opts);
     } catch (e) {
       if (e instanceof PlanError) throw new MailboxError(e.message);
       throw e;
