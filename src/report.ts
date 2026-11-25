@@ -4,6 +4,7 @@
 // Standard library only.
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
+import { BERTH_PREFIX } from "./berth.ts";
 import {
   appendEvent,
   type AppendResult,
@@ -15,6 +16,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import { markReady, readPlan } from "./plan-store.ts";
 
 export const REPORT_KIND = "ship.report";
 
@@ -57,6 +59,10 @@ export interface ReportOptions extends LedgerOptions {
 
 export interface ReportResult extends AppendResult {
   root: string;
+  /** The task a finished report from its berth left ready for the owner's review. */
+  ready?: string;
+  /** Why the plan could not show the finished task as ready, when it could not. */
+  planError?: string;
 }
 
 /** Check the input; throws {@link ReportError} naming what is wrong. */
@@ -141,5 +147,24 @@ export async function report(
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
-  return { ...res, root };
+  // A finished report from a task's berth leaves the task ready for the owner's review. It
+  // never sets done: only the owner's acceptance leads there.
+  const task =
+    input.state === "done" &&
+    berth !== undefined &&
+    berth.startsWith(BERTH_PREFIX) &&
+    berth.length > BERTH_PREFIX.length
+      ? berth.slice(BERTH_PREFIX.length)
+      : undefined;
+  if (task === undefined) return { ...res, root };
+  const popts = { platform: o.platform, home: o.home };
+  try {
+    if (readPlan(root, popts) === undefined) return { ...res, root };
+    const marked = await markReady(root, task, popts);
+    return marked.item.status === "review"
+      ? { ...res, root, ready: task }
+      : { ...res, root };
+  } catch (e) {
+    return { ...res, root, planError: (e as Error).message };
+  }
 }

@@ -118,6 +118,9 @@ export const CLASS_LABEL = "fleet.class";
 /** On an agent: the address of the tunnel terminal it reaches its model server through. */
 export const TUNNEL_LABEL = "fleet.tunnel";
 
+/** On an agent started for a task: the task's id (the label dispatch sets as LABEL_TASK). */
+const TASK_LABEL = "fleet.task";
+
 function record(v: unknown): Record<string, unknown> | undefined {
   return typeof v === "object" && v !== null
     ? (v as Record<string, unknown>)
@@ -535,6 +538,8 @@ export interface AgentRow {
   status: string | null;
   turn: number;
   cwd: string;
+  /** The task the agent was started for, when it carries one. */
+  task?: string;
 }
 
 /** The terminals started as agents (those with a class label), with their states. */
@@ -555,5 +560,8 @@ export async function listAgents(
       status: t.status?.state ?? null,
       turn: t.turn ?? 0,
       cwd: t.cwd,
+      ...(typeof t.labels[TASK_LABEL] === "string"
+        ? { task: t.labels[TASK_LABEL] }
+        : {}),
     }));
 }
