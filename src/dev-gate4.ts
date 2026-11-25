@@ -15,7 +15,6 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -34,7 +33,6 @@ import {
   createServer as createTcpServer,
   type Server as TcpServer,
 } from "node:net";
-import { tmpdir } from "node:os";
 import {
   closeAgent,
   listAgents,
@@ -43,6 +41,7 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import { readBridgeLog } from "./bridge-log.ts";
+import { scratchDir } from "./scratch.ts";
 import { runBriefCommand } from "./brief.ts";
 import {
   firstLine,
@@ -748,9 +747,7 @@ const sleep = (ms: number): Promise<void> =>
 
 /** Run `fleetctl dev gate 4` and return the exit code: 0 only when every step passed. */
 export async function runGate4(o: Gate4Options): Promise<number> {
-  const root = realpathSync(
-    mkdtempSync(joinPath(PLAT, tmpdir(), "fleetgate4-")),
-  );
+  const root = realpathSync(scratchDir("fleetgate4-"));
   const fleetHome = joinPath(PLAT, root, "fleet-home");
   const otherFleetHome = joinPath(PLAT, root, "other-fleet-home");
   const fakeUserHome = joinPath(PLAT, root, "user-home");
