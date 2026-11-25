@@ -5,6 +5,7 @@ import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
+import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
@@ -308,6 +309,50 @@ export function main(
         }
       },
     });
+  if (
+    (args[0] === "screen" && args[1] === "new-assimilation") ||
+    args[0] === "assimilate"
+  ) {
+    const remote = hcRemote();
+    const others = async () => {
+      try {
+        const listing = await remote.listing();
+        if (!listing) return null;
+        const names = listing.fleets
+          .filter((f) => !f.local && f.compatible)
+          .map((f) => f.name);
+        return { names, run: (n: string, a: string[]) => remote.run(n, a) };
+      } catch {
+        return null;
+      }
+    };
+    const done =
+      args[0] === "assimilate"
+        ? runAssimilate(args.slice(1), {
+            out,
+            err,
+            others,
+            // The worker is started by the same dispatch `fleetctl dispatch` runs.
+            dispatch: async (task, root) => {
+              const lines: string[] = [];
+              const code = await runDispatchCommand(
+                [task, "--repo", root, "--json"],
+                {
+                  out: (l) => lines.push(l),
+                  err: (l) => lines.push(l),
+                  home: homedir(),
+                },
+              );
+              return {
+                ok: code === 0,
+                message:
+                  lines.join(" ").trim() || (code === 0 ? "started" : "failed"),
+              };
+            },
+          })
+        : runScreenNewAssimilation(args.slice(2), { out, err, others });
+    return done.finally(() => remote.close());
+  }
   if (args[0] === "screen" && args[1] === "fleet")
     return runScreenFleet(args.slice(2), {
       run: (a, o, e) => main(a, o, e),
