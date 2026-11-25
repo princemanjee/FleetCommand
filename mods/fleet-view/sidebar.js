@@ -66,16 +66,16 @@ const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "A
 
 // Activity bar: one mode per icon (toolbar.js MODES). Keys: keys.json commands.
 export const ACTIVITY = [
-  { id: "tasks-page", icon: "check-square", label: "Tasks", cmd: "tasks-page" },
-  { id: "dash", icon: "activity", label: "Dashboard", cmd: "dashboard" },
+  { id: "tasks-page", icon: "check-square", img: "badge-operations.png", label: "Tasks", cmd: "tasks-page" },
+  { id: "dash", icon: "activity", img: "badge-medical.png", label: "Dashboard", cmd: "dashboard" },
   { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
-  { id: "vms", icon: "server", label: "Machines", cmd: "explorer-machines" },
+  { id: "vms", icon: "server", img: "badge-engineering.png", label: "Machines", cmd: "explorer-machines" },
   { id: "agents", icon: "bot", img: "logo.svg", label: "Agents", cmd: "explorer-agents" },
-  { id: "mailbox", icon: "inbox", label: "Mailbox", cmd: "mailbox" },
+  { id: "mailbox", icon: "inbox", img: "badge-communications.png", label: "Mailbox", cmd: "mailbox" },
   { id: "clipboard", icon: "paperclip", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
-  { id: "tokens", icon: "key", label: "Tokens & Access", cmd: "tokens" },
+  { id: "tokens", icon: "key", img: "badge-security.png", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
