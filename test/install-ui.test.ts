@@ -23,6 +23,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
+import { holdForOwner, OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import {
   FLEETCTL_FILE,
   findHerdrApp,
@@ -692,124 +693,132 @@ describe("install ui: pure pieces", () => {
 });
 
 describe("install ui: the real herdr-app (skips where there is none)", () => {
-  it("a clean home: install, open the window, switch to the layout, status holds no mod errors", async () => {
-    const program = findHerdrApp({ includeDefault: true });
-    const hc = findHc();
-    if (program === undefined || hc === undefined) {
-      console.log("skip: herdr-app or hc is not installed on this machine");
-      return;
-    }
-    const sleep = (ms: number): Promise<void> =>
-      new Promise((r) => setTimeout(r, ms));
-    // Short path under /tmp on POSIX so <home>/herdr-app.sock stays under the 104-byte socket limit.
-    const homeParent = process.platform === "win32" ? tmpdir() : "/tmp";
-    const home = mkdtempSync(join(homeParent, "fc-ui-"));
-    const core = startPrivateCore(hc);
-    const env: Record<string, string | undefined> = { ...core.env };
-    delete env.HERDR_APP_PATH;
-    env.HERDR_APP_HOME = home;
+  it(
+    "a clean home: install, open the window, switch to the layout, status holds no mod errors",
+    async () => {
+      const program = findHerdrApp({ includeDefault: true });
+      const hc = findHc();
+      if (program === undefined || hc === undefined) {
+        console.log("skip: herdr-app or hc is not installed on this machine");
+        return;
+      }
+      await holdForOwner("the install ui window test (opens a Herdr window)");
+      const sleep = (ms: number): Promise<void> =>
+        new Promise((r) => setTimeout(r, ms));
+      // Short path under /tmp on POSIX so <home>/herdr-app.sock stays under the 104-byte socket limit.
+      const homeParent = process.platform === "win32" ? tmpdir() : "/tmp";
+      const home = mkdtempSync(join(homeParent, "fc-ui-"));
+      const core = startPrivateCore(hc);
+      const env: Record<string, string | undefined> = { ...core.env };
+      delete env.HERDR_APP_PATH;
+      env.HERDR_APP_HOME = home;
 
-    const out: string[] = [];
-    const code = runInstallCommand(["ui"], {
-      out: (l) => out.push(l),
-      err: (l) => l,
-      uiDir: root,
-      herdrHome: home,
-      env,
-      ask: () => false,
-    });
-    expect(code).toBe(0);
-    expect(out).toContain(`check passed: ${join(home, "mods", "fleet-view")}`);
+      const out: string[] = [];
+      const code = runInstallCommand(["ui"], {
+        out: (l) => out.push(l),
+        err: (l) => l,
+        uiDir: root,
+        herdrHome: home,
+        env,
+        ask: () => false,
+      });
+      expect(code).toBe(0);
+      expect(out).toContain(
+        `check passed: ${join(home, "mods", "fleet-view")}`,
+      );
 
-    // Open the window in the clean home against the private core and watch it come up.
-    const app = spawn(program, [], { env, stdio: "ignore", detached: true });
-    app.unref();
-    const status = (): {
-      code: number | null;
-      layout: string | null;
-      errors: string[] | null;
-    } => {
-      const r = spawnSync(program, ["status"], {
-        env,
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 30_000,
-      });
-      if (r.status !== 0) return { code: r.status, layout: null, errors: null };
-      try {
-        const d = JSON.parse(r.stdout ?? "") as {
-          layout?: string;
-          errors?: string[];
-        };
-        return {
-          code: r.status,
-          layout: d.layout ?? null,
-          errors: d.errors ?? null,
-        };
-      } catch {
-        return { code: -1, layout: null, errors: null };
-      }
-    };
-    const quit = (): void => {
-      spawnSync(program, ["do", "app.quit"], {
-        env,
-        windowsHide: true,
-        timeout: 30_000,
-      });
-      try {
-        if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
-      } catch {
-        // The app is gone: that is the point.
-      }
-    };
-    try {
-      let up = false;
-      for (let i = 0; i < 60 && !up; i++) {
-        up = status().code === 0;
-        if (!up) await sleep(500);
-      }
-      expect(up).toBe(true);
-      expect(
-        spawnSync(program, ["do", "layout.switch", "--name", "fleet-view"], {
+      // Open the window in the clean home against the private core and watch it come up.
+      const app = spawn(program, [], { env, stdio: "ignore", detached: true });
+      app.unref();
+      const status = (): {
+        code: number | null;
+        layout: string | null;
+        errors: string[] | null;
+      } => {
+        const r = spawnSync(program, ["status"], {
           env,
           encoding: "utf8",
           windowsHide: true,
           timeout: 30_000,
-        }).status,
-      ).toBe(0);
-      // The mod loads shortly after the switch; any error it reports is a mod error.
-      let quiet = 0;
-      let saw = false;
-      const started = Date.now();
-      while (Date.now() - started < 60_000) {
-        const s = status();
-        if (s.layout === "fleet-view" && s.errors !== null) {
-          saw = true;
-          if (s.errors.length > 0) {
-            quit();
-            expect(s.errors).toEqual([]);
-          }
-          if (s.errors.length === 0) quiet++;
-          if (quiet >= 6 && Date.now() - started > 5_000) break;
+        });
+        if (r.status !== 0)
+          return { code: r.status, layout: null, errors: null };
+        try {
+          const d = JSON.parse(r.stdout ?? "") as {
+            layout?: string;
+            errors?: string[];
+          };
+          return {
+            code: r.status,
+            layout: d.layout ?? null,
+            errors: d.errors ?? null,
+          };
+        } catch {
+          return { code: -1, layout: null, errors: null };
         }
-        await sleep(500);
-      }
-      expect(saw).toBe(true);
-      quit();
-    } finally {
+      };
+      const quit = (): void => {
+        spawnSync(program, ["do", "app.quit"], {
+          env,
+          windowsHide: true,
+          timeout: 30_000,
+        });
+        try {
+          if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
+        } catch {
+          // The app is gone: that is the point.
+        }
+      };
       try {
-        if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
-      } catch {
-        // Already quit.
+        let up = false;
+        for (let i = 0; i < 60 && !up; i++) {
+          up = status().code === 0;
+          if (!up) await sleep(500);
+        }
+        expect(up).toBe(true);
+        expect(
+          spawnSync(program, ["do", "layout.switch", "--name", "fleet-view"], {
+            env,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 30_000,
+          }).status,
+        ).toBe(0);
+        // The mod loads shortly after the switch; any error it reports is a mod error.
+        let quiet = 0;
+        let saw = false;
+        const started = Date.now();
+        while (Date.now() - started < 60_000) {
+          const s = status();
+          if (s.layout === "fleet-view" && s.errors !== null) {
+            saw = true;
+            if (s.errors.length > 0) {
+              quit();
+              expect(s.errors).toEqual([]);
+            }
+            if (s.errors.length === 0) quiet++;
+            if (quiet >= 6 && Date.now() - started > 5_000) break;
+          }
+          await sleep(500);
+        }
+        expect(saw).toBe(true);
+        quit();
+      } finally {
+        try {
+          if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
+        } catch {
+          // Already quit.
+        }
+        core.stop();
+        try {
+          rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+        } catch {
+          // Temporary home may still be releasing a file handle briefly.
+        }
       }
-      core.stop();
-      try {
-        rmSync(home, { recursive: true, force: true, maxRetries: 5 });
-      } catch {
-        // Temporary home may still be releasing a file handle briefly.
-      }
-    }
-  });
+    },
+    OWNER_HOLD_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("fleetctl install ui tells the mod which fleetctl installed it", () => {

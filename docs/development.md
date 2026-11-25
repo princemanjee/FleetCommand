@@ -1273,3 +1273,15 @@ Still needs a look in the real app (the harness cannot see the screens): New Tas
 
 - A failure that depended on file order. `test/colors.test.ts` restored its environment with `process.env = saved`. On Windows, giving `process.env` a new object cuts it off from the real environment, so a later test that set `TEMP`/`TMP` (`test/copies-outside-repos.test.ts`, "a temp folder that is itself inside a repository fails") no longer changed what `os.tmpdir()` returned and passed or failed depending on which file ran before it. The test now restores the variables in place. Rule for tests: change `process.env` keys, never assign a new object to it.
 - Bun itself crashing (a segmentation fault) part way through a long run on one machine. Bun 1.4.2 did not crash in two complete runs here (1442 tests, about 11 minutes), so the trigger could not be reproduced. Tests that start the Herdr app or `hc` can take longer than Bun's default 5 s under load, which is why `bun run test` uses `--timeout 120000`. If the runner crashes again, run the files before `test/inbox.test.ts`, then that file, then the rest one file at a time, and note which file it was.
+
+## Waiting for the owner
+
+A step that opens a real Herdr window, takes a screenshot or moves the mouse or focus goes through one shared step, `holdForOwner(what)` (`src/owner-wait.ts`). It reads when the owner last used the keyboard or mouse (Windows: `GetLastInputInfo`; macOS: `HIDIdleTime` from `ioreg`). If that was within the idle time (default 180 seconds), the step holds and a small always-on-top pop-up in the bottom-right corner, which takes no focus, says what wants to run, with "Later" and "Run now". "Run now" lets it go; "Later", or no answer, keeps it held until the owner has been idle for the idle time. With no one at the computer, or when the idle time cannot be read, it runs without asking. The dev gate 5 `--shot` step, and the colours, install and LCARS screenshot tests, use it; a test that opens no window and moves nothing does not.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl owner wait <what>` | Hold until the step may run, then print `clear`, `idle`, `run-now` or `off`. Use it before any script step that opens a window. |
+| `fleetctl owner set <on\|off> [--idle <seconds>]` | The setting, kept in the fleet home's `settings.json` (`owner_wait`, `owner_idle_seconds`). Turn it `off` on an unattended machine. |
+| `fleetctl owner show` | Print the setting. |
+
+The environment overrides the setting: `FLEET_OWNER_WAIT=off|on` and `FLEET_OWNER_IDLE_SECONDS`. The same commands work on the PC and the Mac. The check (`bun test test/owner-wait.test.ts`) uses a stand-in for the idle time and for the pop-up and opens no window.

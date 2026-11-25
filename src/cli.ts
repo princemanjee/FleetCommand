@@ -10,6 +10,7 @@ import { runBriefCommand } from "./brief.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
 import { runColorsCommand } from "./colors.ts";
+import { runOwnerCommand } from "./owner-wait.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevCommand } from "./dev-gate.ts";
@@ -95,7 +96,7 @@ export const HELP_LINES: readonly string[] = [
   "  answer, api, approve, ask, bearings, berth, board, brief, captain, charter,",
   "  colors, decide, decommission, dev, doctor, events, exec, fighter, fleet,",
   "  gate, git, hc, hold, hp, hq, icon, import, install, lint, mailbox, memory,",
-  "  migrate, plan, pr, recall, reject, remember, route, run, say, screen,",
+  "  migrate, owner, plan, pr, recall, reject, remember, route, run, say, screen,",
   "  search, secret, sector, source, spend, stats, thread, topology, upgrade,",
   "  usage, wait-approval, wake, watch",
 ];
@@ -479,6 +480,7 @@ export function main(
       icons: makeIconHooks(iconBase),
     });
   if (args[0] === "icon") return runIconCommand(args.slice(1), iconBase);
+  if (args[0] === "owner") return runOwnerCommand(args.slice(1), { out, err });
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });
   const target = helpRequested ? out : err;

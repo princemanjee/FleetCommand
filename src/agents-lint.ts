@@ -107,6 +107,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   install: ["ui"],
   upgrade: [],
   colors: [],
+  owner: ["wait", "set", "show"],
 };
 
 export interface LintProblem {
