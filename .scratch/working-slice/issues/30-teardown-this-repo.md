@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [ ] Teardown closes only terminals whose repo label matches this repo
 - [ ] A terminal for the same task number in another repo is left running, and teardown says nothing about it
