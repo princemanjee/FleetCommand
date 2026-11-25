@@ -70,6 +70,7 @@ const VIEWS = [
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
   { cmd: "clipboard", title: "Clipboard", icon: "paperclip", words: "notes snippets", go: goView(openClipboard) },
   { cmd: "artifacts", title: "Artifacts", icon: "file-text", words: "plans reports epics features sprints tasks convert", go: goView(() => setShared("mp.view", { kind: "artifacts" })) },
+  { cmd: "shipslog", title: "Ship's Log", icon: "messages", words: "log chat conversation agents talk captain commander first mate admiral reply read monitor", go: goView(() => setShared("mp.view", { kind: "shipslog" })) },
   { cmd: "decisions", title: "Decisions", icon: "alert", words: "decide choose answer options recommendation admiral waiting owner approve", go: goView(openDecisions) },
   { cmd: "plan-map", title: "Artifacts map", icon: "layers", words: "plan map planets stations ships attack worked on where progress", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "map", at: Date.now() })) },
   { cmd: "plan-tree", title: "Plan breakdown", icon: "layers", words: "epics features sprints tasks work items tree hierarchy", go: goView(() => setShared("mp.view", { kind: "artifacts", tab: "tree", at: Date.now() })) },

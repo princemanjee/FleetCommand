@@ -70,6 +70,7 @@ import {
 import { runSecretCommand } from "./secret-store.ts";
 import { runExecCommand, runSectorCommand } from "./sector.ts";
 import { runShipCommand } from "./ship-cli.ts";
+import { runShipsLogCommand } from "./ships-log.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
@@ -397,6 +398,8 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "shipslog")
+    return runShipsLogCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "doctor")
     return runDoctorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "decommission")
