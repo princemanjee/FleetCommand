@@ -17,6 +17,7 @@ import {
   rmSync,
 } from "node:fs";
 import type { IconHooks } from "./insignia-cli.ts";
+import { registeredCopyElsewhere } from "./clones.ts";
 import {
   FLEETCTL_FILE,
   FLEETCTL_UI_DIR_ENV,
@@ -337,6 +338,18 @@ export function runUpgradeCommand(
   if (uiDir === undefined) {
     opts.err(
       "fleetctl upgrade: no layout and mod package beside this build (run it from dist/ after `bun run release`, or pass --ui-dir <dir>)",
+    );
+    return 1;
+  }
+  // An upgrade runs only from the registered checkout of a project, never from a stray clone of it.
+  const stray = registeredCopyElsewhere(uiDir, {
+    platform,
+    home: opts.home,
+    env,
+  });
+  if (stray !== null) {
+    opts.err(
+      `fleetctl upgrade: ${uiDir} is a stray clone of ${stray.name}; the registered one is ${stray.path}. Run the upgrade from there (nothing was changed or removed)`,
     );
     return 1;
   }

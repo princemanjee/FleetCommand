@@ -20,7 +20,12 @@ import {
   ensureExcludeEntry,
   excludeFileOf,
 } from "./commission.ts";
-import { spacedockMirrorDir } from "./fleet-home.ts";
+import {
+  findStrayClones,
+  registeredCopyElsewhere,
+  strayLine,
+} from "./clones.ts";
+import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 
@@ -35,7 +40,9 @@ export type DoctorKind =
   | "exclude"
   | "charter"
   | "ledger"
-  | "orphan-berths";
+  | "orphan-berths"
+  | "stray-clones"
+  | "not-registered-copy";
 
 export interface DoctorFinding {
   kind: DoctorKind;
@@ -262,6 +269,33 @@ export function findDoctorFindings(
       });
   } catch {
     // the worktree listing needs a working repository; its absence is reported above
+  }
+
+  // Duplicate clones: this checkout is a stray itself, or it is the registered one and has strays.
+  // Both are only reported; removing a clone needs the owner's word.
+  try {
+    const copyOpts = { platform, home: o.home, fleetHome: o.fleetHome };
+    const elsewhere = registeredCopyElsewhere(root, copyOpts);
+    if (elsewhere !== null) {
+      findings.push({
+        kind: "not-registered-copy",
+        line: `this checkout is a stray clone of ${elsewhere.name}; the registered copy is ${elsewhere.path} (nothing was removed, and removing a clone needs the owner's word)`,
+        fixable: false,
+      });
+    } else {
+      const reg = listSpacedocks(copyOpts).find(
+        (s) => normalizePath(s.path, p) === root,
+      );
+      if (reg !== undefined)
+        for (const stray of findStrayClones(root, copyOpts))
+          findings.push({
+            kind: "stray-clones",
+            line: strayLine(reg.name, stray, root),
+            fixable: false,
+          });
+    }
+  } catch {
+    // the clone search needs a working repository; its absence is reported above
   }
 
   return findings;

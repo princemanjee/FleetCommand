@@ -1914,6 +1914,9 @@ export async function listSpacedockGroups() {
           dir: String(s.path ?? ""),
           // The folder as every machine writes it (`~/<rest>` under that machine's projects folder).
           portable: String(s.portable ?? ""),
+          // The project's remote (what makes two copies one project) and the other clones of it on that machine.
+          remote: String(s.remote ?? ""),
+          strays: Array.isArray(s.strays) ? s.strays.map(String) : [],
           fleet: f.name,
           fleetName: f.displayName,
           fleetLabel: f.label,
