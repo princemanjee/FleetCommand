@@ -307,6 +307,14 @@ interface StateEntry {
   swapped?: string;
   /** For a fleetctl the upgrade placed: the digest of the build it was copied from. */
   source?: string;
+  /** A shortcut named FleetCommand this install made: the Herdr shortcut it replaced (if any). */
+  restoreTo?: string;
+  /** The FleetCommand shortcut itself (its real path; the state key is lower-cased). */
+  lnk?: string;
+  /** The FleetCommand shortcut was made new (no Herdr shortcut stood there). */
+  created?: boolean;
+  /** An app bundle's names as the vendor shipped them (null: the key was not there). */
+  names?: { name: string | null; display: string | null };
 }
 type State = Record<string, StateEntry>;
 
@@ -328,6 +336,8 @@ export interface InsigniaContext {
   spawnWaiter: (target: string) => void;
   /** Where the shortcuts live (tests name temporary folders). */
   shortcutFolders?: string[];
+  /** The Start-menu folder a missing FleetCommand shortcut is made in (tests name a temporary one). */
+  startMenuFolder?: string;
 }
 
 export function keyOf(path: string, platform: Platform): string {
@@ -360,6 +370,12 @@ function updateEntry(
   const state = readState(ctx);
   const k = keyOf(path, ctx.platform);
   state[k] = { ...state[k], ...change };
+  writeState(ctx, state);
+}
+
+function deleteEntry(ctx: InsigniaContext, key: string): void {
+  const state = readState(ctx);
+  delete state[key];
   writeState(ctx, state);
 }
 
@@ -615,23 +631,7 @@ export function setShortcutIcons(
     current: [],
   };
   if (ico === undefined || targets.length === 0) return result;
-  const appdata = ctx.env.APPDATA ?? join(ctx.home, "AppData", "Roaming");
-  const folders = ctx.shortcutFolders ?? [
-    join(appdata, "Microsoft", "Windows", "Start Menu", "Programs"),
-    join(ctx.home, "Desktop"),
-    ...(ctx.env.PUBLIC ? [join(ctx.env.PUBLIC, "Desktop")] : []),
-    ...(ctx.env.ProgramData
-      ? [
-          join(
-            ctx.env.ProgramData,
-            "Microsoft",
-            "Windows",
-            "Start Menu",
-            "Programs",
-          ),
-        ]
-      : []),
-  ];
+  const folders = shortcutFoldersOf(ctx);
   const r = ctx.runPowerShell(SHORTCUT_SCRIPT, {
     FLEET_TARGETS: targets.join("|"),
     FLEET_FOLDERS: folders.join("|"),
@@ -647,6 +647,312 @@ export function setShortcutIcons(
     else if (kind === "current" && path) result.current.push(path);
   }
   return result;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The name FleetCommand: Windows shortcuts, the window title, the Mac app's names (ticket 36).
+// ---------------------------------------------------------------------------------------------
+
+export const PRODUCT_NAME = "FleetCommand";
+const PRODUCT_LNK = `${PRODUCT_NAME}.lnk`;
+
+/** The Start-menu program folders: the user's first, then the machine-wide one. */
+function startMenuFoldersOf(ctx: InsigniaContext): string[] {
+  if (ctx.startMenuFolder !== undefined) return [ctx.startMenuFolder];
+  const appdata = ctx.env.APPDATA ?? join(ctx.home, "AppData", "Roaming");
+  const rest = ["Microsoft", "Windows", "Start Menu", "Programs"];
+  return [
+    join(appdata, ...rest),
+    ...(ctx.env.ProgramData ? [join(ctx.env.ProgramData, ...rest)] : []),
+  ];
+}
+
+/** Where Start-menu and desktop shortcuts live (tests name temporary folders). */
+function shortcutFoldersOf(ctx: InsigniaContext): string[] {
+  if (ctx.shortcutFolders !== undefined) return ctx.shortcutFolders;
+  return [
+    ...startMenuFoldersOf(ctx),
+    join(ctx.home, "Desktop"),
+    ...(ctx.env.PUBLIC ? [join(ctx.env.PUBLIC, "Desktop")] : []),
+  ];
+}
+
+const LIST_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$sh = New-Object -ComObject WScript.Shell
+foreach ($folder in @($env:FLEET_FOLDERS -split '\|' | Where-Object { $_ })) {
+  if (-not (Test-Path -LiteralPath $folder)) { continue }
+  foreach ($f in Get-ChildItem -LiteralPath $folder -Filter *.lnk -Recurse -ErrorAction SilentlyContinue) {
+    $l = $sh.CreateShortcut($f.FullName)
+    'lnk|' + $f.FullName + '|' + $l.TargetPath
+  }
+}
+`;
+
+const CREATE_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:FLEET_LNK)
+$l.TargetPath = $env:FLEET_TARGET
+$l.WorkingDirectory = Split-Path -Parent $env:FLEET_TARGET
+$l.Description = $env:FLEET_NAME
+$l.IconLocation = $env:FLEET_ICO + ',0'
+$l.Save()
+`;
+
+export interface BrandResult {
+  changed: number;
+  current: number;
+  failed?: string;
+}
+
+/**
+ * Shortcuts to the program are named FleetCommand: each Herdr shortcut is kept (byte for byte)
+ * and replaced by a FleetCommand one beside it; when no Start-menu shortcut to the program
+ * exists one is made; a shortcut that is not ours and already has that name is left alone. A
+ * shortcut never needs the program closed, so this runs whether or not Herdr is open.
+ */
+export function brandShortcuts(
+  ctx: InsigniaContext,
+  targets: string[],
+): BrandResult {
+  const result: BrandResult = { changed: 0, current: 0 };
+  const ico = ensureIcoFile(ctx);
+  if (ico === undefined || targets.length === 0) return result;
+  const listed = ctx.runPowerShell(LIST_SCRIPT, {
+    FLEET_FOLDERS: shortcutFoldersOf(ctx).join("|"),
+  });
+  if (listed.status !== 0) {
+    result.failed = (
+      listed.stderr ||
+      listed.stdout ||
+      "powershell failed"
+    ).trim();
+    return result;
+  }
+  const norm = (p: string): string => keyOf(p, ctx.platform);
+  const isTarget = (t: string): boolean =>
+    targets.some((x) => norm(x) === norm(t));
+  const all = listed.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim().split("|"))
+    .filter((p) => p[0] === "lnk" && p[1] !== undefined)
+    .map((p) => ({ path: p[1] as string, target: p[2] ?? "" }));
+  const present = new Set(
+    all.filter((l) => isTarget(l.target)).map((l) => norm(l.path)),
+  );
+  const fail = (path: string, e: unknown): void => {
+    result.failed = `${path}: ${e instanceof Error ? e.message : String(e)}`;
+    ctx.err(
+      `icon: could not name a shortcut ${PRODUCT_NAME}: ${result.failed}`,
+    );
+  };
+  for (const m of all.filter((l) => isTarget(l.target))) {
+    if (basename(m.path).toLowerCase() === PRODUCT_LNK.toLowerCase()) continue;
+    const dest = join(dirname(m.path), PRODUCT_LNK);
+    const clash = all.find((l) => norm(l.path) === norm(dest));
+    if (clash !== undefined && !isTarget(clash.target)) continue; // not ours
+    try {
+      const backup = join(
+        ctx.dir,
+        "backups",
+        "shortcuts",
+        `${keyHash(m.path)}-${basename(m.path)}`,
+      );
+      mkdirSync(dirname(backup), { recursive: true });
+      copyFileSync(m.path, backup);
+      if (clash === undefined) copyFileSync(m.path, dest);
+      rmSync(m.path, { force: true });
+      updateEntry(ctx, dest, { backup, restoreTo: m.path, lnk: dest });
+      present.delete(norm(m.path));
+      present.add(norm(dest));
+      result.changed++;
+    } catch (e) {
+      fail(m.path, e);
+    }
+  }
+  const startDirs = startMenuFoldersOf(ctx).map(norm);
+  const inStart = [...present].some(
+    (p) =>
+      basename(p) === PRODUCT_LNK.toLowerCase() &&
+      startDirs.some((d) => p.startsWith(d)),
+  );
+  const dest = join(startMenuFoldersOf(ctx)[0] as string, PRODUCT_LNK);
+  // A FleetCommand shortcut that is not ours stands there: never replaced.
+  const foreign = all.some((l) => norm(l.path) === norm(dest));
+  if (!inStart && !foreign) {
+    try {
+      mkdirSync(dirname(dest), { recursive: true });
+      const r = ctx.runPowerShell(CREATE_SCRIPT, {
+        FLEET_LNK: dest,
+        FLEET_TARGET: targets[0] as string,
+        FLEET_NAME: PRODUCT_NAME,
+        FLEET_ICO: ico,
+      });
+      if (r.status !== 0) throw new Error((r.stderr || r.stdout).trim());
+      updateEntry(ctx, dest, { created: true, lnk: dest });
+      result.changed++;
+    } catch (e) {
+      fail(dest, e);
+    }
+  }
+  if (result.changed === 0 && result.failed === undefined)
+    result.current = present.size;
+  return result;
+}
+
+/** Put the Herdr shortcuts back and remove the FleetCommand ones this install made. */
+export function restoreShortcuts(ctx: InsigniaContext): number {
+  let n = 0;
+  for (const [k, e] of Object.entries(readState(ctx))) {
+    if (e.lnk === undefined || (e.restoreTo === undefined && !e.created))
+      continue;
+    try {
+      if (e.restoreTo !== undefined && e.backup !== undefined) {
+        mkdirSync(dirname(e.restoreTo), { recursive: true });
+        copyFileSync(e.backup, e.restoreTo);
+      }
+      rmSync(e.lnk, { force: true });
+      deleteEntry(ctx, k);
+      n++;
+    } catch (err) {
+      ctx.err(
+        `icon: could not put back ${e.restoreTo ?? e.lnk}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return n;
+}
+
+/** Make the window title read FleetCommand (FleetView reads title.txt at start); true when changed. */
+export function writeTitleFile(ctx: InsigniaContext): boolean {
+  const file = join(ctx.dir, "title.txt");
+  try {
+    if (readFileSync(file, "utf8").trim() === PRODUCT_NAME) return false;
+  } catch {
+    // Not there yet.
+  }
+  mkdirSync(ctx.dir, { recursive: true });
+  writeFileSync(file, `${PRODUCT_NAME}\n`, "utf8");
+  return true;
+}
+
+export function removeTitleFile(ctx: InsigniaContext): void {
+  rmSync(join(ctx.dir, "title.txt"), { force: true });
+}
+
+const PLIST_BUDDY = "/usr/libexec/PlistBuddy";
+const NAME_KEYS = ["CFBundleName", "CFBundleDisplayName"] as const;
+
+function plistGet(
+  ctx: InsigniaContext,
+  plist: string,
+  key: string,
+): string | null {
+  const r = ctx.run(PLIST_BUDDY, ["-c", `Print :${key}`, plist]);
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+function plistPut(
+  ctx: InsigniaContext,
+  plist: string,
+  key: string,
+  value: string | null,
+): void {
+  if (value === null) {
+    ctx.run(PLIST_BUDDY, ["-c", `Delete :${key}`, plist]);
+    return;
+  }
+  const set = ctx.run(PLIST_BUDDY, ["-c", `Set :${key} ${value}`, plist]);
+  if (set.status !== 0) {
+    const add = ctx.run(PLIST_BUDDY, [
+      "-c",
+      `Add :${key} string ${value}`,
+      plist,
+    ]);
+    if (add.status !== 0)
+      throw new Error(
+        `cannot set ${key}: ${(add.stderr || add.stdout).trim()}`,
+      );
+  }
+}
+
+/**
+ * The Mac app shows as FleetCommand (Applications, Spotlight, Dock): the bundle's name and
+ * display name are set, the vendor's values kept for `icon restore`, and the bundle re-signed.
+ * An open app is never touched; a helper waits and the name shows after it is reopened.
+ */
+export function ensureBundleName(
+  ctx: InsigniaContext,
+  bundle: string,
+  opts: { noWaiter?: boolean } = {},
+): IconResult {
+  const plist = join(bundle, "Contents", "Info.plist");
+  if (!existsSync(plist)) return "missing";
+  const now = {
+    name: plistGet(ctx, plist, NAME_KEYS[0]),
+    display: plistGet(ctx, plist, NAME_KEYS[1]),
+  };
+  if (now.name === PRODUCT_NAME && now.display === PRODUCT_NAME)
+    return "current";
+  if (ctx.isRunning(bundle)) {
+    if (!opts.noWaiter) ctx.spawnWaiter(bundle);
+    return "waiting";
+  }
+  const kept = readState(ctx)[keyOf(bundle, ctx.platform)]?.names;
+  const names = {
+    name: now.name !== PRODUCT_NAME ? now.name : (kept?.name ?? null),
+    display:
+      now.display !== PRODUCT_NAME ? now.display : (kept?.display ?? null),
+  };
+  try {
+    updateEntry(ctx, bundle, { names });
+    plistPut(ctx, plist, NAME_KEYS[0], PRODUCT_NAME);
+    plistPut(ctx, plist, NAME_KEYS[1], PRODUCT_NAME);
+    const signed = ctx.run("codesign", [
+      "--force",
+      "--deep",
+      "--sign",
+      "-",
+      bundle,
+    ]);
+    if (signed.status !== 0) {
+      plistPut(ctx, plist, NAME_KEYS[0], names.name);
+      plistPut(ctx, plist, NAME_KEYS[1], names.display);
+      throw new Error(
+        `codesign failed: ${(signed.stderr || signed.stdout).trim()}`,
+      );
+    }
+    ctx.run("touch", [bundle]);
+    return "set";
+  } catch (e) {
+    ctx.err(
+      `icon: could not name ${bundle} ${PRODUCT_NAME}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "failed";
+  }
+}
+
+export function restoreBundleName(
+  ctx: InsigniaContext,
+  bundle: string,
+): IconResult {
+  const names = readState(ctx)[keyOf(bundle, ctx.platform)]?.names;
+  if (names === undefined) return "missing";
+  if (ctx.isRunning(bundle)) return "waiting";
+  const plist = join(bundle, "Contents", "Info.plist");
+  try {
+    plistPut(ctx, plist, NAME_KEYS[0], names.name);
+    plistPut(ctx, plist, NAME_KEYS[1], names.display);
+    ctx.run("codesign", ["--force", "--deep", "--sign", "-", bundle]);
+    ctx.run("touch", [bundle]);
+    updateEntry(ctx, bundle, { names: undefined });
+    return "restored";
+  } catch (e) {
+    ctx.err(
+      `icon: could not put back the name of ${bundle}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "failed";
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -838,6 +1144,15 @@ export function applyInsignia(
       targets.push(f);
     }
     if (input.only === undefined) {
+      if (input.herdrApp !== undefined) {
+        const b = brandShortcuts(ctx, [input.herdrApp]);
+        if (b.failed !== undefined) result.failed = true;
+        else if (b.changed > 0)
+          ctx.out(
+            `icon: Start-menu and desktop shortcuts are now named ${PRODUCT_NAME}`,
+          );
+        else ctx.out(`icon: shortcuts already named ${PRODUCT_NAME}`);
+      }
       const s = setShortcutIcons(ctx, targets);
       if (s.failed !== undefined) {
         ctx.err(`icon: could not set the shortcut icons: ${s.failed}`);
@@ -855,10 +1170,29 @@ export function applyInsignia(
         ctx.out(
           "icon: herdr-app is not inside an app bundle; nothing to change",
         );
-      else if (onlyThis(bundle))
-        note("Herdr app", ensureBundleIcon(ctx, bundle));
+      else if (onlyThis(bundle)) {
+        const icon = ensureBundleIcon(ctx, bundle);
+        note("Herdr app", icon);
+        const named = ensureBundleName(ctx, bundle, {
+          noWaiter: icon === "waiting",
+        });
+        if (named === "set")
+          ctx.out(`icon: Herdr app now shows as ${PRODUCT_NAME}`);
+        else if (named === "current")
+          ctx.out(`icon: Herdr app already shows as ${PRODUCT_NAME}`);
+        else if (named === "waiting") {
+          result.waiting = true;
+          ctx.out(
+            `icon: Herdr app is open, so its name change to ${PRODUCT_NAME} waits and is done once you close it; it shows after Herdr is reopened`,
+          );
+        } else if (named === "failed") result.failed = true;
+      }
     }
   }
+  if (input.only === undefined && writeTitleFile(ctx))
+    ctx.out(
+      `icon: the window title will read ${PRODUCT_NAME} once Herdr is reopened`,
+    );
   return result;
 }
 
@@ -902,6 +1236,22 @@ export function restoreInsignia(
 ): ApplyResult {
   const result: ApplyResult = { failed: false, waiting: false };
   const paths: string[] = [];
+  if (ctx.platform === "win32") {
+    const n = restoreShortcuts(ctx);
+    if (n > 0) ctx.out(`icon: ${n} shortcut(s) put back as Herdr`);
+  }
+  removeTitleFile(ctx);
+  if (ctx.platform === "darwin" && input.herdrApp !== undefined) {
+    const b = bundleOf(input.herdrApp) ?? input.herdrApp;
+    const r = restoreBundleName(ctx, b);
+    if (r === "restored") ctx.out(`icon: ${b}: name put back`);
+    else if (r === "waiting") {
+      result.waiting = true;
+      ctx.out(
+        `icon: ${b} is open, so its name was not changed; close it and run this again`,
+      );
+    } else if (r === "failed") result.failed = true;
+  }
   if (input.herdrApp !== undefined)
     paths.push(
       ctx.platform === "darwin"

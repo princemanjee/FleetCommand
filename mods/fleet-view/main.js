@@ -2,7 +2,7 @@
 // in several spots: window lights, sidebar, header, center view, terminal tabs,
 // conversation panel, status bar and dialogs (background jobs: started once, by the status role).
 import { View, div } from "gpui-kit";
-import { props } from "herdr";
+import { props, setWindowTitle } from "herdr";
 import { Lights, Header, Tabs, VmTermEmpty, ProjectMenu } from "./toolbar.js";
 import { Sidebar } from "./sidebar.js";
 import { Workspace } from "./workspace.js";
@@ -18,6 +18,7 @@ import { startNotifier } from "./notifier.js";
 import { Palette } from "./palette.js";
 import { startAttention } from "./attention.js";
 import { startMaintenance } from "./maintenance.js";
+import { applyWindowTitle } from "./windowtitle.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
 import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
 
@@ -39,7 +40,7 @@ export default class MacProjects extends View {
     if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
     const Role = ROLES[role];
     this.part = Role ? new Role() : null;
-    if (role === "status") { startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); }
+    if (role === "status") { applyWindowTitle(setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); }
     this.part?.init?.(cx);
   }
 
