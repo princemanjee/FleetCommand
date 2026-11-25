@@ -1,11 +1,12 @@
 // The tasks page (tickets 17-19): every registered repo's tasks with their state in plain words.
 // Every piece of data comes from fleetctl's JSON output (tasksmodel.js turns it into rows); the page keeps
 // only the last answer and reads fleetctl again every few seconds while it is on screen.
-// View kind: { kind: "tasks" } (shared "mp.view"); opened from the activity bar or the palette ("Tasks").
+// When fleetctl cannot be read it shows why, in plain words, instead of a list, and recovers at its next read.
+// View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the activity bar or the palette ("Tasks").
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { execFleetctl, BAD } from "./lib.js";
+import { execFleetctl, hpCmd, BAD } from "./lib.js";
 import { loadPage, taskRows } from "./tasksmodel.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
@@ -22,7 +23,7 @@ export const tasksPage = () => S;
 export async function refreshTasksPage() {
   S.loading = Date.now();
   try {
-    const page = await loadPage(run);
+    const page = await loadPage(run, { bin: hpCmd() });
     S.repos = page.repos;
     S.tasks = taskRows(page.repos);
     S.error = page.error;
