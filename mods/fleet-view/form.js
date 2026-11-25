@@ -9,6 +9,7 @@ import { IMPORT_PH, IMPORT_EXAMPLE, parseMachines, pickFile, slugify } from "./v
 import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { kbd } from "./ide.js";
+import { decisionFormSpec } from "./decisionspec.js";
 import {
   ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
   say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, } from "./lib.js";
@@ -303,18 +304,7 @@ function spec(p, data) {
         value: (data.secrets ?? []).filter((x) => (x.projects ?? []).includes(p.project)).map((x) => x.name),
         choices: (data.secrets ?? []).map((x) => [x.name, x.name]) }],
     };
-    case "decision": {
-      const d = p.decision ?? {};
-      const opts = (d.options ?? []).map((o, i) => [String(i), i === 0 && d.recommended ? `${o}  (recommended)` : o]);
-      return {
-        title: `${String(d.key ?? "").length <= 4 ? `${d.key} · ` : ""}${d.project ?? "Decision"}`, submit: "Record decision", icon: "check-circle",
-        fields: [
-          ...(opts.length ? [{ key: "choice", label: d.title ?? "Decision", type: "choice", dropdown: true, value: String(Math.max(0, (d.options ?? []).indexOf(d.answer?.choice ?? ""))), choices: [...opts, ["__custom", "None of these: use my instruction below"]] }] : []),
-          ...(d.why ? [{ key: "why", label: d.whyLabel ?? "Why this is recommended", type: "note", optional: true, text: d.why }] : []),
-          { key: "text", label: opts.length ? "Custom instruction or decision (optional)" : d.title ?? "Your decision", type: "textarea", rows: opts.length ? 4 : 7, optional: opts.length > 0, value: d.answer?.text ?? "", ph: opts.length ? "Leave empty to go with the option chosen above" : "Write your decision or instruction" },
-        ],
-      };
-    }
+    case "decision": return decisionFormSpec(p.decision ?? {});
     case "snippet": {
       const e = p.edit;
       return {
@@ -728,7 +718,12 @@ export class Form {
         showCenter("mp-view");
         return null;
       }
-      case "decision": return (await import("./decisions.js")).saveDecision(p.decision ?? {}, v.choice === "__custom" || v.choice == null ? "__custom" : (p.decision?.options ?? [])[Number(v.choice)] ?? "__custom", s("text"));
+      case "decision": {
+        const d = p.decision ?? {};
+        const texts = (d.options ?? []).map((o) => (o && typeof o === "object" ? o.text : o));
+        const pick = Array.isArray(v.choice) ? v.choice.map((i) => texts[Number(i)]).filter((x) => x != null) : v.choice === "__custom" || v.choice == null ? "__custom" : texts[Number(v.choice)] ?? "__custom";
+        return (await import("./decisions.js")).saveDecision(d, pick, s("text"));
+      }
       case "project-edit": {
         const sd = await this.resolveSpacedock();
         if (!sd) return "Spacedock not found.";
