@@ -35,8 +35,11 @@ import { readSecret, type SecretOptions } from "./secret-store.ts";
 export interface LocalRoute {
   server: string;
   model: string;
-  /** The key's name in the secret store (`fleetctl secret`); its value is never a setting. */
-  keyName: string;
+  /**
+   * The key's name in the secret store (`fleetctl secret`); its value is never a setting.
+   * Absent when the server asks for no key: then none is read and none is sent.
+   */
+  keyName?: string;
   /** A Sector the server is on, when it is not this machine (see `hc machine ls`). */
   on?: string;
   /** A program path in place of the class's own (a private install of the harness). */
@@ -92,7 +95,10 @@ export function checkRoute(route: LocalRoute): void {
   parseServer(route.server);
   if (route.model.trim() === "")
     throw new LocalRouteError("the route needs a model name");
-  if (!NAME_RE.test(route.keyName) || route.keyName.length > 64)
+  if (
+    route.keyName !== undefined &&
+    (!NAME_RE.test(route.keyName) || route.keyName.length > 64)
+  )
     throw new LocalRouteError(
       `invalid key name "${route.keyName}": the name of a secret in the secret store`,
     );
@@ -102,6 +108,7 @@ export function checkRoute(route: LocalRoute): void {
 export function codexRouteArgs(
   baseUrl: string,
   platform: string = process.platform,
+  withKey = true,
 ): string[] {
   const q = (v: string) => JSON.stringify(v);
   const p = `model_providers.${LOCAL_PROVIDER_ID}`;
@@ -109,7 +116,7 @@ export function codexRouteArgs(
     `model_provider=${q(LOCAL_PROVIDER_ID)}`,
     `${p}.name=${q("Local model")}`,
     `${p}.base_url=${q(baseUrl)}`,
-    `${p}.env_key=${q(LOCAL_KEY_ENV)}`,
+    ...(withKey ? [`${p}.env_key=${q(LOCAL_KEY_ENV)}`] : []),
     // Current Codex takes only the Responses wire format for a custom provider.
     `${p}.wire_api=${q("responses")}`,
     // Codex otherwise writes a snapshot of its shell environment, key included,
@@ -119,6 +126,38 @@ export function codexRouteArgs(
     // choice needs Administrator permissions; this is the one that needs none.
     ...(platform === "win32" ? [`windows.sandbox=${q("unelevated")}`] : []),
   ].flatMap((kv) => ["-c", kv]);
+}
+
+/**
+ * A local route from `--local`, `--local-server`, `--local-model`, `--local-key`, `--local-on`
+ * and `--local-program` over the fleet home's settings file (`--model` also names the model);
+ * null when no local flag was given. A route needs a server and a model; the key is optional.
+ */
+export function routeFromFlags(
+  flags: Map<string, string | true>,
+  o: FleetHomeOptions = {},
+): LocalRoute | null {
+  const str = (k: string) =>
+    typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;
+  const given = [...flags.keys()].some((k) => k.startsWith("local-"));
+  if (!flags.has("local") && !given) return null;
+  const saved = readRouteSettings(o) ?? {};
+  const server = str("local-server") ?? saved.server;
+  const keyName = str("local-key") ?? saved.keyName;
+  const model = str("local-model") ?? str("model") ?? saved.model;
+  if (server === undefined || model === undefined)
+    throw new LocalRouteError(
+      "a local route needs a server and a model: pass --local-server and --local-model, or put server and model in local-route.json in the fleet home (a key is optional: --local-key or key in that file)",
+    );
+  const on = str("local-on") ?? saved.on;
+  const program = str("local-program") ?? saved.program;
+  return {
+    server,
+    model,
+    ...(keyName === undefined ? {} : { keyName }),
+    ...(on === undefined ? {} : { on }),
+    ...(program === undefined ? {} : { program }),
+  };
 }
 
 /** The local-route settings file of a fleet home, or null when there is none. */
@@ -298,7 +337,12 @@ export interface LocalLaunchOptions extends LaunchOptions {
 }
 
 export interface LocalLaunched extends Launched {
-  route: { server: string; model: string; keyName: string; on: string | null };
+  route: {
+    server: string;
+    model: string;
+    keyName: string | null;
+    on: string | null;
+  };
   /** The tunnel's terminal, when the server is on another Sector. */
   tunnel: string | null;
   ledgerId: string;
@@ -318,9 +362,106 @@ function ledgerRoot(cwd: string | undefined): string {
   return root;
 }
 
+export interface LocalPrepared {
+  /** The launch options the route adds: model, program, harness settings, key and labels. */
+  options: Pick<
+    LaunchOptions,
+    "model" | "program" | "extraArgs" | "env" | "labels"
+  >;
+  /** The tunnel's terminal, when the server is on another Sector. */
+  tunnel: { address: string; baseUrl: string } | null;
+}
+
 /**
- * Launch a harness on a local route: read the key, open the tunnel if the
- * server is on another Sector, start the harness pointed at the server, and
+ * Everything a launch on a local route needs before the harness starts: the harness and the
+ * program checked, the key read when the route names one, and the tunnel opened when the
+ * server is on another Sector. Nothing is started before every check has passed; the caller
+ * closes `tunnel` if a later step fails.
+ */
+export async function prepareLocalRoute(
+  client: Pick<HcClient, "call">,
+  cls: ShipClass,
+  route: LocalRoute,
+  base: Pick<LaunchOptions, "extraArgs" | "env" | "labels">,
+  o: { secrets?: SecretOptions; which?: (program: string) => string | null },
+  deps: TunnelDeps = {},
+): Promise<LocalPrepared> {
+  if (!LOCAL_ROUTE_CLASSES.includes(cls.name))
+    throw new LocalRouteError(
+      `a local route needs a harness that speaks the OpenAI API (${LOCAL_ROUTE_CLASSES.join(", ")}), not ${cls.name}`,
+    );
+  checkRoute(route);
+  const program = route.program ?? cls.program;
+  if ((o.which ?? ((p) => Bun.which(p)))(program) === null)
+    throw new LocalRouteError(
+      `the ${program} program was not found on PATH, so ${cls.name} cannot start on a local model; install it on this machine (no other class was tried)`,
+    );
+  let key: string | undefined;
+  if (route.keyName !== undefined) {
+    try {
+      key = (await readSecret(route.keyName, o.secrets)).trim();
+    } catch (e) {
+      throw new LocalRouteError(
+        `the key "${route.keyName}" cannot be read: ${(e as Error).message}`,
+      );
+    }
+  }
+  const tunnel =
+    route.on === undefined ? null : await openTunnel(client, route, deps);
+  const baseUrl =
+    tunnel?.baseUrl ?? parseServer(route.server).toString().replace(/\/$/, "");
+  return {
+    options: {
+      model: route.model,
+      ...(route.program === undefined ? {} : { program: route.program }),
+      extraArgs: [
+        ...codexRouteArgs(baseUrl, process.platform, key !== undefined),
+        ...(base.extraArgs ?? []),
+      ],
+      env: {
+        ...base.env,
+        ...(key === undefined ? {} : { [LOCAL_KEY_ENV]: key }),
+      },
+      labels: {
+        ...base.labels,
+        [ROUTE_LABEL]: "local",
+        ...(tunnel === null ? {} : { [TUNNEL_LABEL]: tunnel.address }),
+      },
+    },
+    tunnel,
+  };
+}
+
+/** The ledger record of a run on a local route. */
+export function localRunEvent(
+  cls: ShipClass,
+  route: LocalRoute,
+  address: string,
+  actor: string,
+  tunnel: string | null,
+) {
+  return {
+    kind: LOCAL_RUN_EVENT,
+    actor,
+    data: {
+      class: cls.name,
+      address,
+      route: "local",
+      // The run used a model served on this fleet's own hardware, outside
+      // StarFleet Command: no StarFleet Command route or budget was involved.
+      outside_starfleet_command: true,
+      model: route.model,
+      server: route.server,
+      key_name: route.keyName ?? null,
+      sector: route.on ?? null,
+      tunnel,
+    },
+  };
+}
+
+/**
+ * Launch a harness on a local route: read the key (when the route has one), open the tunnel
+ * if the server is on another Sector, start the harness pointed at the server, and
  * record the run in the ledger. A failure at any step undoes the earlier ones.
  */
 export async function launchLocalAgent(
@@ -330,62 +471,27 @@ export async function launchLocalAgent(
   opts: LocalLaunchOptions = {},
   deps: TunnelDeps = {},
 ): Promise<LocalLaunched> {
-  if (!LOCAL_ROUTE_CLASSES.includes(cls.name))
-    throw new LocalRouteError(
-      `a local route needs a harness that speaks the OpenAI API (${LOCAL_ROUTE_CLASSES.join(", ")}), not ${cls.name}`,
-    );
-  checkRoute(route);
   const root = ledgerRoot(opts.cwd);
-  let key: string;
-  try {
-    key = (await readSecret(route.keyName, opts.secrets)).trim();
-  } catch (e) {
-    throw new LocalRouteError(
-      `the key "${route.keyName}" cannot be read: ${(e as Error).message}`,
-    );
-  }
-  const tunnel =
-    route.on === undefined ? null : await openTunnel(client, route, deps);
-  const baseUrl =
-    tunnel?.baseUrl ?? parseServer(route.server).toString().replace(/\/$/, "");
+  const { options, tunnel } = await prepareLocalRoute(
+    client,
+    cls,
+    route,
+    opts,
+    { secrets: opts.secrets, which: deps.which },
+    deps,
+  );
   let launched: Launched | undefined;
   try {
-    launched = await launchAgent(
-      client,
-      cls,
-      {
-        ...opts,
-        model: route.model,
-        ...(route.program === undefined ? {} : { program: route.program }),
-        extraArgs: [...codexRouteArgs(baseUrl), ...(opts.extraArgs ?? [])],
-        env: { ...opts.env, [LOCAL_KEY_ENV]: key },
-        labels: {
-          ...opts.labels,
-          [ROUTE_LABEL]: "local",
-          ...(tunnel === null ? {} : { [TUNNEL_LABEL]: tunnel.address }),
-        },
-      },
-      deps,
-    );
+    launched = await launchAgent(client, cls, { ...opts, ...options }, deps);
     const appended = await appendEvent(
       root,
-      {
-        kind: LOCAL_RUN_EVENT,
-        actor: opts.name ?? launched.address,
-        data: {
-          class: cls.name,
-          address: launched.address,
-          route: "local",
-          // The run used a model served on this fleet's own hardware, outside
-          // StarFleet Command: no StarFleet Command route or budget was involved.
-          outside_starfleet_command: true,
-          model: route.model,
-          server: route.server,
-          key_name: route.keyName,
-          sector: route.on ?? null,
-          tunnel: tunnel?.address ?? null,
-        },
-      },
+      localRunEvent(
+        cls,
+        route,
+        launched.address,
+        opts.name ?? launched.address,
+        tunnel?.address ?? null,
+      ),
       opts.ledger,
     );
     return {
@@ -393,7 +499,7 @@ export async function launchLocalAgent(
       route: {
         server: route.server,
         model: route.model,
-        keyName: route.keyName,
+        keyName: route.keyName ?? null,
         on: route.on ?? null,
       },
       tunnel: tunnel?.address ?? null,

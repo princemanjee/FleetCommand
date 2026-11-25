@@ -110,6 +110,7 @@ function fakeCore(
 }
 
 const quick = {
+  which: () => "/opt/codex/bin/codex",
   sleep: async () => {},
   now: (() => 0) as () => number,
   freePort: async () => 54321,
@@ -468,7 +469,7 @@ describe("fleetctl agent launch --local", () => {
       }) as never;
   }
 
-  test("needs a server, a model and a key name", async () => {
+  test("needs a server and a model", async () => {
     const errs: string[] = [];
     const code = await runAgentCommand(["launch", "codex", "--local"], {
       out: () => {},
@@ -476,7 +477,7 @@ describe("fleetctl agent launch --local", () => {
       connect: connectTo(fakeCore().client),
     });
     expect(code).toBe(1);
-    expect(errs.join("\n")).toMatch(/needs a server, a model and a key name/);
+    expect(errs.join("\n")).toMatch(/needs a server and a model/);
   });
 });
 
