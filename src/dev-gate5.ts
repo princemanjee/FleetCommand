@@ -133,7 +133,8 @@ export async function shootGate5Window(o: {
   try {
     core = startCore(hc, o.fleetHome);
     env = { ...core.env, HERDR_APP_HOME: appHome };
-    delete env.HERDR_APP_PATH;
+    // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
+    env.HERDR_APP_PATH = app;
     const lines: string[] = [];
     const installed = runInstallCommand(["ui"], {
       out: (l) => lines.push(l),

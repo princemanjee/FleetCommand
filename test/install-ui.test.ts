@@ -710,7 +710,8 @@ describe("install ui: the real herdr-app (skips where there is none)", () => {
       const home = mkdtempSync(join(homeParent, "fc-ui-"));
       const core = startPrivateCore(hc);
       const env: Record<string, string | undefined> = { ...core.env };
-      delete env.HERDR_APP_PATH;
+      // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
+      env.HERDR_APP_PATH = program;
       env.HERDR_APP_HOME = home;
 
       const out: string[] = [];

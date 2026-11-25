@@ -626,7 +626,8 @@ describe("acceptance: herdr-app shot in Nightdrive and LCARS colours (skips wher
         HERDR_APP_HOME: herdrHome,
         FLEET_HOME: fleetHome,
       };
-      delete env.HERDR_APP_PATH;
+      // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
+      env.HERDR_APP_PATH = program;
 
       // Install the layout, mod and both colour theme files into the isolated Herdr home.
       const installCode = runInstallCommand(["ui"], {
