@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+# Refuses a commit message that ends in a trailer block (Claude-Session:, Co-Authored-By:,
+# Signed-off-by: or any other Key: value line). Commit messages here are plain English.
+msg="$1"
+[ -f "$msg" ] || exit 0
+
+# Drop git's comment lines, then take the last paragraph.
+last=$(grep -v '^#' "$msg" | awk -v RS= 'END { printf "%s", $0 }')
+first=$(grep -v '^#' "$msg" | awk -v RS= 'NR == 1 { printf "%s", $0 }')
+
+bad=""
+# Known trailer names, anywhere in the message.
+bad=$(grep -v '^#' "$msg" | grep -i -E '^(Claude-Session|Co-Authored-By|Signed-off-by|Reviewed-by|Acked-by|Tested-by|Reported-by|Cc):' || true)
+
+# A final paragraph (not the subject) made only of Key: value lines is a trailer block.
+if [ -z "$bad" ] && [ "$last" != "$first" ] && [ -n "$last" ]; then
+  if ! printf '%s\n' "$last" | grep -v -E '^[A-Za-z][A-Za-z0-9-]*: .+' | grep -q .; then
+    bad="$last"
+  fi
+fi
+
+if [ -n "$bad" ]; then
+  echo "Commit refused: the message has trailer lines:" >&2
+  printf '%s\n' "$bad" | sed 's/^/  /' >&2
+  echo "Remove them. Write the commit message as plain English with no Key: value lines at the end." >&2
+  exit 1
+fi
+exit 0
