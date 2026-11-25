@@ -72,7 +72,11 @@ const noSleep = { sleep: async () => {}, now: (() => 0) as () => number };
 
 describe("the class table", () => {
   test("Claude Code and Codex are plain data entries", () => {
-    expect(SHIP_CLASSES.map((c) => c.name)).toEqual(["claude-code", "codex"]);
+    expect(SHIP_CLASSES.map((c) => c.name)).toEqual([
+      "claude-code",
+      "codex",
+      "antigravity",
+    ]);
     for (const c of SHIP_CLASSES) {
       expect(c.program).toBeTruthy();
       expect(c.cheapModel).toBeTruthy();
@@ -82,7 +86,9 @@ describe("the class table", () => {
   });
 
   test("an unknown class names the known ones", () => {
-    expect(() => findShipClass("gemini")).toThrow(/claude-code, codex/);
+    expect(() => findShipClass("gemini")).toThrow(
+      /claude-code, codex, antigravity/,
+    );
   });
 
   test("a third harness is one more entry", () => {
@@ -597,5 +603,110 @@ describe("Claude Code's question about CLAUDE.md imports from outside the berth 
     expect(keys).toEqual(["enter"]);
     expect(selected).toBe(0);
     expect(r.answered).toEqual(["Allow external CLAUDE.md file imports"]);
+  });
+});
+
+describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
+  const agy = () => findShipClass("antigravity");
+  const present = { which: () => "/bin/agy" };
+
+  test("is an entry after claude-code and codex that runs agy", () => {
+    expect(SHIP_CLASSES.map((c) => c.name)).toEqual([
+      "claude-code",
+      "codex",
+      "antigravity",
+    ]);
+    expect(agy().program).toBe("agy");
+    expect(agy().cheapModel).toBe("gemini-3.8-flash-medium");
+  });
+
+  test("the brief is the first message: it goes in the argument list after -i, with the model", async () => {
+    const { client, calls } = scripted([term({ status: { state: "idle" } })]);
+    const r = await launchAgent(
+      client,
+      agy(),
+      { cwd: "/work", model: "gemini-3.8-flash-medium", message: "the brief" },
+      { ...noSleep, ...present },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual([
+      "agy",
+      "--model",
+      "gemini-3.8-flash-medium",
+      "-i",
+      "the brief",
+    ]);
+    expect(calls.some((c) => c.method === "terminal.send")).toBe(false);
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("a missing agy program is a blocked launch, and nothing is started", async () => {
+    const { client, calls } = scripted([term()]);
+    const e = await launchAgent(
+      client,
+      agy(),
+      { message: "x" },
+      { ...noSleep, which: () => null },
+    ).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(AdapterError);
+    expect((e as AdapterError).kind).toBe("blocked");
+    expect((e as AdapterError).message).toMatch(/agy.*not found/);
+    expect(calls.some((c) => c.method === "terminal.run")).toBe(false);
+  });
+
+  test("a failed login is a blocked launch and the terminal is closed", async () => {
+    const { client, calls } = scripted(
+      [term(), term()],
+      ["Please sign in to continue: run agy auth login"],
+    );
+    const e = await launchAgent(
+      client,
+      agy(),
+      {},
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("blocked");
+    expect((e as AdapterError).message).toMatch(/login/);
+    expect(calls.map((c) => c.method)).toContain("terminal.kill");
+  });
+
+  test("a launch over 5 live antigravity terminals is refused in plain words", async () => {
+    const live = Array.from({ length: 5 }, (_, i) =>
+      term({
+        address: `a${i}`,
+        labels: { [CLASS_LABEL]: "antigravity" },
+        status: { state: "working" },
+      }),
+    );
+    const { client, calls } = scripted(live);
+    const e = await launchAgent(
+      client,
+      agy(),
+      {},
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("limit");
+    expect((e as AdapterError).message).toBe(
+      "at most 5 Antigravity workers may run at once and 5 are running; close one or wait for one to finish",
+    );
+    expect(calls.some((c) => c.method === "terminal.run")).toBe(false);
+  });
+
+  test("finished antigravity terminals and other classes do not count toward the 5", async () => {
+    const mixed = [
+      term({ status: { state: "idle" } }),
+      ...Array.from({ length: 4 }, (_, i) =>
+        term({ address: `a${i}`, labels: { [CLASS_LABEL]: "antigravity" } }),
+      ),
+      term({
+        address: "f",
+        labels: { [CLASS_LABEL]: "antigravity" },
+        state: "finished",
+      }),
+      term({ address: "c", labels: { [CLASS_LABEL]: "codex" } }),
+    ];
+    const { client } = scripted(mixed);
+    const r = await launchAgent(client, agy(), {}, { ...noSleep, ...present });
+    expect(r.class).toBe("antigravity");
   });
 });
