@@ -1,7 +1,9 @@
 // Agent map (full-width view, shared("mp.view") = { kind: "map" }): every agent of every project as a ship
 // on a Starfleet sector map. Where a ship sits says what it is doing (semantic zones):
 //   Neutral Zone = working · Federation Space = waiting for your orders · Ion Nebula = blocked · Spacedock = finished · Mothball Yard = stood down.
-// A sixth sector, REA (the Borg cube), is kept for a feature still to come: no ship goes there yet.
+// A sixth sector, REA (the Borg cube), holds the Assimilations (REA tasks): one cube each, lit while it runs, dimmed once its
+// report is in. They come from `fleetctl screen assimilations --json`, the same readout `fleetctl` gives, so screen and
+// command agree on every state. Click a cube: its screen (program, feature, machine, project, state, the report).
 // Agents are Federation ships, fighters Klingon ships; blocked tasks are Dominion and Romulan ships, work items held for
 // the owner Romulan, Klingon, Cardassian and Breen ones.
 // The map holds still: every ship is drawn at its slot, worked out on each draw from the map's size, its zoom and the
@@ -17,7 +19,7 @@ import { shared, setShared, run, settings } from "herdr";
 import { T } from "./tokens.js";
 import { kbd } from "./ide.js";
 import {
-  demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
+  fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
   projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
@@ -73,6 +75,10 @@ async function load() {
     if (arr(p0.agents).length || arr(p0.pastAgents).length) out.push(p);
   }
   S.taskProjects = all;
+  try {
+    const r = await fleetctl(["screen", "assimilations"], { json: true }, 60000);
+    S.assim = r.ok && r.json && Array.isArray(r.json.assimilations) ? r.json : S.assim ?? null;
+  } catch {}
   return out;
 }
 function refresh(cx) {
@@ -425,12 +431,56 @@ function frames(G, dropZone) {
         .border_2().border_color(alpha(Z.color, hot ? "ff" : "aa")));
   });
 }
-function reaSector(G) {
+// The words the sector says about itself: "Planned · coming later" goes once doctor reports REA installed here.
+export const reaMeaning = (assim = S.assim) => assim?.sector?.meaning ?? ZONES.rea.meaning;
+export const cubeKey = (a) => `${a.fleet}/${a.project}/${a.id}`;
+function reaSector(t, G) {
+  const list = arr(S.assim?.assimilations);
   const [x0, y0, x1, y1] = ZONES.rea.rect;
-  const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih, s = Math.round(Math.min(w, h) * 0.85);
+  const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
+  if (list.length) {
+    const L = Math.round(G.ox + x0 * G.iw), Tp = Math.round(G.oy + y0 * G.ih);
+    const cols = clamp(Math.ceil(Math.sqrt(list.length * (w / h))), 1, list.length), rows = Math.ceil(list.length / cols);
+    const cw = w / cols, ch = h / rows, s = Math.round(clamp(Math.min(cw * 0.7, ch - 34), 24, 110));
+    return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
+      .children(list.map((a, i) => {
+        const c = i % cols, r = Math.floor(i / cols), sel = S.assimSel === cubeKey(a);
+        return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - Math.min(cw - 6, 150)) / 2)).top(Math.round(Tp + r * ch + (ch - s - 30) / 2))
+          .w(Math.min(cw - 6, 150)).items_center().cursor_pointer().on_mouse_down("left", stopDown)
+          .tooltip(`Assimilation: ${a.title}
+${a.state}${a.lit ? "" : " (dimmed)"}
+Click to open it`)
+          .on_click((_e, cx) => { S.assimSel = sel ? null : cubeKey(a); cx.notify(); })
+          .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
+            .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+            .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
+          .child(div().max_w(Math.min(cw - 6, 150)).mt(2).truncate().text_size(T.text.micro).text_color(sel ? "#ffffff" : "#c9d4cc").child(a.title));
+      }));
+  }
+  const s = Math.round(Math.min(w, h) * 0.85);
   return div().id("mp-map-rea").absolute().left(Math.round(G.ox + x0 * G.iw + (w - s) / 2)).top(Math.round(G.oy + y0 * G.ih + (h - s) / 2)).w(s).h(s)
-    .opacity(0.85).tooltip("REA: planned, coming later.\nNo ship goes here yet.")
+    .opacity(0.85).tooltip(`REA: ${reaMeaning().toLowerCase()}\nNo Assimilation yet.`)
     .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s));
+}
+const assimOpen = () => arr(S.assim?.assimilations).find((a) => cubeKey(a) === S.assimSel) ?? null;
+// An Assimilation's own screen: program, feature, machine, project and state, then its report, or plainly "no report yet".
+export function assimilationRows(a) {
+  return [["Program", a.program], ["Feature", a.feature], ["Machine", a.machine ?? "not chosen"], ["Project", a.project], ["State", a.state + (a.status ? ` (plan status: ${a.status})` : "")]];
+}
+function assimilationScreen(t, G, a) {
+  const W = 420;
+  return v_flex().id("mp-map-assim").absolute().right(T.sp.lg).top(T.sp.lg + T.h.btn + 36).w(W).max_h(Math.max(200, G.H - 120)).p(T.sp.md).gap(T.sp.sm)
+    .rounded(T.r.panel).bg(alpha(t.surface, "f8")).border_1().border_color("#5fbf7a").shadow_lg()
+    .on_mouse_down("left", stopDown).on_scroll_wheel((_e, cx) => cx.stop_propagation())
+    .child(h_flex().items_center().gap(T.sp.sm)
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.base).font_semibold().child(`Assimilation: ${a.title}`))
+      .child(iconButton(t, "mp-map-assim-x", "x", (_e, cx) => { S.assimSel = null; cx.notify(); }, "Close", { size: 20 })))
+    .children(assimilationRows(a).map(([k, v], i) => h_flex().id(`mp-map-assim-r${i}`).gap(T.sp.sm)
+      .child(div().flex_none().w(70).text_size(T.text.xs).text_color(t.dim).child(k))
+      .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.xs).text_color(t.foreground).child(String(v)))))
+    .child(div().text_size(T.text.xs).font_medium().text_color(t.dim).child("Report"))
+    .child(v_flex().id("mp-map-assim-report").overflow_y_scrollbar().max_h(Math.max(100, G.H - 360)).p(T.sp.sm).rounded(T.r.ctrl).bg(t.surface).border_1().border_color(t.border)
+      .child(div().whitespace_normal().text_size(T.text.xs).text_color(a.report ? t.foreground : t.muted).child(a.report ?? "no report yet")));
 }
 function signs(t, G, counts, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
@@ -441,7 +491,7 @@ function signs(t, G, counts, dropZone) {
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 90).top(y - 11).w(180).justify_center()
       .child(h_flex().h(22).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(hot ? alpha(Z.color, "ee") : "#0d1410d0")
         .border_1().border_color(hot ? "#ffffff" : alpha(Z.color, "aa"))
-        .tooltip(`${Z.place}: ${Z.meaning.toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : z === "rea" ? "\nNo ship goes here yet" : ""}`)
+        .tooltip(`${Z.place}: ${(z === "rea" ? reaMeaning() : Z.meaning).toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : z === "rea" ? "\nAssimilations (REA tasks) are the cubes here" : ""}`)
         .when(z === "blocked", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click((_e, cx) => { S.blList = !S.blList; cx.notify(); }))
         .child(div().flex_none().size(T.dot).rounded_full().bg(hot ? "#ffffff" : Z.color))
         .child(div().text_size(T.text.xs).font_medium().text_color("#eef3ee").child(Z.place))
@@ -525,7 +575,7 @@ function legend(t) {
   const row = (z) => h_flex().h(18).gap(T.sp.sm).items_center()
     .child(div().flex_none().size(T.dot).rounded_full().bg(ZONES[z].color))
     .child(div().w(112).flex_none().text_size(T.text.xs).font_medium().text_color(t.foreground).child(ZONES[z].place))
-    .child(div().text_size(T.text.xs).text_color(t.muted).child(ZONES[z].meaning));
+    .child(div().text_size(T.text.xs).text_color(t.muted).child((z === "rea" ? reaMeaning() : ZONES[z].meaning)));
   return v_flex().id("mp-map-legend").absolute().bottom(T.sp.lg).right(T.sp.lg).w(330).p(T.sp.md).gap(T.sp.xxs).rounded(T.r.panel)
     .bg(alpha(t.surface, "eb")).border_1().border_color(t.border).shadow_md().on_mouse_down("left", stopDown)
     .child(h_flex().items_center().pb(T.sp.xs)
@@ -870,7 +920,7 @@ export function mapView(ws, t, cx) {
       cx.notify();
     })
     .children(frames(G, dropZone))
-    .child(reaSector(G))
+    .child(reaSector(t, G))
     .children(signs(t, G, zc, dropZone))
     .children(blockedObjects(t, G, blockedShown))
     .children(order.filter((f) => !S.pos[f.key]?.hidden).map((f) => ghostEl(t, G, f, f.key === dropKey)))
@@ -886,6 +936,7 @@ export function mapView(ws, t, cx) {
     .child(syncStrip(t, past))
     .when(Boolean(S.pastOpen), (e) => e.child(pastPanel(t, past)))
     .when(Boolean(S.moreOpen && S.more?.[S.moreOpen]), (e) => e.child(morePanel(t)))
+    .when(Boolean(assimOpen()), (e) => e.child(assimilationScreen(t, G, assimOpen())))
     .when(Boolean(S.blList) && blockedShown.length > 0, (e) => e.child(blockedPanel(t, G, blockedShown)))
     .child(legend(t))
     .when(Boolean(sel) && !S.drag?.moved, (e) => e.child(card(t, G, sel)))
