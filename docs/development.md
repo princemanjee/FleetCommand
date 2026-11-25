@@ -1285,3 +1285,7 @@ A step that opens a real Herdr window, takes a screenshot or moves the mouse or 
 | `fleetctl owner show` | Print the setting. |
 
 The environment overrides the setting: `FLEET_OWNER_WAIT=off|on`, `FLEET_OWNER_COUNTDOWN_SECONDS` and `FLEET_OWNER_IDLE_SECONDS`. The same commands work on the PC and the Mac. The check (`bun test test/owner-wait.test.ts`) uses a stand-in for the idle time and for the pop-up and opens no window.
+
+## One copy of each project per machine
+
+`fleetctl doctor` and `fleetctl spacedock ls` look for other clones of a registered spacedock: the same `origin` remote, in the registered folder's parent (three levels down) or in the folders named in `FLEET_CLONE_ROOTS`. Linked worktrees (berths) are never counted. Doctor reports each stray and, run from a stray, says which copy is registered; both exit non-zero and neither is fixable by `--fix`. `fleetctl upgrade` refuses to run from a checkout that is a stray clone of a registered spacedock. Nothing here removes a clone: removing one needs the owner's word each time. The screens name the machine on each copy of a project registered on more than one machine and mark the copy with the in-flight Tasks. `bun test test/clones.test.ts test/copies-view.test.ts` covers it.
