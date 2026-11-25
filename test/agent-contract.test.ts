@@ -59,3 +59,80 @@ test("the agent contract is short and names only fleetctl commands that exist", 
   expect(text.trimEnd().split("\n").length).toBeLessThan(60);
   expect(lintAgentsText(text)).toEqual([]);
 });
+
+test("GLOSSARY.md exists at the repo root and lists every plain word with its screen name", () => {
+  const glossaryPath = joinPath(p, repo, "GLOSSARY.md");
+  expect(existsSync(glossaryPath)).toBe(true);
+  const text = readFileSync(glossaryPath, "utf8");
+
+  const pairs: [string, string][] = [
+    ["owner", "Fleet Admiral"],
+    ["supervisor", "First Mate"],
+    ["agent", "Commander"],
+    ["machine", "Sector"],
+    ["repo", "Spacedock"],
+    ["isolated copy", "Berth"],
+    ["epic", "Planet"],
+    ["feature", "Space Station"],
+    ["sprint", "Ship"],
+    ["task", "Task"],
+    ["work item", "Target"],
+  ];
+
+  for (const [plain, screen] of pairs) {
+    expect(text).toContain(plain);
+    expect(text).toContain(screen);
+  }
+});
+
+function stripCode(markdown: string): string {
+  // Strip fenced code blocks
+  const noFenced = markdown.replace(/```[\s\S]*?```/g, "");
+  // Strip inline code spans
+  return noFenced.replace(/`[^`]*?`/g, "");
+}
+
+test("the agent contract uses plain words and not Commander or First Mate", () => {
+  const text = readFileSync(joinPath(p, repo, "AGENTS.md"), "utf8");
+  expect(text).toMatch(/\bagent\b/i);
+  expect(text).toMatch(/\bsupervisor\b/i);
+  expect(text).toMatch(/\bowner\b/i);
+  expect(text).not.toMatch(/\bcommander\b/i);
+  expect(text).not.toMatch(/\bfirst mate\b/i);
+  expect(text).not.toMatch(/\bfleet admiral\b/i);
+});
+
+test("the docs pointed to by the agent contract use only the plain words", () => {
+  const docsToCheck = [
+    "AGENTS.md",
+    joinPath(p, "docs", "development.md"),
+    joinPath(p, "docs", "what-not-to-commit.md"),
+    joinPath(p, "docs", "agents", "domain.md"),
+    joinPath(p, "docs", "agents", "issue-tracker.md"),
+    joinPath(p, "docs", "agents", "triage-labels.md"),
+  ];
+
+  const starfleetPatterns = [
+    /\bcommanders?\b/i,
+    /\bfirst mate\b/i,
+    /\bfleet admiral\b/i,
+    /\bspacedocks?\b/i,
+    /\bberths?\b/i,
+    /\bsectors?\b/i,
+    /\bplanets?\b/i,
+    /\bspace stations?\b/i,
+    /\bships?\b/i,
+    /\btargets?\b/i,
+  ];
+
+  for (const rel of docsToCheck) {
+    const filePath = joinPath(p, repo, rel);
+    expect(existsSync(filePath)).toBe(true);
+    const text = readFileSync(filePath, "utf8");
+    const stripped = stripCode(text);
+
+    for (const pattern of starfleetPatterns) {
+      expect(stripped).not.toMatch(pattern);
+    }
+  }
+});
