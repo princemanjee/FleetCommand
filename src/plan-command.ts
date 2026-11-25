@@ -6,8 +6,8 @@ import { LABEL_ROLE } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { LedgerError } from "./ledger.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
+import { LedgerError } from "./ledger.ts";
 import { ADMIRAL, MailboxError, say } from "./mailbox.ts";
 import {
   isAbsolutePath,
@@ -48,6 +48,7 @@ import {
   statusWords,
   updatePlan,
 } from "./plan-store.ts";
+import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
@@ -139,6 +140,10 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "after",
     "priority",
     "assignee",
+    "kind",
+    "program",
+    "feature",
+    "machine",
   ],
   set: ["title", "desc", "status", "ref", "after", "priority", "assignee"],
   list: ["level", "status", "parent"],
@@ -179,6 +184,7 @@ export const PLAN_USAGE = [
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
+  "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -258,6 +264,41 @@ function assigneeOf(p: Parsed): string | undefined {
   return v;
 }
 
+/** The kind, program, feature and machine of `task add --kind rea`; undefined for an ordinary task. */
+function reaInput(
+  p: Parsed,
+  group: Group,
+):
+  | { kind: "rea"; program: string; feature: string; machine?: string }
+  | undefined {
+  const kind = str(p, "kind");
+  const program = str(p, "program");
+  const feature = str(p, "feature");
+  const machine = str(p, "machine");
+  if (kind === undefined) {
+    if (program !== undefined || feature !== undefined || machine !== undefined)
+      throw new PlanError("--program, --feature and --machine need --kind rea");
+    return undefined;
+  }
+  if (group !== "task") throw new PlanError("--kind belongs to task add");
+  if (kind !== "rea")
+    throw new PlanError(`--kind: expected "rea", got "${kind}"`);
+  for (const [name, v] of [
+    ["program", program],
+    ["feature", feature],
+    ["machine", machine],
+  ] as const)
+    if (v !== undefined && (v.trim() === "" || /[\r\n]/.test(v)))
+      throw new PlanError(`--${name} must be one non-empty line`);
+  if (program === undefined)
+    throw new PlanError("a REA task needs --program (the program to study)");
+  if (feature === undefined)
+    throw new PlanError(
+      "a REA task needs --feature (the feature to understand)",
+    );
+  return { kind: "rea", program, feature, machine };
+}
+
 function ids(p: Parsed, name: string): string[] | undefined {
   const v = str(p, name);
   if (v === undefined) return undefined;
@@ -302,6 +343,10 @@ function showItem(
     `status: ${statusWords(item.status)}`,
   ];
   if (item.level === "task") {
+    if (item.kind !== undefined) lines.push(`kind: ${item.kind}`);
+    if (item.program !== undefined) lines.push(`program: ${item.program}`);
+    if (item.feature !== undefined) lines.push(`feature: ${item.feature}`);
+    if (item.machine !== undefined) lines.push(`machine: ${item.machine}`);
     lines.push(`priority: ${item.priority}`);
     lines.push(`ref: ${item.ref}`);
     if (item.assignee !== undefined) lines.push(`assignee: ${item.assignee}`);
@@ -379,7 +424,16 @@ export async function runPlanCommand(
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
-    const root = findRepoRoot(str(p, "root") ?? cwd, pathOpts);
+    // A REA task with no project (no --root, no --parent) goes into the standing REA project,
+    // made on first use, wherever the command runs.
+    const reaHome =
+      verb === "add" &&
+      str(p, "kind") === "rea" &&
+      str(p, "root") === undefined &&
+      str(p, "parent") === undefined;
+    const root = reaHome
+      ? ensureReaProject({ platform, home: o.home })
+      : findRepoRoot(str(p, "root") ?? cwd, pathOpts);
     const so = { platform, home: o.home };
     const resolve = (file: string): string =>
       isAbsolutePath(file, { ...pathOpts, home: o.home ?? "~" })
@@ -471,7 +525,12 @@ export async function runPlanCommand(
           return 0;
         }
         for (const l of pad(
-          rows.map((i) => [i.id, i.level, statusWords(i.status), i.title]),
+          rows.map((i) => [
+            i.id,
+            i.level,
+            statusWords(i.status),
+            i.kind === "rea" ? `${i.title} [REA]` : i.title,
+          ]),
         ))
           o.out(l);
         return 0;
@@ -490,8 +549,10 @@ export async function runPlanCommand(
         return 0;
       }
       case "add": {
-        expectPositional(p, verb, 0);
-        const title = str(p, "title");
+        // The title is --title, or the words after the options.
+        const title =
+          str(p, "title") ??
+          (p.positional.length > 0 ? p.positional.join(" ") : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
         let level: Level | undefined;
@@ -503,9 +564,11 @@ export async function runPlanCommand(
           level = pick(p, "level", LEVELS);
           if (level === undefined) throw new PlanError("add needs --level");
         }
+        const rea = reaInput(p, group);
         const item = await addItem(
           root,
           {
+            ...rea,
             level,
             title,
             parent: str(p, "parent"),
