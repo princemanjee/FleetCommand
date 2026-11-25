@@ -6,9 +6,9 @@
 
 **Status:** ready-for-agent
 
-- [ ] Help lists the slice's commands first, one line each
-- [ ] Every other command is named under "frozen"
-- [ ] A frozen command still runs when called
+- [x] Help lists the slice's commands first, one line each
+- [x] Every other command is named under "frozen"
+- [x] A frozen command still runs when called
 
 ## Try it (the owner runs these)
 
