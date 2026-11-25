@@ -25,12 +25,13 @@ import type {
   MachineListResult,
   RunResult,
 } from "./herdr/types.ts";
+import { readSync } from "node:fs";
 import { hostname } from "node:os";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
 export const SECTOR_USAGE =
-  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json]";
+  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json]";
 
 /** This machine, the one fleetctl runs on: the core's machine list (`sector ls`) never holds it. */
 export interface HereMachine {
@@ -220,6 +221,12 @@ export interface SectorCommandOptions {
   /** How to reach the core; tests pass a fake. Default: connectHc. */
   connect?: (opts?: ConnectOptions) => Promise<HcSession>;
   connectOptions?: ConnectOptions;
+  /** `sector rm`: whether a person can answer (default: standard input is a terminal). */
+  interactive?: boolean;
+  /** `sector rm`: asks the question; true goes ahead (default: one line from standard input). */
+  confirm?: (question: string) => boolean | Promise<boolean>;
+  /** `sector rm`: this machine's host name (default: the operating system's). */
+  hereHost?: string;
 }
 
 function errorBody(e: unknown): { kind: string; message: string } {
@@ -261,6 +268,7 @@ export async function runSectorCommand(
   o: SectorCommandOptions,
 ): Promise<number> {
   if (args[0] === "import") return runSectorImport(args.slice(1), o);
+  if (args[0] === "rm") return runSectorRm(args.slice(1), o);
   if (args[0] === "here") {
     const rest = args.slice(1);
     if (rest.some((a) => a !== "--json")) {
@@ -298,6 +306,82 @@ export async function runSectorCommand(
       return 0;
     },
     "sector ls",
+  );
+}
+
+function askLine(question: string): boolean {
+  process.stdout.write(`${question} [y/N] `);
+  const buf = Buffer.alloc(256);
+  let n = 0;
+  try {
+    n = readSync(0, buf, 0, buf.length, null);
+  } catch {
+    return false;
+  }
+  const line = buf.subarray(0, n).toString("utf8").trim().toLowerCase();
+  return line === "y" || line === "yes";
+}
+
+/**
+ * `fleetctl sector rm <machine> [--yes] [--json]`: forgets the machine in this fleet's list of machines
+ * (herdr-core `machine.rm`). It runs nothing on the other machine and touches none of its files, its
+ * fleet home or any secret; it refuses this machine. It asks first; --yes skips the question, and a
+ * command that is not interactive refuses without it.
+ */
+async function runSectorRm(
+  args: string[],
+  o: SectorCommandOptions,
+): Promise<number> {
+  let yes = false;
+  let json = false;
+  const names: string[] = [];
+  for (const a of args) {
+    if (a === "--yes" || a === "-y") yes = true;
+    else if (a === "--json") json = true;
+    else if (a.startsWith("-")) {
+      o.err(`unknown option ${a}`);
+      o.err(SECTOR_USAGE);
+      return 1;
+    } else names.push(a);
+  }
+  const name = names[0];
+  if (names.length !== 1 || name === undefined || name === "") {
+    o.err(SECTOR_USAGE);
+    return 1;
+  }
+  const fail = (kind: string, message: string): number => {
+    if (json) o.err(JSON.stringify({ error: { kind, message } }));
+    else o.err(`fleetctl sector rm: ${kind}: ${message}`);
+    return 1;
+  };
+  const here = hereMachine({ fleetHome: o.fleetHome, host: o.hereHost });
+  const mine = [here.name, here.host, "local"].map((x) => x.toLowerCase());
+  if (mine.includes(name.toLowerCase()))
+    return fail(
+      "this_machine",
+      `${name} is this machine; only another machine can be removed`,
+    );
+  if (!yes) {
+    const interactive = o.interactive ?? process.stdin.isTTY === true;
+    if (!interactive)
+      return fail(
+        "not_interactive",
+        `cannot ask here; pass --yes to remove ${name}`,
+      );
+    const ok = await (o.confirm ?? askLine)(
+      `Remove ${name} from this fleet's machines? Its files and terminals are left alone.`,
+    );
+    if (!ok) return fail("cancelled", `${name} was not removed`);
+  }
+  return withClient(
+    o,
+    json,
+    async (client) => {
+      await client.call("machine.rm", { machine: name });
+      o.out(json ? JSON.stringify({ removed: name }) : `removed ${name}`);
+      return 0;
+    },
+    "sector rm",
   );
 }
 

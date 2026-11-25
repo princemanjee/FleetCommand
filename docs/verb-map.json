@@ -348,8 +348,8 @@
       "hpOutput": "text: ok",
       "fleetctl": "fleetctl sector rm <name>",
       "output": "text: removed <name>",
-      "status": "planned",
-      "note": "removes the sector from the core's machine list; the machine itself is untouched; deleting a machine is the owner's decision, so the control stays hidden"
+      "status": "implemented",
+      "note": "removes the machine from this fleet's list of machines only; the machine, its files, its fleet home and every secret are untouched; refuses this machine; the screen asks first (its own confirm step) and passes --yes"
     },
     {
       "hp": "vm set",
