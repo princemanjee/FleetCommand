@@ -54,6 +54,7 @@ export const MODES = {
   clipboard: { left: "rail", right: "hidden" },
   artifacts: { left: "rail", right: "hidden" },
   decisions: { left: "rail", right: "hidden" },
+  shipslog: { left: "rail", right: "hidden" },
   settings: { left: "rail", right: "hidden" },
 };
 // Loose agents are projects of their own (slug agent-<name>); the sidebar keeps the exact set.
@@ -66,7 +67,7 @@ export function modeOf(v) {
     case "map": return "map";
     case "topology": return "topology";
     case "tasks-page": return "tasks-page";
-    case "mailbox": case "clipboard": case "settings": case "artifacts": case "decisions": return v.kind;
+    case "mailbox": case "clipboard": case "settings": case "artifacts": case "decisions": case "shipslog": return v.kind;
     default: return "dash";
   }
 }
@@ -458,6 +459,10 @@ export class Header {
     if (v.kind === "decisions") {
       const n = shared("mp.decisions")?.n ?? shared("mp.decisionsN") ?? 0;
       return this.frame(t, crumbs(["Decisions"]), null, seg, n ? `${n} waiting on you` : "Nothing waiting");
+    }
+    if (v.kind === "shipslog") {
+      const n = shared("mp.shipslogN") ?? 0;
+      return this.frame(t, crumbs(["Ship's Log"]), null, seg, n ? `${n} waiting on you` : "Agents talking, by rank");
     }
     if (v.kind === "artifacts") return this.frame(t, crumbs(["Artifacts"]), null, seg, "Plans to review and convert");
     if (v.kind === "clipboard") {
