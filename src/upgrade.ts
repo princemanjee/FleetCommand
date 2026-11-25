@@ -175,7 +175,14 @@ export function placeProgram(
 export interface UpgradeOptions
   extends Pick<
     InstallOptions,
-    "out" | "err" | "check" | "ask" | "herdrApp" | "includeDefault" | "icons"
+    | "out"
+    | "err"
+    | "check"
+    | "ask"
+    | "herdrApp"
+    | "includeDefault"
+    | "icons"
+    | "rea"
   > {
   platform?: Platform;
   home?: string;
@@ -365,6 +372,7 @@ export function runUpgradeCommand(
     herdrApp: opts.herdrApp,
     includeDefault: opts.includeDefault,
     icons: opts.icons,
+    rea: opts.rea,
   };
 
   // A source run: the screens run this checkout; there is no binary to place.

@@ -74,6 +74,7 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
+import { makeReaHooks } from "./rea.ts";
 import { runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
@@ -498,11 +499,13 @@ export function main(
     return runInstallCommand(args.slice(1), {
       ...iconBase,
       icons: makeIconHooks(iconBase),
+      rea: makeReaHooks(),
     });
   if (args[0] === "upgrade")
     return runUpgradeCommand(args.slice(1), {
       ...iconBase,
       icons: makeIconHooks(iconBase),
+      rea: makeReaHooks(),
     });
   if (args[0] === "icon") return runIconCommand(args.slice(1), iconBase);
   if (args[0] === "owner") return runOwnerCommand(args.slice(1), { out, err });
