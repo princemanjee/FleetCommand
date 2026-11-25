@@ -4,6 +4,7 @@
 // kept for reuse when returned. The charter may move berths outside the repository.
 // Standard library only; every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -14,12 +15,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { dirname } from "node:path";
 import {
   addActiveCommander,
   removeActiveCommander,
   SHIP_BRANCH_PREFIX,
 } from "./bridge-log.ts";
 import { SILO_DIR } from "./commission.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import { enclosingRepo } from "./scratch.ts";
 import {
   isAbsolutePath,
   isReservedWindowsName,
@@ -232,6 +236,33 @@ export function parseBerthLocation(opsToml: string): string | undefined {
 }
 
 /**
+ * The default berth folder. A repository that sits inside another repository would put its
+ * berths under that parent, where an agent loads the parent's contract (Claude Code reads
+ * `CLAUDE.md` in every folder above the one it starts in), so its berths go to the fleet
+ * home instead: `<fleet home>/berths/<repository name>-<hash of its path>`. Any other
+ * repository keeps `.fleet/spacedock`.
+ */
+export function defaultBerthDir(
+  root: string,
+  silo: string,
+  p: { platform: Platform; home?: string },
+): string {
+  const parent = enclosingRepo(dirname(root));
+  if (parent === null) return joinPath(p, silo, "spacedock");
+  const hash = createHash("sha256")
+    .update(toForwardSlashes(root).toLowerCase())
+    .digest("hex")
+    .slice(0, 8);
+  const name = baseName(root).replace(/[^A-Za-z0-9_.-]/g, "_");
+  return joinPath(
+    p,
+    getFleetHome({ platform: p.platform, home: p.home }),
+    "berths",
+    `${name}-${hash}`,
+  );
+}
+
+/**
  * Folder that holds this repository's berths per its charter, without creating it. A charter
  * that is missing or cannot be read takes the default `.fleet/spacedock`; the berth
  * commands report that through `parseBerthLocation` themselves.
@@ -243,7 +274,7 @@ export function berthRootOf(
 ): string {
   const p = { platform, home };
   const silo = joinPath(p, root, SILO_DIR);
-  let dir = joinPath(p, silo, "spacedock");
+  let dir = defaultBerthDir(root, silo, p);
   try {
     if (existsSync(silo) && statSync(silo).isDirectory()) {
       const ops = joinPath(p, silo, "ops.toml");
@@ -256,7 +287,7 @@ export function berthRootOf(
       }
     }
   } catch {
-    dir = joinPath(p, silo, "spacedock");
+    dir = defaultBerthDir(root, silo, p);
   }
   try {
     if (existsSync(dir)) return realpathSync(dir);
@@ -279,7 +310,7 @@ function berthRoot(c: Ctx): string {
     : undefined;
   let dir: string;
   if (configured === undefined)
-    dir = joinPath(ctxOptions(c), silo, "spacedock");
+    dir = defaultBerthDir(c.root, silo, ctxOptions(c));
   else {
     const n = normalizePath(configured, ctxOptions(c));
     dir = isAbsolutePath(n, ctxOptions(c))

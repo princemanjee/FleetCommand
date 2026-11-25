@@ -18,14 +18,13 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeAgent, launchAgent } from "./adapters.ts";
+import { scratchDir } from "./scratch.ts";
 import { readBridgeLog } from "./bridge-log.ts";
 import { ROLE_CAPTAIN, startCaptain } from "./captain.ts";
 import {
@@ -125,7 +124,7 @@ export interface Gate2Options {
 /** Run `fleetctl dev gate 2` and return the exit code: 0 only when every step passed. */
 export async function runGate2(o: Gate2Options): Promise<number> {
   const windowMs = (o.windowSeconds ?? DEFAULT_GATE2_WINDOW) * 1000;
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleetgate2-")));
+  const root = realpathSync(scratchDir("fleetgate2-"));
   const fleetHome = join(root, "fleet-home");
   const repo = join(root, "dock");
   mkdirSync(fleetHome);
