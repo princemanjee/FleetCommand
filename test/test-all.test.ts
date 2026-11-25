@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import {
+  halves,
   parseCounts,
-  shouldRetry,
+  runSplitting,
   splitGroups,
   summarize,
 } from "../scripts/test-all.ts";
@@ -44,24 +45,70 @@ test("summarize adds groups up and fails on a failing or crashed group", () => {
   expect(bad.problems[1]).toContain("crashed");
 });
 
-test("only a crashed group (no totals) is run again, and only twice", () => {
-  const crashed = { files: ["a"], exitCode: 3, counts: null };
-  const failing = {
-    files: ["a"],
-    exitCode: 1,
-    counts: { pass: 1, fail: 1, skip: 0 },
-  };
-  expect(shouldRetry(crashed, 0)).toBe(true);
-  expect(shouldRetry(crashed, 2)).toBe(false);
-  expect(shouldRetry(failing, 0)).toBe(false);
-  const rerun = summarize([
-    {
-      ...crashed,
-      counts: { pass: 2, fail: 0, skip: 0 },
-      exitCode: 0,
-      retries: 1,
-    },
+test("halves splits a crashed group in two and cannot split one file", () => {
+  expect(halves(["a", "b", "c", "d"])).toEqual([
+    ["a", "b"],
+    ["c", "d"],
   ]);
-  expect(rerun.ok).toBe(true);
-  expect(rerun.notes[0]).toContain("run again 1 time");
+  expect(halves(["a", "b", "c"])).toEqual([["a", "b"], ["c"]]);
+  expect(halves(["a"])).toBeNull();
+});
+
+test("runSplitting keeps a clean run whole and never reruns failing tests", async () => {
+  const calls: string[][] = [];
+  const clean = await runSplitting(["a", "b"], async (files) => {
+    calls.push(files);
+    return { files, exitCode: 0, counts: { pass: 4, fail: 0, skip: 1 } };
+  });
+  expect(calls).toEqual([["a", "b"]]);
+  expect(clean.counts).toEqual({ pass: 4, fail: 0, skip: 1 });
+
+  calls.length = 0;
+  const failing = await runSplitting(["a", "b"], async (files) => {
+    calls.push(files);
+    return { files, exitCode: 1, counts: { pass: 1, fail: 2, skip: 0 } };
+  });
+  expect(calls).toHaveLength(1);
+  expect(failing.exitCode).toBe(1);
+});
+
+test("runSplitting reruns a crashed group as halves and adds the totals up", async () => {
+  const calls: string[][] = [];
+  const r = await runSplitting(["a", "b", "c", "d"], async (files) => {
+    calls.push(files);
+    if (files.length > 2) return { files, exitCode: 3, counts: null };
+    return {
+      files,
+      exitCode: 0,
+      counts: { pass: files.length, fail: 0, skip: 0 },
+    };
+  });
+  expect(calls).toEqual([
+    ["a", "b", "c", "d"],
+    ["a", "b"],
+    ["c", "d"],
+  ]);
+  expect(r.counts).toEqual({ pass: 4, fail: 0, skip: 0 });
+  expect(r.exitCode).toBe(0);
+  expect(r.splits).toBe(1);
+  expect(r.crashedFiles).toEqual([]);
+  expect(summarize([r]).ok).toBe(true);
+  expect(summarize([r]).notes[0]).toContain("split");
+});
+
+test("runSplitting splits down to a single file that crashes on its own and names it", async () => {
+  const r = await runSplitting(["a", "bad", "c"], async (files) => {
+    if (files.includes("bad")) return { files, exitCode: 3, counts: null };
+    return {
+      files,
+      exitCode: 0,
+      counts: { pass: files.length, fail: 0, skip: 0 },
+    };
+  });
+  expect(r.crashedFiles).toEqual(["bad"]);
+  expect(r.counts).toEqual({ pass: 2, fail: 0, skip: 0 });
+  const s = summarize([r]);
+  expect(s.ok).toBe(false);
+  expect(s.problems.join("\n")).toContain("bad");
+  expect(s.problems.join("\n")).toContain("on its own");
 });
