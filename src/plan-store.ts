@@ -1016,6 +1016,47 @@ function requireTaskItem(plan: Plan, id: string): PlanItem {
   return item;
 }
 
+/**
+ * An agent's finished report: the task waits for the owner's review ("review"). This never
+ * sets done, and a done task is left as it is, acceptance and all.
+ */
+export async function markReady(
+  root: string,
+  id: string,
+  o: PlanOptions = {},
+): Promise<{ item: PlanItem; from: Status; changed: boolean }> {
+  return updatePlan<{ item: PlanItem; from: Status; changed: boolean }>(
+    root,
+    o,
+    (current) => {
+      if (current === undefined) throw new PlanError(NO_PLAN);
+      const before = requireTaskItem(current, id);
+      if (before.status === "done" || before.status === "review")
+        return {
+          plan: undefined,
+          result: { item: before, from: before.status, changed: false },
+        };
+      const next = stampStatus(
+        before,
+        "review",
+        (o.planNow?.() ?? new Date()).toISOString(),
+      );
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === id ? next : i)),
+        },
+        result: { item: next, from: before.status, changed: true },
+      };
+    },
+  );
+}
+
+/** A status in the words the owner reads: "review" is a task ready for the owner. */
+export function statusWords(status: Status): string {
+  return status === "review" ? "ready for you" : status;
+}
+
 function checkAgentName(name: string, what: string): void {
   if (!isAgentName(name))
     throw new PlanError(
