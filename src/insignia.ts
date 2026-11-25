@@ -314,7 +314,12 @@ interface StateEntry {
   /** The FleetCommand shortcut was made new (no Herdr shortcut stood there). */
   created?: boolean;
   /** An app bundle's names as the vendor shipped them (null: the key was not there). */
-  names?: { name: string | null; display: string | null };
+  names?: {
+    name: string | null;
+    display: string | null;
+    ls?: string | null;
+    stringsBackup?: string | null;
+  };
 }
 type State = Record<string, StateEntry>;
 
@@ -842,6 +847,16 @@ export function removeTitleFile(ctx: InsigniaContext): void {
 
 const PLIST_BUDDY = "/usr/libexec/PlistBuddy";
 const NAME_KEYS = ["CFBundleName", "CFBundleDisplayName"] as const;
+const LOCALIZED_KEY = "LSHasLocalizedDisplayName";
+// Finder, Spotlight and the Dock show the folder name unless the bundle says its display name is
+// localized and carries the name in an InfoPlist.strings file.
+const STRINGS_REL = join(
+  "Contents",
+  "Resources",
+  "en.lproj",
+  "InfoPlist.strings",
+);
+const STRINGS_TEXT = `"CFBundleName" = "${PRODUCT_NAME}";\n"CFBundleDisplayName" = "${PRODUCT_NAME}";\n`;
 
 function plistGet(
   ctx: InsigniaContext,
@@ -857,6 +872,7 @@ function plistPut(
   plist: string,
   key: string,
   value: string | null,
+  type: "string" | "bool" = "string",
 ): void {
   if (value === null) {
     ctx.run(PLIST_BUDDY, ["-c", `Delete :${key}`, plist]);
@@ -866,7 +882,7 @@ function plistPut(
   if (set.status !== 0) {
     const add = ctx.run(PLIST_BUDDY, [
       "-c",
-      `Add :${key} string ${value}`,
+      `Add :${key} ${type} ${value}`,
       plist,
     ]);
     if (add.status !== 0)
@@ -876,10 +892,20 @@ function plistPut(
   }
 }
 
+function readText(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The Mac app shows as FleetCommand (Applications, Spotlight, Dock): the bundle's name and
- * display name are set, the vendor's values kept for `icon restore`, and the bundle re-signed.
- * An open app is never touched; a helper waits and the name shows after it is reopened.
+ * display name are set, the bundle says its display name is localized and carries it in
+ * en.lproj/InfoPlist.strings (the folder keeps its name, because Herdr's updater writes beside
+ * it), the vendor's values are kept for `icon restore`, and the bundle is re-signed ad hoc. An
+ * open app is never touched; a helper waits and the name shows after it is reopened.
  */
 export function ensureBundleName(
   ctx: InsigniaContext,
@@ -888,26 +914,52 @@ export function ensureBundleName(
 ): IconResult {
   const plist = join(bundle, "Contents", "Info.plist");
   if (!existsSync(plist)) return "missing";
+  const strings = join(bundle, STRINGS_REL);
   const now = {
     name: plistGet(ctx, plist, NAME_KEYS[0]),
     display: plistGet(ctx, plist, NAME_KEYS[1]),
+    ls: plistGet(ctx, plist, LOCALIZED_KEY),
   };
-  if (now.name === PRODUCT_NAME && now.display === PRODUCT_NAME)
+  const have = readText(strings);
+  if (
+    now.name === PRODUCT_NAME &&
+    now.display === PRODUCT_NAME &&
+    now.ls === "true" &&
+    have === STRINGS_TEXT
+  )
     return "current";
   if (ctx.isRunning(bundle)) {
     if (!opts.noWaiter) ctx.spawnWaiter(bundle);
     return "waiting";
   }
   const kept = readState(ctx)[keyOf(bundle, ctx.platform)]?.names;
-  const names = {
+  const names: NonNullable<StateEntry["names"]> = {
     name: now.name !== PRODUCT_NAME ? now.name : (kept?.name ?? null),
     display:
       now.display !== PRODUCT_NAME ? now.display : (kept?.display ?? null),
+    ls: now.ls !== "true" ? now.ls : (kept?.ls ?? null),
+    stringsBackup: kept?.stringsBackup ?? null,
   };
   try {
+    if (
+      have !== null &&
+      have !== STRINGS_TEXT &&
+      names.stringsBackup === null
+    ) {
+      names.stringsBackup = join(
+        ctx.dir,
+        "backups",
+        `${keyHash(bundle)}-InfoPlist.strings.original`,
+      );
+      mkdirSync(dirname(names.stringsBackup), { recursive: true });
+      writeFileSync(names.stringsBackup, have);
+    }
     updateEntry(ctx, bundle, { names });
     plistPut(ctx, plist, NAME_KEYS[0], PRODUCT_NAME);
     plistPut(ctx, plist, NAME_KEYS[1], PRODUCT_NAME);
+    plistPut(ctx, plist, LOCALIZED_KEY, "true", "bool");
+    mkdirSync(dirname(strings), { recursive: true });
+    writeFileSync(strings, STRINGS_TEXT, "utf8");
     const signed = ctx.run("codesign", [
       "--force",
       "--deep",
@@ -916,8 +968,7 @@ export function ensureBundleName(
       bundle,
     ]);
     if (signed.status !== 0) {
-      plistPut(ctx, plist, NAME_KEYS[0], names.name);
-      plistPut(ctx, plist, NAME_KEYS[1], names.display);
+      undoNames(ctx, bundle, names);
       throw new Error(
         `codesign failed: ${(signed.stderr || signed.stdout).trim()}`,
       );
@@ -932,6 +983,22 @@ export function ensureBundleName(
   }
 }
 
+/** Put the vendor's names, localized flag and strings file back (no signing). */
+function undoNames(
+  ctx: InsigniaContext,
+  bundle: string,
+  names: NonNullable<StateEntry["names"]>,
+): void {
+  const plist = join(bundle, "Contents", "Info.plist");
+  plistPut(ctx, plist, NAME_KEYS[0], names.name);
+  plistPut(ctx, plist, NAME_KEYS[1], names.display);
+  plistPut(ctx, plist, LOCALIZED_KEY, names.ls ?? null, "bool");
+  const strings = join(bundle, STRINGS_REL);
+  if (names.stringsBackup != null && existsSync(names.stringsBackup))
+    copyFileSync(names.stringsBackup, strings);
+  else rmSync(strings, { force: true });
+}
+
 export function restoreBundleName(
   ctx: InsigniaContext,
   bundle: string,
@@ -939,10 +1006,8 @@ export function restoreBundleName(
   const names = readState(ctx)[keyOf(bundle, ctx.platform)]?.names;
   if (names === undefined) return "missing";
   if (ctx.isRunning(bundle)) return "waiting";
-  const plist = join(bundle, "Contents", "Info.plist");
   try {
-    plistPut(ctx, plist, NAME_KEYS[0], names.name);
-    plistPut(ctx, plist, NAME_KEYS[1], names.display);
+    undoNames(ctx, bundle, names);
     ctx.run("codesign", ["--force", "--deep", "--sign", "-", bundle]);
     ctx.run("touch", [bundle]);
     updateEntry(ctx, bundle, { names: undefined });
