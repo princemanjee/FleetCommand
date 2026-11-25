@@ -1,6 +1,7 @@
 // Ticket 34: the Starfleet insignia as the icon of the install. Everything runs on stand-in
 // program files and temporary folders; the real herdr-app is never touched and nothing here
 // opens a window. The Windows cases use a copy of a system program as the stand-in.
+import { spawn } from "node:child_process";
 import { afterAll, describe, expect, it } from "bun:test";
 import {
   copyFileSync,
@@ -24,6 +25,7 @@ import {
   ensureBundleIcon,
   ensureExeIcon,
   type InsigniaContext,
+  processCountsAsOpen,
   readInsigniaPngs,
   restoreExe,
   runPowerShell,
@@ -273,6 +275,44 @@ describe("macOS app bundle icon (stand-in bundle, stand-in tools)", () => {
   });
 });
 
+describe("an open program whose path cannot be read", () => {
+  it("counts a same-named process with an empty path as open, and a different path as closed", () => {
+    const exe = "C:\\Herdr\\herdr-app.exe";
+    expect(processCountsAsOpen(exe, "")).toBe(true);
+    expect(processCountsAsOpen(exe, undefined)).toBe(true);
+    expect(processCountsAsOpen(exe, null)).toBe(true);
+    expect(processCountsAsOpen(exe, "c:/herdr/HERDR-APP.exe")).toBe(true);
+    expect(processCountsAsOpen(exe, "D:\\Other\\herdr-app.exe")).toBe(false);
+  });
+});
+
+winOnly("Windows swap that meets an open program", () => {
+  it("treats EPERM on the swap as open: waiting, helper started, program untouched, no failure", () => {
+    const s = spyContext("win32");
+    const sys = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+    const exe = join(tempDir(), "herdr-app.exe");
+    copyFileSync(join(sys, "ping.exe"), exe);
+    const original = sha256(exe);
+    // A running stand-in: its image is locked, but the check says "not running".
+    const child = spawn(exe, ["-n", "60", "127.0.0.1"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    try {
+      const r = applyInsignia(s.ctx, { herdrApp: exe });
+      expect(r.failed).toBe(false);
+      expect(r.waiting).toBe(true);
+      expect(s.waiters).toEqual([exe]);
+      expect(s.err).toEqual([]);
+      expect(s.out.join("\n")).toContain("shows after Herdr is reopened");
+      expect(sha256(exe)).toBe(original);
+      expect(existsSync(`${exe}.fleet-icon.tmp`)).toBe(false);
+    } finally {
+      child.kill();
+    }
+  }, 60_000);
+});
+
 describe("install ui and upgrade call the insignia hooks", () => {
   const root = join(here, "..");
   const hooks = (failInstall = false) => {
@@ -311,7 +351,7 @@ describe("install ui and upgrade call the insignia hooks", () => {
     return f;
   };
 
-  it("install ui puts the insignia on herdr-app and fails when that fails", async () => {
+  it("install ui puts the insignia on herdr-app and a failed icon never fails the install", async () => {
     const { runInstallCommand } = await import("../src/install.ts");
     const app = fakeApp();
     for (const fail of [false, true]) {
@@ -326,7 +366,7 @@ describe("install ui and upgrade call the insignia hooks", () => {
         icons: h.icons,
       });
       expect(h.calls).toEqual(["install app quiet=true"]);
-      expect(code).toBe(fail ? 1 : 0);
+      expect(code).toBe(0);
     }
   });
 
