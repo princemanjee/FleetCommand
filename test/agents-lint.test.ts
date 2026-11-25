@@ -87,13 +87,25 @@ test("the lint catches a missing command, a missing subcommand and a script refe
 test("the command table matches the usage line of fleetctl", () => {
   const lines: string[] = [];
   main([], (l) => lines.push(l));
-  const usage = lines.join(" ").replace("Usage: fleetctl --version | ", "");
-  const first = usage
-    .split(" | ")
-    .map((s) => s.trim().split(/\s+/)[0] as string)
-    .filter(Boolean);
-  for (const w of first) expect(Object.keys(FLEETCTL_COMMANDS)).toContain(w);
-  for (const w of Object.keys(FLEETCTL_COMMANDS)) expect(first).toContain(w);
+  const commands = new Set<string>();
+  let inFrozen = false;
+  for (const line of lines) {
+    if (line.startsWith("Frozen:")) {
+      inFrozen = true;
+      continue;
+    }
+    if (inFrozen) {
+      for (const w of line.split(/[, \t]+/)) {
+        const trimmed = w.trim();
+        if (trimmed) commands.add(trimmed);
+      }
+    } else if (line.startsWith("  ")) {
+      const first = line.trim().split(/\s+/)[0];
+      if (first && !first.startsWith("--")) commands.add(first);
+    }
+  }
+  for (const w of commands) expect(Object.keys(FLEETCTL_COMMANDS)).toContain(w);
+  for (const w of Object.keys(FLEETCTL_COMMANDS)) expect(commands).toContain(w);
 });
 
 test("fleetctl lint agents passes on the supervisor contract and fails on a bad file", () => {
