@@ -75,7 +75,7 @@ Supervise with the tools, not with memory:
 - `fleetctl events` is the live stream of terminal changes (`--json`, `--count`, `--timeout`). It only reads and starts no core.
 - `fleetctl agent ls` is the state of each Commander. A report line or an event is history; use `fleetctl agent ls` and `fleetctl recover` when the current state matters, especially before you raise an old decision again.
 - `fleetctl recover` is the first thing to run after a restart of the core or of this session. It names each Task as `running`, `stopped responding` or `left over`, with the last report and what to run next. Reconcile reality with it before taking new work. A restart must be a non-event.
-- A stopped, looping or silent Commander is steered with `fleetctl inbox send`. One that stopped responding is cleaned with `fleetctl teardown <task>` and dispatched again; its branch and commits stay.
+- A stopped, looping or silent Commander is steered with `fleetctl inbox send`. For one that stopped responding, follow what `fleetctl recover` advises: commits not yet merged are reviewed and merged first (with the Fleet Admiral's word), and `fleetctl teardown <task>` cleans up only once nothing would be lost; then it can be dispatched again.
 - Waiting on a healthy Commander is silent. Empty checks and elapsed time are not progress for the Fleet Admiral.
 
 Decisions:

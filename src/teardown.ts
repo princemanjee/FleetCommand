@@ -22,6 +22,7 @@
 // gone and the terminal shows as finished. `rebuildTaskMap` reads those labels, the ledger
 // and the berths and says, per Task, whether its agent is running, stopped responding or left over.
 // Standard library only.
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { closeAgent } from "./adapters.ts";
 import {
@@ -29,11 +30,14 @@ import {
   berthRootOf,
   berthTaskOfWorktree,
   checkTaskName,
+  defaultBase,
   inspectBerth,
   listBerths,
   listWorktrees,
   returnBerthWithRetry,
 } from "./berth.ts";
+import { readBridgeLog } from "./bridge-log.ts";
+import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { DISPATCH_EVENT, LABEL_TASK } from "./dispatch.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -46,8 +50,9 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { REPORT_KIND, REPORT_STATES } from "./report.ts";
+import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
 
 export const TEARDOWN_EVENT = "ship.teardown";
 /** Where the report of a torn-down Task is kept, under the spacedock's silo. */
@@ -176,8 +181,13 @@ export interface TaskRow {
   dispatch: { id: string; ts: string; terminal: string | null } | null;
   /** The Commander's latest status report since the dispatch. */
   report: { state: string; line: string; ts: string } | null;
-  /** What to run next. */
+  /** What to run next, in words, naming the commands. */
   next: string;
+  /**
+   * The commands to run from the repo, in order, each as its words; empty when there is
+   * nothing to run now. `<your words>` is where the owner types their own.
+   */
+  commands: string[][];
 }
 
 function mapTerminal(t: Terminal): MapTerminal {
@@ -348,15 +358,197 @@ export async function rebuildTaskMap(
         status === null
           ? null
           : { state: status.state, line: status.line, ts: status.ts },
-      next:
-        state === "running"
-          ? `fleetctl teardown ${task} when it has reported done`
-          : status?.state === "done"
-            ? `fleetctl teardown ${task}`
-            : `fleetctl teardown ${task} --force (the agent is gone and never reported done), or dispatch it again after that`,
+      ...adviceFor(root, task, state, status, p),
     });
   }
   return rows.sort((a, b) => a.task.localeCompare(b.task));
+}
+
+// ---------------------------------------------------------------------------
+// What to do next
+
+/**
+ * A command as the owner types it: a word with a space or a shell sign is put in quotes, and
+ * a `<placeholder>` is left as it is for the owner to fill in.
+ */
+export function commandLine(argv: readonly string[]): string {
+  return argv
+    .map((a) =>
+      /^[^\s"'`$;&|]+$/.test(a) || /^<[^<>]+>$/.test(a) ? a : `"${a}"`,
+    )
+    .join(" ");
+}
+
+function gitOk(cwd: string, args: string[]): { ok: boolean; out: string } {
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+}
+
+function commitsOn(n: number, branch: string): string {
+  return `${branch} has ${n} commit${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * What to do next with a task, and the commands for it, chosen so that following them never
+ * ends in a refusal. A running agent is left alone. Otherwise uncommitted changes are never
+ * advised away; commits not yet on the branch they land on are reviewed and merged first (with
+ * the owner's acceptance first when they land on the default branch); and cleanup is advised
+ * only once nothing would be lost, with `--force` only to pass over an agent that never
+ * reported done.
+ */
+function adviceFor(
+  root: string,
+  task: string,
+  state: TaskState,
+  status: KeptReport | null,
+  p: { platform: Platform; home?: string },
+): { next: string; commands: string[][] } {
+  if (state === "running")
+    return {
+      next: `running: wait for its report (fleetctl inbox send ${task} <text> steers it); once it has reported done, review and merge its work, then fleetctl teardown ${task}`,
+      commands: [],
+    };
+  const again = "then run fleetctl recover again";
+  const done = status?.state === "done";
+  const teardown = ["fleetctl", "teardown", task, ...(done ? [] : ["--force"])];
+  const forced = done
+    ? ""
+    : " (--force only because the agent never reported done)";
+  let work: ReturnType<typeof inspectBerth>;
+  try {
+    work = inspectBerth(root, task, p);
+  } catch (e) {
+    return {
+      next: `its isolated copy cannot be read (${problem(e)}): look at it by hand, ${again}`,
+      commands: [],
+    };
+  }
+  if (work !== null && work.uncommitted.length > 0) {
+    const n = work.uncommitted.length;
+    const look = ["git", "-C", work.berth.path, "status"];
+    return {
+      next: `${n} uncommitted change${n === 1 ? "" : "s"} in ${work.berth.path} would be lost by a cleanup: look at them (${commandLine(look)}) and commit them there or remove them, ${again}`,
+      commands: [look],
+    };
+  }
+  const branch = `${TASK_BRANCH_PREFIX}${task}`;
+  const unmerged = work?.unmerged ?? [];
+  const other = unmerged.find((u) => u.branch !== branch);
+  if (work !== null && other !== undefined) {
+    const look = ["git", "-C", work.berth.path, "log", "--oneline", "-5"];
+    const where =
+      other.branch === null
+        ? "are on no branch"
+        : `are on ${other.branch}, not ${branch}`;
+    return {
+      next: `${other.commits.length} commit${other.commits.length === 1 ? "" : "s"} in ${work.berth.path} ${where}, so they would not be merged: put them on ${branch} by hand (${commandLine(look)} shows them), ${again}`,
+      commands: [look],
+    };
+  }
+  const mine = unmerged.find((u) => u.branch === branch);
+  if (mine === undefined)
+    return {
+      next: `nothing would be lost (${work === null ? "no isolated copy is left" : "no uncommitted changes and no unmerged commits"}): clean up with ${commandLine(teardown)}${forced}${done ? "" : ", and dispatch it again after that if the work is still wanted"}`,
+      commands: [teardown],
+    };
+
+  // Commits not merged yet: where they land, and what the merge needs.
+  const count = commitsOn(mine.commits.length, branch);
+  let item: ReturnType<typeof findItem> | undefined;
+  try {
+    const plan = readPlan(root, p);
+    item = plan === undefined ? undefined : findItem(plan, task);
+  } catch {
+    item = undefined;
+  }
+  if (item === undefined || item.level !== "task" || item.parent === null) {
+    const look = ["git", "log", "--oneline", "-5", branch];
+    return {
+      next: `${count} on no other branch, and ${task} is not a task in the plan, so fleetctl cannot merge them: review them (${commandLine(look)}) and merge them by hand before any cleanup, ${again}`,
+      commands: [look],
+    };
+  }
+  let target: string;
+  let toDefault = false;
+  try {
+    const log = readBridgeLog(root, item.parent, p);
+    if (log !== undefined) target = log.branch;
+    else {
+      target = defaultBase(root);
+      toDefault = true;
+    }
+  } catch (e) {
+    return {
+      next: `${count} not merged, and the branch they land on cannot be found (${problem(e)}); ${again}`,
+      commands: [],
+    };
+  }
+  const review = ["git", "log", "--oneline", `${target}..${branch}`];
+  const accept =
+    toDefault && item.accepted === undefined
+      ? ["fleetctl", "task", "accept", task, "<your words>"]
+      : null;
+  let policy = "fast-forward";
+  if (toDefault)
+    try {
+      policy = loadCharter(root, p).charter.merge.policy;
+    } catch {
+      // the merge names a broken charter itself
+    }
+  // A merge the branch is not ready for is refused: bring it up to date first.
+  const head = gitOk(root, [
+    "rev-parse",
+    "--verify",
+    `refs/heads/${target}^{commit}`,
+  ]);
+  const tip = gitOk(root, [
+    "rev-parse",
+    "--verify",
+    `refs/heads/${branch}^{commit}`,
+  ]);
+  if (head.ok && tip.ok) {
+    const behind = !gitOk(root, [
+      "merge-base",
+      "--is-ancestor",
+      head.out,
+      tip.out,
+    ]).ok;
+    const conflicts =
+      behind &&
+      !gitOk(root, [
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        head.out,
+        tip.out,
+      ]).ok;
+    if (conflicts || (toDefault && policy === "fast-forward" && behind)) {
+      const rebase = ["git", "-C", work?.berth.path ?? root, "rebase", target];
+      return {
+        next: `${count} not yet on ${target}, and ${target} has moved on${conflicts ? " in a way that conflicts with them" : ""}, so a merge would be refused: review them (${commandLine(review)}), bring the branch up to date in its isolated copy (${commandLine(rebase)}${conflicts ? ", resolving the conflicts" : ""}), ${again}`,
+        commands: [review, rebase],
+      };
+    }
+  }
+  const accepting =
+    accept === null ? "" : `, accept the task (${commandLine(accept)})`;
+  if (toDefault && policy === "pull-request") {
+    const pr = ["fleetctl", "pr", "create", "--task", task];
+    return {
+      next: `${count} not yet on ${target}: review them (${commandLine(review)})${accepting}, and open a pull request (${commandLine(pr)}); clean up only once it is merged`,
+      commands: [review, ...(accept === null ? [] : [accept]), pr],
+    };
+  }
+  const merge = ["fleetctl", "ship", "merge", task];
+  return {
+    next: `${count} not yet on ${target}: review them (${commandLine(review)})${accepting}, merge them (${commandLine(merge)}), and only then clean up (${commandLine(teardown)})${forced}`,
+    commands: [review, ...(accept === null ? [] : [accept]), merge, teardown],
+  };
 }
 
 // ---------------------------------------------------------------------------
