@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass, listAgents, type ShipClass } from "./adapters.ts";
+import { scratchDir } from "./scratch.ts";
 import { dispatchTask } from "./dispatch.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
@@ -225,7 +226,7 @@ interface Run {
 export async function runGate(o: GateOptions): Promise<number> {
   const real =
     o.shipClass !== undefined ? findShipClass(o.shipClass) : undefined;
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "fleetgate-")));
+  const root = realpathSync(scratchDir("fleetgate-"));
   const fleetHome = join(root, "fleet-home");
   const repo = join(root, "dock");
   mkdirSync(fleetHome);

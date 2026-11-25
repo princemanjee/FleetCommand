@@ -28,13 +28,12 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { mock } from "bun:test";
 import {
@@ -45,6 +44,7 @@ import {
   toForwardSlashes,
 } from "./paths.ts";
 import { firstLine, selfCommand } from "./dev-gate.ts";
+import { scratchDir } from "./scratch.ts";
 
 export const GATE3_USAGE = "Usage: fleetctl dev gate 3 [--mod <folder>]";
 
@@ -432,9 +432,7 @@ export interface Gate3Options {
 
 /** Run `fleetctl dev gate 3` and return the exit code: 0 only when every step passed. */
 export async function runGate3(o: Gate3Options): Promise<number> {
-  const root = realpathSync(
-    mkdtempSync(joinPath(PLAT, tmpdir(), "fleetgate3-")),
-  );
+  const root = realpathSync(scratchDir("fleetgate3-"));
   const fleetHome = joinPath(PLAT, root, "fleet-home");
   const repo = joinPath(PLAT, root, "dock");
   mkdirSync(fleetHome, { recursive: true });

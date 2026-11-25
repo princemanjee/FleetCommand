@@ -30,6 +30,7 @@ import { tmpdir } from "node:os";
 import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AlertCommand, handleRecord } from "./alerts.ts";
+import { scratchDir } from "./scratch.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { commission } from "./commission.ts";
 import {
@@ -500,7 +501,7 @@ export async function runGate5(o: {
   /** Also open the real window and save a screenshot of each panel in this folder. */
   shotDir?: string;
 }): Promise<number> {
-  const root = realpathSync(mkdtempSync(p(tmpdir(), "fc-g5-")));
+  const root = realpathSync(scratchDir("fc-g5-"));
   const homeA = p(root, "fleet-a");
   const homeB = p(root, "fleet-b");
   const userHome = p(root, "user");
