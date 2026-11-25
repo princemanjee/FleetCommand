@@ -59,3 +59,71 @@ test("the agent contract is short and names only fleetctl commands that exist", 
   expect(text.trimEnd().split("\n").length).toBeLessThan(60);
   expect(lintAgentsText(text)).toEqual([]);
 });
+
+test("GLOSSARY.md exists at the repo root and lists every plain word with its screen name", () => {
+  const glossaryPath = joinPath(p, repo, "GLOSSARY.md");
+  expect(existsSync(glossaryPath)).toBe(true);
+  const text = readFileSync(glossaryPath, "utf8");
+
+  const pairs: [string, string][] = [
+    ["owner", "Fleet Admiral"],
+    ["supervisor", "First Mate"],
+    ["agent", "Commander"],
+    ["machine", "Sector"],
+    ["repo", "Spacedock"],
+    ["isolated copy", "Berth"],
+    ["epic", "Planet"],
+    ["feature", "Space Station"],
+    ["sprint", "Ship"],
+    ["task", "Task"],
+    ["work item", "Target"],
+  ];
+
+  for (const [plain, screen] of pairs) {
+    expect(text).toContain(plain);
+    expect(text).toContain(screen);
+  }
+});
+
+test("the agent contract uses plain words and not Commander or First Mate", () => {
+  const text = readFileSync(joinPath(p, repo, "AGENTS.md"), "utf8");
+  expect(text).toMatch(/\bagent\b/i);
+  expect(text).toMatch(/\bsupervisor\b/i);
+  expect(text).toMatch(/\bowner\b/i);
+  expect(text).not.toMatch(/\bcommander\b/i);
+  expect(text).not.toMatch(/\bfirst mate\b/i);
+  expect(text).not.toMatch(/\bfleet admiral\b/i);
+});
+
+test("the docs pointed to by the agent contract use only the plain words", () => {
+  const whatNotToCommit = readFileSync(
+    joinPath(p, repo, "docs", "what-not-to-commit.md"),
+    "utf8",
+  );
+  expect(whatNotToCommit).not.toMatch(/\bfleet admiral\b/i);
+  expect(whatNotToCommit).toMatch(/\bthe owner\b/i);
+
+  const domain = readFileSync(
+    joinPath(p, repo, "docs", "agents", "domain.md"),
+    "utf8",
+  );
+  expect(domain).not.toMatch(/\bcommander\b/i);
+  expect(domain).not.toMatch(/\bfirst mate\b/i);
+  expect(domain).not.toMatch(/\bfleet admiral\b/i);
+
+  const issueTracker = readFileSync(
+    joinPath(p, repo, "docs", "agents", "issue-tracker.md"),
+    "utf8",
+  );
+  expect(issueTracker).not.toMatch(/\bcommander\b/i);
+  expect(issueTracker).not.toMatch(/\bfirst mate\b/i);
+  expect(issueTracker).not.toMatch(/\bfleet admiral\b/i);
+
+  const triageLabels = readFileSync(
+    joinPath(p, repo, "docs", "agents", "triage-labels.md"),
+    "utf8",
+  );
+  expect(triageLabels).not.toMatch(/\bcommander\b/i);
+  expect(triageLabels).not.toMatch(/\bfirst mate\b/i);
+  expect(triageLabels).not.toMatch(/\bfleet admiral\b/i);
+});

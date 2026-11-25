@@ -22,7 +22,7 @@ Never commit absolute paths containing user home directories from any operating 
 Use `~` or generic placeholders (e.g., `<home>`, `~/.config/...`, or relative paths) instead.
 
 ### 3. Personal Names
-The repository becomes public later. Do not record personal names of contributors or the owner. Refer to the owner as "the Fleet Admiral".
+The repository becomes public later. Do not record personal names of contributors or the owner. Refer to the owner as "the owner".
 
 ### 4. Code With Unknown or Incompatible Licences
 Do not commit third-party source files without a confirmed upstream licence. All carried components must be recorded in `NOTICE` with their upstream location and SPDX licence identifier. If an upstream component has no stated licence, it must not be carried into the codebase without explicit clearance.
