@@ -4,7 +4,7 @@
 
 **Blocked by:** 01, 09
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] The page shows the same tasks and states as `fleetctl task list --json`
 - [x] It refreshes when a task's state changes

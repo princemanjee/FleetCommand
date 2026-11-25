@@ -4,7 +4,7 @@
 
 **Blocked by:** 10, 13
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [ ] After an accepted merge, the task shows as done
 - [ ] A merge that fails leaves the task as it was
