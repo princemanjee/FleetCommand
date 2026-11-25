@@ -407,13 +407,31 @@ export function realContext(opts: {
   };
 }
 
+/**
+ * Whether a process with the program's image name counts as the program being open: its path
+ * is the program's, or its path cannot be read (an open Herdr can show an empty path), which
+ * is taken as open because closing or replacing a program that is open is never safe.
+ */
+export function processCountsAsOpen(
+  target: string,
+  processPath: string | undefined | null,
+): boolean {
+  const p = (processPath ?? "").trim();
+  if (p === "") return true;
+  const norm = (s: string): string => s.replace(/\//g, "\\").toLowerCase();
+  return norm(p) === norm(target);
+}
+
+const WINDOWS_RUNNING_SCRIPT =
+  "$n = [IO.Path]::GetFileNameWithoutExtension($env:FLEET_EXE); foreach ($p in @(Get-Process -Name $n -ErrorAction SilentlyContinue)) { $x = ''; try { $x = [string]$p.Path } catch { $x = '' }; 'proc|' + $x }";
+
 function defaultIsRunning(path: string, platform: Platform): boolean {
   if (platform === "win32") {
-    const r = runPowerShell(
-      "$t = $env:FLEET_EXE; $n = [IO.Path]::GetFileNameWithoutExtension($t); $hit = Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -ieq $t } catch { $false } }; if ($hit) { 'yes' } else { 'no' }",
-      { FLEET_EXE: path },
-    );
-    return r.stdout.trim() === "yes";
+    const r = runPowerShell(WINDOWS_RUNNING_SCRIPT, { FLEET_EXE: path });
+    return r.stdout
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith("proc|"))
+      .some((l) => processCountsAsOpen(path, l.slice(5)));
   }
   const r = runProgram("pgrep", ["-f", join(path, "Contents", "MacOS")]);
   return r.status === 0;
@@ -553,6 +571,13 @@ export function ensureExeIcon(
     updateEntry(ctx, exe, { swapped: sha256(exe) });
     return "set";
   } catch (e) {
+    // The program turned out to be open after all (its path was hidden from the check): treat
+    // it as open, never as a failure.
+    const code = (e as { code?: unknown }).code;
+    if (code === "EPERM" || code === "EBUSY") {
+      if (!opts.noWaiter) ctx.spawnWaiter(exe);
+      return "waiting";
+    }
     ctx.err(
       `icon: could not put the insignia on ${opts.label}: ${e instanceof Error ? e.message : String(e)}`,
     );

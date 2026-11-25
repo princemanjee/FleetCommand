@@ -975,7 +975,7 @@ export function runInstallCommand(
   }
 
   // The insignia on herdr-app and its shortcuts: waits (never closes) while Herdr is open.
-  let iconFailed = false;
+  // A failed icon swap is reported by the insignia itself and never fails the install.
   if (opts.icons !== undefined && failed === undefined) {
     const herdrApp =
       program ??
@@ -983,11 +983,11 @@ export function runInstallCommand(
         ...opts,
         includeDefault: opts.includeDefault,
       });
-    iconFailed = opts.icons.install({
+    opts.icons.install({
       herdrApp,
       uiRoot: root,
       quiet: json,
-    }).failed;
+    });
   }
 
   if (json) {
@@ -1013,7 +1013,7 @@ export function runInstallCommand(
         2,
       ),
     );
-    return failed === undefined && !iconFailed ? 0 : 1;
+    return failed === undefined ? 0 : 1;
   }
 
   for (const e of entries) {
@@ -1065,5 +1065,5 @@ export function runInstallCommand(
     if (e.check.code !== 0)
       opts.err(`fleetctl install ui: mod check failed: ${e.name}`);
   }
-  return failed === undefined && !iconFailed ? 0 : 1;
+  return failed === undefined ? 0 : 1;
 }
