@@ -39,6 +39,10 @@ export type Status = (typeof STATUSES)[number];
 export const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
+/** The kinds a task can have besides the ordinary one (no kind): "rea" is a REA task. */
+export const TASK_KINDS = ["rea"] as const;
+export type TaskKind = (typeof TASK_KINDS)[number];
+
 /** Id prefix of each level below its parent's id: `P2`, `P2.SS3`, `P2.SS3.SH2`, `.T1`, `.TG1`. */
 const ID_PREFIX: Record<Level, string> = {
   epic: "P",
@@ -108,6 +112,14 @@ export interface PlanItem {
   notes?: TaskNote[];
   /** Tasks only: the owner's acceptance of the work (`task accept`), in the owner's words. */
   accepted?: Acceptance;
+  /** Tasks only: "rea" marks a REA task (screen name Assimilation); a task with no kind is an ordinary task. */
+  kind?: TaskKind;
+  /** REA tasks only: the program to study. */
+  program?: string;
+  /** REA tasks only: the feature to understand. */
+  feature?: string;
+  /** REA tasks only: the machine that runs the task. */
+  machine?: string;
 }
 
 /** The owner's acceptance of a task: their own words and when they gave them. */
@@ -176,6 +188,10 @@ const TASK_KEYS = [
   "hold",
   "notes",
   "accepted",
+  "kind",
+  "program",
+  "feature",
+  "machine",
 ];
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -372,6 +388,18 @@ export function validatePlan(value: unknown): string[] {
         (typeof it.assignee !== "string" || it.assignee === "")
       )
         out.push(`${at}.assignee: expected a non-empty string`);
+      if (it.kind !== undefined && !oneOf(TASK_KINDS, it.kind))
+        out.push(`${at}.kind: expected one of ${quoted(TASK_KINDS)}`);
+      for (const k of ["program", "feature", "machine"])
+        if (
+          it[k] !== undefined &&
+          (typeof it[k] !== "string" || it[k] === "" || /[\r\n]/.test(it[k]))
+        )
+          out.push(`${at}.${k}: expected a non-empty single-line string`);
+      if (it.kind === undefined)
+        for (const k of ["program", "feature", "machine"])
+          if (it[k] !== undefined)
+            out.push(`${at}.${k}: only a REA task (kind "rea") has this key`);
       if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
       if (!oneOf(PRIORITIES, it.priority))
         out.push(`${at}.priority: expected one of ${quoted(PRIORITIES)}`);
@@ -793,6 +821,10 @@ export interface NewItem {
   after?: string[];
   priority?: Priority;
   assignee?: string;
+  kind?: TaskKind;
+  program?: string;
+  feature?: string;
+  machine?: string;
 }
 
 /** Titles of the default epic, feature and sprint a task without a parent goes into. */
@@ -911,7 +943,14 @@ export async function addItem(
       item.after = input.after ?? [];
       item.priority = input.priority ?? "normal";
       if (input.assignee) item.assignee = input.assignee;
+      if (input.kind === "rea") {
+        item.kind = "rea";
+        if (input.program) item.program = input.program;
+        if (input.feature) item.feature = input.feature;
+        if (input.machine) item.machine = input.machine;
+      }
     } else if (
+      input.kind !== undefined ||
       input.ref !== undefined ||
       input.after !== undefined ||
       input.priority !== undefined ||
