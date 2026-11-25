@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { main } from "../src/cli.ts";
 import { gate5Panels } from "../src/dev-gate5.ts";
 import { findHerdrApp } from "../src/install.ts";
+import { OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { findHc } from "./private-core.ts";
 import "./herdr-mod-mock.ts";
@@ -110,37 +111,41 @@ describe("fleetctl dev gate 5 --shot", () => {
     }
   });
 
-  test("the open window shows every panel with no error and a screenshot of each is saved (skips where absent)", async () => {
-    if (
-      findHerdrApp({ includeDefault: true }) === undefined ||
-      findHc() === undefined
-    ) {
-      console.log("skip: herdr-app or hc is not installed on this machine");
-      return;
-    }
-    const dir = mkdtempSync(joinPath(PLAT, tmpdir(), "fc-g5-shot-"));
-    try {
-      const out: string[] = [];
-      const code = await main(
-        ["dev", "gate", "5", "--shot", dir],
-        (l) => out.push(l),
-        (l) => out.push(l),
-      );
-      console.log(out.join("\n"));
-      expect(out.at(-2)?.split(":")[0]).toBe("PASS window");
-      expect(out.at(-1)).toBe("gate 5: PASS (9 of 9 steps)");
-      expect(code).toBe(0);
-      expect(readdirSync(dir).sort()).toEqual(
-        gate5Panels("x")
-          .map((x) => `gate5-${x.name}.png`)
-          .sort(),
-      );
-      for (const l of out.slice(1, -1))
-        expect(l).not.toMatch(/[A-Za-z]:\\|\/Users\/|\/tmp\/|\/var\//);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+  test(
+    "the open window shows every panel with no error and a screenshot of each is saved (skips where absent)",
+    async () => {
+      if (
+        findHerdrApp({ includeDefault: true }) === undefined ||
+        findHc() === undefined
+      ) {
+        console.log("skip: herdr-app or hc is not installed on this machine");
+        return;
+      }
+      const dir = mkdtempSync(joinPath(PLAT, tmpdir(), "fc-g5-shot-"));
+      try {
+        const out: string[] = [];
+        const code = await main(
+          ["dev", "gate", "5", "--shot", dir],
+          (l) => out.push(l),
+          (l) => out.push(l),
+        );
+        console.log(out.join("\n"));
+        expect(out.at(-2)?.split(":")[0]).toBe("PASS window");
+        expect(out.at(-1)).toBe("gate 5: PASS (9 of 9 steps)");
+        expect(code).toBe(0);
+        expect(readdirSync(dir).sort()).toEqual(
+          gate5Panels("x")
+            .map((x) => `gate5-${x.name}.png`)
+            .sort(),
+        );
+        for (const l of out.slice(1, -1))
+          expect(l).not.toMatch(/[A-Za-z]:\\|\/Users\/|\/tmp\/|\/var\//);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    OWNER_HOLD_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("the panel's pull request arguments are the ones the gate runs", () => {

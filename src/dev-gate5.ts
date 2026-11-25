@@ -14,6 +14,7 @@
 // window in a Herdr home of its own against a private core, shows each panel on the first fleet,
 // requires that the window reports no error, and saves one screenshot per panel in the folder.
 // A PASS line names no machine-specific path. Standard library only; paths go through ./paths.ts.
+import { holdForOwner } from "./owner-wait.ts";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -109,6 +110,7 @@ export async function shootGate5Window(o: {
     throw new Error(
       "no herdr-app program: set HERDR_APP_PATH or install herdr-app",
     );
+  await holdForOwner("the dev gate 5 screenshots (opens a Herdr window)");
   mkdirSync(o.shotDir, { recursive: true });
   // A short path: the window's socket lives in its home, and macOS sockets allow 104 bytes.
   const appHome = mkdtempSync(

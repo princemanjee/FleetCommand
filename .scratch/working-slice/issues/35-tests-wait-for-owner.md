@@ -4,13 +4,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-review
 
-- [ ] Every test and check that opens a window, takes a screenshot or moves the mouse or focus goes through one shared "wait for the owner" step
-- [ ] While the owner is active, that step holds and shows the pop-up; "Run now" runs it, "Later" holds it until he is idle
-- [ ] With no one at the computer, the steps run without asking
-- [ ] A setting turns the wait off for unattended machines, and the same command works on the PC and the Mac
-- [ ] A test covers the wait using a stand-in for the idle time, without opening a window
+- [x] Every test and check that opens a window, takes a screenshot or moves the mouse or focus goes through one shared "wait for the owner" step
+- [x] While the owner is active, that step holds and shows the pop-up; "Run now" runs it, "Later" holds it until he is idle
+- [x] With no one at the computer, the steps run without asking
+- [x] A setting turns the wait off for unattended machines, and the same command works on the PC and the Mac
+- [x] A test covers the wait using a stand-in for the idle time, without opening a window
 
 ## Try it (the owner runs these)
 
