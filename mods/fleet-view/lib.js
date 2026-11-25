@@ -434,12 +434,12 @@ export function buildEngineArgs(positional, options = {}) {
 // Engine commands the screens call that fleetctl has no command for (docs/verb-map.md: planned or
 // dropped). hp() answers these without running fleetctl, and screens hide the control with
 // engineHas(). Matched on the first word, or on the first two for the grouped ones.
-// Machine management (a machine's password, its sudo password, its key and its removal) and the
-// merge of a task branch stay here until the owner decides them; the task verbs, the berth diff and
-// attach / detach have a command (toFleetctlCalls below names it).
+// Machine management by password (a machine's password, its sudo password, its key) and the
+// merge of a task branch stay here until the owner decides them; the task verbs, the berth diff,
+// attach / detach and Delete machine (`sector rm`) have a command (toFleetctlCalls below names it).
 const NO_ENGINE_COMMAND = new Set([
   "lock", "unlock", "limits", "maintain", "install",
-  "vm add", "vm set", "vm sudo", "vm password", "vm rm", "vm trust",
+  "vm add", "vm set", "vm sudo", "vm password", "vm trust",
   "project docs",
   "worktree merge", "worktree prune",
   "mr show", "mr approve", "mr comment",
@@ -524,6 +524,9 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (pos[0] === "secret" && pos[1] === "rm") pos[1] = "remove";
   const opts = { ...(options ?? {}) };
   const [a, b] = pos;
+  // Delete machine: the screen has already asked (its own confirm step), so the command gets --yes.
+  // It forgets the machine in this fleet's list only; the machine itself is untouched.
+  if (a === "vm" && b === "rm" && pos.length === 3) return [{ positional: ["sector", "rm", pos[2]], options: { ...opts, yes: true } }];
   const decision = a === "approve" || a === "reject";
   const scoped = (a === "task" && ["start", "block", "done", "set", "rm", "note", "assign", "handoff"].includes(b))
     || (a === "agent" && (b === "set" || b === "rm"))
