@@ -97,6 +97,8 @@ export interface FleetSettings {
   owner_wait?: "on" | "off";
   /** Seconds the owner must have been idle before a held step runs (default 180). */
   owner_idle_seconds?: number;
+  /** Seconds the pop-up counts down before a held step runs by itself (default 30). */
+  owner_countdown_seconds?: number;
 }
 
 export function defaultFleetSettings(
@@ -158,6 +160,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(typeof parsed.owner_idle_seconds === "number" &&
       parsed.owner_idle_seconds > 0
         ? { owner_idle_seconds: parsed.owner_idle_seconds }
+        : {}),
+      ...(typeof parsed.owner_countdown_seconds === "number" &&
+      parsed.owner_countdown_seconds > 0
+        ? { owner_countdown_seconds: parsed.owner_countdown_seconds }
         : {}),
       ...(typeof parsed.projects_root === "string" &&
       parsed.projects_root.trim() !== ""

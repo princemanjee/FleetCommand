@@ -1276,12 +1276,12 @@ Still needs a look in the real app (the harness cannot see the screens): New Tas
 
 ## Waiting for the owner
 
-A step that opens a real Herdr window, takes a screenshot or moves the mouse or focus goes through one shared step, `holdForOwner(what)` (`src/owner-wait.ts`). It reads when the owner last used the keyboard or mouse (Windows: `GetLastInputInfo`; macOS: `HIDIdleTime` from `ioreg`). If that was within the idle time (default 180 seconds), the step holds and a small always-on-top pop-up in the bottom-right corner, which takes no focus, says what wants to run, with "Later" and "Run now". "Run now" lets it go; "Later", or no answer, keeps it held until the owner has been idle for the idle time. With no one at the computer, or when the idle time cannot be read, it runs without asking. The dev gate 5 `--shot` step, and the colours, install and LCARS screenshot tests, use it; a test that opens no window and moves nothing does not.
+A step that opens a real Herdr window, takes a screenshot or moves the mouse or focus goes through one shared step, `holdForOwner(what)` (`src/owner-wait.ts`). It reads when the owner last used the keyboard or mouse (Windows: `GetLastInputInfo`; macOS: `HIDIdleTime` from `ioreg`). If that was within the idle time (default 180 seconds), a small always-on-top pop-up in the bottom-right corner, which takes no focus, says what wants to run and counts down (default 30 seconds). The step runs when the countdown ends or he presses "Run now", unless he presses "Hold": then it waits until he presses "Run now" or has been idle for the idle time. With no one at the computer, or when the idle time cannot be read, it runs without asking. The dev gate 5 `--shot` step, and the colours, install and LCARS screenshot tests, use it; a test that opens no window and moves nothing does not.
 
 | Command | What it does |
 | --- | --- |
 | `fleetctl owner wait <what>` | Hold until the step may run, then print `clear`, `idle`, `run-now` or `off`. Use it before any script step that opens a window. |
-| `fleetctl owner set <on\|off> [--idle <seconds>]` | The setting, kept in the fleet home's `settings.json` (`owner_wait`, `owner_idle_seconds`). Turn it `off` on an unattended machine. |
+| `fleetctl owner set <on\|off> [--countdown <seconds>] [--idle <seconds>]` | The setting, kept in the fleet home's `settings.json` (`owner_wait`, `owner_countdown_seconds`, `owner_idle_seconds`). Turn it `off` on an unattended machine. |
 | `fleetctl owner show` | Print the setting. |
 
-The environment overrides the setting: `FLEET_OWNER_WAIT=off|on` and `FLEET_OWNER_IDLE_SECONDS`. The same commands work on the PC and the Mac. The check (`bun test test/owner-wait.test.ts`) uses a stand-in for the idle time and for the pop-up and opens no window.
+The environment overrides the setting: `FLEET_OWNER_WAIT=off|on`, `FLEET_OWNER_COUNTDOWN_SECONDS` and `FLEET_OWNER_IDLE_SECONDS`. The same commands work on the PC and the Mac. The check (`bun test test/owner-wait.test.ts`) uses a stand-in for the idle time and for the pop-up and opens no window.
