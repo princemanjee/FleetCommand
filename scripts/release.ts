@@ -1,16 +1,25 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
 import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
 // Build every release artifact into dist/. The Bun executable that runs this
 // script is the one that compiles, so no other toolchain is needed. Every binary carries the
 // same build label, so `fleetctl --version` names the commit and date.
 const label = buildLabel();
+// The Starfleet insignia is the icon of the Windows program (ticket 34).
+mkdirSync("dist", { recursive: true });
+const insigniaIco = "dist/insignia.ico";
+writeFileSync(insigniaIco, buildIco(readInsigniaPngs("assets/insignia")));
 for (const t of RELEASE_TARGETS) {
   console.log(`building ${t.file} (${t.target})`);
-  const r = spawnSync(process.execPath, buildArgs(t, "dist", label), {
-    stdio: "inherit",
-  });
+  const r = spawnSync(
+    process.execPath,
+    buildArgs(t, "dist", label, insigniaIco),
+    {
+      stdio: "inherit",
+    },
+  );
   if (r.status !== 0) {
     console.error(`release build failed for ${t.target}`);
     process.exit(r.status ?? 1);
@@ -20,7 +29,7 @@ for (const t of RELEASE_TARGETS) {
 // Ship the UI package (layouts, mods, themes) beside the binaries, so
 // `fleetctl install ui` finds it next to the executable it runs from.
 mkdirSync("dist", { recursive: true });
-for (const category of ["layouts", "mods", "themes"]) {
+for (const category of ["layouts", "mods", "themes", "assets"]) {
   if (!existsSync(category)) continue;
   rmSync(`dist/${category}`, { recursive: true, force: true });
   cpSync(category, `dist/${category}`, { recursive: true });

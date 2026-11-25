@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
 import { join } from "node:path";
 import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
@@ -20,10 +21,15 @@ if (target === undefined) {
   );
   process.exit(1);
 }
+mkdirSync("dist", { recursive: true });
+writeFileSync(
+  "dist/insignia.ico",
+  buildIco(readInsigniaPngs("assets/insignia")),
+);
 console.log(`building ${target.file} (${target.target})`);
 const built = spawnSync(
   process.execPath,
-  buildArgs(target, "dist", buildLabel()),
+  buildArgs(target, "dist", buildLabel(), "dist/insignia.ico"),
   {
     stdio: "inherit",
   },
@@ -33,7 +39,7 @@ if (built.status !== 0) {
   process.exit(built.status ?? 1);
 }
 mkdirSync("dist", { recursive: true });
-for (const category of ["layouts", "mods", "themes"]) {
+for (const category of ["layouts", "mods", "themes", "assets"]) {
   if (!existsSync(category)) continue;
   rmSync(join("dist", category), { recursive: true, force: true });
   cpSync(category, join("dist", category), { recursive: true });

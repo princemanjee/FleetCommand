@@ -16,6 +16,7 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
+import type { IconHooks } from "./insignia-cli.ts";
 import {
   FLEETCTL_FILE,
   FLEETCTL_UI_DIR_ENV,
@@ -173,7 +174,7 @@ export function placeProgram(
 export interface UpgradeOptions
   extends Pick<
     InstallOptions,
-    "out" | "err" | "check" | "ask" | "herdrApp" | "includeDefault"
+    "out" | "err" | "check" | "ask" | "herdrApp" | "includeDefault" | "icons"
   > {
   platform?: Platform;
   home?: string;
@@ -350,6 +351,7 @@ export function runUpgradeCommand(
     ask: opts.ask,
     herdrApp: opts.herdrApp,
     includeDefault: opts.includeDefault,
+    icons: opts.icons,
   };
 
   // A source run: the screens run this checkout; there is no binary to place.
@@ -389,8 +391,13 @@ export function runUpgradeCommand(
     }
     opts.out(`fleetctl: ${running} is the installed one, nothing to place`);
   }
+  let iconFailed = false;
   for (const target of targets) {
-    if (existsSync(target) && sameBytes(running, target)) {
+    if (
+      existsSync(target) &&
+      (sameBytes(running, target) ||
+        opts.icons?.isIconedCopy({ target, running, uiRoot: uiDir }) === true)
+    ) {
       opts.out(`fleetctl: ${target} is already this build`);
       continue;
     }
@@ -405,6 +412,9 @@ export function runUpgradeCommand(
       );
       return 1;
     }
+    // The placed copy carries the insignia too (a build made by `bun run release` already does).
+    if (opts.icons?.placed({ target, running, uiRoot: uiDir }) === false)
+      iconFailed = true;
   }
   if (targets.length > 0) screens = targets[0] as string;
   if (platform === "win32") {
@@ -425,10 +435,11 @@ export function runUpgradeCommand(
     }
   }
 
-  const code = runInstallCommand(installArgs, {
+  const installCode = runInstallCommand(installArgs, {
     ...installOpts,
     execPath: screens,
   });
+  const code = installCode !== 0 || iconFailed ? 1 : 0;
   const version = (opts.version ?? programVersion)(screens);
   if (version === undefined) {
     opts.err(`fleetctl upgrade: ${screens} --version did not answer`);

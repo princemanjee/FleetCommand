@@ -32,6 +32,7 @@ import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
 import { runInstallCommand } from "./install.ts";
+import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
@@ -93,7 +94,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen:",
   "  answer, api, approve, ask, bearings, berth, board, brief, captain, charter,",
   "  colors, decide, decommission, dev, doctor, events, exec, fighter, fleet,",
-  "  gate, git, hc, hold, hp, hq, import, install, lint, mailbox, memory,",
+  "  gate, git, hc, hold, hp, hq, icon, import, install, lint, mailbox, memory,",
   "  migrate, plan, pr, recall, reject, remember, route, run, say, screen,",
   "  search, secret, sector, source, spend, stats, thread, topology, upgrade,",
   "  usage, wait-approval, wake, watch",
@@ -461,20 +462,23 @@ export function main(
     args.length === 0 ||
     (args.length === 1 &&
       (args[0] === "--help" || args[0] === "-h" || args[0] === "help"));
+  const iconBase = {
+    out,
+    err,
+    srcDir: import.meta.dir,
+    execPath: process.execPath,
+  };
   if (args[0] === "install")
     return runInstallCommand(args.slice(1), {
-      out,
-      err,
-      srcDir: import.meta.dir,
-      execPath: process.execPath,
+      ...iconBase,
+      icons: makeIconHooks(iconBase),
     });
   if (args[0] === "upgrade")
     return runUpgradeCommand(args.slice(1), {
-      out,
-      err,
-      srcDir: import.meta.dir,
-      execPath: process.execPath,
+      ...iconBase,
+      icons: makeIconHooks(iconBase),
     });
+  if (args[0] === "icon") return runIconCommand(args.slice(1), iconBase);
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });
   const target = helpRequested ? out : err;

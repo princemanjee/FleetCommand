@@ -1,0 +1,931 @@
+// The Starfleet insignia as the icon everywhere the install reaches (ticket 34).
+// `fleetctl install ui` and `fleetctl upgrade` call `applyInsignia`, which puts the insignia
+// (assets/insignia/insignia-<size>.png beside the UI package) on:
+//   - Windows: the icon inside herdr-app.exe (window, taskbar, Alt-Tab), a backup of the
+//     original program file kept once, and the Start-menu and desktop shortcuts;
+//   - Windows: a fleetctl.exe the upgrade placed;
+//   - macOS: the icon of the Herdr app bundle (and so its Dock icon).
+// A Herdr update puts its own icon back, so every call checks and swaps again. A program
+// that is open is never closed or restarted: the swap waits in a small detached helper that
+// polls until Herdr is closed, and the owner is told it shows after Herdr is reopened.
+// Programs start from argument lists; every outside effect can be replaced by a test.
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import type { Platform } from "./paths.ts";
+
+/** The folder of the UI package that holds the insignia pictures. */
+export const INSIGNIA_ASSET_DIR = join("assets", "insignia");
+
+export interface PngImage {
+  size: number;
+  bytes: Buffer;
+}
+
+/** Read `insignia-<size>.png` files from a folder, smallest first. */
+export function readInsigniaPngs(dir: string): PngImage[] {
+  const out: PngImage[] = [];
+  try {
+    for (const name of readdirSync(dir)) {
+      const m = /^insignia-(\d+)\.png$/.exec(name);
+      if (m)
+        out.push({ size: Number(m[1]), bytes: readFileSync(join(dir, name)) });
+    }
+  } catch {
+    return [];
+  }
+  return out.sort((a, b) => a.size - b.size);
+}
+
+/** A Windows icon file holding each picture as a PNG (sizes up to 256). */
+export function buildIco(images: PngImage[]): Buffer {
+  const list = images.filter((i) => i.size <= 256);
+  const head = Buffer.alloc(6 + 16 * list.length);
+  head.writeUInt16LE(0, 0);
+  head.writeUInt16LE(1, 2);
+  head.writeUInt16LE(list.length, 4);
+  let offset = head.length;
+  list.forEach((img, i) => {
+    const at = 6 + 16 * i;
+    head[at] = img.size >= 256 ? 0 : img.size;
+    head[at + 1] = img.size >= 256 ? 0 : img.size;
+    head.writeUInt16LE(1, at + 4);
+    head.writeUInt16LE(32, at + 6);
+    head.writeUInt32LE(img.bytes.length, at + 8);
+    head.writeUInt32LE(offset, at + 12);
+    offset += img.bytes.length;
+  });
+  return Buffer.concat([head, ...list.map((i) => i.bytes)]);
+}
+
+const ICNS_TYPES: Record<number, string> = {
+  16: "icp4",
+  32: "icp5",
+  64: "icp6",
+  128: "ic07",
+  256: "ic08",
+  512: "ic09",
+};
+
+/** A macOS icon file holding each picture as a PNG chunk. */
+export function buildIcns(images: PngImage[]): Buffer {
+  const chunks: Buffer[] = [];
+  for (const img of images) {
+    const type = ICNS_TYPES[img.size];
+    if (type === undefined) continue;
+    const h = Buffer.alloc(8);
+    h.write(type, 0, "ascii");
+    h.writeUInt32BE(8 + img.bytes.length, 4);
+    chunks.push(h, img.bytes);
+  }
+  const total = 8 + chunks.reduce((n, c) => n + c.length, 0);
+  const top = Buffer.alloc(8);
+  top.write("icns", 0, "ascii");
+  top.writeUInt32BE(total, 4);
+  return Buffer.concat([top, ...chunks]);
+}
+
+export function sha256(file: string): string | undefined {
+  try {
+    return createHash("sha256").update(readFileSync(file)).digest("hex");
+  } catch {
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Windows: the icon resource of an exe, through the Win32 resource-update calls.
+// ---------------------------------------------------------------------------------------------
+
+const WINDOWS_ICON_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+public static class FleetIcon {
+  delegate bool NameProc(IntPtr m, IntPtr t, IntPtr n, IntPtr p);
+  delegate bool LangProc(IntPtr m, IntPtr t, IntPtr n, ushort l, IntPtr p);
+  [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr LoadLibraryEx(string f, IntPtr h, uint fl);
+  [DllImport("kernel32", SetLastError=true)] static extern bool FreeLibrary(IntPtr m);
+  [DllImport("kernel32", SetLastError=true)] static extern bool EnumResourceNames(IntPtr m, IntPtr t, NameProc p, IntPtr l);
+  [DllImport("kernel32", SetLastError=true)] static extern bool EnumResourceLanguages(IntPtr m, IntPtr t, IntPtr n, LangProc p, IntPtr l);
+  [DllImport("kernel32", SetLastError=true)] static extern IntPtr FindResourceEx(IntPtr m, IntPtr t, IntPtr n, ushort l);
+  [DllImport("kernel32", SetLastError=true)] static extern IntPtr LoadResource(IntPtr m, IntPtr r);
+  [DllImport("kernel32")] static extern IntPtr LockResource(IntPtr r);
+  [DllImport("kernel32")] static extern uint SizeofResource(IntPtr m, IntPtr r);
+  [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr BeginUpdateResource(string f, bool del);
+  [DllImport("kernel32", SetLastError=true)] static extern bool UpdateResource(IntPtr h, IntPtr t, IntPtr n, ushort l, byte[] d, uint cb);
+  [DllImport("kernel32", SetLastError=true)] static extern bool EndUpdateResource(IntPtr h, bool discard);
+  static readonly IntPtr RT_ICON = (IntPtr)3, RT_GROUP = (IntPtr)14;
+
+  class Entry { public byte W, H, C; public ushort Planes, Bits; public byte[] Data; }
+  static List<Entry> ReadIco(string file) {
+    byte[] b = File.ReadAllBytes(file);
+    int n = BitConverter.ToUInt16(b, 4);
+    var list = new List<Entry>();
+    for (int i = 0; i < n; i++) {
+      int at = 6 + 16 * i;
+      var e = new Entry { W = b[at], H = b[at+1], C = b[at+2], Planes = BitConverter.ToUInt16(b, at+4), Bits = BitConverter.ToUInt16(b, at+6) };
+      int size = BitConverter.ToInt32(b, at+8), off = BitConverter.ToInt32(b, at+12);
+      e.Data = new byte[size]; Array.Copy(b, off, e.Data, 0, size);
+      list.Add(e);
+    }
+    return list;
+  }
+  static List<KeyValuePair<int, ushort>> Groups(IntPtr m) {
+    var names = new List<int>();
+    EnumResourceNames(m, RT_GROUP, (mm, t, n, p) => { if (((long)n >> 16) == 0) names.Add((int)n); return true; }, IntPtr.Zero);
+    var res = new List<KeyValuePair<int, ushort>>();
+    foreach (int name in names) {
+      EnumResourceLanguages(m, RT_GROUP, (IntPtr)name, (mm, t, n, l, p) => { res.Add(new KeyValuePair<int, ushort>(name, l)); return true; }, IntPtr.Zero);
+    }
+    return res;
+  }
+  static byte[] Load(IntPtr m, IntPtr type, int name, ushort lang) {
+    IntPtr r = FindResourceEx(m, type, (IntPtr)name, lang);
+    if (r == IntPtr.Zero) return null;
+    uint size = SizeofResource(m, r);
+    IntPtr p = LockResource(LoadResource(m, r));
+    byte[] d = new byte[size]; Marshal.Copy(p, d, 0, (int)size);
+    return d;
+  }
+  static IntPtr Open(string exe) {
+    IntPtr m = LoadLibraryEx(exe, IntPtr.Zero, 0x2);
+    if (m == IntPtr.Zero) throw new Exception("cannot read resources of " + exe);
+    return m;
+  }
+  // True when the first icon group of the exe holds exactly the icon file's pictures.
+  public static bool Has(string exe, string ico) {
+    var want = ReadIco(ico);
+    IntPtr m = Open(exe);
+    try {
+      var groups = Groups(m);
+      if (groups.Count == 0) return false;
+      byte[] g = Load(m, RT_GROUP, groups[0].Key, groups[0].Value);
+      if (g == null || g.Length < 6) return false;
+      int n = BitConverter.ToUInt16(g, 4);
+      if (n != want.Count) return false;
+      for (int i = 0; i < n; i++) {
+        int id = BitConverter.ToUInt16(g, 6 + 14 * i + 12);
+        byte[] d = Load(m, RT_ICON, id, groups[0].Value);
+        if (d == null || d.Length != want[i].Data.Length) return false;
+        for (int k = 0; k < d.Length; k++) if (d[k] != want[i].Data[k]) return false;
+      }
+      return true;
+    } finally { FreeLibrary(m); }
+  }
+  // Write the icon file's pictures into every icon group of the exe (one when it has none).
+  public static void Apply(string exe, string ico) {
+    var pics = ReadIco(ico);
+    IntPtr m = Open(exe);
+    List<KeyValuePair<int, ushort>> groups;
+    int maxIcon = 0;
+    try {
+      groups = Groups(m);
+      EnumResourceNames(m, RT_ICON, (mm, t, n, p) => { if (((long)n >> 16) == 0 && (int)n > maxIcon) maxIcon = (int)n; return true; }, IntPtr.Zero);
+    } finally { FreeLibrary(m); }
+    if (groups.Count == 0) groups.Add(new KeyValuePair<int, ushort>(1, 0x0409));
+    int first = maxIcon + 1;
+    IntPtr h = BeginUpdateResource(exe, false);
+    if (h == IntPtr.Zero) throw new Exception("cannot open " + exe + " for update");
+    bool ok = false;
+    try {
+      var langs = new HashSet<ushort>();
+      foreach (var g in groups) langs.Add(g.Value);
+      foreach (ushort lang in langs)
+        for (int i = 0; i < pics.Count; i++)
+          if (!UpdateResource(h, RT_ICON, (IntPtr)(first + i), lang, pics[i].Data, (uint)pics[i].Data.Length)) throw new Exception("icon write failed, win32 error " + Marshal.GetLastWin32Error());
+      foreach (var g in groups) {
+        var dir = new byte[6 + 14 * pics.Count];
+        dir[2] = 1; dir[4] = (byte)pics.Count;
+        for (int i = 0; i < pics.Count; i++) {
+          int at = 6 + 14 * i; var e = pics[i];
+          dir[at] = e.W; dir[at+1] = e.H; dir[at+2] = e.C;
+          BitConverter.GetBytes(e.Planes).CopyTo(dir, at+4);
+          BitConverter.GetBytes(e.Bits).CopyTo(dir, at+6);
+          BitConverter.GetBytes(e.Data.Length).CopyTo(dir, at+8);
+          BitConverter.GetBytes((ushort)(first + i)).CopyTo(dir, at+12);
+        }
+        if (!UpdateResource(h, RT_GROUP, (IntPtr)g.Key, g.Value, dir, (uint)dir.Length)) throw new Exception("icon group write failed, win32 error " + Marshal.GetLastWin32Error());
+      }
+      ok = true;
+    } finally { EndUpdateResource(h, !ok); }
+  }
+}
+"@
+if ($env:FLEET_MODE -eq 'has') { if ([FleetIcon]::Has($env:FLEET_EXE, $env:FLEET_ICO)) { 'yes' } else { 'no' } }
+elseif ($env:FLEET_MODE -eq 'apply') { [FleetIcon]::Apply($env:FLEET_EXE, $env:FLEET_ICO); 'done' }
+`;
+
+const SHORTCUT_SCRIPT = String.raw`
+$ErrorActionPreference = 'Stop'
+$sh = New-Object -ComObject WScript.Shell
+$targets = @($env:FLEET_TARGETS -split '\|' | Where-Object { $_ })
+foreach ($folder in @($env:FLEET_FOLDERS -split '\|' | Where-Object { $_ })) {
+  if (-not (Test-Path -LiteralPath $folder)) { continue }
+  foreach ($f in Get-ChildItem -LiteralPath $folder -Filter *.lnk -Recurse -ErrorAction SilentlyContinue) {
+    $l = $sh.CreateShortcut($f.FullName)
+    $hit = $false
+    foreach ($t in $targets) { if ($l.TargetPath -ieq $t) { $hit = $true } }
+    if (-not $hit) { continue }
+    $want = $env:FLEET_ICO + ',0'
+    if ($l.IconLocation -ieq $want) { "current|" + $f.FullName; continue }
+    $l.IconLocation = $want
+    $l.Save()
+    "changed|" + $f.FullName
+  }
+}
+`;
+
+export interface RunResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Run a PowerShell script (passed encoded, so no quoting) with extra environment variables. */
+export function runPowerShell(
+  script: string,
+  extraEnv: Record<string, string>,
+): RunResult {
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const r = spawnSync(
+    "powershell",
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      env: { ...process.env, ...extraEnv },
+    },
+  );
+  return {
+    status: r.status,
+    stdout: r.stdout ?? "",
+    stderr: r.stderr ?? (r.error ? String(r.error) : ""),
+  };
+}
+
+function runProgram(command: string, args: string[]): RunResult {
+  const r = spawnSync(command, args, {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 120_000,
+  });
+  return {
+    status: r.status,
+    stdout: r.stdout ?? "",
+    stderr: r.stderr ?? (r.error ? String(r.error) : ""),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// State, context.
+// ---------------------------------------------------------------------------------------------
+
+interface StateEntry {
+  /** The backup of the original program file (or icon file). */
+  backup?: string;
+  /** Digest of the program file as the vendor shipped it, when backed up. */
+  original?: string;
+  /** Digest of the file after the swap. */
+  swapped?: string;
+  /** For a fleetctl the upgrade placed: the digest of the build it was copied from. */
+  source?: string;
+}
+type State = Record<string, StateEntry>;
+
+export interface InsigniaContext {
+  platform: Platform;
+  /** Where the insignia keeps its backups, the shortcut icon and its state (a fleet home folder). */
+  dir: string;
+  /** The folder holding `insignia-<size>.png`. */
+  assetsDir: string;
+  env: Record<string, string | undefined>;
+  home: string;
+  out: (line: string) => void;
+  err: (line: string) => void;
+  runPowerShell: (script: string, env: Record<string, string>) => RunResult;
+  run: (command: string, args: string[]) => RunResult;
+  /** True when the program file (or app bundle) is in use by a running program. */
+  isRunning: (path: string) => boolean;
+  /** Start the detached helper that applies the swap once the program is closed. */
+  spawnWaiter: (target: string) => void;
+  /** Where the shortcuts live (tests name temporary folders). */
+  shortcutFolders?: string[];
+}
+
+export function keyOf(path: string, platform: Platform): string {
+  return platform === "win32" ? path.replace(/\//g, "\\").toLowerCase() : path;
+}
+
+function statePath(ctx: InsigniaContext): string {
+  return join(ctx.dir, "state.json");
+}
+
+export function readState(ctx: InsigniaContext): State {
+  try {
+    const v = JSON.parse(readFileSync(statePath(ctx), "utf8")) as unknown;
+    return v !== null && typeof v === "object" ? (v as State) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeState(ctx: InsigniaContext, state: State): void {
+  mkdirSync(ctx.dir, { recursive: true });
+  writeFileSync(statePath(ctx), `${JSON.stringify(state, null, 2)}\n`, "utf8");
+}
+
+function updateEntry(
+  ctx: InsigniaContext,
+  path: string,
+  change: Partial<StateEntry>,
+): void {
+  const state = readState(ctx);
+  const k = keyOf(path, ctx.platform);
+  state[k] = { ...state[k], ...change };
+  writeState(ctx, state);
+}
+
+/** The icon file on disk (rebuilt when its bytes differ), used for shortcuts and exe icons. */
+export function ensureIcoFile(ctx: InsigniaContext): string | undefined {
+  const pngs = readInsigniaPngs(ctx.assetsDir);
+  if (pngs.length === 0) return undefined;
+  const bytes = buildIco(pngs);
+  const file = join(ctx.dir, "insignia.ico");
+  try {
+    if (readFileSync(file).equals(bytes)) return file;
+  } catch {
+    // Not there yet.
+  }
+  mkdirSync(ctx.dir, { recursive: true });
+  writeFileSync(file, bytes);
+  return file;
+}
+
+/** A real context for this machine. */
+export function realContext(opts: {
+  platform?: Platform;
+  dir: string;
+  assetsDir: string;
+  env?: Record<string, string | undefined>;
+  home: string;
+  out: (line: string) => void;
+  err: (line: string) => void;
+  /** How to start this program again (the detached helper). */
+  self?: { command: string; args: string[] };
+}): InsigniaContext {
+  const platform = opts.platform ?? (process.platform as Platform);
+  return {
+    platform,
+    dir: opts.dir,
+    assetsDir: opts.assetsDir,
+    env: opts.env ?? process.env,
+    home: opts.home,
+    out: opts.out,
+    err: opts.err,
+    runPowerShell,
+    run: runProgram,
+    isRunning: (path) => defaultIsRunning(path, platform),
+    spawnWaiter: (target) => spawnDefaultWaiter(opts.dir, target, opts.self),
+  };
+}
+
+function defaultIsRunning(path: string, platform: Platform): boolean {
+  if (platform === "win32") {
+    const r = runPowerShell(
+      "$t = $env:FLEET_EXE; $n = [IO.Path]::GetFileNameWithoutExtension($t); $hit = Get-Process -Name $n -ErrorAction SilentlyContinue | Where-Object { try { $_.Path -ieq $t } catch { $false } }; if ($hit) { 'yes' } else { 'no' }",
+      { FLEET_EXE: path },
+    );
+    return r.stdout.trim() === "yes";
+  }
+  const r = runProgram("pgrep", ["-f", join(path, "Contents", "MacOS")]);
+  return r.status === 0;
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function spawnDefaultWaiter(
+  dir: string,
+  target: string,
+  self: { command: string; args: string[] } | undefined,
+): void {
+  if (self === undefined) return;
+  const lock = join(dir, "waiter.json");
+  try {
+    const v = JSON.parse(readFileSync(lock, "utf8")) as { pid?: number };
+    if (typeof v.pid === "number" && pidAlive(v.pid)) return;
+  } catch {
+    // No helper waiting.
+  }
+  const child = spawn(
+    self.command,
+    [...self.args, "icon", "apply", "--wait", "--only", target],
+    { detached: true, stdio: "ignore", windowsHide: true },
+  );
+  child.unref();
+  if (child.pid !== undefined) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid: child.pid, target }), "utf8");
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// One program file (Windows).
+// ---------------------------------------------------------------------------------------------
+
+export type IconResult =
+  | "set"
+  | "current"
+  | "waiting"
+  | "missing"
+  | "failed"
+  | "restored";
+
+export function exeHasInsignia(
+  ctx: InsigniaContext,
+  exe: string,
+  ico: string,
+): boolean {
+  const r = ctx.runPowerShell(WINDOWS_ICON_SCRIPT, {
+    FLEET_MODE: "has",
+    FLEET_EXE: exe,
+    FLEET_ICO: ico,
+  });
+  return r.status === 0 && r.stdout.trim().endsWith("yes");
+}
+
+function backupPathFor(ctx: InsigniaContext, exe: string): string {
+  const h = createHash("sha256")
+    .update(keyOf(exe, ctx.platform))
+    .digest("hex")
+    .slice(0, 8);
+  return join(ctx.dir, "backups", `${h}-${basename(exe)}.original`);
+}
+
+/** Replace a file by a copy made beside it: written to a temporary name, then renamed over it. */
+function replaceFile(target: string, write: (tmp: string) => void): void {
+  const tmp = `${target}.fleet-icon.tmp`;
+  rmSync(tmp, { force: true });
+  try {
+    write(tmp);
+    renameSync(tmp, target);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/**
+ * Put the insignia into one Windows program file. `current` when it already holds it (nothing
+ * is written); `waiting` when the program is open (it is never closed; a helper applies the
+ * swap once it is closed); otherwise the original is backed up once and the icon written to a
+ * copy that then takes the file's place, so a failure leaves the program as it was.
+ */
+export function ensureExeIcon(
+  ctx: InsigniaContext,
+  exe: string,
+  opts: {
+    label: string;
+    /** Checked on the new copy before it replaces the program (for example `--version`). */
+    verify?: (copy: string) => boolean;
+    /** Never start the helper (the helper itself, which polls instead). */
+    noWaiter?: boolean;
+  },
+): IconResult {
+  if (!existsSync(exe)) return "missing";
+  const ico = ensureIcoFile(ctx);
+  if (ico === undefined) {
+    ctx.err(`icon: no insignia pictures found in ${ctx.assetsDir}`);
+    return "failed";
+  }
+  if (exeHasInsignia(ctx, exe, ico)) return "current";
+  if (ctx.isRunning(exe)) {
+    if (!opts.noWaiter) ctx.spawnWaiter(exe);
+    return "waiting";
+  }
+  const digest = sha256(exe);
+  const entry = readState(ctx)[keyOf(exe, ctx.platform)];
+  const backup = entry?.backup ?? backupPathFor(ctx, exe);
+  try {
+    if (entry?.original !== digest || !existsSync(backup)) {
+      mkdirSync(dirname(backup), { recursive: true });
+      copyFileSync(exe, backup);
+      updateEntry(ctx, exe, { backup, original: digest });
+    }
+    replaceFile(exe, (tmp) => {
+      copyFileSync(exe, tmp);
+      const r = ctx.runPowerShell(WINDOWS_ICON_SCRIPT, {
+        FLEET_MODE: "apply",
+        FLEET_EXE: tmp,
+        FLEET_ICO: ico,
+      });
+      if (r.status !== 0)
+        throw new Error((r.stderr || r.stdout || "icon write failed").trim());
+      if (!exeHasInsignia(ctx, tmp, ico))
+        throw new Error("the icon did not take in the new copy");
+      if (opts.verify !== undefined && !opts.verify(tmp))
+        throw new Error("the new copy does not run");
+    });
+    updateEntry(ctx, exe, { swapped: sha256(exe) });
+    return "set";
+  } catch (e) {
+    ctx.err(
+      `icon: could not put the insignia on ${opts.label}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "failed";
+  }
+}
+
+/** Put the original program file back from its backup. */
+export function restoreExe(ctx: InsigniaContext, exe: string): IconResult {
+  const entry = readState(ctx)[keyOf(exe, ctx.platform)];
+  if (entry?.backup === undefined || !existsSync(entry.backup))
+    return "missing";
+  if (ctx.isRunning(exe)) return "waiting";
+  const backup = entry.backup;
+  try {
+    replaceFile(exe, (tmp) => copyFileSync(backup, tmp));
+    updateEntry(ctx, exe, { swapped: undefined });
+    return "restored";
+  } catch (e) {
+    ctx.err(
+      `icon: could not put back ${exe}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "failed";
+  }
+}
+
+/** Point every existing shortcut to one of the programs at the insignia icon file. */
+export function setShortcutIcons(
+  ctx: InsigniaContext,
+  targets: string[],
+): { changed: string[]; current: string[]; failed?: string } {
+  const ico = ensureIcoFile(ctx);
+  const result: { changed: string[]; current: string[]; failed?: string } = {
+    changed: [],
+    current: [],
+  };
+  if (ico === undefined || targets.length === 0) return result;
+  const appdata = ctx.env.APPDATA ?? join(ctx.home, "AppData", "Roaming");
+  const folders = ctx.shortcutFolders ?? [
+    join(appdata, "Microsoft", "Windows", "Start Menu", "Programs"),
+    join(ctx.home, "Desktop"),
+    ...(ctx.env.PUBLIC ? [join(ctx.env.PUBLIC, "Desktop")] : []),
+    ...(ctx.env.ProgramData
+      ? [
+          join(
+            ctx.env.ProgramData,
+            "Microsoft",
+            "Windows",
+            "Start Menu",
+            "Programs",
+          ),
+        ]
+      : []),
+  ];
+  const r = ctx.runPowerShell(SHORTCUT_SCRIPT, {
+    FLEET_TARGETS: targets.join("|"),
+    FLEET_FOLDERS: folders.join("|"),
+    FLEET_ICO: ico,
+  });
+  if (r.status !== 0) {
+    result.failed = (r.stderr || r.stdout || "powershell failed").trim();
+    return result;
+  }
+  for (const line of r.stdout.split(/\r?\n/)) {
+    const [kind, path] = line.split("|");
+    if (kind === "changed" && path) result.changed.push(path);
+    else if (kind === "current" && path) result.current.push(path);
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------------------------
+// macOS: the Herdr app bundle's icon.
+// ---------------------------------------------------------------------------------------------
+
+/** The `.app` folder a program inside it belongs to; undefined when it is not in a bundle. */
+export function bundleOf(program: string): string | undefined {
+  let real = program;
+  try {
+    real = realpathSync(program);
+  } catch {
+    // Use the name as given.
+  }
+  const m = /\.app(?:\/|\\)/.exec(real);
+  return m === null ? undefined : real.slice(0, m.index + 4);
+}
+
+export function ensureBundleIcon(
+  ctx: InsigniaContext,
+  bundle: string,
+  opts: { noWaiter?: boolean } = {},
+): IconResult {
+  const pngs = readInsigniaPngs(ctx.assetsDir);
+  if (pngs.length === 0) {
+    ctx.err(`icon: no insignia pictures found in ${ctx.assetsDir}`);
+    return "failed";
+  }
+  const plist = join(bundle, "Contents", "Info.plist");
+  if (!existsSync(plist)) return "missing";
+  const named = ctx.run("/usr/libexec/PlistBuddy", [
+    "-c",
+    "Print :CFBundleIconFile",
+    plist,
+  ]);
+  let name = named.status === 0 ? named.stdout.trim() : "";
+  if (name === "") name = "AppIcon";
+  if (!name.endsWith(".icns")) name = `${name}.icns`;
+  const icns = join(bundle, "Contents", "Resources", name);
+  const bytes = buildIcns(pngs);
+  let have: Buffer | undefined;
+  try {
+    have = readFileSync(icns);
+  } catch {
+    have = undefined;
+  }
+  if (have?.equals(bytes)) return "current";
+  if (ctx.isRunning(bundle)) {
+    if (!opts.noWaiter) ctx.spawnWaiter(bundle);
+    return "waiting";
+  }
+  try {
+    const entry = readState(ctx)[keyOf(bundle, ctx.platform)];
+    const backup =
+      entry?.backup ??
+      join(ctx.dir, "backups", `${keyHash(bundle)}-${name}.original`);
+    const digest =
+      have === undefined
+        ? undefined
+        : createHash("sha256").update(have).digest("hex");
+    if (
+      have !== undefined &&
+      (entry?.original !== digest || !existsSync(backup))
+    ) {
+      mkdirSync(dirname(backup), { recursive: true });
+      writeFileSync(backup, have);
+      updateEntry(ctx, bundle, { backup, original: digest });
+    }
+    mkdirSync(dirname(icns), { recursive: true });
+    writeFileSync(icns, bytes);
+    // Changing a file inside a signed bundle breaks its signature; sign it again ad hoc.
+    const signed = ctx.run("codesign", [
+      "--force",
+      "--deep",
+      "--sign",
+      "-",
+      bundle,
+    ]);
+    if (signed.status !== 0) {
+      if (have !== undefined) writeFileSync(icns, have);
+      else rmSync(icns, { force: true });
+      throw new Error(
+        `codesign failed: ${(signed.stderr || signed.stdout).trim()}`,
+      );
+    }
+    ctx.run("touch", [bundle]);
+    updateEntry(ctx, bundle, {
+      swapped: createHash("sha256").update(bytes).digest("hex"),
+    });
+    return "set";
+  } catch (e) {
+    ctx.err(
+      `icon: could not put the insignia on ${bundle}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "failed";
+  }
+}
+
+function keyHash(s: string): string {
+  return createHash("sha256").update(s).digest("hex").slice(0, 8);
+}
+
+export function restoreBundle(
+  ctx: InsigniaContext,
+  bundle: string,
+): IconResult {
+  const entry = readState(ctx)[keyOf(bundle, ctx.platform)];
+  if (entry?.backup === undefined || !existsSync(entry.backup))
+    return "missing";
+  if (ctx.isRunning(bundle)) return "waiting";
+  const plist = join(bundle, "Contents", "Info.plist");
+  const named = ctx.run("/usr/libexec/PlistBuddy", [
+    "-c",
+    "Print :CFBundleIconFile",
+    plist,
+  ]);
+  let name = named.status === 0 ? named.stdout.trim() : "AppIcon";
+  if (!name.endsWith(".icns")) name = `${name}.icns`;
+  try {
+    copyFileSync(entry.backup, join(bundle, "Contents", "Resources", name));
+    ctx.run("codesign", ["--force", "--deep", "--sign", "-", bundle]);
+    ctx.run("touch", [bundle]);
+    updateEntry(ctx, bundle, { swapped: undefined });
+    return "restored";
+  } catch (e) {
+    ctx.err(
+      `icon: could not put back ${bundle}: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "failed";
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The whole job.
+// ---------------------------------------------------------------------------------------------
+
+export interface ApplyInput {
+  /** The `herdr-app` program, when found. */
+  herdrApp?: string;
+  /** Other programs of this install to carry the icon (fleetctl.exe copies the upgrade placed). */
+  fleetctls?: string[];
+  /** Check that a new copy of a fleetctl still runs. */
+  verifyFleetctl?: (copy: string) => boolean;
+  /** Only this one program or bundle (the helper). */
+  only?: string;
+}
+
+export interface ApplyResult {
+  failed: boolean;
+  waiting: boolean;
+}
+
+const WAIT_MESSAGE =
+  "is open, so its icon swap waits and is done once you close it; the insignia shows after Herdr is reopened";
+
+/** Put the insignia on everything this install reaches; never closes anything that is open. */
+export function applyInsignia(
+  ctx: InsigniaContext,
+  input: ApplyInput,
+): ApplyResult {
+  const result: ApplyResult = { failed: false, waiting: false };
+  const note = (label: string, r: IconResult): void => {
+    if (r === "set")
+      ctx.out(`icon: ${label}: insignia in place (the original is backed up)`);
+    else if (r === "current")
+      ctx.out(`icon: ${label}: insignia already in place`);
+    else if (r === "waiting") {
+      result.waiting = true;
+      ctx.out(`icon: ${label} ${WAIT_MESSAGE}`);
+    } else if (r === "failed") result.failed = true;
+  };
+  const onlyThis = (p: string): boolean =>
+    input.only === undefined ||
+    keyOf(input.only, ctx.platform) === keyOf(p, ctx.platform);
+
+  if (ctx.platform === "win32") {
+    const targets: string[] = [];
+    if (input.herdrApp !== undefined && onlyThis(input.herdrApp)) {
+      const r = ensureExeIcon(ctx, input.herdrApp, { label: "herdr-app" });
+      note("herdr-app", r);
+      targets.push(input.herdrApp);
+    }
+    for (const f of input.fleetctls ?? []) {
+      if (!onlyThis(f)) continue;
+      note(
+        "fleetctl",
+        ensureExeIcon(ctx, f, { label: f, verify: input.verifyFleetctl }),
+      );
+      targets.push(f);
+    }
+    if (input.only === undefined) {
+      const s = setShortcutIcons(ctx, targets);
+      if (s.failed !== undefined) {
+        ctx.err(`icon: could not set the shortcut icons: ${s.failed}`);
+        result.failed = true;
+      } else if (s.changed.length > 0)
+        ctx.out(`icon: ${s.changed.length} shortcut(s) now show the insignia`);
+      else if (s.current.length > 0)
+        ctx.out("icon: shortcuts already show the insignia");
+      else ctx.out("icon: no Start-menu or desktop shortcut found to change");
+    }
+  } else if (ctx.platform === "darwin") {
+    if (input.herdrApp !== undefined) {
+      const bundle = bundleOf(input.herdrApp);
+      if (bundle === undefined)
+        ctx.out(
+          "icon: herdr-app is not inside an app bundle; nothing to change",
+        );
+      else if (onlyThis(bundle))
+        note("Herdr app", ensureBundleIcon(ctx, bundle));
+    }
+  }
+  return result;
+}
+
+/** Wait (polling, never closing anything) until the program is closed, then apply the swap. */
+export function applyWhenClosed(
+  ctx: InsigniaContext,
+  input: ApplyInput,
+  opts: { pollMs?: number; maxMs?: number; sleep?: (ms: number) => void } = {},
+): ApplyResult {
+  const poll = opts.pollMs ?? 2000;
+  const max = opts.maxMs ?? 24 * 60 * 60 * 1000;
+  const sleep =
+    opts.sleep ??
+    ((ms: number) => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+    });
+  const target =
+    input.only ??
+    (ctx.platform === "darwin" && input.herdrApp
+      ? bundleOf(input.herdrApp)
+      : input.herdrApp);
+  let waited = 0;
+  while (target !== undefined && ctx.isRunning(target) && waited < max) {
+    sleep(poll);
+    waited += poll;
+  }
+  const inner: InsigniaContext = { ...ctx, spawnWaiter: () => {} };
+  const r = applyInsignia(inner, input);
+  try {
+    rmSync(join(ctx.dir, "waiter.json"), { force: true });
+  } catch {
+    // Nothing to clear.
+  }
+  return r;
+}
+
+/** Put the original program file (and icon) back, everything the state remembers. */
+export function restoreInsignia(
+  ctx: InsigniaContext,
+  input: ApplyInput,
+): ApplyResult {
+  const result: ApplyResult = { failed: false, waiting: false };
+  const paths: string[] = [];
+  if (input.herdrApp !== undefined)
+    paths.push(
+      ctx.platform === "darwin"
+        ? (bundleOf(input.herdrApp) ?? input.herdrApp)
+        : input.herdrApp,
+    );
+  paths.push(...(input.fleetctls ?? []));
+  for (const p of paths) {
+    const r =
+      ctx.platform === "darwin" ? restoreBundle(ctx, p) : restoreExe(ctx, p);
+    if (r === "restored") ctx.out(`icon: ${p}: original put back`);
+    else if (r === "waiting") {
+      result.waiting = true;
+      ctx.out(
+        `icon: ${p} is open, so it was not changed; close it and run this again`,
+      );
+    } else if (r === "missing") ctx.out(`icon: ${p}: no backup to put back`);
+    else result.failed = true;
+  }
+  return result;
+}
+
+/** Stamp a file as changed now (Windows keeps a copy's old modified time). */
+export function touchNow(file: string): void {
+  const now = new Date();
+  utimesSync(file, now, now);
+}
+
+/** Record that a placed fleetctl was copied from the build with this digest. */
+export function recordPlacedFrom(
+  ctx: InsigniaContext,
+  target: string,
+  sourceDigest: string | undefined,
+): void {
+  updateEntry(ctx, target, { source: sourceDigest, swapped: sha256(target) });
+}
+
+/** True when `target` is the build `runningDigest` after the insignia swap (so not replaced again). */
+export function isIconedCopyOf(
+  ctx: InsigniaContext,
+  target: string,
+  runningDigest: string | undefined,
+): boolean {
+  const e = readState(ctx)[keyOf(target, ctx.platform)];
+  return (
+    e !== undefined &&
+    runningDigest !== undefined &&
+    e.source === runningDigest &&
+    e.swapped !== undefined &&
+    e.swapped === sha256(target)
+  );
+}
