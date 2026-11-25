@@ -28,20 +28,26 @@ import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
 import { markManualStop, resetRestarts } from "./supervisor.js";
 
-const MAP = `mods/${MOD}/icons/starfleet-map.jpg`;
 const IW = 1376, IH = 768;
 const MAX = 60; // ships drawn; the rest are counted ("+N")
 const IDLE_C = "#9aa3ad";
-// Zones in image coordinates (0-1): where ships of a state sit (rect) and where its sign stands. The outer edges sit at
-// 0.035 / 0.965 (the map always shows 0.03-0.97 of the picture, so the outermost labels are not cut by the window edge).
-// Spacedock is the whole centre column: finished build workers dock there.
+// The map fills the whole view and is cut into six equal sectors, three across and two down, each framed and apart
+// from the next. Coordinates are fractions of the map (0-1): `cell` is the sector's frame, `rect` where its ships sit
+// (under the sign) and `sign` where its sign stands. Top: Mothball Yard, Spacedock, Neutral Zone. Bottom: Federation
+// Space, REA, Ion Nebula. The top row starts below the filter chips and counts bar.
+const SEC_COLS = [[0.008, 0.329], [0.339, 0.661], [0.671, 0.992]];
+const SEC_ROWS = [[0.095, 0.537], [0.550, 0.992]];
+const sector = (c, r, z) => {
+  const [x0, x1] = SEC_COLS[c], [y0, y1] = SEC_ROWS[r];
+  return { ...z, cell: [x0, y0, x1, y1], rect: [x0 + 0.008, y0 + 0.075, x1 - 0.008, y1 - 0.012], sign: [(x0 + x1) / 2, y0 + 0.032] };
+};
 export const ZONES = {
-  working: { place: "Neutral Zone", meaning: "Working (battle)", color: OK, rect: [0.61, 0.09, 0.965, 0.47], sign: [0.75, 0.06] },
-  waiting: { place: "Federation Space", meaning: "Waiting for your orders", color: WARN, rect: [0.035, 0.60, 0.43, 0.965], sign: [0.22, 0.555] },
-  blocked: { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD, rect: [0.61, 0.60, 0.965, 0.965], sign: [0.77, 0.555] },
-  review: { place: "Spacedock", meaning: "Docked · finished", color: INFO, rect: [0.435, 0.09, 0.605, 0.47], sign: [0.52, 0.06] },
-  idle: { place: "Mothball Yard", meaning: "Stood down", color: IDLE_C, rect: [0.035, 0.09, 0.43, 0.47], sign: [0.22, 0.06] },
-  rea: { place: "REA", meaning: "Planned · coming later", color: "#5fbf7a", rect: [0.435, 0.60, 0.605, 0.965], sign: [0.52, 0.555], later: true },
+  idle: sector(0, 0, { place: "Mothball Yard", meaning: "Stood down", color: IDLE_C }),
+  review: sector(1, 0, { place: "Spacedock", meaning: "Docked · finished", color: INFO }),
+  working: sector(2, 0, { place: "Neutral Zone", meaning: "Working (battle)", color: OK }),
+  waiting: sector(0, 1, { place: "Federation Space", meaning: "Waiting for your orders", color: WARN }),
+  rea: sector(1, 1, { place: "REA", meaning: "Planned · coming later", color: "#5fbf7a", later: true }),
+  blocked: sector(2, 1, { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD }),
 };
 const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle", "rea"];
 export const STATE_EN = { working: "Working", waiting: "Waiting for your orders", blocked: "Blocked · waits on you", review: "Finished (docked)", idle: "Idle", stopped: "Stood down", gone: "Past ship" };
@@ -50,13 +56,12 @@ const RANK = { waiting: 0, blocked: 1, working: 2, review: 3, idle: 4, stopped: 
 const inFilter = (f) => !S.filter || (S.filter === "__loose" ? Boolean(f.p.loose) : f.p.slug === S.filter);
 const zoneOf = (state) => (state === "stopped" ? "idle" : state);
 const FOCUS = [0.5, 0.5];
-const BBOX = [0.94, 0.94];
 
 const S = (globalThis.__fvMap ??= {
   at: 0, loading: 0, projects: [], pos: {}, sel: null, kb: null, drag: null, panStart: null, pan: { x: 0, y: 0 }, zoom: 1,
-  filter: null, W: 0, H: 0, confirm: null, legend: true, lastTick: 0, cardH: 300, keys: [], facts: [],
+  filter: null, W: 0, H: 0, confirm: null, legend: false, lastTick: 0, cardH: 300, keys: [], facts: [],
 });
-S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 };
+S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 }; S.zoom = 1; S.legend = false; // the legend starts folded, so it does not cover the Ion Nebula
 
 // ------------------------------------------------------------ data
 async function load() {
@@ -160,15 +165,13 @@ function ensureTick(cx) {
 // ------------------------------------------------------------ geometry
 export function geo(shrink = 1) {
   const W = Math.max(200, S.W || 1000), H = Math.max(200, S.H || 700);
-  const cover = Math.max(W / IW, H / IH);
-  const fit = Math.min(W / (IW * BBOX[0]), H / (IH * BBOX[1]));
-  const s = Math.min(cover, fit) * S.zoom;
-  const iw = IW * s, ih = IH * s;
+  // The map fills the whole view (the picture is stretched to it); zoom enlarges it from there.
+  const iw = W * S.zoom, ih = H * S.zoom;
   const axis = (V, size, c, pan) => (size <= V ? (V - size) / 2 : clamp(V / 2 - c * size + pan, V - size, 0));
   const ox = axis(W, iw, FOCUS[0], S.pan.x), oy = axis(H, ih, FOCUS[1], S.pan.y);
   S.pan.x = iw <= W ? 0 : ox - (W / 2 - FOCUS[0] * iw);
   S.pan.y = ih <= H ? 0 : oy - (H / 2 - FOCUS[1] * ih);
-  const g = Math.round(clamp((iw / IW) * 40 * shrink, 20, 72));
+  const g = Math.round(clamp(Math.min(iw / IW, ih / IH) * 40 * shrink, 20, 72));
   return { W, H, iw, ih, ox, oy, g, gh: Math.round(g * 1.225), lw: Math.round(clamp(g * 2.1, 80, 150)) };
 }
 const shipNo = (name, n = 4) => [...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
@@ -183,8 +186,8 @@ export const appZoom = () => { try { return Number(settings()?.zoom) || 1; } cat
 export const toMap = (ev) => { const zm = appZoom(); return { lx: (ev?.local_position?.x ?? 0) / zm, ly: (ev?.local_position?.y ?? 0) / zm }; };
 function zoneAt(u, v) {
   for (const z of ZONE_ORDER) {
-    const [x0, y0, x1, y1] = ZONES[z].rect;
-    if (u >= x0 - 0.05 && u <= x1 + 0.05 && v >= y0 - 0.07 && v <= y1 + 0.03) return z;
+    const [x0, y0, x1, y1] = ZONES[z].cell;
+    if (u >= x0 && u <= x1 && v >= y0 && v <= y1) return z;
   }
   return null;
 }
@@ -405,9 +408,26 @@ function ghostEl(t, G, f, dropOn) {
   return el;
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
+// Each sector's frame: a darkened, bordered panel in its colour, with a gap to the next, so the six never run together.
+// Each sector has its own picture (icons/sectors/, cut from the old one-piece map), drawn to cover its frame.
+const SEC_PIC = { idle: [640, 370], working: [640, 370], waiting: [640, 370], blocked: [640, 370], review: [440, 400], rea: [640, 540] };
+function frames(G, dropZone) {
+  return Object.entries(ZONES).map(([z, Z]) => {
+    const [x0, y0, x1, y1] = Z.cell;
+    const hot = dropZone === z;
+    const w = Math.round((x1 - x0) * G.iw), h = Math.round((y1 - y0) * G.ih);
+    const [pw, ph] = SEC_PIC[z];
+    const k = Math.max(w / pw, h / ph), iw = Math.round(pw * k), ih = Math.round(ph * k);
+    return div().id(`mp-map-cell-${z}`).absolute().left(Math.round(G.ox + x0 * G.iw)).top(Math.round(G.oy + y0 * G.ih))
+      .w(w).h(h).rounded(T.r.panel).overflow_hidden().bg("#05080c")
+      .child(image(`mods/${MOD}/icons/sectors/${z}.jpg`).absolute().left(Math.round((w - iw) / 2)).top(Math.round((h - ih) / 2)).w(iw).h(ih))
+      .child(div().absolute().left(0).top(0).w(w).h(h).rounded(T.r.panel).bg(hot ? alpha(Z.color, "26") : "#00000026")
+        .border_2().border_color(alpha(Z.color, hot ? "ff" : "aa")));
+  });
+}
 function reaSector(G) {
   const [x0, y0, x1, y1] = ZONES.rea.rect;
-  const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih, s = Math.round(Math.min(w, h) * 0.8);
+  const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih, s = Math.round(Math.min(w, h) * 0.85);
   return div().id("mp-map-rea").absolute().left(Math.round(G.ox + x0 * G.iw + (w - s) / 2)).top(Math.round(G.oy + y0 * G.ih + (h - s) / 2)).w(s).h(s)
     .opacity(0.85).tooltip("REA: planned, coming later.\nNo ship goes here yet.")
     .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s));
@@ -849,7 +869,7 @@ export function mapView(ws, t, cx) {
       cx.stop_propagation();
       cx.notify();
     })
-    .child(image(MAP).absolute().left(Math.round(G.ox)).top(Math.round(G.oy)).w(Math.round(G.iw)).h(Math.round(G.ih)))
+    .children(frames(G, dropZone))
     .child(reaSector(G))
     .children(signs(t, G, zc, dropZone))
     .children(blockedObjects(t, G, blockedShown))
