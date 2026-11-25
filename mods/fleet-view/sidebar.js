@@ -66,16 +66,16 @@ const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "A
 
 // Activity bar: one mode per icon (toolbar.js MODES). Keys: keys.json commands.
 export const ACTIVITY = [
-  { id: "tasks-page", icon: "check-square", img: "badge-operations.png", label: "Tasks", cmd: "tasks-page" },
-  { id: "dash", icon: "activity", img: "badge-medical.png", label: "Dashboard", cmd: "dashboard" },
+  { id: "tasks-page", icon: "check-square", div: "div-operations", label: "Tasks", cmd: "tasks-page" },
+  { id: "dash", icon: "activity", div: "div-medical", label: "Dashboard", cmd: "dashboard" },
   { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
-  { id: "vms", icon: "server", img: "badge-engineering.png", label: "Machines", cmd: "explorer-machines" },
-  { id: "agents", icon: "bot", img: "logo.svg", label: "Agents", cmd: "explorer-agents" },
-  { id: "mailbox", icon: "inbox", img: "badge-communications.png", label: "Mailbox", cmd: "mailbox" },
+  { id: "vms", icon: "server", div: "div-engineering", label: "Machines", cmd: "explorer-machines" },
+  { id: "agents", icon: "bot", div: "div-command", label: "Agents", cmd: "explorer-agents" },
+  { id: "mailbox", icon: "inbox", div: "div-communications", label: "Mailbox", cmd: "mailbox" },
   { id: "clipboard", icon: "paperclip", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
-  { id: "tokens", icon: "key", img: "badge-security.png", label: "Tokens & Access", cmd: "tokens" },
+  { id: "tokens", icon: "key", div: "div-security", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
@@ -503,10 +503,10 @@ export class Sidebar {
         .on_mouse_down("left", (_e, cx) => { this.actSel = a.id; globalThis.__fvZone = "activity"; cx.stop_propagation(); })
         .on_click((_e, cx) => this.activate(a, cx))
         .child(div().absolute().left(0).top(T.sp.md).bottom(T.sp.md).w(2).rounded_full().bg(active ? t.accent : clear))
-        .child(h_flex().size(a.img ? 38 : 32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
+        .child(h_flex().size(a.img || a.div ? 38 : 32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
-          // A colour picture keeps its own colours; the plain icons take the bar's colour.
-          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.icon, alert ?? (active ? t.foreground : t.dim), 18)))
+          // A colour picture keeps its own colours; the division icons and plain icons take the bar's colour.
+          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.div ?? a.icon, alert ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
         .when(Boolean(alert) && dec.n > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, dec.n)))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
