@@ -6,7 +6,7 @@ import {
   listBerths,
   returnBerth,
 } from "./berth.ts";
-import { berthDiff } from "./berth-diff.ts";
+import { berthCommits, berthDiff, reviewText } from "./berth-diff.ts";
 import { shipOf } from "./dispatch.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 
@@ -128,11 +128,8 @@ export function berthMain(
       });
       if (p.json) out(JSON.stringify(d));
       else {
-        out(
-          `${d.task}: ${d.branch} against ${d.target} (${d.base}), ${d.ahead} ahead, ${d.behind} behind, ${d.dirty} uncommitted`,
-        );
-        for (const f of d.files)
-          out(`${f.status}\t+${f.additions}\t-${f.deletions}\t${f.path}`);
+        const root = findRepoRoot(p.repo);
+        for (const l of reviewText(d, berthCommits(root, d))) out(l);
       }
       return 0;
     }
