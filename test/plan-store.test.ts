@@ -363,7 +363,7 @@ describe("commands", () => {
       "x",
     );
     await bad(
-      "belongs under a sprint",
+      "P1 is an epic, and a task's parent must be a sprint",
       "--level",
       "task",
       "--parent",

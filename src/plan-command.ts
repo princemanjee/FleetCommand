@@ -29,6 +29,7 @@ import {
   listItems,
   moveItem,
   noteItem,
+  type Plan,
   PlanError,
   type PlanItem,
   PRIORITIES,
@@ -135,7 +136,7 @@ export const PLAN_USAGE = [
   "       fleetctl task accept <id> <your words>   (the owner accepts the work; never from an agent's isolated copy)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
-  "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level)",
+  "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -279,6 +280,22 @@ function showItem(
   return lines;
 }
 
+/** The plan `plan init` makes for repo `name`, and `task add` when there is none yet. */
+function emptyPlan(name: string, title?: string, project?: string): Plan {
+  return {
+    title: title ?? `${name} plan`,
+    project: project ?? name,
+    labels: {
+      epic: "Planet",
+      feature: "Space Station",
+      sprint: "Ship",
+      task: "Task",
+      item: "Target",
+    },
+    items: [],
+  };
+}
+
 /** Who writes a note or hands a task over: `--by`, else `FLEET_AGENT`, else the Fleet Admiral. */
 function author(p: Parsed, o: PlanCommandOptions): string {
   const env = ((o.env ?? process.env).FLEET_AGENT ?? "").trim();
@@ -333,22 +350,13 @@ export async function runPlanCommand(
           o.out("already initialized");
           return 0;
         }
-        const name = repoName(root, platform);
-        const title = str(p, "title") ?? `${name} plan`;
-        const project = str(p, "project") ?? name;
+        const fresh = emptyPlan(
+          repoName(root, platform),
+          str(p, "title"),
+          str(p, "project"),
+        );
         await updatePlan(root, so, (cur) => ({
-          plan: cur ?? {
-            title,
-            project,
-            labels: {
-              epic: "Planet",
-              feature: "Space Station",
-              sprint: "Ship",
-              task: "Task",
-              item: "Target",
-            },
-            items: [],
-          },
+          plan: cur ?? fresh,
           result: null,
         }));
         o.out("initialized plan");
@@ -466,7 +474,16 @@ export async function runPlanCommand(
             priority: pick(p, "priority", PRIORITIES),
             assignee: assigneeOf(p),
           },
-          { ...so, strictId: true },
+          // `task add` needs no plan or sprint made first: the plan is made if there is none,
+          // and a task without --parent goes into the default sprint.
+          group === "task"
+            ? {
+                ...so,
+                strictId: true,
+                newPlan: emptyPlan(repoName(root, platform)),
+                defaultSprint: true,
+              }
+            : { ...so, strictId: true },
         );
         o.out(`added ${item.id}`);
         return 0;
