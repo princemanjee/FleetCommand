@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [ ] A task with no terminal and no isolated copy is not listed
 - [ ] Tasks with a running, stopped or left-over agent are listed as before

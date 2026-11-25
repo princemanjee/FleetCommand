@@ -14,3 +14,5 @@
 
 1. Run `fleetctl spacedock ls`, then `fleetctl dev gate 1`, then `fleetctl spacedock ls` again: the list is the same.
 2. Open FleetView: the sidebar shows no "spacedock list failed" warning for the Mac.
+
+- 2026-11-25 (supervisor): first part merged. Commissioning a repo under the system temp folder no longer registers it in the real fleet, and one unreadable path no longer fails `spacedock ls`. The FleetView warning has another cause: the PC refuses to command the Mac's fleet because their fleetctl copies differ ("fleet macstudios-mac-studio runs fleetctl 0.1.0, this is 0.1.0 (source checkout): refusing to command it"); the Mac's copy is behind main. Still open: clear the Mac's existing stale registrations, and bring the Mac's copy up to date.
