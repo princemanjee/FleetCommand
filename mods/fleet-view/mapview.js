@@ -493,6 +493,7 @@ function signs(t, G, counts, dropZone) {
         .border_1().border_color(hot ? "#ffffff" : alpha(Z.color, "aa"))
         .tooltip(`${Z.place}: ${(z === "rea" ? reaMeaning() : Z.meaning).toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : z === "rea" ? "\nAssimilations (REA tasks) are the cubes here" : ""}`)
         .when(z === "blocked", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click((_e, cx) => { S.blList = !S.blList; cx.notify(); }))
+        .when(z === "rea", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click(() => openForm("assimilation", {})))
         .child(div().flex_none().size(T.dot).rounded_full().bg(hot ? "#ffffff" : Z.color))
         .child(div().text_size(T.text.xs).font_medium().text_color("#eef3ee").child(Z.place))
         .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(String(n)))));

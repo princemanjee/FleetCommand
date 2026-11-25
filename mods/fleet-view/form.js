@@ -8,9 +8,10 @@ import { TEAMS, COMMON_PROMPT, loadCustomTeams, changeCustomTeams } from "./team
 import { IMPORT_PH, IMPORT_EXAMPLE, parseMachines, pickFile, slugify } from "./vmimport.js";
 import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
+import { assimilationFields } from "./assimilationbox.js";
 import { kbd } from "./ide.js";
 import {
-  ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
+  fleetctl, ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
   say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, } from "./lib.js";
 
 const ENGINE_FORMS = new Set(["project-edit", "project-secrets", "task-add", "task-assign", "agent-new", "message", "source-add", "source-edit"]);
@@ -232,6 +233,7 @@ function spec(p, data) {
   const fleets = (data.fleets ?? [{ name: "local", label: "This fleet" }]).map((f) => [f.name, f.label ?? f.name]);
   const defaultDock = p.project ?? docks[0]?.[0] ?? "";
   switch (p.kind) {
+    case "assimilation": return { title: "New Assimilation", submit: "Assimilate", icon: "box", fields: assimilationFields(data.assimilation) };
     case "project-new": return {
       title: "Commission Spacedock", submit: "Commission", icon: "layout",
       fields: [
@@ -438,6 +440,7 @@ export class Form {
       try { this.data[key] = await load(); } catch { this.data[key] = fallback; }
       refresh(); setAccess(); cx.notify();
     });
+    if (this.p.kind === "assimilation") take("assimilation", async () => { const r = await fleetctl(["screen", "new-assimilation"], { json: true }, 60000); if (!r.ok || !r.json) throw new Error(r.err); return r.json; }, null);
     take("machines", loadMachines, []);
     take("fleets", listFleets, undefined);
     take("secrets", loadSecrets, []);
@@ -777,6 +780,13 @@ export class Form {
           const r = await hp(["project", "attach", m], { p: slug });
           if (!r.ok) return r.err;
         }
+        return null;
+      }
+      case "assimilation": {
+        // No confirmation step and no refusal check on the owner's words (ADR 0001): submit goes straight to fleetctl.
+        const r = await fleetctl(["assimilate"], { program: s("program"), feature: s("feature"), machine: s("machine") || undefined, project: s("project") || undefined }, 180000);
+        if (!r.ok) return r.err || "The Assimilation could not be started.";
+        toast("Assimilation started", `${s("program")} on ${s("machine") || "this computer"}`, "success");
         return null;
       }
       case "task-add": {

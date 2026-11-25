@@ -13,10 +13,10 @@
 
 **Blocked by:** 02, 04, 05
 
-**Status:** ready-for-agent
+**Status:** ready-for-review
 
-- [ ] The box offers only fleet machines and projects, with each machine's REA state shown
-- [ ] Submitting creates the REA task and starts its worker
-- [ ] The new cube appears lit in the Borg sector
-- [ ] Tested through the screen readout
+- [x] The box offers only fleet machines and projects, with each machine's REA state shown
+- [x] Submitting creates the REA task and starts its worker
+- [x] The new cube appears lit in the Borg sector
+- [x] Tested through the screen readout
 - [ ] Try it: click the Borg sector, fill the box for a program on the Mac, submit, and watch the cube light up
