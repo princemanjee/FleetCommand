@@ -145,6 +145,13 @@ const kinds = (repo: string) =>
     (r) => r.kind,
   );
 
+describe("Codex on a fresh machine", () => {
+  test("a worker never trusts new hooks: it continues without them", () => {
+    const p = codex.trustPrompts.find((t) => t.text === "Hooks need review");
+    expect(p?.select?.choice).toBe("Continue without trusting");
+  });
+});
+
 describe("dispatchTask with a local route", () => {
   test("makes the berth, sends the brief and starts Codex on the local model with no key", async () => {
     const repo = await sampleRepo();
