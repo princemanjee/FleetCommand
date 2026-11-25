@@ -36,6 +36,8 @@ Do not commit third-party source files without a confirmed upstream licence. All
 
 A git pre-commit hook is provided in `.githooks/pre-commit`. It scans staged changes for API keys, private keys, and absolute user home paths before allowing a commit.
 
+A git commit-msg hook in `.githooks/commit-msg` refuses a commit whose message ends in trailer lines (`Claude-Session:`, `Co-Authored-By:`, `Signed-off-by:` or any other `Key: value` block). Remove them and write the message as plain English.
+
 ### Setup
 Configure git to use the repository hooks path:
 
