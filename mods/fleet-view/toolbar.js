@@ -184,13 +184,13 @@ export class Lights {
         .child(h_flex().id("mp-logo-rail").size(32).rounded(T.r.panel).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => userToggleLeft(cx)).tooltip("Expand sidebar  Ctrl+Shift+B")
-          .child(image(icon("logo")).size(20)));
+          .child(image(icon("logo")).size(28)));
     }
     return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.md).items_center().on_size_change(measure("lights"))
       .on_hover((h, cx) => { this.hover = h; cx.notify(); })
       .when(!isLcarsFrameOn(), (el) => el.child(windowDots(t, this.hover, "mp-l")))
       .child(h_flex().gap(T.sp.sm).items_center()
-        .child(image(icon("logo")).size(18))
+        .child(image(icon("logo")).size(26))
         .child(div().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Starfleet Command")))
       .child(div().flex_1())
       .child(h_flex().id("mp-tutorial").h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
