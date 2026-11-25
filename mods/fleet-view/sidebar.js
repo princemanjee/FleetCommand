@@ -66,6 +66,7 @@ const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "A
 
 // Activity bar: one mode per icon (toolbar.js MODES). Keys: keys.json commands.
 export const ACTIVITY = [
+  { id: "tasks-page", icon: "check-square", label: "Tasks", cmd: "tasks-page" },
   { id: "dash", icon: "activity", label: "Dashboard", cmd: "dashboard" },
   { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
   { id: "vms", icon: "server", label: "Machines", cmd: "explorer-machines" },
@@ -111,6 +112,7 @@ export async function openMode(mode) {
   if (mode === "tokens") return go({ kind: "secrets" });
   if (mode === "map") return go({ kind: "map" });
   if (mode === "topology") return go({ kind: "topology" });
+  if (mode === "tasks-page") return go({ kind: "tasks-page" });
   if (mode === "settings") return run("app.settings", {});
   const projects = await listAllProjects();
   globalThis.__fvLoose = new Set(projects.filter((p) => p.loose).map((p) => p.slug));

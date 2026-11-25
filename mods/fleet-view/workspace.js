@@ -28,6 +28,7 @@ import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
+import { tasksView } from "./tasksview.js";
 import { startActivity, actCurrent, actItems, actUsage, actHasData, actTokens } from "./activity.js";
 import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
@@ -229,6 +230,7 @@ export class Workspace {
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
     else if (v.kind === "topology") body = topologyView(this, t, cx);
+    else if (v.kind === "tasks-page") body = tasksView(this, t, cx);
     else body = this.projectView(t, v, cx);
     // Focus requests run from a timer task: FocusHandle.focus() throws during render, and a cx.spawn body
     // runs synchronously up to its first await (so a spawn from render is still "during render").
