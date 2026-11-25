@@ -157,7 +157,15 @@ Key settings in `.fleet/ops.toml`:
 
 ### Step 3: Initialize a plan and add a Task
 
-Create an empty plan store and add a Planet (`epic`), Space Station (`feature`), Ship (`sprint`), and Task:
+The quickest way is one command. It makes the plan if there is none, and a task added without `--parent` goes into a default sprint (`Default sprint`, under `Default feature` and `Default epic`), made the first time it is needed; every later task without `--parent` lands in the same sprint:
+
+```sh
+fleetctl task add --title "Verify workspace"
+```
+
+A task's parent must be a sprint; `fleetctl plan list --level sprint` lists them.
+
+To lay the plan out yourself instead, create an empty plan store and add a Planet (`epic`), Space Station (`feature`), Ship (`sprint`), and Task:
 
 ```sh
 fleetctl plan init
