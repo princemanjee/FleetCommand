@@ -50,6 +50,7 @@ export const MODES = {
   tokens: { left: "rail", right: "hidden" },
   map: { left: "rail", right: "hidden" },
   topology: { left: "rail", right: "hidden" },
+  "tasks-page": { left: "rail", right: "hidden" },
   clipboard: { left: "rail", right: "hidden" },
   artifacts: { left: "rail", right: "hidden" },
   decisions: { left: "rail", right: "hidden" },
@@ -64,6 +65,7 @@ export function modeOf(v) {
     case "secrets": return "tokens";
     case "map": return "map";
     case "topology": return "topology";
+    case "tasks-page": return "tasks-page";
     case "mailbox": case "clipboard": case "settings": case "artifacts": case "decisions": return v.kind;
     default: return "dash";
   }
@@ -464,6 +466,7 @@ export class Header {
     if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
+    if (v.kind === "tasks-page") return this.frame(t, crumbs(["Tasks"]), null, seg, null);
     if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, shared("mp.mapSub") ?? null);
     if (v.kind === "spend") return this.frame(t, crumbs(["Spend"]), null, seg, "StarFleet Command usage");
     return this.frame(t, crumbs(["Tokens & Access"]), act("mp-h-secret", "plus", "Add secret", () => openForm("secret-add", {})), seg, `${this.secrets.length} secret${this.secrets.length === 1 ? "" : "s"}`);

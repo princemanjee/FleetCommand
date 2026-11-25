@@ -94,6 +94,8 @@ fleetctl install ui
 herdr-app do layout.switch --name fleet-view
 ```
 
+- The **Tasks** page is the top icon of FleetView's activity bar (a ticked box), or `Ctrl+K` → `Tasks`. It lists every registered repo's tasks with their state in plain words (waiting, working, waiting on you, ready for you, accepted, done), the same as `fleetctl task list`, and reads them again every few seconds.
+
 ### Upgrade FleetCommand (one command)
 
 To update an installed FleetCommand, the program and the FleetView screens together, from an updated source checkout:

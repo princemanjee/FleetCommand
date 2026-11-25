@@ -61,6 +61,7 @@ export const ACTIONS = [
   { cmd: "lcars-frame", title: () => (isLcarsFrameOn() ? "Turn LCARS frame off" : "Turn LCARS frame on"), icon: "layout", words: "lcars frame starfleet bridge layout", go: () => toggleLcarsFrame() },
 ];
 const VIEWS = [
+  { cmd: "tasks-page", title: "Tasks", icon: "check-square", words: "tasks agents states waiting working ready accepted done slice", go: goView(() => setShared("mp.view", { kind: "tasks-page" })) },
   { cmd: "dashboard", title: "Dashboard", icon: "activity", go: goView(openDashboard) },
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
