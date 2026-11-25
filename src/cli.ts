@@ -4,23 +4,23 @@ import { dirname } from "node:path";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
+import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
-import { runColorsCommand } from "./colors.ts";
-import { runOwnerCommand } from "./owner-wait.ts";
-import { CommissionError, commission } from "./commission.ts";
-import { runDecommissionCommand } from "./decommission.ts";
-import { runDevCommand } from "./dev-gate.ts";
-import { runDispatchCommand } from "./dispatch-cli.ts";
 import {
   findStrayClones,
   readStrayCache,
   recordStrays,
   remoteOf,
 } from "./clones.ts";
+import { runColorsCommand } from "./colors.ts";
+import { CommissionError, commission } from "./commission.ts";
+import { runDecommissionCommand } from "./decommission.ts";
+import { runDevCommand } from "./dev-gate.ts";
+import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
@@ -38,16 +38,18 @@ import { invokedAsHp, runHpCommand } from "./hp.ts";
 import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
-import { runInstallCommand } from "./install.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
+import { runInstallCommand } from "./install.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
+import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
+import { makeReaHooks } from "./rea.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
 import { runRosterCommand } from "./roster.ts";
@@ -74,7 +76,6 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
-import { makeReaHooks } from "./rea.ts";
 import { runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
@@ -268,6 +269,39 @@ export function main(
             root,
             name,
           );
+        } finally {
+          remote.close();
+        }
+      },
+    });
+  if (args[0] === "screen" && args[1] === "assimilations")
+    return runScreenAssimilations(args.slice(2), {
+      out,
+      err,
+      others: async () => {
+        const remote = hcRemote();
+        try {
+          const listing = await remote.listing();
+          if (!listing) return null;
+          const names = listing.fleets
+            .filter((f) => !f.local && f.compatible)
+            .map((f) => f.name);
+          const got = new Map<string, Awaited<ReturnType<typeof remote.run>>>();
+          for (const n of names)
+            got.set(
+              n,
+              await remote.run(n, [
+                "screen",
+                "assimilations",
+                "--here",
+                "--json",
+              ]),
+            );
+          return {
+            names,
+            run: async (n: string) =>
+              got.get(n) ?? { code: 1, stdout: "", stderr: "no answer" },
+          };
         } finally {
           remote.close();
         }
