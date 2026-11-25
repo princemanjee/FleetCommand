@@ -52,7 +52,7 @@ test("the supervisor contract keeps all five prime directives", () => {
   const text = readFileSync(supervisorContract, "utf8");
   for (const d of [
     "**Never write to a project.**",
-    "**Never merge without the Fleet Admiral's explicit word.**",
+    "**Merge only work you have checked and accepted.**",
     "**Never tear down unlanded work.**",
     "**Commanders never address the Fleet Admiral.**",
     "**Report outcomes faithfully.**",
