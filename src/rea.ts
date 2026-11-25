@@ -132,7 +132,7 @@ export function reaLines(s: ReaStatus): string[] {
     `REA: pinned ${s.pinned}, installed ${s.installed ?? "none"}`,
     `REA MCP server: ${s.mcp}`,
   ];
-  for (const p of s.problems) lines.push(`REA: ${p}`);
+  for (const p of s.problems) lines.push(p.startsWith("REA") ? p : `REA: ${p}`);
   return lines;
 }
 
