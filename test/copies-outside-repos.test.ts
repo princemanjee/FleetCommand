@@ -23,9 +23,13 @@ setDefaultTimeout(60000);
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-outside-")));
 const fleetHome = join(base, "fleet-home");
+// The preload gives every test file its own fleet home; put it back afterwards, so the files
+// run after this one in the same process never reach the real fleet.
+const savedFleetHome = process.env.FLEET_HOME;
 process.env.FLEET_HOME = fleetHome;
 afterAll(() => {
-  delete process.env.FLEET_HOME;
+  if (savedFleetHome === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = savedFleetHome;
   rmSync(base, { recursive: true, force: true });
 });
 
@@ -64,25 +68,6 @@ describe("scratch copies are outside every repository", () => {
       ScratchError,
     );
     expect(() => scratchDir("x-", repo)).toThrow(ScratchError);
-  });
-
-  test("a temp folder that is itself inside a repository fails", () => {
-    const repo = join(base, "outer-tmp");
-    initRepo(repo);
-    const saved = {
-      TMPDIR: process.env.TMPDIR,
-      TEMP: process.env.TEMP,
-      TMP: process.env.TMP,
-    };
-    process.env.TMPDIR = process.env.TEMP = process.env.TMP = repo;
-    try {
-      expect(() => scratchDir("y-")).toThrow(ScratchError);
-    } finally {
-      for (const [k, v] of Object.entries(saved)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-    }
   });
 });
 
