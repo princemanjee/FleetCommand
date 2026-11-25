@@ -32,10 +32,11 @@ function stand(
     settings: {
       enabled: opts.enabled ?? true,
       idleSeconds: opts.limit ?? 180,
+      countdownSeconds: 30,
     },
     idleSeconds: () => idleAt(tick),
-    prompt: (what) => {
-      log.push(`prompt: ${what}`);
+    prompt: (what, seconds) => {
+      log.push(`prompt: ${what} (${seconds}s)`);
       if (opts.popup === false) return undefined;
       const p: OwnerPrompt = {
         choice: new Promise((r) => {
@@ -80,7 +81,7 @@ describe("waitForOwner (stand-in idle time, no window)", () => {
     // Active for 5 polls, then idle past the limit.
     const s = stand((t) => (t < 5 ? 2 : 200));
     expect(await waitForOwner("the lcars shot", s.deps)).toBe("idle");
-    expect(s.log).toEqual(["prompt: the lcars shot"]);
+    expect(s.log).toEqual(["prompt: the lcars shot (30s)"]);
     expect(s.ticks()).toBe(5);
     expect(s.closed()).toBe(1);
   });
@@ -93,16 +94,23 @@ describe("waitForOwner (stand-in idle time, no window)", () => {
     expect(s.closed()).toBe(1);
   });
 
-  it("'Later' keeps holding until idle and does not ask again", async () => {
+  it("the countdown ending runs it (the pop-up answers run-now) while the owner is still active", async () => {
+    const s = stand(() => 1);
+    const r = waitForOwner("a window", s.deps);
+    s.answer("run-now");
+    expect(await r).toBe("run-now");
+    expect(s.log).toEqual(["prompt: a window (30s)"]);
+  });
+
+  it("Hold keeps the step waiting (the pop-up stays silent) until the owner goes idle, and it asks only once", async () => {
     const s = stand((t) => (t < 8 ? 1 : 500));
     const r = waitForOwner("a window", s.deps);
-    s.answer("later");
     expect(await r).toBe("idle");
     expect(s.log.length).toBe(1);
     expect(s.ticks()).toBe(8);
   });
 
-  it("a closed pop-up with no answer is the same as 'Later'", async () => {
+  it("a pop-up that closes with no answer keeps holding until idle", async () => {
     const s = stand((t) => (t < 3 ? 1 : 500));
     const r = waitForOwner("a window", s.deps);
     s.answer(undefined);
@@ -169,7 +177,7 @@ describe("the idle time and the pop-up (parsing and commands only)", () => {
     expect(readIdleSeconds("linux", () => "1")).toBeUndefined();
   });
 
-  it("the pop-up commands are always on top, have Run now and Later, and take the text from the environment", () => {
+  it("the pop-up commands are always on top, have Hold and Run now, count down, and take the text from the environment", () => {
     const w = promptCommand("win32");
     const text = WINDOWS_PROMPT_SCRIPT;
     expect(w?.args).toContain("-EncodedCommand");
@@ -177,7 +185,8 @@ describe("the idle time and the pop-up (parsing and commands only)", () => {
     expect(w?.program).toBe("powershell");
     expect(text).toContain("TopMost = $true");
     expect(text).toContain("Run now");
-    expect(text).toContain("Later");
+    expect(text).toContain("Hold");
+    expect(text).toContain("FLEET_WAIT_SECONDS");
     expect(text).toContain("$env:FLEET_WAIT_WHAT");
     const m = promptCommand("darwin");
     expect(m?.program).toBe("osascript");
@@ -196,6 +205,7 @@ describe("the setting and the command", () => {
       expect(ownerWaitSettings({}, h)).toEqual({
         enabled: true,
         idleSeconds: DEFAULT_IDLE_SECONDS,
+        countdownSeconds: 30,
       });
     } finally {
       rmSync(h, { recursive: true, force: true });
@@ -218,16 +228,22 @@ describe("the setting and the command", () => {
       expect(ownerWaitSettings({ FLEET_OWNER_WAIT: "on" }, h).enabled).toBe(
         true,
       );
-      expect(await runOwnerCommand(["set", "on", "--idle", "90"], o)).toBe(0);
+      expect(
+        await runOwnerCommand(
+          ["set", "on", "--idle", "90", "--countdown", "10"],
+          o,
+        ),
+      ).toBe(0);
       expect(ownerWaitSettings({}, h)).toEqual({
         enabled: true,
         idleSeconds: 90,
+        countdownSeconds: 10,
       });
       expect(
         ownerWaitSettings({ FLEET_OWNER_IDLE_SECONDS: "30" }, h).idleSeconds,
       ).toBe(30);
       expect(await runOwnerCommand(["show"], o)).toBe(0);
-      expect(out.at(-1)).toBe("wait on, idle 90 seconds");
+      expect(out.at(-1)).toBe("wait on, countdown 10 seconds, idle 90 seconds");
       expect(await runOwnerCommand(["set", "maybe"], o)).toBe(1);
       expect(await runOwnerCommand(["wait"], o)).toBe(1);
     } finally {
@@ -247,6 +263,6 @@ describe("the setting and the command", () => {
     expect(code).toBe(0);
     expect(out).toEqual(["idle"]);
     expect(err).toEqual(["holding for the owner: the shot"]);
-    expect(s.log).toEqual(["prompt: the shot"]);
+    expect(s.log).toEqual(["prompt: the shot (30s)"]);
   });
 });
