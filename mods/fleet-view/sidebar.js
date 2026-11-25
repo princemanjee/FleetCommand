@@ -73,7 +73,7 @@ export const ACTIVITY = [
   { id: "vms", icon: "server", div: "div-engineering", label: "Machines", cmd: "explorer-machines" },
   { id: "agents", icon: "bot", div: "div-command", label: "Agents", cmd: "explorer-agents" },
   { id: "mailbox", icon: "inbox", div: "div-communications", label: "Mailbox", cmd: "mailbox" },
-  { id: "clipboard", icon: "paperclip", label: "Clipboard", cmd: "clipboard", g: "G C" },
+  { id: "clipboard", icon: "paperclip", div: "div-science", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
   { id: "tokens", icon: "key", div: "div-security", label: "Tokens & Access", cmd: "tokens" },
