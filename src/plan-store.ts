@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { SILO_DIR } from "./commission.ts";
+import type { StoredOption } from "./decision-options.ts";
 import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
 import {
   isAbsolutePath,
@@ -152,15 +153,25 @@ export interface Hold {
   /** The task whose completion this decision gates. */
   origin: string;
   prompt: string;
-  /** The choices, the recommended one first. */
-  options: string[];
-  /** Why the first option is recommended. */
+  /** The choices (ticket 37a); a decision from before it holds plain texts, the first recommended. */
+  options: StoredOption[];
+  /** Whether the answer may choose more than one option. */
+  multi?: boolean;
+  /** Why the recommended options are recommended. */
   reasons: string;
   state: HoldState;
   /** Deferred holds: the date (YYYY-MM-DD) the question comes back. */
   until?: string;
   /** Answered holds: the option chosen and the Fleet Admiral's exact words. */
-  answer?: { option: string; words: string; at: string };
+  answer?: {
+    option: string;
+    words: string;
+    at: string;
+    /** The texts of the options chosen (none when only own words were given). */
+    chosen?: string[];
+    /** The Fleet Admiral's own words, when given. */
+    own?: string;
+  };
 }
 
 export interface Plan {
@@ -262,6 +273,7 @@ function validateHold(
     "origin",
     "prompt",
     "options",
+    "multi",
     "reasons",
     "state",
     "until",
@@ -276,9 +288,23 @@ function validateHold(
   if (
     !Array.isArray(h.options) ||
     h.options.length === 0 ||
-    h.options.some((o) => typeof o !== "string" || o === "")
+    h.options.some(
+      (o) =>
+        !(typeof o === "string" && o !== "") &&
+        !(
+          isObject(o) &&
+          typeof o.text === "string" &&
+          o.text !== "" &&
+          typeof o.recommended === "boolean" &&
+          typeof o.reason === "string"
+        ),
+    )
   )
-    out.push(".options: expected a non-empty list of non-empty strings");
+    out.push(
+      ".options: expected a non-empty list of option texts or {text, recommended, reason}",
+    );
+  if (h.multi !== undefined && typeof h.multi !== "boolean")
+    out.push(".multi: expected true or false");
   if (typeof h.reasons !== "string") out.push(".reasons: expected a string");
   if (!oneOf(HOLD_STATES, h.state))
     out.push(`.state: expected one of ${quoted(HOLD_STATES)}`);
@@ -296,6 +322,15 @@ function validateHold(
       typeof a.at !== "string"
     )
       out.push(".answer: expected option, words and at");
+    else if (
+      (a.chosen !== undefined &&
+        !(
+          Array.isArray(a.chosen) &&
+          a.chosen.every((c) => typeof c === "string")
+        )) ||
+      (a.own !== undefined && typeof a.own !== "string")
+    )
+      out.push(".answer: chosen must be a list of texts and own a string");
   } else if (h.answer !== undefined)
     out.push(".answer: only an answered hold has one");
   return out;
