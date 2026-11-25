@@ -21,6 +21,8 @@ import { afterAll, beforeEach } from "bun:test";
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
 //    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.
 process.env.FLEET_GATE_SLACK ??= "6";
+// 4. `fleetctl install ui` and `upgrade` run through main() never swap a real icon (ticket 34).
+process.env.FLEETCTL_NO_ICON ??= "1";
 import {
   existsSync,
   mkdtempSync,

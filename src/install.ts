@@ -24,6 +24,7 @@ import {
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join as hostJoin, posix, win32 } from "node:path";
+import type { IconHooks } from "./insignia-cli.ts";
 import {
   type FileProbe,
   fsIsFile,
@@ -701,6 +702,9 @@ export interface InstallOptions {
   home?: string;
   /** The environment to read (default: the process's). */
   env?: Record<string, string | undefined>;
+  /** Put the Starfleet insignia on the install (ticket 34); the command line passes the real
+   * hooks, a library caller or test passes none and nothing outside the Herdr home is touched. */
+  icons?: IconHooks;
   /** Name the package folder in place of the one beside the program. */
   uiDir?: string;
   /** Name the Herdr home in place of `HERDR_APP_HOME` or its default. */
@@ -970,6 +974,22 @@ export function runInstallCommand(
     );
   }
 
+  // The insignia on herdr-app and its shortcuts: waits (never closes) while Herdr is open.
+  let iconFailed = false;
+  if (opts.icons !== undefined && failed === undefined) {
+    const herdrApp =
+      program ??
+      (opts.herdrApp ?? findHerdrApp)({
+        ...opts,
+        includeDefault: opts.includeDefault,
+      });
+    iconFailed = opts.icons.install({
+      herdrApp,
+      uiRoot: root,
+      quiet: json,
+    }).failed;
+  }
+
   if (json) {
     opts.out(
       JSON.stringify(
@@ -993,7 +1013,7 @@ export function runInstallCommand(
         2,
       ),
     );
-    return failed === undefined ? 0 : 1;
+    return failed === undefined && !iconFailed ? 0 : 1;
   }
 
   for (const e of entries) {
@@ -1045,5 +1065,5 @@ export function runInstallCommand(
     if (e.check.code !== 0)
       opts.err(`fleetctl install ui: mod check failed: ${e.name}`);
   }
-  return failed === undefined ? 0 : 1;
+  return failed === undefined && !iconFailed ? 0 : 1;
 }

@@ -22,6 +22,18 @@ Standard APIs are used wherever one exists, so Node stays a drop-in fallback; ke
 
 Line endings are LF everywhere (`.gitattributes`).
 
+## The Starfleet insignia (ticket 34)
+
+`fleetctl install ui` and `fleetctl upgrade` put the Starfleet insignia (`mods/fleet-view/icons/logo.svg`, drawn once into `assets/insignia/insignia-<size>.png`) on everything the install reaches (code in `src/insignia.ts`, `src/insignia-cli.ts`). The pictures ship beside the UI package (`dist/assets/` after `bun run release`); the `.ico` and `.icns` files are built from them when used.
+
+- **Windows:** the icon inside `herdr-app.exe` (window, taskbar, Alt-Tab) is rewritten through the Win32 resource-update calls on a copy that then takes the program's place, so a failure leaves the program as it was. The original is backed up once (`<fleet home>/insignia/backups/`, and again when a Herdr update replaced the file); `fleetctl icon restore` puts it back. Existing Start-menu and desktop shortcuts to `herdr-app.exe` get the insignia icon. A `fleetctl.exe` placed by `upgrade` carries it too; `bun run release` builds the Windows binary with `--windows-icon`, so it already does, and an upgrade whose target is the iconed copy of the running build changes nothing.
+- **macOS:** the Herdr app bundle's `.icns` (named by `CFBundleIconFile`) is replaced, the bundle is signed again ad hoc and touched; the Dock shows it after Herdr is reopened. The vendor icon is backed up the same way.
+- **Idempotent:** every upgrade checks the icon and swaps again only when it is not in place (a Herdr update puts its own back); a second upgrade changes nothing.
+- **Never closes Herdr:** when Herdr is open the swap waits. A small detached helper (`fleetctl icon apply --wait`) polls until Herdr is closed and then swaps, and the command says the insignia shows after Herdr is reopened.
+- `fleetctl icon apply [--wait] [--only <path>]` and `fleetctl icon restore` run the same steps by hand. `FLEETCTL_NO_ICON=1` turns the step off (the test preload sets it, so a test through `main()` never swaps a real icon).
+
+The check is `bun test test/insignia.test.ts`: a copy of a system program stands in for `herdr-app.exe` (the swap, the backup, the restore, the wait, the Herdr update and the shortcuts, all in temporary folders), and a stand-in app bundle with stand-in tools covers the Mac steps. The real `herdr-app.exe` and the real shortcuts are never touched.
+
 ## Release binaries
 
 `bun run release` builds one single-file executable per supported system into `dist/` (ignored by git), using `bun build --compile`:

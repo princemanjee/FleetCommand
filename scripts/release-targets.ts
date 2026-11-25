@@ -21,11 +21,15 @@ export function buildArgs(
   t: ReleaseTarget,
   outDir = "dist",
   build?: string,
+  icon?: string,
 ): string[] {
   return [
     "build",
     "--compile",
     `--target=${t.target}`,
+    ...(icon !== undefined && t.target.startsWith("bun-windows")
+      ? [`--windows-icon=${icon}`]
+      : []),
     ...(build === undefined
       ? []
       : ["--define", `FLEET_BUILD=${JSON.stringify(build)}`]),
