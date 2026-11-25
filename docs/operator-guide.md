@@ -521,7 +521,7 @@ A core restart preserves terminal records and labels, but running programs stop 
    ```sh
    fleetctl recover
    ```
-   `recover` classifies every Task as `live`, `lost` (dispatched, never torn down, no live terminal), or `orphan`, shows the last report, and prints the exact next command.
+   `recover` names every Task as `running`, `stopped responding` (dispatched, never torn down, no live terminal), or `left over`, shows the last report, and prints the exact next command.
 3. For each `lost` Commander, clear the finished terminal and berth (its branch `fleet/cmd/<task>` and commits stay), then dispatch it again to resume on that branch:
    ```sh
    fleetctl teardown <task-id> --force
