@@ -71,6 +71,32 @@ export const ROUTE_KEY_ENV = "FLEET_STARFLEET_KEY";
 /** The provider id the harness's settings give StarFleet Command. */
 export const STARFLEET_PROVIDER_ID = "starfleet";
 
+/** An MCP server a single launch is given. */
+export interface McpServer {
+  name: string;
+  command: string;
+  args: string[];
+}
+
+/** Claude Code: `--mcp-config` takes the server as inline JSON and touches no settings file. */
+function claudeMcp(s: McpServer): string[] {
+  return [
+    "--mcp-config",
+    JSON.stringify({
+      mcpServers: { [s.name]: { command: s.command, args: s.args } },
+    }),
+  ];
+}
+
+/** Codex: `-c` overrides for this launch only. */
+function codexMcp(s: McpServer): string[] {
+  const p = `mcp_servers.${s.name}`;
+  return [
+    `${p}.command=${JSON.stringify(s.command)}`,
+    `${p}.args=${JSON.stringify(s.args)}`,
+  ].flatMap((kv) => ["-c", kv]);
+}
+
 /** One harness, as data. */
 export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
@@ -107,6 +133,12 @@ export interface ShipClass {
    * its requests are told apart by a key for each task instead.
    */
   routing?: (o: RoutingInput, platform?: string) => RoutingLaunch;
+  /**
+   * The arguments that give ONE launch an MCP server through the harness's own per-session
+   * settings, never its machine-wide configuration (REA ticket 04). A class without it cannot
+   * be given one.
+   */
+  mcpServer?: (server: McpServer) => string[];
   /** Locates the transcripts of a session run in `cwd` (plan task 52). */
   transcripts?: (o: {
     home: string;
@@ -249,6 +281,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       },
     ],
     routing: claudeRouting,
+    mcpServer: claudeMcp,
     transcripts: claudeTranscripts,
   },
   {
@@ -267,6 +300,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       },
     ],
     routing: codexRouting,
+    mcpServer: codexMcp,
     transcripts: codexTranscripts,
   },
   {

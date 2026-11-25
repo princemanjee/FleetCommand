@@ -11,12 +11,22 @@
 
 **Blocked by:** 01, 03
 
-**Status:** ready-for-agent
+**Status:** ready-for-review
 
-- [ ] A REA task's launch command includes the REA MCP server; an ordinary task's does not
-- [ ] Sonnet by default; Codex with oMLX when chosen
-- [ ] Refused, with the reason named, on a machine without a working REA
-- [ ] The brief has the owner's words verbatim and no refusal wording
-- [ ] `fleetctl report done` is refused for a REA task with no report
-- [ ] Tested at the `fleetctl` command line with a fake `rea`
+- [x] A REA task's launch command includes the REA MCP server; an ordinary task's does not
+- [x] Sonnet by default; Codex with oMLX when chosen
+- [x] Refused, with the reason named, on a machine without a working REA
+- [x] The brief has the owner's words verbatim and no refusal wording
+- [x] `fleetctl report done` is refused for a REA task with no report
+- [x] Tested at the `fleetctl` command line with a fake `rea`
 - [ ] Try it: dispatch the example task from ticket 03 on the Mac and see the worker list REA's tools; dispatch an ordinary task and see it has none
+
+## Result
+
+- A REA task's dispatch adds REA's MCP server to that one launch only: Claude Code gets `--mcp-config` (inline JSON), Codex gets `-c mcp_servers.rea.*`. Ordinary tasks and the machine-wide config are untouched. Antigravity cannot be given one and is refused for a REA task.
+- Claude Code on Sonnet is the default for a REA task; `--class codex --model <oMLX model>` works.
+- A REA task on a machine whose REA is missing or whose MCP server does not answer is refused (`rea_unavailable`) before a berth is taken, with the reasons named.
+- The brief carries the task text, program and feature as stored, plus the report path `.scratch/assimilations/<task id>/report.md`, the six sections and "change no code". No refusal wording.
+- `fleetctl report done` is refused for a REA task until some `.scratch/assimilations/<name>/report.md` exists in the berth. `report failed` is unchanged, so a declined task is reported in the model's words.
+- Assumption to check on the Mac: the REA MCP server is started as `rea mcp` (only `rea mcp doctor` is seen in this repo's tests). Change `REA_MCP_SERVER` in `src/rea.ts` if it differs.
+- Tests: `test/rea-worker.test.ts` (fake `rea`); lint, format, typecheck and the brief, report, rea, rea-task, dispatch tests pass. The Mac try-it step is not run.
