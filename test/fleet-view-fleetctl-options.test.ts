@@ -164,9 +164,13 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
     rmSync(base, { recursive: true, force: true });
   });
 
+  // The plan's status word: the printed list says some in plain words ("ready for you").
   const status = (): string =>
-    must(["task", "list", "--root", repo]).split(/\r?\n/)[0]?.split(/\s+/)[2] ??
-    "";
+    (
+      JSON.parse(must(["task", "list", "--root", repo, "--json"])) as {
+        status: string;
+      }[]
+    )[0]?.status ?? "";
   const TASK = "P1.SS1.SH1.T1";
 
   it("V1/V2: moves a task to every status column with task set --status", async () => {

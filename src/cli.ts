@@ -104,6 +104,12 @@ async function runReport(
     out(`reported ${rest[0]}: ${r.record.id}`);
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
+    if (r.ready !== undefined)
+      out(`${r.ready} is ready for the owner's review`);
+    if (r.planError !== undefined)
+      err(
+        `fleetctl report: the plan does not show the task as ready: ${r.planError}`,
+      );
     return 0;
   } catch (e) {
     if (e instanceof ReportError || e instanceof LedgerError) {

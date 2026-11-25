@@ -384,7 +384,7 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 
 ## The phase 1 gate
 
-`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (16 of 16 steps)` or `gate 1: FAIL (n of 16 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the Fleet Admiral would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
+`fleetctl dev gate 1 [--class <ship class>]` runs the phase 1 gate and prints one `PASS <step>: ...` or `FAIL <step>: ...` line per step, then `gate 1: PASS (17 of 17 steps)` or `gate 1: FAIL (n of 17 steps passed)`; it exits 0 only when every step passed. The code is in `src/dev-gate.ts`. It starts its own private herdr-core (a unique session name and its own state folder, stopped again at the end), points `FLEET_HOME` at a temporary folder, and works in a temporary sample repository, so it never touches the default session, the fleet home or any real spacedock. The steps run the commands the Fleet Admiral would type, as subprocesses of the same program (the compiled binary, or `bun src/cli.ts`), so the output is the same in PowerShell 7, Git Bash and zsh; only `dispatch` is called in-process, because it needs the gate's Ship Class. A PASS line names no machine-specific text; a FAIL line may name a path.
 
 | Step | What it checks |
 | --- | --- |
@@ -395,11 +395,12 @@ The check (`test/teardown.test.ts`) runs against a scripted client and throwaway
 | `task` | A plan is stored and `fleetctl task add` adds a Task to its Ship. |
 | `sector` | `fleetctl sector ls --json` equals `hc machine ls --json`. |
 | `events` | A label change and a status report arrive in order on the event stream. It starts a program that reports its status the way a harness does, subscribes to its events (`subscribeEvents`), and from another process (`hc label`, `hc send`) changes a label and makes the program report a 7501 `blocked` status; the label change must arrive first. |
-| `dispatch` | A Commander is dispatched, and its berth is under `.fleet/spacedock/`. |
+| `dispatch` | A Commander is dispatched with no warning about an unlaunched Ship, its berth is under `.fleet/spacedock/`, and `task show` has the task `doing` (working). |
 | `agents` | `fleetctl agent ls --json` lists it, and `hc get` shows the labels that place it in the Herdr window (`herdr.space`, `herdr.tab`, `fleet.task`, `fleet.ship`, `fleet.role`). Whether the window shows it cannot be seen from a private core. |
 | `status` | The Commander is seen `working` and then `idle`. |
 | `inbox` | A steering message reaches the Commander (its turn advances) and is listed after send, gone after ack, and a second ack changes nothing. |
 | `report` | The Commander reports `done` from its berth. |
+| `ready` | `fleetctl task list` and `fleetctl agent ls` show the task `ready for you` (the plan status `review`), not done. |
 | `accept` | `fleetctl task accept` is refused from the berth and records the owner's words from the repository, and `task show` shows them. |
 | `merge` | A commit in the berth is merged into the default branch with no Ship launched (`fleetctl ship merge`), and a second merge changes nothing. |
 | `teardown` | `fleetctl teardown` removes the terminal and the berth, and a second run does nothing. |

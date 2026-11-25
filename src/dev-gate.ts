@@ -494,7 +494,7 @@ export async function runGate(o: GateOptions): Promise<number> {
 
     await step(
       "dispatch",
-      "a Commander is dispatched into .fleet/spacedock/ and its berth exists",
+      "a Commander is dispatched into .fleet/spacedock/ with no sprint warning, its berth exists and the plan shows the task working",
       async () => {
         session = await connectHc({
           env: core?.env as Record<string, string | undefined>,
@@ -526,6 +526,14 @@ export async function runGate(o: GateOptions): Promise<number> {
           );
         if (!existsSync(berthPath))
           throw new Error("the berth folder does not exist");
+        if (r.warnings.some((w) => w.includes("not launched")))
+          throw new Error(`dispatch warned: ${r.warnings.join("; ")}`);
+        const shown = must(
+          fleetctl(["task", "show", TASK]),
+          "fleetctl task show",
+        );
+        if (!shown.out.split(/\r?\n/).includes("status: doing"))
+          throw new Error("task show does not show the task as working");
       },
     );
 
@@ -650,6 +658,45 @@ export async function runGate(o: GateOptions): Promise<number> {
           fleetctl(["report", "done", "gate run finished"], berthPath),
           "fleetctl report",
         );
+      },
+    );
+
+    await step(
+      "ready",
+      "after the finished report, fleetctl task list and fleetctl agent ls show the task ready for the owner, not done",
+      () => {
+        const row = must(fleetctl(["task", "list"]), "fleetctl task list")
+          .out.split(/\r?\n/)
+          .find((l) => l.startsWith(`${TASK} `));
+        if (row === undefined || !/\sready for you\s/.test(row))
+          throw new Error(
+            `task list does not show the task ready for you: ${row ?? "no row"}`,
+          );
+        const listed = must(
+          fleetctl(["task", "list", "--json"]),
+          "fleetctl task list",
+        );
+        const status = (
+          json(listed, "task list") as { id: string; status: string }[]
+        ).find((x) => x.id === TASK)?.status;
+        if (status !== "review")
+          throw new Error(`the plan has the task ${status}, not review`);
+        const line = must(fleetctl(["agent", "ls"]), "fleetctl agent ls")
+          .out.split(/\r?\n/)
+          .find((l) => l.startsWith(`${dispatchedAddress} `));
+        if (line === undefined || !/\sready for you\s/.test(line))
+          throw new Error(
+            `agent ls does not show the Commander ready for you: ${line ?? "no row"}`,
+          );
+        const rows = json(
+          must(fleetctl(["agent", "ls", "--json"]), "fleetctl agent ls"),
+          "agent ls",
+        ) as { address: string; task_status?: string }[];
+        const got = rows.find(
+          (x) => x.address === dispatchedAddress,
+        )?.task_status;
+        if (got !== "review")
+          throw new Error(`agent ls --json has the task ${got}, not review`);
       },
     );
 

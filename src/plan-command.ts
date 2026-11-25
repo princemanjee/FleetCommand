@@ -41,6 +41,7 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
+  statusWords,
   updatePlan,
 } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
@@ -255,7 +256,7 @@ function showItem(
     `level: ${item.level} (${labels[item.level]})`,
     `parent: ${item.parent ?? "none"}`,
     `title: ${item.title}`,
-    `status: ${item.status}`,
+    `status: ${statusWords(item.status)}`,
   ];
   if (item.level === "task") {
     lines.push(`priority: ${item.priority}`);
@@ -420,7 +421,7 @@ export async function runPlanCommand(
           return 0;
         }
         for (const l of pad(
-          rows.map((i) => [i.id, i.level, i.status, i.title]),
+          rows.map((i) => [i.id, i.level, statusWords(i.status), i.title]),
         ))
           o.out(l);
         return 0;

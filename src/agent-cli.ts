@@ -18,6 +18,8 @@ import {
   readRouteSettings,
 } from "./local-route.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
+import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
+import { resolveSpacedock } from "./report.ts";
 import {
   type ConnectOptions,
   connectHc,
@@ -112,13 +114,36 @@ function parse(args: string[]): Parsed | string {
   return { positional, flags };
 }
 
-function table(rows: AgentRow[]): string[] {
+/** An agent row with its task's status in the plan, when the plan has the task. */
+type ListedAgent = AgentRow & { task_status?: Status };
+
+/**
+ * The plan status of each agent's task, read from the plan of the repository its folder (its
+ * berth) belongs to. An agent whose folder or plan cannot be read keeps its row as it is.
+ */
+function withTaskStatus(rows: AgentRow[]): ListedAgent[] {
+  const plans = new Map<string, Plan | undefined>();
+  return rows.map((r) => {
+    if (r.task === undefined) return r;
+    try {
+      const { root } = resolveSpacedock(r.cwd);
+      if (!plans.has(root)) plans.set(root, readPlan(root));
+      const item = plans.get(root)?.items.find((i) => i.id === r.task);
+      return item === undefined ? r : { ...r, task_status: item.status };
+    } catch {
+      return r;
+    }
+  });
+}
+
+function table(rows: ListedAgent[]): string[] {
   const head = ["ADDRESS", "NAME", "CLASS", "STATE", "TURN", "CWD"];
   const body = rows.map((r) => [
     r.address,
     r.name ?? "-",
     r.class,
-    r.state,
+    // A task the agent reported finished waits for the owner, whatever the program is doing.
+    r.task_status === "review" ? statusWords(r.task_status) : r.state,
     String(r.turn),
     r.cwd,
   ]);
@@ -163,7 +188,9 @@ export async function runAgentCommand(
     const client = createHcClient(session);
     await client.hello();
     if (verb === "ls") {
-      const rows = await listAgents(client, { all: flags.has("all") });
+      const rows = withTaskStatus(
+        await listAgents(client, { all: flags.has("all") }),
+      );
       if (json) o.out(JSON.stringify(rows, null, 2));
       else if (rows.length === 0) o.out("no agents");
       else for (const line of table(rows)) o.out(line);
