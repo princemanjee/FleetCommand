@@ -75,7 +75,7 @@ function spyContext(platform: "win32" | "darwin"): Spy {
               ? { status: 0, stdout: `${spy.plist.get(k)}\n`, stderr: "" }
               : { status: 1, stdout: "", stderr: "Does Not Exist" };
           if (verb === "Delete") spy.plist.delete(k);
-          else spy.plist.set(k, (value ?? "").replace(/^string /, ""));
+          else spy.plist.set(k, (value ?? "").replace(/^(string|bool) /, ""));
         }
       }
       return { status: 0, stdout: "", stderr: "" };
@@ -238,6 +238,15 @@ describe("Mac app name (stand-in bundle and plist tool)", () => {
     expect(ensureBundleName(s.ctx, bundle)).toBe("set");
     expect(s.plist.get("CFBundleName")).toBe("FleetCommand");
     expect(s.plist.get("CFBundleDisplayName")).toBe("FleetCommand");
+    expect(s.plist.get("LSHasLocalizedDisplayName")).toBe("true");
+    expect(
+      readFileSync(
+        join(bundle, "Contents", "Resources", "en.lproj", "InfoPlist.strings"),
+        "utf8",
+      ),
+    ).toBe(
+      `"CFBundleName" = "FleetCommand";\n"CFBundleDisplayName" = "FleetCommand";\n`,
+    );
     expect(s.commands.some((c) => c.startsWith("codesign"))).toBe(true);
     s.commands.length = 0;
     expect(ensureBundleName(s.ctx, bundle)).toBe("current");
@@ -269,6 +278,12 @@ describe("Mac app name (stand-in bundle and plist tool)", () => {
     restoreInsignia(s.ctx, { herdrApp: app });
     expect(s.plist.get("CFBundleName")).toBe("Herdr");
     expect(s.plist.has("CFBundleDisplayName")).toBe(false);
+    expect(s.plist.has("LSHasLocalizedDisplayName")).toBe(false);
+    expect(
+      existsSync(
+        join(bundle, "Contents", "Resources", "en.lproj", "InfoPlist.strings"),
+      ),
+    ).toBe(false);
   });
 });
 
