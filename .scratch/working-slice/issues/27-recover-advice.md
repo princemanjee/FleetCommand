@@ -4,7 +4,7 @@
 
 **Blocked by:** 26
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] A lost task with unmerged commits gets review-and-merge advice naming the commands
 - [x] A lost task with nothing unmerged gets cleanup advice

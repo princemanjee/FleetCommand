@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] In a registered repo with no plan, one `fleetctl task add --title ...` adds the task
 - [x] Tasks added without a parent all land in the same default sprint

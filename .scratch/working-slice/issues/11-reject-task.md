@@ -4,7 +4,7 @@
 
 **Blocked by:** 09
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] Rejecting puts the owner's words in the agent's inbox
 - [x] The task's state goes back to working

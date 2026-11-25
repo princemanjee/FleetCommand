@@ -4,7 +4,7 @@
 
 **Blocked by:** 17
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] With `fleetctl` unreadable, the page shows an error naming the cause, not an empty list
 - [x] When `fleetctl` is back, the page recovers without a reload

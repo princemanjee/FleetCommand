@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] `fleetctl task accept` works from the supervisor's terminal and still refuses from an agent's isolated copy and an agent's terminal
 - [x] Its messages and help say only the owner or the supervisor accepts work

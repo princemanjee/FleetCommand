@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] After dispatch, the plan shows the task as working
 - [x] After the agent's finished report, `agent ls` and the plan show the task as ready for you

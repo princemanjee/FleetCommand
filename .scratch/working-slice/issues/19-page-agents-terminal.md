@@ -4,7 +4,7 @@
 
 **Blocked by:** 17
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] Each running agent is listed with its task and state
 - [x] Clicking an agent always opens that agent's terminal, also after a page change

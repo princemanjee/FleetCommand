@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [ ] Every scratch or test copy the code makes is outside any other git repository
 - [ ] A test fails if a copy would be made inside another repository

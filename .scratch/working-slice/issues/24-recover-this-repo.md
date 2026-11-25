@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] `recover` shows only tasks whose isolated copy or ledger belongs to the current repo
 - [x] A same-numbered task elsewhere is not listed
