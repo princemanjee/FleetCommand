@@ -286,6 +286,8 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
 
 ### Landing work and tearing down berths
 
+To look at an agent's work before it lands, run `fleetctl berth diff <task>`: it prints the task branch's commits and its changes against main (uncommitted work too), and changes nothing. A task with no work yet says `Nothing to review`; a task with no branch says so. `--json` gives the data the review screen reads.
+
 The First Mate accepts and merges a Commander's task itself once its check passes (`fleetctl task accept`, then `fleetctl ship merge`); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.
 
 **Local Ship landing:**
