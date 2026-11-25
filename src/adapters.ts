@@ -89,6 +89,19 @@ export interface ShipClass {
   /** Prompts to answer when they show up while the agent starts. */
   trustPrompts: TrustPrompt[];
   /**
+   * The flag that starts the program on the first message (Antigravity's `-i`). Without it
+   * the message is sent to the terminal once the agent is idle.
+   */
+  messageFlag?: string;
+  /** Screen text that means the program is not signed in: the launch is blocked, never retried or moved to another class. */
+  loginPrompts?: string[];
+  /** Report a program that is not on PATH as a blocker, before anything is started. */
+  requireProgram?: boolean;
+  /** The most terminals of this class alive at once; a launch over it is refused. */
+  maxLive?: number;
+  /** What the class is called in the refusal message. */
+  workerName?: string;
+  /**
    * How the harness is pointed at StarFleet Command (plan task 85); a class without it cannot
    * be routed. A harness that cannot send a custom header says `taggedByHeader: false`, and
    * its requests are told apart by a key for each task instead.
@@ -256,10 +269,32 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     routing: codexRouting,
     transcripts: codexTranscripts,
   },
+  {
+    // Antigravity's `agy` program (plan task P9.SS1.SH2.T8). The brief is the first message,
+    // given with `-i`; a missing program or a failed sign-in blocks the launch, and the owner's
+    // standing limit is 5 live workers.
+    name: "antigravity",
+    description: "Antigravity (agy)",
+    program: "agy",
+    args: [],
+    modelFlag: "--model",
+    cheapModel: "gemini-3.8-flash-medium",
+    trustPrompts: [],
+    messageFlag: "-i",
+    loginPrompts: [
+      "please sign in",
+      "please log in",
+      "agy auth login",
+      "not logged in",
+    ],
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "Antigravity",
+  },
 ];
 
 export class AdapterError extends HcError {
-  /** `unknown_class`, `exited`, `error` or `not_ready`. */
+  /** `unknown_class`, `exited`, `error`, `not_ready`, `blocked` (a missing program or no sign-in) or `limit`. */
   readonly kind: string;
   constructor(kind: string, message: string) {
     super(message);
@@ -289,6 +324,8 @@ export function buildArgv(
     extraArgs?: readonly string[];
     /** A program path to use in place of the class's own. */
     program?: string;
+    /** The first message, put in the argument list for a class with a `messageFlag`. */
+    message?: string;
   } = {},
 ): string[] {
   return [
@@ -296,6 +333,9 @@ export function buildArgv(
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
     ...(opts.extraArgs ?? []),
+    ...(cls.messageFlag !== undefined && opts.message !== undefined
+      ? [cls.messageFlag, opts.message]
+      : []),
   ];
 }
 
@@ -343,6 +383,8 @@ export interface LaunchOptions {
 export interface LaunchDeps {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Finds a program on PATH (null when absent). Default: Bun.which. */
+  which?: (program: string) => string | null;
 }
 
 export interface Launched {
@@ -427,6 +469,24 @@ export async function launchAgent(
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
   const ops = createTerminalOps(client);
+  if (cls.requireProgram) {
+    const program = opts.program ?? cls.program;
+    if ((deps.which ?? ((p) => Bun.which(p)))(program) === null)
+      throw new AdapterError(
+        "blocked",
+        `the ${program} program was not found on PATH, so ${cls.name} cannot start; install it and sign in (no other class was tried)`,
+      );
+  }
+  if (cls.maxLive !== undefined) {
+    const live = (await listAgents(client)).filter(
+      (a) => a.class === cls.name && a.state !== "exited",
+    ).length;
+    if (live >= cls.maxLive)
+      throw new AdapterError(
+        "limit",
+        `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
+      );
+  }
   const run = await ops.run(buildArgv(cls, opts), {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
@@ -460,6 +520,11 @@ export async function launchAgent(
         );
       // Not idle yet: a trust prompt may be what it is waiting on.
       const screen = (await ops.read(address)).text.toLowerCase();
+      if (cls.loginPrompts?.some((l) => screen.includes(l)))
+        throw new AdapterError(
+          "blocked",
+          `${cls.name} is not signed in (its screen asks for a login); sign in with ${cls.program} and launch again (no other class was tried)`,
+        );
       for (const p of cls.trustPrompts) {
         if (asked.has(p.text) || !screen.includes(p.text.toLowerCase()))
           continue;
@@ -500,7 +565,9 @@ export async function launchAgent(
     terminal,
     answered,
   };
-  if (opts.message !== undefined) {
+  if (opts.message !== undefined && cls.messageFlag !== undefined)
+    launched.message = { started: true };
+  else if (opts.message !== undefined) {
     const sent = await ops.send(address, opts.message);
     launched.message = { started: sent.started ?? null };
   }
