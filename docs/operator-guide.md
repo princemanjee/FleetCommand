@@ -262,6 +262,7 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
   fleetctl report resolved "Using v2 schema" --key schema-choice
   fleetctl report done "Implemented and verified"
   ```
+  Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` and `fleetctl agent ls` (the plan status `review`); it never sets the task done, which needs `fleetctl task accept`.
 - **Hold and answer decisions for the Fleet Admiral:**
   ```sh
   fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --option "JSON" --reasons "Matches ops.toml"

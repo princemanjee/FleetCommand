@@ -50,6 +50,7 @@ import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
   findItem,
   findRepoRoot,
+  moveItem,
   type Plan,
   PlanError,
   type PlanItem,
@@ -303,7 +304,8 @@ export async function dispatchTask(
     });
     berth = got.berth;
     action = got.action;
-    if (got.note !== undefined) warnings.push(got.note);
+    // A berth started from the default branch because the task's Ship is not launched is the
+    // normal case for one task, so it brings no warning.
   } catch (e) {
     if (e instanceof BerthError)
       throw new DispatchError("berth", `no berth for ${item.id}: ${e.message}`);
@@ -468,6 +470,18 @@ export async function dispatchTask(
       warnings.push(`ledger mirror not updated: ${r.mirrorError}`);
   } catch (e) {
     return fail("ledger", e);
+  }
+
+  // The plan shows the task as working. A done task is left done; a plan that cannot be
+  // written is said, not a reason to stop the agent that is already running.
+  try {
+    const current = findItem(requirePlan(repo, popts), item.id);
+    if (current.status !== "done" && current.status !== "doing")
+      await moveItem(repo, item.id, "start", popts);
+  } catch (e) {
+    warnings.push(
+      `the plan does not show ${item.id} as working: ${problem(e)}`,
+    );
   }
 
   return {

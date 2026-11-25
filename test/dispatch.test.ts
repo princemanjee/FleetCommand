@@ -50,7 +50,12 @@ import { createHcClient } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { readLedger } from "../src/ledger.ts";
-import { importPlan, type Plan } from "../src/plan-store.ts";
+import {
+  findItem,
+  importPlan,
+  type Plan,
+  requirePlan,
+} from "../src/plan-store.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 // git, the ledger lock and a private core are all slow on a loaded machine.
@@ -248,6 +253,13 @@ describe("dispatch against a fake core", () => {
     expect(existsSync(r.berth.path)).toBe(true);
     expect(r.berth.branch).toBe(`fleet/cmd/${TASK}`);
     expect(r.warnings).toContain("window warning");
+    // Ticket 28: the task's Ship is not launched, and starting from the default branch is the
+    // normal case, so nothing warns about it.
+    expect(r.warnings.join(" ")).not.toContain("not launched");
+    // Ticket 23: the plan shows the task as working.
+    expect(findItem(requirePlan(repo, { home: base }), TASK).status).toBe(
+      "doing",
+    );
 
     // The harness: an argument list, in the berth, named and labelled.
     const run = core.method("terminal.run")[0]?.params as Record<
