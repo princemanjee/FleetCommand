@@ -2,12 +2,15 @@
 // reports its status by appending one record to its spacedock's event ledger. Run from a
 // Commander berth (a git worktree under `.fleet/spacedock/`); the spacedock is found with git.
 // Standard library only.
+
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { BERTH_PREFIX } from "./berth.ts";
+import { REA_REPORT_DIR } from "./brief.ts";
+import { type DecisionOption, optionsProblem } from "./decision-options.ts";
 import {
-  appendEvent,
   type AppendResult,
+  appendEvent,
   type LedgerOptions,
 } from "./ledger.ts";
 import {
@@ -16,9 +19,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
-import { REA_REPORT_DIR } from "./brief.ts";
 import { findItem, markReady, readPlan } from "./plan-store.ts";
-import { readdirSync } from "node:fs";
 
 export const REPORT_KIND = "ship.report";
 
@@ -52,6 +53,9 @@ export interface ReportInput {
   state: string;
   line: string;
   key?: string;
+  /** A needs-decision report's options (ticket 37a), and whether the answer may take several. */
+  options?: DecisionOption[];
+  multi?: boolean;
 }
 
 export interface ReportOptions extends LedgerOptions {
@@ -90,6 +94,12 @@ export function validateReport(input: ReportInput): void {
     );
   if (state === RESOLVED && key === undefined)
     throw new ReportError("resolved needs --key naming the record it closes");
+  if (input.options !== undefined) {
+    if (state !== "needs-decision")
+      throw new ReportError("options go only with a needs-decision report");
+    const problem = optionsProblem(input.options);
+    if (problem !== undefined) throw new ReportError(problem);
+  }
 }
 
 function git(cwd: string, args: string[]): string | undefined {
@@ -186,6 +196,10 @@ export async function report(
     line: input.line,
   };
   if (input.key !== undefined) data.key = input.key;
+  if (input.options !== undefined) {
+    data.options = input.options;
+    data.multi = input.multi === true;
+  }
   if (input.state === RESOLVED) data.status = "resolved";
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";

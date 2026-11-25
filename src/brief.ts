@@ -9,24 +9,24 @@ import { existsSync } from "node:fs";
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import { repoName } from "./fleet-home.ts";
+import type { LedgerOptions } from "./ledger.ts";
+import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import {
+  article,
+  findItem,
+  findRepoRoot,
+  type Plan,
+  PlanError,
+  type PlanItem,
+  requirePlan,
+} from "./plan-store.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
   recordSitrep,
   type SitrepFetch,
 } from "./sitrep.ts";
-import { repoName } from "./fleet-home.ts";
-import { type LedgerOptions } from "./ledger.ts";
-import { joinPath, toForwardSlashes, type Platform } from "./paths.ts";
-import {
-  article,
-  findItem,
-  findRepoRoot,
-  PlanError,
-  type Plan,
-  type PlanItem,
-  requirePlan,
-} from "./plan-store.ts";
 
 /** The kinds of brief: a task that builds, and a task that scouts. */
 export const BRIEF_KINDS = ["build", "scout"] as const;
@@ -46,7 +46,8 @@ export const BRIEF_TEMPLATES = {
   },
   reporting: [
     'fleetctl report working "what you are doing"',
-    'fleetctl report needs-decision "the question" --key <slug>',
+    'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]',
+    "  A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.",
     'fleetctl report blocked "what is stuck" --key <slug>',
     'fleetctl report paused "what you are waiting for"',
     'fleetctl report resolved "what closed it" --key <slug>',
