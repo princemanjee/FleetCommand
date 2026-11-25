@@ -20,7 +20,7 @@
 //
 // The core keeps its terminals, with their labels, across a restart: the program in each is
 // gone and the terminal shows as finished. `rebuildTaskMap` reads those labels, the ledger
-// and the berths and says, per Task, whether its Commander is live or lost.
+// and the berths and says, per Task, whether its agent is running, stopped responding or left over.
 // Standard library only.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { closeAgent } from "./adapters.ts";
@@ -160,12 +160,12 @@ export interface MapTerminal {
 }
 
 export type TaskState =
-  /** A terminal labelled with the Task is live. */
-  | "live"
-  /** Dispatched and not torn down, but no live terminal: the Commander is gone. */
-  | "lost"
-  /** A terminal or berth for a Task the ledger has no open dispatch for. */
-  | "orphan";
+  /** A terminal labelled with the Task is live: its agent is running. */
+  | "running"
+  /** Dispatched and not torn down, but no live terminal: the agent stopped responding. */
+  | "stopped responding"
+  /** A terminal or isolated copy left over for a Task the ledger has no open dispatch for. */
+  | "left over";
 
 export interface TaskRow {
   task: string;
@@ -316,7 +316,11 @@ export async function rebuildTaskMap(
     // A berth that is free is returned for reuse, not held by a Task.
     if (terminals.length === 0 && berth?.state === "free" && !open) continue;
     const live = terminals.some((t) => t.state === "live");
-    const state: TaskState = live ? "live" : open ? "lost" : "orphan";
+    const state: TaskState = live
+      ? "running"
+      : open
+        ? "stopped responding"
+        : "left over";
     const status = lastStatus(history.reports);
     const dispatched = history.dispatch;
     const ship = dispatched?.data?.ship;
@@ -345,11 +349,11 @@ export async function rebuildTaskMap(
           ? null
           : { state: status.state, line: status.line, ts: status.ts },
       next:
-        state === "live"
+        state === "running"
           ? `fleetctl teardown ${task} when it has reported done`
           : status?.state === "done"
             ? `fleetctl teardown ${task}`
-            : `fleetctl teardown ${task} --force (the Commander is gone and never reported done), or dispatch it again after that`,
+            : `fleetctl teardown ${task} --force (the agent is gone and never reported done), or dispatch it again after that`,
     });
   }
   return rows.sort((a, b) => a.task.localeCompare(b.task));

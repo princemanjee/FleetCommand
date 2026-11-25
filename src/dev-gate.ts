@@ -134,6 +134,8 @@ export function standInClass(): ShipClass {
 
 export interface GateCore {
   env: Record<string, string | undefined>;
+  /** Stop the core and start it again on its own state: its terminals come back finished. */
+  restart(): void;
   stop(): void;
 }
 
@@ -187,7 +189,21 @@ export function startCore(hc: string, fleetHome: string): GateCore {
       "the private core did not keep its state in its own folder",
     );
   }
-  return { env, stop };
+  const restart = (): void => {
+    for (const verb of ["stop", "start"]) {
+      const r = spawnSync(hc, ["server", verb], {
+        env,
+        windowsHide: true,
+        timeout: 60_000,
+        encoding: "utf8",
+      });
+      if (r.status !== 0)
+        throw new Error(
+          `cannot ${verb} the private core: ${(r.stderr || r.stdout || String(r.error)).trim()}`,
+        );
+    }
+  };
+  return { env, restart, stop };
 }
 
 // ---------------------------------------------------------------------------
@@ -650,6 +666,40 @@ export async function runGate(o: GateOptions): Promise<number> {
           fleetctl(["report", "done", "gate run finished"], berthPath),
           "fleetctl report",
         );
+      },
+    );
+
+    await step(
+      "restart",
+      "after a restart of the private herdr-core, fleetctl recover names the task as stopped responding, with the next command to run",
+      () => {
+        type Row = { task: string; state: string; next: string };
+        const rows = (): Row[] =>
+          json(
+            must(fleetctl(["recover", "--json"]), "fleetctl recover"),
+            "recover",
+          ) as Row[];
+        const before = rows().find((r) => r.task === TASK);
+        if (before?.state !== "running")
+          throw new Error(
+            `before the restart recover says ${before?.state ?? "nothing"}, not running`,
+          );
+        session?.close();
+        session = undefined;
+        (core as GateCore).restart();
+        const after = rows();
+        const row = after.find((r) => r.task === TASK);
+        if (after.length !== 1 || row?.state !== "stopped responding")
+          throw new Error(
+            `after the restart recover says ${JSON.stringify(after.map((r) => [r.task, r.state]))}`,
+          );
+        if (!row.next.includes(`fleetctl `))
+          throw new Error(`no next command: ${row.next}`);
+        const table = must(fleetctl(["recover"]), "fleetctl recover").out;
+        if (!table.includes("stopped responding") || !table.includes(row.next))
+          throw new Error(
+            `the table does not show the state and the next command: ${firstLine(table)}`,
+          );
       },
     );
 
