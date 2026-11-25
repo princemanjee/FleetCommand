@@ -69,8 +69,7 @@ function parse(args: string[]): Parsed | string {
 }
 
 function mapLines(rows: TaskRow[]): string[] {
-  if (rows.length === 0)
-    return ["no tasks with a terminal, a berth or an open dispatch"];
+  if (rows.length === 0) return ["nothing to recover"];
   const head = ["TASK", "STATE", "TERMINAL", "BERTH", "LAST REPORT"];
   const body = rows.map((r) => [
     r.task,

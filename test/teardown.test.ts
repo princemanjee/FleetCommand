@@ -651,6 +651,7 @@ describe("fleetctl teardown and recover (fake session)", () => {
     getBerth(repo, TASK, { home: base });
     const empty = await run("recover", ["--repo", join(base, "repo0")]);
     expect(empty.code).toBe(0);
+    expect(empty.out).toEqual(["nothing to recover"]);
     const table = await run("recover", ["--repo", repo], fakeCore([term()]));
     expect(table.out[0]).toMatch(
       /^TASK\s+STATE\s+TERMINAL\s+BERTH\s+LAST REPORT/,
@@ -663,6 +664,84 @@ describe("fleetctl teardown and recover (fake session)", () => {
       fakeCore([term()]),
     );
     expect(JSON.parse(json.out.join("\n"))[0]).toMatchObject({ task: TASK });
+  });
+
+  test("recover leaves out tasks with neither a terminal nor an isolated copy (ticket 31)", async () => {
+    const repo = await sampleRepo();
+    const { appendEvent } = await import("../src/ledger.ts");
+    await appendEvent(
+      repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: { task: TASK, ship: "P1.SS1.SH2", terminal: "t1" },
+      },
+      LEDGER,
+    );
+    // Task has an open dispatch in the ledger, but no terminal and no berth.
+    const core = fakeCore([]);
+    const rows = await rebuildTaskMap(core.client, repo, OPTS);
+    expect(rows).toEqual([]);
+
+    // Also a task whose berth is returned (free) and has no terminal.
+    getBerth(repo, "X1", { home: base });
+    await appendEvent(
+      repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: { task: "X1", terminal: "t2" },
+      },
+      LEDGER,
+    );
+    const { returnBerth } = await import("../src/berth.ts");
+    returnBerth(repo, "X1", { home: base });
+    const rowsWithFree = await rebuildTaskMap(core.client, repo, OPTS);
+    expect(rowsWithFree).toEqual([]);
+
+    // In a repo where every agent has been cleaned up, recover says there is nothing to recover.
+    const res = await run("recover", ["--repo", repo], core);
+    expect(res.code).toBe(0);
+    expect(res.out).toEqual(["nothing to recover"]);
+  });
+
+  test("recover lists tasks with a running, stopped or left-over agent as before (ticket 31)", async () => {
+    const repo = await sampleRepo();
+    const { berth } = getBerth(repo, TASK, { home: base });
+    const { appendEvent } = await import("../src/ledger.ts");
+    await appendEvent(
+      repo,
+      {
+        kind: DISPATCH_EVENT,
+        data: { task: TASK, ship: "P1.SS1.SH2", terminal: "t1" },
+      },
+      LEDGER,
+    );
+    // 1. Running: live terminal
+    const liveCore = fakeCore([term({ cwd: berth.path, state: "live" })]);
+    const liveRows = await rebuildTaskMap(liveCore.client, repo, OPTS);
+    expect(liveRows.map((r) => [r.task, r.state])).toEqual([[TASK, "running"]]);
+
+    // 2. Stopped: open dispatch with finished terminal or berth
+    const stoppedCore = fakeCore([
+      term({ cwd: berth.path, state: "finished", reason: "server_stop" }),
+    ]);
+    const stoppedRows = await rebuildTaskMap(stoppedCore.client, repo, OPTS);
+    expect(stoppedRows.map((r) => [r.task, r.state])).toEqual([
+      [TASK, "stopped responding"],
+    ]);
+
+    // 3. Left-over: terminal or berth left over without open dispatch
+    const leftoverCore = fakeCore([
+      term({
+        address: "t2",
+        cwd: join(berth.path, "..", "cmd-X9"),
+        labels: { "fleet.task": "X9" },
+        state: "finished",
+      }),
+    ]);
+    const leftoverRows = await rebuildTaskMap(leftoverCore.client, repo, OPTS);
+    expect(
+      leftoverRows.some((r) => r.task === "X9" && r.state === "left over"),
+    ).toBe(true);
   });
 });
 
