@@ -1254,3 +1254,10 @@ Plan task 164: the controls the button round (t156) left broken.
 - Already fixed on main before this task, with the cause named in the t156 report: the blank Overview from `go:project:<name>`, the unfinished Secret save, the Remove that left the terminal running, the Approve/Reject buttons under answered questions, the Bridge appearance and colours, and the cut-off board columns. Nothing further was changed for them.
 
 Still needs a look in the real app (the harness cannot see the screens): New Task's Repo, Agent and sprint dropdowns filling in on a slow machine list; Assign Task on an agent page and Reassign on a task panel (the assignee shows as the task's agent); Edit Secret ticking the repos a secret is shared with and unticking one; the Share with menu on a secret.
+
+## The whole suite on Windows in one run (ticket 33)
+
+`bun run test` runs every file in one Bun process and finishes with totals on Windows. Two things made it look broken there, and neither is skipped or deleted:
+
+- A failure that depended on file order. `test/colors.test.ts` restored its environment with `process.env = saved`. On Windows, giving `process.env` a new object cuts it off from the real environment, so a later test that set `TEMP`/`TMP` (`test/copies-outside-repos.test.ts`, "a temp folder that is itself inside a repository fails") no longer changed what `os.tmpdir()` returned and passed or failed depending on which file ran before it. The test now restores the variables in place. Rule for tests: change `process.env` keys, never assign a new object to it.
+- Bun itself crashing (a segmentation fault) part way through a long run on one machine. Bun 1.4.2 did not crash in two complete runs here (1442 tests, about 11 minutes), so the trigger could not be reproduced. Tests that start the Herdr app or `hc` can take longer than Bun's default 5 s under load, which is why `bun run test` uses `--timeout 120000`. If the runner crashes again, run the files before `test/inbox.test.ts`, then that file, then the rest one file at a time, and note which file it was.

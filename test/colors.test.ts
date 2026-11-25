@@ -439,7 +439,11 @@ describe("fleetctl colors setting", () => {
       ).toBe(1);
       expect(errFlag.join(" ")).toContain(COLORS_USAGE);
     } finally {
-      process.env = saved;
+      // Restore in place: assigning a new object to process.env cuts the link to the real
+      // environment on Windows, so a later test setting TEMP no longer reached os.tmpdir().
+      for (const key of Object.keys(process.env))
+        if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
     }
   });
 });
