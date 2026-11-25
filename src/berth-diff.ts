@@ -158,7 +158,7 @@ export function berthDiff(
       .status !== 0
   )
     throw new BerthError(
-      `no berth and no branch ${own} for ${task}; fleetctl dispatch ${task} gives it one`,
+      `There is no branch for ${task} yet (no berth and no branch ${own}), so there is nothing to review; fleetctl dispatch ${task} gives it one`,
     );
   const target = defaultBase(root);
   const base = git(dir, ["merge-base", target, tip]).trim();
@@ -279,4 +279,51 @@ export function berthDiff(
     dirty: status.length,
     files,
   };
+}
+
+export interface ReviewCommit {
+  hash: string;
+  subject: string;
+}
+
+/** The commits the task branch holds that the default branch does not, oldest first. Reads only. */
+export function berthCommits(repo: string, d: BerthDiff): ReviewCommit[] {
+  const dir = d.pruned ? repo : d.path;
+  const tip = d.pruned ? `refs/heads/${d.branch}` : "HEAD";
+  return git(dir, [
+    "log",
+    "--reverse",
+    "--format=%h%x09%s",
+    `${d.target}..${tip}`,
+  ])
+    .split("\n")
+    .filter(Boolean)
+    .map((l): ReviewCommit => {
+      const [hash = "", ...rest] = l.split("\t");
+      return { hash, subject: rest.join("\t") };
+    });
+}
+
+/** The plain-words review of a task's branch: its commits, then its changes against the default branch. */
+export function reviewText(d: BerthDiff, commits: ReviewCommit[]): string[] {
+  if (d.ahead === 0 && d.files.length === 0)
+    return [
+      `Nothing to review: ${d.task} has no commits and no changes against ${d.target} yet.`,
+    ];
+  const out = [
+    `${d.task}: ${d.branch} against ${d.target} (${d.base}), ${d.ahead} ahead, ${d.behind} behind, ${d.dirty} uncommitted`,
+    "",
+    `Commits (${commits.length}):`,
+    ...(commits.length === 0
+      ? ["  none yet; only uncommitted changes"]
+      : commits.map((c) => `  ${c.hash} ${c.subject}`)),
+    "",
+    `Changes (${d.files.length} file${d.files.length === 1 ? "" : "s"}):`,
+  ];
+  for (const f of d.files) {
+    out.push(`${f.status}\t+${f.additions}\t-${f.deletions}\t${f.path}`);
+    if (f.diff !== "") out.push(...f.diff.split("\n"));
+    if (f.truncated) out.push("(cut short; use --file to see all of it)");
+  }
+  return out;
 }

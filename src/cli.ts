@@ -85,6 +85,7 @@ export const HELP_LINES: readonly string[] = [
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
   "  report <state> <line>       Report status from inside an agent's copy",
+  "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
