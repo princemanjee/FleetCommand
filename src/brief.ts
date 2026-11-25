@@ -67,6 +67,20 @@ export const BRIEF_TEMPLATES = {
   },
 } as const;
 
+/**
+ * The REA task's brief wording (REA ticket 04). The owner's words go in as written and
+ * nothing is added about what the worker may or may not study (docs/adr/0001).
+ */
+export const REA_REPORT_SECTIONS = [
+  "Summary",
+  "How it works",
+  "Where it lives",
+  "Evidence",
+  "Confidence",
+  "Suggested follow-up tasks",
+] as const;
+export const REA_REPORT_DIR = ".scratch/assimilations";
+
 export interface BriefInput {
   kind: BriefKind;
   /** The whole plan: the brief looks the task's dependencies up in it. */
@@ -109,6 +123,15 @@ function dependenciesOf(plan: Plan, item: PlanItem): string {
     .join("; ");
 }
 
+function reaDone(id: string): string[] {
+  return [
+    "Change no code. Write only the findings report, at " +
+      `${REA_REPORT_DIR}/${id.toLowerCase()}/report.md, with these sections in this order: ${REA_REPORT_SECTIONS.join(", ")}.`,
+    "Commit the report on the berth's branch.",
+    "Report done with a line that says what you found, once the report exists.",
+  ];
+}
+
 /**
  * Render the brief. Pure: the output depends only on the stored data, so the same input
  * gives byte-identical text on Windows and on macOS (plan task 43).
@@ -116,6 +139,7 @@ function dependenciesOf(plan: Plan, item: PlanItem): string {
 export function renderBrief(input: BriefInput): string {
   const { kind, plan, item, charter } = input;
   requireBriefTask(item);
+  const rea = item.kind === "rea";
   const budget =
     charter.ship.default_budget_usd === undefined
       ? "none"
@@ -124,13 +148,17 @@ export function renderBrief(input: BriefInput): string {
     `Commander's brief: ${item.id} (${kind})`,
     "",
     "Task",
-    `  ${BRIEF_TEMPLATES.aim[kind]}`,
+    `  ${rea ? "You are to study a program with REA's tools and write up what you find; the work ships from your berth." : BRIEF_TEMPLATES.aim[kind]}`,
     `  id: ${item.id}`,
     `  title: ${item.title}`,
     `  priority: ${item.priority ?? "normal"}`,
     `  status: ${item.status}`,
     `  depends on: ${dependenciesOf(plan, item)}`,
   ];
+  if (rea) {
+    if (item.program !== undefined) lines.push(`  program: ${item.program}`);
+    if (item.feature !== undefined) lines.push(`  feature: ${item.feature}`);
+  }
   if (item.desc !== "") lines.push(`  ${item.desc}`);
   lines.push(
     "",
@@ -146,7 +174,8 @@ export function renderBrief(input: BriefInput): string {
   );
   for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
-  for (const l of BRIEF_TEMPLATES.done[kind]) lines.push(`  ${l}`);
+  for (const l of rea ? reaDone(item.id) : BRIEF_TEMPLATES.done[kind])
+    lines.push(`  ${l}`);
   const text = `${lines.join("\n")}\n`;
   return input.sitrep === undefined ? text : insertSitrep(text, input.sitrep);
 }

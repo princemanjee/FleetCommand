@@ -139,6 +139,15 @@ export function reaStatus(
   };
 }
 
+/** The MCP server a REA task's worker is given, per launch (REA ticket 04). */
+export const REA_MCP_SERVER = { name: "rea", command: "rea", args: ["mcp"] };
+
+/** Why a REA task cannot start on this machine, in plain words; empty when it can. */
+export function reaStartProblems(s: ReaStatus): string[] {
+  if (s.installed !== null && s.mcp === "answers") return [];
+  return s.problems.length > 0 ? s.problems : ["REA is not working"];
+}
+
 /** The lines doctor prints for the REA section. */
 export function reaLines(s: ReaStatus): string[] {
   const lines = [
