@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [ ] One command shows the task branch's commits and its diff against main
 - [ ] Running it changes nothing in the repo or the isolated copy
