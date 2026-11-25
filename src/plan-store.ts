@@ -795,22 +795,96 @@ export interface NewItem {
   assignee?: string;
 }
 
+/** Titles of the default epic, feature and sprint a task without a parent goes into. */
+export const DEFAULT_TITLES = {
+  epic: "Default epic",
+  feature: "Default feature",
+  sprint: "Default sprint",
+} as const;
+
+/** What `level`'s parent must be and how to list those, for an error about a wrong parent. */
+function parentRule(level: Level): string {
+  const want = LEVELS[LEVELS.indexOf(level) - 1] as Level;
+  return `${article(level)} ${level}'s parent must be ${article(want)} ${want}; list them with fleetctl plan list --level ${want}`;
+}
+
+/**
+ * The id of the default sprint (under the default feature and epic), found by its titles.
+ * Whatever of it is not there yet is made and appended to `made`.
+ */
+function defaultSprint(plan: Plan, made: PlanItem[], now: string): string {
+  let items = plan.items;
+  let parent: string | null = null;
+  for (const level of ["epic", "feature", "sprint"] as const) {
+    let id = items.find(
+      (i) =>
+        i.level === level &&
+        i.parent === parent &&
+        i.title === DEFAULT_TITLES[level],
+    )?.id;
+    if (id === undefined) {
+      id = nextId({ ...plan, items }, level, parent);
+      const item: PlanItem = {
+        id,
+        level,
+        parent,
+        title: DEFAULT_TITLES[level],
+        status: "backlog",
+        desc: "",
+        created: now,
+      };
+      made.push(item);
+      items = [...items, item];
+    }
+    parent = id;
+  }
+  return parent as string;
+}
+
+export interface AddOptions extends PlanOptions {
+  /** The plan to start from when the repository has none yet (default: refuse). */
+  newPlan?: Plan;
+  /** A task without a parent goes into the default sprint, made when first needed. */
+  defaultSprint?: boolean;
+}
+
 /** Add one item at the end of the plan; returns it. */
 export async function addItem(
   root: string,
   input: NewItem,
-  o: PlanOptions = {},
+  o: AddOptions = {},
 ): Promise<PlanItem> {
-  return updatePlan(root, o, (current) => {
-    if (current === undefined)
+  return updatePlan(root, o, (stored) => {
+    const start = stored ?? o.newPlan;
+    if (start === undefined)
       throw new PlanError(
         "no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>",
       );
-    const parent = input.parent ?? null;
+    const now = (o.planNow?.() ?? new Date()).toISOString();
+    const made: PlanItem[] = [];
+    let parent = input.parent ?? null;
     if (input.level === "epic" && parent !== null)
       throw new PlanError("an epic has no parent");
-    if (input.level !== "epic" && parent === null)
-      throw new PlanError(`a ${input.level} needs a parent`);
+    if (input.level === "task" && parent === null && o.defaultSprint)
+      parent = defaultSprint(start, made, now);
+    if (input.level !== "epic") {
+      if (parent === null)
+        throw new PlanError(
+          `${article(input.level)} ${input.level} needs a parent: ${parentRule(input.level)}`,
+        );
+    }
+    const current: Plan = { ...start, items: [...start.items, ...made] };
+    if (parent !== null) {
+      const p = current.items.find((i) => i.id === parent);
+      if (p === undefined)
+        throw new PlanError(
+          `no such item ${parent}: ${parentRule(input.level)}`,
+        );
+      if (p.level !== LEVELS[LEVELS.indexOf(input.level) - 1])
+        throw new PlanError(
+          `${parent} is ${article(p.level)} ${p.level}, and ${parentRule(input.level)}`,
+        );
+    }
     if (/[\r\n]/.test(input.title))
       throw new PlanError("the title must be a single line");
     if (
@@ -825,7 +899,7 @@ export async function addItem(
       title: input.title,
       status: input.status ?? "backlog",
       desc: input.desc ?? "",
-      created: (o.planNow?.() ?? new Date()).toISOString(),
+      created: now,
     };
     if (item.status === "doing") item.started = item.created;
     if (item.status === "done") item.completed = item.created;
