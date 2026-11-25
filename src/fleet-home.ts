@@ -6,11 +6,12 @@
 import {
   existsSync,
   mkdirSync,
+  realpathSync,
   readFileSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { homedir, hostname } from "node:os";
+import { homedir, hostname, tmpdir } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { toPortable } from "./portable-path.ts";
 import { sectorOf } from "./verify-sectors.ts";
@@ -227,6 +228,8 @@ export function writeSpacedockRegistry(
 }
 
 export interface RegisterSpacedockOptions extends FleetHomeOptions {
+  /** The folders that count as temporary; default: the system's. For tests. */
+  tempRoots?: string[];
   spacedock: {
     name: string;
     path: string;
@@ -235,6 +238,8 @@ export interface RegisterSpacedockOptions extends FleetHomeOptions {
 
 export interface RegisterResult {
   registered: boolean;
+  /** True when the repository was left out of the registry because it is scratch (see `isScratchInRealHome`). */
+  scratch?: boolean;
   entry: SpacedockEntry;
   homeDir: string;
 }
@@ -247,14 +252,59 @@ export function repoName(root: string, platform?: Platform): string {
   return parts[parts.length - 1] ?? "spacedock";
 }
 
+function systemTempRoots(): string[] {
+  const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp"];
+  for (const r of [...roots]) {
+    try {
+      roots.push(realpathSync(r));
+    } catch {
+      // not there on this machine
+    }
+  }
+  return roots;
+}
+
+/**
+ * True when `path` is a scratch folder (under the system's temporary folder) and the fleet home
+ * is the real one, that is, neither `fleetHome` nor FLEET_HOME names one. A scratch repository
+ * is never registered in the real fleet: its folder is soon gone and the registry would list
+ * it as missing for good. A run that names its own fleet home (the tests, the dev gates) is
+ * unaffected.
+ */
+export function isScratchInRealHome(
+  path: string,
+  opts: FleetHomeOptions & { tempRoots?: string[] } = {},
+): boolean {
+  const env = opts.env ?? process.env;
+  if (opts.fleetHome !== undefined && opts.fleetHome.trim() !== "")
+    return false;
+  const named = env[FLEET_HOME_ENV];
+  if (named !== undefined && named.trim() !== "") return false;
+  const norm = (s: string): string =>
+    s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+  const target = norm(path);
+  return (opts.tempRoots ?? systemTempRoots()).some((r) => {
+    const root = norm(r);
+    return root !== "" && (target === root || target.startsWith(`${root}/`));
+  });
+}
+
 export function registerSpacedock(
   opts: RegisterSpacedockOptions,
 ): RegisterResult {
-  const { homeDir } = ensureFleetHome(opts);
   // Registry entries are real paths on this machine, so normalise them with the
   // running platform, not the simulated one.
   const p = { platform: process.platform as Platform, home: opts.home };
   const normalizedPath = normalizePath(opts.spacedock.path, p);
+  if (isScratchInRealHome(normalizedPath, opts)) {
+    return {
+      registered: false,
+      scratch: true,
+      entry: { name: opts.spacedock.name, path: normalizedPath },
+      homeDir: getFleetHome(opts),
+    };
+  }
+  const { homeDir } = ensureFleetHome(opts);
 
   const entries = readSpacedockRegistry(homeDir);
   const existing = entries.find(
@@ -274,6 +324,17 @@ export function registerSpacedock(
   return { registered: true, entry, homeDir };
 }
 
+function portableOrPath(
+  path: string,
+  o: { home?: string; fleetHome: string },
+): string {
+  try {
+    return toPortable(path, o);
+  } catch {
+    return path;
+  }
+}
+
 export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
   const homeDir = getFleetHome(opts);
   const entries = readSpacedockRegistry(homeDir);
@@ -281,9 +342,11 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
   const p = { platform: process.platform as Platform, home: opts.home };
 
   return entries.map((e) => {
-    const norm = normalizePath(e.path, p);
+    // A path that cannot be read is a folder that is gone, never a reason to stop the list.
+    let norm = String(e.path);
     let isDir = false;
     try {
+      norm = normalizePath(e.path, p);
       isDir = existsSync(norm) && statSync(norm).isDirectory();
     } catch {
       isDir = false;
@@ -292,7 +355,7 @@ export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
       name: e.name,
       path: norm,
       // The same folder as every machine writes it (src/portable-path.ts).
-      portable: toPortable(norm, { home: opts.home, fleetHome: homeDir }),
+      portable: portableOrPath(norm, { home: opts.home, fleetHome: homeDir }),
       registered_at: e.registered_at,
       ...(e.desc !== undefined ? { desc: e.desc } : {}),
       ...(e.status !== undefined ? { status: e.status } : {}),
