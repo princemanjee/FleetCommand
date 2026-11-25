@@ -1,6 +1,9 @@
 // Agent map (full-width view, shared("mp.view") = { kind: "map" }): every agent of every project as a ship
 // on a Starfleet sector map. Where a ship sits says what it is doing (semantic zones):
 //   Neutral Zone = working · Federation Space = waiting for your orders · Ion Nebula = blocked · Spacedock = finished · Mothball Yard = stood down.
+// A sixth sector, REA (the Borg cube), is kept for a feature still to come: no ship goes there yet.
+// Agents are Federation ships, fighters Klingon ships; blocked tasks are Dominion and Romulan ships, work items held for
+// the owner Romulan, Klingon, Cardassian and Breen ones.
 // The map holds still: every ship is drawn at its slot, worked out on each draw from the map's size, its zoom and the
 // ships alone (no animation, no wandering, no random place), so the same fleet always lands in the same place and a
 // ship only moves when its state, the fleet or the window changes. Click a ship: a card shows its task, a mini
@@ -36,10 +39,11 @@ export const ZONES = {
   working: { place: "Neutral Zone", meaning: "Working (battle)", color: OK, rect: [0.61, 0.09, 0.965, 0.47], sign: [0.75, 0.06] },
   waiting: { place: "Federation Space", meaning: "Waiting for your orders", color: WARN, rect: [0.035, 0.60, 0.43, 0.965], sign: [0.22, 0.555] },
   blocked: { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD, rect: [0.61, 0.60, 0.965, 0.965], sign: [0.77, 0.555] },
-  review: { place: "Spacedock", meaning: "Docked · finished", color: INFO, rect: [0.435, 0.09, 0.605, 0.965], sign: [0.52, 0.06] },
+  review: { place: "Spacedock", meaning: "Docked · finished", color: INFO, rect: [0.435, 0.09, 0.605, 0.47], sign: [0.52, 0.06] },
   idle: { place: "Mothball Yard", meaning: "Stood down", color: IDLE_C, rect: [0.035, 0.09, 0.43, 0.47], sign: [0.22, 0.06] },
+  rea: { place: "REA", meaning: "Planned · coming later", color: "#5fbf7a", rect: [0.435, 0.60, 0.605, 0.965], sign: [0.52, 0.555], later: true },
 };
-const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle"];
+const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle", "rea"];
 export const STATE_EN = { working: "Working", waiting: "Waiting for your orders", blocked: "Blocked · waits on you", review: "Finished (docked)", idle: "Idle", stopped: "Stood down", gone: "Past ship" };
 const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80" };
 const RANK = { waiting: 0, blocked: 1, working: 2, review: 3, idle: 4, stopped: 5 };
@@ -167,8 +171,12 @@ export function geo(shrink = 1) {
   const g = Math.round(clamp((iw / IW) * 40 * shrink, 20, 72));
   return { W, H, iw, ih, ox, oy, g, gh: Math.round(g * 1.225), lw: Math.round(clamp(g * 2.1, 80, 150)) };
 }
-const shipNo = (name) => [...String(name)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 4;
-const ghostImg = (name, sleepy) => `mods/${MOD}/icons/ships/ship-${shipNo(name)}-${sleepy ? "sleep" : "awake"}.png`;
+const shipNo = (name, n = 4) => [...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
+// An agent is a Federation ship, a fighter a Klingon one; the same name always gets the same ship.
+const isFighter = (a) => /fighter/i.test(String(a?.role ?? ""));
+const ghostImg = (a, sleepy) => `mods/${MOD}/icons/ships/${isFighter(a) ? "kli" : "fed"}-${shipNo(a?.name)}-${sleepy ? "sleep" : "awake"}.png`;
+// A blocked target: a task is a Dominion or Romulan warship, a work item held for the owner a smaller raider.
+const targetImg = (key, item) => `mods/${MOD}/icons/ships/${item ? `item-${shipNo(key, 5)}` : `task-${shipNo(key, 3)}`}.png`;
 const alpha = (c, a) => (typeof c === "string" && c.length === 7 ? `${c}${a}` : c);
 // Pointer positions arrive in window units, the map is drawn in units scaled by the app zoom.
 export const appZoom = () => { try { return Number(settings()?.zoom) || 1; } catch { return 1; } };
@@ -380,7 +388,7 @@ function ghostEl(t, G, f, dropOn) {
       .border_2().border_color(dropOn ? "#ffffff" : t.accent)))
     .child(div().absolute().left(0).top(0).w(g).h(gh)
       .when(sleepy, (e) => e.opacity(0.6))
-      .child(image(ghostImg(f.a.name, sleepy)).w(g).h(gh)))
+      .child(image(ghostImg(f.a, sleepy)).w(g).h(gh)))
     .when(Boolean(req), (e) => e.child(h_flex().absolute().top(gh + 20).left(Math.round((g - labelW) / 2)).w(labelW).justify_center()
       .child(div().h(15).px(T.sp.sm).rounded(T.r.chip).bg(req.state === "refused" ? alpha(BAD, "dd") : alpha(INFO, "dd")).text_size(T.text.micro).text_color("#ffffff").child(reqTxt))))
     .when(f.state === "waiting", (e) => e.child(bubble("!", WARN)))
@@ -396,6 +404,14 @@ function ghostEl(t, G, f, dropOn) {
         .child([f.tool, f.state === "review" ? `✓ ${String(f.why).replace(/^finished /, "")}` : f.state === "waiting" ? "waiting for orders" : f.state === "stopped" ? "no terminal" : null].filter(Boolean).join(" · ")))));
   return el;
 }
+// REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
+function reaSector(G) {
+  const [x0, y0, x1, y1] = ZONES.rea.rect;
+  const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih, s = Math.round(Math.min(w, h) * 0.8);
+  return div().id("mp-map-rea").absolute().left(Math.round(G.ox + x0 * G.iw + (w - s) / 2)).top(Math.round(G.oy + y0 * G.ih + (h - s) / 2)).w(s).h(s)
+    .opacity(0.85).tooltip("REA: planned, coming later.\nNo ship goes here yet.")
+    .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s));
+}
 function signs(t, G, counts, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
     const n = z === "blocked" ? (counts.blockedTasks ?? 0) : counts[z] ?? 0;
@@ -405,7 +421,7 @@ function signs(t, G, counts, dropZone) {
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 90).top(y - 11).w(180).justify_center()
       .child(h_flex().h(22).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(hot ? alpha(Z.color, "ee") : "#0d1410d0")
         .border_1().border_color(hot ? "#ffffff" : alpha(Z.color, "aa"))
-        .tooltip(`${Z.place}: ${Z.meaning.toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : ""}`)
+        .tooltip(`${Z.place}: ${Z.meaning.toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : z === "rea" ? "\nNo ship goes here yet" : ""}`)
         .when(z === "blocked", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click((_e, cx) => { S.blList = !S.blList; cx.notify(); }))
         .child(div().flex_none().size(T.dot).rounded_full().bg(hot ? "#ffffff" : Z.color))
         .child(div().text_size(T.text.xs).font_medium().text_color("#eef3ee").child(Z.place))
@@ -547,7 +563,7 @@ export function blockedObjects(t, G, list) {
       .child(div().relative().w(s).h(sh)
         .child(div().absolute().left(-Math.round(s * 0.18)).top(Math.round(sh * 0.58)).w(Math.round(s * 1.36)).h(Math.round(s * 0.44)).rounded_full()
           .bg(alpha(BAD, "99")).border_2().border_color("#ff8a80").loop("opacity", { from: 0.6, to: 1, period: 1100 }))
-        .child(div().absolute().left(0).top(0).w(s).h(sh).opacity(0.78).child(image(ghostImg(`blocked:${it.x.id}`, true)).w(s).h(sh)))
+        .child(div().absolute().left(0).top(0).w(s).h(sh).opacity(0.78).child(image(targetImg(`${it.p.slug}:${it.x.id}`, it.x.hold != null)).w(s).h(sh)))
         .child(h_flex().absolute().top(Math.round(sh * 0.3)).left(Math.round(s * 0.82)).size(Math.round(clamp(s * 0.38, 13, 20))).rounded_full().items_center().justify_center()
           .bg(BAD).border_1().border_color("#2a1210").text_size(T.text.xs).font_semibold().text_color("#ffffff").child("!")))
       .child(v_flex().max_w(lw).mt(2).px(T.sp.sm).rounded(T.r.chip).bg("#1c0d0ee8").border_1().border_color(alpha(BAD, "cc")).items_center()
@@ -637,7 +653,7 @@ function card(t, G, f) {
     .on_size_change((size, cx) => { const h = size.height / appZoom(); if (Math.abs(h - S.cardH) > 4) { S.cardH = h; cx.notify(); } })
     .child(h_flex().px(T.pad.card).pt(T.pad.card).pb(T.sp.md).gap(T.sp.md).items_center()
       .child(h_flex().flex_none().size(36).rounded(T.r.panel).bg(alpha(colorFor(`agent:${f.a.name}`), "33")).items_center().justify_center()
-        .child(image(ghostImg(f.a.name, stopped)).w(24).h(29)))
+        .child(image(ghostImg(f.a, stopped)).w(24).h(29)))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_size(T.text.base).font_semibold().child(f.a.name))
         .child(h_flex().gap(T.sp.sm).items_center().min_w(0)
@@ -834,6 +850,7 @@ export function mapView(ws, t, cx) {
       cx.notify();
     })
     .child(image(MAP).absolute().left(Math.round(G.ox)).top(Math.round(G.oy)).w(Math.round(G.iw)).h(Math.round(G.ih)))
+    .child(reaSector(G))
     .children(signs(t, G, zc, dropZone))
     .children(blockedObjects(t, G, blockedShown))
     .children(order.filter((f) => !S.pos[f.key]?.hidden).map((f) => ghostEl(t, G, f, f.key === dropKey)))
