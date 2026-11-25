@@ -404,7 +404,6 @@ export function runUpgradeCommand(
     }
     opts.out(`fleetctl: ${running} is the installed one, nothing to place`);
   }
-  let iconFailed = false;
   for (const target of targets) {
     if (
       existsSync(target) &&
@@ -426,8 +425,8 @@ export function runUpgradeCommand(
       return 1;
     }
     // The placed copy carries the insignia too (a build made by `bun run release` already does).
-    if (opts.icons?.placed({ target, running, uiRoot: uiDir }) === false)
-      iconFailed = true;
+    // A failed icon swap is reported by the insignia and never fails the upgrade.
+    opts.icons?.placed({ target, running, uiRoot: uiDir });
   }
   if (targets.length > 0) screens = targets[0] as string;
   if (platform === "win32") {
@@ -452,7 +451,7 @@ export function runUpgradeCommand(
     ...installOpts,
     execPath: screens,
   });
-  const code = installCode !== 0 || iconFailed ? 1 : 0;
+  const code = installCode !== 0 ? 1 : 0;
   const version = (opts.version ?? programVersion)(screens);
   if (version === undefined) {
     opts.err(`fleetctl upgrade: ${screens} --version did not answer`);
