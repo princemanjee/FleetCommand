@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done (accepted by the supervisor, 2026-11-25)
 
 - [x] `GLOSSARY.md` exists and lists every plain word with its screen name
 - [x] The agent contract and the docs it points to use only the plain words
