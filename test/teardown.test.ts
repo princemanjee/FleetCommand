@@ -476,9 +476,10 @@ describe("the task map rebuilt from labels, the ledger and the berths", () => {
     );
     await reportFrom(berth.path, "working", "midway");
     const core = fakeCore([
-      term({ state: "finished", reason: "server_stop" }),
+      term({ cwd: berth.path, state: "finished", reason: "server_stop" }),
       term({
         address: "t2",
+        cwd: join(berth.path, "..", "cmd-X9"),
         state: "finished",
         labels: { "fleet.task": "X9" },
       }),
@@ -502,7 +503,7 @@ describe("the task map rebuilt from labels, the ledger and the berths", () => {
     expect(lost?.report).toMatchObject({ state: "working", line: "midway" });
     expect(lost?.next).toContain("--force");
 
-    const live = fakeCore([term()]);
+    const live = fakeCore([term({ cwd: berth.path })]);
     const rows2 = await rebuildTaskMap(live.client, repo, {
       home: base,
       ledger: LEDGER,
@@ -515,6 +516,48 @@ describe("the task map rebuilt from labels, the ledger and the berths", () => {
     expect(
       await rebuildTaskMap(core.client, repo, { home: base, ledger: LEDGER }),
     ).toEqual([]);
+  });
+});
+
+describe("recover lists only this repo's tasks (ticket 24)", () => {
+  test("a same-numbered task in another repo or on another machine is not listed", async () => {
+    const repo = await sampleRepo();
+    const other = await sampleRepo();
+    const { berth } = getBerth(repo, TASK, { home: base });
+    const { berth: theirs } = getBerth(other, TASK, { home: base });
+    const { appendEvent } = await import("../src/ledger.ts");
+    await appendEvent(
+      repo,
+      { kind: DISPATCH_EVENT, data: { task: TASK, terminal: "t1" } },
+      LEDGER,
+    );
+    const core = fakeCore([
+      term({ address: "t1", cwd: berth.path, state: "finished" }),
+      // the same task number in another repo on this machine, still running
+      term({ address: "t2", cwd: theirs.path }),
+      // a task only the other repo has
+      term({
+        address: "t3",
+        cwd: join(theirs.path, "..", "cmd-Y1"),
+        labels: { "fleet.task": "Y1" },
+      }),
+      // the same task number on another machine, at the very same path
+      term({ address: "mac/t1", cwd: berth.path }),
+    ]);
+    const rows = await rebuildTaskMap(core.client, repo, OPTS);
+    expect(rows.map((r) => r.task)).toEqual([TASK]);
+    expect(rows[0]?.terminals.map((t) => t.address)).toEqual(["t1"]);
+    // only the other repo's live terminal made it look running
+    expect(rows[0]?.state).not.toBe("running");
+    expect(rows[0]?.state).not.toBe("live");
+    // and the other repo sees its own two, not this one's
+    const theirsRows = await rebuildTaskMap(core.client, other, OPTS);
+    expect(
+      theirsRows.map((r) => [r.task, r.terminals.map((t) => t.address)]),
+    ).toEqual([
+      [TASK, ["t2"]],
+      ["Y1", ["t3"]],
+    ]);
   });
 });
 
