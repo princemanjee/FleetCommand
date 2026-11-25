@@ -191,7 +191,7 @@ export class Lights {
       .when(!isLcarsFrameOn(), (el) => el.child(windowDots(t, this.hover, "mp-l")))
       .child(h_flex().gap(T.sp.sm).items_center()
         .child(image(icon("logo")).size(18))
-        .child(div().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Herdr")))
+        .child(div().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Starfleet Command")))
       .child(div().flex_1())
       .child(h_flex().id("mp-tutorial").h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
         .text_size(T.text.xs).text_color(t.dim).hover((s) => s.text_color(t.foreground).border_color(t.accent))
