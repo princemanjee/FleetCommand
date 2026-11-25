@@ -223,7 +223,6 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
       ["vm", "set"],
       ["vm", "sudo"],
       ["vm", "password"],
-      ["vm", "rm"],
       ["vm", "trust"],
       ["worktree", "merge"],
       ["mr", "show"],
