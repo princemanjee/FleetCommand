@@ -275,9 +275,8 @@ export function inThisRepo(
 /**
  * The map of Tasks to terminals, rebuilt from the labels on the core's terminals (finished
  * ones included), the ledger and the berths. Only this repo's tasks show: a terminal counts
- * when it runs on this machine in one of this repo's berths. It reads only. A Task shows while its Commander
- * is live, while its terminal or berth is left over, or while it was dispatched and never
- * torn down; a Task that was torn down cleanly does not show.
+ * when it runs on this machine in one of this repo's berths. It reads only. A task with neither a
+ * terminal nor an isolated copy is not listed.
  */
 export async function rebuildTaskMap(
   client: Pick<HcClient, "call">,
@@ -319,12 +318,9 @@ export async function rebuildTaskMap(
     const berth = berths.get(k) ?? null;
     const history = taskHistory(records, task, p.platform);
     const open = history.dispatch !== null && !history.tornDown;
-    // Nothing of it is left, and the ledger says it was torn down (or never was a Task).
-    if (terminals.length === 0 && berth === null) {
-      if (!open) continue;
-    }
-    // A berth that is free is returned for reuse, not held by a Task.
-    if (terminals.length === 0 && berth?.state === "free" && !open) continue;
+    // A task with no terminal and no isolated copy is not listed.
+    if (terminals.length === 0 && (berth === null || berth.state !== "in-use"))
+      continue;
     const live = terminals.some((t) => t.state === "live");
     const state: TaskState = live
       ? "running"
