@@ -25,6 +25,7 @@ import type { Platform } from "./paths.ts";
 import {
   findItem,
   findRepoRoot,
+  moveItem,
   notAccepted,
   PlanError,
   type PlanOptions,
@@ -84,6 +85,28 @@ function checkedOutAt(root: string, branch: string): string | undefined {
     else if (line === `branch refs/heads/${branch}`) return dir;
   }
   return undefined;
+}
+
+/**
+ * After an accepted task's branch has landed, the task becomes done so the plan is true
+ * (working slice, ticket 14). A task without the owner's acceptance is left as it is; a
+ * failure is a warning, since the merge itself has happened.
+ */
+async function markDone(
+  root: string,
+  task: string,
+  popts: { platform: Platform; home?: string },
+  result: MergeResult,
+): Promise<void> {
+  try {
+    const item = findItem(requirePlan(root, popts), task);
+    if (item.accepted === undefined) return;
+    await moveItem(root, task, "done", popts);
+  } catch (e) {
+    result.warnings.push(
+      `${task} was merged but not marked done: ${(e as Error).message}`,
+    );
+  }
 }
 
 /** The inbox that reaches the Ship's commanding officer. */
@@ -298,6 +321,7 @@ async function mergeIntoDefault(
     throw e;
   }
   result.head = next;
+  await markDone(root, task, popts, result);
   try {
     await appendEvent(
       root,
@@ -461,6 +485,7 @@ export async function mergeTask(
       `${branch} changed while merging; nothing was moved, run the merge again`,
     );
   result.head = commit;
+  await markDone(root, task, popts, result);
 
   try {
     const r = addMergedTask(root, sprint, task, popts);
