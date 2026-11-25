@@ -503,10 +503,10 @@ export class Sidebar {
         .on_mouse_down("left", (_e, cx) => { this.actSel = a.id; globalThis.__fvZone = "activity"; cx.stop_propagation(); })
         .on_click((_e, cx) => this.activate(a, cx))
         .child(div().absolute().left(0).top(T.sp.md).bottom(T.sp.md).w(2).rounded_full().bg(active ? t.accent : clear))
-        .child(h_flex().size(32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
+        .child(h_flex().size(a.img ? 38 : 32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
           // A colour picture keeps its own colours; the plain icons take the bar's colour.
-          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(22) : iconEl(a.icon, alert ?? (active ? t.foreground : t.dim), 18)))
+          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.icon, alert ?? (active ? t.foreground : t.dim), 18)))
         .when(Boolean(alert) && dec.n > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, dec.n)))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
