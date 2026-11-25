@@ -4,6 +4,13 @@
 // A REA step that fails names what is missing and never fails the rest of install or upgrade.
 // FleetCommand adds no refusal or filter layer to anything REA (docs/adr/0001).
 import { spawnSync } from "node:child_process";
+import {
+  detectPrograms,
+  installPrograms,
+  programLines,
+  type ProgramState,
+  type ProgramsInstall,
+} from "./rea-programs.ts";
 
 /** The one REA version FleetCommand installs. Change it on purpose, in a commit, never at run time. */
 export const REA_VERSION = "6.5.0";
@@ -69,6 +76,8 @@ export interface ReaStatus {
   npm: string | null;
   /** What is missing or wrong, in plain words; empty when REA is fine. */
   problems: string[];
+  /** Every analysis program in the table, present or missing, free or paid (REA ticket 02). */
+  programs: ProgramState[];
 }
 
 function semver(text: string): string | null {
@@ -98,7 +107,10 @@ export function toolchainProblems(run: Runner): {
 }
 
 /** Read REA's state: installed version beside the pinned one, and whether the MCP server answers. */
-export function reaStatus(run: Runner): ReaStatus {
+export function reaStatus(
+  run: Runner,
+  platform: string = process.platform,
+): ReaStatus {
   const tool = toolchainProblems(run);
   const v = run("rea", ["--version"]);
   const installed = v !== null && v.status === 0 ? semver(v.stdout) : null;
@@ -123,6 +135,7 @@ export function reaStatus(run: Runner): ReaStatus {
     node: tool.node,
     npm: tool.npm,
     problems,
+    programs: detectPrograms(run, platform),
   };
 }
 
@@ -133,12 +146,15 @@ export function reaLines(s: ReaStatus): string[] {
     `REA MCP server: ${s.mcp}`,
   ];
   for (const p of s.problems) lines.push(p.startsWith("REA") ? p : `REA: ${p}`);
+  lines.push(...programLines(s.programs));
   return lines;
 }
 
 export interface ReaInstallResult {
   state: "current" | "installed" | "moved" | "failed";
   lines: string[];
+  /** The free analysis programs step; absent when only REA itself was installed. */
+  programs?: ProgramsInstall;
 }
 
 /** Install REA at the pinned version; never throws: a failure is a line, not an error. */
@@ -188,5 +204,12 @@ export interface ReaHooks {
   install: () => ReaInstallResult;
 }
 export function makeReaHooks(run: Runner = makeRunner()): ReaHooks {
-  return { install: () => installRea(run) };
+  return {
+    install: () => {
+      const r = installRea(run);
+      // Free analysis programs go in whether or not REA did; each failure is a line.
+      const programs = installPrograms(run);
+      return { ...r, lines: [...r.lines, ...programs.lines], programs };
+    },
+  };
 }
