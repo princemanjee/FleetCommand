@@ -134,6 +134,8 @@ export function standInClass(): ShipClass {
 
 export interface GateCore {
   env: Record<string, string | undefined>;
+  /** Stop the core and start it again on its own state: its terminals come back finished. */
+  restart(): void;
   stop(): void;
 }
 
@@ -187,7 +189,21 @@ export function startCore(hc: string, fleetHome: string): GateCore {
       "the private core did not keep its state in its own folder",
     );
   }
-  return { env, stop };
+  const restart = (): void => {
+    for (const verb of ["stop", "start"]) {
+      const r = spawnSync(hc, ["server", verb], {
+        env,
+        windowsHide: true,
+        timeout: 60_000,
+        encoding: "utf8",
+      });
+      if (r.status !== 0)
+        throw new Error(
+          `cannot ${verb} the private core: ${(r.stderr || r.stdout || String(r.error)).trim()}`,
+        );
+    }
+  };
+  return { env, restart, stop };
 }
 
 // ---------------------------------------------------------------------------
@@ -654,6 +670,81 @@ export async function runGate(o: GateOptions): Promise<number> {
     );
 
     await step(
+      "restart",
+      "after a restart of the private herdr-core, fleetctl recover names the task as stopped responding and advises reviewing, accepting and merging its commit before cleanup",
+      () => {
+        // The stand-in harness writes nothing, so the gate makes the Commander's commit.
+        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
+        must(git(berthPath, "add", "gate-work.txt"), "git add");
+        must(
+          git(
+            berthPath,
+            "-c",
+            "user.name=fleetctl gate",
+            "-c",
+            "user.email=gate@localhost",
+            "commit",
+            "-q",
+            "-m",
+            "gate work",
+          ),
+          "git commit",
+        );
+        type Row = {
+          task: string;
+          state: string;
+          next: string;
+          commands: string[][];
+        };
+        const rows = (): Row[] =>
+          json(
+            must(fleetctl(["recover", "--json"]), "fleetctl recover"),
+            "recover",
+          ) as Row[];
+        const before = rows().find((r) => r.task === TASK);
+        if (before?.state !== "running")
+          throw new Error(
+            `before the restart recover says ${before?.state ?? "nothing"}, not running`,
+          );
+        session?.close();
+        session = undefined;
+        (core as GateCore).restart();
+        const after = rows();
+        const row = after.find((r) => r.task === TASK);
+        if (after.length !== 1 || row?.state !== "stopped responding")
+          throw new Error(
+            `after the restart recover says ${JSON.stringify(after.map((r) => [r.task, r.state]))}`,
+          );
+        if (!row.next.includes(`fleetctl `))
+          throw new Error(`no next command: ${row.next}`);
+        // Ticket 27: its commit is not on the default branch yet, so the advice is to review,
+        // accept and merge it, and only then to clean up. The next steps follow it.
+        const advised = JSON.stringify(row.commands);
+        const want = JSON.stringify([
+          ["git", "log", "--oneline", `main..fleet/cmd/${TASK}`],
+          ["fleetctl", "task", "accept", TASK, "<your words>"],
+          ["fleetctl", "ship", "merge", TASK],
+          ["fleetctl", "teardown", TASK],
+        ]);
+        const branch = must(
+          git(repo, "rev-parse", "--abbrev-ref", "HEAD"),
+          "git rev-parse",
+        ).out;
+        if (advised !== want.replace('"main..', `"${branch}..`))
+          throw new Error(`recover advises ${advised}`);
+        must(
+          git(repo, "log", "--oneline", `${branch}..fleet/cmd/${TASK}`),
+          "the advised git log",
+        );
+        const table = must(fleetctl(["recover"]), "fleetctl recover").out;
+        if (!table.includes("stopped responding") || !table.includes(row.next))
+          throw new Error(
+            `the table does not show the state and the next command: ${firstLine(table)}`,
+          );
+      },
+    );
+
+    await step(
       "accept",
       "the owner's acceptance is refused from the berth and recorded from the repository, in the owner's words",
       () => {
@@ -680,23 +771,7 @@ export async function runGate(o: GateOptions): Promise<number> {
       "merge",
       "the Commander's commit is merged into the default branch with no Ship launched, and a second merge changes nothing",
       () => {
-        // The stand-in harness writes nothing, so the gate makes the Commander's commit.
-        writeFileSync(join(berthPath, "gate-work.txt"), "gate\n");
-        must(git(berthPath, "add", "gate-work.txt"), "git add");
-        must(
-          git(
-            berthPath,
-            "-c",
-            "user.name=fleetctl gate",
-            "-c",
-            "user.email=gate@localhost",
-            "commit",
-            "-q",
-            "-m",
-            "gate work",
-          ),
-          "git commit",
-        );
+        // The Commander's commit was made in the restart step.
         const head = must(git(berthPath, "rev-parse", "HEAD"), "git rev-parse");
         const merged = must(
           fleetctl(["ship", "merge", TASK]),
