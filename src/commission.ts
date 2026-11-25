@@ -42,6 +42,9 @@ export interface CommissionOptions {
   platform?: Platform;
   home?: string;
   fleetHome?: string;
+  env?: Record<string, string | undefined>;
+  /** The folders that count as temporary; default: the system's. For tests. */
+  tempRoots?: string[];
 }
 
 export interface CommissionResult {
@@ -170,6 +173,8 @@ export function commission(
     platform,
     home: opts.home,
     fleetHome: opts.fleetHome,
+    env: opts.env,
+    tempRoots: opts.tempRoots,
     spacedock: {
       name,
       path: root,
@@ -177,6 +182,14 @@ export function commission(
   });
   if (reg.registered) {
     changes.push("registered spacedock in fleet home registry");
+  }
+  if (reg.scratch) {
+    // A scratch repository in the real fleet would stay listed as missing once its folder is
+    // gone; set FLEET_HOME to a throwaway folder to register it anyway.
+    changes.push(
+      "not registered: a scratch repository under the temporary folder is never registered in the real fleet home (set FLEET_HOME to register it)",
+    );
+    return { root, changes };
   }
 
   // The fleet home keeps a mirror of the charter; doctor --fix restores it from there when
