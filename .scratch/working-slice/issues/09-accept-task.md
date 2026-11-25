@@ -4,12 +4,12 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready for the owner (built and checked 2026-11-24, not yet accepted)
+**Status:** done (accepted by the owner, 2026-11-24 18:33)
 
-- [ ] Accepting records the owner's words and the time on the task
-- [ ] Showing the task shows them
-- [ ] Run from inside an isolated copy, the command refuses and says why
-- [ ] Covered by the end-to-end check
+- [x] Accepting records the owner's words and the time on the task
+- [x] Showing the task shows them
+- [x] Run from inside an isolated copy, the command refuses and says why
+- [x] Covered by the end-to-end check
 
 ## Try it (the owner runs these)
 
@@ -26,3 +26,4 @@
 - After review: accepting also refuses from an agent's terminal (asked of Herdr through the terminal's role label: commander, fighter or captain), and refuses when it cannot tell whether it runs in an isolated copy (for example from a folder outside git with --root), instead of guessing. Tests check the plan file is unchanged after each refusal. Known limit: an agent that runs the command from the repository itself in a terminal Herdr does not know as an agent's could still accept; ticket 10 adds that only `task accept` can write an acceptance.
 - Try-it after review: accepting from the supervisor's own terminal worked; from a folder outside git with --root it refused ("cannot tell whether this is an agent's isolated copy ...") and changed nothing. The agent's-terminal refusal is covered by a test with a stand-in role, not tried with a real agent.
 - Checks after review: the full suite crashed the test runner (the known Bun 1.4.2 segfault on Windows, plan task "the Windows test run crashes the test runner") at the inbox tests on 4 of 4 full runs on this branch, where the ticket 25 and 26 branches ran clean. Run in parts instead: tests before the inbox file 611 pass, the inbox file alone 18 pass (3 of 3 runs), the rest 737 pass; 1,366 pass, 0 fail in all. Whether this change makes the crash more likely is not known.
+- 2026-11-24 18:33, the owner, for tickets 25, 26, 09, 10 and 13 together: "accept merge push".

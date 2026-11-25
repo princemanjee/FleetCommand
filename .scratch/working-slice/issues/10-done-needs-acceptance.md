@@ -4,11 +4,11 @@
 
 **Blocked by:** 09
 
-**Status:** ready for the owner (built and checked 2026-11-24, not yet accepted)
+**Status:** done (accepted by the owner, 2026-11-24 18:33)
 
-- [ ] Every path that can set a task to done refuses without an acceptance record, and says so in plain words
-- [ ] With an acceptance record, done works
-- [ ] Tests cover each path
+- [x] Every path that can set a task to done refuses without an acceptance record, and says so in plain words
+- [x] With an acceptance record, done works
+- [x] Tests cover each path
 
 ## Try it (the owner runs these)
 
@@ -24,3 +24,4 @@
 - Follow-up noted, not done: the supervisor contract still tells the First Mate to keep the plan current with `task done`; it now needs the owner's acceptance first.
 - After review, three holes closed: the first-import exception now applies only where no plan file exists (an agent could otherwise remove every item and import a plan with done tasks); a decision can be marked answered only by `hold answer` (an import could otherwise bring a made-up answer that lets a task finish); reopening a done task clears its acceptance, so done needs a new one. Three more tests. Full suite in parts: 621 + 737 + inbox 18 = 1,376 pass, 0 fail. Try-it: reopening the accepted, done T1 in the scratch repo cleared its acceptance and `task done` was refused again.
 - Still open, for the owner: `hold answer` and `answer` have no owner check, so an agent can answer a decision it raised; and once a task is accepted, anyone can run `task done` without a merge (ticket 14 covers merged-and-accepted becoming done).
+- 2026-11-24 18:33, the owner, for tickets 25, 26, 09, 10 and 13 together: "accept merge push".
