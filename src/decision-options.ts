@@ -5,11 +5,14 @@
 import type { FleetHomeOptions } from "./fleet-home.ts";
 import {
   DEFAULT_PROVIDER_NAME,
+  type ProbeDeps,
   type Provider,
   probeProvider,
+  providerAuth,
+  reachProvider,
   readProviders,
 } from "./providers.ts";
-import { readSecret, type SecretOptions } from "./secret-store.ts";
+import type { SecretOptions } from "./secret-store.ts";
 
 export interface DecisionOption {
   text: string;
@@ -113,6 +116,9 @@ export interface SuggestDeps extends FleetHomeOptions {
   secrets?: SecretOptions;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** For a provider on another machine; default an ssh tunnel to its stored destination. */
+  openTunnel?: ProbeDeps["openTunnel"];
+  localSector?: ProbeDeps["localSector"];
 }
 
 const SYSTEM =
@@ -160,24 +166,24 @@ async function ask(
   prompt: string,
   d: SuggestDeps,
 ): Promise<DecisionOption[] | null> {
+  let close = () => {};
   try {
-    const key = await readSecret(p.key, d.secrets ?? d);
-    const res = await (d.fetch ?? fetch)(`${p.server}/chat/completions`, {
+    const headers = await providerAuth(p, d.secrets ?? d);
+    const reached = await reachProvider(p, d);
+    close = reached.close;
+    const res = await (d.fetch ?? fetch)(`${reached.base}/chat/completions`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${key.trim()}`,
-      },
+      headers: { "content-type": "application/json", ...headers },
       body: JSON.stringify({
         model,
         messages: [
           { role: "system", content: SYSTEM },
           { role: "user", content: prompt },
         ],
-        max_tokens: 600,
+        max_tokens: 4000,
         stream: false,
       }),
-      signal: AbortSignal.timeout(d.timeoutMs ?? 60_000),
+      signal: AbortSignal.timeout(d.timeoutMs ?? 120_000),
     });
     if (!res.ok) return null;
     const body = (await res.json()) as {
@@ -186,6 +192,8 @@ async function ask(
     return parseSuggested(body.choices?.[0]?.message?.content ?? "");
   } catch {
     return null;
+  } finally {
+    close();
   }
 }
 
@@ -209,6 +217,8 @@ export async function suggestOptions(
     const st = await probeProvider(p, {
       secrets: d.secrets ?? d,
       fetch: d.fetch,
+      openTunnel: d.openTunnel,
+      localSector: d.localSector,
     });
     const model = st.models.find((m) => !(p === free && m === FREE_MODEL));
     if (!model) continue;
