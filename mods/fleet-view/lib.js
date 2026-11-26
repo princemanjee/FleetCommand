@@ -1176,7 +1176,13 @@ async function fmLoad(h) {
   const metas = [];
   // Local homes on disk are read directly above; remote machines (or stubbed test paths) use sh over Herdr.
   const sh = `d=${h.home}; cat "$d/data/projects.md" || exit 3; echo @@META; for f in "$d"/state/*.meta; do [ -f "$f" ] && { echo "@@ $(basename "$f" .meta)"; cat "$f"; }; done; echo; echo @@TASKS; for f in "$d"/data/project-tasks/*.json; do [ -f "$f" ] && { echo "@@ $(basename "$f" .json)"; cat "$f"; echo; }; done; for f in "$d"/data/project-tasks/*.from; do [ -f "$f" ] && { a=$(cat "$f"); echo "@@ $(basename "$f" .from)"; cat "$d/data/$a/plan-tree.json" 2>/dev/null || cat "$d/data/$a/tasks.json" 2>/dev/null; echo; }; done; echo @@BACKLOG; cat "$d/data/backlog.md" 2>/dev/null; echo; echo @@REQ; tail -n 400 "$d/data/hyperview-requests.jsonl" 2>/dev/null; true`;
-  const r = await exec("sh", ["-c", sh], h.machine ? { on: h.machine, timeout: 14000 } : { timeout: 14000 });
+  const r = await (h.machine
+    ? cachedRemote(`${h.machine}	${h.home}	load`, 30000, async () => {
+      const x = await exec("sh", ["-c", sh], { on: h.machine, timeout: 14000 });
+      if (x.code !== 0) throw new Error(x.stderr || `exit code ${x.code}`);
+      return x;
+    })
+    : exec("sh", ["-c", sh], { timeout: 14000 }));
   if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
   const [text, rest = ""] = r.stdout.replace(/\r\n/g, "\n").split(/^@@META\n/m);
   const [metaPart, rest2 = ""] = rest.split(/^@@TASKS\n/m);
@@ -1225,17 +1231,34 @@ async function fmReload(onlyLocal = false) {
 export async function fmHomes() {
   return arr(await readJson(`${fleetHome()}/firstmate-homes.json`, [])).filter((h) => h?.home).map((h) => ({ machine: h.machine || null, home: slash(h.home) }));
 }
-export async function fmExec(h, localFn, sh, timeout = 14000) {
+// A read run on another machine (`herdr-core exec --on`, one process and, on Windows, one console each)
+// is kept for `cacheMs` and shared by callers asking at the same time (P8.SS1.SH1.T21). Only reads pass
+// `cacheMs`; a failed read is not kept; fmRefresh (after a write) forgets them all.
+const REMOTE_READS = new Map();
+async function cachedRemote(key, cacheMs, run) {
+  if (!(cacheMs > 0)) return run();
+  const hit = REMOTE_READS.get(key);
+  if (hit && Date.now() - hit.at < cacheMs) return hit.p;
+  const entry = { at: Date.now(), p: null };
+  entry.p = run();
+  REMOTE_READS.set(key, entry);
+  entry.p.catch(() => { if (REMOTE_READS.get(key) === entry) REMOTE_READS.delete(key); });
+  return entry.p;
+}
+export async function fmExec(h, localFn, sh, timeout = 14000, cacheMs = 0) {
   const dir = localPath(h.home);
   if (!h.machine && typeof localFn === "function" && (await fs.readdir(dir).then(() => true, () => false))) {
     try { return String((await localFn(dir)) ?? "").replace(/\r\n/g, "\n"); } catch (e) { if (typeof sh !== "string") throw e; }
   }
   const cmd = typeof sh === "string" ? sh : String(localFn ?? "");
-  const r = await exec("sh", ["-c", `d=${h.home}; ${cmd}`], h.machine ? { on: h.machine, timeout } : { timeout });
-  if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
-  return r.stdout.replace(/\r\n/g, "\n");
+  const go = async () => {
+    const r = await exec("sh", ["-c", `d=${h.home}; ${cmd}`], h.machine ? { on: h.machine, timeout } : { timeout });
+    if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
+    return r.stdout.replace(/\r\n/g, "\n");
+  };
+  return h.machine ? cachedRemote(`${h.machine}\t${h.home}\t${cmd}`, cacheMs, go) : go();
 }
-export function fmRefresh() { FM.at = 0; FM.busy = 0; FM.liveAt = 0; }
+export function fmRefresh() { FM.at = 0; FM.busy = 0; FM.liveAt = 0; REMOTE_READS.clear(); }
 // What is running is read from herdr-core every 3 s (hc ls --all --json, ~50 ms), not with the
 // slow per-home reload (every 60 s). Each machine's last good read is kept ({ machine, at, ok, err });
 // a machine that cannot be read is said to be so, its workers are not shown as if their state were current.

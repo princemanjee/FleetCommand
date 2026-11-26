@@ -43,7 +43,7 @@ async function listHome(h) {
     return `${rows.join("\n")}\n@@FROM\n${froms.join("\n")}\n@@BACKLOG\n${bl}`;
   };
   const sh = `for r in "$d"/data/*/report.md; do [ -f "$r" ] || continue; x=$(dirname "$r"); m=$(date -u -r "$r" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null); a=0; b=0; [ -f "$x/plan-tree.json" ] && a=1; [ -f "$x/tasks.json" ] && b=1; echo "@@ $(basename "$x")|$m|$a|$b|$(head -n 1 "$r")"; done; echo @@FROM; for f in "$d"/data/project-tasks/*.from; do [ -f "$f" ] && echo "$(basename "$f" .from)|$(cat "$f")"; done; echo @@BACKLOG; cat "$d/data/backlog.md" 2>/dev/null; true`;
-  const out = await fmExec(h, local, sh, 20000);
+  const out = await fmExec(h, local, sh, 20000, 30000);
   const [head, rest = ""] = out.split(/^@@FROM\n/m);
   const [fromPart, backlog = ""] = rest.split(/^@@BACKLOG\n/m);
   const repoOf = new Map(fmBacklog(backlog).map((x) => [x.id, x]));
@@ -104,7 +104,7 @@ async function loadBody(a) {
   };
   const dir = `$d/data/${id}`;
   const sh = `cat "${dir}/report.md"; echo; echo @@TREE; cat "${dir}/plan-tree.json" 2>/dev/null || cat "${dir}/tasks.json" 2>/dev/null; true`;
-  const out = await fmExec(a.h, local, sh, 20000);
+  const out = await fmExec(a.h, local, sh, 20000, 30000);
   const [text, plan = ""] = out.split(/^@@TREE\n/m);
   const p = fmPlan(plan);
   return { text, tree: p.tree, labels: p.labels ?? null, project: p.project || a.project, at: Date.now() };

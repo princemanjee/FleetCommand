@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { topLevelQuick } from "./git-disk.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -388,11 +389,16 @@ export function charterFile(target: string, opts: LoadOptions = {}): string {
   if (!existsSync(path) || !statSync(path).isDirectory()) return path;
   const direct = joinPath(p, path, ".fleet", "ops.toml");
   if (existsSync(direct)) return direct;
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-    cwd: path,
-    encoding: "utf8",
-  });
-  const top = r.status === 0 ? r.stdout.trim() : "";
+  const top =
+    topLevelQuick(path) ??
+    (() => {
+      const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd: path,
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      return r.status === 0 ? r.stdout.trim() : "";
+    })();
   return top !== ""
     ? joinPath(p, normalizePath(top, p), ".fleet", "ops.toml")
     : direct;
