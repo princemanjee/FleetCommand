@@ -233,6 +233,7 @@ describe("when the lead agent's terminal is gone (task 163)", () => {
     expect(frame.items.map((x: { title: string }) => x.title)).toEqual([
       "shell",
       "fc-t84",
+      "Start First Mate", // no First Mate runs here: the offer also starts one
       "New terminal",
     ]);
   });

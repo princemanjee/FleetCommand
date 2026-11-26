@@ -2426,10 +2426,26 @@ export function firstMates(list = null) {
 }
 // The header's First Mate button (every page): bring a First Mate's terminal to the front, whatever space is open.
 // With no argument it is this machine's (else the first one known); a remote one opens over the page.
+// No First Mate runs in FleetCommand (one in a plain terminal window does not count): say so where it cannot be
+// missed (a list over the page, not only a toast) with a one-click Start First Mate, which runs `fleetctl hq`.
+export function noFirstMate() {
+  toast("No First Mate runs in FleetCommand", "Pick Start First Mate in the list to start one.", "info");
+  import("./actions.js").then((m) => m.openActions({ kind: "nofirstmate", label: "No First Mate" })).catch(() => {});
+  return "none";
+}
+// `fleetctl hq`: starts the First Mate, or focuses the one that runs, in the Herdr window.
+export async function startFirstMate() {
+  if (demo()) { toast("Demo mode", "No First Mate is started.", "info"); return false; }
+  toast("Starting the First Mate", "Running `fleetctl hq`…", "info");
+  const r = await hp(["hq"], {}, 120000);
+  if (!r.ok) { toast("The First Mate did not start", r.err || "fleetctl hq gave no reason.", "error"); return false; }
+  toast("First Mate started", String(r.out ?? "").trim().split("\n")[0] || "It opens in the First Mate space.", "success");
+  return true;
+}
 export function showFirstMate(fm = null) {
   if (demo()) { showCenter("mp-terms"); return "shown"; }
   const pick = fm ?? firstMates()[0] ?? null;
-  if (!pick) { toast("No First Mate is running", "Start one with `fleetctl hq`; it opens in the First Mate space.", "info"); return "none"; }
+  if (!pick) return noFirstMate();
   if (pick.remote) { run("terminal.peek", { terminal: pick.address }); return "shown"; }
   run("agent.focus", { terminal: pick.address });
   showCenter("mp-terms");
@@ -2460,7 +2476,7 @@ ${text}`;
 // the button was pressed on.
 export function talkToFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
-  if (!pick) { toast("No First Mate is running", "Start one with `fleetctl hq`; it opens in the First Mate space.", "info"); return "none"; }
+  if (!pick) return noFirstMate();
   setShared("mp.fmTalk", { address: pick.address, name: pick.name, machine: pick.machine ?? null, label: pick.label ?? "First Mate", context: screenContext(), at: Date.now() });
   return "opened";
 }
@@ -2485,7 +2501,7 @@ export function terminalButton(project = null, v = null) {
     }
   }
   const sp = activeSpace();
-  if (!sp) { toast("No space is open", "Open a space in Herdr first: the terminal button shows its lead agent's terminal.", "info"); return "none"; }
+  if (!sp) return noFirstMate();
   let leadName = null;
   try { if (project && !project.fm && !project.loose && projectSpace(project)?.id === sp.id) leadName = leadOf(project); } catch {}
   const { term, gone, list } = leadTerminal(sp, leadName);

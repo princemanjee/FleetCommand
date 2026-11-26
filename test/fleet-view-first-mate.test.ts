@@ -348,3 +348,29 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     expect(chat).toContain("firstMateMessage");
   });
 });
+
+describe("fleet-view: the terminal button with no First Mate in FleetCommand", () => {
+  it("answers none, with a message and a Start First Mate row that runs fleetctl hq", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    const actions = await load("actions.js");
+    mock.setAgentsList([]);
+    try {
+      expect(lib.firstMateTerminal()).toBeNull();
+      expect(lib.terminalButton(null, null)).toBe("none");
+      expect(lib.showFirstMate()).toBe("none");
+      expect(lib.talkToFirstMate()).toBe("none");
+      const list = await actions.actionsFor({ kind: "nofirstmate" });
+      expect(list.title).toContain("No First Mate");
+      const start = list.items.find(
+        (i: { id: string }) => i.id === "start-first-mate",
+      );
+      expect(start?.title).toBe("Start First Mate");
+      // It opens or focuses a window, so the list asks for a second Enter first.
+      expect(start?.danger).toBe(true);
+      expect(start?.sub).toContain("fleetctl hq");
+    } finally {
+      mock.setAgentsList([]);
+    }
+  });
+});
