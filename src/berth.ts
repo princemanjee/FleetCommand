@@ -23,7 +23,7 @@ import {
 } from "./bridge-log.ts";
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome } from "./fleet-home.ts";
-import { enclosingRepo } from "./scratch.ts";
+import { gitPathQuick, topLevelQuick, worktreesQuick } from "./git-disk.ts";
 import {
   isAbsolutePath,
   isReservedWindowsName,
@@ -33,6 +33,7 @@ import {
   toForwardSlashes,
   toLongPath,
 } from "./paths.ts";
+import { enclosingRepo } from "./scratch.ts";
 
 export const BERTH_PREFIX = "cmd-";
 export const BERTH_BRANCH_PREFIX = "fleet/cmd/";
@@ -123,6 +124,13 @@ export interface Worktree {
 }
 
 function worktreesOf(c: Ctx, cwd: string): Worktree[] {
+  // Read from disk (no git process); git is asked only when the disk cannot say.
+  const quick = worktreesQuick(cwd);
+  if (quick !== null)
+    return quick.map((w) => ({
+      ...w,
+      path: normalizePath(w.path, ctxOptions(c)),
+    }));
   const text = git(cwd, ["worktree", "list", "--porcelain"]);
   const out: Worktree[] = [];
   for (const block of text.split(/\r?\n\r?\n/)) {
@@ -365,7 +373,9 @@ export function berthTaskOfWorktree(
 }
 
 function markerFile(c: Ctx, berthPath: string): string {
-  const raw = git(berthPath, ["rev-parse", "--git-path", MARKER]);
+  const raw =
+    gitPathQuick(berthPath, MARKER) ??
+    git(berthPath, ["rev-parse", "--git-path", MARKER]);
   return isAbsolutePath(raw, ctxOptions(c))
     ? normalizePath(raw, ctxOptions(c))
     : joinPath(ctxOptions(c), berthPath, raw);
@@ -402,7 +412,11 @@ function context(repo: string, opts: BerthOptions): Ctx {
   const start = normalizePath(repo, p);
   if (!existsSync(start) || !statSync(start).isDirectory())
     throw new BerthError(`not a folder: ${repo}`);
-  const top = runGit(start, ["rev-parse", "--show-toplevel"]);
+  const quickTop = topLevelQuick(start);
+  const top =
+    quickTop !== null
+      ? { ok: true, out: quickTop, err: "" }
+      : runGit(start, ["rev-parse", "--show-toplevel"]);
   if (!top.ok || top.out === "")
     throw new BerthError(`not inside a git repository: ${repo}`);
   const c: Ctx = { platform, home, root: normalizePath(top.out, p) };

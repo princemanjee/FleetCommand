@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { topLevelQuick } from "./git-disk.ts";
 
 export class ScratchError extends Error {}
 
@@ -17,9 +18,12 @@ export function enclosingRepo(dir: string): string | null {
     if (up === start) return null;
     start = up;
   }
+  const quick = topLevelQuick(start);
+  if (quick !== null) return quick;
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: start,
     encoding: "utf8",
+    windowsHide: true,
   });
   if (r.error || r.status !== 0) return null;
   const top = r.stdout.trim();

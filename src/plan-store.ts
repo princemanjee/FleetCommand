@@ -17,6 +17,8 @@ import {
 } from "node:fs";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
+import { topLevelQuick } from "./git-disk.ts";
+import { gitDirsOf } from "./git-refs.ts";
 import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
 import {
   isAbsolutePath,
@@ -564,12 +566,16 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
   const dir = fromPortable(start, p);
   if (!existsSync(dir) || !statSync(dir).isDirectory())
     throw new PlanError(`not a folder: ${start}`);
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-    cwd: dir,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  const top = r.status === 0 ? r.stdout.trim() : "";
+  const top =
+    topLevelQuick(dir) ??
+    (() => {
+      const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+        cwd: dir,
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      return r.status === 0 ? r.stdout.trim() : "";
+    })();
   if (top === "") throw new PlanError(`not inside a git repository: ${start}`);
   return normalizePath(top, p);
 }
@@ -583,12 +589,16 @@ export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
   const p = { platform: plat(o), home: o.home };
   const top = findRepoRoot(start, o);
   if (existsSync(joinPath(p, top, SILO_DIR))) return top;
-  const r = spawnSync("git", ["rev-parse", "--git-common-dir"], {
-    cwd: top,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  const common = r.status === 0 ? r.stdout.trim() : "";
+  const common =
+    gitDirsOf(top)?.commonDir ??
+    (() => {
+      const r = spawnSync("git", ["rev-parse", "--git-common-dir"], {
+        cwd: top,
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      return r.status === 0 ? r.stdout.trim() : "";
+    })();
   if (common === "") return top;
   const abs = isAbsolutePath(common, p)
     ? normalizePath(common, p)
