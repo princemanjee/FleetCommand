@@ -14,11 +14,12 @@ xcode-select -p >/dev/null 2>&1 || { xcode-select --install; echo "Finish the Co
 have brew || /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
 
-step "Programs (Git, GitHub CLI, Node 24, Bun)"
+step "Programs (Git, GitHub CLI, Node 26, Bun)"
 for p in git gh; do have $p && echo "$p: already installed" || brew install $p; done
-# Node 24, not Homebrew's current node (may be 25): REA supports Node 22.19+, 24.11+ or 26+.
-brew list node@24 >/dev/null 2>&1 || brew install node@24
-brew link --overwrite --force node@24 >/dev/null 2>&1 || true
+# Node 26 (Homebrew's current node). REA supports Node 22.19+, 24.11+ or 26+, not 25.
+brew list node >/dev/null 2>&1 || brew install node
+node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)
+[ "$node_major" -ge 26 ] || echo "Node is $(node -v 2>/dev/null); expected 26 or later. Run: brew upgrade node"
 have bun && echo "bun: already installed" || curl -fsSL https://bun.sh/install | bash
 
 step "Claude Code"
