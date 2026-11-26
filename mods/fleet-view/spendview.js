@@ -13,7 +13,7 @@ import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetB
 
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
-const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null });
+const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null });
 
 export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2 : 4)}`;
 // Share of a shield used, 0..100 (a Ship with no shield has none to use).
@@ -41,6 +41,46 @@ export const spendBanner = (t, err) =>
 export const spendTotalText = (panel) =>
   panel.total.requests > 0 ? usd(panel.total.cost_usd) : "No spend yet today";
 
+// T23: when StarFleet Command cannot be read (down, or not authorised) the page still has the session logs, which
+// hold what Claude Code and Codex used. `usages` are `fleetctl usage --since <day> --json` reports, one per fleet.
+export function logSpend(usages, day) {
+  const agents = new Map();
+  const unpriced = [];
+  let costUsd = 0;
+  for (const u of usages ?? []) {
+    for (const d of (u?.days ?? []).filter((x) => x.day === day)) {
+      for (const [agent, t] of Object.entries(d.agents ?? {})) {
+        const cur = agents.get(agent) ?? { agent, log_tokens: 0, log_cost_usd: 0, gateway_tokens: 0, outside_tokens: 0, outside_gateway: false };
+        cur.log_tokens += (t.input ?? 0) + (t.output ?? 0);
+        cur.log_cost_usd += t.costUsd ?? 0;
+        cur.outside_tokens = cur.log_tokens;
+        cur.outside_gateway = cur.log_tokens > 0;
+        agents.set(agent, cur);
+        costUsd += t.costUsd ?? 0;
+        for (const m of t.unpriced ?? []) if (!unpriced.includes(m) && m !== "<synthetic>") unpriced.push(m);
+      }
+    }
+  }
+  const list = [...agents.values()];
+  return { day, costUsd, tokens: list.reduce((n, a) => n + a.log_tokens, 0), unpriced, agents: list };
+}
+// The big number: the estimate, or the plain reason there is none.
+export const logSpendText = (r) =>
+  r.tokens === 0 ? "No usage in the logs today"
+  : r.costUsd === 0 && r.unpriced.length ? "Cannot be worked out"
+  : `~${usd(r.costUsd)}`;
+// The line under it: what the number is, and what it leaves out.
+export const logSpendNote = (r) =>
+  `Estimate from the session logs at list price, not what was paid (a subscription has no per-token bill).`
+  + (r.unpriced.length ? ` There is no per-token price for ${r.unpriced.join(", ")}, so that usage is not counted.` : "");
+
+function logCard(t, r) {
+  return card(t, "mp-sp-logtotal").child(cardHeader(t, "Spend today", null, `${r.day} · from session logs`))
+    .child(v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.xs)
+      .child(div().text_size(T.text.xl).font_semibold().text_color(r.tokens === 0 ? t.dim : t.foreground).child(logSpendText(r)))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(logSpendNote(r))));
+}
+
 function refresh(cx) {
   S.loading = true;
   const sel = selectedFleet();
@@ -59,6 +99,13 @@ function refresh(cx) {
     const bad = got.filter((g) => !g.ok);
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
+    // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
+    const day = new Date().toISOString().slice(0, 10);
+    const logs = await Promise.all(bad.map(async (g) => {
+      const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since: day, json: true } : { fleet: g.fleet, since: day, json: true }, 60000);
+      return r.ok ? r.json : null;
+    }));
+    S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
     cx.notify();
   });
 }
@@ -112,7 +159,12 @@ export function spendView(ws, t, cx) {
   if (!S.loading && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
   const p = S.panel;
   const bar = fleetBar(t, cx, "mp-sp-fleet");
-  if (!p) return v_flex().gap(12).child(bar).child(S.err ? spendBanner(t, S.err) : skeleton(t, 6));
+  if (!p) {
+    const L = S.logs;
+    return v_flex().gap(12).child(bar)
+      .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
+      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(usageCard(t, L.agents)));
+  }
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(S.by === k ? t.surface : "#00000000").text_color(S.by === k ? t.foreground : t.muted)
     .on_click((_e, cx) => { S.by = k; cx.notify(); }).child(label);
@@ -120,6 +172,7 @@ export function spendView(ws, t, cx) {
   return v_flex().gap(12)
     .child(bar)
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
+    .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
     .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
       .child(h_flex().px(T.pad.card).pb(T.pad.card).gap(24).items_end()
         .child(p.total.requests > 0
