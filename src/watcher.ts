@@ -62,6 +62,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { kernelTick } from "./kernel-watch.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
 import {
   syncTaskVerifications,
@@ -242,6 +243,8 @@ export interface WatchOptions {
   routeMs?: number | null;
   /** How often waiting Memory Alpha entries are sent and the scheduled backup is checked; `null` never. Default 5 min. */
   memoryMs?: number | null;
+  /** How often the Windows kernel handle and pool sizes are sampled (no process starts); `null` never. Default 60 s. */
+  kernelMs?: number | null;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
@@ -506,6 +509,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
   let lastBudgetCheck = 0;
+  let lastKernel = 0;
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
@@ -662,6 +666,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           .finally(() => {
             memoryRun = undefined;
           });
+      }
+      // Windows kernel handle and pool growth: one cheap API read a minute, a rolling log, and a
+      // wake when the System handle count grows by more than 20,000 in an hour.
+      if (
+        o.kernelMs !== null &&
+        process.platform === "win32" &&
+        Date.now() - lastKernel >= (o.kernelMs ?? 60_000)
+      ) {
+        lastKernel = Date.now();
+        try {
+          kernelTick({
+            fleetHome: o.fleetHome ?? getFleetHome(),
+            wakes,
+            log: o.log,
+          });
+        } catch (e) {
+          o.log?.(`kernel: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
       // Held Ships whose budget window has reset are resumed automatically with no model.
       if (
