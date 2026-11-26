@@ -6,8 +6,9 @@
 // and gates); the same pass writes nothing when nothing changed. A finding carries a status
 // line that the wake rules (src/wake.ts) classify, so only one that needs the Fleet Admiral
 // becomes a wake (see `wakeFromRecord`); the rest is recorded and absorbed. Standard library only.
-import { spawnSync } from "node:child_process";
 import { defaultBase } from "./berth.ts";
+import { branchCommitQuick, defaultBaseQuick } from "./git-refs.ts";
+import { runGitHidden } from "./git-run.ts";
 import { SHIP_BRANCH_PREFIX } from "./bridge-log.ts";
 import {
   appendEvent,
@@ -67,16 +68,21 @@ export interface Health {
 
 export interface ViceOptions extends LedgerOptions {}
 
-function git(cwd: string, args: string[]) {
-  const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
-    cwd,
-    encoding: "utf8",
-  });
-  return {
-    code: r.error ? 127 : (r.status ?? 1),
-    out: (r.stdout ?? "").trim(),
-  };
+const git = runGitHidden;
+
+/** The commit a branch name is at: read from disk, with git only when the files cannot say. */
+function commitOf(root: string, branch: string): string | undefined {
+  const quick = branchCommitQuick(root, branch);
+  if (quick !== null) return quick;
+  const r = git(root, ["rev-parse", "--verify", `${branch}^{commit}`]);
+  return r.code === 0 ? r.out : undefined;
 }
+
+/** Drift is a function of the two commits, so it is worked out again only when one moves. */
+const driftCache = new Map<
+  string,
+  { head: string; def: string; drift: ShipDrift }
+>();
 
 const rankOf = (l: string): HealthItem["rank"] =>
   l === "epic" ? "planet" : l === "feature" ? "space-station" : "ship";
@@ -110,31 +116,33 @@ function gateOf(
 function driftOf(root: string, branch: string): ShipDrift | undefined {
   let base: string;
   try {
-    base = defaultBase(root);
+    base = defaultBaseQuick(root) ?? defaultBase(root);
   } catch {
     return undefined;
   }
-  const head = git(root, [
-    "rev-parse",
-    "--verify",
-    `refs/heads/${branch}^{commit}`,
-  ]);
-  const def = git(root, ["rev-parse", "--verify", `${base}^{commit}`]);
-  if (head.code !== 0 || def.code !== 0) return undefined;
-  const behind = git(root, ["rev-list", "--count", `${head.out}..${def.out}`]);
+  const head = commitOf(root, branch);
+  const def = commitOf(root, base);
+  if (head === undefined || def === undefined) return undefined;
+  const key = `${root}|${branch}`;
+  const known = driftCache.get(key);
+  if (known !== undefined && known.head === head && known.def === def)
+    return known.drift;
+  const behind = git(root, ["rev-list", "--count", `${head}..${def}`]);
   const merge = git(root, [
     "merge-tree",
     "--write-tree",
     "--name-only",
-    head.out,
-    def.out,
+    head,
+    def,
   ]);
-  return {
+  const drift: ShipDrift = {
     base,
     behind: Number(behind.out) || 0,
     // Exit 1 is a conflict; any other failure is not evidence of one.
     conflicts: merge.code === 1,
   };
+  driftCache.set(key, { head, def, drift });
+  return drift;
 }
 
 /** Readiness, gate state, drift and findings for every Planet, Space Station and Ship. Reads only. */
@@ -173,13 +181,9 @@ export function computeHealth(root: string, o: ViceOptions = {}): Health {
     };
     if (i.level === "sprint") {
       const branch = `${SHIP_BRANCH_PREFIX}${i.id}`;
-      const head = git(root, [
-        "rev-parse",
-        "--verify",
-        `refs/heads/${branch}^{commit}`,
-      ]);
-      if (head.code === 0) {
-        h.gate = gateOf(root, i.id, head.out, o);
+      const head = commitOf(root, branch);
+      if (head !== undefined) {
+        h.gate = gateOf(root, i.id, head, o);
         if (i.status !== "done") {
           const d = driftOf(root, branch);
           if (d !== undefined) {

@@ -567,6 +567,7 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: dir,
     encoding: "utf8",
+    windowsHide: true,
   });
   const top = r.status === 0 ? r.stdout.trim() : "";
   if (top === "") throw new PlanError(`not inside a git repository: ${start}`);
@@ -585,6 +586,7 @@ export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
   const r = spawnSync("git", ["rev-parse", "--git-common-dir"], {
     cwd: top,
     encoding: "utf8",
+    windowsHide: true,
   });
   const common = r.status === 0 ? r.stdout.trim() : "";
   if (common === "") return top;

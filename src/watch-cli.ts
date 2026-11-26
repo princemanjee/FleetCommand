@@ -3,6 +3,8 @@ import { spawn } from "node:child_process";
 import { selfCommand } from "./dev-gate.ts";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
+import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
 import {
   markManualStop,
   readSupervisorState,
@@ -16,14 +18,69 @@ import {
 } from "./watcher.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 
-export const WATCH_USAGE = `Usage: fleetctl watch [--background]
+export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background]
        fleetctl watch stop | status
        fleetctl watch supervisor [--json]
        fleetctl watch manual-stop <spacedock/agent>
        fleetctl watch reset-restarts <spacedock/agent>
   Follows herdr-core events and every registered spacedock's ledger, resuming from the
   saved position. One watcher runs at a time: a second start reports the first and exits 0.
-  --background  start it detached and return`;
+  --terminal    make sure one watcher runs, in its own Herdr terminal that stays open (the way to
+                start it: one long-lived process, checks about once a minute, no console windows)
+  --background  start it detached and return (scripts and tests; a detached watcher has no
+                terminal, so prefer --terminal)`;
+
+export const WATCHER_TERMINAL_NAME = "fleet-watcher";
+export const WATCHER_ROLE_LABELS = { "fleet.role": "watcher" } as const;
+
+/**
+ * Make sure a watcher runs, in its own Herdr terminal: not detached, not orphaned, kept open.
+ * Nothing starts when a watcher already holds the lock, or a watcher terminal is already there.
+ */
+export async function startWatcherTerminal(
+  client: Pick<HcClient, "call">,
+  fleetHome: string,
+  o: { argv?: string[]; waitMs?: number } = {},
+): Promise<
+  { ok: true; pid: number; started: boolean } | { ok: false; problem: string }
+> {
+  const paths = watcherPaths(fleetHome);
+  const held = runningWatcher(paths);
+  if (held !== undefined) return { ok: true, pid: held.pid, started: false };
+  const live = (
+    await client.call("terminal.list", { labels: { ...WATCHER_ROLE_LABELS } })
+  ).terminals;
+  let started = false;
+  if (live.length === 0) {
+    await client.call("terminal.run", {
+      argv: o.argv ?? [...selfCommand(), "watch"],
+      name: WATCHER_TERMINAL_NAME,
+      labels: { ...WATCHER_ROLE_LABELS },
+      keep: true,
+      no_parent: true,
+      outlive_parent: true,
+      no_notify: true,
+      ...(process.env.FLEET_HOME === undefined
+        ? {}
+        : { env: { FLEET_HOME: process.env.FLEET_HOME } }),
+    });
+    started = true;
+  }
+  // Checked about twice a second: each check of a Windows pid starts a process of its own.
+  const deadline = Date.now() + (o.waitMs ?? 10_000);
+  for (;;) {
+    const h = runningWatcher(paths);
+    if (h !== undefined) return { ok: true, pid: h.pid, started };
+    if (Date.now() > deadline)
+      return {
+        ok: false,
+        problem: started
+          ? "the watcher terminal opened but no watcher took the lock"
+          : "a watcher terminal is open but no watcher holds the lock yet",
+      };
+    await sleep(500);
+  }
+}
 
 /**
  * Make sure a watcher runs: start one detached unless one already does. `env` is the
@@ -52,7 +109,7 @@ export async function startWatcherBackground(
       return { ok: true, pid: h.pid, started: h.pid === child.pid };
     if (Date.now() > deadline)
       return { ok: false, problem: "the watcher did not start" };
-    await sleep(50);
+    await sleep(250);
   }
 }
 
@@ -130,10 +187,35 @@ export async function runWatchCommand(
     o.out(`restarts reset for ${key}`);
     return 0;
   }
+  const terminal = args.length === 1 && sub === "--terminal";
   const background = args.length === 1 && sub === "--background";
-  if (args.length > 0 && !background) {
+  if (args.length > 0 && !background && !terminal) {
     o.err(WATCH_USAGE);
     return 2;
+  }
+  if (terminal) {
+    let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+    try {
+      session = await connectHc();
+      const client = createHcClient(session);
+      await client.hello();
+      const r = await startWatcherTerminal(client, fleetHome);
+      if (!r.ok) {
+        o.err(r.problem);
+        return 1;
+      }
+      o.out(
+        r.started
+          ? `watcher started in its own terminal, pid ${r.pid}`
+          : `watcher already running, pid ${r.pid}`,
+      );
+      return 0;
+    } catch (e) {
+      o.err(`watch --terminal: ${e instanceof Error ? e.message : String(e)}`);
+      return 1;
+    } finally {
+      session?.close();
+    }
   }
   if (background) {
     const r = await startWatcherBackground(fleetHome);
