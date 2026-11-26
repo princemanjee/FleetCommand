@@ -60,7 +60,7 @@ describe("shellWatchLine", () => {
       "& 'C:\a b\f.exe' 'watch'",
     );
     expect(shellWatchLine(["/a b/f", "it's"], "darwin")).toBe(
-      `'/a b/f' 'it'\''s'`,
+      "'/a b/f' 'it'\\''s'",
     );
   });
 });
@@ -127,6 +127,27 @@ describe("restartWatcherTerminal", () => {
       "terminal.run",
     ]);
     expect(c.calls[2]?.params.name).toBe("fleet-watcher");
+  });
+
+  test("another machine's fleet-watcher terminal is never reused: a new one runs here", async () => {
+    const home = join(base, "f");
+    const c = fake(
+      [
+        {
+          address: "prince-desktop/t6s",
+          state: "live",
+          foreground: { argv: ["pwsh.exe"] },
+        },
+      ],
+      () => void acquireWatcher(watcherPaths(home)),
+    );
+    const r = await restartWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 5000,
+    });
+    expect(r).toMatchObject({ ok: true, how: "new-run" });
+    expect(c.calls.some((x) => x.method === "terminal.send")).toBe(false);
+    expect(c.calls.some((x) => x.method === "terminal.rm")).toBe(false);
   });
 
   test("reports when no watcher takes the lock", async () => {

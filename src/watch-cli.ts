@@ -38,6 +38,15 @@ export const WATCHER_TERMINAL_NAME = "fleet-watcher";
 export const WATCHER_ROLE_LABELS = { "fleet.role": "watcher" } as const;
 
 /**
+ * `terminal.list` also returns the terminals of every connected machine, addressed
+ * `machine/t7`. A watcher belongs to the machine that runs this command: another machine's
+ * fleet-watcher terminal must never count as ours, nor be typed into.
+ */
+function onThisMachine<T extends { address: string }>(terminals: T[]): T[] {
+  return terminals.filter((t) => !t.address.includes("/"));
+}
+
+/**
  * Make sure a watcher runs, in its own Herdr terminal: not detached, not orphaned, kept open.
  * Nothing starts when a watcher already holds the lock, or a watcher terminal is already there.
  */
@@ -51,9 +60,10 @@ export async function startWatcherTerminal(
   const paths = watcherPaths(fleetHome);
   const held = runningWatcher(paths);
   if (held !== undefined) return { ok: true, pid: held.pid, started: false };
-  const live = (
-    await client.call("terminal.list", { labels: { ...WATCHER_ROLE_LABELS } })
-  ).terminals;
+  const live = onThisMachine(
+    (await client.call("terminal.list", { labels: { ...WATCHER_ROLE_LABELS } }))
+      .terminals,
+  );
   let started = false;
   if (live.length === 0) {
     await client.call("terminal.run", {
@@ -96,7 +106,7 @@ export function shellWatchLine(
     const q = (w: string) => `'${w.replace(/'/g, "''")}'`;
     return `& ${argv.map(q).join(" ")}`;
   }
-  const q = (w: string) => `'${w.replace(/'/g, "'\''")}'`;
+  const q = (w: string) => `'${w.replace(/'/g, "'\\''")}'`;
   return argv.map(q).join(" ");
 }
 
@@ -127,16 +137,18 @@ export async function restartWatcherTerminal(
   const held = runningWatcher(paths);
   if (held !== undefined) await stopWatcher(fleetHome, o.stopMs);
   const list = async () =>
-    (
-      await client.call("terminal.list", {
-        all: true,
-        labels: { ...WATCHER_ROLE_LABELS },
-      })
-    ).terminals as {
-      address: string;
-      state?: string;
-      foreground?: { argv?: string[] } | null;
-    }[];
+    onThisMachine(
+      (
+        await client.call("terminal.list", {
+          all: true,
+          labels: { ...WATCHER_ROLE_LABELS },
+        })
+      ).terminals as {
+        address: string;
+        state?: string;
+        foreground?: { argv?: string[] } | null;
+      }[],
+    );
   let how: "in-place" | "new-run" = "new-run";
   let reused = false;
   for (const t of await list()) {
