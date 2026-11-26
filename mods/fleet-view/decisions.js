@@ -71,9 +71,11 @@ export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }
 // A blocked plan task that no recorded decision covers has no options on file, so its dialog shows the task's
 // question and everything the plan says about it, and takes the decision in the Fleet Admiral's own words.
 export const PLAN_OPTION = "Decide in my own words";
-export function planDecision(g, it) {
+export function planDecision(g, it, sug) {
   const { x, p } = it;
-  const why = [x.blocked_reason, x.desc].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n\n");
+  const options = sug?.options ? sug.options.map(optionDetail) : [];
+  const own = [x.blocked_reason, x.desc].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n\n");
+  const why = sug && !sug.options ? [own, NO_MODEL].filter(Boolean).join("\n\n") : own;
   return {
     project: g?.project ?? p?.name ?? "",
     path: p?.path ?? g?.path ?? "",
@@ -81,8 +83,8 @@ export function planDecision(g, it) {
     task: String(x.id),
     key: String(x.id),
     title: x.title,
-    options: [],
-    recommended: false,
+    options,
+    recommended: options.some((o) => o.recommended),
     blocking: true,
     note: "",
     why,
@@ -95,6 +97,16 @@ export function planHoldArgs(d) {
   const args = ["hold", String(d.task)];
   if (d.path) args.push("--root", d.path);
   return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record."];
+}
+// The same with the suggested options: each with its reason, the recommended one marked.
+export function planOptionHoldArgs(d, opts) {
+  const args = ["hold", String(d.task)];
+  if (d.path) args.push("--root", d.path);
+  args.push("--prompt", String(d.title ?? d.task));
+  opts.forEach((o) => args.push("--option", o.text, "--reason", o.reason || "Suggested option."));
+  const rec = opts.map((o, i) => (o.recommended ? i + 1 : 0)).filter(Boolean);
+  (rec.length ? rec : [1]).forEach((n) => args.push("--recommend", String(n)));
+  return args;
 }
 // The id `fleetctl hold` gave the new decision ("held <id>: ...").
 export const heldId = (out) => /^held (\S+):/m.exec(String(out ?? ""))?.[1] ?? null;
@@ -166,6 +178,13 @@ export function bearingsToRaw(bearings) {
 
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
+// Suggested options by decision (fleet, root and id): {options, at}, options null when no model answered. They come
+// from `fleetctl hold suggest`, which asks the cheap model once and keeps the answer on disk.
+G.sug ??= {};
+const sugKey = (fleet, path, id) => `${fleet ?? "local"}|${normPath(path)}|${id}`;
+const NO_MODEL = "No model answered with options for this decision, so there are none to choose from; write your own.";
+const NO_ANSWER_MS = 10 * 60 * 1000;
+const optionDetail = (o) => ({ text: String(o.text ?? ""), recommended: Boolean(o.recommended), reason: String(o.reason ?? "") });
 const EVERY = 15000;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
 const normPath = (s) => String(s ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -230,6 +249,17 @@ export function build(projects) {
       if (!m) { m = { ...it, path: it.path ?? g.path, fleet: g.fleet, answer: null, also: [] }; g.items.push(m); }
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
+  }
+  for (const g of groups.values()) for (const m of g.items) {
+    if (m.answer || m.options.length >= 2) continue;
+    const sg = G.sug[sugKey(g.fleet, m.path ?? g.path, m.key)];
+    if (!sg) continue;
+    if (sg.options) {
+      m.details = sg.options.map(optionDetail);
+      m.options = m.details.map((o) => o.text);
+      m.recommended = m.details.some((o) => o.recommended);
+      m.recommendation = m.details.find((o) => o.recommended)?.text ?? m.options[0];
+    } else m.noModel = true;
   }
   const rank = (x) => (x.answer ? 2 : x.state === "deferred" ? 1 : 0);
   for (const g of groups.values()) g.items.sort((a, b) => rank(a) - rank(b) || Number(Boolean(a.held)) - Number(Boolean(b.held)));
@@ -311,9 +341,38 @@ export async function loadDecisions(force = false) {
   return G.raw;
 }
 
+// Suggested options for every open decision with fewer than two options and every blocked plan task shown, each
+// asked once (`fleetctl hold suggest` keeps the answer). Runs after the page is drawn; returns true when it learned
+// something, so the page redraws.
+export async function ensureSuggestions(projects = G.projects) {
+  if (demo()) return false;
+  const want = [];
+  const seen = new Set();
+  const add = (g, id, path) => {
+    const k = sugKey(g.fleet, path, id);
+    const had = G.sug[k];
+    if (seen.has(k) || (had && (had.options || Date.now() - had.at < NO_ANSWER_MS))) return;
+    seen.add(k);
+    want.push({ k, fleet: g.fleet, id, path });
+  };
+  for (const g of build(projects)) {
+    for (const m of g.items) if (!m.answer && m.options.length < 2 && m.state !== "deferred") add(g, m.key, m.path ?? g.path);
+    for (const it of g.plan) add(g, String(it.x.id), it.p?.path ?? g.path);
+  }
+  let learned = false;
+  for (const w of want) {
+    const r = await fleetctlFor(w.fleet, ["hold", "suggest", w.id, ...(w.path ? ["--root", w.path] : []), "--json"]).catch(() => null);
+    let options = null;
+    try { options = JSON.parse(String(r?.out ?? r?.stdout ?? "null"))?.options ?? null; } catch {}
+    G.sug[w.k] = { options: Array.isArray(options) && options.length >= 2 ? options : null, at: Date.now() };
+    learned = true;
+  }
+  return learned;
+}
+
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
 export async function saveDecision(d, choice, text) {
-  if (d?.task) return savePlanDecision(d, text);
+  if (d?.task) return savePlanDecision(d, text, Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : []);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
   // `choice` is one option's text, or a list of texts (check boxes), or "__custom" / empty for own words alone.
@@ -347,16 +406,21 @@ export async function saveDecision(d, choice, text) {
 
 // A decision on a blocked plan task with no decision on record: the question goes on record with
 // `fleetctl hold <task>`, then the words are its answer. Returns an error message or null.
-async function savePlanDecision(d, text) {
+async function savePlanDecision(d, text, picked = []) {
   const words = String(text ?? "");
-  if (words.trim() === "") return "Write your decision.";
   const fleet = d.fleet ?? "local";
-  const holdArgs = planHoldArgs(d);
-  const held = await fleetctlFor(fleet, holdArgs);
+  const opts = (d.options ?? []).map(optionDetail).filter((o) => o.text);
+  const withOptions = opts.length >= 2;
+  const idxs = withOptions ? picked.map((c) => opts.findIndex((o) => o.text === c)).filter((i) => i >= 0) : [];
+  if (idxs.length === 0 && words.trim() === "") return withOptions ? "Choose an option or write your decision." : "Write your decision.";
+  // The question goes on record with its options (suggested ones, or the one placeholder), then it is answered.
+  const held = await fleetctlFor(fleet, withOptions ? planOptionHoldArgs(d, opts) : planHoldArgs(d));
   if (!held.ok) return held.err || "Could not put the decision on record.";
   const id = heldId(held.out ?? held.stdout);
   if (!id) return "The decision was put on record but its id could not be read; reopen Decisions and decide it there.";
-  const answer = answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
+  const answer = idxs.length
+    ? answerArgs({ path: d.path }, { id, options: opts.map((o) => o.text) }, { mode: "option", indexes: idxs, words })
+    : answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
   const r = await fleetctlFor(fleet, answer);
   G.at = 0;
   await loadDecisions(true).catch(() => {});
@@ -376,9 +440,10 @@ const recText = (d) => {
   const o = d.details ?? normalizeOptions(d.options);
   return o.filter((x) => x.recommended).map((x) => x.text).join(" · ") || d.options[0];
 };
+const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
-  if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); });
+  if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const projects = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], sel);
   const groups = build(projects);
@@ -429,7 +494,7 @@ export function decisionsView(ws, t, cx, openForm) {
           recommended: d.recommended,
           blocking: d.blocking,
           note: d.note,
-          why: d.why,
+          why: d.noModel ? [d.why, NO_MODEL].filter(Boolean).join("\n\n") : d.why,
           answer: d.answer,
           fleet: g.fleet,
         },
@@ -449,10 +514,11 @@ export function decisionsView(ws, t, cx, openForm) {
         .when(Boolean(d.why), (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Why"))
           .child(div().flex_1().min_w(0).text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.why))))
+        .when(Boolean(d.noModel) && !a, (el) => el.child(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(NO_MODEL)))
         .when(Boolean(d.note), (el) => el.child(div().text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.note)))
         .when(d.options.length > 1, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child(d.recommended ? "Other options" : "Options"))
-          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children((d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options).map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o}`))))))
+          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children((d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options).map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o}${reasonOf(d, o)}`))))))
         .when(d.also.length > 0, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("In the plan"))
           .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children(d.also.map((it) => div().id(`mp-dec-a-${safe(g.key)}-${safe(d.key)}-${safe(it.x.id)}`)
@@ -464,6 +530,7 @@ export function decisionsView(ws, t, cx, openForm) {
   };
   const planRow = (g, it, review = false) => {
     const { x, p } = it;
+    const sg = G.sug[sugKey(g.fleet, p?.path ?? g.path, x.id)];
     const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(40).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(String(x.id).length <= 6 ? String(x.id) : ""))
@@ -472,11 +539,16 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
         .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
+        .when(!review && Boolean(sg?.options), (el) => el.child(h_flex().gap(T.sp.md).items_start()
+          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
+          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(sg.options.filter((o) => o.recommended).map((o) => o.text).join(" · ") || sg.options[0].text))))
+        .when(!review && Boolean(sg?.options), (el) => el.child(v_flex().gap(T.sp.xxs).children(sg.options.map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o.text}${o.reason ? `: ${o.reason}` : ""}`)))))
+        .when(!review && Boolean(sg) && !sg.options, (el) => el.child(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(NO_MODEL)))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
           .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
       .child(h_flex().flex_none().gap(T.sp.sm).items_center()
         .child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true }))
-        .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it) }); cx.stop_propagation(); }, { primary: true, small: true })));
+        .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it, G.sug[sugKey(g.fleet, it.p?.path ?? g.path, it.x.id)]) }); cx.stop_propagation(); }, { primary: true, small: true })));
   };
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];

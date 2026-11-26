@@ -464,6 +464,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "plan add",
       "mr approve",
       "assimilate",
+      "hold suggest",
       "mr comment",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
