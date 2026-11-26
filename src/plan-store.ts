@@ -1106,7 +1106,11 @@ export async function setItem(
 }
 
 /** The item with its new status and the dates and reason that status brings. */
-function stampStatus(before: PlanItem, status: Status, at: string): PlanItem {
+export function stampStatus(
+  before: PlanItem,
+  status: Status,
+  at: string,
+): PlanItem {
   const next: PlanItem = { ...before, status };
   if (status === "doing" && next.started === undefined) next.started = at;
   if (status === "done") next.completed = at;
