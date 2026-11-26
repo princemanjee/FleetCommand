@@ -8,6 +8,8 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { BERTH_PREFIX } from "./berth.ts";
 import { REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
+import { topLevelQuick } from "./git-disk.ts";
+import { gitDirsOf } from "./git-refs.ts";
 import {
   type AppendResult,
   appendEvent,
@@ -122,9 +124,11 @@ export function resolveSpacedock(
   const start = normalizePath(cwd, p);
   if (!existsSync(start) || !statSync(start).isDirectory())
     throw new ReportError(`not a folder: ${cwd}`);
-  const top = git(start, ["rev-parse", "--show-toplevel"]);
+  const top =
+    topLevelQuick(start) ?? git(start, ["rev-parse", "--show-toplevel"]);
   if (!top) throw new ReportError(`not inside a git repository: ${cwd}`);
-  const common = git(start, ["rev-parse", "--git-common-dir"]);
+  const common =
+    gitDirsOf(top)?.commonDir ?? git(start, ["rev-parse", "--git-common-dir"]);
   if (!common) throw new ReportError("git did not report its common directory");
   const commonAbs = isAbsolutePath(common, p)
     ? normalizePath(common, p)
