@@ -11,6 +11,7 @@ import {
   type SpacedockHeldShips,
   type SpacedockWork,
 } from "./bearings.ts";
+import { suggestedFor } from "./decision-suggest-cache.ts";
 import {
   type DecisionOption,
   normalizeOptions,
@@ -18,6 +19,7 @@ import {
   optionTexts,
   recommendedReasons,
   type StoredOption,
+  type SuggestDeps,
 } from "./decision-options.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
@@ -32,7 +34,9 @@ import {
   PlanError,
   type PlanItem,
   type PlanOptions,
+  openHoldsFor,
   readPlan,
+  stampStatus,
   updatePlan,
 } from "./plan-store.ts";
 import { listShips } from "./ship.ts";
@@ -200,10 +204,25 @@ export async function answerHold(
       },
     };
     delete next.hold?.until;
+    // The answer is what the origin waited for: once no other decision holds it, a blocked origin goes
+    // back to work (plan task P9.SS1.SH2.T15: a blocked plan task stayed blocked and was listed again).
+    const at = (input.now ?? new Date()).toISOString();
+    const items = plan.items.map((i) => (i.id === item.id ? next : i));
+    const origin = items.find((i) => i.id === hold.origin);
+    const released =
+      origin !== undefined &&
+      origin.status === "blocked" &&
+      openHoldsFor({ ...plan, items }, origin.id).length === 0;
     return {
       plan: {
         ...plan,
-        items: plan.items.map((i) => (i.id === item.id ? next : i)),
+        items: released
+          ? items.map((i) =>
+              i.id === origin.id
+                ? stampStatus(i, i.started === undefined ? "todo" : "doing", at)
+                : i,
+            )
+          : items,
       },
       result: next,
     };
@@ -352,6 +371,64 @@ export interface HoldCommandOptions {
   cwd?: string;
   platform?: Platform;
   home?: string;
+  /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
+  suggest?: SuggestDeps;
+}
+
+/**
+ * `fleetctl hold suggest <id>`: 2 to 4 suggested options for a decision that has fewer than two, from the
+ * cheap model, asked once and kept (src/decision-suggest-cache.ts). `<id>` is an open hold, whose options
+ * are then filled in on the hold itself, or a plan task with no hold, whose suggestions are only kept.
+ */
+async function suggestFor(
+  root: string,
+  id: string,
+  o: HoldCommandOptions,
+  po: PlanOptions,
+): Promise<{
+  options: DecisionOption[] | null;
+  cached: boolean;
+  error?: string;
+}> {
+  const plan = readPlan(root, po);
+  const item = plan === undefined ? undefined : findItem(plan, id);
+  const hold = item?.hold;
+  if (hold !== undefined && hold.state === "answered")
+    throw new PlanError(`${id} is already answered`);
+  if (hold !== undefined && optionTexts(hold.options).length >= 2)
+    return { options: normalizeOptions(hold.options), cached: true };
+  const prompt =
+    hold?.prompt ??
+    [item?.title, item?.blocked_reason, item?.desc]
+      .map((x) => String(x ?? "").trim())
+      .filter(Boolean)
+      .join("\n\n");
+  const key = `${root.replaceAll("\\", "/").toLowerCase()}|${id}`;
+  const got = await suggestedFor(key, prompt, o.suggest ?? { home: o.home });
+  if (got.options === null)
+    return {
+      ...got,
+      error: "no model answered; the options are left empty",
+    };
+  if (hold !== undefined) {
+    const options = got.options;
+    await updatePlan(root, po, (current) => {
+      const p = requirePlanIn(current);
+      const it = heldItem(p, id);
+      const h = it.hold as Hold;
+      if (h.state === "answered" || optionTexts(h.options).length >= 2)
+        return { plan: undefined, result: undefined };
+      const next: PlanItem = {
+        ...it,
+        hold: { ...h, options, reasons: recommendedReasons(options) },
+      };
+      return {
+        plan: { ...p, items: p.items.map((i) => (i.id === id ? next : i)) },
+        result: undefined,
+      };
+    });
+  }
+  return got;
 }
 
 export const HOLD_USAGE = [
@@ -359,6 +436,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>]  (options, your own words, or both; several --option only on a --multi decision)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
+  "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none; asked once, kept)",
   "       fleetctl hold list [--json]",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -514,7 +592,9 @@ export async function runHoldCommand(
 ): Promise<number> {
   const sub = args[0];
   const verb =
-    sub === "answer" || sub === "defer" || sub === "list" ? sub : "hold";
+    sub === "answer" || sub === "defer" || sub === "list" || sub === "suggest"
+      ? sub
+      : "hold";
   const name = verb === "hold" ? "fleetctl hold" : `fleetctl hold ${verb}`;
   if (sub === undefined) {
     for (const l of HOLD_USAGE) o.err(l);
@@ -529,8 +609,13 @@ export async function runHoldCommand(
         answer: ["option", "words", "root"],
         defer: ["until", "root"],
         list: ["root"],
+        suggest: ["root"],
       }[verb] as string[],
-      verb === "list" ? ["json"] : verb === "hold" ? ["multi"] : [],
+      verb === "list" || verb === "suggest"
+        ? ["json"]
+        : verb === "hold"
+          ? ["multi"]
+          : [],
     );
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
@@ -580,6 +665,15 @@ export async function runHoldCommand(
           `${name}: the decision was not filed in Memory Alpha: ${e instanceof Error ? e.message : String(e)}`,
         );
       }
+    } else if (verb === "suggest") {
+      const r = await suggestFor(root, target, o, po);
+      if (f.json) o.out(JSON.stringify(r));
+      else if (r.options === null) o.out(`${target}: ${r.error}`);
+      else
+        for (const [i, x] of r.options.entries())
+          o.out(
+            `${i + 1}. ${x.text}${x.recommended ? " (recommended)" : ""}: ${x.reason}`,
+          );
     } else if (verb === "defer") {
       const until = one(f, "until");
       if (until === undefined) throw new PlanError("defer needs --until");
