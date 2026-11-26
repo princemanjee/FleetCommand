@@ -11,12 +11,12 @@
 // position) is queued once. If a send fails the claimed wakes go back to pending.
 // Standard library only.
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   writeFileSync,
-  existsSync,
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -195,8 +195,27 @@ export function releaseClaimed(
   }
 }
 
+/** More wakes than this are told as a count, not item by item. */
+const SUMMARY_OVER = 5;
+
+/** A backlog as one short line: counts by state, how far back it goes, where to look. */
+function summariseWakes(entries: WakeEntry[]): string {
+  const counts = new Map<string, number>();
+  for (const e of entries) counts.set(e.state, (counts.get(e.state) ?? 0) + 1);
+  const by = [...counts]
+    .sort((a, b) => b[1] - a[1])
+    .map(([s, n]) => `${n} ${s}`)
+    .join(", ");
+  const oldest = entries.reduce(
+    (m, e) => (e.ts < m ? e.ts : m),
+    entries[0]?.ts ?? "",
+  );
+  return `Fleet wake: ${entries.length} items need you (${by}), the oldest from ${oldest}. Run fleetctl recover and fleetctl events to see where things stand.`;
+}
+
 /** One message for a batch of wakes, on a single line. */
 export function formatWakeMessage(entries: WakeEntry[]): string {
+  if (entries.length > SUMMARY_OVER) return summariseWakes(entries);
   const items = entries.map((e) => {
     const who =
       e.actor === undefined ? e.spacedock : `${e.spacedock}/${e.actor}`;
