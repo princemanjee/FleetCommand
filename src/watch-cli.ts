@@ -10,7 +10,9 @@ import {
   readSupervisorState,
   resetRestarts,
 } from "./supervisor.ts";
+import { getVersion } from "./version.ts";
 import {
+  type PidBody,
   runningWatcher,
   runWatcher,
   stopWatcher,
@@ -19,12 +21,14 @@ import {
 import { setTimeout as sleep } from "node:timers/promises";
 
 export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background]
-       fleetctl watch stop | status
+       fleetctl watch stop | status | restart
        fleetctl watch supervisor [--json]
        fleetctl watch manual-stop <spacedock/agent>
        fleetctl watch reset-restarts <spacedock/agent>
   Follows herdr-core events and every registered spacedock's ledger, resuming from the
   saved position. One watcher runs at a time: a second start reports the first and exits 0.
+  restart       stop the running watcher and start it again in the same terminal (fleet-watcher),
+                so new code runs; the terminal is reused, never a second one, and Herdr stays open
   --terminal    make sure one watcher runs, in its own Herdr terminal that stays open (the way to
                 start it: one long-lived process, checks about once a minute, no console windows)
   --background  start it detached and return (scripts and tests; a detached watcher has no
@@ -82,6 +86,146 @@ export async function startWatcherTerminal(
   }
 }
 
+/** The line that starts the watcher in a shell that already sits in the watcher's terminal. */
+export function shellWatchLine(
+  argv: string[],
+  platform: string = process.platform,
+): string {
+  if (platform === "win32") {
+    // PowerShell, the shell herdr-core gives on Windows: call operator and single-quoted words.
+    const q = (w: string) => `'${w.replace(/'/g, "''")}'`;
+    return `& ${argv.map(q).join(" ")}`;
+  }
+  const q = (w: string) => `'${w.replace(/'/g, "'\''")}'`;
+  return argv.map(q).join(" ");
+}
+
+export type RestartResult =
+  | {
+      ok: true;
+      pid: number;
+      /** The pid of the watcher that was stopped; undefined when none ran. */
+      previous?: number;
+      /** `in-place` typed into the kept terminal, `new-run` the terminal was started again, `none` when no terminal was needed. */
+      how: "in-place" | "new-run";
+    }
+  | { ok: false; problem: string };
+
+/**
+ * Stop the running watcher and start it again in the same terminal, so new code runs. A kept
+ * terminal whose watcher was lost holds a shell: the start line is typed into it, the same
+ * terminal and window. A terminal that finished with the watcher is removed and started again
+ * under the same name. Never closes Herdr, never takes focus (no focus call is made).
+ */
+export async function restartWatcherTerminal(
+  client: Pick<HcClient, "call">,
+  fleetHome: string,
+  o: { argv?: string[]; waitMs?: number; stopMs?: number } = {},
+): Promise<RestartResult> {
+  const paths = watcherPaths(fleetHome);
+  const argv = o.argv ?? [...selfCommand(), "watch"];
+  const held = runningWatcher(paths);
+  if (held !== undefined) await stopWatcher(fleetHome, o.stopMs);
+  const list = async () =>
+    (
+      await client.call("terminal.list", {
+        all: true,
+        labels: { ...WATCHER_ROLE_LABELS },
+      })
+    ).terminals as {
+      address: string;
+      state?: string;
+      foreground?: { argv?: string[] } | null;
+    }[];
+  let how: "in-place" | "new-run" = "new-run";
+  let reused = false;
+  for (const t of await list()) {
+    const live = t.state === "live";
+    if (live && !reused) {
+      // A live terminal that does not run the watcher is a shell holding its place.
+      const watching = (t.foreground?.argv ?? []).includes("watch");
+      if (!watching) {
+        await client.call("terminal.send", {
+          terminal: t.address,
+          text: shellWatchLine([...argv]),
+          force: true,
+        });
+        reused = true;
+        how = "in-place";
+        continue;
+      }
+    }
+    if (!live) await client.call("terminal.rm", { terminal: t.address });
+  }
+  if (!reused)
+    await client.call("terminal.run", {
+      argv,
+      name: WATCHER_TERMINAL_NAME,
+      labels: { ...WATCHER_ROLE_LABELS },
+      keep: true,
+      no_parent: true,
+      outlive_parent: true,
+      no_notify: true,
+      ...(process.env.FLEET_HOME === undefined
+        ? {}
+        : { env: { FLEET_HOME: process.env.FLEET_HOME } }),
+    });
+  const deadline = Date.now() + (o.waitMs ?? 15_000);
+  for (;;) {
+    const h = runningWatcher(paths);
+    if (h !== undefined)
+      return {
+        ok: true,
+        pid: h.pid,
+        how,
+        ...(held === undefined ? {} : { previous: held.pid }),
+      };
+    if (Date.now() > deadline)
+      return {
+        ok: false,
+        problem: "the restarted watcher did not take the lock",
+      };
+    await sleep(500);
+  }
+}
+
+/** True when a watcher runs and its build differs from `build` (a lock an older build wrote has none). */
+export function watcherIsStale(
+  fleetHome: string,
+  build: string = getVersion(),
+): PidBody | undefined {
+  const h = runningWatcher(watcherPaths(fleetHome));
+  return h !== undefined && h.build !== build ? h : undefined;
+}
+
+/**
+ * After an install or upgrade: restart the watcher when one runs a different build. Returns
+ * the line to print, or undefined when nothing needed doing. Never throws.
+ */
+export async function restartStaleWatcher(
+  fleetHome: string,
+  o: { argv?: string[]; build?: string } = {},
+): Promise<string | undefined> {
+  const h = watcherIsStale(fleetHome, o.build);
+  if (h === undefined) return undefined;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc();
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await restartWatcherTerminal(client, fleetHome, {
+      argv: o.argv,
+    });
+    return r.ok
+      ? `watcher restarted on the new build (pid ${h.pid} -> ${r.pid})`
+      : `watcher restart: ${r.problem}`;
+  } catch (e) {
+    return `watcher restart: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    session?.close();
+  }
+}
+
 /**
  * Make sure a watcher runs: start one detached unless one already does. `env` is the
  * environment the new process gets (default: this process's own).
@@ -132,6 +276,28 @@ export async function runWatchCommand(
   if (sub === "stop" && args.length === 1) {
     o.out((await stopWatcher(fleetHome)) ? "stopped" : "not running");
     return 0;
+  }
+  if (sub === "restart" && args.length === 1) {
+    let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+    try {
+      session = await connectHc();
+      const client = createHcClient(session);
+      await client.hello();
+      const r = await restartWatcherTerminal(client, fleetHome);
+      if (!r.ok) {
+        o.err(r.problem);
+        return 1;
+      }
+      o.out(
+        `watcher restarted ${r.how === "in-place" ? "in its terminal" : "in a fresh fleet-watcher terminal"}, pid ${r.previous ?? "none"} -> ${r.pid}`,
+      );
+      return 0;
+    } catch (e) {
+      o.err(`watch restart: ${e instanceof Error ? e.message : String(e)}`);
+      return 1;
+    } finally {
+      session?.close();
+    }
   }
   if (sub === "supervisor") {
     const json = args.length === 2 && args[1] === "--json";
