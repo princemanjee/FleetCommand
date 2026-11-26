@@ -118,6 +118,7 @@ export interface SuggestDeps extends FleetHomeOptions {
   timeoutMs?: number;
   /** For a provider on another machine; default an ssh tunnel to its stored destination. */
   openTunnel?: ProbeDeps["openTunnel"];
+  exec?: ProbeDeps["exec"];
   localSector?: ProbeDeps["localSector"];
 }
 
@@ -171,20 +172,23 @@ async function ask(
     const headers = await providerAuth(p, d.secrets ?? d);
     const reached = await reachProvider(p, d);
     close = reached.close;
-    const res = await (d.fetch ?? fetch)(`${reached.base}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...headers },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: "system", content: SYSTEM },
-          { role: "user", content: prompt },
-        ],
-        max_tokens: 4000,
-        stream: false,
-      }),
-      signal: AbortSignal.timeout(d.timeoutMs ?? 120_000),
-    });
+    const res = await (reached.fetch ?? d.fetch ?? fetch)(
+      `${reached.base}/chat/completions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", ...headers },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: SYSTEM },
+            { role: "user", content: prompt },
+          ],
+          max_tokens: 4000,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(d.timeoutMs ?? 120_000),
+      },
+    );
     if (!res.ok) return null;
     const body = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
@@ -218,6 +222,7 @@ export async function suggestOptions(
       secrets: d.secrets ?? d,
       fetch: d.fetch,
       openTunnel: d.openTunnel,
+      exec: d.exec,
       localSector: d.localSector,
     });
     const model = st.models.find((m) => !(p === free && m === FREE_MODEL));
