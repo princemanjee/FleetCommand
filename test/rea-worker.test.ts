@@ -273,7 +273,8 @@ describe("a worker on a REA task", () => {
       "Suggested follow-up tasks",
     ])
       expect(text).toContain(s);
-    expect(text).toMatch(/change no code/i);
+    expect(text).toContain("grill-with-docs");
+    expect(text).toContain("retro");
     expect(text).not.toMatch(
       /refus|must not|do not (?:assist|help)|illegal|legal|ethic|caution|careful|permission|licen[cs]e|copyright|confirm/i,
     );
