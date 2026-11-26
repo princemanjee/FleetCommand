@@ -11,7 +11,6 @@ import {
   type SpacedockHeldShips,
   type SpacedockWork,
 } from "./bearings.ts";
-import { suggestedFor } from "./decision-suggest-cache.ts";
 import {
   type DecisionOption,
   normalizeOptions,
@@ -21,6 +20,7 @@ import {
   type StoredOption,
   type SuggestDeps,
 } from "./decision-options.ts";
+import { suggestedFor } from "./decision-suggest-cache.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
@@ -31,10 +31,10 @@ import {
   findItem,
   findRepoRoot,
   type Hold,
+  openHoldsFor,
   PlanError,
   type PlanItem,
   type PlanOptions,
-  openHoldsFor,
   readPlan,
   stampStatus,
   updatePlan,
@@ -73,8 +73,9 @@ export async function holdTask(
 ): Promise<PlanItem> {
   if (input.prompt.trim() === "") throw new PlanError("a hold needs a prompt");
   const texts = optionTexts(input.options);
-  if (texts.length === 0 || texts.some((x) => x.trim() === ""))
-    throw new PlanError("a hold needs at least one option, none empty");
+  // Fewer than two options is allowed: `fleetctl hold` then asks the cheap model for 2 to 4 (ticket 37).
+  if (texts.some((x) => x.trim() === ""))
+    throw new PlanError("an option of a hold is empty");
   if (new Set(texts).size !== texts.length)
     throw new PlanError("the options must differ");
   return updatePlan(root, o, (current) => {
@@ -345,10 +346,11 @@ export function openHolds(
       options: optionTexts(h.options),
       choices: normalizeOptions(h.options),
       multi: h.multi === true,
-      recommendation: (
-        normalizeOptions(h.options).find((o) => o.recommended) ??
-        normalizeOptions(h.options)[0]
-      )?.text as string,
+      recommendation:
+        (
+          normalizeOptions(h.options).find((o) => o.recommended) ??
+          normalizeOptions(h.options)[0]
+        )?.text ?? "",
       reasons: h.reasons,
       state: waiting ? "deferred" : "open",
       ...(waiting ? { until: h.until } : {}),
@@ -433,6 +435,7 @@ async function suggestFor(
 
 export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
+  "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a cheap model suggests 2 to 4 at once)",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>]  (options, your own words, or both; several --option only on a --multi decision)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
@@ -510,6 +513,7 @@ interface Flags {
   json: boolean;
   schema: boolean;
   multi: boolean;
+  noSuggest: boolean;
 }
 
 function parseFlags(args: string[], names: string[], bools: string[]): Flags {
@@ -518,6 +522,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   let json = false;
   let schema = false;
   let multi = false;
+  let noSuggest = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -531,6 +536,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       if (name === "json") json = true;
       if (name === "schema") schema = true;
       if (name === "multi") multi = true;
+      if (name === "no-suggest") noSuggest = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -543,7 +549,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       values.set(name, [...(values.get(name) ?? []), v]);
     } else throw new PlanError(`unknown option --${name}`);
   }
-  return { values, positional, json, schema, multi };
+  return { values, positional, json, schema, multi, noSuggest };
 }
 
 /** The options of an agent's decision from `--option`, `--reason` and `--recommend`; refuses plainly. */
@@ -614,7 +620,7 @@ export async function runHoldCommand(
       verb === "list" || verb === "suggest"
         ? ["json"]
         : verb === "hold"
-          ? ["multi"]
+          ? ["multi", "no-suggest"]
           : [],
     );
     const po = pathOpts(o);
@@ -629,11 +635,19 @@ export async function runHoldCommand(
       const prompt = one(f, "prompt");
       const texts = f.values.get("option") ?? [];
       if (prompt === undefined) throw new PlanError("hold needs --prompt");
-      if (texts.length === 0) throw new PlanError("hold needs --option");
       let options: StoredOption[];
       let reasons: string;
       const legacy = one(f, "reasons");
-      if (legacy !== undefined && f.values.get("reason") === undefined) {
+      const given = f.values.get("reason") ?? [];
+      if (texts.length < 2 && f.values.get("recommend") === undefined) {
+        // Fewer than two options: held as given, then the cheap model suggests 2 to 4 (below).
+        options = texts.map((text, i) => ({
+          text,
+          recommended: i === 0,
+          reason: given[i] ?? legacy ?? "",
+        }));
+        reasons = legacy ?? given.join("; ");
+      } else if (legacy !== undefined && f.values.get("reason") === undefined) {
         // FleetView's own question for a plan-blocked task: plain options and one overall reason.
         options = texts;
         reasons = legacy;
@@ -647,6 +661,23 @@ export async function runHoldCommand(
         po,
       );
       o.out(`held ${item.id}: ${target} waits for the Fleet Admiral`);
+      // Ticket 37: a decision held with fewer than two options gets 2 to 4 suggested ones now, written onto
+      // the hold, so `hold list`, bearings and the Decisions screen show them. A model that does not answer
+      // leaves the hold as it is (and is not remembered, so the screen's own ask tries again).
+      if (texts.length < 2 && !f.noSuggest) {
+        const r = await suggestFor(root, item.id, o, po).catch((e) => ({
+          options: null,
+          cached: false,
+          error: e instanceof Error ? e.message : String(e),
+        }));
+        if (r.options === null)
+          o.err(`${name}: ${item.id}: ${r.error ?? "no model answered"}`);
+        else
+          for (const [i, x] of r.options.entries())
+            o.out(
+              `  ${i + 1}. ${x.text}${x.recommended ? " (recommended)" : ""}: ${x.reason}`,
+            );
+      }
     } else if (verb === "answer") {
       const option = one(f, "option");
       const words = one(f, "words");
