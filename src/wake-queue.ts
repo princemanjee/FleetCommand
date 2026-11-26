@@ -251,7 +251,22 @@ export function stopHookOutput(paths: WakeQueuePaths): string {
 
 export type DeliveryResult =
   | { delivered: number }
-  | { held: "nothing-queued" | "no-first-mate" | "not-idle" | "hook" };
+  | {
+      held:
+        | "nothing-queued"
+        | "no-first-mate"
+        | "not-idle"
+        | "hook"
+        | "settling";
+    };
+
+/** Remembers since when the First Mate has been idle, across the watcher's delivery passes. */
+export interface IdleTracker {
+  since?: number;
+}
+
+/** How long the First Mate must have been idle before the watcher wakes it. */
+export const WAKE_IDLE_MS = 60_000;
 
 export interface DeliveryOptions {
   /**
@@ -260,6 +275,13 @@ export interface DeliveryOptions {
    * is typed to like any other harness.
    */
   useStopHook?: boolean;
+  /**
+   * The long-lived watcher passes one so a wake is sent only once the First Mate has been idle
+   * for `idleMs`. Without it (the `wake deliver` command) an idle First Mate is sent at once.
+   */
+  idle?: IdleTracker;
+  idleMs?: number;
+  now?: () => number;
 }
 
 /**
@@ -272,19 +294,32 @@ export async function deliverWakes(
   paths: WakeQueuePaths,
   o: DeliveryOptions = {},
 ): Promise<DeliveryResult> {
-  if (pendingCount(paths) === 0) return { held: "nothing-queued" };
+  if (pendingCount(paths) === 0) {
+    if (o.idle !== undefined) o.idle.since = undefined;
+    return { held: "nothing-queued" };
+  }
   const { terminals } = await client.call("terminal.list", {});
   const mate = terminals.find(
     (t) => t.labels?.[ROLE_LABEL] === FIRST_MATE_ROLE && t.state !== "finished",
   );
-  if (mate === undefined) return { held: "no-first-mate" };
+  if (mate === undefined) {
+    if (o.idle !== undefined) o.idle.since = undefined;
+    return { held: "no-first-mate" };
+  }
   const state = agentState(mate);
   if (state !== "idle") {
+    if (o.idle !== undefined) o.idle.since = undefined;
     const hook =
       (o.useStopHook ?? true) &&
       state === "working" &&
       mate.labels?.[CLASS_LABEL] === "claude-code";
     return { held: hook ? "hook" : "not-idle" };
+  }
+  if (o.idle !== undefined) {
+    const now = (o.now ?? Date.now)();
+    o.idle.since ??= now;
+    if (now - o.idle.since < (o.idleMs ?? WAKE_IDLE_MS))
+      return { held: "settling" };
   }
   const got = claimPending(paths);
   if (got.length === 0) return { held: "nothing-queued" };
