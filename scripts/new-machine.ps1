@@ -13,8 +13,8 @@ function Refresh-Path {
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 
-Step 'Programs (Git, GitHub CLI, Node 24, Bun)'
-foreach ($p in @(@('git', 'Git.Git'), @('gh', 'GitHub.cli'), @('node', 'OpenJS.NodeJS.24'), @('bun', 'Oven-sh.Bun'))) {
+Step 'Programs (Git, GitHub CLI, Node 26, Bun)'
+foreach ($p in @(@('git', 'Git.Git'), @('gh', 'GitHub.cli'), @('node', 'OpenJS.NodeJS'), @('bun', 'Oven-sh.Bun'))) {
   if (Have $p[0]) { Write-Host "$($p[0]): already installed" }
   else { winget install --id $p[1] -e --silent --accept-source-agreements --accept-package-agreements; Refresh-Path }
 }
