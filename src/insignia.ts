@@ -480,8 +480,30 @@ function spawnDefaultWaiter(
   } catch {
     // No helper waiting.
   }
+  // The waiter outlives this command while Herdr is open. Run from the build itself (dist\...exe)
+  // it would lock that file and the next `upgrade` could not replace it (EPERM), so a compiled
+  // build runs from a private copy; a runtime plus script (args set) locks only the runtime.
+  let command = self.command;
+  if (self.args.length === 0) {
+    const copyDir = join(dir, "waiter");
+    try {
+      mkdirSync(copyDir, { recursive: true });
+      for (const f of readdirSync(copyDir)) {
+        try {
+          rmSync(join(copyDir, f), { force: true }); // a copy still running stays; that is fine
+        } catch {
+          // Locked by a live waiter.
+        }
+      }
+      const copy = join(copyDir, `fleetctl-waiter-${Date.now()}.exe`);
+      copyFileSync(self.command, copy);
+      command = copy;
+    } catch {
+      // No copy possible: run in place rather than not wait at all.
+    }
+  }
   const child = spawn(
-    self.command,
+    command,
     [...self.args, "icon", "apply", "--wait", "--only", target],
     { detached: true, stdio: "ignore", windowsHide: true },
   );
