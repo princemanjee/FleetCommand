@@ -93,10 +93,11 @@ export function planDecision(g, it, sug) {
   };
 }
 // The arguments of `fleetctl hold` that put such a task's question on record, so the words can be its answer.
+// `--no-suggest`: this hold is answered at once in the Fleet Admiral's own words, so no model is asked.
 export function planHoldArgs(d) {
   const args = ["hold", String(d.task)];
   if (d.path) args.push("--root", d.path);
-  return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record."];
+  return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record.", "--no-suggest"];
 }
 // The same with the suggested options: each with its reason, the recommended one marked.
 export function planOptionHoldArgs(d, opts) {

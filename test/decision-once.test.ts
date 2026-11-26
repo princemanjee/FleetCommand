@@ -249,6 +249,7 @@ describe("hold suggest: options for a decision with none, asked once", () => {
       "Only",
       "--reasons",
       "r",
+      "--no-suggest",
     );
     expect(held.code).toBe(0);
     const id = `${T1}.D2`;
@@ -259,5 +260,80 @@ describe("hold suggest: options for a decision with none, asked once", () => {
     const asked0 = asked;
     await suggest(id);
     expect(asked).toBe(asked0);
+  });
+});
+
+// Plan task P9.SS1.SH2.T14: `fleetctl hold` with fewer than two options asks the cheap model at once and
+// writes the suggestions onto the hold, so `hold list` (and bearings, the Decisions screen's source) show them.
+const holdNow = (...args: string[]) => {
+  const out: string[] = [];
+  const err: string[] = [];
+  return runHoldCommand([...args, "--root", repo], {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    home: base,
+    suggest: { fleetHome, secrets: { fleetHome, backend } },
+  }).then((code) => ({ code, out: out.join("\n"), err: err.join("\n") }));
+};
+const openList = async () =>
+  JSON.parse((await holdNow("list", "--json")).out) as {
+    id: string;
+    choices: { text: string; recommended: boolean; reason: string }[];
+  }[];
+
+describe("hold with fewer than two options: suggested options at once", () => {
+  test("no options: the hold is made and gets 2 to 4 options, one recommended, in hold list", async () => {
+    reply = GOOD;
+    asked = 0;
+    const h = await holdNow(T2, "--prompt", "A fresh question with no options");
+    expect(h.code).toBe(0);
+    expect(h.out).toContain("(recommended)");
+    expect(asked).toBe(1);
+    const id = /held (\S+):/.exec(h.out)?.[1] as string;
+    const mine = (await openList()).find((x) => x.id === id);
+    expect(mine?.choices.length).toBeGreaterThanOrEqual(2);
+    expect(mine?.choices.length).toBeLessThanOrEqual(4);
+    expect(mine?.choices.filter((c) => c.recommended)).toHaveLength(1);
+    expect(mine?.choices.every((c) => c.reason !== "")).toBe(true);
+  });
+
+  test("no model answers: the hold still stands, with a plain warning, and exit 0", async () => {
+    reply = "not json";
+    const h = await holdNow(T2, "--prompt", "Nobody answers this one");
+    expect(h.code).toBe(0);
+    expect(h.err).toContain("no model answered");
+    const id = /held (\S+):/.exec(h.out)?.[1] as string;
+    expect((await openList()).find((x) => x.id === id)?.choices).toEqual([]);
+    // Not remembered: a later ask goes to the model again and fills the hold.
+    reply = GOOD;
+    const again = await suggest(id);
+    expect(again.json.options).toHaveLength(2);
+    expect((await openList()).find((x) => x.id === id)?.choices).toHaveLength(
+      2,
+    );
+  });
+
+  test("--no-suggest and a hold with two or more options never ask the model", async () => {
+    reply = GOOD;
+    asked = 0;
+    expect(
+      (await holdNow(T2, "--prompt", "Answered at once", "--no-suggest")).code,
+    ).toBe(0);
+    expect(
+      (
+        await holdNow(
+          T2,
+          "--prompt",
+          "Has two",
+          "--option",
+          "a",
+          "--option",
+          "b",
+          "--reasons",
+          "r",
+        )
+      ).code,
+    ).toBe(0);
+    expect(asked).toBe(0);
   });
 });

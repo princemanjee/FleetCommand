@@ -288,8 +288,8 @@ function validateHold(
   if (typeof h.prompt !== "string" || h.prompt === "")
     out.push(".prompt: expected a non-empty string");
   if (
+    // An empty list is allowed: a decision held with no options waits for suggested ones (ticket 37).
     !Array.isArray(h.options) ||
-    h.options.length === 0 ||
     h.options.some(
       (o) =>
         !(typeof o === "string" && o !== "") &&
@@ -303,7 +303,7 @@ function validateHold(
     )
   )
     out.push(
-      ".options: expected a non-empty list of option texts or {text, recommended, reason}",
+      ".options: expected a list of option texts or {text, recommended, reason}",
     );
   if (h.multi !== undefined && typeof h.multi !== "boolean")
     out.push(".multi: expected true or false");
