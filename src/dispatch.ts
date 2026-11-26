@@ -46,6 +46,13 @@ import {
   type Runner,
 } from "./rea.ts";
 import { repoName } from "./fleet-home.ts";
+import {
+  type LocalRoute,
+  localRunEvent,
+  prepareLocalRoute,
+  type TunnelDeps,
+} from "./local-route.ts";
+import type { SecretOptions } from "./secret-store.ts";
 import type { HcClient } from "./herdr/client.ts";
 import {
   defaultSitrepFetch,
@@ -124,6 +131,8 @@ export interface DispatchInput {
   /** The harness. */
   shipClass: ShipClass;
   model?: string;
+  /** Run the harness on a local model server (oMLX) instead of through StarFleet Command. */
+  localRoute?: LocalRoute;
   /** How long to wait for the harness to be idle. */
   readyTimeoutMs?: number;
 }
@@ -132,6 +141,12 @@ export interface DispatchInput {
 export const REA_DEFAULT_MODEL = "sonnet";
 
 export interface DispatchDeps {
+  /** Test hooks for a local route: the secret store, finding the program, the tunnel. */
+  local?: {
+    secrets?: SecretOptions;
+    which?: (program: string) => string | null;
+    tunnel?: TunnelDeps;
+  };
   /** Runs `rea`, `node` and `npm` to check REA before a REA task starts; default the real ones. */
   rea?: Runner;
   /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
@@ -327,6 +342,36 @@ export async function dispatchTask(
       `${item.id} already has a live Commander (${live.terminals.map((t) => t.address).join(", ")}); close it with fleetctl agent close first`,
     );
 
+  // A local route is checked and made ready before the berth: a machine without Codex is
+  // refused here with nothing made. A tunnel it opens is closed again if anything later fails.
+  let local: Awaited<ReturnType<typeof prepareLocalRoute>> | undefined;
+  if (input.localRoute !== undefined) {
+    try {
+      local = await prepareLocalRoute(
+        client,
+        input.shipClass,
+        input.localRoute,
+        {},
+        {
+          secrets: { home: deps.home, ...deps.local?.secrets },
+          which: deps.local?.which,
+        },
+        { ...deps.local?.tunnel, sleep: deps.sleep, now: deps.now },
+      );
+    } catch (e) {
+      throw new DispatchError("local_route", problem(e));
+    }
+  }
+  const closeTunnel = async (): Promise<string | undefined> => {
+    if (local?.tunnel == null) return undefined;
+    try {
+      await closeAgent(client, local.tunnel.address);
+      return `closed tunnel ${local.tunnel.address}`;
+    } catch (e) {
+      return `could not close tunnel ${local.tunnel.address}: ${problem(e)}`;
+    }
+  };
+
   // --- Act: from here on, a failure is undone.
   let berth: Berth;
   let action: string;
@@ -340,6 +385,7 @@ export async function dispatchTask(
     // A berth started from the default branch because the task's Ship is not launched is the
     // normal case for one task, so it brings no warning.
   } catch (e) {
+    await closeTunnel();
     if (e instanceof BerthError)
       throw new DispatchError("berth", `no berth for ${item.id}: ${e.message}`);
     throw e;
@@ -348,6 +394,8 @@ export async function dispatchTask(
   let launched: Launched | undefined;
   const undone: string[] = [];
   const undo = async (): Promise<void> => {
+    const tunnelNote = await closeTunnel();
+    if (tunnelNote !== undefined) undone.push(tunnelNote);
     // Close what this dispatch started: the terminal it was told about, and any other live
     // terminal that carries the Task's label (a launch that failed after the core made one).
     const addresses = new Set<string>();
@@ -415,7 +463,7 @@ export async function dispatchTask(
 
   try {
     const routed =
-      deps.routing === undefined
+      deps.routing === undefined || local !== undefined
         ? undefined
         : await deps.routing({
             cls: input.shipClass,
@@ -437,7 +485,13 @@ export async function dispatchTask(
               ...(routed === undefined ? {} : { env: routed.env }),
               extraArgs: [...(routed?.extraArgs ?? []), ...reaArgs],
             }),
+        // A local route's model, program, settings, key and labels go over the above.
+        ...local?.options,
+        ...(local === undefined
+          ? {}
+          : { extraArgs: [...(local.options.extraArgs ?? []), ...reaArgs] }),
         labels: {
+          ...local?.options.labels,
           ...commanderLabels({
             task: item.id,
             ship,
@@ -501,6 +555,18 @@ export async function dispatchTask(
       deps.ledger ?? popts,
     );
     event = r.record.id;
+    if (input.localRoute !== undefined)
+      await appendEvent(
+        repo,
+        localRunEvent(
+          input.shipClass,
+          input.localRoute,
+          launched.address,
+          name,
+          local?.tunnel?.address ?? null,
+        ),
+        deps.ledger ?? popts,
+      );
     await recordSitrep(repo, item.id, sitrep, deps.ledger ?? popts);
     if (r.mirrorError !== undefined)
       warnings.push(`ledger mirror not updated: ${r.mirrorError}`);

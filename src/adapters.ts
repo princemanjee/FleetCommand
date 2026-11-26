@@ -298,6 +298,13 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
         text: "Do you trust the contents of this directory",
         keys: ["enter"],
       },
+      // Codex asks to review hooks that are new or changed in its own settings; a worker never
+      // trusts them (the menu starts on "Review hooks", so the third entry is selected first).
+      {
+        text: "Hooks need review",
+        keys: ["enter"],
+        select: { choice: "Continue without trusting", key: "down" },
+      },
     ],
     routing: codexRouting,
     mcpServer: codexMcp,
