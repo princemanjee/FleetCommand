@@ -240,3 +240,47 @@ describe.skipIf(hc === undefined)(
     }, 420_000);
   },
 );
+
+describe("a backlog is one short summary (T22)", () => {
+  const many = Array.from({ length: 50 }, (_, i) => ({
+    id: `r${i}`,
+    ts: `2026-11-25T03:${String(i).padStart(2, "0")}:00.000Z`,
+    spacedock: "FleetCommand",
+    actor: `cmd-T${i}`,
+    state: i % 5 === 0 ? "blocked" : "done",
+    line: `finished thing number ${i} with a fairly long description of the work`,
+    reason: "x",
+  }));
+  test("50 wakes make one short line with counts, not 50 items", () => {
+    const text = formatWakeMessage(many);
+    expect(text).toContain("50 items need you");
+    expect(text).toContain("40 done");
+    expect(text).toContain("10 blocked");
+    expect(text).toContain("fleetctl events");
+    expect(text.length).toBeLessThan(600);
+    expect(text).not.toContain("number 7 ");
+  });
+  test("a few wakes are still listed in full", () => {
+    expect(formatWakeMessage(many.slice(0, 2))).toContain("number 1 ");
+  });
+});
+
+describe("the installed hook command works end to end (T22)", () => {
+  test("`fleetctl wake hook` as a real process hands the queue over once", () => {
+    const home = join(base, "home-hookproc");
+    const paths = wakeQueuePaths(home);
+    const e = wakeFromRecord("p", report("done", "task finished"));
+    if (e === undefined) throw new Error("no wake");
+    enqueueWake(paths, e);
+    const run = () =>
+      spawnSync(
+        process.execPath,
+        [join(import.meta.dir, "..", "src", "cli.ts"), "wake", "hook"],
+        { env: { ...process.env, FLEET_HOME: home }, encoding: "utf8" },
+      );
+    const first = run();
+    expect(JSON.parse(first.stdout).decision).toBe("block");
+    expect(JSON.parse(first.stdout).reason).toContain("task finished");
+    expect(run().stdout).toBe("");
+  });
+});

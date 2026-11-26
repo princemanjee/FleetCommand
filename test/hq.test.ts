@@ -17,6 +17,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { main } from "../src/cli.ts";
+import type { WindowRequest } from "../src/dispatch.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { HcCoreNotRunningError } from "../src/herdr/transport.ts";
 import {
@@ -25,16 +27,16 @@ import {
   findFirstMate,
   firstMateLabels,
   HQ_USAGE,
+  installFirstMateHook,
   placeFirstMate,
   prepareFirstMateFolder,
   runHqCommand,
+  WAKE_HOOK_COMMAND,
 } from "../src/hq.ts";
-import { SUPERVISOR_CONTRACT } from "../src/supervisor-contract.generated.ts";
-import type { WindowRequest } from "../src/dispatch.ts";
 import { processAlive } from "../src/proc.ts";
-import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
-import { main } from "../src/cli.ts";
+import { SUPERVISOR_CONTRACT } from "../src/supervisor-contract.generated.ts";
 import { startWatcherBackground } from "../src/watch-cli.ts";
+import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 import { forgetBackground, trackBackground } from "./track-processes.ts";
 
@@ -388,3 +390,42 @@ describe.skipIf(hc === undefined)(
     }, 120_000);
   },
 );
+
+describe("the First Mate's Stop hook (T22)", () => {
+  const settingsOf = (dir: string) =>
+    JSON.parse(readFileSync(join(dir, ".claude", "settings.json"), "utf8"));
+
+  test("preparing the folder installs `fleetctl wake hook` as a Stop hook", () => {
+    const dir = join(base, "mate-hook");
+    expect(prepareFirstMateFolder(dir)).toBeUndefined();
+    const stop = settingsOf(dir).hooks.Stop;
+    expect(stop).toHaveLength(1);
+    expect(stop[0].hooks[0]).toEqual({
+      type: "command",
+      command: WAKE_HOOK_COMMAND,
+    });
+    expect(WAKE_HOOK_COMMAND).toBe("fleetctl wake hook");
+  });
+
+  test("a second install keeps one entry and the settings already there", () => {
+    const dir = join(base, "mate-hook-merge");
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    writeFileSync(
+      join(dir, ".claude", "settings.json"),
+      JSON.stringify({
+        theme: "dark",
+        hooks: {
+          Stop: [{ hooks: [{ type: "command", command: "other-tool" }] }],
+        },
+      }),
+    );
+    installFirstMateHook(dir);
+    installFirstMateHook(dir);
+    const s = settingsOf(dir);
+    expect(s.theme).toBe("dark");
+    const cmds = s.hooks.Stop.flatMap((g: { hooks: { command: string }[] }) =>
+      g.hooks.map((h) => h.command),
+    );
+    expect(cmds).toEqual(["other-tool", WAKE_HOOK_COMMAND]);
+  });
+});
