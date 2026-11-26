@@ -224,7 +224,7 @@ describe("hold suggest: options for a decision with none, asked once", () => {
     expect(asked).toBe(1);
   });
 
-  test("no model answers: null options and an error, and that is remembered too", async () => {
+  test("no model answers: null options and an error, and a failure is never remembered", async () => {
     reply = "not json";
     asked = 0;
     const a = await suggest(T2);
@@ -233,7 +233,7 @@ describe("hold suggest: options for a decision with none, asked once", () => {
     const askedOnce = asked;
     expect(askedOnce).toBeGreaterThan(0);
     await suggest(T2);
-    expect(asked).toBe(askedOnce);
+    expect(asked).toBeGreaterThan(askedOnce);
   });
 
   test("a hold with one option gets the suggested options written onto it", async () => {
