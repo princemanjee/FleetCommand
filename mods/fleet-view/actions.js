@@ -9,7 +9,7 @@ import {
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
   say, openPath,
   isEngineProject, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
-  askFirstmateStart, reqTime, spaceTermChoices,
+  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate, firstMateTerminal,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -50,9 +50,24 @@ export async function actionsFor(ref) {
       case "secret": return await secretActions(ref);
       case "loose": return await looseActions(ref);
       case "spaceterms": return spaceTermActions(ref);
+      case "nofirstmate": return noFirstMateActions();
     }
   } catch (err) { console.warn("actions:", err); }
   return { title: refLabel(ref), items: [] };
+}
+
+// ------------------------------------------------------------ no First Mate (task P8.SS1.SH1.T27)
+// What the terminal button offers when no First Mate runs in FleetCommand. Starting one runs `fleetctl hq`, which opens
+// or focuses the First Mate in the Herdr window, so the row is a danger row: the list asks for a second Enter first.
+export function noFirstMateActions() {
+  return {
+    title: "No First Mate runs in FleetCommand",
+    items: [{
+      id: "start-first-mate", title: "Start First Mate", icon: "play", danger: true,
+      sub: "runs `fleetctl hq`: opens or focuses the First Mate in the Herdr window",
+      go: () => { startFirstMate().then((ok) => { if (ok) showCenter("mp-terms"); }); },
+    }],
+  };
 }
 
 // ------------------------------------------------------------ a space's terminals (task 163)
@@ -64,7 +79,7 @@ export function spaceTermActions({ space, label }) {
   }));
   return {
     title: `${label ?? "This space"}: terminals`,
-    items: [...rows, { id: "term-new", title: "New terminal", icon: "plus", sub: `a new tab in ${label ?? "this space"}`, go: () => { run("terminal.open", { place: "tab" }); showCenter("mp-terms"); } }],
+    items: [...rows, ...(firstMateTerminal() ? [] : noFirstMateActions().items), { id: "term-new", title: "New terminal", icon: "plus", sub: `a new tab in ${label ?? "this space"}`, go: () => { run("terminal.open", { place: "tab" }); showCenter("mp-terms"); } }],
   };
 }
 
