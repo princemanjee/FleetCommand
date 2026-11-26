@@ -842,6 +842,7 @@ describe.skipIf(hc === undefined)(
       const watching = runWatcher({
         fleetHome,
         pollMs: 100,
+        wakeIdleMs: 0,
         budgetCheckMs: 500,
         verifyMs: null,
         monitorMs: null,

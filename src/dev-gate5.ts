@@ -777,6 +777,7 @@ export async function runGate5(o: {
           fleetHome: homeA,
           connect: null,
           pollMs: 100,
+          wakeIdleMs: 0,
           verifyMs: null,
           monitorMs: null,
           providerMs: null,

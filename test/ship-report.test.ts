@@ -309,6 +309,7 @@ describe.skipIf(hc === undefined)(
       const watching = runWatcher({
         fleetHome: liveHome,
         pollMs: 100,
+        wakeIdleMs: 0,
         connect: { env: core.env },
         signal: stop.signal,
       });

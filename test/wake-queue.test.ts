@@ -18,6 +18,7 @@ import { appendEvent, type LedgerRecord, makeRecord } from "../src/ledger.ts";
 import {
   claimPending,
   deliverWakes,
+  pendingCount,
   enqueueWake,
   FIRST_MATE_ROLE,
   formatWakeMessage,
@@ -139,6 +140,47 @@ describe("delivery", () => {
     expect(await deliverWakes(m.client, paths)).toEqual({ held: "hook" });
     expect(m.sent).toHaveLength(0);
   });
+  test("the watcher waits until the First Mate has been idle for the dwell", async () => {
+    const paths = queued("d5");
+    const m = scripted(term({ status: { state: "idle" } as never }));
+    const idle = {};
+    let t = 1000;
+    const o = { idle, idleMs: 60_000, now: () => t };
+    expect(await deliverWakes(m.client, paths, o)).toEqual({
+      held: "settling",
+    });
+    t += 59_000;
+    expect(await deliverWakes(m.client, paths, o)).toEqual({
+      held: "settling",
+    });
+    t += 2000;
+    expect(await deliverWakes(m.client, paths, o)).toEqual({ delivered: 1 });
+    expect(m.sent).toHaveLength(1);
+    expect(pendingCount(paths)).toBe(0);
+  });
+  test("working resets the dwell", async () => {
+    const paths = queued("d6");
+    const idle = {};
+    let t = 1000;
+    const o = { idle, idleMs: 60_000, now: () => t };
+    await deliverWakes(
+      scripted(term({ status: { state: "idle" } as never })).client,
+      paths,
+      o,
+    );
+    t += 50_000;
+    await deliverWakes(
+      scripted(term({ status: { state: "working" } as never })).client,
+      paths,
+      o,
+    );
+    t += 50_000;
+    const m = scripted(term({ status: { state: "idle" } as never }));
+    expect(await deliverWakes(m.client, paths, o)).toEqual({
+      held: "settling",
+    });
+    expect(m.sent).toHaveLength(0);
+  });
   test("no First Mate: held; a failed send puts the wake back", async () => {
     const paths = queued("d4");
     expect(await deliverWakes(scripted(undefined).client, paths)).toEqual({
@@ -197,6 +239,7 @@ describe.skipIf(hc === undefined)(
       const watching = runWatcher({
         fleetHome,
         pollMs: 100,
+        wakeIdleMs: 0,
         connect: { env: core.env },
         signal: stop.signal,
         onPass: () => {
