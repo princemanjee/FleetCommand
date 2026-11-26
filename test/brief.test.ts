@@ -13,9 +13,9 @@ import { join } from "node:path";
 import { BERTH_BRANCH_PREFIX } from "../src/berth.ts";
 import { berthOf, renderBrief } from "../src/brief.ts";
 import { parseCharter } from "../src/charter.ts";
-import { commission } from "../src/commission.ts";
 import { main } from "../src/cli.ts";
-import { type Plan, type PlanItem } from "../src/plan-store.ts";
+import { commission } from "../src/commission.ts";
+import type { Plan, PlanItem } from "../src/plan-store.ts";
 
 // Each command asks git for the repository root, which is slow on a loaded machine.
 setDefaultTimeout(60_000);
@@ -53,7 +53,8 @@ Rules
 
 Reporting  (run from the berth)
   fleetctl report working "what you are doing"
-  fleetctl report needs-decision "the question" --key <slug>
+  fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]
+    A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.
   fleetctl report blocked "what is stuck" --key <slug>
   fleetctl report paused "what you are waiting for"
   fleetctl report resolved "what closed it" --key <slug>
@@ -88,7 +89,8 @@ Rules
 
 Reporting  (run from the berth)
   fleetctl report working "what you are doing"
-  fleetctl report needs-decision "the question" --key <slug>
+  fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]
+    A decision gives 2 to 4 options, each with its own --reason; --recommend marks the option(s) you advise; add --multi when more than one may be chosen.
   fleetctl report blocked "what is stuck" --key <slug>
   fleetctl report paused "what you are waiting for"
   fleetctl report resolved "what closed it" --key <slug>

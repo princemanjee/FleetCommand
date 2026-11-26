@@ -265,7 +265,7 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
   Dispatch shows the task `doing` in the plan. `report done` from the berth shows it `ready for you` in `fleetctl task list` and `fleetctl agent ls` (the plan status `review`); it never sets the task done, which needs `fleetctl task accept`.
 - **Hold and answer decisions for the Fleet Admiral:**
   ```sh
-  fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --option "JSON" --reasons "Matches ops.toml"
+  fleetctl hold <task-id> --prompt "Choose storage format?" --option "TOML" --reason "Matches ops.toml" --option "JSON" --reason "Easier to parse" --recommend 1
   fleetctl hold list
   fleetctl hold answer <hold-id> --option 1 --words "Use TOML"
   fleetctl hold defer <hold-id> --until 2026-12-01
