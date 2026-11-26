@@ -25,7 +25,11 @@ import {
 } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
-import { type SectorCommandOptions, withClient } from "./sector.ts";
+import {
+  execOnSector,
+  type SectorCommandOptions,
+  withClient,
+} from "./sector.ts";
 import { sectorOf } from "./verify-sectors.ts";
 
 export const PROVIDERS_FILE = "providers.json";
@@ -146,7 +150,17 @@ export interface ProbeDeps {
   /** The destination herdr-core uses for a Sector, when the provider names no host. */
   resolveHost?: (sector: string) => Promise<string>;
   timeoutMs?: number;
+  /** Run a program on another machine of the fleet through herdr-core; default the core machine.exec. */
+  exec?: ExecFn;
 }
+
+/** Run `argv` on the named machine with `input` on its stdin; stdout as text. */
+export type ExecFn = (
+  on: string,
+  argv: string[],
+  input?: string,
+  timeoutMs?: number,
+) => Promise<{ code: number | null; stdout: string }>;
 
 export interface ProviderStatus {
   name: string;
@@ -228,7 +242,7 @@ export async function providerAuth(
 export async function reachProvider(
   p: Provider,
   d: ProbeDeps = {},
-): Promise<{ base: string; close: () => void }> {
+): Promise<{ base: string; close: () => void; fetch?: typeof fetch }> {
   const local =
     d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
   if (p.on === undefined || p.on === local)
@@ -238,6 +252,16 @@ export async function reachProvider(
     throw new ProviderError(
       "through ssh only a server on the machine's loopback address is reached",
     );
+  if (
+    p.host === undefined &&
+    d.openTunnel === undefined &&
+    d.resolveHost === undefined
+  )
+    return {
+      base: p.server,
+      close: () => {},
+      fetch: execFetch(p.on, d.exec ?? coreExec()),
+    };
   const host =
     p.host ??
     (await (
@@ -257,6 +281,60 @@ export async function reachProvider(
   b.hostname = "127.0.0.1";
   b.port = tunnel.baseUrl.slice(tunnel.baseUrl.lastIndexOf(":") + 1);
   return { base: b.toString().replace(/\/$/, ""), close: tunnel.close };
+}
+
+/** A fetch that runs curl on another machine of the fleet through herdr-core (no ssh, no address). */
+export function execFetch(on: string, exec: ExecFn): typeof fetch {
+  return (async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    const ms = 120_000;
+    const argv = [
+      "curl",
+      "-sS",
+      "-m",
+      String(Math.ceil(ms / 1000)),
+      "-w",
+      "\n%{http_code}",
+      "-X",
+      init?.method ?? "GET",
+    ];
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    for (const [k, v] of Object.entries(headers)) argv.push("-H", `${k}: ${v}`);
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    if (body !== undefined) argv.push("--data-binary", "@-");
+    argv.push(url);
+    const r = await exec(on, argv, body, ms);
+    if (r.code !== 0)
+      throw new ProviderError(`curl on ${on} ended with ${r.code}`);
+    const cut = r.stdout.lastIndexOf("\n");
+    const status = Number(r.stdout.slice(cut + 1));
+    return new Response(r.stdout.slice(0, cut), { status });
+  }) as unknown as typeof fetch;
+}
+
+/** The real ExecFn: the core machine.exec (no terminal opens). */
+export function coreExec(o: Partial<SectorCommandOptions> = {}): ExecFn {
+  return async (on, argv, input, timeoutMs) => {
+    let out: { code: number | null; stdout: string } | undefined;
+    const code = await withClient(
+      { out: () => {}, err: () => {}, ...o },
+      false,
+      async (client) => {
+        const r = await execOnSector(client, argv, {
+          on,
+          input: input === undefined ? null : new TextEncoder().encode(input),
+          timeout: Math.ceil((timeoutMs ?? 60_000) / 1000),
+        });
+        out = { code: r.code, stdout: new TextDecoder().decode(r.stdout) };
+        return 0;
+      },
+    );
+    if (code !== 0 || out === undefined)
+      throw new ProviderError(
+        "herdr-core could not run the program on the machine",
+      );
+    return out;
+  };
 }
 
 /** Read the key, reach the server (directly, or through ssh from another machine) and list its models. Never throws. */
@@ -297,7 +375,7 @@ export async function probeProvider(
     const reached = await reachProvider(p, d);
     tunnel = reached;
     const base = reached.base;
-    const res = await (d.fetch ?? fetch)(`${base}/models`, {
+    const res = await (reached.fetch ?? d.fetch ?? fetch)(`${base}/models`, {
       headers,
       signal: AbortSignal.timeout(d.timeoutMs ?? 5000),
     });
@@ -638,7 +716,7 @@ async function answers(
 /**
  * Add the `omlx` provider when oMLX answers and none is named so. On the machine that runs oMLX
  * it is at localhost; from the other machine it is the same loopback address on the Mac, reached
- * through the ssh destination the fleet names for it (found now, never a stored IP address).
+ * through herdr-core (the machine name is stored, never an address).
  * oMLX needs no key; FleetCommand pays for nothing here. Never throws.
  */
 export async function setupLocalProvider(
@@ -662,22 +740,16 @@ export async function setupLocalProvider(
   const machines = await (d.machines?.() ?? Promise.resolve([])).catch(
     () => [],
   );
-  const other = local === "windows" ? "macos" : "windows";
   for (const m of machines) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9@._:-]*$/.test(m.target)) continue;
-    const entry = {
-      name: DEFAULT_PROVIDER_NAME,
-      server: OMLX_URL,
-      on: other,
-      host: m.target,
-    };
+    if (!/^[A-Za-z0-9][A-Za-z0-9@._:-]*$/.test(m.name)) continue;
+    const entry = { name: DEFAULT_PROVIDER_NAME, server: OMLX_URL, on: m.name };
     try {
       const reached = await reachProvider(
         { ...entry, kind: "openai-compatible" },
         { ...d, localSector: local },
       );
       try {
-        if (await answers(reached.base, fetcher, ms)) {
+        if (await answers(reached.base, reached.fetch ?? fetcher, ms)) {
           addProvider(entry, o);
           return { added: true, detail: `omlx answers on ${m.name}` };
         }
