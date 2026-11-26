@@ -59,4 +59,56 @@ describe("spend page states (plan task 160)", () => {
       spend.spendTotalText({ total: { requests: 3, cost_usd: 1.5 } }),
     ).toBe("$1.50");
   });
+
+  // T23: with StarFleet Command down or unauthorised the page still shows what the session logs say was used.
+  const day = (agents: Record<string, unknown>, unpriced: string[] = []) => ({
+    days: [{ day: "2026-11-26", unpriced, agents }],
+  });
+  const claude = {
+    input: 10,
+    output: 90,
+    cacheRead: 1000,
+    cacheWrite: 0,
+    costUsd: 17.4358,
+    unpriced: [],
+  };
+
+  it("log spend: the logs' estimate is the number, added over fleets, with the agents the panel's usage card reads", () => {
+    const r = spend.logSpend(
+      [day({ claude }), day({ claude: { ...claude, costUsd: 2.5 } })],
+      "2026-11-26",
+    );
+    expect(r.costUsd).toBeCloseTo(19.9358, 6);
+    expect(r.agents.find((a: Mod) => a.agent === "claude")).toMatchObject({
+      log_tokens: 200,
+      log_cost_usd: 19.9358,
+    });
+    expect(spend.logSpendText(r)).toBe("~$19.94");
+  });
+
+  it("log spend: models with no price are named plainly, never shown as nothing", () => {
+    const r = spend.logSpend(
+      [
+        day({
+          claude: { ...claude, costUsd: 0, unpriced: ["claude-fable-5"] },
+        }),
+      ],
+      "2026-11-26",
+    );
+    expect(r.unpriced).toEqual(["claude-fable-5"]);
+    expect(spend.logSpendNote(r)).toContain("claude-fable-5");
+    expect(spend.logSpendNote(r)).toContain("no per-token price");
+    expect(spend.logSpendText(r)).toBe("Cannot be worked out");
+  });
+
+  it("log spend: a day with no usage in the logs says so", () => {
+    const r = spend.logSpend([{ days: [] }], "2026-11-26");
+    expect(spend.logSpendText(r)).toBe("No usage in the logs today");
+  });
+
+  it("log spend: the note says it is an estimate at list price, not money paid", () => {
+    const r = spend.logSpend([day({ claude })], "2026-11-26");
+    expect(spend.logSpendNote(r)).toContain("list price");
+    expect(spend.logSpendNote(r)).toContain("not what was paid");
+  });
 });
