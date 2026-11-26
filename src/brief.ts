@@ -82,6 +82,21 @@ export const REA_REPORT_SECTIONS = [
 ] as const;
 export const REA_REPORT_DIR = ".scratch/assimilations";
 
+/**
+ * The REA worker's stages, in order (plan task P9.SS1.SH3.T7). Each writes one file under
+ * `.scratch/assimilations/<task>/`. The analysis file is the findings report as before, so
+ * the done gate (src/report.ts) is unchanged. A null skill is a stage the worker does itself.
+ */
+export const REA_STAGES = [
+  { name: "Analysis", skill: null, file: "report.md" },
+  { name: "Plan", skill: null, file: "plan.md" },
+  { name: "Grill", skill: "grill-with-docs", file: "grill.md" },
+  { name: "Spec", skill: "to-spec", file: "spec.md" },
+  { name: "Tickets", skill: "to-tickets", file: "tickets.md" },
+  { name: "Implement", skill: "implement", file: "implement.md" },
+  { name: "Retro", skill: "retro", file: "retro.md" },
+] as const;
+
 export interface BriefInput {
   kind: BriefKind;
   /** The whole plan: the brief looks the task's dependencies up in it. */
@@ -124,12 +139,35 @@ function dependenciesOf(plan: Plan, item: PlanItem): string {
     .join("; ");
 }
 
+/** The Stages block of a REA brief. Nothing here limits what the worker may study (docs/adr/0001). */
+function reaStages(id: string): string[] {
+  const dir = `${REA_REPORT_DIR}/${id.toLowerCase()}`;
+  const lines = [
+    "Stages (run in order; write each to its file, and report working at the start of each)",
+  ];
+  REA_STAGES.forEach((s, i) => {
+    const how =
+      s.name === "Analysis"
+        ? `the REA analysis, with these sections in this order: ${REA_REPORT_SECTIONS.join(", ")}`
+        : s.name === "Plan"
+          ? "your plan for building what the analysis found"
+          : `run the ${s.skill} skill (mattpocock-skills plugin, engineering/${s.skill})`;
+    lines.push(`  ${i + 1}. ${s.name}: ${how}. File: ${dir}/${s.file}`);
+  });
+  lines.push(
+    "  Grill: run grill-with-docs on the analysis and the plan. A question the analysis and the docs answer, you answer yourself and record in grill.md. A question only the owner can answer, report as needs-decision with 2 to 4 options, each with a --reason and a recommendation, then wait for the answer in fleetctl inbox list.",
+    "  Implement: build the tickets that to-tickets wrote, one by one, test first, committing on the berth's branch.",
+    "  Retro: run retro to check that what was produced is of quality. Put its findings in your final report. A real defect it finds, fix; if you cannot, report failed. Do not report a defect as passed.",
+    "  If a skill is missing on this machine, report blocked, naming the skill and the mattpocock-skills plugin, and stop.",
+  );
+  return lines;
+}
+
 function reaDone(id: string): string[] {
   return [
-    "Change no code. Write only the findings report, at " +
-      `${REA_REPORT_DIR}/${id.toLowerCase()}/report.md, with these sections in this order: ${REA_REPORT_SECTIONS.join(", ")}.`,
-    "Commit the report on the berth's branch.",
-    "Report done with a line that says what you found, once the report exists.",
+    `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
+    "The implementation and the stage files are committed on the berth's branch, and the project's check passes.",
+    "Report done with a line that says what you found and built, plus the retro's findings, once the retro has run.",
   ];
 }
 
@@ -149,7 +187,7 @@ export function renderBrief(input: BriefInput): string {
     `Commander's brief: ${item.id} (${kind})`,
     "",
     "Task",
-    `  ${rea ? "You are to study a program with REA's tools and write up what you find; the work ships from your berth." : BRIEF_TEMPLATES.aim[kind]}`,
+    `  ${rea ? "You are to study a program with REA's tools, plan, build and check what you find; the work ships from your berth." : BRIEF_TEMPLATES.aim[kind]}`,
     `  id: ${item.id}`,
     `  title: ${item.title}`,
     `  priority: ${item.priority ?? "normal"}`,
@@ -161,6 +199,7 @@ export function renderBrief(input: BriefInput): string {
     if (item.feature !== undefined) lines.push(`  feature: ${item.feature}`);
   }
   if (item.desc !== "") lines.push(`  ${item.desc}`);
+  if (rea) lines.push("", ...reaStages(item.id));
   lines.push(
     "",
     "Rules",
