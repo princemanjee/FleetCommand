@@ -19,6 +19,7 @@ import {
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
 import { CommissionError, commission } from "./commission.ts";
+import { type DecisionOption, optionsFromFlags } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
@@ -111,7 +112,10 @@ export const HELP_LINES: readonly string[] = [
   "  usage, wait-approval, wake, watch",
 ];
 
-const REPORT_USAGE = "Usage: fleetctl report <state> <line> [--key <slug>]";
+const REPORT_USAGE = [
+  "Usage: fleetctl report <state> <line> [--key <slug>]",
+  "       fleetctl report needs-decision <question> --key <slug> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
+].join("\n");
 
 async function runReport(
   args: string[],
@@ -120,9 +124,27 @@ async function runReport(
 ): Promise<number> {
   const rest: string[] = [];
   let key: string | undefined;
+  const texts: string[] = [];
+  const reasons: string[] = [];
+  const recommend: string[] = [];
+  let multi = false;
+  const lists: Record<string, string[]> = {
+    "--option": texts,
+    "--reason": reasons,
+    "--recommend": recommend,
+  };
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
-    if (a === "--key") {
+    const flag = a.split("=")[0] as string;
+    if (a === "--multi") multi = true;
+    else if (lists[flag] !== undefined) {
+      const v = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
+      if (v === undefined) {
+        err(REPORT_USAGE);
+        return 1;
+      }
+      lists[flag]?.push(v);
+    } else if (a === "--key") {
       key = args[++i];
       if (key === undefined) {
         err(REPORT_USAGE);
@@ -136,10 +158,26 @@ async function runReport(
     return 1;
   }
   try {
+    const hasOptions =
+      texts.length + reasons.length + recommend.length > 0 || multi;
+    let options: DecisionOption[] | undefined;
+    if (rest[0] === "needs-decision") {
+      try {
+        options = optionsFromFlags(texts, reasons, recommend);
+      } catch (e) {
+        err(`fleetctl report: ${e instanceof Error ? e.message : String(e)}`);
+        return 1;
+      }
+    } else if (hasOptions) {
+      err("fleetctl report: options go only with a needs-decision report");
+      return 1;
+    }
     const r = await report({
       state: rest[0] as string,
       line: rest[1] as string,
       key,
+      options,
+      multi,
     });
     out(`reported ${rest[0]}: ${r.record.id}`);
     if (r.mirrorError)

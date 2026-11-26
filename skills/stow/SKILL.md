@@ -9,7 +9,7 @@ Write what the Fleet Admiral said into the plan with `fleetctl`, never by editin
 
 - **An answer.** Choose the option by its number or text and store the Fleet Admiral's words exactly as given: `fleetctl hold answer <id> --option <text|number> --words <words>`. Then send the answer to the Commander with `fleetctl inbox send <task> <line>`, close its open key with `fleetctl report resolved <line> --key <slug>` and reopen the work with `fleetctl task start <task>`.
 - **Later.** `fleetctl hold defer <id> --until <YYYY-MM-DD>`. A deferred decision still holds its work.
-- **A new question.** `fleetctl hold <task> --prompt <question> --option <text> --reasons <why the first is recommended>`, the recommended option first, repeating `--option` for each choice.
+- **A new question.** `fleetctl hold <task> --prompt <question> --option <text> --reason <why> --option <text> --reason <why> --recommend <number>`, 2 to 4 options each with a reason, `--recommend` marking the advised one(s), `--multi` when several may be chosen.
 - **New work.** `fleetctl task add` with its Ship as `--parent`, its priority and `--after` for a true dependency; change it later with `fleetctl task set`.
 
 Confirm with `fleetctl bearings --json` that the decision left the list or moved, and tell the Fleet Admiral the outcome in plain words. A merge, a discard or anything destructive is done only when the Fleet Admiral has named it.

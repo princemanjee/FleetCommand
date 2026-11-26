@@ -11,6 +11,14 @@ import {
   type SpacedockHeldShips,
   type SpacedockWork,
 } from "./bearings.ts";
+import {
+  type DecisionOption,
+  normalizeOptions,
+  optionsFromFlags,
+  optionTexts,
+  recommendedReasons,
+  type StoredOption,
+} from "./decision-options.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
@@ -33,8 +41,10 @@ export interface HoldInput {
   /** The task whose completion the decision gates. */
   origin: string;
   prompt: string;
-  /** The recommended option first. */
-  options: string[];
+  /** Options in the new shape, or plain texts (the first recommended) for an internal caller. */
+  options: StoredOption[];
+  /** Whether the answer may choose more than one option. */
+  multi?: boolean;
   reasons: string;
 }
 
@@ -58,9 +68,10 @@ export async function holdTask(
   o: PlanOptions = {},
 ): Promise<PlanItem> {
   if (input.prompt.trim() === "") throw new PlanError("a hold needs a prompt");
-  if (input.options.length === 0 || input.options.some((x) => x.trim() === ""))
+  const texts = optionTexts(input.options);
+  if (texts.length === 0 || texts.some((x) => x.trim() === ""))
     throw new PlanError("a hold needs at least one option, none empty");
-  if (new Set(input.options).size !== input.options.length)
+  if (new Set(texts).size !== texts.length)
     throw new PlanError("the options must differ");
   return updatePlan(root, o, (current) => {
     const plan = requirePlanIn(current);
@@ -100,6 +111,7 @@ export async function holdTask(
         origin: origin.id,
         prompt: input.prompt,
         options: input.options,
+        ...(input.multi ? { multi: true } : {}),
         reasons: input.reasons,
         state: "open",
       },
@@ -121,8 +133,12 @@ export interface AnswerInput {
   id: string;
   /** An option's text, or its 1-based number in the list. */
   option: string;
+  /** More choices, for a multi-select decision. */
+  more?: string[];
   /** The Fleet Admiral's words, stored exactly as given. */
   words: string;
+  /** The words as their own (not an option's text), kept as the answer's own words. */
+  own?: string;
   now?: Date;
 }
 
@@ -141,17 +157,28 @@ export async function answerHold(
     const hold = item.hold as Hold;
     if (hold.state === "answered")
       throw new PlanError(`${input.id} is already answered`);
-    let chosen: string | undefined;
-    if (/^\d+$/.test(input.option))
-      chosen = hold.options[Number(input.option) - 1];
-    if (chosen === undefined)
-      chosen = hold.options.find((x) => x === input.option);
-    if (chosen === undefined && input.option === CUSTOM_OPTION)
-      chosen = CUSTOM_OPTION;
-    if (chosen === undefined)
+    const texts = optionTexts(hold.options);
+    const pick = (o: string): string | undefined => {
+      if (/^\d+$/.test(o) && texts[Number(o) - 1] !== undefined)
+        return texts[Number(o) - 1];
+      if (texts.includes(o)) return o;
+      return o === CUSTOM_OPTION ? CUSTOM_OPTION : undefined;
+    };
+    const asked = [input.option, ...(input.more ?? [])];
+    const picked = asked.map(pick);
+    if (picked.includes(undefined))
       throw new PlanError(
-        `--option must be one of: ${hold.options.map((x, i) => `${i + 1}. ${x}`).join("; ")}`,
+        `--option must be one of: ${texts.map((x, i) => `${i + 1}. ${x}`).join("; ")}`,
       );
+    const chosenList = [...new Set(picked as string[])].filter(
+      (x) => x !== CUSTOM_OPTION,
+    );
+    if (chosenList.length > 1 && hold.multi !== true)
+      throw new PlanError(
+        `${input.id} takes one option; only a multi-select decision takes more`,
+      );
+    const chosen =
+      chosenList.length === 0 ? CUSTOM_OPTION : chosenList.join("; ");
     if (input.words.trim() === "")
       throw new PlanError("an answer needs the Fleet Admiral's words");
     const next: PlanItem = {
@@ -165,6 +192,10 @@ export async function answerHold(
           option: chosen,
           words: input.words,
           at: (input.now ?? new Date()).toISOString(),
+          chosen: chosenList,
+          ...(input.own === undefined || input.own.trim() === ""
+            ? {}
+            : { own: input.own }),
         },
       },
     };
@@ -217,8 +248,13 @@ export async function deferHold(
 export interface BearingHold {
   id: string;
   prompt: string;
+  /** The option texts. */
   options: string[];
-  /** The recommended option: the first one. */
+  /** Each option with its recommendation flag and reason. */
+  choices: DecisionOption[];
+  /** Whether the answer may choose more than one option. */
+  multi: boolean;
+  /** The first recommended option. */
   recommendation: string;
   reasons: string;
   /** `open`, or `deferred` while its date is still ahead. */
@@ -287,8 +323,13 @@ export function openHolds(
     out.push({
       id: i.id,
       prompt: h.prompt,
-      options: h.options,
-      recommendation: h.options[0] as string,
+      options: optionTexts(h.options),
+      choices: normalizeOptions(h.options),
+      multi: h.multi === true,
+      recommendation: (
+        normalizeOptions(h.options).find((o) => o.recommended) ??
+        normalizeOptions(h.options)[0]
+      )?.text as string,
       reasons: h.reasons,
       state: waiting ? "deferred" : "open",
       ...(waiting ? { until: h.until } : {}),
@@ -314,9 +355,9 @@ export interface HoldCommandOptions {
 }
 
 export const HOLD_USAGE = [
-  "Usage: fleetctl hold <task> --prompt <question> --option <text> [--option <text> ...] --reasons <why the first is recommended>",
+  "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
-  "       fleetctl answer <id> [--option <text|number>] [--words <words>]  (an option, your own words, or both)",
+  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>]  (options, your own words, or both; several --option only on a --multi decision)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold list [--json]",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -335,7 +376,9 @@ export async function runAnswerCommand(
     if (f.positional.length !== 1)
       throw new PlanError("answer needs one argument: the decision id");
     const id = f.positional[0] as string;
-    const option = one(f, "option");
+    const given = f.values.get("option") ?? [];
+    const option = given[0];
+    const more = given.slice(1);
     const words = one(f, "words");
     const noWords = words === undefined || words.trim() === "";
     if (option === undefined && noWords)
@@ -348,12 +391,20 @@ export async function runAnswerCommand(
       const plan = readPlan(root, po);
       const hold = plan === undefined ? undefined : findItem(plan, id).hold;
       if (hold === undefined) throw new PlanError(`${id} is not a held task`);
-      const n = /^\d+$/.test(useOption) ? Number(useOption) : 0;
-      useWords = (n > 0 ? hold.options[n - 1] : undefined) ?? useOption;
+      const texts = optionTexts(hold.options);
+      useWords = [useOption, ...more]
+        .map((x) => (/^\d+$/.test(x) ? texts[Number(x) - 1] : undefined) ?? x)
+        .join("; ");
     }
     const item = await answerHold(
       root,
-      { id, option: useOption, words: useWords },
+      {
+        id,
+        option: useOption,
+        more,
+        words: useWords,
+        ...(noWords ? {} : { own: useWords }),
+      },
       po,
     );
     o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
@@ -380,6 +431,7 @@ interface Flags {
   positional: string[];
   json: boolean;
   schema: boolean;
+  multi: boolean;
 }
 
 function parseFlags(args: string[], names: string[], bools: string[]): Flags {
@@ -387,6 +439,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   const positional: string[] = [];
   let json = false;
   let schema = false;
+  let multi = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -399,6 +452,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       if (eq !== -1) throw new PlanError(`--${name} takes no value`);
       if (name === "json") json = true;
       if (name === "schema") schema = true;
+      if (name === "multi") multi = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -411,7 +465,20 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       values.set(name, [...(values.get(name) ?? []), v]);
     } else throw new PlanError(`unknown option --${name}`);
   }
-  return { values, positional, json, schema };
+  return { values, positional, json, schema, multi };
+}
+
+/** The options of an agent's decision from `--option`, `--reason` and `--recommend`; refuses plainly. */
+export function decisionOptions(f: Flags, texts: string[]): DecisionOption[] {
+  try {
+    return optionsFromFlags(
+      texts,
+      f.values.get("reason") ?? [],
+      f.values.get("recommend") ?? [],
+    );
+  } catch (e) {
+    throw new PlanError(e instanceof Error ? e.message : String(e));
+  }
 }
 
 function one(f: Flags, name: string): string | undefined {
@@ -458,12 +525,12 @@ export async function runHoldCommand(
     const f = parseFlags(
       rest,
       {
-        hold: ["prompt", "option", "reasons", "root"],
+        hold: ["prompt", "option", "reason", "recommend", "reasons", "root"],
         answer: ["option", "words", "root"],
         defer: ["until", "root"],
         list: ["root"],
       }[verb] as string[],
-      verb === "list" ? ["json"] : [],
+      verb === "list" ? ["json"] : verb === "hold" ? ["multi"] : [],
     );
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
@@ -475,14 +542,23 @@ export async function runHoldCommand(
     const target = f.positional[0] as string;
     if (verb === "hold") {
       const prompt = one(f, "prompt");
-      const reasons = one(f, "reasons");
-      const options = f.values.get("option") ?? [];
+      const texts = f.values.get("option") ?? [];
       if (prompt === undefined) throw new PlanError("hold needs --prompt");
-      if (options.length === 0) throw new PlanError("hold needs --option");
-      if (reasons === undefined) throw new PlanError("hold needs --reasons");
+      if (texts.length === 0) throw new PlanError("hold needs --option");
+      let options: StoredOption[];
+      let reasons: string;
+      const legacy = one(f, "reasons");
+      if (legacy !== undefined && f.values.get("reason") === undefined) {
+        // FleetView's own question for a plan-blocked task: plain options and one overall reason.
+        options = texts;
+        reasons = legacy;
+      } else {
+        options = decisionOptions(f, texts);
+        reasons = recommendedReasons(options as DecisionOption[]);
+      }
       const item = await holdTask(
         root,
-        { origin: target, prompt, options, reasons },
+        { origin: target, prompt, options, multi: f.multi, reasons },
         po,
       );
       o.out(`held ${item.id}: ${target} waits for the Fleet Admiral`);

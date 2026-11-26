@@ -6,17 +6,19 @@
 // The hub (src/memory-alpha.ts) is the one writer, so entries are sent to it over HTTP as
 // MCP tool calls (`mempalace_add_drawer`, `mempalace_search`); this module never touches the
 // archive's files. Standard library only.
+
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
+import { optionTexts, type StoredOption } from "./decision-options.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import {
   isDesignatedHere,
-  type MemoryOptions,
   MemoryError,
+  type MemoryOptions,
   nameFor,
   readRecord,
 } from "./memory-alpha.ts";
-import { type Plan, findItem, type PlanItem, readPlan } from "./plan-store.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { findItem, type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { readSecret } from "./secret-store.ts";
 
 export const LOG_CHANNELS = {
@@ -121,7 +123,7 @@ export function reportEntry(
 export function decisionEntry(
   placement: Placement,
   id: string,
-  hold: { prompt: string; reasons: string; options: string[] },
+  hold: { prompt: string; reasons: string; options: StoredOption[] },
   answer: { option: string; words: string; at: string },
 ): Entry {
   return {
@@ -132,7 +134,7 @@ export function decisionEntry(
     placement,
     body: [
       `Question: ${hold.prompt}`,
-      `Options: ${hold.options.join("; ")}`,
+      `Options: ${optionTexts(hold.options).join("; ")}`,
       `Recommendation: ${hold.reasons}`,
       `Answer: ${answer.option}`,
       `The Fleet Admiral's words: ${answer.words}`,

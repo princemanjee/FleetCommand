@@ -140,6 +140,8 @@ describe("bearings schema", () => {
               id: "x",
               prompt: "q",
               options: [],
+              choices: [{ text: "o", recommended: true, reason: "r" }],
+              multi: false,
               recommendation: "o",
               reasons: "r",
               state: "closed",
