@@ -317,7 +317,13 @@ export function coreExec(o: Partial<SectorCommandOptions> = {}): ExecFn {
   return async (on, argv, input, timeoutMs) => {
     let out: { code: number | null; stdout: string } | undefined;
     const code = await withClient(
-      { out: () => {}, err: () => {}, ...o },
+      {
+        out: () => {},
+        err: () => {},
+        // The session's own request timeout (10 s) must outlast the program.
+        connectOptions: { timeoutMs: (timeoutMs ?? 60_000) + 20_000 },
+        ...o,
+      },
       false,
       async (client) => {
         const r = await execOnSector(client, argv, {
