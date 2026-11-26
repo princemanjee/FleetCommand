@@ -440,6 +440,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "vm rm",
       "vm password",
       "vm add",
+      "hq",
       "task note",
       "task assign",
       "task add",
