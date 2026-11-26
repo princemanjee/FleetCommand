@@ -55,6 +55,15 @@
       "note": "the screen's bridge colour setting (none, nightdrive or lcars), kept in the fleet home's settings.json; the screen sets the layout theme itself"
     },
     {
+      "hp": "hq",
+      "args": "",
+      "hpOutput": "text: what it did",
+      "fleetctl": "fleetctl hq",
+      "output": "text: started or attached to the First Mate",
+      "status": "implemented",
+      "note": "the terminal button when no First Mate runs in FleetCommand: starts it, or focuses the one that runs, in the Herdr window"
+    },
+    {
       "hp": "limits",
       "args": "",
       "hpOutput": "json: { claude: { ok, five_hour: { used, resets_at }, seven_day: { used, resets_at }, at } | { err }, codex: { ok, primary: { used, window_minutes, resets_at }, secondary: { used, window_minutes, resets_at }, at } | { err } }",
