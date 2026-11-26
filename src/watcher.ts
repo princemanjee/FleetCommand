@@ -39,6 +39,7 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { getVersion } from "./version.ts";
 import { processAlive, processEnd } from "./proc.ts";
 import {
   DEFAULT_STALE_MS,
@@ -109,10 +110,12 @@ export function watcherPaths(fleetHome: string): WatcherPaths {
 // ---------------------------------------------------------------------------
 // Single-instance lock
 
-interface PidBody {
+export interface PidBody {
   pid: number;
   token: string;
   started: string;
+  /** The build (`getVersion()`) of the code this watcher runs; absent in a lock an older build wrote. */
+  build?: string;
 }
 
 function readPid(file: string): PidBody | undefined {
@@ -151,6 +154,7 @@ export async function acquireWatcher(
       pid: process.pid,
       token,
       started: new Date().toISOString(),
+      build: getVersion(),
     };
     writeFileSync(paths.pid, JSON.stringify(body));
     return { token };

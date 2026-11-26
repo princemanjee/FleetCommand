@@ -20,12 +20,12 @@ import { runColorsCommand } from "./colors.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { type DecisionOption, optionsFromFlags } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
-import { runDevCommand } from "./dev-gate.ts";
+import { runDevCommand, selfCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
 import { runGateCommand } from "./gate.ts";
@@ -40,7 +40,7 @@ import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
-import { runInstallCommand } from "./install.ts";
+import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
@@ -80,10 +80,10 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
-import { runUpgradeCommand } from "./upgrade.ts";
+import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
-import { runWatchCommand } from "./watch-cli.ts";
+import { restartStaleWatcher, runWatchCommand } from "./watch-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -637,6 +637,13 @@ export function main(
   return helpRequested ? 0 : 1;
 }
 
+/** What the restarted watcher runs: the fleetctl the screens run when installed, else this program. */
+function installedWatchArgv(): string[] {
+  const platform = process.platform as "win32" | "darwin" | "linux";
+  const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
+  return [...(installed === undefined ? selfCommand() : [installed]), "watch"];
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   // Started as `hp` (a copy of the binary under that name): same as `fleetctl hp ...`.
@@ -656,6 +663,13 @@ if (import.meta.main) {
         },
       );
       console.log(`omlx provider: ${r.detail}`);
+    } catch {}
+    // A watcher still on the old build is restarted in its own terminal so the new code runs.
+    try {
+      const line = await restartStaleWatcher(getFleetHome(), {
+        argv: installedWatchArgv(),
+      });
+      if (line !== undefined) console.log(line);
     } catch {}
   }
   process.exit(code);
