@@ -1,7 +1,6 @@
 // Ticket 37b, wired (plan task P9.SS1.SH2.T15): the suggested options of a decision are asked for once and
 // kept in <fleet home>/decision-suggestions.json, so a screen refresh never asks the model again.
-// A model that did not answer is remembered for NO_ANSWER_MS, so a model that is down is not asked on every
-// refresh either, and the decision can say so.
+// A model that did not answer is never remembered: the next ask tries again.
 
 import {
   existsSync,
@@ -19,7 +18,6 @@ import {
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 
-export const NO_ANSWER_MS = 10 * 60 * 1000;
 export const SUGGESTIONS_FILE = "decision-suggestions.json";
 
 export interface SuggestEntry {
@@ -72,13 +70,14 @@ export async function suggestedFor(
   const hit = readCache(file)[key];
   if (hit !== undefined) {
     if (hit.options !== null) return { options: hit.options, cached: true };
-    if (now.getTime() - Date.parse(hit.at) < NO_ANSWER_MS)
-      return { options: null, cached: true };
   }
   const got = await ensureOptions({ prompt, options: [] }, d);
   const options = got.options.length >= 2 ? got.options : null;
-  const all = readCache(file);
-  all[key] = { at: now.toISOString(), options };
-  writeCache(file, all);
+  // A failed (null) suggestion is never kept: the next ask tries the model again.
+  if (options !== null) {
+    const all = readCache(file);
+    all[key] = { at: now.toISOString(), options };
+    writeCache(file, all);
+  }
   return { options, cached: false };
 }
