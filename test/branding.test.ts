@@ -289,8 +289,8 @@ describe("Mac app name (stand-in bundle and plist tool)", () => {
 
 describe("the window title the mod sets", () => {
   it("reads title.txt from the insignia folder and is null when it is gone", async () => {
-    const { installStubs } = await import("./fleet-view-stubs.ts");
-    installStubs();
+    // The shared host mock, not installStubs(): installStubs replaces the mock for every later file in the run.
+    await import("./herdr-mod-mock.ts");
     // biome-ignore lint/suspicious/noExplicitAny: a mod module without types
     const { readWindowTitle }: any = await import(
       pathToFileURL(join(here, "..", "mods", "fleet-view", "windowtitle.js"))

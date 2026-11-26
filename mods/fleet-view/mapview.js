@@ -66,6 +66,7 @@ const S = (globalThis.__fvMap ??= {
 S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 }; S.zoom = 1; S.legend = false; // the legend starts folded, so it does not cover the Ion Nebula
 
 // ------------------------------------------------------------ data
+const ASSIM_EVERY = 60000;
 async function load() {
   const out = [], all = [];
   for (const p0 of await listAllProjects()) {
@@ -75,10 +76,15 @@ async function load() {
     if (arr(p0.agents).length || arr(p0.pastAgents).length) out.push(p);
   }
   S.taskProjects = all;
-  try {
-    const r = await fleetctl(["screen", "assimilations"], { json: true }, 60000);
-    S.assim = r.ok && r.json && Array.isArray(r.json.assimilations) ? r.json : S.assim ?? null;
-  } catch {}
+  // Task T17: the map refreshes every 6 s, but assimilation reports change rarely, so read them at most once a minute
+  // (the map's start budget is 12 programs in any minute).
+  if (!S.assimAt || Date.now() - S.assimAt >= ASSIM_EVERY) {
+    S.assimAt = Date.now();
+    try {
+      const r = await fleetctl(["screen", "assimilations"], { json: true }, 60000);
+      S.assim = r.ok && r.json && Array.isArray(r.json.assimilations) ? r.json : S.assim ?? null;
+    } catch {}
+  }
   return out;
 }
 function refresh(cx) {
