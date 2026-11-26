@@ -83,28 +83,30 @@ describe("a provider with no key", () => {
     expect(seen.every((h) => h === undefined)).toBe(true);
   });
 
-  test("a provider on another machine is reached through the stored ssh destination", async () => {
+  test("a provider on another machine is reached through herdr-core exec, not ssh", async () => {
     const o = { fleetHome: join(tmp, "c") };
     addProvider(
-      {
-        name: "omlx",
-        server: `http://localhost:${port}/v1`,
-        on: "macos",
-        host: "mac@mac.local",
-      },
+      { name: "omlx", server: "http://localhost:8000/v1", on: "mac-studio" },
       o,
     );
-    let tunnelled = "";
+    const calls: { on: string; argv: string[]; input?: string }[] = [];
     const got = await suggestOptions("pick one", {
       ...o,
       localSector: "windows",
-      openTunnel: async (host) => {
-        tunnelled = host;
-        return { baseUrl: `127.0.0.1:${port}`, close() {} };
+      exec: async (on, argv, input) => {
+        calls.push({ on, argv, input });
+        const body = argv.includes("http://localhost:8000/v1/models")
+          ? JSON.stringify({ data: [{ id: "free-model" }] })
+          : JSON.stringify({ choices: [{ message: { content: REPLY } }] });
+        return { code: 0, stdout: `${body}\n200` };
       },
     });
-    expect(tunnelled).toBe("mac@mac.local");
     expect(got?.length).toBe(2);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(
+      calls.every((c) => c.on === "mac-studio" && c.argv[0] === "curl"),
+    ).toBe(true);
+    expect(calls.some((c) => c.input?.includes('"messages"'))).toBe(true);
   });
 });
 
@@ -141,19 +143,26 @@ describe("setupLocalProvider", () => {
     expect(readProviders(o)).toHaveLength(1);
   });
 
-  test("on the PC, finds the Mac through the fleet's machines and stores its destination, not an address", async () => {
+  test("on the PC, finds the Mac through the fleet machines and stores its machine name, not an address", async () => {
     const o = { fleetHome: join(tmp, "f") };
     const r = await setupLocalProvider(o, {
       localSector: "windows",
+      fetch: fakeFetch(async () => {
+        throw new Error("down");
+      }),
       machines: async () => [{ name: "mac-studio", target: "mac@Mac.local" }],
-      openTunnel: async () => ({ baseUrl: `127.0.0.1:${port}`, close() {} }),
+      exec: async () => ({
+        code: 0,
+        stdout: `${JSON.stringify({ data: [{ id: "m" }] })}\n200`,
+      }),
     });
     expect(r.added).toBe(true);
-    expect(readProviders(o)[0]).toMatchObject({
+    const p = readProviders(o)[0];
+    expect(p).toMatchObject({
       name: "omlx",
       server: "http://localhost:8000/v1",
-      on: "macos",
-      host: "mac@Mac.local",
+      on: "mac-studio",
     });
+    expect(p?.host).toBeUndefined();
   });
 });
