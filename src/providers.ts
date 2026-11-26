@@ -16,7 +16,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { getFleetHome, type FleetHomeOptions } from "./fleet-home.ts";
+import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import {
   defaultAccepts,
   defaultFreePort,
@@ -33,7 +33,7 @@ export const PROVIDER_HEALTH_FILE = "provider-health.jsonl";
 export const DEFAULT_PROVIDER_NAME = "omlx";
 
 export const PROVIDER_USAGE =
-  "Usage: fleetctl route provider add <name> --server <address> --key <secret-name> [--on <sector>] [--host <machine>] | route provider ls [--json] | route provider rm <name> | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json]";
+  "Usage: fleetctl route provider add <name> --server <address> [--key <secret-name>] [--on <sector>] [--host <machine>] | route provider ls [--json] | route provider rm <name> | route provider setup [--json] | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json]";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
@@ -43,8 +43,9 @@ export interface Provider {
   kind: "openai-compatible";
   /** The OpenAI-compatible base address, ending in `/v1`. */
   server: string;
-  /** The key's name in the secret store; its value is never stored here. */
-  key: string;
+  /** The key's name in the secret store; its value is never stored here. Unset for a server
+   * that needs none (oMLX): no Authorization header is sent. */
+  key?: string;
   /** The Sector the server runs on; unset means it is on whichever machine asks. */
   on?: string;
   /** The machine's name for ssh (the Mac's name); else the Sector's herdr-core destination. */
@@ -76,7 +77,7 @@ export function readProviders(o: FleetHomeOptions = {}): Provider[] {
     (p): p is Provider =>
       typeof p?.name === "string" &&
       typeof p?.server === "string" &&
-      typeof p?.key === "string",
+      (p?.key === undefined || typeof p?.key === "string"),
   );
 }
 
@@ -93,7 +94,7 @@ export function addProvider(
 ): Provider {
   if (!NAME_RE.test(p.name) || p.name.length > 64)
     throw new ProviderError(`invalid provider name "${p.name}"`);
-  if (!NAME_RE.test(p.key) || p.key.length > 64)
+  if (p.key !== undefined && (!NAME_RE.test(p.key) || p.key.length > 64))
     throw new ProviderError(
       `invalid key name "${p.key}": the name of a secret in the secret store`,
     );
@@ -102,7 +103,7 @@ export function addProvider(
     name: p.name,
     kind: "openai-compatible",
     server: p.server.replace(/\/$/, ""),
-    key: p.key,
+    ...(p.key !== undefined ? { key: p.key } : {}),
     ...(p.on ? { on: p.on } : {}),
     ...(p.host ? { host: p.host } : {}),
   };
@@ -211,6 +212,53 @@ function bearer(key: string): Record<string, string> {
   return { authorization: `Bearer ${key.trim()}` };
 }
 
+/** The headers a request to the provider carries: its key from the secret store, or none. */
+export async function providerAuth(
+  p: Provider,
+  secrets?: SecretOptions,
+): Promise<Record<string, string>> {
+  return p.key === undefined ? {} : bearer(await readSecret(p.key, secrets));
+}
+
+/**
+ * The address to call a provider at: its own when it runs on this machine, else a tunnel to the
+ * machine it runs on (the stored ssh destination, or the Sector's destination through herdr-core).
+ * The caller closes the tunnel.
+ */
+export async function reachProvider(
+  p: Provider,
+  d: ProbeDeps = {},
+): Promise<{ base: string; close: () => void }> {
+  const local =
+    d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
+  if (p.on === undefined || p.on === local)
+    return { base: p.server, close: () => {} };
+  const url = parseServer(p.server);
+  if (!LOOPBACK.has(url.hostname))
+    throw new ProviderError(
+      "through ssh only a server on the machine's loopback address is reached",
+    );
+  const host =
+    p.host ??
+    (await (
+      d.resolveHost ??
+      (async () => {
+        throw new ProviderError("set the machine's name with --host");
+      })
+    )(p.on));
+  const remotePort =
+    url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
+  const tunnel = await (d.openTunnel ?? ((h, r) => spawnSshTunnel(h, r)))(
+    host,
+    remotePort,
+    p,
+  );
+  const b = new URL(url.toString());
+  b.hostname = "127.0.0.1";
+  b.port = tunnel.baseUrl.slice(tunnel.baseUrl.lastIndexOf(":") + 1);
+  return { base: b.toString().replace(/\/$/, ""), close: tunnel.close };
+}
+
 /** Read the key, reach the server (directly, or through ssh from another machine) and list its models. Never throws. */
 export async function probeProvider(
   p: Provider,
@@ -235,47 +283,22 @@ export async function probeProvider(
     ms: Date.now() - started,
     detail,
   });
-  let key: string;
+  let headers: Record<string, string>;
   try {
-    key = await readSecret(p.key, d.secrets);
+    headers = await providerAuth(p, d.secrets);
   } catch (e) {
     return out(
       false,
       `the key "${p.key}" cannot be read: ${(e as Error).message}`,
     );
   }
-  let tunnel: Tunnel | undefined;
+  let tunnel: { close: () => void } | undefined;
   try {
-    const url = parseServer(p.server);
-    let base = p.server;
-    if (!direct) {
-      if (!LOOPBACK.has(url.hostname))
-        return out(
-          false,
-          "through ssh only a server on the machine's loopback address is reached",
-        );
-      const host =
-        p.host ??
-        (await (
-          d.resolveHost ??
-          (async () => {
-            throw new ProviderError("set the machine's name with --host");
-          })
-        )(p.on as string));
-      const remotePort =
-        url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
-      tunnel = await (d.openTunnel ?? ((h, r) => spawnSshTunnel(h, r)))(
-        host,
-        remotePort,
-        p,
-      );
-      const b = new URL(url.toString());
-      b.hostname = "127.0.0.1";
-      b.port = tunnel.baseUrl.slice(tunnel.baseUrl.lastIndexOf(":") + 1);
-      base = b.toString().replace(/\/$/, "");
-    }
+    const reached = await reachProvider(p, d);
+    tunnel = reached;
+    const base = reached.base;
     const res = await (d.fetch ?? fetch)(`${base}/models`, {
-      headers: bearer(key),
+      headers,
       signal: AbortSignal.timeout(d.timeoutMs ?? 5000),
     });
     if (!res.ok) {
@@ -426,7 +449,7 @@ export async function completeThroughGateway(
 export interface ProviderCommandOptions extends SectorCommandOptions {
   home?: string;
   fetch?: typeof fetch;
-  probe?: ProbeDeps;
+  probe?: SetupDeps;
   gatewayUrl?: string;
 }
 
@@ -505,7 +528,7 @@ export async function runProviderCommand(
     if (sub === "add" && pos.length === 2) {
       const server = flags.get("server");
       const key = flags.get("key");
-      if (server === undefined || key === undefined) {
+      if (server === undefined) {
         o.err(PROVIDER_USAGE);
         return 1;
       }
@@ -522,6 +545,19 @@ export async function runProviderCommand(
       o.out("ok");
       return 0;
     }
+    if (sub === "setup" && pos.length === 1) {
+      const r = await setupLocalProvider(fh, {
+        ...o.probe,
+        fetch: o.fetch,
+        machines: o.probe?.machines ?? coreMachines(o),
+      });
+      o.out(
+        json
+          ? JSON.stringify(r)
+          : `${r.added ? "added" : "unchanged"}: ${r.detail}`,
+      );
+      return 0;
+    }
     if (sub === "ls" && pos.length === 1) {
       const list = readProviders(fh);
       if (json) o.out(JSON.stringify(list));
@@ -529,7 +565,7 @@ export async function runProviderCommand(
       else
         for (const p of list)
           o.out(
-            `${p.name.padEnd(12)} ${p.server} key:${p.key}${p.on ? ` on:${p.on}` : ""}`,
+            `${p.name.padEnd(12)} ${p.server} key:${p.key ?? "none"}${p.on ? ` on:${p.on}` : ""}`,
           );
       return 0;
     }
@@ -563,6 +599,114 @@ export function coreHostResolver(
       throw new ProviderError(
         "herdr-core could not name the Sector's destination; set --host",
       );
+    return found;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Setting up the free local provider
+
+export const OMLX_URL = "http://localhost:8000/v1";
+
+export interface SetupDeps extends ProbeDeps {
+  /** The machines of the fleet (name and ssh destination); default asks herdr-core. */
+  machines?: () => Promise<{ name: string; target: string }[]>;
+}
+
+export interface SetupResult {
+  added: boolean;
+  detail: string;
+}
+
+async function answers(
+  base: string,
+  fetcher: typeof fetch,
+  ms: number,
+): Promise<boolean> {
+  try {
+    const res = await fetcher(`${base}/models`, {
+      signal: AbortSignal.timeout(ms),
+    });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { data?: unknown[] } | null;
+    return (body?.data?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Add the `omlx` provider when oMLX answers and none is named so. On the machine that runs oMLX
+ * it is at localhost; from the other machine it is the same loopback address on the Mac, reached
+ * through the ssh destination the fleet names for it (found now, never a stored IP address).
+ * oMLX needs no key; FleetCommand pays for nothing here. Never throws.
+ */
+export async function setupLocalProvider(
+  o: FleetHomeOptions,
+  d: SetupDeps = {},
+): Promise<SetupResult> {
+  try {
+    if (readProviders(o).some((p) => p.name === DEFAULT_PROVIDER_NAME))
+      return { added: false, detail: "an omlx provider is already set up" };
+  } catch {
+    return { added: false, detail: "providers.json cannot be read" };
+  }
+  const fetcher = d.fetch ?? fetch;
+  const ms = d.timeoutMs ?? 3000;
+  const local =
+    d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
+  if (await answers(OMLX_URL, fetcher, ms)) {
+    addProvider({ name: DEFAULT_PROVIDER_NAME, server: OMLX_URL }, o);
+    return { added: true, detail: `omlx answers at ${OMLX_URL}` };
+  }
+  const machines = await (d.machines?.() ?? Promise.resolve([])).catch(
+    () => [],
+  );
+  const other = local === "windows" ? "macos" : "windows";
+  for (const m of machines) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9@._:-]*$/.test(m.target)) continue;
+    const entry = {
+      name: DEFAULT_PROVIDER_NAME,
+      server: OMLX_URL,
+      on: other,
+      host: m.target,
+    };
+    try {
+      const reached = await reachProvider(
+        { ...entry, kind: "openai-compatible" },
+        { ...d, localSector: local },
+      );
+      try {
+        if (await answers(reached.base, fetcher, ms)) {
+          addProvider(entry, o);
+          return { added: true, detail: `omlx answers on ${m.name}` };
+        }
+      } finally {
+        reached.close();
+      }
+    } catch {}
+  }
+  return {
+    added: false,
+    detail: "no oMLX answered here or on another machine",
+  };
+}
+
+/** The fleet's machines (name and ssh destination) through the core `machine.list`; [] when the core does not answer. */
+export function coreMachines(
+  o: SectorCommandOptions,
+): () => Promise<{ name: string; target: string }[]> {
+  return async () => {
+    let found: { name: string; target: string }[] = [];
+    await withClient(o, false, async (client) => {
+      const { machines } = await client.call("machine.list", {});
+      found = machines.flatMap((m) =>
+        typeof m.target === "string"
+          ? [{ name: String(m.name), target: m.target }]
+          : [],
+      );
+      return 0;
+    });
     return found;
   };
 }
