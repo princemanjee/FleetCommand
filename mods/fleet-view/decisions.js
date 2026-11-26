@@ -15,12 +15,15 @@ import {
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec } from "./decisionspec.js";
+export { normalizeOptions, optionLabel, optionReason, decisionFormSpec };
 import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
 // The open/deferred decisions of a bearings document, by spacedock: every hold with its prompt,
 // recommendation, reasons and options (recommended first), spacedocks with nothing open left out.
+const optTexts = (raw) => (raw ?? []).map((o) => (o && typeof o === "object" ? String(o.text ?? "") : String(o)));
 export function decisionGroups(bearings) {
   return (bearings?.decisions ?? [])
     .map((d) => ({
@@ -30,9 +33,11 @@ export function decisionGroups(bearings) {
       holds: (d.holds ?? []).map((h) => ({
         id: h.id,
         prompt: h.prompt,
-        recommendation: h.recommendation ?? h.options?.[0] ?? "",
+        recommendation: h.recommendation ?? optTexts(h.options)[0] ?? "",
         reasons: h.reasons ?? "",
-        options: [...(h.options ?? [])],
+        options: optTexts(h.options),
+        details: normalizeOptions(h.options, h.reasons ?? ""),
+        multi: Boolean(h.multi),
         state: h.state,
         until: h.until ?? null,
         gates: h.gates ?? null,
@@ -45,12 +50,9 @@ export function answeredGroups(bearings) {
 }
 export const openCount = (groups) => groups.reduce((n, g) => n + g.holds.filter((h) => h.state === "open").length, 0);
 
-// The label of an option in the dropdown: the recommended one (the first) says so.
-export const optionLabel = (hold, i) => (i === 0 ? `${hold.options[i]} (recommended)` : hold.options[i]);
-
 // The arguments of `fleetctl answer`: the chosen option's number (1-based) and/or the typed words, as a list.
 // `mode` "option" sends the option (the words are optional extra instructions); "custom" sends the words alone.
-export function answerArgs(group, hold, { mode, index = 0, words = "" }) {
+export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }) {
   const text = String(words ?? "");
   const args = ["answer", hold.id];
   if (group?.path) args.push("--root", group.path);
@@ -58,8 +60,10 @@ export function answerArgs(group, hold, { mode, index = 0, words = "" }) {
     if (text.trim() === "") return null;
     return [...args, "--words", text];
   }
-  if (!(index >= 0 && index < hold.options.length)) return null;
-  const out = [...args, "--option", String(index + 1)];
+  // One box or several: `indexes` (multi) sends an --option per chosen option.
+  const picks = Array.isArray(indexes) ? indexes : [index];
+  if (picks.length === 0 || !picks.every((i) => i >= 0 && i < hold.options.length)) return null;
+  const out = [...args, ...picks.flatMap((i) => ["--option", String(i + 1)])];
   if (text.trim() !== "") out.push("--words", text);
   return out;
 }
@@ -117,7 +121,9 @@ export function bearingsToRaw(bearings) {
         key: String(h.id),
         title: h.prompt,
         options: [...h.options],
-        recommended: h.options.length > 0,
+        details: h.details,
+        multi: h.multi,
+        recommended: h.details.some((o) => o.recommended),
         recommendation: h.recommendation,
         blocking: h.state !== "deferred",
         state: h.state,
@@ -133,7 +139,7 @@ export function bearingsToRaw(bearings) {
   for (const d of answeredGroups(bearings)) {
     const g = group(d.spacedock, d.path, d.fleet);
     for (const a of d.holds ?? []) {
-      const choice = a.option === "custom" ? "" : String(a.option ?? "");
+      const choice = a.option === "custom" ? "" : Array.isArray(a.option) ? a.option.join(", ") : String(a.option ?? "");
       const text = a.words && a.words !== choice ? String(a.words) : "";
       g.items.push({
         project: d.spacedock,
@@ -310,20 +316,23 @@ export async function saveDecision(d, choice, text) {
   if (d?.task) return savePlanDecision(d, text);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
-  const custom = choice === "__custom" || !choice;
+  // `choice` is one option's text, or a list of texts (check boxes), or "__custom" / empty for own words alone.
+  const picked = Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : [];
+  const custom = picked.length === 0;
   const words = String(text ?? "");
   if (custom && words.trim() === "") return "Choose an option or write your decision.";
   const fleet = d.fleet ?? "local";
   const path = d.path || (G.raw ?? []).find((r) => (r.fleet ?? "local") === fleet && (r.project === d.project || (r.items ?? []).some((x) => x.key === id)))?.path || "";
+  const texts = optTexts(d.options);
   let args;
   if (custom) {
-    args = answerArgs({ path }, { id, options: d.options ?? [] }, { mode: "custom", words });
+    args = answerArgs({ path }, { id, options: texts }, { mode: "custom", words });
   } else {
-    const idx = (d.options ?? []).indexOf(choice);
-    if (idx >= 0) {
-      args = answerArgs({ path }, { id, options: d.options ?? [] }, { mode: "option", index: idx, words });
+    const idxs = picked.map((c) => texts.indexOf(c));
+    if (idxs.every((i) => i >= 0)) {
+      args = answerArgs({ path }, { id, options: texts }, { mode: "option", indexes: idxs, words });
     } else {
-      args = ["answer", id, ...(path ? ["--root", path] : []), "--option", String(choice)];
+      args = ["answer", id, ...(path ? ["--root", path] : []), ...picked.flatMap((c) => ["--option", String(c)])];
       if (words.trim() !== "") args.push("--words", words);
     }
   }
@@ -362,6 +371,11 @@ const openTask = ({ x, p }) => (_e, cx) => {
   cx?.stop_propagation?.();
 };
 
+// The recommended option(s) of a row, for the list line; the plain-string shape recommends the first.
+const recText = (d) => {
+  const o = d.details ?? normalizeOptions(d.options);
+  return o.filter((x) => x.recommended).map((x) => x.text).join(" · ") || d.options[0];
+};
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); });
@@ -410,7 +424,8 @@ export function decisionsView(ws, t, cx, openForm) {
           id: d.key,
           key: d.key,
           title: d.title,
-          options: d.options,
+          options: d.details ?? d.options,
+          multi: Boolean(d.multi),
           recommended: d.recommended,
           blocking: d.blocking,
           note: d.note,
@@ -430,14 +445,14 @@ export function decisionsView(ws, t, cx, openForm) {
           .when(d.state === "deferred" && Boolean(d.until) && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`Deferred until ${d.until}`))))
         .when(d.options.length > 0 && d.recommended, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
-          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(d.options[0]))))
+          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(recText(d)))))
         .when(Boolean(d.why), (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Why"))
           .child(div().flex_1().min_w(0).text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.why))))
         .when(Boolean(d.note), (el) => el.child(div().text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.note)))
         .when(d.options.length > 1, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child(d.recommended ? "Other options" : "Options"))
-          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children((d.recommended ? d.options.slice(1) : d.options).map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o}`))))))
+          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children((d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options).map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o}`))))))
         .when(d.also.length > 0, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("In the plan"))
           .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children(d.also.map((it) => div().id(`mp-dec-a-${safe(g.key)}-${safe(d.key)}-${safe(it.x.id)}`)
