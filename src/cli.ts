@@ -5,7 +5,6 @@ import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
-import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
@@ -46,11 +45,13 @@ import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
+import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
+import { coreMachines, setupLocalProvider } from "./providers.ts";
 import { makeReaHooks } from "./rea.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
@@ -640,5 +641,22 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   // Started as `hp` (a copy of the binary under that name): same as `fleetctl hp ...`.
   const hp = invokedAsHp(process.argv0) || invokedAsHp(process.execPath);
-  process.exit(await main(hp ? ["hp", ...argv] : argv));
+  const code = await main(hp ? ["hp", ...argv] : argv);
+  // After a good install or upgrade: set up the free oMLX provider when it answers. A line, never a failure.
+  if (
+    code === 0 &&
+    (argv[0] === "install" || argv[0] === "upgrade") &&
+    !argv.includes("--json")
+  ) {
+    try {
+      const r = await setupLocalProvider(
+        {},
+        {
+          machines: coreMachines({ out: console.log, err: () => {} }),
+        },
+      );
+      console.log(`omlx provider: ${r.detail}`);
+    } catch {}
+  }
+  process.exit(code);
 }
