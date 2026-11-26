@@ -11,12 +11,7 @@ import {
   listAgents,
   SHIP_CLASSES,
 } from "./adapters.ts";
-import {
-  type LocalRoute,
-  LocalRouteError,
-  launchLocalAgent,
-  readRouteSettings,
-} from "./local-route.ts";
+import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
@@ -29,7 +24,7 @@ import {
 
 export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
-       fleetctl agent launch codex --local [--local-server URL] [--local-model M] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]
+       fleetctl agent launch codex --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
@@ -68,31 +63,6 @@ const VALUE_FLAGS = new Set([
   "local-program",
 ]);
 const SWITCHES = new Set(["json", "all", "local"]);
-
-/** A local route from the flags over the fleet home settings; null when --local is not asked for. */
-function routeFromFlags(flags: Map<string, string | true>): LocalRoute | null {
-  const str = (k: string) =>
-    typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;
-  const given = [...flags.keys()].some((k) => k.startsWith("local-"));
-  if (!flags.has("local") && !given) return null;
-  const saved = readRouteSettings() ?? {};
-  const server = str("local-server") ?? saved.server;
-  const keyName = str("local-key") ?? saved.keyName;
-  const model = str("local-model") ?? str("model") ?? saved.model;
-  if (server === undefined || model === undefined || keyName === undefined)
-    throw new LocalRouteError(
-      "a local route needs a server, a model and a key name: pass --local-server, --local-model and --local-key, or put server, model and key in local-route.json in the fleet home",
-    );
-  const on = str("local-on") ?? saved.on;
-  const program = str("local-program") ?? saved.program;
-  return {
-    server,
-    model,
-    keyName,
-    ...(on === undefined ? {} : { on }),
-    ...(program === undefined ? {} : { program }),
-  };
-}
 
 function parse(args: string[]): Parsed | string {
   const positional: string[] = [];
