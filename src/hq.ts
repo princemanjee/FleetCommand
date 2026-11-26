@@ -11,16 +11,22 @@
 // First Mate carries both (space `fleet-hq`, tab `first-mate`) and the core is asked to keep
 // it, the way `fleetctl dispatch` places a Commander. A First Mate that is already running
 // without them gets them added in place: it is never restarted.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
 import { spawnSync } from "node:child_process";
-import { AdapterError, findShipClass, launchAgent } from "./adapters.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  AdapterError,
+  CLASS_LABEL,
+  findShipClass,
+  launchAgent,
+} from "./adapters.ts";
 import {
   herdrAppWindow,
   LABEL_HERDR_SPACE,
   LABEL_HERDR_TAB,
   type WindowNamer,
 } from "./dispatch.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import {
   createHcClient,
   type HcClient,
@@ -34,10 +40,16 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import {
+  fsIsFile,
+  joinPath,
+  type Platform,
+  resolveProgram,
+  stripBom,
+} from "./paths.ts";
 import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
-import { startWatcherTerminal } from "./watch-cli.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
+import { startWatcherTerminal } from "./watch-cli.ts";
 
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
   Starts the First Mate in Herdr in its own folder with its contract loaded and one watcher
@@ -177,6 +189,45 @@ function insideRepo(dir: string): boolean {
  * when it was built), unless `contractFile` names another. Returns a problem in plain words,
  * or undefined when the folder is ready.
  */
+/** The Stop hook the First Mate relies on: it hands queued wakes over when a turn ends. */
+export const WAKE_HOOK_COMMAND = "fleetctl wake hook";
+
+/**
+ * Put `fleetctl wake hook` in the First Mate folder's `.claude/settings.json` as a Stop hook,
+ * keeping every other setting and hook, and adding nothing a second time. Without it a working
+ * Claude Code First Mate is never woken: delivery leaves wakes to this hook.
+ */
+export function installFirstMateHook(dir: string): void {
+  const p = { platform: process.platform as Platform };
+  const folder = joinPath(p, dir, ".claude");
+  const file = joinPath(p, folder, "settings.json");
+  let settings: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(stripBom(readFileSync(file, "utf8")));
+      if (parsed !== null && typeof parsed === "object") settings = parsed;
+    } catch {
+      // unreadable settings are replaced
+    }
+  }
+  const hooks = (settings.hooks ?? {}) as Record<string, unknown>;
+  const stop = Array.isArray(hooks.Stop) ? (hooks.Stop as unknown[]) : [];
+  const has = stop.some((g) =>
+    ((g as { hooks?: { command?: string }[] }).hooks ?? []).some(
+      (h) => h.command === WAKE_HOOK_COMMAND,
+    ),
+  );
+  if (has) return;
+  stop.push({ hooks: [{ type: "command", command: WAKE_HOOK_COMMAND }] });
+  settings.hooks = { ...hooks, Stop: stop };
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    file,
+    `${JSON.stringify(settings, null, 2)}
+`,
+  );
+}
+
 export function prepareFirstMateFolder(
   dir: string,
   contractFile?: string,
@@ -196,6 +247,7 @@ export function prepareFirstMateFolder(
     `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md on every start of the First Mate; edit that file, not this copy. -->\n\n${contract}`,
   );
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
+  installFirstMateHook(dir);
   return undefined;
 }
 
@@ -289,6 +341,21 @@ export async function runHqCommand(
       }
     }
     const warnings: string[] = [];
+    if (
+      !launched &&
+      mate.labels?.[CLASS_LABEL] === "claude-code" &&
+      !insideRepo(mate.cwd)
+    ) {
+      // A First Mate started before the hook existed: its settings get it now (a session
+      // already running reads them on its next start).
+      try {
+        installFirstMateHook(mate.cwd);
+      } catch (e) {
+        warnings.push(
+          `stop hook: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
     // Its place in the window: the labels a First Mate started before this rule lacks, and
     // the core's keep. The terminal keeps running; nothing is restarted.
     const place = await placeFirstMate(client, mate);
