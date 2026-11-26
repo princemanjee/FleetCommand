@@ -283,6 +283,7 @@ export async function runGate2(o: Gate2Options): Promise<number> {
         watching = runWatcher({
           fleetHome,
           pollMs: 100,
+          wakeIdleMs: 0,
           connect: { env: core?.env },
           signal: stopWatcher.signal,
         }).catch(() => undefined);
