@@ -76,6 +76,7 @@ import { monitorSpacedock } from "./vice-admiral.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import {
   deliverWakes,
+  type IdleTracker,
   enqueueWake,
   pendingCount,
   wakeFromRecord,
@@ -231,6 +232,8 @@ export interface WatchOptions {
   connect?: ConnectOptions | null;
   /** Wait between attempts to reach the core. Default 3000 ms. */
   coreRetryMs?: number;
+  /** How long the First Mate must be idle before queued wakes are sent to it. Default 60 s. */
+  wakeIdleMs?: number;
   /** How long a working Commander's screen may stay unchanged before one wake. Default 10 min. */
   staleMs?: number;
   /** Called at the end of every pass of the loop; lets a test wait for passes, not for time. */
@@ -352,14 +355,19 @@ async function followCore(
 async function deliverQueued(
   wakes: ReturnType<typeof wakeQueuePaths>,
   o: WatchOptions,
+  idle: IdleTracker,
 ): Promise<void> {
+  if (pendingCount(wakes) === 0) idle.since = undefined;
   if (o.connect === null || pendingCount(wakes) === 0) return;
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   try {
     session = await connectHc({ timeoutMs: 5000, ...o.connect });
     const client = createHcClient(session);
     await client.hello();
-    const r = await deliverWakes(client, wakes);
+    const r = await deliverWakes(client, wakes, {
+      idle,
+      ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
+    });
     if ("delivered" in r) o.log?.(`delivered ${r.delivered} wake(s)`);
   } catch (e) {
     o.log?.(
@@ -499,6 +507,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastDeliver = 0;
   let lastScan = Date.now();
   const tracker: StaleTracker = new Map();
+  const wakeIdle: IdleTracker = {};
   const supervisorRuntime = createSupervisorRuntime();
   const supEvery = o.supervisorMs ?? SUPERVISOR_EVERY_MS;
   const supDelay =
@@ -544,7 +553,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
-        await deliverQueued(wakes, o);
+        await deliverQueued(wakes, o, wakeIdle);
       }
       // Supervisor rules moved from the screens' timers (plan task 80): automatic restart,
       // task/ready/unblocked nudges, quiet-working stuck check, owner task-change nudges
