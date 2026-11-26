@@ -36,7 +36,7 @@ import {
 import type { Terminal } from "./herdr/types.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { SUPERVISOR_CONTRACT } from "./supervisor-contract.generated.ts";
-import { startWatcherBackground } from "./watch-cli.ts";
+import { startWatcherTerminal } from "./watch-cli.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
 
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
@@ -241,7 +241,7 @@ export async function runHqCommand(
     const watcher =
       o.watcher ??
       (async () => {
-        const r = await startWatcherBackground(getFleetHome());
+        const r = await startWatcherTerminal(client, getFleetHome());
         return r.ok ? undefined : r.problem;
       });
     const listMate = async (): Promise<Terminal | undefined> =>
