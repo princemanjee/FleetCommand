@@ -9,6 +9,7 @@
 // commit and an approval for the pull request, then records `pr.merge` and wakes the First Mate.
 // Standard library only; every path goes through ./paths.ts. No model is used anywhere here.
 import { spawnSync } from "node:child_process";
+import { readRefQuick } from "./git-refs.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { BERTH_BRANCH_PREFIX, SHIP_BRANCH_PREFIX } from "./berth.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
@@ -76,7 +77,11 @@ export function branchOf(item: PlanItem): string {
 }
 
 function git(cwd: string, args: string[]) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   return {
     ok: r.status === 0,
     out: (r.stdout ?? "").trim(),
@@ -87,6 +92,11 @@ function git(cwd: string, args: string[]) {
 /** The commit the item's branch is at: the pull request's head commit. */
 export function headCommit(root: string, item: PlanItem): string {
   const branch = branchOf(item);
+  // Read from the ref files: this runs for every task on each verification sync.
+  const quick = readRefQuick(root, `refs/heads/${branch}`);
+  if (typeof quick === "string") return quick;
+  if (quick === undefined)
+    throw new PrVerifyError(`the branch ${branch} does not exist`);
   const r = git(root, [
     "rev-parse",
     "--verify",
@@ -261,7 +271,11 @@ export function mergeRefusal(facts: VerifyFacts): string | undefined {
 
 const realExec: Exec = (cmd, args, opts) =>
   new Promise((done) => {
-    const r = spawnSync(cmd, args, { cwd: opts?.cwd, encoding: "utf8" });
+    const r = spawnSync(cmd, args, {
+      cwd: opts?.cwd,
+      encoding: "utf8",
+      windowsHide: true,
+    });
     if (r.error) done({ code: 127, output: `${r.error.message}\n` });
     else
       done({

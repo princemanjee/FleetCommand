@@ -1,0 +1,86 @@
+// P8.SS1.SH1.T19: the watcher is started inside its own Herdr terminal (kept open, not detached),
+// through a fake client here; no real Herdr terminal is opened. bun test test/watch-terminal.test.ts
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startWatcherTerminal } from "../src/watch-cli.ts";
+import { acquireWatcher, watcherPaths } from "../src/watcher.ts";
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-wterm-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+type Call = { method: string; params: Record<string, unknown> };
+function fakeClient(opts: { live?: boolean; onRun?: () => void }) {
+  const calls: Call[] = [];
+  return {
+    calls,
+    call: async (method: string, params: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "terminal.list")
+        return {
+          terminals: opts.live
+            ? [{ address: "t9", labels: params.labels }]
+            : [],
+        };
+      if (method === "terminal.run") {
+        opts.onRun?.();
+        return { address: "t10" };
+      }
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+}
+
+describe("startWatcherTerminal", () => {
+  test("opens one kept terminal running `fleetctl watch`, never detached", async () => {
+    const home = join(base, "h1");
+    const c = fakeClient({
+      onRun: () => void acquireWatcher(watcherPaths(home)),
+    });
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 5000,
+    });
+    expect(r.ok).toBe(true);
+    const run = c.calls.find((x) => x.method === "terminal.run");
+    expect(run?.params.argv).toEqual(["fleetctl", "watch"]);
+    expect(run?.params.keep).toBe(true);
+    expect(run?.params.no_parent).toBe(true);
+    expect(run?.params.outlive_parent).toBe(true);
+    expect(run?.params.name).toBe("fleet-watcher");
+    expect(run?.params.labels).toEqual({ "fleet.role": "watcher" });
+  });
+
+  test("a watcher already holding the lock starts nothing", async () => {
+    const home = join(base, "h2");
+    await acquireWatcher(watcherPaths(home));
+    const c = fakeClient({});
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+    });
+    expect(r).toMatchObject({ ok: true, started: false });
+    expect(c.calls.some((x) => x.method === "terminal.run")).toBe(false);
+  });
+
+  test("a live watcher terminal is not duplicated", async () => {
+    const home = join(base, "h3");
+    const c = fakeClient({ live: true });
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 300,
+    });
+    expect(c.calls.some((x) => x.method === "terminal.run")).toBe(false);
+    expect(r.ok).toBe(false); // the terminal is there but holds no lock yet: reported, not doubled
+  });
+
+  test("a terminal that never takes the lock is reported", async () => {
+    const home = join(base, "h4");
+    const c = fakeClient({});
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 300,
+    });
+    expect(r.ok).toBe(false);
+  });
+});

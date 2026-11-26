@@ -82,6 +82,8 @@ import {
 
 const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
+/** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
+export const MONITOR_EVERY_MS = 60_000;
 
 export interface WatcherPaths {
   dir: string;
@@ -232,7 +234,7 @@ export interface WatchOptions {
   staleScanMs?: number;
   /** How often open pull requests are verified on both machines; `null` never. Default 60 s. */
   verifyMs?: number | null;
-  /** How often the Vice Admiral monitors run (no model); `null` never. Default 30 s. */
+  /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
   /** How often the inference providers are checked and a change written to provider-health.jsonl; `null` never. Default 60 s. */
   providerMs?: number | null;
@@ -586,7 +588,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       // ledger only when something changed; the next ledger pass classifies what they wrote.
       if (
         o.monitorMs !== null &&
-        Date.now() - lastMonitor >= (o.monitorMs ?? 30_000)
+        Date.now() - lastMonitor >= (o.monitorMs ?? MONITOR_EVERY_MS)
       ) {
         lastMonitor = Date.now();
         for (const s of listSpacedocks({ fleetHome: o.fleetHome }))
