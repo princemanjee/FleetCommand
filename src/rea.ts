@@ -4,6 +4,9 @@
 // A REA step that fails names what is missing and never fails the rest of install or upgrade.
 // FleetCommand adds no refusal or filter layer to anything REA (docs/adr/0001).
 import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   detectPrograms,
   installPrograms,
@@ -16,6 +19,52 @@ import {
 export const REA_VERSION = "6.5.0";
 export const REA_PACKAGE = "rea-agents";
 export const REA_NODE_NEEDS = "Node 22.19+, 24.11+ or 26+";
+
+/** The plugin that holds the skills a REA worker runs after its analysis (plan task P9.SS1.SH3.T7). */
+export const REA_SKILLS_PLUGIN = "mattpocock-skills";
+/** Those skills, in the order the stages use them; each is `skills/engineering/<name>/SKILL.md`. */
+export const REA_SKILLS = [
+  "grill-with-docs",
+  "to-spec",
+  "to-tickets",
+  "implement",
+  "retro",
+] as const;
+
+export interface ReaSkillStatus {
+  /** The skills with no SKILL.md under the plugin on this machine; empty when all are there. */
+  missing: string[];
+}
+
+/** Which of the REA stage skills this machine lacks. `claudeHome` defaults to `~/.claude`. */
+export function reaSkillStatus(
+  claudeHome: string = join(homedir(), ".claude"),
+): ReaSkillStatus {
+  const cache = join(claudeHome, "plugins", "cache");
+  const roots: string[] = [];
+  try {
+    for (const market of readdirSync(cache)) {
+      const plug = join(cache, market, REA_SKILLS_PLUGIN);
+      if (!existsSync(plug)) continue;
+      for (const ver of readdirSync(plug))
+        roots.push(join(plug, ver, "skills", "engineering"));
+    }
+  } catch {
+    // no plugin cache: every skill is missing
+  }
+  const missing = REA_SKILLS.filter(
+    (name) => !roots.some((r) => existsSync(join(r, name, "SKILL.md"))),
+  );
+  return { missing };
+}
+
+/** Plain lines for doctor and install; empty when no skill is missing. */
+export function reaSkillLines(s: ReaSkillStatus): string[] {
+  if (s.missing.length === 0) return [];
+  return [
+    `REA: the ${REA_SKILLS_PLUGIN} plugin is missing or lacks skills (${s.missing.join(", ")}); REA workers cannot run their stages without it. Install or upgrade the ${REA_SKILLS_PLUGIN} plugin.`,
+  ];
+}
 
 export interface RunResult {
   status: number | null;
@@ -78,6 +127,8 @@ export interface ReaStatus {
   problems: string[];
   /** Every analysis program in the table, present or missing, free or paid (REA ticket 02). */
   programs: ProgramState[];
+  /** The stage skills this machine has or lacks (plan task P9.SS1.SH3.T7). */
+  skills: ReaSkillStatus;
 }
 
 function semver(text: string): string | null {
@@ -136,6 +187,7 @@ export function reaStatus(
     npm: tool.npm,
     problems,
     programs: detectPrograms(run, platform),
+    skills: reaSkillStatus(),
   };
 }
 
@@ -155,6 +207,7 @@ export function reaLines(s: ReaStatus): string[] {
     `REA MCP server: ${s.mcp}`,
   ];
   for (const p of s.problems) lines.push(p.startsWith("REA") ? p : `REA: ${p}`);
+  lines.push(...reaSkillLines(s.skills));
   lines.push(...programLines(s.programs));
   return lines;
 }
@@ -218,7 +271,15 @@ export function makeReaHooks(run: Runner = makeRunner()): ReaHooks {
       const r = installRea(run);
       // Free analysis programs go in whether or not REA did; each failure is a line.
       const programs = installPrograms(run);
-      return { ...r, lines: [...r.lines, ...programs.lines], programs };
+      return {
+        ...r,
+        lines: [
+          ...r.lines,
+          ...programs.lines,
+          ...reaSkillLines(reaSkillStatus()),
+        ],
+        programs,
+      };
     },
   };
 }
