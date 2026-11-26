@@ -27,7 +27,7 @@ export function decisionFormSpec(d = {}) {
   const opts = normalizeOptions(d.options, d.why ?? "");
   const choices = opts.map((o, i) => [String(i), o.recommended ? `${o.text}  (recommended)` : o.text]);
   const reasons = opts.filter((o) => o.reason).map((o) => `• ${o.text}${o.recommended ? " (recommended)" : ""}: ${o.reason}`).join("\n");
-  const note = opts.some((o) => o.reason) ? reasons : d.why ?? "";
+  const note = opts.some((o) => o.reason) ? [reasons, d.whyLabel ? d.why : ""].filter(Boolean).join("\n\n") : d.why ?? "";
   const had = (d.answer?.choice ?? "") ? String(d.answer.choice).split(", ") : [];
   const firstIdx = Math.max(0, opts.findIndex((o) => had.includes(o.text)));
   const rec = Math.max(0, opts.findIndex((o) => o.recommended));
@@ -39,7 +39,7 @@ export function decisionFormSpec(d = {}) {
         : opts.length
           ? [{ key: "choice", label: d.title ?? "Decision", type: "choice", dropdown: true, value: String(had.length ? firstIdx : rec), choices: [...choices, ["__custom", OWN_WORDS]] }]
           : []),
-      ...(note ? [{ key: "why", label: d.whyLabel ?? (opts.some((o) => o.reason) ? "Why" : "Why this is recommended"), type: "note", optional: true, text: note }] : []),
+      ...(note ? [{ key: "why", label: d.whyLabel && !opts.some((o) => o.reason) ? d.whyLabel : (opts.some((o) => o.reason) ? "Why" : "Why this is recommended"), type: "note", optional: true, text: note }] : []),
       { key: "text", label: opts.length ? "Write my own (optional)" : d.title ?? "Your decision", type: "textarea", rows: opts.length ? 4 : 7, optional: opts.length > 0, value: d.answer?.text ?? "", ph: opts.length ? (d.multi ? "Add your own words, or use them alone with no box ticked" : "Leave empty to go with the option chosen above") : "Write your decision or instruction" },
     ],
   };
