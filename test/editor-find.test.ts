@@ -8,6 +8,7 @@ import {
   noEditorMessage,
   sshHost,
   splitCommand,
+  windowsProbe,
 } from "../src/editor-find.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { runScreenCommand } from "../src/screen-helpers.ts";
@@ -169,6 +170,70 @@ describe("remote check over ssh", () => {
     await host.which(["vim", "x; echo pwned", "a b"]);
     expect(sent).not.toContain("pwned");
     expect(sent).toContain(" vim");
+  });
+});
+
+describe("remote check on a Windows machine (P1.SS2.SH1.T10)", () => {
+  // cmd.exe has no sh: the Mac's Settings > Editor row for the PC said "Could not check …".
+  const pc = (calls: string[]) =>
+    sshHost("princ@pc", (_c, args) => {
+      const cmd = args.at(-1) ?? "";
+      calls.push(cmd);
+      if (cmd.startsWith("sh -c"))
+        return {
+          status: 1,
+          stdout: "",
+          stderr: "The system cannot find the path specified.",
+        };
+      return {
+        status: 0,
+        stdout:
+          "WINDOWS\r\nENV VISUAL \r\nENV EDITOR \r\nENV HOME C:\\Users\\p\r\nFOUND nvim\tC:\\Program Files\\Neovim\\bin\\nvim.exe\r\n",
+        stderr: "",
+      };
+    });
+  it("falls back to PowerShell, then asks it directly", async () => {
+    const calls: string[] = [];
+    const host = pc(calls);
+    const r = await findEditor(host);
+    expect(host.platform).toBe("windows");
+    expect(r.error).toBeUndefined();
+    expect(r.found).toMatchObject({
+      name: "nvim",
+      path: "C:\\Program Files\\Neovim\\bin\\nvim.exe",
+    });
+    expect(calls[0]).toStartWith("sh -c");
+    expect(calls[1]).toStartWith(
+      "powershell -NoProfile -NonInteractive -EncodedCommand ",
+    );
+    expect(calls.slice(2).every((c) => c.startsWith("powershell"))).toBe(true);
+  });
+  it("the PowerShell script is encoded, names quoted, shell characters dropped", () => {
+    const cmd = windowsProbe([
+      "vim",
+      "C:\\Program Files\\Git\\usr\\bin\\vim.exe",
+      "x; rm",
+      "it's",
+    ]);
+    const b64 = cmd.split(" ").at(-1) ?? "";
+    const script = Buffer.from(b64, "base64").toString("utf16le");
+    expect(script).toContain(
+      "'vim','C:\\Program Files\\Git\\usr\\bin\\vim.exe'",
+    );
+    expect(script).not.toContain("x; rm");
+    expect(script).not.toContain("it's");
+    expect(script).toContain("exit 0");
+  });
+  it("a machine ssh cannot reach is not asked again in PowerShell", async () => {
+    const calls: string[] = [];
+    const host = sshHost("u@gone", (_c, a) => {
+      calls.push(a.at(-1) ?? "");
+      return { status: 255, stdout: "", stderr: "ssh: connect timed out" };
+    });
+    const r = await findEditor(host);
+    expect(calls.every((c) => c.startsWith("sh -c"))).toBe(true);
+    expect(r.error).toBe("ssh: connect timed out");
+    expect(host.platform).toBe("posix");
   });
 });
 
