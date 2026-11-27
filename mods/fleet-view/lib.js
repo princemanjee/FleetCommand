@@ -2148,6 +2148,10 @@ export function logLocalChat(slug, ev) {
   list.push({ type: "message", from: "ty", ts: new Date().toISOString(), ...ev });
   if (list.length > 200) list.splice(0, list.length - 200);
 }
+// What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
+export const localChat = (key) => [...arr(LOCAL_CHAT[key])];
+// The First Mate's agent name: the watcher hands it a team message when the roster has no lead (src/supervisor.ts teamAnswerer).
+export const FIRST_MATE = "first-mate";
 // ------------------------------------------------------------ background work (leak guards)
 const JOBS = (globalThis.__fvJobs ??= {});
 export function claimJob(key) {

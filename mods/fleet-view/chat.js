@@ -11,7 +11,7 @@ import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
-  isEngineProject, sendToAgent, logLocalChat, keepCenter, firstMateMessage,
+  isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -254,7 +254,7 @@ export class Chat {
     let text;
     if (to !== "all") text = `→ ${to}`;
     else if (ms.length > 1) text = `→ team · ${ms.join(", ")} answer`;
-    else if (!lead) text = "→ team";
+    else if (!lead) text = `→ team · ${FIRST_MATE} answers`; // no roster lead: the watcher hands it to the First Mate
     else {
       text = `→ team · ${lead} answers`;
       if (this.pendingTeam()) {
@@ -332,6 +332,15 @@ export class Chat {
   }
 
   visible() {
+    // Talking to a First Mate (header button): what you said to it this session, and its answers and the
+    // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
+    // project picker instead).
+    if (this.fmTo) {
+      const n = this.fmTo.name;
+      const mine = localChat(`fm:${n}`);
+      const led = this.events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE));
+      return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
+    }
     let list = this.events;
     // A fleetctl approval request (ledger approval.ask) is a question to you like any message (task P8.SS1.SH1.T10:
     // the chat showed "No messages yet" over two asks, so its Approve / Reject never appeared).
@@ -353,7 +362,8 @@ export class Chat {
       if (err) {
         toast(`Not delivered to ${f.label}`, err, "error");
         if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else toast(`Sent to ${f.label}`, f.context, "success");
+      } else { logLocalChat(`fm:${f.name}`, { to: f.name, text }); toast(`Sent to ${f.label}`, f.context, "success"); }
+      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
     });
   }
@@ -652,10 +662,12 @@ export class Chat {
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
-        .when(list.length === 0 && Boolean(p), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
+        .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
+          .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
+        .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
-        .when(!p, (el) => el.child(this.picker(t)))
+        .when(!p && !this.fmTo, (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
       .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)

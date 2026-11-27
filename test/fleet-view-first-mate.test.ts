@@ -403,6 +403,53 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       mock.sharedStore.delete("mp.chatHidden");
     }
   });
+
+  it("with the First Mate targeted the chat shows that conversation, not the project picker (P8.SS1.SH1.T34)", async () => {
+    const { Chat } = await load("chat.js");
+    const lib = await load("lib.js");
+    lib.logLocalChat("fm:first-mate", {
+      to: "first-mate",
+      text: "what is running?",
+      ts: "2026-11-27T20:00:00.000Z",
+    });
+    const events = [
+      {
+        type: "task",
+        from: "cmd-x",
+        to: "all",
+        text: "working",
+        ts: "2026-11-27T19:59:00.000Z",
+      },
+      {
+        type: "message",
+        from: "first-mate",
+        to: "ty",
+        text: "Three Commanders.",
+        ts: "2026-11-27T20:01:00.000Z",
+      },
+      {
+        type: "message",
+        from: "ty",
+        to: "all",
+        text: "team note",
+        ts: "2026-11-27T20:02:00.000Z",
+      },
+    ];
+    const list = Chat.prototype.visible.call({
+      fmTo: { name: "first-mate" },
+      events,
+      tab: "chat",
+    });
+    expect(list.map((e: { text: string }) => e.text)).toEqual([
+      "what is running?",
+      "Three Commanders.",
+    ]);
+    const { readFileSync } = await import("node:fs");
+    const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    expect(chat).toContain(
+      ".when(!p && !this.fmTo, (el) => el.child(this.picker(t)))",
+    );
+  });
 });
 
 describe("fleet-view: the terminal button with no First Mate in FleetCommand", () => {
