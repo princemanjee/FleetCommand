@@ -5,8 +5,10 @@
 // another machine over SSH when it can (the VS Code family's Remote-SSH, Zed's ssh:// address).
 // Neovim is the IDE the Editor tab already ships (it runs here and edits the machine over SSH); it stays
 // the default wherever it is installed. The choice lives in the fleet home's settings.json as `editors`.
-import { spawn } from "node:child_process";
-import { statSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import {
   type EditorHost,
   findEditor,
@@ -472,8 +474,15 @@ export function openTarget(
   id: string | null,
   path: string,
   isDir: boolean,
+  running = false,
 ): string[] {
-  if (id === "notepadpp" && isDir) return ["-openFoldersAsWorkspace", path];
+  // A Notepad++ already running takes what a new notepad++.exe hands it, but drops -openFoldersAsWorkspace
+  // (task P8.SS1.SH1.T33: the folder never showed). A window of its own shows the folder; -nosession keeps
+  // the running one's session file as it is.
+  if (id === "notepadpp" && isDir)
+    return running
+      ? ["-multiInst", "-nosession", "-openFoldersAsWorkspace", path]
+      : ["-openFoldersAsWorkspace", path];
   if (id === "notepad" && isDir) return [];
   return [path];
 }
@@ -485,6 +494,36 @@ const isDirHere = (p: string): boolean => {
   }
 };
 
+/**
+ * The full path Notepad++ is handed (task P8.SS1.SH1.T33). The hand-off to a running Notepad++ reads a path
+ * against its own folder, so "~/x" or "notes.txt" named a file that is not there; the running window then
+ * asked "Create new file?" in a box behind other windows and the hand-off waited on it. "~" and a relative
+ * path start at the home folder, the folder an app editor opens when none is given.
+ */
+export function fullLocalPath(path: string, home: string = homedir()): string {
+  const p = path.trim();
+  if (p === "~") return home;
+  if (/^~[\\/]/.test(p)) return resolve(home, p.slice(2));
+  return resolve(home, p);
+}
+
+/** True when a program of this image name runs on this computer (Windows only; elsewhere false). */
+export function isRunningHere(image: string): Promise<boolean> {
+  if (process.platform !== "win32") return Promise.resolve(false);
+  return new Promise((done) => {
+    execFile(
+      "tasklist",
+      ["/FI", `IMAGENAME eq ${image}`, "/NH", "/FO", "CSV"],
+      { windowsHide: true, timeout: 10000 },
+      (e, stdout) =>
+        done(
+          !e &&
+            String(stdout).toLowerCase().includes(`"${image.toLowerCase()}"`),
+        ),
+    );
+  });
+}
+
 export interface EditorCommandDeps {
   out: (line: string) => void;
   err: (line: string) => void;
@@ -492,6 +531,10 @@ export interface EditorCommandDeps {
   here?: EditorHost;
   remote?: (login: string) => EditorHost;
   launch?: (argv: string[]) => Promise<string | null>;
+  /** Whether a program (by image name, e.g. "notepad++.exe") already runs here. */
+  running?: (image: string) => Promise<boolean>;
+  /** The home folder a "~" or relative path starts at. */
+  homeDir?: string;
 }
 
 /** `fleetctl screen editor …` (see EDITOR_USAGE). */
@@ -575,17 +618,32 @@ export async function runEditorCommand(
       if (hit) plan.argv[0] = hit;
     }
     // Here, the app editor opens the folder or file it is given, not an empty window.
+    let shown: EditorPlan = plan;
     if (plan.action === "gui" && path && !ssh) {
       const c = list.choice;
-      plan.argv.push(
-        ...openTarget(c && "id" in c ? c.id : null, path, isDirHere(path)),
-      );
+      const id = c && "id" in c ? c.id : null;
+      if (id === "notepadpp") {
+        const full = fullLocalPath(path, deps.homeDir);
+        if (!existsSync(full))
+          shown = {
+            action: "none",
+            chosen: plan.chosen,
+            message: `${full} is not on this computer, so Notepad++ cannot open it. Check the path.`,
+          };
+        else {
+          const dir = isDirHere(full);
+          const running = dir
+            ? await (deps.running ?? isRunningHere)("notepad++.exe")
+            : false;
+          plan.argv.push(...openTarget(id, full, dir, running));
+        }
+      } else plan.argv.push(...openTarget(id, path, isDirHere(path)));
     }
-    if (plan.action === "gui" && !dry)
-      launched = await (deps.launch ?? ((a) => launchDetached(a)))(plan.argv);
+    if (shown.action === "gui" && !dry)
+      launched = await (deps.launch ?? ((a) => launchDetached(a)))(shown.argv);
     out(
       JSON.stringify({
-        ...plan,
+        ...shown,
         machine,
         where: list.where,
         ...(launched !== undefined

@@ -2,9 +2,14 @@
 // the Editor's path bar kept an oil-ssh path left by an earlier Neovim. Now the app editor opens the selected
 // spacedock's folder (or the path typed in the bar), and the bar shows what it opened.
 import { describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { openTarget, runEditorCommand } from "../src/editor-choice.ts";
+import { resolve } from "node:path";
+import {
+  fullLocalPath,
+  openTarget,
+  runEditorCommand,
+} from "../src/editor-choice.ts";
 import type { EditorHost } from "../src/editor-find.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 
@@ -55,6 +60,7 @@ describe("what an app editor opens (T10)", () => {
         "windows",
       ),
       remote: () => fake({}, { HOME: "/home/u" }, "herdr-web"),
+      running: async () => false,
       launch: async (a: string[]) => {
         launched.push(a);
         return null;
@@ -69,10 +75,93 @@ describe("what an app editor opens (T10)", () => {
       deps,
     );
     expect(launched).toEqual([
-      ["/b/notepad++", "-openFoldersAsWorkspace", dir],
-      ["/b/notepad++", file],
+      ["/b/notepad++", "-openFoldersAsWorkspace", resolve(dir)],
+      ["/b/notepad++", resolve(file)],
       ["/b/code", "--remote", "ssh-remote+herdr-web", "/srv/app"],
     ]);
+  });
+});
+
+// Task P8.SS1.SH1.T33, seen in the owner's window 27 Nov: with Notepad++ already running, the folder and a typed
+// file never showed. The running Notepad++ drops -openFoldersAsWorkspace from a hand-off, and a path it cannot
+// find makes it ask "Create new file?" behind other windows while the hand-off waits.
+describe("Notepad++ already running (T33)", () => {
+  it("a folder opens in a window of its own; a file still goes to the running one", () => {
+    expect(openTarget("notepadpp", "/w/app", true, true)).toEqual([
+      "-multiInst",
+      "-nosession",
+      "-openFoldersAsWorkspace",
+      "/w/app",
+    ]);
+    expect(openTarget("notepadpp", "/w/app", true, false)).toEqual([
+      "-openFoldersAsWorkspace",
+      "/w/app",
+    ]);
+    expect(openTarget("notepadpp", "/w/a.txt", false, true)).toEqual([
+      "/w/a.txt",
+    ]);
+  });
+
+  it("~ and a relative path start at the home folder", () => {
+    const h = resolve(tmpdir(), "h");
+    expect(fullLocalPath("~", h)).toBe(h);
+    expect(fullLocalPath("~/a/b.txt", h)).toBe(resolve(h, "a", "b.txt"));
+    expect(fullLocalPath("notes.txt", h)).toBe(resolve(h, "notes.txt"));
+    expect(fullLocalPath(resolve(tmpdir(), "x"), h)).toBe(
+      resolve(tmpdir(), "x"),
+    );
+  });
+
+  it("`screen editor open --path` hands over full paths, and a missing one is said, not handed over", async () => {
+    const home = mkdtempSync(joinPath(p, tmpdir(), "ed-t33-"));
+    const sub = joinPath(p, home, "proj");
+    mkdirSync(sub);
+    writeFileSync(joinPath(p, sub, "a.txt"), "x");
+    const out: string[] = [];
+    const launched: string[][] = [];
+    let running = true;
+    const deps = {
+      out: (l: string) => out.push(l),
+      err: () => {},
+      home: { home, env: { FLEET_HOME: home } },
+      homeDir: home,
+      here: fake(
+        { "notepad++": "/b/notepad++" },
+        {},
+        "this computer",
+        "windows",
+      ),
+      running: async (image: string) => image === "notepad++.exe" && running,
+      launch: async (a: string[]) => {
+        launched.push(a);
+        return null;
+      },
+    };
+    await runEditorCommand(["set", "pc", "notepadpp"], deps);
+    await runEditorCommand(["open", "pc", "--path", "~/proj"], deps);
+    await runEditorCommand(["open", "pc", "--path", "proj/a.txt"], deps);
+    running = false;
+    await runEditorCommand(["open", "pc", "--path", "proj"], deps);
+    out.length = 0;
+    await runEditorCommand(
+      ["open", "pc", "--path", "~/proj/nothere.txt"],
+      deps,
+    );
+    expect(launched).toEqual([
+      [
+        "/b/notepad++",
+        "-multiInst",
+        "-nosession",
+        "-openFoldersAsWorkspace",
+        resolve(sub),
+      ],
+      ["/b/notepad++", resolve(sub, "a.txt")],
+      ["/b/notepad++", "-openFoldersAsWorkspace", resolve(sub)],
+    ]);
+    const missing = JSON.parse(out[0] as string);
+    expect(missing.action).toBe("none");
+    expect(missing.message).toContain(resolve(sub, "nothere.txt"));
+    expect(missing.launched).toBeUndefined();
   });
 });
 
