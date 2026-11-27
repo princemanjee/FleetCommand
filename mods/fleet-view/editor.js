@@ -281,6 +281,10 @@ export async function openEditor(vm, { again = false } = {}) {
           err: `Herdr gives no SSH login for ${vm}, so the editor (nvim over SSH) cannot reach it. Open a Herdr space on ${vm} for a terminal there, or add it with Add Machine (host and user) to use the editor.` });
         return;
       }
+      // `c` was built before the machine's reach was known: on the first open after the mod loads, this computer
+      // looked remote, so the chosen editor was asked for over SSH and Notepad++ was "not found on this computer"
+      // (task P8.SS1.SH1.T10). Rebuilt now that the reach is known.
+      Object.assign(c, ctxFor(vm));
     }
     if (choice && choice.id !== "neovim") { await openChosenEditor(c, vm, key); return; }
     const tools = await findTools();
