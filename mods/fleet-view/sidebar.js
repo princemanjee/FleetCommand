@@ -76,7 +76,7 @@ export const ACTIVITY = [
   { id: "clipboard", icon: "paperclip", div: "div-science", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
-  { id: "shipslog", icon: "messages", div: "div-communications", label: "Ship's Log", cmd: "shipslog" },
+  { id: "shipslog", icon: "messages", img: "ships-log.png", label: "Ship's Log", cmd: "shipslog" },
   { id: "tokens", icon: "key", div: "div-security", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
