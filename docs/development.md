@@ -313,6 +313,19 @@ FleetCommand calls each herdr-core machine a machine. `src/sector.ts` wraps, ove
 
 Neither command creates, signals or removes a terminal; with no core running they exit 1 with `core_not_running`. The unit tests use a fake core; the live tests ask the real core read-only and skip themselves when no core runs or no Machine is connected. The check, the same command in PowerShell and zsh: `bun test test/sector.test.ts`. By hand, on either machine: `bun run fleetctl sector ls --json` should equal `hc machine ls --json`, and `bun run fleetctl exec --on <sector> -- git --version` should print that machine's git version.
 
+## The editor each machine opens (task P8.SS1.SH1.T32)
+
+Settings › Editor picks, per machine, what that machine's Editor tab opens: Automatic (Neovim where it is installed, otherwise the `editor` setting, `$VISUAL`, `$EDITOR`, then vim, vi or nano on the machine), any editor found installed, or a command of the owner's own. Terminal editors (nano, vim, micro, Helix, Emacs) run on the machine in the editor pane; app editors (VS Code, Cursor, Trae, Antigravity, Windsurf, Zed, Sublime Text, Notepad++, Notepad) run on this computer as their own window and reach another machine over SSH where they can (the VS Code family with `--remote ssh-remote+<login> <home>`, Zed with `ssh://`). The catalog and the logic are `src/editor-choice.ts`; the pick is saved in the fleet home's `settings.json` under `editors`.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl screen editor list <machine> [--ssh <login>]` | JSON: the editors that machine can use and the saved pick |
+| `fleetctl screen editor set <machine> <id>` / `--command <cmd> [--gui]` | Save a pick (an unknown id is refused) |
+| `fleetctl screen editor reset <machine>` | Back to Automatic |
+| `fleetctl screen editor open <machine> [--ssh <login>] [--dry-run]` | JSON: what the tab opens; an app editor is started here, detached |
+
+The check: `bun test test/editor-choice.test.ts test/fleet-view-t32-editor.test.ts`.
+
 ## Sprint class adapters
 
 A sprint class is the blueprint's name for a harness. `src/adapters.ts` holds one plain data entry per class in `SHIP_CLASSES` (program, fixed arguments, the flag that picks a model, the cheapest model, environment, trust prompts), so a third harness is one more entry. Claude Code (`claude-code`) and Codex (`codex`) are the two entries. `launchAgent` starts the class through the terminal operations (an argument list, never a shell line), labels the terminal `fleet.class=<name>`, waits until the core reports the agent idle, answers a trust prompt that shows up on the way, and then sends the first message. A harness that ends or errors before it is idle fails the launch and its terminal is removed.

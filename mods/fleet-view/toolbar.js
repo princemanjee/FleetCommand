@@ -9,7 +9,7 @@ import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, leadTerminal, } from "./lib.js";
+  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, } from "./lib.js";
 import { openForm } from "./form.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
@@ -550,6 +550,17 @@ export class VmTermEmpty {
     const t = theme();
     const st = shared("mp.vmterm") ?? {};
     const err = st.state === "error";
+    const ed = () => import("./editor.js");
+    // An app editor picked in Settings opened as its own window (task P8.SS1.SH1.T32).
+    if (st.state === "gui") {
+      return v_flex().id("mp-vmterm-empty").size_full().items_center().justify_center().gap(12).bg(t.background).rounded(T.r.panel)
+        .child(h_flex().size(36).rounded(T.r.panel).bg(t.raised).items_center().justify_center().child(svg(icon("layout")).size(17).text_color(t.accent)))
+        .child(div().text_size(T.text.base).text_color(t.foreground).child(`${st.plain ?? "The editor"} opened in its own window`))
+        .child(div().max_w(520).text_size(T.text.xs).text_color(t.muted).text_center().whitespace_normal().child(`Edit ${st.vm ?? "the machine"}'s files there. The terminal button above opens the machine's shell here.`))
+        .child(h_flex().gap(8)
+          .child(button(t, "mp-ed-again", "Open Again", () => ed().then((m) => m.openEditor(st.vm, { again: true })), { small: true, primary: true, iconName: "layout" }))
+          .child(button(t, "mp-ed-change", "Change Editor", () => openSettings(), { small: true, iconName: "settings" })));
+    }
     return v_flex().id("mp-vmterm-empty").size_full().items_center().justify_center().gap(12).bg(t.background).rounded(T.r.panel)
       .child(h_flex().size(36).rounded(T.r.panel).bg(t.raised).items_center().justify_center()
         .child(svg(icon(err ? "alert" : st.editor ? "layout" : "terminal")).size(17).text_color(err ? "#d57c74" : t.accent).when(!err, (el) => el.loop("opacity", { from: 0.4, to: 1, period: 1200 }))))
@@ -558,8 +569,9 @@ export class VmTermEmpty {
         // A Herdr-connected machine (or this computer) is not reachable by the SSH editor: retry and key install cannot help.
         .when(!st.noRetry, (el) => el.child(h_flex().gap(8)
           .when(Boolean(st.install), (el) => el.child(button(t, "mp-ed-install", "Install Neovim", () => import("./editor.js").then((m) => m.installNvim(st.vm)), { small: true, primary: true, iconName: "plus" })))
+          .when(Boolean(st.pick), (el) => el.child(button(t, "mp-ed-change", "Change Editor", () => openSettings(), { small: true, iconName: "settings" })))
           .when(!st.install, (el) => el.child(button(t, "mp-vmterm-retry", "Try Again", () => (st.retry === "key" ? installKey(st.vm) : st.editor ? import("./editor.js").then((m) => m.openEditor(st.vm)) : connectVm(st.vm)), { small: true, primary: true, iconName: "loader" })))
-          .when(st.retry !== "key" && !st.install, (el) => el.child(button(t, "mp-vmterm-key", "Install SSH Key", () => installKey(st.vm), { small: true, iconName: "key" }))))));
+          .when(st.retry !== "key" && !st.install && !st.pick, (el) => el.child(button(t, "mp-vmterm-key", "Install SSH Key", () => installKey(st.vm), { small: true, iconName: "key" }))))));
   }
 }
 

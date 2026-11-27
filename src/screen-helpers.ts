@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
+import { runEditorCommand } from "./editor-choice.ts";
 import {
   findEditor,
   localHost,
@@ -36,7 +37,7 @@ import {
 } from "./editor-find.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
-import { isReservedWindowsName, stripBom, type Platform } from "./paths.ts";
+import { isReservedWindowsName, type Platform, stripBom } from "./paths.ts";
 import { claudeLogDir, codexLogDir } from "./session-logs.ts";
 
 interface Known {
@@ -329,6 +330,8 @@ export function runScreenCommand(
     return new Promise((done) => setTimeout(() => done(0), ms));
   }
   try {
+    if (args[0] === "editor")
+      return runEditorCommand(args.slice(1), { out, err });
     if (args[0] === "find-editor")
       return runFindEditor(args.slice(1), out).catch((e) => {
         err(`fleetctl screen: ${(e as Error).message}`);
@@ -369,7 +372,7 @@ export function runScreenCommand(
     return 1;
   }
   err(
-    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen sleep <ms>",
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms>",
   );
   return 1;
 }
