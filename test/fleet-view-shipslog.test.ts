@@ -202,3 +202,17 @@ describe("fleet-view: the Ship's Log fits the window (task P8.SS1.SH1.T36)", () 
     );
   });
 });
+
+describe("fleet-view: the Ship's Log reply field takes the click (task P8.SS1.SH1.T36)", () => {
+  // The center view focuses itself on mouse down; the field must stop that, as the other reply fields do.
+  it("stops the mouse down from reaching the view", () => {
+    const sl = src("shipslog.js");
+    const field = sl.slice(
+      sl.indexOf('id("mp-sl-in")'),
+      sl.indexOf("Input.new(S.input)"),
+    );
+    expect(field).toContain(
+      '.on_mouse_down("left", (_e, cx) => cx.stop_propagation())',
+    );
+  });
+});
