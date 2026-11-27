@@ -140,3 +140,18 @@ describe("Ship's Log screen", () => {
     expect(src("lib.js")).toContain('["shipslog", "--json"]');
   });
 });
+
+describe("fleet-view: the Ship's Log icon", () => {
+  it("the activity bar's Ship's Log entry draws the owner's badge picture", () => {
+    const line = src("sidebar.js")
+      .split("\n")
+      .find((l) => l.includes('id: "shipslog"'));
+    expect(line).toContain('img: "ships-log.png"');
+    const png = readFileSync(joinPath(p, modDir, "icons", "ships-log.png"));
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(128);
+    expect(png.readUInt32BE(20)).toBe(128);
+    // Colour type 6 (RGBA): the white background is transparent.
+    expect(png[25]).toBe(6);
+  });
+});
