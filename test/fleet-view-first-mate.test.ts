@@ -372,9 +372,36 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     const { readFileSync } = await import("node:fs");
     const bar = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
-    expect(bar).toContain("talkToFirstMate(fm)");
+    expect(bar).toContain("talkFromHeader(fm, cx)");
     expect(chat).toContain("mp.fmTalk");
     expect(chat).toContain("firstMateMessage");
+  });
+
+  it("the header button shows a hidden chat column (P8.SS1.SH1.T37: the press did nothing)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const bar = await load("toolbar.js");
+    const fm = {
+      address: "t11n",
+      name: "first-mate",
+      machine: null,
+      remote: false,
+      label: "First Mate",
+    };
+    const cx = { timer: { after: (_ms: number, f: () => void) => f() } };
+    mock.sharedStore.set("mp.chatHidden", true);
+    mock.runCalls.length = 0;
+    try {
+      expect(bar.talkFromHeader(fm, cx)).toBe("opened");
+      expect(
+        (mock.sharedStore.get("mp.fmTalk") as Record<string, unknown>).address,
+      ).toBe("t11n");
+      const names = mock.runCalls.map((c) => c.name);
+      expect(JSON.stringify(names)).toContain("layout.show");
+      expect(mock.sharedStore.get("mp.chatHidden")).toBe(false);
+    } finally {
+      mock.sharedStore.delete("mp.fmTalk");
+      mock.sharedStore.delete("mp.chatHidden");
+    }
   });
 });
 

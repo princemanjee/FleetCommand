@@ -101,6 +101,14 @@ export function setChat(state, cx) {
   }
   togglePanel(RIGHT, cx); // open <-> rail
 }
+// The header's First Mate button. The chat picks up "mp.fmTalk" when it draws, but a hidden chat column is not drawn
+// at all (task P8.SS1.SH1.T37: on a page whose mode hides the chat, the press set mp.fmTalk and nothing appeared),
+// so the button shows the column itself; the chat then puts the First Mate in its composer.
+export function talkFromHeader(fm, cx) {
+  const r = talkToFirstMate(fm);
+  if (r === "opened" && chatState() === "hidden") setChat("open", cx);
+  return r;
+}
 // The page keeps at least this much width; below it the chat, then the explorer, fold to their rails (task 154:
 // at half the window's width both columns kept their full widths and the page and its header got none).
 export const MIN_CENTER = 420;
@@ -512,7 +520,7 @@ export class Header {
           .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
           .tooltip(fm?.remote ? `Talk to the First Mate on ${fm.machine} (right-click: show its terminal)` : "Talk to this machine's First Mate (right-click: show its terminal)")
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-          .on_click(() => talkToFirstMate(fm))
+          .on_click((_e, cx) => talkFromHeader(fm, cx))
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); showFirstMate(fm); })
           .child(svg(icon("bot")).size(13).text_color(t.foreground))
           .child(div().text_size(T.text.sm).font_medium().child(fm?.label ?? "First Mate")))));
