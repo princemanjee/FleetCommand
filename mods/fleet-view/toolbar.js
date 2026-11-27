@@ -518,7 +518,7 @@ export class Header {
         // Every First Mate is one click away on every page: this machine's, and one button per other machine's.
         .children((() => { const l = firstMates(); return l.length ? l : [null]; })().map((fm, i) => h_flex().id(`mp-h-first-mate${i ? `-${i}` : ""}`).flex_none().h(26).px(T.sp.md).gap(T.sp.xs).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
-          .tooltip(fm?.remote ? `Talk to the First Mate on ${fm.machine} (right-click: show its terminal)` : "Talk to this machine's First Mate (right-click: show its terminal)")
+          .tooltip(fm?.none ? `No First Mate runs on ${fm.machine}` : fm?.remote ? `Talk to the First Mate on ${fm.machine} (right-click: show its terminal)` : `Talk to the First Mate running on this machine${fm?.address ? ` (${fm.address})` : ""} (right-click: show its terminal)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => talkFromHeader(fm, cx))
           .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); showFirstMate(fm); })

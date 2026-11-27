@@ -11,7 +11,7 @@ import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
-  isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE,
+  isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -248,6 +248,13 @@ export class Chat {
   }
   // One quiet line under the composer: where the draft goes and who answers.
   teamHint(t) {
+    // Talking to a First Mate: the line says which one gets it (task P8.SS1.SH1.T41: it said "→ team").
+    if (this.fmTo) {
+      const now = liveFirstMate(this.fmTo);
+      const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
+      return div().px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).truncate()
+        .child(now ? `→ the First Mate running ${where} (${now.address}) · typed into its terminal` : `No First Mate runs ${where} now`);
+    }
     const p = this.project, lead = leadOf(p);
     if (!p || p.loose) return null;
     const ms = mentionsOf(p, this.draft), to = this.target();
@@ -359,8 +366,16 @@ export class Chat {
 
   // The header's First Mate button (shared "mp.fmTalk"): what you type goes to that First Mate, with the screen it was
   // pressed on in front of it. The conversation stays on that First Mate until the pill's × is pressed.
+  // It goes to that First Mate as it runs now (task P8.SS1.SH1.T41: the address kept from the press, saved across
+  // restarts, still went to the old terminal after the First Mate was started again).
   sendFirstMate(cx, text) {
-    const f = this.fmTo;
+    const now = liveFirstMate(this.fmTo);
+    if (!now) {
+      toast(`Not delivered to ${this.fmTo.label}`, this.fmTo.machine ? `No First Mate runs on ${this.fmTo.machine} now.` : "No First Mate runs on this machine now. Start it with the First Mate terminal button.", "error");
+      return;
+    }
+    const f = { ...this.fmTo, address: now.address, name: now.name };
+    if (f.address !== this.fmTo.address) { this.fmTo = f; setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
     this.input.set_value("");
     this.draft = "";
     cx.spawn(async (cx) => {

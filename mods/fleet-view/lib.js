@@ -2475,18 +2475,40 @@ export function firstMateTerminal() {
     const t = (fleetTerminals() ?? []).find((x) => x && x.role === FIRST_MATE_ROLE && x.launched === "fleetcommand" && (x.fleet ?? "local") === "local" && !terminalGone(x));
     if (t?.address) return { address: String(t.address), name: String(t.name || "first-mate") };
   } catch {}
+  // Until the fleet-wide list has loaded: the terminal `fleetctl hq` started on this machine, from the core's own
+  // list (its fleet.role label, else its name first-mate), then the agent in the First Mate's space and tab.
+  // Only this machine's, and never a sub-agent (task P8.SS1.SH1.T41: any agent of the fleet-hq space or tab matched
+  // before, so the First Mate's own sub-agents, which sit in its space, or another machine's could be called).
+  const mine = (x) => x?.address && !String(x.address).includes("/") && !x.parent;
   try {
-    const a = (agents() ?? []).find((x) => x && (x.space === "fleet-hq" || x.tab_name === "first-mate" || x.name === "first-mate"));
-    if (a?.address) return { address: String(a.address), name: String(a.name || "first-mate") };
+    const ts = (terminals() ?? []).filter((x) => mine(x) && String(x.state ?? "live") === "live");
+    const t = ts.find((x) => x.labels?.["fleet.role"] === FIRST_MATE_ROLE) ?? ts.find((x) => x.name === "first-mate");
+    if (t) return { address: String(t.address), name: String(t.name || "first-mate") };
+  } catch {}
+  try {
+    const ags = (agents() ?? []).filter(mine);
+    const a = ags.find((x) => x.space === "fleet-hq" && x.tab_name === "first-mate") ?? ags.find((x) => x.space === "fleet-hq" || x.tab_name === "first-mate");
+    if (a) return { address: String(a.address), name: "first-mate" };
   } catch {}
   return null;
 }
+// The fleet of the page on screen: a spacedock page's own fleet, else the fleet picked in the sidebar; "local" for
+// this machine. A remote fleet is named after its machine.
+export function pageFleet(v = view()) {
+  if (v?.kind === "project" && v.slug && String(v.slug).includes(":")) return parseSpacedockSlug(v.slug).fleet;
+  const f = shared("mp.fleet");
+  return f && f !== "all" ? String(f) : "local";
+}
 // Every First Mate the fleet-wide list knows: this machine's first, then one per other machine (each fleet has its
 // own, decision D17). Each is { address, name, machine, remote, label }; a remote address is `machine/tN`.
-export function firstMates(list = null) {
+// On another machine's page (`fleet`), that machine's First Mate comes first and is named plainly; with none running
+// there it is still listed, as { none: true }, so the button says so instead of calling this machine's.
+export function firstMates(list = null, fleet = null) {
   const out = [];
+  const page = fleet ?? (() => { try { return pageFleet(); } catch { return "local"; } })();
+  const away = !isLocalFleet(page);
   const here = firstMateTerminal();
-  if (here) out.push({ ...here, machine: null, remote: false, label: "First Mate" });
+  if (here) out.push({ ...here, machine: null, remote: false, label: away ? `First Mate · ${hereName()}` : "First Mate" });
   try {
     for (const t of list ?? fleetTerminals() ?? []) {
       if (!t || t.role !== FIRST_MATE_ROLE || t.launched !== "fleetcommand" || !t.machine || terminalGone(t)) continue;
@@ -2495,7 +2517,24 @@ export function firstMates(list = null) {
       out.push({ address, name: String(t.name || "first-mate"), machine: String(t.machine), remote: true, label: `First Mate · ${t.machine}` });
     }
   } catch {}
+  if (away) {
+    const i = out.findIndex((x) => x.machine === page);
+    if (i > 0) out.unshift(...out.splice(i, 1));
+    else if (i < 0) out.unshift({ none: true, address: null, name: "first-mate", machine: page, remote: true, label: `First Mate · ${page}` });
+  }
   return out;
+}
+// The First Mate a conversation was opened with, as it runs now: this machine's (or that machine's) live First Mate,
+// whatever its address was when the button was pressed (a restarted First Mate has a new terminal). null when none runs.
+export function liveFirstMate(fm) {
+  if (!fm) return null;
+  if (!fm.machine) return firstMateTerminal();
+  return firstMates(null, "local").find((x) => x.machine === fm.machine && !x.none) ?? null;
+}
+// Another machine's page whose First Mate is not running: said plainly, with no Start (that would start one here).
+function noFirstMateOn(machine) {
+  toast(`No First Mate runs on ${machine}`, `${machine} has no First Mate running, so there is nobody there to talk to. This PC's First Mate has its own button.`, "info");
+  return "none";
 }
 // The header's First Mate button (every page): bring a First Mate's terminal to the front, whatever space is open.
 // With no argument it is this machine's (else the first one known); a remote one opens over the page.
@@ -2519,6 +2558,7 @@ export function showFirstMate(fm = null) {
   if (demo()) { showCenter("mp-terms"); return "shown"; }
   const pick = fm ?? firstMates()[0] ?? null;
   if (!pick) return noFirstMate();
+  if (pick.none) return noFirstMateOn(pick.machine);
   if (pick.remote) { run("terminal.peek", { terminal: pick.address }); return "shown"; }
   run("agent.focus", { terminal: pick.address });
   showCenter("mp-terms");
@@ -2550,6 +2590,7 @@ ${text}`;
 export function talkToFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
   if (!pick) return noFirstMate();
+  if (pick.none) return noFirstMateOn(pick.machine);
   setShared("mp.fmTalk", { address: pick.address, name: pick.name, machine: pick.machine ?? null, label: pick.label ?? "First Mate", context: screenContext(), at: Date.now() });
   return "opened";
 }

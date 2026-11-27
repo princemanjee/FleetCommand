@@ -263,6 +263,118 @@ describe("fleet-view: a First Mate on every machine", () => {
   });
 });
 
+describe("fleet-view: the First Mate button reaches the First Mate that is running (P8.SS1.SH1.T41)", () => {
+  it("before the fleet list loads: the core's First Mate terminal, never a sub-agent, a remote one or another agent of its space", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    // The agents list holds the First Mate's sub-agent and a worker in the First Mate's space ahead of it.
+    mock.setAgentsList([
+      { address: "t7x", space: "fleet-hq", tab_name: "scratch" },
+      { address: "t6w", space: "fleet-hq", tab_name: "first-mate" },
+    ]);
+    mock.setTerminalsList([
+      {
+        address: "Mac/t9",
+        name: "first-mate",
+        state: "live",
+        labels: { "fleet.role": "first-mate" },
+      },
+      { address: "t7x", name: "helper", state: "live", parent: "t6w" },
+      { address: "t5a", name: "first-mate", state: "finished" },
+      {
+        address: "t6w",
+        name: "first-mate",
+        state: "live",
+        labels: { "fleet.role": "first-mate", "herdr.space": "fleet-hq" },
+      },
+    ]);
+    try {
+      expect(lib.firstMateTerminal()?.address).toBe("t6w");
+      // Without the core's list: the agent in the First Mate's space and tab, not the first one of its space.
+      mock.setTerminalsList([]);
+      expect(lib.firstMateTerminal()?.address).toBe("t6w");
+    } finally {
+      mock.setAgentsList([]);
+      mock.setTerminalsList([]);
+    }
+  });
+
+  it("a conversation opened earlier goes to the First Mate as it runs now, not the address kept from the press", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.setTerminalsList([
+      {
+        address: "t8b",
+        name: "first-mate",
+        state: "live",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    try {
+      const kept = { address: "t6w", name: "first-mate", machine: null };
+      expect(lib.liveFirstMate(kept)?.address).toBe("t8b");
+      mock.setTerminalsList([]);
+      mock.setAgentsList([]);
+      expect(lib.liveFirstMate(kept)).toBeNull();
+    } finally {
+      mock.setTerminalsList([]);
+    }
+  });
+
+  it("on another machine's page the button names that machine's First Mate, and says plainly when none runs there", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.setTerminalsList([
+      {
+        address: "t6w",
+        name: "first-mate",
+        state: "live",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    mock.runCalls.length = 0;
+    try {
+      // This machine's page: this machine's First Mate, called plainly "First Mate".
+      const home = lib.firstMates([], "local");
+      expect(home.map((x: { label: string }) => x.label)).toEqual([
+        "First Mate",
+      ]);
+      expect(home[0].address).toBe("t6w");
+      // The Mac's page with no First Mate on the Mac: its button comes first and says so; nothing is sent.
+      const away = lib.firstMates([], "Mac");
+      expect(away[0]).toMatchObject({
+        none: true,
+        machine: "Mac",
+        label: "First Mate · Mac",
+      });
+      expect(away[1].address).toBe("t6w");
+      expect(away[1].label).not.toBe("First Mate");
+      mock.sharedStore.delete("mp.fmTalk");
+      expect(lib.talkToFirstMate(away[0])).toBe("none");
+      expect(lib.showFirstMate(away[0])).toBe("none");
+      expect(mock.sharedStore.get("mp.fmTalk")).toBeUndefined();
+      expect(mock.runCalls.length).toBe(0);
+      // The Mac's page with the Mac's First Mate running: that one first.
+      const macList = [
+        terminal({ address: "Mac/t9", machine: "Mac", fleet: "Mac" }),
+      ];
+      const withMac = lib.firstMates(macList, "Mac");
+      expect(withMac[0]).toMatchObject({
+        address: "Mac/t9",
+        label: "First Mate · Mac",
+      });
+      expect(lib.pageFleet({ kind: "project", slug: "Mac:FleetCommand" })).toBe(
+        "Mac",
+      );
+      expect(
+        lib.pageFleet({ kind: "project", slug: "local:FleetCommand" }),
+      ).toBe("local");
+    } finally {
+      mock.setTerminalsList([]);
+    }
+  });
+});
+
 describe("fleet-view: the terminal button with no agent picked", () => {
   it("never opens the First Mate: it has its own button", async () => {
     const mock = await import("./herdr-mod-mock.ts");
