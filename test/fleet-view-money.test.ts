@@ -77,6 +77,15 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     expect(spend.localWeekStart(new Date(2026, 11, 3, 1))).toBe("2026-11-27");
   });
 
+  it("the mod's week start matches fleetctl spend panel's", async () => {
+    const { weekStart } = await import("../src/spend-panel.ts");
+    for (const d of ["2026-11-27", "2026-12-03", "2026-03-01", "2027-01-02"])
+      expect(spend.utcWeekStart(d)).toBe(weekStart(d));
+    expect(readFileSync(joinPath(p, dir, "spendview.js"), "utf8")).toContain(
+      'hp(["spend"]',
+    );
+  });
+
   it("a panel without a week (an older fleetctl) says so rather than showing a wrong number", () => {
     const w = spend.spendWeek({
       panel: { total: tot(1, 1) },

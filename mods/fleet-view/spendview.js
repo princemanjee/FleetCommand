@@ -72,6 +72,12 @@ export const localDay = (now = new Date()) =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 // The first local day of the 7-day week ending today (the day 6 days before), as the session logs count days.
 export const localWeekStart = (now = new Date()) => localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 12));
+// The first UTC day of the 7-day week ending with `day`, as fleetctl spend panel counts it (src/spend-panel.ts weekStart).
+export const utcWeekStart = (day) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 6);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+};
 // The big number: the estimate, or the plain reason there is none.
 export const logSpendText = (r) =>
   r.tokens === 0 ? "No usage in the logs today"
@@ -104,6 +110,13 @@ function refresh(cx) {
     if (sel !== selectedFleet()) { S.at = 0; cx.notify(); return; }
     S.sel = sel;
     const ok = got.filter((g) => g.ok);
+    // P8.SS1.SH1.T42: a fleet whose fleetctl predates the panel's week (the Mac until it is upgraded) is asked
+    // for the week with `fleetctl spend --since --until`, the command the week total equals.
+    await Promise.all(ok.filter((g) => !g.json.week && g.json.day).map(async (g) => {
+      const since = utcWeekStart(g.json.day), until = g.json.day;
+      const r = await hp(["spend"], isLocalFleet(g.fleet) ? { since, until, json: true } : { fleet: g.fleet, since, until, json: true }, 60000);
+      if (r.ok && r.json?.total) g.json = { ...g.json, week: { since, until, total: r.json.total } };
+    }));
     const bad = got.filter((g) => !g.ok);
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
