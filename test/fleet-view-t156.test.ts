@@ -273,8 +273,10 @@ describe("Mailbox approvals from fleetctl ask (t156)", () => {
     expect(lib).toContain('if (rec.kind === "approval.decide")');
     expect(lib).toContain("answers: d.request ?? null");
     const mb = src("mailbox.js");
-    expect(mb).toContain("?.[1] ?? e.approvalId ?? null) : null;");
-    expect(mb).toContain("x.answers === apId");
+    expect(mb).toContain("?.[1] ?? e.approvalId ?? null;");
+    expect(mb).toContain("auto: answeredLater(events, i)");
+    // The answered rule moved to counts.js (task P8.SS1.SH1.T10), shared with the Overview "Today" card.
+    expect(src("counts.js")).toContain("x.answers === apId");
   });
 
   it("Approve / Reject / Revise run fleetctl approve|reject <id> --root <spacedock>", () => {
