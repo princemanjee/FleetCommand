@@ -125,3 +125,13 @@ describe("Overview 'Today' counts only what still waits on you (T10)", () => {
     }
   });
 });
+
+// (3) Dropping a ship on the Mothball Yard asked "Stop <agent>?" and said "Its terminal is closed.", which reads
+//     as if it already was; the question means stopping will close it.
+describe("Map Stop question says what Stop does (T10)", () => {
+  it("both Stop questions say stopping closes the terminal", async () => {
+    const src = await Bun.file(joinPath(p, modDir, "mapview.js")).text();
+    expect(src).not.toContain("Its terminal is closed.");
+    expect(src.match(/Stopping closes its terminal\./g)?.length).toBe(2);
+  });
+});
