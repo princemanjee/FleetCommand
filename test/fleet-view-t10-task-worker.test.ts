@@ -37,3 +37,12 @@ describe("the task panel finds the agent working the task (T10)", () => {
     expect(m.workerOf(proj, { id: "X", agent: "" })).toBeNull();
   });
 });
+
+// The task chat's event lines: the "who" column is capped, so a commit id there cannot squeeze the event to "s…".
+describe("task chat event lines stay readable (T10)", () => {
+  it("caps the who column and keeps the full value in a tooltip", async () => {
+    const src = await Bun.file(file).text();
+    expect(src).toContain(".flex_none().max_w(110).truncate()");
+    expect(src).toContain('.tooltip(String(who(it.from) ?? ""))');
+  });
+});

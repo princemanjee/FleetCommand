@@ -424,7 +424,8 @@ function chatTab(host, t, p, x, items) {
   const sysRow = (it, i) => h_flex().id(`mp-tp-ev-${i}`).min_h(24).gap(T.sp.md).items_center()
     .child(h_flex().w(16).flex_none().justify_center().child(iconEl(it.type === "tool" ? "terminal" : it.type === "note" ? "paperclip" : "check", t.dim, 11)))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(it.text))
-    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(who(it.from)))
+    // Who did it, at most a short column: a commit id there squeezed the event itself to "s…" (task P8.SS1.SH1.T10).
+    .child(div().id(`mp-tp-ev-by-${i}`).flex_none().max_w(110).truncate().text_size(T.text.xs).text_color(t.dim).tooltip(String(who(it.from) ?? "")).child(who(it.from)))
     .child(relTime(t, `mp-tp-ev-ts-${i}`, it.ts));
   const feed = v_flex().flex_1().min_h(0).px(12).pt(8).pb(8).gap(4)
     .when(Boolean(host.tpScroll), (el) => el.track_scroll(host.tpScroll))
