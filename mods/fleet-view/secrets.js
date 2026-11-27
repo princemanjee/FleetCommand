@@ -78,19 +78,26 @@ function code(t, text) {
   return div().px(12).py(8).rounded(T.r.panel).bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(T.text.sm).font_family("JetBrains Mono").whitespace_normal().child(text);
 }
 
-export function currentBridgeColour() {
+// How long a pick is shown before the window has applied it (the layout rebuild takes a few seconds).
+const BRIDGE_PICK_MS = 20000;
+export function currentBridgeColour(now = Date.now()) {
   const saved = shared("mp.bridgeColors");
-  if (saved !== undefined && saved !== null) return normalizeBridgeColour(saved);
+  const has = saved !== undefined && saved !== null;
+  if (has && now - Number(shared("mp.bridgeColorsAt") ?? 0) < BRIDGE_PICK_MS) return normalizeBridgeColour(saved);
+  // Otherwise what the window really uses: an upgrade or a layout reset puts the shipped theme back without
+  // touching the saved choice (task P8.SS1.SH1.T10: Settings said LCARS on the plain light theme).
   try {
-    const fromLayout = colourFromThemeName(layout()?.theme);
-    if (fromLayout !== "none") return fromLayout;
+    const l = layout();
+    if (l && typeof l === "object" && l.theme !== undefined && l.theme !== null) return colourFromThemeName(l.theme);
   } catch {}
+  if (has) return normalizeBridgeColour(saved);
   try { return colourFromThemeName(settings()?.theme); } catch { return "none"; }
 }
 
 export function applyBridgeColour(colour, opts = {}) {
   const id = normalizeBridgeColour(colour);
   setShared("mp.bridgeColors", id);
+  setShared("mp.bridgeColorsAt", Date.now());
   const appearance = shared("mp.themePick") ?? "system";
   let cur = null;
   try { cur = layout(); } catch {}
