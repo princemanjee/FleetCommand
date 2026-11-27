@@ -351,6 +351,12 @@ export class Chat {
     return list.slice(-SHOW);
   }
 
+  // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
+  leaveFirstMate() {
+    this.fmTo = null;
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+  }
+
   // The header's First Mate button (shared "mp.fmTalk"): what you type goes to that First Mate, with the screen it was
   // pressed on in front of it. The conversation stays on that First Mate until the pill's × is pressed.
   sendFirstMate(cx, text) {
@@ -658,7 +664,7 @@ export class Chat {
         .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
         .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`${this.fmTo.context} Press × to go back to the team chat.`)
-          .on_click((_e, cx) => { this.fmTo = null; cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
+          .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))

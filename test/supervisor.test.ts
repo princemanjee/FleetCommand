@@ -883,7 +883,7 @@ describe("watcher supervisor rules (unit)", () => {
     expect(a4).toHaveLength(0);
   });
 
-  test("a team message with no roster lead goes to the First Mate: typed when idle, a wake when busy (P8.SS1.SH1.T34)", async () => {
+  test("a team message with no roster lead goes to the First Mate: typed when idle or busy, a wake only when the type fails (P8.SS1.SH1.T34, T38)", async () => {
     const home = joinPath(PLAT, base, "u-chat-fm");
     const repo = await makeSpacedock("kappa", home, []);
     const dockName = readSpacedockRegistry(home)[0]?.name as string;
@@ -925,18 +925,45 @@ describe("watcher supervisor rules (unit)", () => {
     );
     expect(hasPendingChatMessages(rt, home)).toBe(false);
 
-    // Busy (it nearly always is): nothing is typed; the message goes on the wake queue its stop hook drains.
+    // Busy (it nearly always is): typed at once, unguarded, since a Claude Code terminal takes input mid-turn
+    // (P8.SS1.SH1.T38: the wake queue alone waited for a turn's end); nothing goes on the wake queue.
     await say(repo, "ty", "all", "Still there?", mirror);
     const b = await scanChatNudges(busy.client, rt, {
       fleetHome: home,
       now: 60_000,
     });
     expect(b.map((x) => x.agent)).toEqual(["first-mate"]);
-    expect(busy.sent).toHaveLength(0);
+    expect(b[0]?.detail).toContain("typed to first-mate");
+    expect(busy.sent).toHaveLength(1);
+    expect(busy.sent[0]?.terminal).toBe("tm");
+    expect(busy.sent[0]?.if).toBeUndefined();
+    expect(busy.sent[0]?.text).toContain('"Still there?"');
+    expect(busy.sent[0]?.text).toContain("--from first-mate");
+    expect(listPending(wakeQueuePaths(home))).toHaveLength(0);
+    expect(hasPendingChatMessages(rt, home)).toBe(false);
+
+    // Busy and the type fails: the wake queue is the fallback.
+    const failing = {
+      // biome-ignore lint/suspicious/noExplicitAny: test double for HcClient
+      call: (async (method: string, params: any) => {
+        if (method === "terminal.send") throw new Error("send refused");
+        return (busy.client.call as (m: string, p: unknown) => unknown)(
+          method,
+          params,
+        );
+      }) as never,
+    };
+    await say(repo, "ty", "all", "Hello?", mirror);
+    const f = await scanChatNudges(failing, rt, {
+      fleetHome: home,
+      now: 95_000,
+    });
+    expect(f.map((x) => x.agent)).toEqual(["first-mate"]);
+    expect(f[0]?.detail).toContain("queued a wake");
     const wakes = listPending(wakeQueuePaths(home));
     expect(wakes).toHaveLength(1);
     expect(wakes[0]?.state).toBe("message");
-    expect(wakes[0]?.line).toContain('"Still there?"');
+    expect(wakes[0]?.line).toContain('"Hello?"');
     expect(wakes[0]?.line).toContain("--from first-mate");
     expect(hasPendingChatMessages(rt, home)).toBe(false);
 

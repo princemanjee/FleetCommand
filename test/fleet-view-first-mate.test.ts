@@ -450,6 +450,35 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       ".when(!p && !this.fmTo, (el) => el.child(this.picker(t)))",
     );
   });
+
+  it("pressing × on the First Mate pill goes back to the team chat at its newest line (P8.SS1.SH1.T38)", async () => {
+    const { Chat } = await load("chat.js");
+    const events = Array.from({ length: 5 }, (_, i) => ({
+      type: "message",
+      from: "ty",
+      to: "all",
+      text: `team ${i}`,
+      ts: `2026-11-27T20:0${i}:00.000Z`,
+    }));
+    const scrolled: number[] = [];
+    const self = {
+      fmTo: { name: "first-mate" },
+      events,
+      tab: "chat",
+      filter: null,
+      pair: null,
+      scroll: { scroll_to_item: (i: number) => scrolled.push(i) },
+      visible: Chat.prototype.visible,
+    };
+    Chat.prototype.leaveFirstMate.call(self);
+    expect(self.fmTo).toBeNull();
+    expect(scrolled).toEqual([4]);
+    const { readFileSync } = await import("node:fs");
+    const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    expect(chat).toContain(
+      ".on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); })",
+    );
+  });
 });
 
 describe("fleet-view: the terminal button with no First Mate in FleetCommand", () => {

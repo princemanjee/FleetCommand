@@ -1844,32 +1844,41 @@ export async function scanChatNudges(
     const live =
       findLiveTerminal(terminals, target.dockName, target.agent) ??
       findFirstMateTerminal(terminals, target.agent);
-    // The First Mate is busy nearly all the time (it supervises): its message goes on the wake queue, which its stop
-    // hook hands over at its next turn's end, as Commanders' reports reach it (task P8.SS1.SH1.T34: a 25-minute wait
-    // for an idle First Mate never ended).
+    // The First Mate is busy nearly all the time (it supervises, and waits in a loop while Commanders run). A Claude
+    // Code terminal takes typed input mid-turn and shows it as a new message, so the line is typed at once, busy or
+    // not (task P8.SS1.SH1.T38: on the wake queue alone, which its stop hook hands over only at a turn's end, the
+    // owner's line sat unanswered 10+ minutes). The wake queue is kept only for when the type fails.
     if (
       target.agent === FIRST_MATE_ROLE &&
       live !== undefined &&
-      agentState(live) !== "idle" &&
-      target.id !== undefined
+      agentState(live) !== "idle"
     ) {
-      enqueueWake(wakeQueuePaths(fleetHome), {
-        id: `chat-${target.id}`,
-        ts: target.ts ?? isoNow,
-        spacedock: target.dockName,
-        actor: ADMIRAL,
-        state: "message",
-        line: chatNudgeText(target),
-        reason: "chat-message",
-      });
-      runtime.chatPending.delete(key);
       runtime.chatNudgedAt.set(key, now);
+      const line = chatNudgeText(target);
+      let detail: string;
+      try {
+        await ops.send(live.address, line);
+        detail = `typed to ${target.agent} (${target.why} message; it is busy)`;
+      } catch {
+        if (target.id === undefined) continue; // no record id to name a wake by: retried next scan
+        enqueueWake(wakeQueuePaths(fleetHome), {
+          id: `chat-${target.id}`,
+          ts: target.ts ?? isoNow,
+          spacedock: target.dockName,
+          actor: ADMIRAL,
+          state: "message",
+          line,
+          reason: "chat-message",
+        });
+        detail = `queued a wake for ${target.agent} (${target.why} message; typing into its busy terminal failed)`;
+      }
+      runtime.chatPending.delete(key);
       const act: SupervisorAction = {
         ts: isoNow,
         spacedock: target.dockName,
         agent: target.agent,
         kind: "chat_nudge",
-        detail: `queued a wake for ${target.agent} (${target.why} message; it is busy)`,
+        detail,
       };
       pushAction(runtime, act);
       actions.push(act);
