@@ -6,6 +6,7 @@
 // Neovim is the IDE the Editor tab already ships (it runs here and edits the machine over SSH); it stays
 // the default wherever it is installed. The choice lives in the fleet home's settings.json as `editors`.
 import { spawn } from "node:child_process";
+import { statSync } from "node:fs";
 import {
   type EditorHost,
   findEditor,
@@ -460,7 +461,29 @@ export function launchDetached(
 }
 
 export const EDITOR_USAGE =
-  "Usage: fleetctl screen editor list <machine> [--ssh <login>] | editor set <machine> <id> | editor set <machine> --command <cmd> [--gui] | editor reset <machine> | editor open <machine> [--ssh <login>] [--dry-run]  (always JSON)";
+  "Usage: fleetctl screen editor list <machine> [--ssh <login>] | editor set <machine> <id> | editor set <machine> --command <cmd> [--gui] | editor reset <machine> | editor open <machine> [--ssh <login>] [--path <folder or file>] [--dry-run]  (always JSON)";
+
+/**
+ * What an app editor on this computer is given to open (task P8.SS1.SH1.T10: it opened an empty window).
+ * The VS Code family and a custom command take a folder or a file; Notepad++ opens a folder as its workspace;
+ * Notepad opens files only.
+ */
+export function openTarget(
+  id: string | null,
+  path: string,
+  isDir: boolean,
+): string[] {
+  if (id === "notepadpp" && isDir) return ["-openFoldersAsWorkspace", path];
+  if (id === "notepad" && isDir) return [];
+  return [path];
+}
+const isDirHere = (p: string): boolean => {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 export interface EditorCommandDeps {
   out: (line: string) => void;
@@ -486,10 +509,13 @@ export async function runEditorCommand(
   let command: string | null = null;
   let gui = false;
   let dry = false;
+  let path: string | null = null;
   const pos: string[] = [];
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
     if (a === "--ssh" && rest[i + 1] !== undefined) ssh = rest[++i] as string;
+    else if (a === "--path" && rest[i + 1] !== undefined)
+      path = (rest[++i] as string).trim() || null;
     else if (a === "--command" && rest[i + 1] !== undefined)
       command = rest[++i] as string;
     else if (a === "--gui") gui = true;
@@ -534,7 +560,8 @@ export async function runEditorCommand(
     }
     const plan = await planEditor(list, {
       ssh,
-      remoteHome: target ? ((await target.env("HOME")) ?? null) : null,
+      // On another machine the VS Code family opens this folder over Remote-SSH (the home folder when none is given).
+      remoteHome: target ? (path ?? (await target.env("HOME")) ?? null) : null,
       fallback: async () => {
         const r = await findEditor(target ?? here, settings?.editor);
         return r.found ?? noEditorMessage(r);
@@ -546,6 +573,13 @@ export async function runEditorCommand(
       const w = await here.which([plan.argv[0]]);
       const hit = w[plan.argv[0]];
       if (hit) plan.argv[0] = hit;
+    }
+    // Here, the app editor opens the folder or file it is given, not an empty window.
+    if (plan.action === "gui" && path && !ssh) {
+      const c = list.choice;
+      plan.argv.push(
+        ...openTarget(c && "id" in c ? c.id : null, path, isDirHere(path)),
+      );
     }
     if (plan.action === "gui" && !dry)
       launched = await (deps.launch ?? ((a) => launchDetached(a)))(plan.argv);

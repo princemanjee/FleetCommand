@@ -15,7 +15,7 @@ import * as fs from "fs/promises";
 import { savedEditor } from "./editorpick.js";
 import {
   MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
-  loadMachines, openSettings,
+  loadMachines, openSettings, cachedSpacedock, isLocalFleet,
 } from "./lib.js";
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, "-");
@@ -224,10 +224,24 @@ async function startInPane(c, vm, name, prog, whereLabel, key) {
 const STARTED = new Map();
 export const pickKey = (choice) => (choice ? JSON.stringify(choice.command ? { command: choice.command, kind: choice.kind } : { id: choice.id }) : "auto");
 
+// The folder an app editor opens on `vm`: the selected spacedock's when it lives on that machine, else none (its home).
+export function appStartPath(c, vm) {
+  try {
+    const sd = cachedSpacedock(shared("mp.project"));
+    if (!sd?.path) return null;
+    if (c.local ? isLocalFleet(sd.fleet) : String(sd.fleet) === String(vm)) return String(sd.path);
+  } catch {}
+  return null;
+}
+
 // A pick other than Neovim: fleetctl says what to start (and starts an app editor itself, as its own window).
-export async function openChosenEditor(c, vm, key) {
+// `path`: a folder or file to open (the path bar); otherwise the selected spacedock's folder (task P8.SS1.SH1.T10: an
+// app editor opened an empty window).
+export async function openChosenEditor(c, vm, key, path = null) {
   const ssh = c.demo || c.local ? [] : ["--ssh", String(c.host)];
-  const r = await execFleetctl(["screen", "editor", "open", vm, ...ssh], { timeout: 90000 }).catch((e) => ({ stdout: "", stderr: String(e?.message ?? e) }));
+  const target = c.demo ? null : (path ?? appStartPath(c, vm));
+  const at = target ? ["--path", target] : [];
+  const r = await execFleetctl(["screen", "editor", "open", vm, ...ssh, ...at], { timeout: 90000 }).catch((e) => ({ stdout: "", stderr: String(e?.message ?? e) }));
   const plan = parseJson(r.stdout);
   if (!plan) {
     setShared("mp.vmterm", { vm, state: "error", editor: true, pick: true, at: Date.now(), err: `Could not open the chosen editor: ${(r.stderr || r.stdout || "no answer").trim().split(/\r?\n/)[0]}` });
@@ -237,8 +251,9 @@ export async function openChosenEditor(c, vm, key) {
   if (plan.action === "gui") {
     if (plan.launched === false) { setShared("mp.vmterm", { vm, state: "error", editor: true, pick: true, at: Date.now(), err: `Could not start ${plan.name}: ${plan.error ?? "it did not start"}` }); return; }
     await hc(["rm", c.name]).catch(() => {});
-    STARTED.set(vm, { key, plain: plan.name, gui: true });
-    setShared("mp.vmterm", { vm, state: "gui", editor: true, plain: plan.name, at: Date.now() });
+    STARTED.set(vm, { key, plain: plan.name, gui: true, path: target });
+    // `path`: what the app opened, for the path bar (Neovim's own last path does not apply to it).
+    setShared("mp.vmterm", { vm, state: "gui", editor: true, plain: plan.name, path: target, at: Date.now() });
     const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
     await blocks(vm, { mod: MOD, props: { role: "vmterm-empty" } }, sh);
     return;
@@ -355,6 +370,9 @@ export async function editorAction(vm, lua) {
 
 // Tells the running editor to open a path (remote "~/app", "/etc"; local "C:/…" in demo).
 export async function gotoPath(vm, path) {
+  // An app editor is open: the path bar opens the folder or file in it (Notepad++: the chosen file).
+  const was = STARTED.get(vm);
+  if (was?.gui) { await openChosenEditor(ctxFor(vm), vm, was.key, String(path)); return; }
   const safeP = String(path).replace(/[\]\r\n]/g, "");
   await editorAction(vm, `HvOpen([[${safeP}]])`);
 }
@@ -538,8 +556,10 @@ export class EditorBar {
     const items = [];
     const focusRing = (el, idx) => el.when(this.sel === idx && Boolean(this.fh?.is_focused()), (e) => e.border_1().border_color(t.accent));
 
-    // Breadcrumbs
-    const segs = this.path ? crumbs(this.path, c.root) : [{ label: c.demo ? "demo workspace" : "~", path: c.demo ? c.root : "~" }];
+    // Breadcrumbs. An app editor shows what it opened, never Neovim's last path (task P8.SS1.SH1.T10: the bar kept an
+    // oil-ssh path from an earlier Neovim while Notepad++ was the editor).
+    const shownPath = other && st.state === "gui" ? (st.path ?? null) : this.path;
+    const segs = shownPath ? crumbs(String(shownPath).replace(/\\/g, "/"), c.root) : [{ label: c.demo ? "demo workspace" : "~", path: c.demo ? c.root : "~" }];
     const crumbEls = [];
     segs.forEach((s, i) => {
       const idx = items.length;
