@@ -111,7 +111,9 @@ function refresh(cx) {
   });
 }
 
-function input() {
+// The reply field. Made in Workspace.init, never during render: InputState.new throws there, and the screen
+// stayed on its loading skeleton with "InputState.new(...) cannot run during render" (task P8.SS1.SH1.T36).
+export function shipslogInput() {
   if (!S.input) {
     S.input = InputState.new({ placeholder: "Reply…" });
     S.input.on("submit", (_e, cx) => sendReply(cx));
@@ -191,7 +193,7 @@ function conversationColumn(t) {
     .child(h_flex().px(12).py(8).gap(6).items_center().border_t_1().border_color(t.border)
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`→ ${to}`))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
-        .child(Input.new(input()).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground)))
+        .child(S.input ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })));
 }
 

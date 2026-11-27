@@ -155,3 +155,28 @@ describe("fleet-view: the Ship's Log icon", () => {
     expect(png[25]).toBe(6);
   });
 });
+
+describe("fleet-view: the Ship's Log reply field (task P8.SS1.SH1.T36)", () => {
+  // InputState.new throws during render; the screen stayed on its loading skeleton with
+  // "InputState.new(...) cannot run during render".
+  it("is made in Workspace.init, never while the screen renders", () => {
+    const sl = src("shipslog.js");
+    const made = sl
+      .split("\n")
+      .filter(
+        (l) => !l.trim().startsWith("//") && l.includes("InputState.new("),
+      );
+    expect(made).toHaveLength(1);
+    const view = sl.slice(
+      sl.indexOf("function conversationColumn"),
+      sl.indexOf("// Demo mode"),
+    );
+    expect(view).not.toContain("InputState.new(");
+    // Nothing the screen draws calls a function that makes the field (the old code called input() here).
+    expect(view).not.toMatch(/\b(input|shipslogInput)\(\)/);
+    expect(sl).not.toMatch(/function input\(\)/);
+    const ws = src("workspace.js");
+    const init = ws.slice(ws.indexOf("  init(cx) {"), ws.indexOf("  navPush("));
+    expect(init).toContain("shipslogInput()");
+  });
+});
