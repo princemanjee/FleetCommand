@@ -571,6 +571,18 @@ Each machine's fleet may name one projects folder: `projects_root` in the fleet 
 
 `fleetctl spacedock ls --json` carries `portable` beside `path`, and FleetView shows it (project settings, the sidebar's tooltip and search) for every fleet. `path` stays the folder's own name on the machine that holds it, and is what commands are sent. Any command's `--root` also takes the portable form on every machine (`fleetctl --fleet <sector> task list --root ~/REA`): `findRepoRoot` turns it into that machine's folder, and tries the projects folder too when a shell already turned `~` into the home folder and that folder does not exist. The check is `bun test test/portable-path.test.ts`, the same in PowerShell and zsh. **Not covered:** a run across two real machines; each machine must run `fleetctl fleet root` once before its paths match.
 
+## One home per project
+
+A project's home on this machine is `<projects folder>/<name>`, the folder `fleetctl fleet root` names (on the PC, `W:\Code\Github`, so FleetCommand's home is `W:\Code\Github\FleetCommand`). FleetCommand works a project from its home only (`src/consolidate.ts`, `homeElsewhere` in `src/clones.ts`):
+
+- `fleetctl commission` refuses a copy of a project whose home holds a clone of the same remote, and names the home to commission instead. A copy registered before this rule still commissions, so `doctor --fix` can repair it until it is moved.
+- `fleetctl spacedock ls` and `fleetctl doctor` name a clone at the home as the home, not as a stray, and say to run `fleetctl consolidate`.
+- `fleetctl consolidate` says, for each registered spacedock, what moving it to its home would do; `--apply` does it. It clones the old copy into the home when there is no clone there (then sets `origin` to the old copy's remote), creates the branches the home lacks and fast-forwards the ones it has behind, copies the old copy's `.fleet/` (plan, ledger, inbox, reports, charter; never its berths) and its fleet-home mirror without replacing a file, points the registry entry at the home (name, description, status and machines kept) and commissions the home. It only adds: no folder, branch or file is deleted, and the old copy is left as it was for the owner to remove by hand. A spacedock is blocked, and nothing is changed for it, when its home has uncommitted changes, is a clone of another remote, already holds a plan or ledger, has a branch that moved on in both copies, or when the old copy still has berths open. It exits 0 when everything is home or moved, 2 when something is blocked and 1 on a failure.
+- The standing REA project lives at `<fleet home>/REA`; FleetCommand makes no `projects` folder. A REA project an older build made at `<fleet home>/projects/REA` is used where it is.
+- `fleetctl import firstmate` plans each project at its home when a projects folder is set, and skips one with no clone there, instead of the firstmate home's `projects/<name>`.
+
+The check is `bun test test/consolidate.test.ts`, the same in PowerShell and zsh.
+
 ## Other fleets
 
 Plan task 58. Each machine that has FleetCommand is its own fleet, with its own ledger, watcher and supervisor (decision D17). `src/fleets.ts` lists them and commands them from here through herdr-core, so a fleet goes on working while this machine is off.

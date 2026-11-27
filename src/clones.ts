@@ -4,11 +4,18 @@
 // and removing one needs the owner's word each time. Linked worktrees (berths) have a `.git`
 // file, not a folder, so they are never taken for clones. Every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { readFileSync, writeFileSync } from "node:fs";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { projectsRoot } from "./portable-path.ts";
 
 /** Folders the scan never goes into. */
 const SKIP = new Set(["node_modules", ".git", ".fleet", "dist", "target"]);
@@ -175,12 +182,44 @@ export function findStrayClones(
   return strays;
 }
 
-/** The report line for one stray clone. */
+/**
+ * The project's home, `<projects folder>/<name>`, when it is a clone of the same project as
+ * `root` and is not `root` itself; null when no projects folder is set, `root` is the home, or
+ * the home holds no clone of the project. A project is worked from its home, never from a copy.
+ */
+export function homeElsewhere(
+  root: string,
+  name: string,
+  o: { platform?: Platform; home?: string; fleetHome?: string } = {},
+): string | null {
+  const platform = o.platform ?? (process.platform as Platform);
+  const base = projectsRoot({
+    platform,
+    home: o.home,
+    ...(o.fleetHome !== undefined ? { fleetHome: o.fleetHome } : {}),
+  });
+  if (base === null) return null;
+  const home = joinPath({ platform }, base, name);
+  if (key(home, platform) === key(root, platform)) return null;
+  if (key(realOf(home), platform) === key(realOf(root), platform)) return null;
+  if (!isCloneRoot(home, { platform })) return null;
+  const remote = remoteOf(root);
+  return remote !== "" && remoteOf(home) === remote ? home : null;
+}
+
+/** The report line for one stray clone; a stray at the project's home is named as the home. */
 export function strayLine(
   name: string,
   stray: string,
   registered: string,
+  home: string | null = null,
 ): string {
+  if (
+    home !== null &&
+    key(home, process.platform as Platform) ===
+      key(stray, process.platform as Platform)
+  )
+    return `${stray} is the home of ${name}; the registered copy ${registered} is out of its home: run fleetctl consolidate to move it (nothing was removed)`;
   return `stray clone of ${name}: ${stray} (the registered copy is ${registered}; nothing was removed, and removing a clone needs the owner's word)`;
 }
 

@@ -1,5 +1,5 @@
 // The standing "REA" project (REA ticket 03): the home of a REA task (Assimilation) that serves
-// no project. It is a small git repository under the fleet home, created and commissioned the
+// no project. It is a small git repository in the fleet home (`<fleet home>/REA`), created and commissioned the
 // first time a REA task needs it, on the machine that runs the task, and reused after that.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
@@ -14,15 +14,18 @@ export interface ReaProjectOptions {
   home?: string;
 }
 
-/** Where the standing REA project lives: `<fleet home>/projects/REA`. */
+/**
+ * Where the standing REA project lives: `<fleet home>/REA`. FleetCommand never makes a
+ * `projects` folder; a REA project made by an older build at `<fleet home>/projects/REA` is
+ * still used where it is.
+ */
 export function reaProjectPath(o: ReaProjectOptions = {}): string {
   const platform = o.platform ?? (process.platform as Platform);
-  return joinPath(
-    { platform, home: o.home },
-    getFleetHome({ platform, home: o.home }),
-    "projects",
-    REA_PROJECT_NAME,
-  );
+  const p = { platform, home: o.home };
+  const fleetHome = getFleetHome({ platform, home: o.home });
+  const legacy = joinPath(p, fleetHome, "projects", REA_PROJECT_NAME);
+  if (existsSync(joinPath(p, legacy, ".git"))) return legacy;
+  return joinPath(p, fleetHome, REA_PROJECT_NAME);
 }
 
 function git(cwd: string, args: string[]): void {

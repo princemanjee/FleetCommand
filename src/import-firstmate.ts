@@ -31,6 +31,7 @@ import {
   type Status,
   updatePlan,
 } from "./plan-store.ts";
+import { projectsRoot } from "./portable-path.ts";
 import { readSectorFile } from "./sector.ts";
 
 export const IMPORT_USAGE =
@@ -217,7 +218,12 @@ export function planImport(
   homePath: string,
   projectsText: string,
   backlogText: string,
-  o: { sector?: string | null; platform?: Platform } = {},
+  o: {
+    sector?: string | null;
+    platform?: Platform;
+    /** This machine's projects folder: a project is commissioned at `<root>/<name>`, its home, never in the firstmate home's copy. */
+    root?: string | null;
+  } = {},
 ): ImportPlan {
   const remote = (o.sector ?? null) !== null;
   const platform =
@@ -228,7 +234,11 @@ export function planImport(
   const projects = parseProjects(projectsText);
   const matched = new Set<FirstmateRow>();
   const planned: PlannedProject[] = projects.map((proj) => {
-    const folder = joinPath(p, homePath, "projects", proj.name);
+    const root = remote ? null : (o.root ?? null);
+    const folder =
+      root === null
+        ? joinPath(p, homePath, "projects", proj.name)
+        : joinPath(p, root, proj.name);
     const mine = rows.filter(
       (r) =>
         r.repo !== null && r.repo.toLowerCase() === proj.name.toLowerCase(),
@@ -241,7 +251,10 @@ export function planImport(
       folderExists = existsSync(folder) && statSync(folder).isDirectory();
       if (!folderExists) {
         action = "skip";
-        reason = "the project folder is not in the home's projects folder";
+        reason =
+          root === null
+            ? "the project folder is not in the home's projects folder"
+            : "no clone at the project's home; clone it there first";
       }
     }
     return {
@@ -495,6 +508,7 @@ export async function runImportCommand(
     const files = await readFirstmateHome(pos[0] as string, { ...o, on });
     const plan = planImport(files.home, files.projects, files.backlog, {
       sector: on ?? null,
+      root: on === undefined ? projectsRoot() : null,
     });
     if (dry) {
       if (json) o.out(JSON.stringify(plan, null, 2));
