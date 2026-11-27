@@ -324,10 +324,15 @@ export async function deliverWakes(
   const got = claimPending(paths);
   if (got.length === 0) return { held: "nothing-queued" };
   try {
-    // `if: idle` makes the core refuse the text when the status changed since the check.
-    await createTerminalOps(client).send(mate.address, formatWakeMessage(got), {
-      if: "idle",
-    });
+    // `if: idle` makes the core refuse the text when the status changed since the check. It matches only the
+    // core's raw word "idle": a First Mate in "done" (idle to agentState) was refused with status_mismatch on
+    // every pass, so the wakes never left (task P1.SS2.SH1.T10, the Mac watcher's log); "done" is sent unguarded,
+    // as the supervisor's nudges are (sendNudgeOptions).
+    await createTerminalOps(client).send(
+      mate.address,
+      formatWakeMessage(got),
+      mate.status?.state === "idle" ? { if: "idle" } : {},
+    );
   } catch (e) {
     releaseClaimed(paths, got);
     throw e;

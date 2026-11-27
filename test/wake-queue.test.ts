@@ -89,6 +89,7 @@ function term(over: Partial<Terminal>): Terminal {
 
 function scripted(t: Terminal | undefined, failSend = false) {
   const sent: string[] = [];
+  const guards: (string | undefined)[] = [];
   const client = {
     // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
     call: (async (method: string, params: any) => {
@@ -97,12 +98,13 @@ function scripted(t: Terminal | undefined, failSend = false) {
       if (method === "terminal.send") {
         if (failSend) throw new Error("refused");
         sent.push(params.text);
+        guards.push(params.if);
         return { turn: 1 };
       }
       return {};
     }) as never,
   };
-  return { client, sent };
+  return { client, sent, guards };
 }
 
 describe("delivery", () => {
@@ -121,6 +123,17 @@ describe("delivery", () => {
     });
     expect(m.sent).toHaveLength(1);
     expect(m.sent[0]).toContain("blocked from p/berth-a: stuck");
+  });
+  test("done (a finished turn) is idle: sent without the core's idle guard, which refuses done", async () => {
+    const paths = queued("d1b");
+    const m = scripted(term({ status: { state: "done" } as never }));
+    expect(await deliverWakes(m.client, paths)).toEqual({ delivered: 1 });
+    expect(m.guards).toEqual([undefined]);
+    const idle = scripted(term({ status: { state: "idle" } as never }));
+    expect(await deliverWakes(idle.client, queued("d1c"))).toEqual({
+      delivered: 1,
+    });
+    expect(idle.guards).toEqual(["idle"]);
   });
   test("working: held, and still queued", async () => {
     const paths = queued("d2");

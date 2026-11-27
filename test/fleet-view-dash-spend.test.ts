@@ -80,4 +80,12 @@ describe("Dashboard spend tile (P8.SS1.SH1.T39)", () => {
     const side = readFileSync(joinPath(p, dir, "sidebar.js"), "utf8");
     expect(side).not.toMatch(/kind: "spend"/);
   });
+  it("the estimate reads the logs' local day, not the UTC day (P1.SS2.SH1.T10)", () => {
+    // 20:00 local on Nov 27 is already Nov 28 in UTC west of Greenwich; the logs count it as Nov 27.
+    const evening = new Date(2026, 10, 27, 20, 0, 0);
+    expect(spend.localDay(evening)).toBe("2026-11-27");
+    expect(spend.localDay(new Date(2026, 0, 5, 0, 30))).toBe("2026-01-05");
+    const src = readFileSync(joinPath(p, dir, "spendview.js"), "utf8");
+    expect(src).not.toContain("toISOString().slice(0, 10)");
+  });
 });
