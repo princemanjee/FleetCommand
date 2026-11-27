@@ -155,8 +155,33 @@ function usageCard(t, agents) {
     .child(v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(agents.map(row)));
 }
 
-export function spendView(ws, t, cx) {
+// Reads the panel when it is older than 30 s or the fleet selector changed; the Spend page and the
+// Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
+export function ensureSpend(cx) {
   if (!S.loading && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
+}
+// The Dashboard tile: the same number the Spend page shows. Through StarFleet Command when it can be read,
+// else the session-log estimate, else why there is none. { value, sub, tone: "ok" | "dim" | "bad" | "wait" }.
+export function spendTile(st = S) {
+  const p = st.panel, L = st.logs;
+  if (p) {
+    const n = p.total?.requests ?? 0;
+    return {
+      value: n > 0 ? usd(p.total.cost_usd) : "$0",
+      sub: `${n} request${n === 1 ? "" : "s"} · through StarFleet Command${st.err ? " · some fleets not read" : ""}`,
+      tone: n > 0 ? "ok" : "dim",
+    };
+  }
+  if (st.err && L) {
+    const text = logSpendText(L);
+    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs" : text, tone: "dim" };
+  }
+  if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
+  return { value: "…", sub: "reading spend", tone: "wait" };
+}
+
+export function spendView(ws, t, cx) {
+  ensureSpend(cx);
   const p = S.panel;
   const bar = fleetBar(t, cx, "mp-sp-fleet");
   if (!p) {
