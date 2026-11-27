@@ -496,6 +496,14 @@ export class Header {
         .when(this.kbOn && !this.two, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(nav ? "← → view · ↵ open · . actions" : "↵ view · . actions")))
         .when(Boolean(actions), (el) => el.child(actions))
         .when(Boolean(seg), (el) => el.child(div().flex_none().w(1).h(16).bg(t.border)).child(seg))
+        // The main First Mate terminal button, always shown: opens only the First Mate's terminal; with none running it
+        // says so and offers Start First Mate. (The terminal button next to it never falls back to the First Mate.)
+        .child(h_flex().id("mp-h-fm-terminal").flex_none().size(26).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer()
+          .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
+          .tooltip("First Mate's terminal (starts it when none runs)")
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => showFirstMate())
+          .child(svg(icon("terminal")).size(13).text_color(t.foreground)))
         // Every First Mate is one click away on every page: this machine's, and one button per other machine's.
         .children((() => { const l = firstMates(); return l.length ? l : [null]; })().map((fm, i) => h_flex().id(`mp-h-first-mate${i ? `-${i}` : ""}`).flex_none().h(26).px(T.sp.md).gap(T.sp.xs).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))

@@ -264,7 +264,7 @@ describe("fleet-view: a First Mate on every machine", () => {
 });
 
 describe("fleet-view: the terminal button with no agent picked", () => {
-  it("opens this machine's First Mate, not the lead agent of a space shared from another machine", async () => {
+  it("never opens the First Mate: it has its own button", async () => {
     const mock = await import("./herdr-mod-mock.ts");
     const lib = await load("lib.js");
     mock.setAgentsList([
@@ -289,7 +289,16 @@ describe("fleet-view: the terminal button with no agent picked", () => {
           slug: "sd",
           tab: "activity",
         }),
-      ).toBe("shown");
+      ).not.toBe("shown");
+      expect(
+        mock.runCalls.some(
+          (c) =>
+            c.name === "agent.focus" &&
+            (c.args as { terminal: string }).terminal === "t3",
+        ),
+      ).toBe(false);
+      // The First Mate's own button is the one that opens it.
+      expect(lib.showFirstMate()).toBe("shown");
       expect(mock.runCalls).toContainEqual({
         name: "agent.focus",
         args: { terminal: "t3" },
@@ -297,6 +306,12 @@ describe("fleet-view: the terminal button with no agent picked", () => {
     } finally {
       mock.setAgentsList([]);
     }
+  });
+  it("the header has a First Mate terminal button, always shown", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
+    expect(src).toContain("mp-h-fm-terminal");
+    expect(src).toContain(".on_click(() => showFirstMate())");
   });
 });
 

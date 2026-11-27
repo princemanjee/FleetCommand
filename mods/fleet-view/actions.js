@@ -9,7 +9,7 @@ import {
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
   say, openPath,
   isEngineProject, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
-  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate, firstMateTerminal,
+  askFirstmateStart, reqTime, spaceTermChoices, startFirstMate,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 
@@ -79,7 +79,7 @@ export function spaceTermActions({ space, label }) {
   }));
   return {
     title: `${label ?? "This space"}: terminals`,
-    items: [...rows, ...(firstMateTerminal() ? [] : noFirstMateActions().items), { id: "term-new", title: "New terminal", icon: "plus", sub: `a new tab in ${label ?? "this space"}`, go: () => { run("terminal.open", { place: "tab" }); showCenter("mp-terms"); } }],
+    items: [...rows, { id: "term-new", title: "New terminal", icon: "plus", sub: `a new tab in ${label ?? "this space"}`, go: () => { run("terminal.open", { place: "tab" }); showCenter("mp-terms"); } }],
   };
 }
 
