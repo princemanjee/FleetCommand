@@ -313,6 +313,20 @@ describe("fleet-view: the terminal button with no agent picked", () => {
     expect(src).toContain("mp-h-fm-terminal");
     expect(src).toContain(".on_click(() => showFirstMate())");
   });
+  it("the First Mate terminal button shows the Vulcan salute icon, and only it does", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(joinPath(p, modDir, "toolbar.js"), "utf8");
+    const btn = src.slice(src.indexOf('id("mp-h-fm-terminal")'));
+    const end = btn.indexOf("mp-h-first-mate");
+    expect(btn.slice(0, end)).toContain("icons/first-mate-terminal.png");
+    expect(src.split("first-mate-terminal.png").length).toBe(2);
+    const png = readFileSync(
+      joinPath(p, modDir, "icons", "first-mate-terminal.png"),
+    );
+    expect(png.subarray(1, 4).toString()).toBe("PNG");
+    expect(png.readUInt32BE(16)).toBe(128);
+    expect(png.readUInt32BE(20)).toBe(128);
+  });
 });
 
 describe("fleet-view: talk to the First Mate from any screen", () => {
