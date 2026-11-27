@@ -64,6 +64,10 @@ export function logSpend(usages, day) {
   const list = [...agents.values()];
   return { day, costUsd, tokens: list.reduce((n, a) => n + a.log_tokens, 0), unpriced, agents: list };
 }
+// Today as the session logs count it: the local calendar day (src/session-logs.ts). P1.SS2.SH1.T10: the UTC day
+// was asked for, so on the Mac (CST) from 18:00 the estimate read tomorrow and said "No usage in the logs today".
+export const localDay = (now = new Date()) =>
+  `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 // The big number: the estimate, or the plain reason there is none.
 export const logSpendText = (r) =>
   r.tokens === 0 ? "No usage in the logs today"
@@ -100,7 +104,7 @@ function refresh(cx) {
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
-    const day = new Date().toISOString().slice(0, 10);
+    const day = localDay();
     const logs = await Promise.all(bad.map(async (g) => {
       const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since: day, json: true } : { fleet: g.fleet, since: day, json: true }, 60000);
       return r.ok ? r.json : null;
