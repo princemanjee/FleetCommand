@@ -210,7 +210,9 @@ describe("fleet-view: the Ship's Log shows the newest line first (P1.SS2.SH1.T11
       sl.indexOf("function conversationColumn"),
       sl.indexOf("export function shipslogView"),
     );
-    expect(col).toContain("conversation(S.log, S.selected).slice(-SHOW).reverse()");
+    expect(col).toContain(
+      "conversation(S.log, S.selected).slice(-SHOW).reverse()",
+    );
     expect(col).toContain("newest first");
   });
 });
