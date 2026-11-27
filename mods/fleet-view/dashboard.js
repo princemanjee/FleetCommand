@@ -328,6 +328,12 @@ const head = (t, title, meta, right) => h_flex().h(T.h.rowDense).gap(T.sp.sm).it
   .when(Boolean(meta), (e) => e.child(txt(T.text.xs, t.dim).min_w(0).truncate().child(meta)))
   .child(div().flex_1())
   .when(Boolean(right), (e) => e.child(right));
+// A chart's heading: the title line, then its legend on a line of its own that wraps inside the panel
+// (P1.SS2.SH1.T12: beside the title, in the fixed-height title row, a legend of 3 to 7 entries wrapped onto
+// lines drawn over the panel's top edge and over the chart).
+const chartHead = (t, title, meta, items) => v_flex().w_full().min_w(0).gap(T.sp.xs)
+  .child(head(t, title, meta))
+  .child(legend(t, items));
 const panel = (t, id) => v_flex().id(id).min_w(0).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.md).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border);
 const link = (t, id, label, fn) => h_flex().id(id).flex_none().gap(T.sp.xs).items_center().cursor_pointer()
   .on_click((_e, cx) => { fn(cx); cx.notify(); })
@@ -343,6 +349,21 @@ function sample(G) {
   HIST.at = Date.now();
   for (const [k, v] of [["working", G.working.length], ["needs", G.needs.filter((r) => !r.waiting).length]]) { HIST[k].push(v); if (HIST[k].length > 48) HIST[k].shift(); }
 }
+// Events per day for each project. One project checked out on two machines is two spacedocks with one name
+// (local:FleetCommand and prince-desktop:FleetCommand) and one colour; it is one series, so the legend names each
+// project once (P1.SS2.SH1.T12: "FleetCommand" twice in one colour). The name decides, not the remote: one copy may
+// report its remote and the other none (the Mac's FleetCommand had none, the PC's had one), and the colour already
+// follows the name.
+export function activityByProject(spacedocks, n, dayIndex) {
+  const by = new Map();
+  for (const p of spacedocks) {
+    const key = String(p.name ?? "").toLowerCase();
+    let x = by.get(key);
+    if (!x) { x = { name: p.name, slug: p.slug, color: projColor(p), v: new Array(n).fill(0) }; by.set(key, x); }
+    for (const e of p.events ?? []) { const i = dayIndex(e.ts); if (i >= 0) x.v[i]++; }
+  }
+  return [...by.values()];
+}
 let SER = { at: -1 };
 function series() {
   if (SER.at === S.at && SER.demo === demo() && SER.ext === extAt()) return SER;
@@ -353,12 +374,8 @@ function series() {
   const D = demo();
   const wave = (i, seed, base, amp) => { const d = days[i], wk = d.getDay() === 0 || d.getDay() === 6; return Math.max(0, Math.round((wk ? base * 0.35 : base) + amp * Math.sin((i + seed * 3) / 4.2) + amp * 0.6 * Math.sin(i * 1.7 + seed))); };
   const real = S.projects.filter((p) => !p.loose);
-  const per = real.map((p, pi) => {
-    const v = new Array(N).fill(0);
-    for (const e of p.events) { const i = at(e.ts); if (i >= 0) v[i]++; }
-    if (D) for (let i = 0; i < N - 1; i++) v[i] += wave(i, pi + 1, [14, 9, 6, 5][pi % 4], [6, 4, 3, 2][pi % 4]);
-    return { name: p.name, slug: p.slug, color: projColor(p), v };
-  });
+  const per = activityByProject(real, N, at);
+  if (D) per.forEach((x, pi) => { for (let i = 0; i < N - 1; i++) x.v[i] += wave(i, pi + 1, [14, 9, 6, 5][pi % 4], [6, 4, 3, 2][pi % 4]); });
   const loose = new Array(N).fill(0);
   for (const p of S.projects.filter((x) => x.loose)) for (const e of p.events) { const i = at(e.ts); if (i >= 0) loose[i]++; }
   if (D) for (let i = 0; i < N - 1; i++) loose[i] += wave(i, 7, 3, 2);
@@ -460,21 +477,21 @@ function activityPanel(t, X, h) {
     return { label: l, segs, tip: `${l} · ${tot} event${tot === 1 ? "" : "s"}${tot ? `\n${X.act.filter((p) => p.v[i]).map((p) => `${p.name} ${p.v[i]}`).join(" · ")}` : ""}` };
   });
   return panel(t, "mp-dk-act")
-    .child(head(t, "Activity", `${fmtNum(total)} events · 30 days`, legend(t, X.act.map((p) => [p.name, p.color]))))
+    .child(chartHead(t, "Activity", `${fmtNum(total)} events · 30 days`, X.act.map((p) => [p.name, p.color])))
     .child(columnChart(t, "mp-dk-actc", cols, { h }));
 }
 function tokensPanel(t, X, h) {
   const total = sum(X.claude) + sum(X.codex) + sum(X.gemini), agy = sum(X.agy);
   const cols = X.labels.map((l, i) => ({ label: l, segs: [[X.claude[i], CLAUDE], [X.codex[i], CODEX], [X.gemini[i], GEMINI]], tip: `${l} · ${fmtNum(X.claude[i] + X.codex[i] + X.gemini[i])} tokens\nClaude ${fmtNum(X.claude[i])} · Codex ${fmtNum(X.codex[i])} · Gemini ${fmtNum(X.gemini[i])}${X.agy[i] ? ` · Antigravity ${X.agy[i]} prompts` : ""}` }));
   return panel(t, "mp-dk-tok").flex_1()
-    .child(head(t, "Tokens per day", `${fmtNum(total)} · 30 days${agy ? ` · Antigravity ${agy} prompts` : ""}`, legend(t, [["Claude", CLAUDE], ["Codex", CODEX], ["Gemini", GEMINI]])))
+    .child(chartHead(t, "Tokens per day", `${fmtNum(total)} · 30 days${agy ? ` · Antigravity ${agy} prompts` : ""}`, [["Claude", CLAUDE], ["Codex", CODEX], ["Gemini", GEMINI]]))
     .child(columnChart(t, "mp-dk-tokc", cols, { h, xEvery: 7 }));
 }
 function throughputPanel(t, X, h) {
   const total = sum(X.done);
   const cols = X.labels.map((l, i) => ({ label: l, segs: [], tip: `${l} · ${X.done[i]} done · ${X.created[i]} created` }));
   return panel(t, "mp-dk-thr").flex_1()
-    .child(head(t, "Tasks throughput", `${total} done · ${(total / N).toFixed(1)}/day`, legend(t, [["Done", OK], ["Created", "#9aa3ad"]])))
+    .child(chartHead(t, "Tasks throughput", `${total} done · ${(total / N).toFixed(1)}/day`, [["Done", OK], ["Created", "#9aa3ad"]]))
     .child(columnChart(t, "mp-dk-thrc", cols.map((c, i) => ({ ...c, segs: [[X.created[i], "#9aa3ad33"]] })), { h, xEvery: 7, max: Math.max(...X.done, ...X.created, 1), line: { values: X.done, color: OK, fill: true } }));
 }
 const BOARD = [["todo", "To Do"], ["doing", "In Progress"], ["review", "Review"], ["blocked", "Blocked"]];
