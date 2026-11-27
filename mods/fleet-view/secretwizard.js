@@ -9,7 +9,13 @@ import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } fro
 import { kbd } from "./ide.js";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+// The name is stored exactly as typed (task P8.SS1.SH1.T10: "T10_WIZ" was saved as "t10-wiz"). fleetctl's rule
+// (src/secret-store.ts checkName): letters, digits, "-", "_" and ".", starting with a letter or digit, up to 64.
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+export const secretNameProblem = (name) =>
+  !name ? "Required: Name"
+    : name.length > 64 || !NAME_RE.test(name) ? `Name: use letters, digits, "-", "_" and "." (start with a letter or digit, up to 64 characters). Nothing was changed.`
+      : "";
 const isoDay = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 const TAG_COLOR = { Recommended: OK, Common: INFO, Retired: BAD };
 
@@ -118,11 +124,10 @@ export class SecretWizard {
     if (this.p.tour) { toast("Tutorial", "Nothing was saved — this was just a demo.", "info"); this.close(); return; }
     const v = (k) => String(this.values[k] ?? "").trim();
     const edit = this.p.edit;
-    const name = edit ? edit.name : slug(v("name"));
-    let err = "";
-    if (!name) err = "Required: Name";
-    else if (!edit && this.secrets.some((s) => s.name === name)) err = `A secret named ${name} already exists.`;
-    else {
+    const name = edit ? edit.name : v("name");
+    let err = edit ? "" : secretNameProblem(name);
+    if (!err && !edit && this.secrets.some((s) => s.name === name)) err = `A secret named ${name} already exists.`;
+    if (!err) {
       // fleetctl keeps no type fields (host, env variable…), so an edit cannot show them filled in: only a new
       // secret has to name them.
       const miss = edit ? null : this.visibleFields().find((f) => !f.optional && !f.choices && !v(f.key));
