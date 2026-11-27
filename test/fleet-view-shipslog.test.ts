@@ -180,3 +180,25 @@ describe("fleet-view: the Ship's Log reply field (task P8.SS1.SH1.T36)", () => {
     expect(init).toContain("shipslogInput()");
   });
 });
+
+describe("fleet-view: the Ship's Log fits the window (task P8.SS1.SH1.T36)", () => {
+  // Inside the page scroll the tree was cut off and the reply field sat below all 200 lines.
+  it("is drawn outside the page scroll, with its own scrolling columns and the reply field pinned", () => {
+    const ws = src("workspace.js");
+    expect(ws).toMatch(
+      /v\.kind === "shipslog" \? v_flex\(\)\.flex_1\(\)\.min_h\(0\)/,
+    );
+    const sl = src("shipslog.js");
+    expect(sl).toContain('scrollY("mp-sl-tree"');
+    expect(sl).toContain('scrollY("mp-sl-lines"');
+    expect(sl).toContain("track_scroll(S.scroll)");
+    // The reply row is after the scrolling lines, not inside them.
+    expect(sl.indexOf('id("mp-sl-in")')).toBeGreaterThan(
+      sl.indexOf('scrollY("mp-sl-lines"'),
+    );
+    // Scrolled to the newest line from a timer, never during render.
+    expect(sl).toMatch(
+      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(last\)/,
+    );
+  });
+});
