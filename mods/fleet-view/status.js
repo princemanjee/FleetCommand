@@ -38,6 +38,40 @@ const MAC_PROBE = [
   "echo up $(( $(date +%s) - $(sysctl -n kern.boottime | awk '{gsub(\",\",\"\"); print $4}') ))",
 ].join("; ");
 const ANY_PROBE = `if [ "$(uname)" = Darwin ]; then ${MAC_PROBE}; else ${VM_PROBE}; fi`;
+// A Windows machine of the terminal core has no `sh` (P1.SS2.SH1.T12: the Mac showed the PC "Offline · Unknown OS"
+// with "`herdr.exec`: cannot start sh: program not found" while its core was connected). Such a machine is a fleet
+// with its own fleetctl: its `fleetctl stats --json` (asked with --fleet, through the core) is read instead.
+const OS_NAME = { win32: "Windows", darwin: "macOS", linux: "Linux" };
+export function fleetStats(j) {
+  if (!j || typeof j !== "object" || !j.cpu) return { ok: false, err: "fleetctl stats gave no numbers" };
+  return {
+    ok: true, cpu: Number(j.cpu.usagePercent), rx: null, tx: null,
+    ram: Number(j.memory?.usedPercent), memTotal: Number(j.memory?.totalBytes) || 0, memUsed: Number(j.memory?.usedBytes) || 0,
+    disk: Number(j.disk?.usedPercent), diskTotal: Number(j.disk?.totalBytes) || 0, diskUsed: Number(j.disk?.usedBytes) || 0,
+    os: [OS_NAME[j.platform] ?? j.platform, j.release].filter(Boolean).join(" "), cores: Number(j.cpu.cores) || null, uptime: Number(j.uptimeSeconds) || null,
+  };
+}
+// Machines whose `sh` probe failed and whose fleetctl answered: asked through fleetctl from then on.
+const FLEET_STATS = (globalThis.__fvFleetStats ??= new Set());
+// One stats read of a machine of the terminal core. `run` is herdr's exec, `readFleet(name)` fleetctl's answer.
+export async function coreStats(run, readFleet, name) {
+  const viaFleet = async () => {
+    const r = await readFleet(name);
+    return r.ok && r.json ? fleetStats(r.json) : { ok: false, err: r.err || "fleetctl stats failed" };
+  };
+  if (FLEET_STATS.has(name)) return viaFleet();
+  let err;
+  try {
+    const r = await run("sh", ["-c", ANY_PROBE], { on: name, timeout: 14000 });
+    if (r.code === 0) return { ...parseProbe(r.stdout), ok: true };
+    err = (r.stderr || "").trim().split("\n").pop() || `exit code ${r.code}`;
+  } catch (e) { err = String(e?.message ?? e); }
+  let f;
+  try { f = await viaFleet(); } catch { f = { ok: false }; }
+  if (!f.ok) return { ok: false, err };
+  FLEET_STATS.add(name);
+  return f;
+}
 
 export function parseProbe(out) {
   const lines = out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
@@ -154,9 +188,11 @@ export class Status {
             : { ok: false, err: "Measuring…" };
         } else
         try {
-          const r = m.herdr ? await exec("sh", ["-c", ANY_PROBE], { on: m.name, timeout: 14000 })
-            : await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });
-          st = r.code === 0 ? { ...parseProbe(r.stdout), ok: true } : { ok: false, err: (r.stderr || "").trim().split("\n").pop() || `exit code ${r.code}` };
+          if (m.herdr) st = await coreStats(exec, (name) => hp(["stats"], { fleet: name, json: true }, 14000), m.name);
+          else {
+            const r = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });
+            st = r.code === 0 ? { ...parseProbe(r.stdout), ok: true } : { ok: false, err: (r.stderr || "").trim().split("\n").pop() || `exit code ${r.code}` };
+          }
         } catch (e) {
           st = { ok: false, err: String(e?.message ?? e) };
         }
