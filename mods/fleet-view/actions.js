@@ -6,7 +6,7 @@
 import { setShared, shared, run } from "herdr";
 import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
-  openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf,
+  openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf, agentRemoved,
   say, openPath,
   isEngineProject, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
   askFirstmateStart, reqTime, spaceTermChoices, startFirstMate,
@@ -230,7 +230,8 @@ async function agentActions({ slug, name }) {
         // fleetctl call came back was lost (the roster row went, the terminal stayed).
         const term = liveAgent(p, name) ?? live;
         if (term && !demo()) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
-        await change(["agent", "rm", name], { p: slug }, `Removed ${name}`);
+        // Once fleetctl confirms it, the agent leaves every list at once, and no answer read before can bring it back.
+        if (await change(["agent", "rm", name], { p: slug }, `Removed ${name}`) && !demo()) agentRemoved(p.fleet, name);
       } },
     ],
   };

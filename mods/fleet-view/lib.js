@@ -740,7 +740,8 @@ function startRefresh(e, fetch) {
     e.dur = Date.now() - t0;
     e.endAt = Date.now();
     e.ok = v != null;
-    if (v != null) e.val = v; // a failed refresh keeps the last answer
+    if (v != null) { e.val = v; stampAnswer(v, t0); } // a failed refresh keeps the last answer
+    traceGone(`refresh started ${new Date(t0).toISOString()} took ${e.dur} ms`, v);
     e.p = null;
     return e.val;
   })();
@@ -761,6 +762,65 @@ async function fromEntry(e, every, fetch) {
   }
   return e.val;
 }
+// When the read behind each store answer started (and the spacedock snapshots inside a `--snapshots` answer).
+const ANSWER_AT = (globalThis.__fvAnswerAt ??= new WeakMap());
+function stampAnswer(v, at) {
+  if (!v || typeof v !== "object") return;
+  ANSWER_AT.set(v, at);
+  for (const fleet of Object.values(v.snapshots ?? {})) for (const s of Object.values(fleet ?? {})) if (s && typeof s === "object") ANSWER_AT.set(s, at);
+}
+export const answerAt = (v) => (v && typeof v === "object" ? ANSWER_AT.get(v) ?? null : null);
+
+// Agents removed from here (task P8.SS1.SH1.T10: after Remove the agent stayed on the Agents list and its page for
+// minutes although fleetctl had dropped it at once). "<fleet>:<name>" -> when fleetctl confirmed the remove. An answer
+// read before that moment cannot bring the agent back; the first answer read after it decides (an agent joined again
+// shows again).
+const GONE = (globalThis.__fvGoneAgents ??= new Map());
+const goneKey = (fleet, name) => `${isLocalFleet(fleet) ? "local" : String(fleet)}:${name}`;
+export function agentRemoved(fleet, name) {
+  GONE.set(goneKey(fleet, name), Date.now());
+  traceGone(`removed ${goneKey(fleet, name)}`);
+  storeChanged();
+}
+// The agents an answer may show: one removed from here is left out unless the answer was read after the remove.
+export function keepAgents(list, fleet, at) {
+  if (!GONE.size) return arr(list);
+  return arr(list).filter((a) => {
+    const k = goneKey(fleet, a?.name);
+    const gone = GONE.get(k);
+    if (gone == null) return true;
+    if (at != null && at >= gone) { GONE.delete(k); traceGone(`answer read after the remove decides ${k}: still listed`); return true; }
+    traceGone(`hid ${k} from an answer read ${at == null ? "at an unknown time" : `${gone - at} ms before the remove`}`);
+    return false;
+  });
+}
+// An answer read after a remove that no longer lists the agent ends the hiding.
+function settleGone(v) {
+  if (!GONE.size || !v) return;
+  const at = answerAt(v);
+  for (const [k, gone] of GONE) {
+    if (at == null || at < gone) continue;
+    const [fleet, ...rest] = k.split(":");
+    const name = rest.join(":");
+    const g = arr(v.groups).find((x) => (isLocalFleet(x?.fleet) ? "local" : String(x?.fleet)) === fleet);
+    if (g && Array.isArray(g.agents) && !g.agents.some((a) => a?.name === name)) { GONE.delete(k); traceGone(`settled ${k}: gone from an answer read after the remove`); }
+  }
+}
+// A few lines in <fleet home>/fleet-view-trace.log while a removed agent is being hidden, to see why the store held it.
+const TRACE = (globalThis.__fvTrace ??= { lines: [], writing: false });
+function traceGone(what, v) {
+  if (!GONE.size) return;
+  const names = v && typeof v === "object" ? arr(v.groups).flatMap((g) => arr(g?.agents).map((a) => `${g?.fleet}:${a?.name}`)) : null;
+  TRACE.lines.push(`${new Date().toISOString()} ${what}${names ? ` roster=[${names.join(",")}]` : ""}`);
+  if (TRACE.lines.length > 200) TRACE.lines.splice(0, TRACE.lines.length - 200);
+  // One write at a time, each with every line so far (no timers in the mod runtime).
+  if (TRACE.writing) { TRACE.again = true; return; }
+  TRACE.writing = true;
+  const write = () => writeHerdrFile(`${fleetHome()}/fleet-view-trace.log`, `${TRACE.lines.join("\n")}\n`).catch(() => {})
+    .then(() => { if (TRACE.again) { TRACE.again = false; return write(); } TRACE.writing = false; });
+  write();
+}
+
 // Something was changed from here (a write): the next read of each refresh is a new answer.
 export function storeChanged() {
   for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e) e.fresh = true;
@@ -1925,6 +1985,7 @@ export async function listSpacedockGroups() {
   }
   // One fleet-wide refresh lists every fleet's spacedocks and roster (plan task 157).
   const data = await fleetData();
+  settleGone(data);
   const fleets = await listFleets();
   const byFleet = new Map(arr(data?.groups).map((g) => [isLocalFleet(g?.fleet) ? "local" : String(g?.fleet), g]));
   const groups = await Promise.all(
@@ -1933,7 +1994,7 @@ export async function listSpacedockGroups() {
       const sdRes = g ? { ok: Boolean(g.ok), json: g.spacedocks, err: String(g.err ?? "") } : { ok: false, json: null, err: data ? "not listed" : "fleetctl did not answer" };
       const agRes = { ok: Array.isArray(g?.agents), json: g?.agents ?? null };
       const rawList = sdRes.ok && Array.isArray(sdRes.json) ? sdRes.json : [];
-      const fleetAgents = agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, f.name)) : [];
+      const fleetAgents = keepAgents(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, f.name)) : [], f.name, answerAt(data));
       const spacedocks = rawList
         .filter((s) => s && typeof s === "object" && s.name)
         .map((s) => ({
@@ -2015,7 +2076,8 @@ export async function loadProject(slug) {
   const sprints = planItems.filter((x) => x.level === "sprint");
   const { tasks, spaceStations, ships } = view;
   const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
-  const agentList = withTerminals(withCommanders(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, fleet)) : arr(sd.agents).filter((a) => !a.commander && !a.term), fleet, sd.name), fleet, sd.name, S?.terminals);
+  const roster = agRes.ok && Array.isArray(agRes.json) ? keepAgents(agRes.json.map((a) => normalizeAgent(a, fleet)), fleet, answerAt(S)) : arr(sd.agents).filter((a) => !a.commander && !a.term);
+  const agentList = withTerminals(withCommanders(roster, fleet, sd.name), fleet, sd.name, S?.terminals);
   const out = {
     ...sd,
     dir: sd.path,
@@ -2565,11 +2627,13 @@ export function workingAgents(projects) {
   return n;
 }
 
-// Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator, else the first agent.
+// Team lead (answers team messages): flagged lead, else name/role says lead/architect/coordinator; otherwise none.
+// Never simply the first agent: the roster is fleet-wide, so the first roster agent became "Team lead" of every
+// spacedock (task P8.SS1.SH1.T10: a scratch agent joined by `fleetctl agent join` showed as FleetCommand's lead).
 export function leadOf(project) {
   // A dispatched Commander works one Task for the supervisor; it never leads a team.
   const list = (project?.agents ?? []).filter((a) => !a?.commander && !a?.outside);
-  return (list.find((a) => a.lead === true) ?? list.find((a) => /lead|architect|coordinator/i.test(`${a.name} ${a.role ?? ""}`)) ?? list[0])?.name ?? null;
+  return (list.find((a) => a.lead === true) ?? list.find((a) => /lead|architect|coordinator/i.test(`${a.name} ${a.role ?? ""}`)))?.name ?? null;
 }
 // Agent names @mentioned in a text.
 export function mentionsOf(project, text) {
