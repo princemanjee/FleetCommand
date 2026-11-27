@@ -432,7 +432,11 @@ export class Palette {
         .when(!grouped && !f, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(e.group)))
         .when(Boolean(e.key) && !(on && canDrill), (el) => el.child(h_flex().flex_none().gap(2).children(keyParts(e.key).map(chip))))
         // Raycast-style hint: this row has more (→ actions / → options).
-        .when(canDrill && on, (el) => el.child(h_flex().flex_none().gap(4).items_center().text_size(T.text.xs).text_color(t.dim)
+        // A click on it drills in, as → does (task P8.SS1.SH1.T10: clicking "→ actions" opened the item instead).
+        .when(canDrill && on, (el) => el.child(h_flex().id(`hvpl-drill-${i}`).flex_none().gap(4).items_center().px(4).rounded(T.r.ctrl)
+          .text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => { cx.stop_propagation(); cx.spawn(async (cx) => this.drill(e, cx)); })
           .child(chip("→")).child(div().child(e.ref ? "actions" : e.inline ? "open" : "options"))))
         .when(canDrill && !on && !e.ref, (el) => el.child(iconEl("chevron-right", t.dim, 12))));
     });
