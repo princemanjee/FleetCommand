@@ -180,8 +180,12 @@ export class Workspace {
   confirmButton(t, id, label, onConfirm, opts = {}) {
     if (this.confirm === id) return button(t, `${id}-sure`, "Are you sure?", (e, cx) => { this.confirm = null; onConfirm(e, cx); }, { ...opts, danger: true });
     return button(t, id, label, (_e, cx) => {
+      // A second click that came after "Are you sure?" ran out arms it again and says so, never silently
+      // (task P8.SS1.SH1.T10: a slower second click on Delete Project did nothing and said nothing).
+      if (this.confirmGone?.id === id && Date.now() - this.confirmGone.at < 15000) toast(`Click ${label} again to confirm`, "The confirmation ran out after 3 seconds.", "info");
+      this.confirmGone = null;
       this.confirm = id; cx.notify();
-      cx.timer.after(3000, (cx) => { if (this.confirm === id) { this.confirm = null; cx.notify(); } });
+      cx.timer.after(3000, (cx) => { if (this.confirm === id) { this.confirm = null; this.confirmGone = { id, at: Date.now() }; cx.notify(); } });
     }, opts);
   }
   clipChange(cx, fn) {
