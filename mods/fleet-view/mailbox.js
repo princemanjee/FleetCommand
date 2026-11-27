@@ -204,8 +204,11 @@ function say(cx, it, text) {
     const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
     const r = await sayTo(it.slug, to, text, it.task);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
-    if (!r.ok) { toast("Message not sent", r.err, "error"); setDone(cx, it, false); }
+    if (!r.ok) { toast("Message not sent", r.err, "error"); if (it.kind !== "approval") setDone(cx, it, false); }
   });
+  // A reply answers a question, but an approval request waits for Approve or Reject: it stays open (task
+  // P8.SS1.SH1.T10: a reply moved a pending fleetctl ask to Done while the agent still waited on it).
+  if (it.kind === "approval") { S.replyId = null; toast(`Sent to ${it.from}`, "The request still waits for Approve or Reject.", "info"); cx.notify(); return; }
   setDone(cx, it, true);
 }
 // Approval requests: hp approve|reject <id> records the answer (the agent then re-runs with --approved <id>)
