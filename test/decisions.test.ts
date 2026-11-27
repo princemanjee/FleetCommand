@@ -447,3 +447,17 @@ describe("decisions: options, answers and the screen's logic", () => {
     }
   });
 });
+
+describe("a decision's id names its task (P1.SS2.SH1.T13)", () => {
+  test("two D1s of one spacedock read apart", async () => {
+    const m = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
+      ).href
+    );
+    expect(m.shortKey("P8.SS1.SH1.T34.D1")).toBe("T34·D1");
+    expect(m.shortKey("P8.SS1.SH1.T19.D1")).toBe("T19·D1");
+    expect(m.shortKey("D2")).toBe("D2");
+    expect(m.shortKey("blocked-task")).toBe("");
+  });
+});
