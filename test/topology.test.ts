@@ -160,6 +160,14 @@ describe("fleetctl topology", () => {
                 { "fleet.spacedock": "repo-a" },
                 "working",
               ),
+              // Another machine's terminal of a spacedock of the same name (terminal.list spans machines):
+              // it is that machine's, never a second Commander here (task P8.SS1.SH1.T10).
+              term(
+                "win/t71",
+                "commander",
+                { "fleet.spacedock": "repo-a" },
+                "working",
+              ),
             ],
           };
         if (method === "machine.list")
