@@ -19,6 +19,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, setC
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
+import { answeredLater } from "./counts.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
@@ -97,10 +98,10 @@ export class Chat {
     const k = e.key, m = e.modifiers ?? {};
     if (m.control || m.alt || m.platform || !KC(this).fh?.is_focused?.()) return;
     const list = this.visible();
-    const asks = list.map((x, i) => (x.type === "message" && x.from !== "ty" && x.to === "ty" ? i : -1)).filter((i) => i >= 0);
+    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && x.to === "ty" ? i : -1)).filter((i) => i >= 0);
     const cur = this.hoverMsg != null && asks.includes(this.hoverMsg) ? this.hoverMsg : asks.includes(this.selMsg) ? this.selMsg : null;
     const q = QUICK.find(([key]) => key === k);
-    if (q && cur != null) { const ev = list[cur]; this.sendTo(cx, ev.from, q[3], ev.task); }
+    if (q && cur != null) this.answerAsk(cx, list[cur], q[0], q[3]);
     else if ((k === "up" || k === "down") && asks.length) {
       const at = cur == null ? (k === "up" ? asks.length : -1) : asks.indexOf(cur);
       this.selMsg = asks[Math.max(0, Math.min(asks.length - 1, at + (k === "up" ? -1 : 1)))];
@@ -332,7 +333,9 @@ export class Chat {
 
   visible() {
     let list = this.events;
-    if (this.tab === "chat") list = list.filter((e) => e.type === "message" || e.type === "task");
+    // A fleetctl approval request (ledger approval.ask) is a question to you like any message (task P8.SS1.SH1.T10:
+    // the chat showed "No messages yet" over two asks, so its Approve / Reject never appeared).
+    if (this.tab === "chat") list = list.filter((e) => e.type === "message" || e.type === "task" || e.type === "approval");
     else if (this.tab === "commands") list = list.filter((e) => e.type === "tool");
     if (this.pair) { const [a, b] = this.pair; list = list.filter((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a)); }
     else if (this.filter) list = list.filter((e) => e.from === this.filter || e.to === this.filter);
@@ -407,7 +410,8 @@ export class Chat {
     const hovered = this.hoverMsg === i;
     const askedMe = !mine && e.to === "ty";
     // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
-    const answered = askedMe && list.slice(i + 1).some((x) => (x.from === "ty" && x.to === e.from) || (e.approvalId != null && x.answers === e.approvalId));
+    // Read against every event: the decision record is a system line the chat tab does not list (the Mailbox's rule).
+    const answered = askedMe && answeredLater(this.events, this.events.indexOf(e));
     const listKb = Boolean(KC(this).fh?.is_focused?.());
     const kbSel = listKb && this.selMsg === i && this.hoverMsg == null;
     // Key hints (A R W) while the row is hovered or keyboard-selected.
@@ -415,7 +419,7 @@ export class Chat {
     const quick = (id, label, color, text, key) => h_flex().id(id).h(22).pl(8).pr(hints ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()
       .border_1().border_color(t.border).text_color(color).text_size(T.text.xs).font_medium().hover((s) => s.bg(t.hover).border_color(t.input))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => this.sendTo(cx, e.from, text, e.task))
+      .on_click((_e, cx) => this.answerAsk(cx, e, key, text))
       .child(label).when(hints, (el) => el.child(kbd(t, key.toUpperCase())));
     return h_flex().id(`mp-c-${i}`).px(16).pt(grouped ? 2 : 10).gap(8).items_start().relative()
       .border_1().border_color(kbSel ? t.accent : clear)
@@ -486,6 +490,25 @@ export class Chat {
     });
   }
 
+  // A question to you, answered with one click or key. A fleetctl approval request is decided with
+  // `fleetctl approve|reject <id>`, as the Mailbox does (a message would leave it open); Wait, and any other
+  // question, goes to the asker as a message.
+  answerAsk(cx, e, key, text) {
+    if (e?.type === "approval" && e.approvalId != null && (key === "a" || key === "r")) {
+      const verb = key === "a" ? "approve" : "reject";
+      const p = this.project;
+      if (!p) return;
+      cx.spawn(async (cx) => {
+        const r = await hp([verb, String(e.approvalId)], { p: p.slug, as: "ty" });
+        if (!r.ok) toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error");
+        // The buttons go at once; the next read of the ledger brings the decision itself.
+        else this.events = [...this.events, { type: "system", from: "ty", to: "all", answers: e.approvalId, ts: new Date().toISOString(), text: `${verb === "approve" ? "Approved" : "Rejected"}: ${e.text}` }];
+        cx.notify();
+      });
+      return;
+    }
+    this.sendTo(cx, e.from, text, e.task);
+  }
   sendTo(cx, to, text, task) {
     if (!this.project) return;
     if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
