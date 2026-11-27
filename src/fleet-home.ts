@@ -18,35 +18,30 @@ import { sectorOf } from "./verify-sectors.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
 
+/** Names the folder that holds every repo (the fleet root), e.g. `W:\Code\Github`. */
+export const FLEET_ROOT_ENV = "FLEET_ROOT";
+
 export interface FleetHomeOptions {
   platform?: Platform;
   home?: string;
   env?: Record<string, string | undefined>;
   fleetHome?: string;
+  /** For tests: whether a path exists (default: the file system's answer). */
+  exists?: (path: string) => boolean;
 }
 
+/** The fleet home inside the FleetCommand repo, relative to the fleet root (task P8.SS1.SH1.T43). */
+export const REPO_FLEET_HOME = ["FleetCommand", ".fleet", "home"] as const;
+
 /**
- * Determine the fleet home location for the given platform and environment.
- * Can be overridden by the FLEET_HOME environment variable or opts.fleetHome. The
- * override is a real path on the machine we run on, so it is normalised with the
- * running platform; `platform` only selects the default convention:
- * - Windows: %LOCALAPPDATA%\FleetCommand (fallback ~/AppData/Local/FleetCommand)
- * - macOS: ~/Library/Application Support/FleetCommand
- * - Linux / other: ${XDG_DATA_HOME:-~/.local/share}/fleetcommand
+ * The fleet home's old place, outside every repo: %LOCALAPPDATA%\FleetCommand on Windows,
+ * ~/Library/Application Support/FleetCommand on macOS, ${XDG_DATA_HOME:-~/.local/share}/fleetcommand
+ * elsewhere. It is read only while it has not been moved (`fleetctl fleet move-home`).
  */
-export function getFleetHome(opts: FleetHomeOptions = {}): string {
+export function legacyFleetHome(opts: FleetHomeOptions = {}): string {
   const platform = opts.platform ?? (process.platform as Platform);
   const env = opts.env ?? process.env;
   const p = { platform, home: opts.home ?? homedir() };
-
-  const override = opts.fleetHome ?? env[FLEET_HOME_ENV];
-  if (override !== undefined && override.trim() !== "") {
-    return normalizePath(override, {
-      platform: process.platform as Platform,
-      home: p.home,
-    });
-  }
-
   if (platform === "win32") {
     const localAppData = env.LOCALAPPDATA;
     if (localAppData !== undefined && localAppData.trim() !== "") {
@@ -70,6 +65,84 @@ export function getFleetHome(opts: FleetHomeOptions = {}): string {
     return joinPath(p, normalizePath(xdgData, p), "fleetcommand");
   }
   return joinPath(p, p.home, ".local", "share", "fleetcommand");
+}
+
+/**
+ * The fleet root: the folder that holds the FleetCommand repo and every other one. The first of
+ * these that holds a `FleetCommand` git checkout: $FLEET_ROOT, `W:\Code\Github` (Windows),
+ * `~/Documents/GitHub`, and the projects folder the old fleet home's settings name. Null when
+ * none does.
+ */
+export function findFleetRoot(opts: FleetHomeOptions = {}): string | null {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const env = opts.env ?? process.env;
+  const p = { platform, home: opts.home ?? homedir() };
+  const exists = opts.exists ?? existsSync;
+  const candidates: string[] = [];
+  const named = env[FLEET_ROOT_ENV];
+  if (named !== undefined && named.trim() !== "") candidates.push(named);
+  if (platform === "win32") candidates.push("W:\\Code\\Github");
+  candidates.push(joinPath(p, p.home, "Documents", "GitHub"));
+  const legacySettings = joinPath(p, legacyFleetHome(opts), "settings.json");
+  if (exists(legacySettings)) {
+    try {
+      const root = (
+        JSON.parse(readFileSync(legacySettings, "utf8")) as {
+          projects_root?: unknown;
+        }
+      ).projects_root;
+      if (typeof root === "string" && root.trim() !== "") candidates.push(root);
+    } catch {
+      // unreadable: not a candidate
+    }
+  }
+  for (const c of candidates) {
+    const root = normalizePath(c, p);
+    if (exists(joinPath(p, root, "FleetCommand", ".git"))) return root;
+  }
+  return null;
+}
+
+/** `<fleet root>/FleetCommand/.fleet/home`, or null when no fleet root is found. */
+export function repoFleetHome(opts: FleetHomeOptions = {}): string | null {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const root = findFleetRoot(opts);
+  if (root === null) return null;
+  return joinPath(
+    { platform, home: opts.home ?? homedir() },
+    root,
+    ...REPO_FLEET_HOME,
+  );
+}
+
+/**
+ * Determine the fleet home location for the given platform and environment.
+ * Can be overridden by the FLEET_HOME environment variable or opts.fleetHome. The
+ * override is a real path on the machine we run on, so it is normalised with the
+ * running platform. Otherwise the fleet home lives in the FleetCommand repo,
+ * `<fleet root>/FleetCommand/.fleet/home` (ignored by git), so nothing FleetCommand
+ * keeps is outside the repos folder. The old place (`legacyFleetHome`) is used only while it
+ * holds a fleet and the repo one does not yet: until `fleetctl fleet move-home` has copied it.
+ * With no fleet root found, the old place is the fleet home.
+ */
+export function getFleetHome(opts: FleetHomeOptions = {}): string {
+  const env = opts.env ?? process.env;
+  const override = opts.fleetHome ?? env[FLEET_HOME_ENV];
+  if (override !== undefined && override.trim() !== "") {
+    return normalizePath(override, {
+      platform: process.platform as Platform,
+      home: opts.home ?? homedir(),
+    });
+  }
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home ?? homedir() };
+  const exists = opts.exists ?? existsSync;
+  const legacy = legacyFleetHome(opts);
+  const inRepo = repoFleetHome(opts);
+  if (inRepo === null) return legacy;
+  if (exists(joinPath(p, inRepo, "settings.json"))) return inRepo;
+  if (exists(joinPath(p, legacy, "settings.json"))) return legacy;
+  return inRepo;
 }
 
 export interface FleetSettings {

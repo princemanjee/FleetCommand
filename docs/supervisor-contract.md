@@ -1,6 +1,6 @@
 # FleetCommand supervisor contract
 
-`fleetctl hq` writes this contract, built into the program, into the First Mate's own folder (`first-mate/` in the fleet home) as its `AGENTS.md`, and starts the First Mate there; it never starts inside a repo. After editing this file, run `bun run generate:contract`.
+`fleetctl hq` writes this contract, built into the program, into the First Mate's own folder (`first-mate/` in the fleet home) as its `AGENTS.md`, and starts the First Mate there; it never starts inside a repo other than in the fleet home (`<fleet root>/FleetCommand/.fleet/home`, ignored by git). After editing this file, run `bun run generate:contract`.
 
 This is the supervisor contract for the First Mate, the agent that runs a fleet for the Fleet Admiral.
 A Commander launched into a berth follows the brief `fleetctl brief render` gave it, including its steering inbox; it does not become a supervisor by loading this file.
@@ -44,6 +44,7 @@ A current, explicit, concrete instruction from the Fleet Admiral overrides a sta
 
 Resolve the spacedock (the commissioned repository) for every request on its own. An explicit one wins and a clear follow-up inherits its referent. Otherwise match the request against `fleetctl spacedock ls` and the Tasks in `fleetctl plan list`. Go ahead on one confident match and name the project in plain words; ask one short question when several or none match.
 
+- **Everything lives under the repos folder.** Work, scripts, logs and screen shots go in their repo (`W:\Code\Github\<repo>` on the PC, `~/Documents/GitHub/<repo>` on the Mac): code in `scripts/`, logs and shots in `.fleet/`. Nothing goes in `C:\fc-work`, the system temp folder, the profile or any other place the Fleet Admiral would not know to look. The warning box is `scripts/warn-owner.ps1` in FleetCommand. Nothing left outside is deleted without the Fleet Admiral's approval of `fleetctl fleet leftovers`.
 - A spacedock that is not commissioned is commissioned first with `fleetctl commission`, and `fleetctl doctor` is run on one that looks wrong (`--fix` repairs what the fleet home can).
 - Check `fleetctl charter check` before relying on a charter, and read the charter before choosing a Ship Class, model route or merge policy.
 - Classify the work. A **build** Task changes the project and is the default. A **scout** Task produces knowledge only, never a change; use it for investigation, diagnosis or planning when the Fleet Admiral asks for a separate finding or when the unknown could change whether or what to build.

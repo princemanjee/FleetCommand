@@ -15,6 +15,7 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
 import {
@@ -26,7 +27,7 @@ import {
 import { getVersion } from "./version.ts";
 
 export const FLEET_USAGE =
-  "Usage: fleetctl fleet ls [--json] | fleet home [--json] | fleet root [<folder> | --clear] [--json]";
+  "Usage: fleetctl fleet ls [--json] | fleet home [--json] | fleet root [<folder> | --clear] [--json] | fleet move-home [--dry-run] [--json] | fleet leftovers [--json]";
 export const FLEET_FLAG_USAGE =
   "Usage: fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]";
 
@@ -143,6 +144,8 @@ export async function runFleetCommand(
     return 0;
   }
   if (args[0] === "root") return runFleetRoot(args.slice(1), o);
+  if (args[0] === "move-home") return runMoveHome(args.slice(1), o);
+  if (args[0] === "leftovers") return runLeftovers(args.slice(1), o);
   if (args[0] !== "ls" || args.slice(1).some((a) => a !== "--json")) {
     o.err(FLEET_USAGE);
     return 1;
