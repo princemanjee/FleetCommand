@@ -322,7 +322,12 @@ export async function gatherLocalFleet(
   let terminals: RawTerminal[] = [];
   if (client !== null) {
     const r = await client.call("terminal.list", {});
-    terminals = r.terminals as unknown as RawTerminal[];
+    // `terminal.list` also returns every connected machine's terminals, addressed `machine/t7`. Only this
+    // machine's belong to this fleet (task P8.SS1.SH1.T10: the Mac's topology listed the PC's Commander
+    // `prince-desktop/t71` under its own FleetCommand, as a second Commander).
+    terminals = (r.terminals as unknown as RawTerminal[]).filter(
+      (t) => typeof t?.address === "string" && !t.address.includes("/"),
+    );
   }
   return buildFleet(
     "local",
