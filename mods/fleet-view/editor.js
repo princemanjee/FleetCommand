@@ -1,4 +1,5 @@
-// VM "Editor" tab: an IDE-style Neovim running on this PC (nvim/init.lua: file tree, fuzzy finder,
+// VM "Editor" tab. The editor is picked per machine in Settings (editorpick.js, task P8.SS1.SH1.T32): a terminal
+// editor runs in this pane, an app editor (VS Code, Cursor…) as its own window. The default, where it is installed, is an IDE-style Neovim running on this PC (nvim/init.lua: file tree, fuzzy finder,
 // git signs, start screen) that edits the machine's files over SSH (nothing is installed on the machine).
 // Above it a slim IDE header shows breadcrumbs of where the editor is, the git branch, and
 // Files · Search · Commands · Terminal buttons. The Terminal toggle opens the machine's SSH shell under it.
@@ -11,9 +12,10 @@ import { div, svg } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
 import * as fs from "fs/promises";
+import { savedEditor } from "./editorpick.js";
 import {
   MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
-  loadMachines,
+  loadMachines, openSettings,
 } from "./lib.js";
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, "-");
@@ -200,23 +202,74 @@ export async function openPlainEditor(c, vm) {
       return;
     }
   }
-  const prog = [rep.found.path, ...(rep.found.args ?? [])];
+  await startInPane(c, vm, rep.found.name, [rep.found.path, ...(rep.found.args ?? [])], rep.where, "auto");
+}
+
+// Runs a terminal editor in the editor's pane: on the machine (its own shell over SSH or Herdr), here, or in the demo workspace.
+async function startInPane(c, vm, name, prog, whereLabel, key) {
   const where = c.demo ? ["--cwd", String(c.root), "--"] : c.local ? ["--cwd", String(home()), "--"] : c.herdrOn ? ["--on", c.herdrOn, "--"] : ["--", "ssh", "-t", c.host];
   await hc(["rm", c.name]).catch(() => {});
   const started = await hc(["run", "--bg", "--json", "--name", c.name, "--no-parent", "--outlive-parent", ...where, ...prog]).catch((e) => ({ stdout: "", stderr: String(e) }));
   const t = parseJson(started.stdout);
-  if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: `Could not start ${rep.found.name} on ${rep.where}: ${(started.stderr || "no terminal was opened").trim()}` }); return; }
-  setShared("mp.vmterm", { vm, state: "live", editor: true, plain: rep.found.name, address: t.address, at: Date.now() });
+  if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, at: Date.now(), err: `Could not start ${name} on ${whereLabel}: ${(started.stderr || "no terminal was opened").trim()}` }); return; }
+  STARTED.set(vm, { key, plain: name });
+  setShared("mp.vmterm", { vm, state: "live", editor: true, plain: name, address: t.address, at: Date.now() });
   const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
   await blocks(vm, { terminal: t.address }, sh);
   run("pane.focus", { terminal: t.address });
 }
 
-export async function openEditor(vm) {
+// ------------------------------------------------------------ the editor picked in Settings (task P8.SS1.SH1.T32)
+// What runs in a machine's editor pane, so a new pick in Settings replaces it: vm -> { key, plain?, gui? }.
+const STARTED = new Map();
+export const pickKey = (choice) => (choice ? JSON.stringify(choice.command ? { command: choice.command, kind: choice.kind } : { id: choice.id }) : "auto");
+
+// A pick other than Neovim: fleetctl says what to start (and starts an app editor itself, as its own window).
+export async function openChosenEditor(c, vm, key) {
+  const ssh = c.demo || c.local ? [] : ["--ssh", String(c.host)];
+  const r = await execFleetctl(["screen", "editor", "open", vm, ...ssh], { timeout: 90000 }).catch((e) => ({ stdout: "", stderr: String(e?.message ?? e) }));
+  const plan = parseJson(r.stdout);
+  if (!plan) {
+    setShared("mp.vmterm", { vm, state: "error", editor: true, pick: true, at: Date.now(), err: `Could not open the chosen editor: ${(r.stderr || r.stdout || "no answer").trim().split(/\r?\n/)[0]}` });
+    return;
+  }
+  if (plan.action === "none") { setShared("mp.vmterm", { vm, state: "error", editor: true, pick: true, at: Date.now(), err: plan.message }); return; }
+  if (plan.action === "gui") {
+    if (plan.launched === false) { setShared("mp.vmterm", { vm, state: "error", editor: true, pick: true, at: Date.now(), err: `Could not start ${plan.name}: ${plan.error ?? "it did not start"}` }); return; }
+    await hc(["rm", c.name]).catch(() => {});
+    STARTED.set(vm, { key, plain: plan.name, gui: true });
+    setShared("mp.vmterm", { vm, state: "gui", editor: true, plain: plan.name, at: Date.now() });
+    const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
+    await blocks(vm, { mod: MOD, props: { role: "vmterm-empty" } }, sh);
+    return;
+  }
+  if (c.demo) {
+    try { await ensureDemoWorkspace(c, await findTools()); } catch (e) {
+      setShared("mp.vmterm", { vm, state: "error", editor: true, err: `Could not create the demo workspace: ${e?.message ?? e}`, at: Date.now() });
+      return;
+    }
+  }
+  await startInPane(c, vm, plan.name, plan.argv ?? [], plan.where ?? vm, key);
+}
+
+// again: start an app editor once more (its window was closed); otherwise the tab shows what already runs.
+export async function openEditor(vm, { again = false } = {}) {
   const c = ctxFor(vm);
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
   showCenter("mp-vmterm");
+  const choice = await savedEditor(vm).catch(() => null);
+  const key = pickKey(choice);
+  const was = STARTED.get(vm);
+  // An app editor already opened for this pick: show it, do not open another window.
+  if (!again && was?.gui && was.key === key) {
+    setShared("mp.vmterm", { vm, state: "gui", editor: true, plain: was.plain, at: Date.now() });
+    const sh = termOpen(vm) ? await ensureShell(c) : null;
+    await blocks(vm, { mod: MOD, props: { role: "vmterm-empty" } }, sh);
+    return;
+  }
   let t = await liveTerm(c.name);
+  // The pane holds the editor of an earlier pick: the new pick replaces it.
+  if (t && (was?.key ?? "auto") !== key) { await hc(["rm", c.name]).catch(() => {}); t = null; }
   if (!t) {
     setShared("mp.vmterm", { vm, state: "connecting", editor: true, at: Date.now(),
       label: c.demo ? `Preparing the demo workspace for ${vm}…` : `Opening the editor on ${vm}…` });
@@ -229,7 +282,12 @@ export async function openEditor(vm) {
         return;
       }
     }
+    if (choice && choice.id !== "neovim") { await openChosenEditor(c, vm, key); return; }
     const tools = await findTools();
+    if (!tools.nvim && choice) {
+      setShared("mp.vmterm", { vm, state: "error", editor: true, install: true, pick: true, at: Date.now(), err: `Neovim is chosen for ${vm} in Settings but is not installed on this computer.` });
+      return;
+    }
     if (!tools.nvim) { await openPlainEditor(c, vm); return; }
     if (c.demo) {
       try { await ensureDemoWorkspace(c, tools); } catch (e) {
@@ -254,7 +312,9 @@ export async function openEditor(vm) {
     t = parseJson(r.stdout);
     if (!t?.address) { setShared("mp.vmterm", { vm, state: "error", editor: true, err: (r.stderr || "Could not start Neovim").trim(), at: Date.now() }); return; }
   }
-  setShared("mp.vmterm", { vm, state: "live", editor: true, address: t.address, at: Date.now() });
+  const plain = STARTED.get(vm)?.key === key ? STARTED.get(vm)?.plain : undefined;
+  if (!plain) STARTED.set(vm, { key });
+  setShared("mp.vmterm", { vm, state: "live", editor: true, ...(plain ? { plain } : {}), address: t.address, at: Date.now() });
   const sh = termOpen(vm) ? await ensureShell(ctxFor(vm)) : null;
   await blocks(vm, { terminal: t.address }, sh);
   run("pane.focus", { terminal: t.address });
@@ -467,6 +527,9 @@ export class EditorBar {
     if (this.light !== undefined && this.light !== light) sendKeys(vm, `<Cmd>set background=${light ? "light" : "dark"}<CR>`);
     this.light = light;
     const on = termOpen(vm);
+    // Another editor than Neovim (picked in Settings, or the plain fallback): the Neovim buttons do not apply.
+    const st = shared("mp.vmterm") ?? {};
+    const other = st.vm === vm && Boolean(st.plain);
     const accentBg = `${String(t.accent).slice(0, 7)}22`;
     const items = [];
     const focusRing = (el, idx) => el.when(this.sel === idx && Boolean(this.fh?.is_focused()), (e) => e.border_1().border_color(t.accent));
@@ -520,14 +583,16 @@ export class EditorBar {
       .when(Boolean(this.branch), (el) => el.child(h_flex().flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
         .text_size(T.text.xs).text_color(t.muted).bg(t.raised).border_1().border_color(t.border).tooltip("Git branch")
         .child(svg(icon("git-branch")).size(T.icon.sm).text_color(t.accent)).child(this.branch)))
-      .when(Boolean(this.setup && !this.ready), (el) => el.child(h_flex().flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
+      .when(other, (el) => el.child(btn("mp-ed-which", "settings", st.plain, () => openSettings(), { tip: `${st.plain} is the editor here · change it in Settings` })))
+      .when(Boolean(!other && this.setup && !this.ready), (el) => el.child(h_flex().flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
         .text_size(T.text.xs).text_color(t.muted).bg(t.raised).border_1().border_color(t.border).tooltip("First start: downloading the editor plugins (about 30 s). The editor continues by itself.")
         .child(svg(icon("loader")).size(T.icon.sm).text_color(t.accent).loop("opacity", { from: 0.35, to: 1, period: 1000 }))
         .child("Setting up editor plugins…")))
-      .when(this.rg === false, (el) => el.child(btn("mp-ed-rg", "plus", "ripgrep", () => installRipgrep(vm), { tip: "Install ripgrep for fast Ctrl+P and project search" })))
-      .child(btn("mp-ed-files", "sidebar", "Files", () => editorAction(vm, "HvAction('tree')"), { tip: "Toggle the file tree (Ctrl+B) · Ctrl+P finds a file" }))
-      .child(btn("mp-ed-search", "search", "Search", () => editorAction(vm, "HvAction('grep')"), { tip: "Search in all files (Ctrl+Alt+F) · Ctrl+F finds in the file" }))
-      .child(btn("mp-ed-cmds", "list", "Commands", () => editorAction(vm, "HvAction('commands')"), { tip: "All editor commands: git, code, replace, go to line… (Ctrl+Alt+P)" }))
+      .when(!other && this.rg === false, (el) => el.child(btn("mp-ed-rg", "plus", "ripgrep", () => installRipgrep(vm), { tip: "Install ripgrep for fast Ctrl+P and project search" })))
+      .when(!other, (el) => el
+        .child(btn("mp-ed-files", "sidebar", "Files", () => editorAction(vm, "HvAction('tree')"), { tip: "Toggle the file tree (Ctrl+B) · Ctrl+P finds a file" }))
+        .child(btn("mp-ed-search", "search", "Search", () => editorAction(vm, "HvAction('grep')"), { tip: "Search in all files (Ctrl+Alt+F) · Ctrl+F finds in the file" }))
+        .child(btn("mp-ed-cmds", "list", "Commands", () => editorAction(vm, "HvAction('commands')"), { tip: "All editor commands: git, code, replace, go to line… (Ctrl+Alt+P)" })))
       .child(btn("mp-ed-term", "terminal", "Terminal", () => toggleTerminal(vm), { active: on, tip: on ? "Hide the terminal (Ctrl+`)" : c.demo ? "Show a shell in the workspace (Ctrl+`)" : "Show the machine's shell (Ctrl+`)" }));
     this.items = items;
     if (this.sel >= items.length) this.sel = items.length - 1;

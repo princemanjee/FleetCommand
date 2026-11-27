@@ -267,6 +267,13 @@ function spec(p, data) {
         { key: "preview", label: "Preview", type: "import", optional: true },
       ],
     };
+    case "editor-custom": return {
+      title: `Editor · ${p.machine}`, submit: "Save", icon: "file-text",
+      fields: [
+        { key: "command", label: "Command", ph: "code -n", value: p.command ?? "" },
+        { key: "kind", label: "Opens", type: "choice", value: p.editorKind ?? "terminal", choices: [["terminal", "In a terminal pane"], ["gui", "As its own app"]] },
+      ],
+    };
     case "vm-edit": return {
       title: `Edit Machine · ${p.machine}`, submit: "Save",
       fields: [
@@ -755,6 +762,12 @@ export class Form {
         if (r.out.includes("needs-trust")) installKey(real);
         else { toast(`Machine ${real} is ready`, "Key-based login works.", "success"); if (!slug) openVm(real); }
         return null;
+      }
+      case "editor-custom": {
+        const command = s("command");
+        if (!command) return "Type the command that starts the editor.";
+        const ok = await (await import("./editorpick.js")).chooseEditor(p.machine, { command, kind: v.kind === "gui" ? "gui" : "terminal" });
+        return ok ? null : "Could not save the editor.";
       }
       case "vm-edit": {
         const r = await hp(["vm", "set", p.machine], { host: s("host"), port: s("port"), user: s("user"), desc: s("desc") });

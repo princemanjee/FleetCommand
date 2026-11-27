@@ -182,7 +182,7 @@ export function localHost(
 // each is checked to be plain before it is sent.
 const REMOTE_SCRIPT =
   'PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; export PATH; ' +
-  'printf "ENV VISUAL %s\\n" "$VISUAL"; printf "ENV EDITOR %s\\n" "$EDITOR"; ' +
+  'printf "ENV VISUAL %s\\n" "$VISUAL"; printf "ENV EDITOR %s\\n" "$EDITOR"; printf "ENV HOME %s\\n" "$HOME"; ' +
   'for n in "$@"; do p=$(command -v "$n" 2>/dev/null); ' +
   'if [ -n "$p" ] && [ -x "$p" ] && [ ! -d "$p" ]; then printf "FOUND %s\\t%s\\n" "$n" "$p"; fi; done';
 const PLAIN = /^[A-Za-z0-9._+/~-]+$/;

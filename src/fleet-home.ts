@@ -6,8 +6,8 @@
 import {
   existsSync,
   mkdirSync,
-  realpathSync,
   readFileSync,
+  realpathSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -88,6 +88,11 @@ export interface FleetSettings {
   bridge_colors?: "none" | "nightdrive" | "lcars";
   /** The text editor the Editor page starts, e.g. "nvim" or "code -w"; unset = $VISUAL, $EDITOR, then what is installed. */
   editor?: string;
+  /** The editor each machine's Editor tab opens (task P8.SS1.SH1.T32; src/editor-choice.ts): a known editor or a command. */
+  editors?: Record<
+    string,
+    { id: string } | { command: string; kind: "terminal" | "gui" }
+  >;
   /**
    * This machine's projects folder (`fleetctl fleet root`): a folder under it is shown as
    * `~/<rest>` on every machine; see src/portable-path.ts.
@@ -121,6 +126,22 @@ export function defaultFleetSettings(
   };
 }
 
+function cleanEditors(raw: object): NonNullable<FleetSettings["editors"]> {
+  const out: NonNullable<FleetSettings["editors"]> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (!v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    if (typeof o.id === "string" && o.id) out[k] = { id: o.id };
+    else if (
+      typeof o.command === "string" &&
+      o.command.trim() &&
+      (o.kind === "terminal" || o.kind === "gui")
+    )
+      out[k] = { command: o.command, kind: o.kind };
+  }
+  return out;
+}
+
 export function readFleetSettings(homeDir: string): FleetSettings | null {
   const p = { platform: process.platform as Platform };
   const file = joinPath(p, homeDir, "settings.json");
@@ -148,6 +169,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
         : { memory_alpha: parsed.memory_alpha }),
       ...(typeof parsed.editor === "string" && parsed.editor.trim() !== ""
         ? { editor: parsed.editor.trim() }
+        : {}),
+      ...(parsed.editors && typeof parsed.editors === "object"
+        ? { editors: cleanEditors(parsed.editors) }
         : {}),
       ...(parsed.bridge_colors === "none" ||
       parsed.bridge_colors === "nightdrive" ||
