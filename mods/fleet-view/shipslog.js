@@ -1,7 +1,8 @@
 // Ship's Log: one screen of the conversation between agents, by rank, where the owner reads it and answers.
 // The left column is the rank tree of the agents that have spoken (Fleet Admiral > First Mate > Captain >
 // Commander > Fighter; a rank with nobody in it is left out). The right side is the conversation of the
-// selected agent: its reports up, the messages it sent and was sent, and the orders it was given, oldest first.
+// selected agent: its reports up, the messages it sent and was sent, and the orders it was given, newest first
+// (P1.SS2.SH1.T11), with the reply field above them.
 // The Fleet Admiral row is the whole log. What you type goes to the selected agent (on the Fleet Admiral row,
 // to whoever wrote to you last): `fleetctl shipslog send <to> <text>` records it, puts it in the agent's inbox
 // and types it into its terminal. The data is `fleetctl shipslog --json` (src/ships-log.ts); nothing is kept here.
@@ -169,7 +170,7 @@ function treeColumn(t) {
 function line(t, e, i) {
   const mine = e.from === OWNER;
   const waiting = waitingOnOwner(S.log).some((w) => w.id === e.id);
-  return v_flex().id(`mp-sl-l-${i}`).px(16).py(6).gap(2).border_t_1().border_color(t.border)
+  return v_flex().id(`mp-sl-l-${i}`).px(16).py(6).gap(2).border_b_1().border_color(t.border)
     .child(h_flex().gap(6).items_center()
       .child(div().text_size(T.text.xs).font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "You" : e.from))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(`${KIND_WORD[e.kind] ?? "to"} ${e.to === OWNER ? "you" : e.to}`))
@@ -182,31 +183,32 @@ function line(t, e, i) {
 }
 
 function conversationColumn(t, cx) {
-  const lines = conversation(S.log, S.selected).slice(-SHOW);
+  // Newest first, so the newest line is at the top under the reply field (P1.SS2.SH1.T11: the brief's "newest
+  // first"; before, the oldest line was at the top and each conversation opened scrolled to the bottom).
+  const lines = conversation(S.log, S.selected).slice(-SHOW).reverse();
   const to = replyTarget(S.log, S.selected);
-  // Oldest first, so the newest line is at the bottom: open each conversation scrolled to it.
-  const key = `${S.selected}:${lines.length}:${lines.at(-1)?.id ?? ""}`;
+  // A conversation opened, or a new line arrived: back to the top, where the newest line is.
+  const key = `${S.selected}:${lines.length}:${lines[0]?.id ?? ""}`;
   if (S.scroll && lines.length && S.shown !== key) {
     S.shown = key;
-    const last = lines.length - 1;
-    cx.timer.after(1, (cx) => { try { S.scroll.scroll_to_item(last); } catch {} cx.notify(); }); // not during render
+    cx.timer.after(1, (cx) => { try { S.scroll.scroll_to_item(0); } catch {} cx.notify(); }); // not during render
   }
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .child(h_flex().flex_none().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
       .child(div().text_size(T.text.sm).font_semibold().child(S.selected === OWNER ? "Everything in the fleet" : S.selected))
       .child(div().flex_1())
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}`)))
-    .child(scrollY("mp-sl-lines", v_flex().when(Boolean(S.scroll), (el) => el.track_scroll(S.scroll))
-      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
-      .children(lines.map((e, i) => line(t, e, i)))))
-    .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_t_1().border_color(t.border)
+      .child(div().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}, newest first`)))
+    .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_b_1().border_color(t.border)
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`→ ${to}`))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         // The center view focuses itself on mouse down; without this the click never gave the field focus and the
         // letters typed ran as the view's shortcuts (task P8.SS1.SH1.T36, seen in his window).
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(S.input ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
-      .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })));
+      .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
+    .child(scrollY("mp-sl-lines", v_flex().when(Boolean(S.scroll), (el) => el.track_scroll(S.scroll))
+      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
+      .children(lines.map((e, i) => line(t, e, i)))));
 }
 
 export function shipslogView(ws, t, cx) {
