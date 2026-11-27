@@ -394,6 +394,26 @@ if has_lazy then
       not_loaded = "-", plugin = "", runtime = "", require = "", source = "", start = "", task = "> ", list = { "*", "-", "+", "-" } } },
     change_detection = { enabled = false }, rocks = { enabled = false }, checker = { enabled = false },
     performance = { rtp = { reset = false, disabled_plugins = { "gzip", "tarPlugin", "tohtml", "tutor", "zipPlugin" } } } })
+  -- oil.nvim's SSH browsing waits for a line that is exactly "===READY===". On Windows ssh runs in ConPTY, which
+  -- first writes its own terminal codes with no newline, so the marker arrived as "<codes>===READY===" and never
+  -- matched: a Mac's Editor tab stayed empty and Files said "Loading" forever (task P8.SS1.SH1.T10, seen in the
+  -- owner's window and proven by logging oil's lines). The codes are stripped from what oil collects before it reads it.
+  if vim.fn.has("win32") == 1 then
+    local function patch_oil_ssh()
+      local ok, C = pcall(require, "oil.adapters.ssh.connection")
+      if not ok or type(C) ~= "table" or C._fv_conpty or type(C._handle_output) ~= "function" then return end
+      local handle = C._handle_output
+      C._handle_output = function(self, start_i)
+        for i, l in ipairs(self._stdout or {}) do
+          if l:find("\27", 1, true) then self._stdout[i] = (l:gsub("\27%][^\7]*\7", ""):gsub("\27%[[%d;?]*[%a@]", "")) end
+        end
+        return handle(self, start_i)
+      end
+      C._fv_conpty = true
+    end
+    patch_oil_ssh()
+    vim.api.nvim_create_autocmd("User", { pattern = "LazyLoad", callback = function(ev) if ev.data == "oil.nvim" then patch_oil_ssh() end end })
+  end
   vim.api.nvim_create_autocmd("ColorScheme", { callback = function()
     if package.loaded.lualine then require("lualine").setup(lualine_opts()) end
   end })
