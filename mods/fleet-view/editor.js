@@ -533,7 +533,10 @@ export class EditorBar {
 
   startEdit(cx) {
     this.editing = true;
-    this.input.set_value(this.path && this.path !== ctxFor(this.vm).root ? this.path : "");
+    // What the bar shows: an app editor's path, never Neovim's last one (it filled in a stale oil-ssh path).
+    const st = shared("mp.vmterm") ?? {};
+    const shown = st.vm === this.vm && st.plain && st.state === "gui" ? (st.path ?? "") : this.path;
+    this.input.set_value(shown && shown !== ctxFor(this.vm).root ? String(shown) : "");
     cx.spawn(async () => { try { this.input.focus(); } catch {} });
     cx.notify();
   }

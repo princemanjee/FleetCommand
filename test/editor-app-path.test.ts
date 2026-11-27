@@ -96,4 +96,9 @@ describe("FleetView passes the folder and shows it in the path bar (T10)", () =>
       "if (was?.gui) { await openChosenEditor(ctxFor(vm), vm, was.key, String(path)); return; }",
     );
   });
+  it("typing in the bar starts from what it shows, not Neovim's last path", () => {
+    expect(src).toContain(
+      'const shown = st.vm === this.vm && st.plain && st.state === "gui" ? (st.path ?? "") : this.path;',
+    );
+  });
 });
