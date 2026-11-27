@@ -75,7 +75,7 @@ export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
     try { msInput(this); } catch {} // the Machines search field, same reason
-    try { shipslogInput(); } catch {} // the Ship's Log reply field, same reason
+    try { shipslogInput(); } catch {} // the Ship's Log reply field and scroll handle, same reason
     this.project = null;
     this.events = [];
     this.machines = [];
@@ -258,7 +258,11 @@ export class Workspace {
       })
       // The agent map fills the center edge to edge (no page scroll, no gutter).
       .when(Boolean(fleetctlBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(fleetctlBanner(t))))
-      .child(v.kind === "map" ? body : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
+      // The Ship's Log fills the center too, with a gutter: its columns scroll on their own and its reply field
+      // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
+      .child(v.kind === "map" ? body
+        : v.kind === "shipslog" ? v_flex().flex_1().min_h(0).px(24).pt(16).pb(24).child(body)
+        : scrollY("mp-view-scroll", v_flex().px(24).pt(16).pb(24).gap(16).child(body)));
   }
 
   // ------------------------------------------------------------ keyboard

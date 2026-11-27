@@ -7,11 +7,11 @@
 // and types it into its terminal. The data is `fleetctl shipslog --json` (src/ships-log.ts); nothing is kept here.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
-  OK, WARN, INFO, BAD, currentSlug, cachedSpacedock,
+  OK, WARN, INFO, BAD, currentSlug, cachedSpacedock, scrollY,
 } from "./lib.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 
@@ -72,7 +72,7 @@ export function sendCall(sd, to, text) {
 
 // ------------------------------------------------------------ the screen
 
-const S = { sd: null, log: { nodes: [], entries: [] }, selected: OWNER, input: null, loading: false, at: 0, failed: null, sending: false };
+const S = { sd: null, log: { nodes: [], entries: [] }, selected: OWNER, input: null, scroll: null, shown: null, loading: false, at: 0, failed: null, sending: false };
 const now = () => Date.now();
 
 // The spacedock whose log is shown: the open project, else the first real one on this fleet.
@@ -114,6 +114,7 @@ function refresh(cx) {
 // The reply field. Made in Workspace.init, never during render: InputState.new throws there, and the screen
 // stayed on its loading skeleton with "InputState.new(...) cannot run during render" (task P8.SS1.SH1.T36).
 export function shipslogInput() {
+  if (!S.scroll) { try { S.scroll = ScrollHandle.new(); } catch {} }
   if (!S.input) {
     S.input = InputState.new({ placeholder: "Reply…" });
     S.input.on("submit", (_e, cx) => sendReply(cx));
@@ -147,9 +148,9 @@ const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", 
 
 function treeColumn(t) {
   const rows = treeRows(S.log.nodes);
-  return v_flex().flex_none().w(260).gap(2).p(8).border_r_1().border_color(t.border)
-    .child(div().px(8).pb(6).text_size(T.text.xs).text_color(t.dim).child("Chain of command"))
-    .children(rows.map((r) => {
+  return v_flex().flex_none().w(260).h_full().min_h(0).border_r_1().border_color(t.border)
+    .child(div().flex_none().px(16).pt(8).pb(6).text_size(T.text.xs).text_color(t.dim).child("Chain of command"))
+    .child(scrollY("mp-sl-tree", v_flex().gap(2).px(8).pb(8).children(rows.map((r) => {
       const on = S.selected === r.id;
       const live = r.id === OWNER || r.id === FIRST_MATE ? null : S.sd?.agents ? liveAgent(S.sd, r.id) : null;
       return h_flex().id(`mp-sl-n-${r.id}`).h(T.h.rowDense).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
@@ -162,7 +163,7 @@ function treeColumn(t) {
           .child(div().truncate().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(r.id === OWNER ? "Fleet Admiral (all)" : r.id))
           .child(div().truncate().text_size(T.text.xs).text_color(RANK_COLOR[r.rank] ?? t.dim).child(r.label)))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(r.count)));
-    }));
+    }))));
 }
 
 function line(t, e, i) {
@@ -180,17 +181,25 @@ function line(t, e, i) {
     .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(e.text));
 }
 
-function conversationColumn(t) {
+function conversationColumn(t, cx) {
   const lines = conversation(S.log, S.selected).slice(-SHOW);
   const to = replyTarget(S.log, S.selected);
-  return v_flex().flex_1().min_w(0)
-    .child(h_flex().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
+  // Oldest first, so the newest line is at the bottom: open each conversation scrolled to it.
+  const key = `${S.selected}:${lines.length}:${lines.at(-1)?.id ?? ""}`;
+  if (S.scroll && lines.length && S.shown !== key) {
+    S.shown = key;
+    const last = lines.length - 1;
+    cx.timer.after(1, (cx) => { try { S.scroll.scroll_to_item(last); } catch {} cx.notify(); }); // not during render
+  }
+  return v_flex().flex_1().min_w(0).h_full().min_h(0)
+    .child(h_flex().flex_none().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
       .child(div().text_size(T.text.sm).font_semibold().child(S.selected === OWNER ? "Everything in the fleet" : S.selected))
       .child(div().flex_1())
       .child(div().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}`)))
-    .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
-    .children(lines.map((e, i) => line(t, e, i)))
-    .child(h_flex().px(12).py(8).gap(6).items_center().border_t_1().border_color(t.border)
+    .child(scrollY("mp-sl-lines", v_flex().when(Boolean(S.scroll), (el) => el.track_scroll(S.scroll))
+      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
+      .children(lines.map((e, i) => line(t, e, i)))))
+    .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_t_1().border_color(t.border)
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`→ ${to}`))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         .child(S.input ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
@@ -204,7 +213,8 @@ export function shipslogView(ws, t, cx) {
   if (S.failed && !S.log.entries.length)
     return card(t, "mp-sl").child(emptyLine(t, "mp-sl-fail", `The log could not be read: ${S.failed}`));
   if (!S.at) return card(t, "mp-sl").child(skeleton(t, 6));
-  return card(t, "mp-sl").overflow_hidden().child(h_flex().items_start().child(treeColumn(t)).child(conversationColumn(t)));
+  return card(t, "mp-sl").flex_1().min_h(0).overflow_hidden()
+    .child(h_flex().flex_1().min_h(0).items_start().child(treeColumn(t)).child(conversationColumn(t, cx)));
 }
 
 // Demo mode: a small conversation so the screen can be tried (nothing is sent).
