@@ -421,6 +421,15 @@ end })
 -- ------------------------------------------------------------ diagnostics + LSP (when on)
 vim.diagnostic.config({ severity_sort = true, float = { border = "rounded" }, virtual_text = { prefix = "●", spacing = 2 },
   signs = { text = { [vim.diagnostic.severity.ERROR] = "E", [vim.diagnostic.severity.WARN] = "W", [vim.diagnostic.severity.INFO] = "I", [vim.diagnostic.severity.HINT] = "H" } } })
+-- lazy.nvim writes its install progress ("checkout", "already up to date") as diagnostics on its own window's buffer.
+-- The start below closes that window, the buffer goes, the diagnostics stay, and the file tree (Snacks explorer reads
+-- every diagnostic's buffer name) failed with "Invalid buffer id" on every open (task P8.SS1.SH1.T10, Neovim 0.12).
+-- Diagnostics on a buffer that no longer exists are dropped before the tree opens.
+local function drop_dead_diagnostics()
+  for _, d in ipairs(vim.diagnostic.get()) do
+    if d.bufnr and not vim.api.nvim_buf_is_valid(d.bufnr) then pcall(vim.diagnostic.reset, d.namespace, d.bufnr) end
+  end
+end
 vim.api.nvim_create_autocmd("LspAttach", { callback = function(ev)
   local client = vim.lsp.get_client_by_id(ev.data.client_id)
   local ok, sup = pcall(function() return client and client:supports_method("textDocument/completion") end)
@@ -479,7 +488,7 @@ local function tree_toggle()
   if is_local then
     if not has_snacks then return vim.cmd("Lexplore") end
     local open = Snacks.picker.get({ source = "explorer" })
-    if #open > 0 then for _, p in ipairs(open) do p:close() end else Snacks.explorer() end
+    if #open > 0 then for _, p in ipairs(open) do p:close() end else drop_dead_diagnostics(); Snacks.explorer() end
     return
   end
   -- Remote: oil in a left sidebar.
@@ -567,6 +576,7 @@ function _G.HvOpen(path)
       vim.cmd.cd(vim.fn.fnameescape(full))
       if has_snacks then
         for _, p in ipairs(Snacks.picker.get({ source = "explorer" })) do p:close() end
+        drop_dead_diagnostics()
         Snacks.explorer({ cwd = full })
       else vim.cmd("Lexplore " .. vim.fn.fnameescape(full)) end
       save_state((slash(full):gsub("/$", "")), true)
@@ -1028,6 +1038,7 @@ vim.api.nvim_create_autocmd("VimEnter", { once = true, callback = function()
           if vim.bo[buf].filetype ~= "snacks_dashboard" and vim.api.nvim_buf_get_name(buf) == "" and vim.bo[buf].buftype == "" then
             pcall(Snacks.dashboard, { buf = buf, win = vim.api.nvim_get_current_win() })
           end
+          drop_dead_diagnostics()
           Snacks.explorer()
           vim.defer_fn(function() local w = main_win(); if w then vim.api.nvim_set_current_win(w) end end, 80)
         end
