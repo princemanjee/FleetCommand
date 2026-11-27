@@ -13,7 +13,7 @@ import {
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, keepCenter, firstMateMessage,
 } from "./lib.js";
-import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout, setChat, chatState } from "./toolbar.js";
+import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
@@ -607,8 +607,9 @@ export class Chat {
       this.fmTo = ft;
       cx.spawn(async (cx) => {
         if (shared("mp.taskPanel")) setShared("mp.taskPanel", null);
-        if (chatState() === "hidden") setChat("open", cx);
-        else if (isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
+        // A hidden column is opened by the button (toolbar.js talkFromHeader); while it slides in, mp.chatHidden is
+        // still set, and opening it again here would restart the slide from nothing.
+        if (!chatHidden() && isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
         this.input.focus();
         cx.notify();
       });
