@@ -222,6 +222,48 @@ describe("when the lead agent's terminal is gone (task 163)", () => {
     expect(calls("pane.focus")).toEqual([{ terminal: "t20" }]);
   });
 
+  // Task P8.SS1.SH1.T10, seen in the owner's window: a worker space whose remembered terminal had ended (T26's)
+  // and that now runs one worker answered with "gone" and a picker of one row; the tooltip still named the ended one.
+  it("with one terminal left in the space, it shows that one and the tooltip names it", async () => {
+    const lib = await load("lib.js");
+    space("tab1");
+    expect(lib.terminalButton()).toBe("shown"); // remembers t19
+    setSpacesList([
+      {
+        id: "s1",
+        index: 1,
+        name: "firstmate",
+        active: true,
+        machine: null,
+        tabs: [{ id: "tab3", index: 3, name: "fc-t84", active: true }],
+      },
+    ]);
+    setPanesList([
+      { pane: "p3", tab: "tab3", terminal: "t21", status: "working" },
+    ]);
+    setAgentsList([
+      {
+        address: "t21",
+        space: "s1",
+        tab: "tab3",
+        tab_name: "fc-t84",
+        app: "claude-code",
+      },
+    ]);
+    expect(lib.leadTerminal(lib.activeSpace()).term?.address).toBe("t21");
+    sharedStore.set("mp.center", "mp-view");
+    runCalls.length = 0;
+    notifyCalls.length = 0;
+    expect(lib.terminalButton()).toBe("shown");
+    expect(calls("agent.focus")).toEqual([{ terminal: "t21" }]);
+    expect(centerSelects()).toEqual(["mp-terms"]);
+    expect(notifyCalls).toEqual([]);
+    expect(sharedStore.get("mp.leadTerm")).toMatchObject({
+      s1: { address: "t21" },
+    });
+    expect(lib.terminalButton()).toBe("hidden");
+  });
+
   it("the offer lists the terminals and a new one", async () => {
     const actions = await load("actions.js");
     space("tab2", [], false);
