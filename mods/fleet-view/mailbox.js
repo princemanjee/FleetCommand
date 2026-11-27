@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, isPlanet, answeredLater } from "./counts.js";
+import { needsYouItems, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
@@ -20,7 +20,6 @@ import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
-const ASK = /\?\s*$|\?\s|approv|permission|confirm|ok to|okay to|may i|can i|should i|go ahead|sign.?off/i;
 const REPORT = /^daily-/;
 const now = () => Date.now();
 const live = (snooze) => Object.fromEntries(Object.entries(snooze ?? {}).filter(([, u]) => new Date(u).getTime() > now()));
@@ -100,13 +99,13 @@ export async function loadMailbox() {
       // and its answer is a ledger approval.decide that names it (answers).
       if (e.type === "approval") {
         const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
-        items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, auto: answeredLater(events, i),
+        items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answeredLater(events, i),
           epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
         return;
       }
       // Already answered: you wrote to that agent afterwards.
       const answered = answeredLater(events, i);
-      items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: ASK.test(e.text ?? "") ? "ask" : "msg", from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, auto: answered });
+      items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: asksSomething(e) ? "ask" : "msg", from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answered });
     });
     for (const x of proj.tasks) {
       if (x.status !== "blocked" && x.status !== "review") continue;
@@ -202,7 +201,8 @@ function say(cx, it, text) {
   else cx.spawn(async (cx) => {
     const p = it.proj;
     const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
-    const r = await sayTo(it.slug, to, text, it.task);
+    // In the asked message's thread, so the asker sees what this answers (P8.SS1.SH1.T40).
+    const r = await sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
     if (!r.ok) { toast("Message not sent", r.err, "error"); if (it.kind !== "approval") setDone(cx, it, false); }
   });

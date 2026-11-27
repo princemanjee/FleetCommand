@@ -19,7 +19,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
 import { taskPanel, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
-import { answeredLater } from "./counts.js";
+import { answeredLater, asksSomething, replyThread } from "./counts.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
@@ -98,7 +98,7 @@ export class Chat {
     const k = e.key, m = e.modifiers ?? {};
     if (m.control || m.alt || m.platform || !KC(this).fh?.is_focused?.()) return;
     const list = this.visible();
-    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && x.to === "ty" ? i : -1)).filter((i) => i >= 0);
+    const asks = list.map((x, i) => ((x.type === "message" || x.type === "approval") && x.from !== "ty" && x.to === "ty" && asksSomething(x) ? i : -1)).filter((i) => i >= 0);
     const cur = this.hoverMsg != null && asks.includes(this.hoverMsg) ? this.hoverMsg : asks.includes(this.selMsg) ? this.selMsg : null;
     const q = QUICK.find(([key]) => key === k);
     if (q && cur != null) this.answerAsk(cx, list[cur], q[0], q[3]);
@@ -424,7 +424,8 @@ export class Chat {
     const direct = e.to && e.to !== "all";
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
-    const askedMe = !mine && e.to === "ty";
+    // A question or approval request to you; a plain statement to you ("received ...") gets no Approve / Reject / Wait (P8.SS1.SH1.T40).
+    const askedMe = !mine && e.to === "ty" && asksSomething(e);
     // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
     // Read against every event: the decision record is a system line the chat tab does not list (the Mailbox's rule).
     const answered = askedMe && answeredLater(this.events, this.events.indexOf(e));
@@ -523,13 +524,14 @@ export class Chat {
       });
       return;
     }
-    this.sendTo(cx, e.from, text, e.task);
+    // In the asked message's thread, so the asker sees which message this answers (P8.SS1.SH1.T40).
+    this.sendTo(cx, e.from, text, e.task, replyThread(e));
   }
-  sendTo(cx, to, text, task) {
+  sendTo(cx, to, text, task, thread) {
     if (!this.project) return;
     if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
     cx.spawn(async (cx) => {
-      const r = await say(this.project.slug, to, text, task);
+      const r = await say(this.project.slug, to, text, task, undefined, undefined, thread);
       if (!r.ok) toast("Message not sent", r.err, "error");
       this.reload(cx);
     });

@@ -130,7 +130,8 @@ function send(cx, it, text) {
   cx.spawn(async (cx) => {
     const p = it.proj;
     const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
-    const r = await say(it.slug, to, text, it.task);
+    // In the asked message's thread (the Mailbox item carries it), so the asker sees what this answers (P8.SS1.SH1.T40).
+    const r = await say(it.slug, to, text, it.task, undefined, undefined, it.thread);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
     if (!r.ok) { S.gone.delete(it.id); toast("Message not sent", r.err, "error"); cx.notify(); }
   });

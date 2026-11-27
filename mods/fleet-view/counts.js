@@ -51,6 +51,17 @@ export function answeredLater(events, i) {
   return later.some((x) => x.from === "ty" && x.to === e.from);
 }
 
+// Whether a message asks you something: an approval request, or text with a question or a request for your
+// go-ahead. Only such a message is offered Approve / Reject / Wait; a plain statement ("received ...") gets
+// Done / Reply only (task P8.SS1.SH1.T40: Approve on the First Mate's "received" lines sent a bare
+// "Approved. Go ahead." it could not place). Words that also end a statement ("approved", "confirmed",
+// "go ahead with") do not count.
+export const ASK_RE = /\?|\b(please (approve|confirm|decide|advise)|approve (this|the|it|my)|need your|your (approval|go.?ahead|ok|sign.?off|decision|call)|permission|ok to|okay to|may i|can i|shall i|should i|do you want|waiting for (you|your))\b/i;
+export const asksSomething = (e) => Boolean(e) && (e.type === "approval" || e.kind === "approval" || ASK_RE.test(String(e.text ?? "")));
+// The thread a quick answer goes in, so the asker sees which message it answers (`fleetctl say --thread`
+// takes a message id or a thread id).
+export const replyThread = (e) => (e && (e.thread ?? e.msgId ?? e.id)) || undefined;
+
 // Agents are fleet-wide, so a spacedock list repeats the same agents: count each (fleet, name) once.
 export function agentCount(projects) {
   const seen = new Set();
