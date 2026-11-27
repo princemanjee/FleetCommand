@@ -27,6 +27,7 @@ import {
   type WindowNamer,
 } from "./dispatch.ts";
 import { getFleetHome } from "./fleet-home.ts";
+import { homedir } from "node:os";
 import {
   createHcClient,
   type HcClient,
@@ -54,7 +55,7 @@ import { startWatcherTerminal } from "./watch-cli.ts";
 export const HQ_USAGE = `Usage: fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]
   Starts the First Mate in Herdr in its own folder with its contract loaded and one watcher
   running, or, when a First Mate terminal already exists, focuses it.
-  --cwd DIR  the folder the First Mate starts in, outside any repo (default: the fleet home)`;
+  --cwd DIR  the folder the First Mate starts in: the fleet home or outside every repo (default: the fleet home's first-mate/)`;
 
 /** The terminal's name: `first-mate`. */
 export const FIRST_MATE_NAME = "first-mate";
@@ -183,6 +184,92 @@ function insideRepo(dir: string): boolean {
   }
 }
 
+/** Whether `dir` is the fleet home or a folder in it (the fleet home is ignored by git). */
+export function insideFleetHome(
+  dir: string,
+  fleetHome: string = getFleetHome(),
+): boolean {
+  const k = (s: string): string => {
+    const n = s.replaceAll("\\", "/").replace(/\/+$/, "");
+    return process.platform === "win32" ? n.toLowerCase() : n;
+  };
+  const d = k(dir);
+  const h = k(fleetHome);
+  return h !== "" && (d === h || d.startsWith(`${h}/`));
+}
+
+/** Whether the First Mate may not start in `dir`: inside a repo, unless in the fleet home. */
+function outOfBounds(dir: string): boolean {
+  return insideRepo(dir) && !insideFleetHome(dir);
+}
+
+/**
+ * The CLAUDE.md files above `dir` that Claude Code would load into the First Mate: the
+ * FleetCommand repo's agent contract among them, once the fleet home lives in that repo.
+ * Every folder above `dir` gives `CLAUDE.md` and `CLAUDE.local.md`, and, except the user's
+ * own home (whose `.claude/` holds the owner's global instructions), `.claude/CLAUDE.md` and
+ * `.claude/rules/**`. Forward slashes, as Claude Code matches them.
+ */
+export function outerClaudeMdFiles(
+  dir: string,
+  home: string = homedir(),
+): string[] {
+  const p = { platform: process.platform as Platform };
+  const fwd = (s: string): string => s.replaceAll("\\", "/");
+  const same = (a: string, b: string): boolean =>
+    process.platform === "win32"
+      ? fwd(a).toLowerCase() === fwd(b).toLowerCase()
+      : fwd(a) === fwd(b);
+  const out: string[] = [];
+  let d = joinPath(p, dir, "..");
+  for (;;) {
+    const base = fwd(d).replace(/\/+$/, "");
+    out.push(`${base}/CLAUDE.md`, `${base}/CLAUDE.local.md`);
+    if (!same(d, home))
+      out.push(`${base}/.claude/CLAUDE.md`, `${base}/.claude/rules/**`);
+    const up = joinPath(p, d, "..");
+    if (up === d) break;
+    d = up;
+  }
+  return out;
+}
+
+/**
+ * Keep the CLAUDE.md files above `dir` out of the First Mate (`claudeMdExcludes` in the
+ * folder's `.claude/settings.json`), keeping every other setting. Without it a First Mate in
+ * the fleet home inside the FleetCommand repo would read that repo's agent contract.
+ */
+export function excludeOuterClaudeMd(dir: string): void {
+  const p = { platform: process.platform as Platform };
+  const folder = joinPath(p, dir, ".claude");
+  const file = joinPath(p, folder, "settings.json");
+  let settings: Record<string, unknown> = {};
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(stripBom(readFileSync(file, "utf8")));
+      if (parsed !== null && typeof parsed === "object") settings = parsed;
+    } catch {
+      // unreadable settings are replaced
+    }
+  }
+  const had = Array.isArray(settings.claudeMdExcludes)
+    ? (settings.claudeMdExcludes as unknown[]).filter(
+        (x): x is string => typeof x === "string",
+      )
+    : [];
+  const want = outerClaudeMdFiles(dir);
+  const next = [...had, ...want.filter((w) => !had.includes(w))];
+  if (next.length === had.length && Array.isArray(settings.claudeMdExcludes))
+    return;
+  settings.claudeMdExcludes = next;
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    file,
+    `${JSON.stringify(settings, null, 2)}
+`,
+  );
+}
+
 /**
  * Make `dir` the First Mate's folder: the supervisor contract as AGENTS.md, and a CLAUDE.md
  * that loads it. The contract is the one built into this program (docs/supervisor-contract.md
@@ -239,8 +326,8 @@ export function prepareFirstMateFolder(
     contractFile === undefined
       ? SUPERVISOR_CONTRACT
       : readFileSync(contractFile, "utf8");
-  if (insideRepo(dir))
-    return `${dir} is inside a repo, and the First Mate starts only outside one (default: the fleet home); pass --cwd with a folder outside any repo`;
+  if (outOfBounds(dir))
+    return `${dir} is inside a repo, and the First Mate starts only in the fleet home or outside every repo (default: the fleet home); pass --cwd with such a folder`;
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
@@ -248,6 +335,7 @@ export function prepareFirstMateFolder(
   );
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
   installFirstMateHook(dir);
+  if (insideRepo(dir)) excludeOuterClaudeMd(dir);
   return undefined;
 }
 
@@ -344,7 +432,7 @@ export async function runHqCommand(
     if (
       !launched &&
       mate.labels?.[CLASS_LABEL] === "claude-code" &&
-      !insideRepo(mate.cwd)
+      !outOfBounds(mate.cwd)
     ) {
       // A First Mate started before the hook existed: its settings get it now (a session
       // already running reads them on its next start).

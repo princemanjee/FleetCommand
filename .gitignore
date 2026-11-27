@@ -7,3 +7,4 @@ coverage/
 .DS_Store
 .verify-sectors.json
 mods/fleet-view/fleetctl.json
+/.fleet/

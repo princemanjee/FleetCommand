@@ -58,6 +58,7 @@ describe("fleet home location", () => {
       platform: "win32",
       home: "C:\\Users\\test",
       env: { LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local" },
+      exists: () => false,
     });
     expect(loc).toBe("C:\\Users\\test\\AppData\\Local\\FleetCommand");
   });
@@ -67,6 +68,7 @@ describe("fleet home location", () => {
       platform: "win32",
       home: "C:\\Users\\test",
       env: {},
+      exists: () => false,
     });
     expect(loc).toBe("C:\\Users\\test\\AppData\\Local\\FleetCommand");
   });

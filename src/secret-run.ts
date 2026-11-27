@@ -5,8 +5,14 @@
 // helper for git and SSH, so it is never on a command line, in a file or in the
 // output. Standard library only.
 import { spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { getFleetHome } from "./fleet-home.ts";
 import {
   fsIsFile,
   joinPath,
@@ -273,16 +279,17 @@ export interface Askpass {
 }
 
 /**
- * Write the askpass helper into a private temporary folder. The helper holds no
+ * Write the askpass helper into a private temporary folder in the fleet home (`tmp/`, never the
+ * system temp folder: nothing FleetCommand writes lives outside the repos folder). The helper holds no
  * secret: it prints what is in the `FLEET_ASKPASS_VALUE` and `FLEET_ASKPASS_USER`
  * variables of the process that runs it.
  */
 export function createAskpass(
   platform: Platform = process.platform as Platform,
 ): Askpass {
-  const dir = mkdtempSync(
-    joinPath({ platform }, tmpdir(), "fleetctl-askpass-"),
-  );
+  const parent = joinPath({ platform }, getFleetHome(), "tmp");
+  mkdirSync(parent, { recursive: true });
+  const dir = mkdtempSync(joinPath({ platform }, parent, "fleetctl-askpass-"));
   const win = platform === "win32";
   const path = joinPath({ platform }, dir, win ? "askpass.cmd" : "askpass.sh");
   writeFileSync(path, win ? WINDOWS_ASKPASS : POSIX_ASKPASS);

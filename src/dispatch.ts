@@ -45,7 +45,7 @@ import {
   reaStatus,
   type Runner,
 } from "./rea.ts";
-import { repoName } from "./fleet-home.ts";
+import { FLEET_HOME_ENV, getFleetHome, repoName } from "./fleet-home.ts";
 import {
   type LocalRoute,
   localRunEvent,
@@ -481,12 +481,20 @@ export async function dispatchTask(
         message,
         ...(routed === undefined && reaArgs.length === 0
           ? {}
-          : {
-              ...(routed === undefined ? {} : { env: routed.env }),
-              extraArgs: [...(routed?.extraArgs ?? []), ...reaArgs],
-            }),
+          : { extraArgs: [...(routed?.extraArgs ?? []), ...reaArgs] }),
+        // The Commander's own fleetctl reports into this fleet home, whatever copy of fleetctl
+        // its PATH finds (task P8.SS1.SH1.T43: an older one would pick the old place on C:).
+        env: { [FLEET_HOME_ENV]: getFleetHome(), ...routed?.env },
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
+        ...(local?.options.env === undefined
+          ? {}
+          : {
+              env: {
+                [FLEET_HOME_ENV]: getFleetHome(),
+                ...local.options.env,
+              },
+            }),
         ...(local === undefined
           ? {}
           : { extraArgs: [...(local.options.extraArgs ?? []), ...reaArgs] }),

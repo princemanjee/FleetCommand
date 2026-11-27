@@ -92,13 +92,16 @@ The check starts 8 separate processes that write 500 records each and requires 4
 
 ## Fleet home and repo registry
 
-Each machine (machine) is its own fleet (decision D17), recorded in a per-user fleet home:
+Each machine (machine) is its own fleet (decision D17), recorded in its fleet home. Everything FleetCommand keeps lives under the repos folder (the fleet root), never in the profile (task P8.SS1.SH1.T43): the fleet home is `<fleet root>/FleetCommand/.fleet/home`, ignored by git, and the First Mate's folder is `first-mate/` in it.
 
-| Operating system | Fleet home location |
+| Machine | Fleet home |
 | --- | --- |
-| Windows | `%LOCALAPPDATA%\FleetCommand` (fallback `~/AppData/Local/FleetCommand`) |
-| macOS | `~/Library/Application Support/FleetCommand` |
-| Linux / other | `${XDG_DATA_HOME:-~/.local/share}/fleetcommand` |
+| PC | `W:\Code\Github\FleetCommand\.fleet\home` |
+| Mac | `~/Documents/GitHub/FleetCommand/.fleet/home` |
+
+The fleet root is the first of `$FLEET_ROOT`, `W:\Code\Github` (Windows), `~/Documents/GitHub` and the projects folder the old fleet home's settings name that holds a `FleetCommand` git checkout. The old place (`%LOCALAPPDATA%\FleetCommand` on Windows, `~/Library/Application Support/FleetCommand` on macOS, `${XDG_DATA_HOME:-~/.local/share}/fleetcommand` elsewhere) is used only while it holds a fleet and the repo one does not yet, or when no fleet root is found.
+
+`fleetctl fleet move-home [--dry-run] [--json]` moves a fleet there: it refuses while a Commander runs, stops the old watcher, copies every file of the old fleet home (not `berths/`, the old worktrees, nor the watcher's lock), checks each copy by checksum, copies `settings.json` last (the fleet home switches once the new one holds it), starts the watcher in the new one, and deletes nothing. On Windows it also copies `C:\fc-work` into `<FleetCommand>/.fleet/fc-work`. The First Mate is then restarted in its new folder (close its terminal, `fleetctl hq`). `fleetctl fleet leftovers [--json]` lists what is left outside the repos folder, with sizes, for the owner to approve deleting. The First Mate's folder sits inside the FleetCommand repo, so `fleetctl hq` lists every CLAUDE.md above it in its `.claude/settings.json` `claudeMdExcludes` (never `~/.claude/`): it does not read the repo's agent contract. The askpass helper for `fleetctl git`/`run` with a secret is written in the fleet home's `tmp/`, not the system temp folder. The check: `bun test test/move-home.test.ts`.
 
 The `FLEET_HOME` environment variable overrides the fleet home location on all platforms so tests and isolated runs use temporary directories and never touch real user configuration.
 
