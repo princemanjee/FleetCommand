@@ -202,6 +202,9 @@ function conversationColumn(t, cx) {
     .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_t_1().border_color(t.border)
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`→ ${to}`))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
+        // The center view focuses itself on mouse down; without this the click never gave the field focus and the
+        // letters typed ran as the view's shortcuts (task P8.SS1.SH1.T36, seen in his window).
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .child(S.input ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })));
 }
