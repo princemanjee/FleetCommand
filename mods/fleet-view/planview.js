@@ -3,13 +3,12 @@
 // The model and every engine call are in planmodel.js; this file only draws them.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { exec } from "herdr";
 import { T } from "./tokens.js";
 import { fleetctlFor, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import {
   STATUSES, buildPlanModel, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
-  waitingOn, pathNames, childrenOf, countsOf, chatCall, mergeCall, berthListCall, agentListCall, berthOf, diffArgs, terminalOf,
+  waitingOn, pathNames, childrenOf, countsOf, chatCall, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
 } from "./planmodel.js";
 
 const PANEL_TABS = [["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -154,14 +153,9 @@ function panelBody(host, t, p, s, x) {
       .child(button(t, "mp-plan-send", "Send", send, { primary: true, small: true, iconName: "send" }));
   }
   if (s.tab === "diff") {
-    const load = runPanel(host, p, "diff", async () => {
-      const rows = await fc(p, berthListCall(root));
-      const berth = rows.ok ? berthOf(rows.json, x.id) : null;
-      const args = diffArgs(berth, null);
-      if (!args) return { error: "This task has no isolated copy yet." };
-      const r = await exec("git", args, { timeout: 60000 });
-      return r.code === 0 ? { text: r.stdout.trim() || "No changes." } : { error: r.stderr.trim() || "git diff failed" };
-    });
+    // `fleetctl berth diff` on the spacedock's own machine: git ran here, so a PC task's diff from the Mac asked
+    // this computer's git about a W:\ folder (task P1.SS2.SH1.T13). It also shows the commits against the Ship's branch.
+    const load = runPanel(host, p, "diff", () => call(p, berthDiffCall(x.id, root)));
     return v_flex().gap(T.sp.md).child(button(t, "mp-plan-diff", "Show changes", load, { small: true, iconName: "git" })).child(out("diff", "Not loaded."));
   }
   if (s.tab === "terminal") {
