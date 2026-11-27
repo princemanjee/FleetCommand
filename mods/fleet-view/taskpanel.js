@@ -167,7 +167,8 @@ export function taskPanel(host, t, tp) {
       .tooltip("Task actions").child(svg(icon("more")).size(T.icon.toolbar)),
     moreItems, 200, "top_right");
 
-  const live = x.agent ? liveAgent(p, x.agent) : null;
+  const who = workerOf(p, x);
+  const live = who ? liveAgent(p, who) : null;
   const events = taskEvents(host, x, key);
   const msgs = events.filter((e) => e.type === "message").length;
   const ws = wtState(p, x)?.data;
@@ -484,8 +485,18 @@ function changesTab(host, t, p, x, w) {
 // ------------------------------------------------------------ Terminal
 // The agent runs in a Herdr terminal; terminals live in the center stack, so this tab jumps there
 // (embedding a second view of the same terminal in the panel is not supported by the layout).
+// The agent working a task: its assignee, or, while a dispatched Commander holds its berth (the plan says only
+// "Commander"), the Commander terminal labelled with this task (task P8.SS1.SH1.T10: the Terminal tab said
+// "Commander · Not running" while that Commander was live and working the task).
+export function workerOf(p, x) {
+  if (!x?.agent) return null;
+  if (x.agent !== "Commander") return x.agent;
+  const c = (p?.agents ?? []).find((a) => a?.commander && String(a.task ?? "") === String(x.id));
+  return c?.name ?? x.agent;
+}
 function terminalTab(host, t, p, x, w, live, events) {
-  const agent = x.agent ? p.agents?.find((a) => a.name === x.agent) : null;
+  const who = workerOf(p, x);
+  const agent = who ? p.agents?.find((a) => a.name === who) : null;
   const st = live?.status;
   const tools = (host.tpEvents ?? []).filter((e) => e.type === "tool" && e.from === x.agent && (e.task == null || String(e.task) === String(x.id))).slice(-8);
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
@@ -493,10 +504,10 @@ function terminalTab(host, t, p, x, w, live, events) {
     .child(h_flex().h(T.h.rowTall).gap(8).items_center()
       .child(agentAvatar(t, x.agent ?? "?", live, 24))
       .child(v_flex().flex_1().min_w(0)
-        .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(x.agent ?? "Unassigned"))
+        .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(who && who !== x.agent ? `${x.agent} · ${who}` : x.agent ?? "Unassigned"))
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))
           .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
-      .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, x.agent, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
+      .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
       .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
         if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`)) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
       }, { small: true, iconName: "play" })))
