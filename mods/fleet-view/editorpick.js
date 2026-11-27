@@ -65,6 +65,11 @@ export async function chooseEditor(vm, pick) {
   return true;
 }
 
+// Editors listed but not offered yet (task P8.SS1.SH1.T35, owner 2026-11-27): Notepad++ shows "Coming soon"
+// and cannot be picked until its hand-off works.
+export const COMING_SOON = new Set(["notepadpp"]);
+export const comingSoon = (id) => COMING_SOON.has(String(id ?? ""));
+
 const AUTO_TIP = "Neovim when it is installed here; otherwise the editor setting, $VISUAL, $EDITOR, then vim, vi or nano on the machine";
 
 export function editorsCard(ws, t) {
@@ -75,6 +80,9 @@ export function editorsCard(ws, t) {
     .bg(on ? t.surface : clear).border_1().border_color(on ? t.accent : t.border).text_color(on ? t.foreground : t.muted)
     .hover((st) => st.text_color(t.foreground)).when(Boolean(tip), (el) => el.tooltip(tip))
     .on_click(onClick).child(label);
+  const soon = (id, label) => h_flex().id(id).h(22).px(T.sp.md).rounded(T.r.chip).items_center().text_size(T.text.sm).font_medium()
+    .bg(clear).border_1().border_color(t.border).text_color(t.dim).opacity(0.6)
+    .tooltip("Coming soon: not available to pick yet").child(`${label} — Coming soon`);
   const row = (m) => {
     const l = lists()[m.name] ?? { loading: true };
     const key = choiceKey(l.choice);
@@ -82,7 +90,7 @@ export function editorsCard(ws, t) {
     const tipFor = (e) => (e.kind === "gui" ? `Opens as its own window on this computer${l.remote ? `, reaching ${m.name} over SSH` : ""}` : e.id === "neovim" ? `The IDE: runs here and edits ${m.name}${l.remote ? " over SSH" : ""}` : `Opens in a terminal pane on ${l.remote ? m.name : "this computer"}`);
     const chips = l.loading || l.error ? [] : [
       chip(`mp-set-ed-${m.name}-auto`, l.default === "neovim" ? "Automatic (Neovim)" : "Automatic", key === "auto", pick("auto"), AUTO_TIP),
-      ...(l.editors ?? []).map((e) => chip(`mp-set-ed-${m.name}-${e.id}`, e.name, key === e.id, pick(e.id), tipFor(e))),
+      ...(l.editors ?? []).map((e) => comingSoon(e.id) ? soon(`mp-set-ed-${m.name}-${e.id}`, e.name) : chip(`mp-set-ed-${m.name}-${e.id}`, e.name, key === e.id, pick(e.id), tipFor(e))),
       // A pick that is no longer installed stays visible, so the owner sees why the tab says so.
       ...(key !== "auto" && key !== "custom" && !(l.editors ?? []).some((e) => e.id === key) ? [chip(`mp-set-ed-${m.name}-gone`, `${key} (not found)`, true, () => {}, "Chosen, but not found any more")] : []),
       chip(`mp-set-ed-${m.name}-custom`, key === "custom" ? `Custom: ${l.choice.command}` : "Custom…", key === "custom",

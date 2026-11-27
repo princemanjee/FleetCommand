@@ -210,4 +210,27 @@ describe("Settings › Editor", () => {
       ),
     ).not.toThrow();
   });
+
+  // Task P8.SS1.SH1.T35 (owner, 2026-11-27): Notepad++ shows "Coming soon" and cannot be picked.
+  it("shows Notepad++ as Coming soon and does not let it be picked", async () => {
+    const pick = await load("editorpick.js");
+    expect(pick.comingSoon("notepadpp")).toBe(true);
+    for (const id of ["neovim", "vscode", "cursor", "trae", "nano", "auto"])
+      expect(pick.comingSoon(id)).toBe(false);
+    const code = src("editorpick.js");
+    const soon = code.slice(
+      code.indexOf("const soon ="),
+      code.indexOf("const row ="),
+    );
+    expect(soon).toContain("Coming soon");
+    expect(soon).not.toContain("on_click");
+    expect(soon).not.toContain("cursor_pointer");
+    expect(code).toContain("comingSoon(e.id) ? soon(");
+    expect(() =>
+      pick.editorsCard(
+        { machines: [{ name: "windows", here: true, local: true }] },
+        {},
+      ),
+    ).not.toThrow();
+  });
 });
