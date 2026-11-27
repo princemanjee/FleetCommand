@@ -192,7 +192,14 @@ describe("Settings › Editor", () => {
       "web",
       "vscode",
     ]);
-    expect(sharedStore.get("mp.editorLists")?.web?.choice).toEqual({
+    expect(
+      (
+        sharedStore.get("mp.editorLists") as Record<
+          string,
+          { choice?: unknown }
+        >
+      )?.web?.choice,
+    ).toEqual({
       id: "vscode",
     });
     const secrets = await load("secrets.js");
