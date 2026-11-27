@@ -24,7 +24,7 @@ import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { shipslogView, loadShipsLog } from "./shipslog.js";
 import { mailboxView } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly } from "./counts.js";
+import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { mapView, mapKey } from "./mapview.js";
@@ -416,7 +416,10 @@ export class Workspace {
     const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };
     const items = [];
     for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
-    for (const e of this.events.filter((e) => e.to === "ty" && recent(e.ts)).slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
+    // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
+    const ev = this.events;
+    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && !answeredLater(ev, i));
+    for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
     // Tasks only, as the tiles above count them: a blocked Planet is not a second blocked Task (task 162).
@@ -1116,7 +1119,7 @@ export class Workspace {
             const sp = projectSpace(p);
             if (sp) run("space.close", { id: sp.id, confirmed: true });
             const rest = (await listProjects()).filter((x) => x.slug !== p.slug);
-            selectProject(rest[0]?.slug ?? null, "overview");
+            selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
             toast(`Deleted ${p.name}`, "Removed from the fleet.", "success");
           });
         }, { small: true, iconName: "x" }).tooltip("Stops its agents and removes the project from the fleet. Machines and secrets stay."))))

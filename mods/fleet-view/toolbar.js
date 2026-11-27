@@ -438,7 +438,7 @@ export class Header {
               const r = await hp(["vm", "rm", m.name]);
               if (!r.ok) { toast("Could not delete machine", r.err, "error"); return; }
               const rest = (await listProjects()).filter((x) => !x.loose);
-              selectProject(rest[0]?.slug ?? null, "overview");
+              selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
               toast(`Deleted ${m.name}`, "The server itself is untouched.", "success");
             });
           }, { small: true, danger: true, iconName: "x" })
@@ -591,7 +591,7 @@ export class ProjectMenu {
           const sp = projectSpace({ name: p.name });
           if (sp) run("space.close", { id: sp.id, confirmed: true });
           const rest = (await listProjects()).filter((x) => x.slug !== p.project && !x.loose);
-          selectProject(rest[0]?.slug ?? null, "overview");
+          selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
           toast(`Deleted ${p.name}`, "Removed from the fleet.", "success");
           close();
         });

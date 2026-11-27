@@ -34,6 +34,23 @@ export function needsYouItems(items, inactive) {
 }
 export const needsYouCount = (items, inactive) => needsYouItems(items, inactive).length;
 
+// Whether events[i] (a screen event addressed to you, events oldest first) has been answered by a later one.
+// An approval request is answered only by its decision (a ledger approval.decide naming it, or "Approved #N" /
+// "Rejected #N" from you); anything else by your next message to its sender. The Mailbox and a spacedock's
+// Overview both use this, so "Today" never says an answered ask needs you (task P8.SS1.SH1.T10).
+export function answeredLater(events, i) {
+  const list = Array.isArray(events) ? events : [];
+  const e = list[i];
+  if (!e) return false;
+  const later = list.slice(i + 1);
+  if (e.type === "approval") {
+    const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
+    return later.some((x) => (apId != null && x.answers === apId)
+      || (x.from === "ty" && x.to === e.from && new RegExp(`^(Approved|Rejected) #${apId}\\b`).test(x.text ?? "")));
+  }
+  return later.some((x) => x.from === "ty" && x.to === e.from);
+}
+
 // Agents are fleet-wide, so a spacedock list repeats the same agents: count each (fleet, name) once.
 export function agentCount(projects) {
   const seen = new Set();

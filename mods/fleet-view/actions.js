@@ -191,7 +191,7 @@ async function projectActions({ slug }) {
         const sp = projectSpace({ name: p.name });
         if (sp) run("space.close", { id: sp.id, confirmed: true });
         const rest = (await listProjects()).filter((x) => x.slug !== slug && !x.loose);
-        selectProject(rest[0]?.slug ?? null, "overview");
+        selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
       } },
     ],
   };
@@ -315,7 +315,7 @@ async function looseActions({ slug }) {
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${a.name}`)) || demo()) return;
         if (live) { import("./supervisor.js").then((m) => m.markManualStop(slug, a.name)); run("terminal.kill", { terminal: live.address }); }
         const rest = (await listProjects()).filter((x) => !x.loose);
-        selectProject(rest[0]?.slug ?? null, "overview");
+        selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
       } },
     ],
   };

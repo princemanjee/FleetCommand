@@ -215,7 +215,10 @@ export async function openPath(target, os = hostOs()) {
 export const view = () => shared("mp.view") ?? (shared("mp.project") ? { kind: "project", slug: shared("mp.project"), tab: "overview" } : { kind: "dashboard" });
 // The project whose conversation and data are shown: the open project, else the last one opened.
 export const currentSlug = () => { const v = shared("mp.view"); return (v?.kind === "project" && v.slug) || (shared("mp.project") ?? null); };
-export function selectProject(slug, tab) {
+// opts.keepSpace: show the spacedock's page but leave the window on the space it shows now. Used after Delete
+// project: the next spacedock is picked only to have a page to show, and must not move the owner to its space
+// (task P8.SS1.SH1.T10: deleting a scratch project switched his active space to FleetCommand).
+export function selectProject(slug, tab, opts = {}) {
   setShared("mp.project", slug);
   const v = view();
   // The tab carries over to the next spacedock, except an agent's page: that agent is the last spacedock's
@@ -225,7 +228,7 @@ export function selectProject(slug, tab) {
   // The terminals always follow the selected project. Several places select a project without
   // switching the window to its space, which left the terminal area on the last space shown (for example
   // a firstmate worker's tab while "firstmate" was selected), so typing went to the wrong agent.
-  if (slug) loadProject(slug).then((p) => { if (p && shared("mp.project") === slug) openProjectSpace(p); }).catch(() => {});
+  if (slug && !opts?.keepSpace) loadProject(slug).then((p) => { if (p && shared("mp.project") === slug) openProjectSpace(p); }).catch(() => {});
 }
 // A spacedock was renamed: every shared selection that holds its old slug follows it to the new one.
 export function renameSelection(oldSlug, newSlug) {

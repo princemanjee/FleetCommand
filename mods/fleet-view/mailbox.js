@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, isPlanet } from "./counts.js";
+import { needsYouItems, isPlanet, answeredLater } from "./counts.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
@@ -98,16 +98,14 @@ export async function loadMailbox() {
       // Approval request (hp ask / --ask): answered only by "Approved #N" / "Rejected #N" (hp approve|reject).
       // A fleetctl request (ledger approval.ask) has no "Approval #N" text: its id is the record's (approvalId),
       // and its answer is a ledger approval.decide that names it (answers).
-      const apId = e.type === "approval" ? (/^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null) : null;
       if (e.type === "approval") {
-        const answeredAp = events.slice(i + 1).some((x) => (apId != null && x.answers === apId)
-          || (x.from === "ty" && x.to === e.from && new RegExp(`^(Approved|Rejected) #${apId}\\b`).test(x.text ?? "")));
-        items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, auto: answeredAp,
+        const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
+        items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, auto: answeredLater(events, i),
           epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
         return;
       }
       // Already answered: you wrote to that agent afterwards.
-      const answered = events.slice(i + 1).some((x) => x.from === "ty" && x.to === e.from);
+      const answered = answeredLater(events, i);
       items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: ASK.test(e.text ?? "") ? "ask" : "msg", from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, auto: answered });
     });
     for (const x of proj.tasks) {
