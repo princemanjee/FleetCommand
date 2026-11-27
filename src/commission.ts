@@ -10,6 +10,14 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { homeElsewhere } from "./clones.ts";
+import {
+  getFleetHome,
+  readSpacedockRegistry,
+  registerSpacedock,
+  repoName,
+  spacedockMirrorDir,
+} from "./fleet-home.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -17,11 +25,6 @@ import {
   type PathOptions,
   type Platform,
 } from "./paths.ts";
-import {
-  registerSpacedock,
-  repoName,
-  spacedockMirrorDir,
-} from "./fleet-home.ts";
 
 export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
@@ -143,6 +146,35 @@ export function commission(
   if (top === undefined || top === "")
     throw new CommissionError(`not inside a git repository: ${target}`);
   const root = normalizePath(top, p);
+
+  // A project is worked from its home, `<projects folder>/<name>`. A second copy is never
+  // commissioned; one registered before this rule keeps working until `fleetctl consolidate`
+  // moves it, so `doctor --fix` can still repair it.
+  const existingOps = joinPath(p, root, SILO_DIR, "ops.toml");
+  const named = existsSync(existingOps)
+    ? /^\s*name\s*=\s*["']([^"']+)["']/m.exec(readFileSync(existingOps, "utf8"))
+    : null;
+  const projectName = named?.[1]?.trim() || repoName(root, platform);
+  const fleetHome = getFleetHome({
+    platform: process.platform as Platform,
+    home: opts.home,
+    env: opts.env,
+    fleetHome: opts.fleetHome,
+  });
+  const registered = readSpacedockRegistry(fleetHome).some(
+    (e) => normalizePath(String(e.path), p) === root,
+  );
+  if (!registered) {
+    const home = homeElsewhere(root, projectName, {
+      platform,
+      home: opts.home,
+      fleetHome,
+    });
+    if (home !== null)
+      throw new CommissionError(
+        `${root} is a copy of ${projectName}, whose home is ${home}; commission the home instead (fleetctl commission ${home})`,
+      );
+  }
 
   const changes: string[] = [];
   const silo = joinPath(p, root, SILO_DIR);

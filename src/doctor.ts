@@ -15,22 +15,23 @@ import {
 import { berthRootOf, berthTaskOfWorktree, listWorktrees } from "./berth.ts";
 import { CharterError, parseCharter } from "./charter.ts";
 import {
-  SILO_DIR,
-  commission,
-  ensureExcludeEntry,
-  excludeFileOf,
-} from "./commission.ts";
-import {
   findStrayClones,
+  homeElsewhere,
   recordStrays,
   registeredCopyElsewhere,
   remoteOf,
   strayLine,
 } from "./clones.ts";
+import {
+  commission,
+  ensureExcludeEntry,
+  excludeFileOf,
+  SILO_DIR,
+} from "./commission.ts";
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { makeRunner, reaLines, reaStatus, type Runner } from "./rea.ts";
+import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 
 /** Everything below this git version is too old for the berth worktrees fleetctl builds. */
 export const MIN_GIT_MAJOR = 2;
@@ -282,7 +283,10 @@ export function findDoctorFindings(
     if (elsewhere !== null) {
       findings.push({
         kind: "not-registered-copy",
-        line: `this checkout is a stray clone of ${elsewhere.name}; the registered copy is ${elsewhere.path} (nothing was removed, and removing a clone needs the owner's word)`,
+        line:
+          homeElsewhere(elsewhere.path, elsewhere.name, copyOpts) === null
+            ? `this checkout is a stray clone of ${elsewhere.name}; the registered copy is ${elsewhere.path} (nothing was removed, and removing a clone needs the owner's word)`
+            : `this checkout is the home of ${elsewhere.name}; the registered copy ${elsewhere.path} is out of its home: run fleetctl consolidate to move it (nothing was removed)`,
         fixable: false,
       });
     } else {
@@ -295,7 +299,12 @@ export function findDoctorFindings(
         for (const stray of found)
           findings.push({
             kind: "stray-clones",
-            line: strayLine(reg.name, stray, root),
+            line: strayLine(
+              reg.name,
+              stray,
+              root,
+              homeElsewhere(root, reg.name, copyOpts),
+            ),
             fixable: false,
           });
       }
