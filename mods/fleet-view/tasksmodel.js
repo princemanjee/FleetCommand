@@ -32,9 +32,19 @@ export function taskRows(repos) {
   const rows = [];
   for (const r of arr(repos))
     for (const t of arr(r.tasks))
-      rows.push({ key: `${r.name}:${t.id}`, repo: r.name, id: String(t.id), title: String(t.title ?? ""), state: taskState(t) });
+      rows.push({ key: `${repoKey(r)}:${t.id}`, repo: repoKey(r), id: String(t.id), title: String(t.title ?? ""), state: taskState(t) });
   return rows;
 }
+
+/** A repo's key on the page: its name, with its machine for another machine's repo ("FleetCommand on prince-desktop"). */
+export const repoKey = (r) => (r?.machine ? `${r.name} on ${r.machine}` : String(r?.name ?? ""));
+
+/** The machine an agent runs on, from its address ("prince-desktop/t6w"); null for this computer. */
+export const machineOf = (address) => {
+  const a = String(address ?? "");
+  const i = a.lastIndexOf("/");
+  return i > 0 ? a.slice(0, i) : null;
+};
 
 // `fleetctl agent ls` state words (src/adapters.ts AgentState) in the owner's words.
 const AGENT_WORDS = {
@@ -61,15 +71,20 @@ export const terminalNameOf = (task) =>
  */
 export function agentRows(agents, repos) {
   const tasks = [];
-  for (const r of arr(repos)) for (const t of arr(r.tasks)) tasks.push({ repo: r.name, t });
+  for (const r of arr(repos)) for (const t of arr(r.tasks)) tasks.push({ repo: repoKey(r), machine: r.machine ?? null, t });
   const rows = [];
   for (const a of arr(agents)) {
     if (!a || a.state === "exited") continue;
-    const hit = tasks.find((x) => (a.task != null ? x.t.id === a.task : terminalNameOf(x.t.id) === a.name));
     const address = String(a.address ?? "");
+    const machine = machineOf(address);
+    // Both machines keep a copy of the same plan, so a task id is looked up on the agent's own machine first
+    // (the PC's P8 Commanders had no title on the Mac: only the Mac's repos were read; task P1.SS2.SH1.T13).
+    const same = (x) => (a.task != null ? x.t.id === a.task : terminalNameOf(x.t.id) === a.name);
+    const hit = tasks.find((x) => x.machine === machine && same(x)) ?? tasks.find(same);
     rows.push({
       key: address,
       address,
+      machine,
       name: String(a.name ?? address),
       repo: hit?.repo ?? null,
       task: hit ? String(hit.t.id) : a.task != null ? String(a.task) : null,
@@ -128,7 +143,7 @@ export async function readJson(run, args, { bin = "fleetctl" } = {}) {
  * agentsError }: `error` is a plain sentence when the registered repos cannot be read, and then there is nothing
  * else to show; `agentsError` is one when `fleetctl agent ls` cannot be read, and then there are no agent rows.
  */
-export async function loadPage(run, { bin = "fleetctl" } = {}) {
+export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
   const docks = await readJson(run, ["spacedock", "ls", "--json"], { bin });
   if (!docks.ok) return { error: docks.message, repos: [], agents: [], agentsError: null };
   const repos = [];
@@ -136,6 +151,14 @@ export async function loadPage(run, { bin = "fleetctl" } = {}) {
     const name = String(d?.name ?? d?.path ?? "");
     const t = await readJson(run, ["task", "list", "--json", "--root", String(d?.path ?? "")], { bin });
     repos.push(t.ok ? { name, path: d.path, tasks: t.json } : { name, path: d.path, error: t.message });
+  }
+  // The other machines' repos (the PC's, seen from the Mac): `others()` resolves to [{ name, machine, path,
+  // tasks?, error? }]. Their tasks come from the screens' shared spacedock snapshots (lib.js store, the one
+  // source of fleet data), not from a `--fleet <machine> task list` of their own.
+  if (others) {
+    let more = [];
+    try { more = arr(await others()); } catch { more = []; }
+    for (const r of more) if (r && r.name) repos.push({ ...r, tasks: r.error ? undefined : arr(r.tasks).filter((t) => t && (t.level == null || t.level === "task")) });
   }
   const ag = await readJson(run, ["agent", "ls", "--json"], { bin });
   return { error: null, repos, agents: ag.ok ? agentRows(ag.json, repos) : [], agentsError: ag.ok ? null : ag.message };
