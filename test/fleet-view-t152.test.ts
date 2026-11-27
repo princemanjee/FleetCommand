@@ -472,6 +472,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     const DIRECT = new Set([
       "screen sleep",
       "screen find-editor",
+      // The editor picked per machine (task P8.SS1.SH1.T32): list, set, reset and open (open starts an app editor).
+      "screen editor",
       "screen write-tree",
       "screen activity",
       "topology",
