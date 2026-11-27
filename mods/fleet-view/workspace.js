@@ -6,6 +6,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
 import { DEMO_USAGE } from "./demo.js";
+import { moneyStrip } from "./spendview.js";
 import {
   view, centerShown, restoreCenter, openTab, openVm, showCenter, loadProject, loadEvents, loadMachines, loadSecrets, loadSecretUses, listAllProjects, listProjects, windowHidden, refreshPaused, storePaused, watchData, claimJob, repeat,
   demo, fmtTok, usageTotal, loadUsageByEngine, agentUsageFrom, liveAgent, currentTask, nextTask, startAgent, projectSpace, selectProject, openSsh, hp, toast, vmStats, vmHealth, icon,
@@ -409,6 +410,8 @@ export class Workspace {
   // ------------------------------------------------------------ overview
   overviewTab(t, p) {
     return v_flex().gap(16)
+      // P8.SS1.SH1.T42: money spent in dollars, today and this week (the Spend page's read), on every Overview.
+      .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx)))
       .child(this.kpis(t, p))
       .child(this.todayCard(t, p))
       .child(agentsSummary(this, t, p))

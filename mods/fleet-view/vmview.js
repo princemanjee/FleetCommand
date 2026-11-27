@@ -11,6 +11,7 @@ import {
   agentMachine, machineChip,
   machineOnline, engineHas, isLocalFleet, machineAddress, } from "./lib.js";
 import { shared } from "herdr";
+import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
 
@@ -399,5 +400,6 @@ export function machinesOverview(ws, t, cx) {
     .when(!shown.length, (e) => e.child(emptyLine(t, "mp-mo-none", rows.length ? "No machine matches." : "No machines yet.", rows.length ? ["Clear filters", () => { MS.q = ""; MS.status = "all"; ws.msSearch?.set_value(""); }] : ["Add machine", () => openForm("vm-add", {})])))
     .child(body)
     .when(shown.length > 0, (e) => e.child(foot.border_t_1().border_color(t.border).mt(T.sp.xs)));
-  return v_flex().w_full().gap(T.sp.xl).child(header).child(heat).child(toolbar).child(table);
+  // P8.SS1.SH1.T42: money spent in dollars, today and this week, on the fleet's All machines page too.
+  return v_flex().w_full().gap(T.sp.xl).child(header).when(!demo(), (e) => e.child(moneyStrip(t, "mp-mo-money", cx))).child(heat).child(toolbar).child(table);
 }

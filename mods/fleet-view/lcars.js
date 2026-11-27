@@ -9,6 +9,7 @@ import {
   spaces, agents, machines, run, props, setAgentOrder, window,
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
+import { ensureSpend, moneyLine } from "./spendview.js";
 import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
@@ -161,6 +162,8 @@ class LcarsPart {
     if (this.part === "top" || this.part === "bottom") {
       repeat(cx, 15000, (c) => { this.now = Date.now(); c.notify(); }, isCurrentBuild); // ends with its build (task 161)
     }
+    // Money spent, seen from every space, the First Mate's HQ included (P8.SS1.SH1.T42): the Spend page's read.
+    if (this.part === "bottom") { try { ensureSpend(cx); } catch {} repeat(cx, 30000, (c) => { try { ensureSpend(c); } catch {} }, isCurrentBuild); }
     if (this.part === "side" || this.part === "bottom") {
       this.poll(cx);
       repeat(cx, POLL, (c) => this.poll(c), isCurrentBuild);
@@ -339,6 +342,8 @@ class LcarsPart {
         .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${two(count("blocked"))} NEED YOU`))
         .child(div().text_color(C.gold).child(`${two(count("done"))} DONE`))
         .child(div().text_color(C.lilac).child(`${two(away + 1)} MACHINES`))
+        .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
+          .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))
         .when(!!this.shep, (el) => el.child(div().id("lcars-shepherdr-status").cursor_pointer().on_click(() => openUrl(this.shep.url))
           .text_color(this.shep.need ? C.red : this.shep.ready ? C.gold : C.gray)
           .child(`${two(this.shep.need + this.shep.ready)} SHEPHERDR`)))

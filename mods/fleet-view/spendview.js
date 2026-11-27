@@ -4,16 +4,17 @@
 // Ship, rank and task (charts.js ring, the dash cards and chips), each Ship's shield as a ring, and Claude Code
 // and Codex usage from the session logs, with the part that did not pass through StarFleet Command marked.
 import { div } from "gpui-kit";
+import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { hp, isLocalFleet, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok } from "./lib.js";
+import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
-const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null });
+const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null });
 
 export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2 : 4)}`;
 // Share of a shield used, 0..100 (a Ship with no shield has none to use).
@@ -43,12 +44,13 @@ export const spendTotalText = (panel) =>
 
 // T23: when StarFleet Command cannot be read (down, or not authorised) the page still has the session logs, which
 // hold what Claude Code and Codex used. `usages` are `fleetctl usage --since <day> --json` reports, one per fleet.
-export function logSpend(usages, day) {
+// `since` (default `day`) widens it to the days since..day: the week's estimate (P8.SS1.SH1.T42).
+export function logSpend(usages, day, since = day) {
   const agents = new Map();
   const unpriced = [];
   let costUsd = 0;
   for (const u of usages ?? []) {
-    for (const d of (u?.days ?? []).filter((x) => x.day === day)) {
+    for (const d of (u?.days ?? []).filter((x) => x.day >= since && x.day <= day)) {
       for (const [agent, t] of Object.entries(d.agents ?? {})) {
         const cur = agents.get(agent) ?? { agent, log_tokens: 0, log_cost_usd: 0, gateway_tokens: 0, outside_tokens: 0, outside_gateway: false };
         cur.log_tokens += (t.input ?? 0) + (t.output ?? 0);
@@ -68,6 +70,8 @@ export function logSpend(usages, day) {
 // was asked for, so on the Mac (CST) from 18:00 the estimate read tomorrow and said "No usage in the logs today".
 export const localDay = (now = new Date()) =>
   `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+// The first local day of the 7-day week ending today (the day 6 days before), as the session logs count days.
+export const localWeekStart = (now = new Date()) => localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6, 12));
 // The big number: the estimate, or the plain reason there is none.
 export const logSpendText = (r) =>
   r.tokens === 0 ? "No usage in the logs today"
@@ -104,12 +108,14 @@ function refresh(cx) {
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
-    const day = localDay();
+    // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
+    const day = localDay(), since = localWeekStart();
     const logs = await Promise.all(bad.map(async (g) => {
-      const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since: day, json: true } : { fleet: g.fleet, since: day, json: true }, 60000);
+      const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
       return r.ok ? r.json : null;
     }));
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
+    S.logsWeek = bad.length ? logSpend(logs.filter(Boolean), day, since) : null;
     cx.notify();
   });
 }
@@ -182,6 +188,43 @@ export function spendTile(st = S) {
   }
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
   return { value: "…", sub: "reading spend", tone: "wait" };
+}
+
+// This week's money (P8.SS1.SH1.T42): the last 7 days to today from the same read. The panel's week total
+// (fleetctl spend panel's `week`) when StarFleet Command was read, else the session-log estimate for the week.
+export function spendWeek(st = S) {
+  const p = st.panel, W = st.logsWeek;
+  if (p?.week) {
+    const n = p.week.total?.requests ?? 0;
+    return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+  }
+  if (W && (st.err || p)) {
+    const text = logSpendText(W);
+    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs, last 7 days" : "No usage in the logs this week", tone: "dim" };
+  }
+  if (p) return { value: "—", sub: "this week not read: that fleet's fleetctl has no week total yet", tone: "dim" };
+  if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
+  return { value: "…", sub: "reading spend", tone: "wait" };
+}
+// One line for a narrow bar (the LCARS frame's status line, seen from every space, the First Mate's HQ included).
+export function moneyLine(st = S) {
+  const d = spendTile(st), w = spendWeek(st);
+  return `${d.value} TODAY · ${w.value} THIS WEEK`;
+}
+// Money spent in dollars, large and plain: today and this week, the Spend page's read (P8.SS1.SH1.T42). Shown on
+// the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
+export function moneyStrip(t, id, cx) {
+  ensureSpend(cx);
+  const cell = (cid, label, x) => v_flex().id(cid).flex_1().min_w(0).px(T.pad.card).py(T.sp.lg).gap(T.sp.xs)
+    .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
+    .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_semibold()
+      .text_color(x.tone === "bad" ? BAD : x.tone === "ok" ? t.foreground : t.dim).child(x.value))
+    .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(x.sub));
+  return h_flex().id(id).w_full().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
+    .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open the Spend page")
+    .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); })
+    .child(cell(`${id}-today`, "Spent today", spendTile()))
+    .child(cell(`${id}-week`, "Spent this week", spendWeek()).border_l_1().border_color(t.border));
 }
 
 export function spendView(ws, t, cx) {
