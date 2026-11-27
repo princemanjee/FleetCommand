@@ -375,6 +375,33 @@ describe("fleet-view: the First Mate button reaches the First Mate that is runni
   });
 });
 
+describe("fleet-view: the composer while the First Mate pill is on (P8.SS1.SH1.T41)", () => {
+  it("says 'Message the First Mate', and goes back to the team's composer when the pill is closed", async () => {
+    const { Chat } = await load("chat.js");
+    const team = { name: "team", value: () => "" };
+    const fm = { name: "fm", value: () => "" };
+    const self = {
+      teamInput: team,
+      fmInput: fm,
+      input: team,
+      fmTo: { name: "first-mate" } as unknown,
+      events: [],
+      tab: "chat",
+      scroll: { scroll_to_item: () => {} },
+      visible: Chat.prototype.visible,
+      pickInput: Chat.prototype.pickInput,
+    };
+    self.pickInput();
+    expect(self.input).toBe(fm);
+    Chat.prototype.leaveFirstMate.call(self);
+    expect(self.input).toBe(team);
+    const { readFileSync } = await import("node:fs");
+    const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    expect(chat).toContain('placeholder: "Message the First Mate…');
+    expect(chat).toContain('placeholder: "Message the team…');
+  });
+});
+
 describe("fleet-view: the terminal button with no agent picked", () => {
   it("never opens the First Mate: it has its own button", async () => {
     const mock = await import("./herdr-mod-mock.ts");

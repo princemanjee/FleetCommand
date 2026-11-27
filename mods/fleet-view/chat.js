@@ -46,6 +46,8 @@ function bindSendKey(cx) {
 }
 
 export class Chat {
+  // The composer shown (`this.input`): the First Mate's while talking to a First Mate, else the team's.
+  pickInput() { if (this.teamInput) this.input = this.fmTo ? this.fmInput : this.teamInput; }
   init(cx) {
     this.project = null;
     this.events = [];
@@ -58,18 +60,24 @@ export class Chat {
     this.hoverMsg = null;
     this.replyTo = null; // event being answered (task id carried along)
     this.scroll = ScrollHandle.new();
-    this.input = InputState.new({ placeholder: "Message the team… (@ to ask one agent)" });
-    // Enter: completes the highlighted @name while the popup is open, otherwise sends.
-    this.input.on("submit", (_e, cx) => {
-      if (this.atOpen()) { this.completeAt(this.atMatches()[this.atIdx]?.name, cx); return; }
-      if (Date.now() - (this.atDoneAt ?? 0) < 200) return; // the same Enter already completed a name
-      this.send(cx);
-    });
-    // Draft text drives the @ autocomplete and the "who answers" hint under the composer.
+    // Two composers: the team's, and the First Mate's while its pill is on (`input` picks the one shown). A placeholder
+    // is fixed when the input is made, so the First Mate's has its own (task P8.SS1.SH1.T41: it said "Message the team").
+    this.teamInput = InputState.new({ placeholder: "Message the team… (@ to ask one agent)" });
+    this.fmInput = InputState.new({ placeholder: "Message the First Mate… (typed into its terminal)" });
+    this.input = this.teamInput;
+    for (const box of [this.teamInput, this.fmInput]) {
+      // Enter: completes the highlighted @name while the popup is open, otherwise sends.
+      box.on("submit", (_e, cx) => {
+        if (this.atOpen()) { this.completeAt(this.atMatches()[this.atIdx]?.name, cx); return; }
+        if (Date.now() - (this.atDoneAt ?? 0) < 200) return; // the same Enter already completed a name
+        this.send(cx);
+      });
+      // Draft text drives the @ autocomplete and the "who answers" hint under the composer.
+      box.on("change", (_e, cx) => { const v = box.value(); if (v !== this.draft) this.atIdx = 0; this.draft = v; cx.notify(); });
+    }
     this.draft = "";
     this.atIdx = 0;
     this.atShut = null; // draft at which Esc closed the popup (it reopens once the draft changes)
-    this.input.on("change", (_e, cx) => { const v = this.input.value(); if (v !== this.draft) this.atIdx = 0; this.draft = v; cx.notify(); });
     // @ popup keys. The Input's own bindings (context "Input") eat ↑ ↓ Enter Tab before any on_key_down,
     // so while the popup is open the composer row declares "MpChatAt" and these bindings — same depth as
     // the Input's, installed later — win. on_key_down on the row stays as a fallback.
@@ -361,6 +369,8 @@ export class Chat {
   // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
   leaveFirstMate() {
     this.fmTo = null;
+    this.pickInput?.();
+    try { this.draft = this.input.value(); } catch {}
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
   }
 
@@ -638,6 +648,8 @@ export class Chat {
     if (ft && ft.at !== this.ftAt) {
       this.ftAt = ft.at;
       this.fmTo = ft;
+      this.pickInput();
+      this.draft = this.input.value();
       cx.spawn(async (cx) => {
         if (shared("mp.taskPanel")) setShared("mp.taskPanel", null);
         // A hidden column is opened by the button (toolbar.js talkFromHeader); while it slides in, mp.chatHidden is
