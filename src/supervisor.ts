@@ -249,6 +249,8 @@ export interface SupervisorRuntime {
   ownerNudgedAt: Map<string, number>;
   chatNudgedAt: Map<string, number>;
   chatSeenCount: Map<string, number>;
+  /** Chat nudges not delivered yet (recipient busy, gone or throttled), by `<spacedock>/<agent>`; retried each scan. */
+  chatPending: Map<string, PendingChatTarget>;
   appliedResets: Map<string, number>;
   actions: SupervisorAction[];
   status: Record<string, Record<string, AgentSupervisorStatus>>;
@@ -365,6 +367,7 @@ export function createSupervisorRuntime(
     ownerNudgedAt: new Map(),
     chatNudgedAt: new Map(),
     chatSeenCount: new Map(),
+    chatPending: new Map(),
     appliedResets: new Map(),
     actions: [],
     status: {},
@@ -1662,17 +1665,33 @@ interface PendingChatTarget {
   dockPath: string;
   agent: string;
   why: "direct" | "mention" | "lead";
+  /** The last team message that named this agent (a team message is in no one's inbox, so the nudge carries it). */
+  text?: string;
+  /** When it was first queued; dropped undelivered after ASK_FRESH_MS. */
+  since: number;
+  /** The newest message's ledger record id (names its wake when it goes to a busy First Mate). */
+  id?: string;
+  ts?: string;
+}
+
+/**
+ * Who answers a human's team message that @mentions no one: the roster's lead, or, in a fleet with no roster
+ * (its work is done by Commanders the First Mate dispatches), the First Mate (task P8.SS1.SH1.T34: with an
+ * empty roster nobody was told, so the chat never got an answer).
+ */
+export function teamAnswerer(lead: string | null): string {
+  return lead ?? FIRST_MATE_ROLE;
 }
 
 /** Collect newly seen mailbox messages that should nudge an idle recipient. */
 function collectPendingChatTargets(
   runtime: SupervisorRuntime,
   fleetHome: string,
-): PendingChatTarget[] {
+  now: number,
+): void {
   const roster = readRoster(fleetHome);
   const rosterNames = roster.map((a) => a.name);
   const lead = leadOfRoster(roster);
-  const targets: PendingChatTarget[] = [];
 
   for (const dock of listSpacedocks({ fleetHome })) {
     if (!dock.exists || dock.status === "paused") continue;
@@ -1693,38 +1712,59 @@ function collectPendingChatTargets(
     const fresh = sayRecords.slice(seen);
     runtime.chatSeenCount.set(dock.name, sayRecords.length);
 
-    const who = new Map<string, "direct" | "mention" | "lead">();
+    const who = new Map<
+      string,
+      {
+        why: "direct" | "mention" | "lead";
+        text?: string;
+        id: string;
+        ts: string;
+      }
+    >();
     for (const r of fresh) {
       const from =
         typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
       const to = typeof r.data?.to === "string" ? r.data.to : "";
       const text = typeof r.data?.text === "string" ? r.data.text : "";
       if (to !== "" && to !== "all") {
-        if (to !== from && !HUMAN_SENDERS.has(to)) who.set(to, "direct");
+        if (to !== from && !HUMAN_SENDERS.has(to))
+          who.set(to, { why: "direct", id: r.id, ts: r.ts });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
-      for (const n of ms) who.set(n, "mention");
-      if (
-        ms.length === 0 &&
-        HUMAN_SENDERS.has(from) &&
-        lead !== null &&
-        !who.has(lead)
-      )
-        who.set(lead, "lead");
+      for (const n of ms)
+        who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
+      if (ms.length === 0 && HUMAN_SENDERS.has(from)) {
+        const answerer = teamAnswerer(lead);
+        if (answerer !== from)
+          who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });
+      }
     }
 
-    for (const [agent, why] of who)
-      targets.push({ dockName: dock.name, dockPath: dock.path, agent, why });
+    for (const [agent, w] of who) {
+      const key = `${dock.name}/${agent}`;
+      const had = runtime.chatPending.get(key);
+      runtime.chatPending.set(key, {
+        dockName: dock.name,
+        dockPath: dock.path,
+        agent,
+        // A direct message stays "direct" (its inbox lists it); the newest team text is the one carried.
+        why: had?.why === "direct" && w.why !== "direct" ? "direct" : w.why,
+        text: w.text ?? had?.text,
+        since: had?.since ?? now,
+        id: w.id,
+        ts: w.ts,
+      });
+    }
   }
-  return targets;
 }
 
-/** True when at least one active spacedock has new mailbox messages to check for nudges. */
+/** True when a spacedock has new mailbox messages, or a nudge is still waiting to be delivered. */
 export function hasPendingChatMessages(
   runtime: SupervisorRuntime,
   fleetHome: string = getFleetHome(),
 ): boolean {
+  let any = runtime.chatPending.size > 0;
   for (const dock of listSpacedocks({ fleetHome })) {
     if (!dock.exists || dock.status === "paused") continue;
     const count = readLedger(ledgerPath(dock.path)).records.filter(
@@ -1736,13 +1776,37 @@ export function hasPendingChatMessages(
       runtime.chatSeenCount.set(dock.name, count);
       continue;
     }
-    if (count > seen) return true;
+    if (count > seen) any = true;
     if (count < seen) runtime.chatSeenCount.set(dock.name, count);
   }
-  return false;
+  return any;
 }
 
-/** Check new mailbox messages and nudge idle recipients (calm protocol, 20 s throttle). */
+/**
+ * The line typed into the recipient's terminal. A team message is addressed to "all", so it is in no one's
+ * `mailbox inbox`: the line carries the words and the command that answers in the chat.
+ */
+export function chatNudgeText(target: {
+  dockName: string;
+  dockPath: string;
+  agent: string;
+  why: "direct" | "mention" | "lead";
+  text?: string;
+}): string {
+  const n = target.agent;
+  if (target.why === "direct" || target.text === undefined)
+    return `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`;
+  const said = target.text.replace(/\s+/g, " ").trim();
+  const reply = `fleetctl say ${ADMIRAL} "<your answer>" --from ${n} --root "${target.dockPath}"`;
+  if (target.why === "mention")
+    return `You were @mentioned in the ${target.dockName} team chat by the Fleet Admiral: "${said}" Answer with: ${reply}`;
+  return `The Fleet Admiral wrote to the ${target.dockName} team chat: "${said}" You answer for the team. Answer with: ${reply}`;
+}
+
+/**
+ * Nudge idle recipients of new mailbox messages (calm protocol, 20 s throttle). A recipient that is busy, not
+ * running or throttled keeps its nudge until a later scan delivers it, for up to ASK_FRESH_MS.
+ */
 export async function scanChatNudges(
   client: Pick<HcClient, "call">,
   runtime: SupervisorRuntime,
@@ -1752,26 +1816,27 @@ export async function scanChatNudges(
   const isoNow = new Date(now).toISOString();
   const fleetHome = o.fleetHome ?? getFleetHome();
   const throttleMs = o.thresholds?.chatNudgeEveryMs ?? CHAT_NUDGE_EVERY_MS;
-  const targets = collectPendingChatTargets(runtime, fleetHome);
+  collectPendingChatTargets(runtime, fleetHome, now);
   const actions: SupervisorAction[] = [];
 
+  // Spacedocks paused since a nudge was queued hold it back; stale ones are dropped.
+  const paused = new Set(
+    listSpacedocks({ fleetHome })
+      .filter((d) => d.status === "paused")
+      .map((d) => d.name),
+  );
+  for (const [key, target] of runtime.chatPending)
+    if (now - target.since > ASK_FRESH_MS) runtime.chatPending.delete(key);
+  const targets = [...runtime.chatPending.entries()].filter(
+    ([, t]) => !paused.has(t.dockName),
+  );
   if (targets.length === 0) return actions;
 
   const { terminals } = await client.call("terminal.list", {});
   const ops = createTerminalOps(client);
   const paths = supervisorPaths(fleetHome);
 
-  const messageFor: Record<PendingChatTarget["why"], (n: string) => string> = {
-    direct: (n) =>
-      `You have new messages from the team. Check: fleetctl mailbox inbox ${n} --unread`,
-    mention: (n) =>
-      `You were @mentioned in a team message. Check: fleetctl mailbox inbox ${n} --unread`,
-    lead: (n) =>
-      `The human wrote to the whole team. You are the team lead: answer for the team. Check: fleetctl mailbox inbox ${n} --unread`,
-  };
-
-  for (const target of targets) {
-    const key = `${target.dockName}/${target.agent}`;
+  for (const [key, target] of targets) {
     const lastChat = runtime.chatNudgedAt.get(key);
     const lastOwner = runtime.ownerNudgedAt.get(key);
     if (lastChat !== undefined && now - lastChat < throttleMs) continue;
@@ -1779,14 +1844,46 @@ export async function scanChatNudges(
     const live =
       findLiveTerminal(terminals, target.dockName, target.agent) ??
       findFirstMateTerminal(terminals, target.agent);
+    // The First Mate is busy nearly all the time (it supervises): its message goes on the wake queue, which its stop
+    // hook hands over at its next turn's end, as Commanders' reports reach it (task P8.SS1.SH1.T34: a 25-minute wait
+    // for an idle First Mate never ended).
+    if (
+      target.agent === FIRST_MATE_ROLE &&
+      live !== undefined &&
+      agentState(live) !== "idle" &&
+      target.id !== undefined
+    ) {
+      enqueueWake(wakeQueuePaths(fleetHome), {
+        id: `chat-${target.id}`,
+        ts: target.ts ?? isoNow,
+        spacedock: target.dockName,
+        actor: ADMIRAL,
+        state: "message",
+        line: chatNudgeText(target),
+        reason: "chat-message",
+      });
+      runtime.chatPending.delete(key);
+      runtime.chatNudgedAt.set(key, now);
+      const act: SupervisorAction = {
+        ts: isoNow,
+        spacedock: target.dockName,
+        agent: target.agent,
+        kind: "chat_nudge",
+        detail: `queued a wake for ${target.agent} (${target.why} message; it is busy)`,
+      };
+      pushAction(runtime, act);
+      actions.push(act);
+      continue;
+    }
     if (live === undefined || agentState(live) !== "idle") continue;
     runtime.chatNudgedAt.set(key, now);
     try {
       await ops.send(
         live.address,
-        messageFor[target.why](target.agent),
+        chatNudgeText(target),
         sendNudgeOptions(live),
       );
+      runtime.chatPending.delete(key);
       const act: SupervisorAction = {
         ts: isoNow,
         spacedock: target.dockName,
@@ -1808,7 +1905,7 @@ export async function scanChatNudges(
         fleetHome,
       );
     } catch {
-      // terminal busy or gone
+      // terminal busy or gone: the nudge stays queued for the next scan
     }
   }
 

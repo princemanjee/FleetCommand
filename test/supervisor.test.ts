@@ -47,6 +47,7 @@ import {
   CHAT_POLL_MS,
   createSupervisorRuntime,
   flushOwnerNudges,
+  hasPendingChatMessages,
   IDLE_READY_MS,
   LABEL_AGENT,
   LIMIT_MIN_PCT,
@@ -72,6 +73,7 @@ import {
   SUPERVISOR_NUDGE_KIND,
   SUPERVISOR_RESTART_KIND,
   scanChatNudges,
+  teamAnswerer,
 } from "../src/supervisor.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
@@ -855,14 +857,19 @@ describe("watcher supervisor rules (unit)", () => {
     expect(am.map((x) => x.agent)).toEqual(["first-mate"]);
     expect(mateCore.sent[0]?.terminal).toBe("tm");
 
-    // Team message without @mentions wakes lead alice.
+    // Team message without @mentions wakes lead alice, with its words and how to answer; bob's throttled
+    // "second ping" is delivered now that the throttle is over, not dropped.
     await say(repo, ADMIRAL, "all", "Status update please", mirror);
     const a3 = await scanChatNudges(core.client, rt, {
       fleetHome: home,
       now: 5_000 + CHAT_NUDGE_EVERY_MS,
     });
-    expect(a3.map((x) => x.agent)).toEqual(["alice"]);
-    expect(core.sent[1]?.text).toContain("team lead");
+    expect(a3.map((x) => x.agent).sort()).toEqual(["alice", "bob"]);
+    const toAlice = core.sent.find((m) => m.terminal === "ta")?.text ?? "";
+    expect(toAlice).toContain("You answer for the team");
+    expect(toAlice).toContain('"Status update please"');
+    expect(toAlice).toContain("fleetctl say admiral");
+    expect(toAlice).toContain("--from alice");
 
     // Paused spacedock skips nudges completely.
     const reg = readSpacedockRegistry(home);
@@ -874,6 +881,74 @@ describe("watcher supervisor rules (unit)", () => {
       now: 5_000 + CHAT_NUDGE_EVERY_MS * 3,
     });
     expect(a4).toHaveLength(0);
+  });
+
+  test("a team message with no roster lead goes to the First Mate: typed when idle, a wake when busy (P8.SS1.SH1.T34)", async () => {
+    const home = joinPath(PLAT, base, "u-chat-fm");
+    const repo = await makeSpacedock("kappa", home, []);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    process.env.FLEET_HOME = home;
+    expect(teamAnswerer(null)).toBe("first-mate");
+    const mate = (state: string) =>
+      makeTerminal({
+        address: "tm",
+        name: "first-mate",
+        labels: {
+          "fleet.role": "first-mate",
+          "herdr.space": "fleet-hq",
+          "herdr.tab": "first-mate",
+        },
+        status: { state } as never,
+      });
+    const rt = createSupervisorRuntime(0);
+    const mirror = { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) };
+    const idle = scriptedCore([mate("idle")]);
+    const busy = scriptedCore([mate("working")]);
+    const none = scriptedCore([]);
+    expect(
+      await scanChatNudges(idle.client, rt, { fleetHome: home, now: 1_000 }),
+    ).toHaveLength(0); // seeds
+
+    // Idle: the words and the command that answers in the chat are typed into its terminal.
+    await say(repo, "ty", "all", "Is the chat working now?", mirror);
+    const a = await scanChatNudges(idle.client, rt, {
+      fleetHome: home,
+      now: 2_000,
+    });
+    expect(a.map((x) => [x.spacedock, x.agent])).toEqual([
+      [dockName, "first-mate"],
+    ]);
+    expect(idle.sent[0]?.terminal).toBe("tm");
+    expect(idle.sent[0]?.text).toContain('"Is the chat working now?"');
+    expect(idle.sent[0]?.text).toContain(
+      `fleetctl say admiral "<your answer>" --from first-mate --root "${repo}"`,
+    );
+    expect(hasPendingChatMessages(rt, home)).toBe(false);
+
+    // Busy (it nearly always is): nothing is typed; the message goes on the wake queue its stop hook drains.
+    await say(repo, "ty", "all", "Still there?", mirror);
+    const b = await scanChatNudges(busy.client, rt, {
+      fleetHome: home,
+      now: 60_000,
+    });
+    expect(b.map((x) => x.agent)).toEqual(["first-mate"]);
+    expect(busy.sent).toHaveLength(0);
+    const wakes = listPending(wakeQueuePaths(home));
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.state).toBe("message");
+    expect(wakes[0]?.line).toContain('"Still there?"');
+    expect(wakes[0]?.line).toContain("--from first-mate");
+    expect(hasPendingChatMessages(rt, home)).toBe(false);
+
+    // Not running at all: kept for a later scan, and dropped after ASK_FRESH_MS.
+    await say(repo, "ty", "all", "anyone?", mirror);
+    await scanChatNudges(none.client, rt, { fleetHome: home, now: 130_000 });
+    expect(hasPendingChatMessages(rt, home)).toBe(true);
+    await scanChatNudges(none.client, rt, {
+      fleetHome: home,
+      now: 130_000 + ASK_FRESH_MS + 1,
+    });
+    expect(hasPendingChatMessages(rt, home)).toBe(false);
   });
 
   test("fleetctl watch supervisor|manual-stop|reset-restarts CLI works", async () => {
