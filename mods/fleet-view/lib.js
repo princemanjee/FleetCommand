@@ -2490,18 +2490,9 @@ export function terminalButton(project = null, v = null) {
     if (project) { showAgentTerminal(project, v.agent, liveAgent(project, v.agent)); return "shown"; }
   }
   if (demo()) { const on = centerShown() === "mp-terms"; showCenter(on ? "mp-view" : "mp-terms"); return on ? "hidden" : "shown"; }
-  // No agent picked: the terminal button means the First Mate of the machine you are sitting at (the owner opened
-  // the First Mate on the PC and the button gave him an agent on the Mac, the lead of a space shared from there).
-  // A second press while it is on screen goes back to the page.
-  if (!(v?.kind === "project" && v.tab === "agent" && v.agent)) {
-    const here = firstMateTerminal();
-    if (here) {
-      if (centerShown() === "mp-terms") { let on = false; try { on = agents().some((a) => a.address === here.address && a.focused); } catch {} if (on) { showCenter("mp-view"); return "hidden"; } }
-      return showFirstMate({ ...here, remote: false });
-    }
-  }
+  // No agent picked: the lead agent's terminal of the space on screen. Never the First Mate: it has its own button.
   const sp = activeSpace();
-  if (!sp) return noFirstMate();
+  if (!sp) { toast("No space is open", "Open a space in Herdr first: the terminal button shows its lead agent's terminal. The First Mate has its own button.", "info"); return "none"; }
   let leadName = null;
   try { if (project && !project.fm && !project.loose && projectSpace(project)?.id === sp.id) leadName = leadOf(project); } catch {}
   const { term, gone, list } = leadTerminal(sp, leadName);
