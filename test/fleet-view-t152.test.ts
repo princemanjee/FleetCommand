@@ -237,6 +237,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       await lib.listAllProjects();
       for (const s of await slugs()) await lib.loadProject(s);
       await lib.loadMachines();
+      // P8.SS1.SH1.T39: the "Spend today" tile reads the Spend page's panel (spendview.ensureSpend).
+      await lib.hp(["spend", "panel"], { json: true }, 60000);
     },
     decisions: async () => {
       const { loadDecisions } = await import(
