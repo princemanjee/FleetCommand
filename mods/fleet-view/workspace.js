@@ -22,7 +22,7 @@ import { secretsView, settingsView } from "./secrets.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
-import { shipslogView, loadShipsLog } from "./shipslog.js";
+import { shipslogView, loadShipsLog, shipslogInput } from "./shipslog.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
 import { spendView } from "./spendview.js";
@@ -75,6 +75,7 @@ export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
     try { msInput(this); } catch {} // the Machines search field, same reason
+    try { shipslogInput(); } catch {} // the Ship's Log reply field, same reason
     this.project = null;
     this.events = [];
     this.machines = [];
