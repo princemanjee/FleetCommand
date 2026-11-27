@@ -320,7 +320,7 @@ function drop(G, f, d, cx) {
       cx.spawn(async (cx) => { await hpDo(["task", "handoff", String(f.cur.id)], { p: f.p.slug, to: other.a.name, as: "ty", note: `Handed over from ${f.a.name} by the human (Agent map).` }, `#${f.cur.id} handed to ${other.a.name}`); refresh(cx); }));
   } else if (zone === "idle") {
     if (!f.live) say(`${f.a.name} is already stood down`, "Stopped agents wait in the Mothball Yard.", "info");
-    else ask(`Stop ${f.a.name}?`, ownKind(f) ? (f.cur ? `It is on #${f.cur.id} ${f.cur.title}; the task stays assigned.` : "Its terminal is closed.")
+    else ask(`Stop ${f.a.name}?`, ownKind(f) ? (f.cur ? `It is on #${f.cur.id} ${f.cur.title}; the task stays assigned.` : "Stopping closes its terminal.")
       : `Ends its terminal${f.live.remote ? ` ${hcAddress(f.p, f.a.name, f.live)}` : ""}; ${whoRuns(f)} sees it as finished.`, "Stop", (cx) => startStop(f, cx, "stop"), true);
   } else if (zone === "working") {
     if (!f.live && isFm(f)) askStart(f, "dragged to the Neutral Zone on the agent map");
@@ -778,7 +778,7 @@ function card(t, G, f) {
         if (stopped && isFm(f)) askStart(f, "pressed Start on the agent map card");
         else if (stopped && cannotStart(f)) toast(`Cannot start ${f.a.name} from here`, cannotStart(f), "info");
         else if (stopped) ask(`Start ${f.a.name}?`, "It reads its tasks and inbox first.", "Start", (cx) => startStop(f, cx, "start"));
-        else ask(`Stop ${f.a.name}?`, ownKind(f) ? (f.cur ? `It is on #${f.cur.id} ${f.cur.title}; the task stays assigned.` : "Its terminal is closed.")
+        else ask(`Stop ${f.a.name}?`, ownKind(f) ? (f.cur ? `It is on #${f.cur.id} ${f.cur.title}; the task stays assigned.` : "Stopping closes its terminal.")
           : `Ends its terminal${f.live.remote ? ` ${hcAddress(f.p, f.a.name, f.live)}` : ""}; ${whoRuns(f)} sees it as finished.`, "Stop", (cx) => startStop(f, cx, "stop"), true);
         cx.notify();
       }, stopped ? (isFm(f) ? (f.a.startReq?.state === "pending" ? `Start requested ${reqTime(f.a.startReq)}; waiting for firstmate` : "Ask firstmate to start it") : cannotStart(f) ? `Cannot start here: ${cannotStart(f)}` : "Start agent") : "Stop agent", { size: T.h.btnSm, filled: true, color: stopped ? (cannotStart(f) ? t.dim : OK) : BAD })));
