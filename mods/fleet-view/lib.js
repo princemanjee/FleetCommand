@@ -2370,7 +2370,10 @@ export function leadTerminal(sp, leadName = null) {
   const want = sp ? (shared("mp.leadTerm") ?? {})[sp.id] : null;
   if (want?.address) {
     const same = list.find((x) => x.address === want.address);
-    return same ? { term: same, list } : { gone: want, list };
+    if (same) return { term: same, list };
+    // It ended and the space runs one terminal now (a worker space where the next worker took over): nothing to
+    // choose, so that one is the terminal; with several left, the owner picks.
+    return list.length === 1 ? { term: list[0], list } : { gone: want, list };
   }
   const ags = list.filter((x) => x.agent);
   const term = (leadName ? ags.find((x) => x.tabName === leadName) : null) ?? ags[0] ?? null;

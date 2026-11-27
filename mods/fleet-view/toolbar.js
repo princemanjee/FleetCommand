@@ -9,7 +9,7 @@ import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, } from "./lib.js";
+  terminalButton, activeSpace, engineHas, leadTerminal, } from "./lib.js";
 import { openForm } from "./form.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
@@ -337,7 +337,9 @@ export class Header {
     this.fit(cx, this.two ? HEADER_DOUBLE : HEADER_SINGLE);
     const termTip = () => {
       const sp = activeSpace();
-      const lead = sp ? (shared("mp.leadTerm") ?? {})[sp.id]?.name : null;
+      // The terminal a press would show, never one that has ended.
+      let lead = null;
+      try { if (sp) { const { term } = leadTerminal(sp); lead = term ? (term.tabName ?? term.address) : null; } } catch {}
       return sp ? `${lead ? `${lead}'s terminal` : "Lead agent's terminal"} (${sp.name}); again: back to the page  Ctrl+\`` : "Terminals  Ctrl+`";
     };
     const seg = h_flex().flex_none().p(T.sp.xxs).gap(T.sp.xxs).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
