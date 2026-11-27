@@ -201,20 +201,54 @@ const realSpawn: Spawn = (cmd, args) => {
   };
 };
 
+// The same check for a Windows machine, whose ssh shell is cmd.exe (task P1.SS2.SH1.T10: from the Mac the PC's
+// row in Settings > Editor said "Could not check …: The system cannot find the path specified", the answer
+// cmd.exe gives to `sh -c`). PowerShell runs it from -EncodedCommand, so nothing in it is quoted for cmd.exe.
+const WIN_NAME = /^[A-Za-z0-9._+\\/:~ ()-]+$/;
+export function windowsProbe(names: string[]): string {
+  const list = names
+    .filter((n) => WIN_NAME.test(n))
+    .map((n) => `'${n.replace(/'/g, "''")}'`)
+    .join(",");
+  const script =
+    "$ErrorActionPreference='SilentlyContinue'; $ProgressPreference='SilentlyContinue'; " +
+    "'WINDOWS'; 'ENV VISUAL ' + $env:VISUAL; 'ENV EDITOR ' + $env:EDITOR; 'ENV HOME ' + $env:USERPROFILE; " +
+    "'ENV ProgramFiles ' + $env:ProgramFiles; " +
+    `foreach ($n in @(${list})) { $c = Get-Command -CommandType Application -Name $n | Select-Object -First 1; ` +
+    'if ($c) { "FOUND $n`t$($c.Source)" } }; exit 0';
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  return `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`;
+}
+
 /** The check for another machine, over ssh with the given login ("user@host" or an alias). */
 export function sshHost(target: string, spawn: Spawn = realSpawn): EditorHost {
   let failure: string | null = null;
-  const ask = (names: string[]) => {
-    const plain = names.filter((n) => PLAIN.test(n));
-    const r = spawn("ssh", [
+  // "posix" until the sh script fails on a machine ssh reached and PowerShell answers there.
+  let platform: "windows" | "posix" = "posix";
+  const run = (command: string) =>
+    spawn("ssh", [
       "-o",
       "BatchMode=yes",
       "-o",
       "ConnectTimeout=10",
       "--",
       target,
-      `sh -c '${REMOTE_SCRIPT}' sh ${plain.join(" ")}`,
+      command,
     ]);
+  const ask = (names: string[]) => {
+    const posix = () =>
+      run(
+        `sh -c '${REMOTE_SCRIPT}' sh ${names.filter((n) => PLAIN.test(n)).join(" ")}`,
+      );
+    let r = platform === "windows" ? run(windowsProbe(names)) : posix();
+    // 255 is ssh's own failure (not reached): asking again in another shell would not help.
+    if (r.status !== 0 && r.status !== 255 && platform === "posix") {
+      const w = run(windowsProbe(names));
+      if (w.status === 0 && /^WINDOWS\r?$/m.test(w.stdout)) {
+        platform = "windows";
+        r = w;
+      }
+    }
     const env: Record<string, string> = {};
     const found: Record<string, string> = {};
     if (r.status !== 0) {
@@ -223,6 +257,7 @@ export function sshHost(target: string, spawn: Spawn = realSpawn): EditorHost {
         `ssh exited with ${r.status}`;
       return { env, found };
     }
+    failure = null;
     for (const line of r.stdout.split(/\r?\n/)) {
       const e = line.match(/^ENV (\w+) ?(.*)$/);
       if (e) env[e[1] as string] = e[2] as string;
@@ -234,7 +269,9 @@ export function sshHost(target: string, spawn: Spawn = realSpawn): EditorHost {
   let envCache: Record<string, string> | null = null;
   return {
     where: target,
-    platform: "posix",
+    get platform() {
+      return platform;
+    },
     env: async (n) => {
       envCache ??= ask([]).env;
       return envCache[n];
