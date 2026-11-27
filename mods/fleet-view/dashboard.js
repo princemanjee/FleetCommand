@@ -20,7 +20,7 @@ import { openTaskPanel } from "./taskpanel.js";
 import { openDecisionCount } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
-import { ensureSpend, spendTile } from "./spendview.js";
+import { ensureSpend, spendTile, moneyStrip } from "./spendview.js";
 import { T } from "./tokens.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 
@@ -392,6 +392,14 @@ function series() {
 }
 const sum = (a, from = 0, to = a.length) => a.slice(from, to).reduce((s, x) => s + x, 0);
 
+// P8.SS1.SH1.T42: tiles per row from the room there is, so every tile's big number shows in full. T39's "8 from
+// 1000 px" gave ~120 px tiles and cut the numbers ("~$8...", "20..."). A tile is at least TILE_MIN wide (a 36 px
+// number such as "20,123,456" or "~$123.45" plus its padding); the rows are then evened out (8 tiles: 4 + 4, not 6 + 2).
+export const TILE_MIN = 250;
+export function tilesPerRow(cw, n, gap = 12) {
+  const fit = Math.max(1, Math.min(n, Math.floor((cw + gap) / (TILE_MIN + gap))));
+  return Math.ceil(n / Math.ceil(n / fit));
+}
 function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onClick }) {
   return v_flex().id(id).flex_1().min_w(0).px(T.pad.cardRoomy).pt(T.pad.card).pb(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
     .when(Boolean(onClick), (e) => e.cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { onClick(cx); cx.notify(); }))
@@ -439,7 +447,7 @@ function tiles(t, G, X, cw) {
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile()),
     { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.gemini[i]), spark: CLAUDE },
   ];
-  const per = cw >= 1000 ? 8 : cw >= 640 ? 4 : 2;
+  const per = tilesPerRow(cw, T6.length, T.sp.lg);
   const rowsOut = [];
   for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x))));
   return v_flex().w_full().gap(T.sp.lg).children(rowsOut);
@@ -576,6 +584,8 @@ export function dashboardView(ws, t, cx) {
   const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
   const skip = Number(shared("mp.devDashSkip")) || 0;
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
+    // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
+    .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx)))
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw)))
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))
     .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side.w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side));

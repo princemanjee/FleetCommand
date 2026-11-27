@@ -55,6 +55,16 @@ export interface SpendPanel {
   by: Record<SpendDimension, SpendBucket[]>;
   ships: ShipShield[];
   agents: AgentUsage[];
+  /** P8.SS1.SH1.T42: the last 7 UTC days ending with `day` (`week.since` .. `day`), for the dashboards'
+   * "this week". Null when that read failed; the day's numbers above do not depend on it. */
+  week: { since: string; until: string; total: SpendTotals } | null;
+}
+
+/** The first day of the 7-day week ending with `day` (YYYY-MM-DD). */
+export function weekStart(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 6);
+  return d.toISOString().slice(0, 10);
 }
 
 /** Which agent a gateway request belongs to, from its provider and model; null when unknown. */
@@ -157,10 +167,24 @@ export async function buildSpendPanel(
       tokens: (t?.input ?? 0) + (t?.output ?? 0),
       costUsd: t?.costUsd ?? 0,
     };
+  let week: SpendPanel["week"] = null;
+  try {
+    const since = weekStart(day);
+    const wp = resolvePeriod({ since, until: day });
+    const wk = await readUsage(
+      target.url,
+      { since: wp.since, until: wp.until },
+      apiOpts,
+    );
+    week = { since, until: day, total: totalEntries(wk, localProviders) };
+  } catch {
+    week = null;
+  }
   return {
     day,
     period,
     total: totalEntries(entries, localProviders),
+    week,
     by,
     ships: buildSpend(entries, localProviders, catalog.shields).ships,
     agents: markOutsideGateway(logs, entries),
