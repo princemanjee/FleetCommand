@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
 import { dirname } from "node:path";
+import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
@@ -9,6 +10,7 @@ import { berthMain } from "./berth-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
+import { runChainCommand } from "./chain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
 import {
   cachedStraysFor,
@@ -34,6 +36,8 @@ import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { runSyncCommand } from "./fleet-sync.ts";
+import { runWaitCommand } from "./fleet-wait.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
 import { runGateCommand } from "./gate.ts";
@@ -54,6 +58,7 @@ import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
+import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { runPrListCommand } from "./pr-list.ts";
@@ -89,9 +94,6 @@ import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
-import { runChainCommand } from "./chain-cli.ts";
-import { runAdmiralCommand } from "./admiral-cli.ts";
-import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
@@ -120,9 +122,9 @@ export const HELP_LINES: readonly string[] = [
   "Frozen:",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
   "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
-  "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator,",
-  "  owner, plan, pr, recall, reject, remember, route, run, say, screen, search, secret,",
-  "  sector, source, spend, stats, thread, topology, upgrade, usage, wait-approval, wake, watch",
+  "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator, owner,",
+  "  plan, pr, recall, reject, remember, route, run, say, screen, search, secret, sector, source,",
+  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, watch",
 ];
 
 const REPORT_USAGE = [
@@ -557,6 +559,18 @@ export function main(
       signal: stop.signal,
     }).finally(() => process.off("SIGINT", onSigint));
   }
+  if (args[0] === "wait") {
+    // Ctrl-C ends the wait; it exits 130.
+    const stop = new AbortController();
+    const onSigint = () => stop.abort();
+    process.once("SIGINT", onSigint);
+    return runWaitCommand(args.slice(1), {
+      out,
+      err,
+      signal: stop.signal,
+    }).finally(() => process.off("SIGINT", onSigint));
+  }
+  if (args[0] === "sync") return runSyncCommand(args.slice(1), { out, err });
   if (args[0] === "watch") {
     const stop = new AbortController();
     process.once("SIGINT", () => stop.abort());
