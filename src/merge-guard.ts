@@ -1,0 +1,243 @@
+// The two guards `fleetctl ship merge` puts in front of a merge (plan task P8.SS1.SH1.T54):
+// a branch may not quietly change the rules it is checked by (biome.json, tsconfig.json or the
+// package.json scripts) unless its Task names the file, and the merged tree must pass the
+// repository's check (the charter's `verify.check`, else the package.json `check` script).
+// Workers had reported done after deleting biome.json or setting biome `root: false`; these
+// guards catch both before anything moves.
+// The check worktree lives under the repository's own `.fleet/`, never in the system temp
+// folder (owner rule: nothing runs on C: or in the profile).
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
+
+/** Files whose change alters how a branch is checked. Matched by name at any depth. */
+export const GUARDED_CONFIGS = ["biome.json", "biome.jsonc", "tsconfig.json"];
+
+function git(
+  cwd: string,
+  args: string[],
+): { status: number; out: string; err: string } {
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return {
+    status: r.status ?? 1,
+    out: r.stdout ?? "",
+    err: (r.stderr ?? "").trim(),
+  };
+}
+
+/** The `scripts` of package.json at `rev:path`, or undefined where there is no such file. */
+function scriptsAt(
+  root: string,
+  rev: string,
+  path: string,
+): Record<string, unknown> | undefined {
+  const r = git(root, ["show", `${rev}:${path}`]);
+  if (r.status !== 0) return undefined;
+  try {
+    const s = (JSON.parse(r.out) as { scripts?: unknown }).scripts;
+    return s !== null && typeof s === "object"
+      ? (s as Record<string, unknown>)
+      : {};
+  } catch {
+    // A package.json that no longer parses has lost its scripts.
+    return { "(unreadable package.json)": true };
+  }
+}
+
+function sameScripts(
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined,
+): boolean {
+  const norm = (s: Record<string, unknown> | undefined) =>
+    JSON.stringify(
+      Object.entries(s ?? {}).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)),
+    );
+  return norm(a) === norm(b);
+}
+
+/** Whether the Task's description (or title) names `path` or its file name. */
+function named(text: string, path: string): boolean {
+  const t = text.toLowerCase();
+  return (
+    t.includes(path.toLowerCase()) || t.includes(basename(path).toLowerCase())
+  );
+}
+
+/**
+ * The guarded changes `tip` makes since it left `base`, one line each, leaving out those the
+ * Task's text names. Empty when the branch leaves the checking rules alone.
+ */
+export function configTampering(
+  root: string,
+  base: string,
+  tip: string,
+  taskText: string,
+): string[] {
+  const mb = git(root, ["merge-base", base, tip]);
+  const from = mb.status === 0 ? mb.out.trim() : base;
+  const d = git(root, [
+    "diff",
+    "--name-status",
+    "--no-renames",
+    "-z",
+    from,
+    tip,
+  ]);
+  if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
+  const parts = d.out.split("\0").filter((p) => p !== "");
+  const found: string[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const status = parts[i] as string;
+    const path = parts[i + 1] as string;
+    const name = basename(path).toLowerCase();
+    const verb =
+      status === "D" ? "deletes" : status === "A" ? "adds" : "changes";
+    if (GUARDED_CONFIGS.includes(name)) {
+      if (!named(taskText, path)) found.push(`${verb} ${path}`);
+    } else if (name === "package.json") {
+      if (sameScripts(scriptsAt(root, from, path), scriptsAt(root, tip, path)))
+        continue;
+      if (!named(taskText, path)) found.push(`${verb} the scripts in ${path}`);
+    }
+  }
+  return found;
+}
+
+export type CheckOutcome =
+  | { ran: false }
+  | { ran: true; ok: true; steps: string[] }
+  | { ran: true; ok: false; step: string; code: number; output: string };
+
+/** Split a script on `&&` outside quotes, so each step can be named when it fails. */
+export function checkSteps(script: string): string[] {
+  const steps: string[] = [];
+  let cur = "";
+  let quote: string | undefined;
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i] as string;
+    if (quote !== undefined) {
+      if (c === quote) quote = undefined;
+      cur += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+    } else if (c === "&" && script[i + 1] === "&") {
+      steps.push(cur.trim());
+      cur = "";
+      i++;
+    } else cur += c;
+  }
+  steps.push(cur.trim());
+  return steps.filter((s) => s !== "");
+}
+
+/** The last `n` lines of `text`. */
+function tail(text: string, n: number): string {
+  const lines = text.replace(/\s+$/, "").split(/\r?\n/);
+  return lines.slice(-n).join("\n");
+}
+
+/** The folder a Task's check worktree lives in: under the repository's own `.fleet/`. */
+export function checkDir(root: string, task: string): string {
+  return join(root, ".fleet", "merge-check", task);
+}
+
+/** Remove a check worktree and its folder, and forget it in git. */
+function dropWorktree(root: string, dir: string): void {
+  git(root, ["worktree", "remove", "--force", dir]);
+  rmSync(dir, { recursive: true, force: true });
+  git(root, ["worktree", "prune"]);
+}
+
+/**
+ * Run the repository's check on `commit`'s tree in a worktree at
+ * `<root>/.fleet/merge-check/<task>`, one `&&` step at a time through Bun's shell (so a step
+ * reads the same in PowerShell, Git Bash and zsh). The check is the charter's `verify.check`
+ * when given (`charterCheck`), so a fleet can pick a faster one; otherwise the `check` script
+ * of the tree's package.json. The worktree sits inside the repository, never in the system
+ * temp folder or the profile, so its packages are found in the repository's own node_modules
+ * by the usual walk up the folders. A tree with neither runs nothing. The worktree is removed
+ * afterwards, and a leftover from an interrupted run is removed first.
+ */
+export function runRepoCheck(
+  root: string,
+  commit: string,
+  task: string,
+  charterCheck?: string,
+): CheckOutcome {
+  let script: unknown = charterCheck;
+  if (script === undefined || String(script).trim() === "") {
+    const pkg = git(root, ["show", `${commit}:package.json`]);
+    if (pkg.status !== 0) return { ran: false };
+    try {
+      script = (JSON.parse(pkg.out) as { scripts?: Record<string, unknown> })
+        .scripts?.check;
+    } catch {
+      return {
+        ran: true,
+        ok: false,
+        step: "read package.json",
+        code: 1,
+        output: "package.json does not parse",
+      };
+    }
+  }
+  if (typeof script !== "string" || script.trim() === "") return { ran: false };
+
+  const dir = checkDir(root, task);
+  if (existsSync(dir)) dropWorktree(root, dir);
+  mkdirSync(join(root, ".fleet", "merge-check"), { recursive: true });
+  const add = git(root, [
+    "worktree",
+    "add",
+    "--detach",
+    "--quiet",
+    dir,
+    commit,
+  ]);
+  if (add.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    return {
+      ran: true,
+      ok: false,
+      step: "make the check worktree",
+      code: add.status,
+      output: add.err,
+    };
+  }
+  try {
+    const steps = checkSteps(script);
+    for (const step of steps) {
+      const r = spawnSync("bun", ["exec", step], {
+        cwd: dir,
+        encoding: "utf8",
+        windowsHide: true,
+        maxBuffer: 256 * 1024 * 1024,
+      });
+      if (r.error !== undefined)
+        return {
+          ran: true,
+          ok: false,
+          step,
+          code: 1,
+          output: `could not start bun: ${r.error.message}`,
+        };
+      if (r.status !== 0)
+        return {
+          ran: true,
+          ok: false,
+          step,
+          code: r.status ?? 1,
+          output: tail(`${r.stdout ?? ""}\n${r.stderr ?? ""}`, 30),
+        };
+    }
+    return { ran: true, ok: true, steps };
+  } finally {
+    dropWorktree(root, dir);
+  }
+}

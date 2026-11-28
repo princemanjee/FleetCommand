@@ -1,0 +1,412 @@
+// Plan task P8.SS1.SH1.T54: `fleetctl ship merge` runs the repository's check on the merged
+// tree and refuses a branch that changes biome.json, tsconfig.json or the package.json
+// scripts unless its Task names the file. Throwaway repositories and a throwaway FLEET_HOME
+// in a temporary folder; the real fleet home is never touched.
+// The same command on macOS and Windows: bun test --timeout 120000 test/ship-merge-guard.test.ts
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { getBerth } from "../src/berth.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { checkSteps } from "../src/merge-guard.ts";
+import { acceptItem, addItem } from "../src/plan-store.ts";
+import { launchShip } from "../src/ship.ts";
+
+setDefaultTimeout(120_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-guard-")));
+process.env.FLEET_HOME = join(base, "home");
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+async function cli(args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    args,
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out, err };
+}
+
+/** The repo's package.json: `check` runs `ok`, then `gate`, which fails while `fail.txt` exists. */
+const PACKAGE = {
+  name: "guard-test",
+  version: "1.0.0",
+  scripts: {
+    ok: "bun ok.js",
+    gate: "bun gate.js",
+    check: "bun run ok && bun run gate",
+  },
+};
+
+let n = 0;
+/** A repository with a check script and one accepted Task t1 (description `desc`). */
+async function repoWithCheck(desc = "", launch = false): Promise<string> {
+  const repo = join(base, `repo${n++}`);
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@example.invalid");
+  git(repo, "config", "user.name", "t");
+  writeFileSync(
+    join(repo, "package.json"),
+    `${JSON.stringify(PACKAGE, null, 2)}\n`,
+  );
+  writeFileSync(join(repo, "ok.js"), "process.exit(0);\n");
+  writeFileSync(
+    join(repo, "gate.js"),
+    [
+      'const fs = require("node:fs");',
+      'if (fs.existsSync("fail.txt")) { console.error("gate: fail.txt is present"); process.exit(4); }',
+      // The repository's node_modules is found from the check worktree by walking up.
+      'if (fs.existsSync("need-modules.txt")) require("guard-marker");',
+      // Where the check ran, for the test to read.
+      "if (process.env.GUARD_WHERE) fs.writeFileSync(process.env.GUARD_WHERE, process.cwd());",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(join(repo, "biome.json"), '{ "root": true }\n');
+  writeFileSync(join(repo, "tsconfig.json"), "{}\n");
+  writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", "init");
+  commission(repo);
+  writeFileSync(
+    join(repo, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify({ title: "t", project: "p", labels: { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" }, items: [] })}\n`,
+  );
+  await addItem(repo, { level: "epic", id: "P1", title: "Planet" });
+  await addItem(repo, {
+    level: "feature",
+    id: "SS1",
+    parent: "P1",
+    title: "S",
+  });
+  await addItem(repo, {
+    level: "sprint",
+    id: "s1",
+    parent: "SS1",
+    title: "Ship",
+  });
+  await addItem(repo, {
+    level: "task",
+    id: "t1",
+    parent: "s1",
+    title: "Add a file",
+    desc,
+  });
+  await acceptItem(repo, "t1", "accepted for the test");
+  if (launch) await launchShip(repo, "s1");
+  return repo;
+}
+
+/** A commit on t1's berth branch that writes `files` (null deletes the file). */
+function work(repo: string, files: Record<string, string | null>) {
+  const { berth } = getBerth(repo, "t1", { ship: "s1" });
+  for (const [f, text] of Object.entries(files)) {
+    if (text === null) unlinkSync(join(berth.path, f));
+    else writeFileSync(join(berth.path, f), text);
+  }
+  git(berth.path, "add", "-A", ...Object.keys(files));
+  git(berth.path, "commit", "-q", "-m", "work t1");
+}
+
+function refusals(repo: string): string[] {
+  return readLedger(ledgerPath(repo))
+    .records.filter((r) => r.kind === "ship.merge-refused")
+    .map((r) => String((r.data as { reason?: string }).reason));
+}
+
+/** Only the main worktree and t1's berth: the temporary one is gone. */
+function worktrees(repo: string): number {
+  return git(repo, "worktree", "list", "--porcelain")
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith("worktree ")).length;
+}
+
+describe("ship merge runs the repository's check", () => {
+  test("a merged tree that passes the check lands", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "one.txt": "1\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(git(repo, "rev-parse", "main")).toBe(
+      git(repo, "rev-parse", "fleet/cmd/t1"),
+    );
+    expect(worktrees(repo)).toBe(2);
+  });
+
+  test("a failing check is refused, names the failing step and moves nothing", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "fail.txt": "x\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain(
+      "fails the repository's check at step `bun run gate`",
+    );
+    expect(text).toContain("gate: fail.txt is present");
+    expect(text).toContain("nothing was merged");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(git(repo, "status", "--porcelain")).toBe("");
+    expect(worktrees(repo)).toBe(2);
+    expect(refusals(repo).join("\n")).toContain("bun run gate");
+  });
+
+  test("into a launched Ship's branch, a failing check moves nothing", async () => {
+    const repo = await repoWithCheck("", true);
+    work(repo, { "fail.txt": "x\n" });
+    const ship = "fleet/ship/sprint-s1";
+    const before = git(repo, "rev-parse", ship);
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("step `bun run gate`");
+    expect(git(repo, "rev-parse", ship)).toBe(before);
+    expect(worktrees(repo)).toBe(2);
+  });
+
+  test("the check runs under the repository's .fleet/, never the temp folder, and finds its node_modules", async () => {
+    const repo = await repoWithCheck();
+    mkdirSync(join(repo, "node_modules", "guard-marker"), { recursive: true });
+    writeFileSync(
+      join(repo, "node_modules", "guard-marker", "index.js"),
+      "module.exports = 1;\n",
+    );
+    work(repo, { "need-modules.txt": "1\n" });
+    const where = join(base, `where${n}.txt`);
+    process.env.GUARD_WHERE = where;
+    try {
+      const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+      expect(r.err).toEqual([]);
+      expect(r.code).toBe(0);
+    } finally {
+      delete process.env.GUARD_WHERE;
+    }
+    const ran = readFileSync(where, "utf8").trim();
+    expect(ran.toLowerCase()).toBe(
+      join(repo, ".fleet", "merge-check", "t1").toLowerCase(),
+    );
+    expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
+    expect(existsSync(join(repo, "node_modules", "guard-marker"))).toBe(true);
+  });
+
+  test("a leftover check worktree from an interrupted run is replaced", async () => {
+    const repo = await repoWithCheck();
+    mkdirSync(join(repo, ".fleet", "merge-check", "t1"), { recursive: true });
+    writeFileSync(
+      join(repo, ".fleet", "merge-check", "t1", "stale.txt"),
+      "x\n",
+    );
+    work(repo, { "one.txt": "1\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
+  });
+
+  test("the charter's verify.check runs instead of the package.json check", async () => {
+    const repo = await repoWithCheck();
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\ncheck = "bun ok.js"\n`,
+    );
+    // The package.json check would fail on this branch; the charter's faster one passes.
+    work(repo, { "fail.txt": "x\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a failing charter verify.check is refused and names its step", async () => {
+    const repo = await repoWithCheck();
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\ncheck = "bun ok.js && bun gate.js"\n`,
+    );
+    work(repo, { "fail.txt": "x\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("at step `bun gate.js`");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
+
+  test("--skip-check with the owner's words merges and records the words", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "fail.txt": "x\n", "biome.json": null });
+    const r = await cli([
+      "ship",
+      "merge",
+      "t1",
+      "--skip-check",
+      "owner said merge it anyway",
+      "--repo",
+      repo,
+    ]);
+    expect(r.code).toBe(0);
+    expect(r.err.join("\n")).toContain(
+      "skipped on the owner's word: owner said merge it anyway",
+    );
+    expect(git(repo, "rev-parse", "main")).toBe(
+      git(repo, "rev-parse", "fleet/cmd/t1"),
+    );
+    const merge = readLedger(ledgerPath(repo)).records.find(
+      (x) => x.kind === "ship.merge",
+    );
+    expect((merge?.data as { skip_check?: string }).skip_check).toBe(
+      "owner said merge it anyway",
+    );
+  });
+
+  test("--skip-check needs the owner's words", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "fail.txt": "x\n" });
+    const r = await cli([
+      "ship",
+      "merge",
+      "t1",
+      "--skip-check",
+      "--repo",
+      repo,
+    ]);
+    expect(r.code).not.toBe(0);
+    expect(r.err.join("\n")).toContain("--skip-check needs a value");
+    const blank = await cli([
+      "ship",
+      "merge",
+      "t1",
+      "--skip-check",
+      "  ",
+      "--repo",
+      repo,
+    ]);
+    expect(blank.code).not.toBe(0);
+    expect(blank.err.join("\n")).toContain("owner's words");
+  });
+
+  test("a repository with no check script merges as before", async () => {
+    const repo = await repoWithCheck();
+    const pkg = { ...PACKAGE, scripts: { ok: "bun ok.js" } };
+    git(repo, "rm", "-q", "gate.js");
+    writeFileSync(join(repo, "package.json"), `${JSON.stringify(pkg)}\n`);
+    git(repo, "commit", "-qam", "no check");
+    work(repo, { "fail.txt": "x\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(0);
+  });
+});
+
+describe("ship merge refuses changes to the checking rules", () => {
+  test("a branch that deletes biome.json is refused", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "biome.json": null });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("deletes biome.json");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(refusals(repo).join("\n")).toContain("deletes biome.json");
+  });
+
+  test("a branch that sets biome root:false is refused", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "biome.json": '{ "root": false }\n' });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes biome.json");
+  });
+
+  test("a nested biome.json added by the branch is refused", async () => {
+    const repo = await repoWithCheck();
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "sub"));
+    work(repo, { "sub/biome.json": '{ "root": false }\n' });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("adds sub/biome.json");
+  });
+
+  test("a branch that changes tsconfig.json is refused", async () => {
+    const repo = await repoWithCheck();
+    work(repo, {
+      "tsconfig.json": '{ "compilerOptions": { "strict": false } }\n',
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes tsconfig.json");
+  });
+
+  test("a branch that changes the package.json scripts is refused", async () => {
+    const repo = await repoWithCheck();
+    const pkg = {
+      ...PACKAGE,
+      scripts: { ...PACKAGE.scripts, check: "bun run ok" },
+    };
+    work(repo, { "package.json": `${JSON.stringify(pkg, null, 2)}\n` });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes the scripts in package.json");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
+
+  test("a package.json change outside the scripts is allowed", async () => {
+    const repo = await repoWithCheck();
+    const pkg = { ...PACKAGE, version: "1.0.1" };
+    work(repo, { "package.json": `${JSON.stringify(pkg, null, 2)}\n` });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a change the Task's description names is allowed", async () => {
+    const repo = await repoWithCheck("Turn off strict mode in tsconfig.json.");
+    work(repo, {
+      "tsconfig.json": '{ "compilerOptions": { "strict": false } }\n',
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("berth merge refuses the same way", async () => {
+    const repo = await repoWithCheck();
+    work(repo, { "biome.json": null });
+    const r = await cli(["berth", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("deletes biome.json");
+    expect(existsSync(join(repo, "biome.json"))).toBe(true);
+  });
+});
+
+describe("checkSteps", () => {
+  test("splits on && outside quotes", () => {
+    expect(checkSteps('bun run a && echo "x && y" && bun run b')).toEqual([
+      "bun run a",
+      'echo "x && y"',
+      "bun run b",
+    ]);
+  });
+});
