@@ -577,8 +577,8 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       Chat.prototype.sendFirstMate.call(self, cx, "what is this one doing?");
       await done;
       const send = sent.find((a) => a[0] === "send");
-      expect(send?.[1]).toBe("t11n");
-      expect(send?.[2]).toBe(
+      expect(send?.slice(1, 3)).toEqual(["--json", "t11n"]);
+      expect(send?.[3]).toBe(
         "[Screen: spacedock alpha · page agent · agent cmd-x]\nwhat is this one doing?",
       );
       expect(self.fmTo.context).toBe(
@@ -698,7 +698,10 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
         true,
       );
       await done;
-      expect(sent.find((a) => a[0] === "send")?.[2]).toBe(
+      expect(sent.find((a) => a[0] === "send")?.slice(1, 2)).toEqual([
+        "--json",
+      ]);
+      expect(sent.find((a) => a[0] === "send")?.[3]).toBe(
         "[Screen: page spend]\nwhich agents cost most today?",
       );
       expect(input).toBe("half-written line");

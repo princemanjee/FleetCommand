@@ -1,0 +1,220 @@
+// P1.SS2.SH1.T19: a line sent from the chat to a First Mate in its turn. hc send holds it until the turn ends
+// (about 20 minutes once), so the chat shows it at once marked waiting, then delivered; the composer is free
+// meanwhile, and a resend of the same line while it waits is not sent twice.
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import "./herdr-mod-mock.ts";
+
+const p = { platform: process.platform as Platform };
+const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+// biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
+const load = (f: string): Promise<any> =>
+  import(pathToFileURL(joinPath(p, modDir, f)).href);
+
+// A throwaway fleet home: nothing here reads or writes the owner's.
+const home = mkdtempSync(join(tmpdir(), "fv-t19-"));
+const prevHome = process.env.FLEET_HOME;
+beforeAll(() => {
+  process.env.FLEET_HOME = home;
+});
+afterAll(() => {
+  if (prevHome === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = prevHome;
+  rmSync(home, { recursive: true, force: true });
+});
+
+type Line = {
+  to?: string;
+  text: string;
+  wait?: string | null;
+  delivered?: string;
+  failed?: string;
+};
+
+// A chat with the First Mate pill on, its composer and a cx whose spawned work is collected.
+function chatSelf(name: string) {
+  let input = "";
+  const pending: Promise<unknown>[] = [];
+  const self = {
+    fmTo: { address: "t9", name, machine: null, label: "First Mate" },
+    input: {
+      set_value: (v: string) => {
+        input = v;
+      },
+      value: () => input,
+    },
+    draft: "",
+    scroll: { scroll_to_item: () => {} },
+    visible: () => [],
+  };
+  const inner = {
+    notify() {},
+    timer: { every: () => ({ cancel() {} }) },
+    spawn: (f: (cx: unknown) => Promise<unknown>) => {
+      pending.push(f(inner));
+    },
+  };
+  const cx = {
+    notify() {},
+    spawn: (f: (cx: unknown) => Promise<unknown>) => {
+      pending.push(f(inner));
+    },
+  };
+  return {
+    self,
+    cx,
+    pending,
+    type: (v: string) => {
+      input = v;
+    },
+    input: () => input,
+  };
+}
+
+describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
+  it("shows the line at once, marked waiting for the First Mate's turn, then delivered; a resend is not sent twice", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    const { Chat } = await load("chat.js");
+    const name = "fm-t19-busy";
+    mock.setTerminalsList([
+      {
+        address: "t9",
+        name,
+        state: "live",
+        status: "working",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    // hc send is held until the First Mate's turn ends: here, until release() is called.
+    const sends: string[][] = [];
+    const held: Array<() => void> = [];
+    mock.setHcHandler(async (args) => {
+      if (args[0] !== "send") return { code: 1, stdout: "", stderr: "" };
+      const nth = sends.push(args);
+      await new Promise<void>((r) => held.push(r));
+      // The first is typed while the First Mate is still working (Claude Code queues it); the rest once it is idle.
+      const status = nth === 1 ? "working" : "idle";
+      return {
+        code: 0,
+        stdout: JSON.stringify({ started: true, status }),
+        stderr: "",
+      };
+    });
+    const c = chatSelf(name);
+    try {
+      c.type("status?");
+      Chat.prototype.sendFirstMate.call(c.self, c.cx, "status?");
+      // At once, before hc send returns: the line is in the chat, marked waiting, and the composer is empty.
+      const lines = (): Line[] => lib.localChat(`fm:${name}`);
+      expect(lines().map((e) => e.text)).toEqual(["status?"]);
+      expect(lines()[0]?.wait).toBe("queued");
+      expect(lib.sentLineState(lines()[0])).toEqual({
+        kind: "waiting",
+        text: "Waiting · queued for the First Mate's turn",
+      });
+      expect(c.input()).toBe("");
+      expect(sends.length).toBe(1);
+
+      // The owner sends the same line again while it waits: shown once, sent once.
+      c.type("status?");
+      Chat.prototype.sendFirstMate.call(c.self, c.cx, "  status?  ");
+      expect(sends.length).toBe(1);
+      expect(lines().length).toBe(1);
+
+      // The composer is not blocked: another line goes out (and waits too).
+      Chat.prototype.sendFirstMate.call(c.self, c.cx, "and the PC?");
+      expect(sends.length).toBe(2);
+      expect(sends[1]?.slice(0, 3)).toEqual(["send", "--json", "t9"]);
+      expect(sends[1]?.[3]).toEndWith("\nand the PC?");
+      expect(lines().map((e) => e.text)).toEqual(["status?", "and the PC?"]);
+
+      // The First Mate's turn ends: hc send returns and both read delivered.
+      for (const r of held.splice(0)) r();
+      await Promise.all(c.pending.splice(0));
+      expect(lines().every((e) => !e.wait && Boolean(e.delivered))).toBe(true);
+      expect(lib.sentLineState(lines()[0])).toEqual({
+        kind: "delivered",
+        text: "Delivered · in its queue until the step it is on ends",
+      });
+      expect(lib.sentLineState(lines()[1])).toEqual({
+        kind: "delivered",
+        text: "Delivered",
+      });
+
+      // Delivered, the same line may be sent again on purpose.
+      Chat.prototype.sendFirstMate.call(c.self, c.cx, "status?");
+      expect(sends.length).toBe(3);
+      for (const r of held.splice(0)) r();
+      await Promise.all(c.pending.splice(0));
+    } finally {
+      for (const r of held.splice(0)) r();
+      mock.resetHcHandler();
+      mock.setTerminalsList([]);
+    }
+  });
+
+  it("an idle First Mate's line reads Sending… until hc send returns, then waiting if it is held past 3 s", async () => {
+    const lib = await load("lib.js");
+    const ts = new Date(1_000_000).toISOString();
+    expect(lib.sentLineState({ ts, wait: "sending" }, 1_000_000 + 500)).toEqual(
+      { kind: "waiting", text: "Sending…" },
+    );
+    expect(
+      lib.sentLineState({ ts, wait: "sending" }, 1_000_000 + 4000).text,
+    ).toBe("Waiting · queued for the First Mate's turn");
+    expect(lib.sentLineState({ ts, failed: "offline" })).toEqual({
+      kind: "failed",
+      text: "Not delivered: offline",
+    });
+    expect(lib.sentLineState({ ts })).toBeNull();
+  });
+
+  it("a send that fails is marked not delivered and the line goes back into an empty composer", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    const { Chat } = await load("chat.js");
+    const name = "fm-t19-fail";
+    mock.setTerminalsList([
+      {
+        address: "t9",
+        name,
+        state: "live",
+        status: "idle",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    mock.setHcHandler(async () => ({
+      code: 1,
+      stdout: "",
+      stderr: "terminal t9 is gone",
+    }));
+    const c = chatSelf(name);
+    try {
+      c.type("hello");
+      Chat.prototype.sendFirstMate.call(c.self, c.cx, "hello");
+      const line: Line = lib.localChat(`fm:${name}`)[0];
+      expect(line.wait).toBe("sending");
+      await Promise.all(c.pending.splice(0));
+      expect(line.wait).toBeNull();
+      expect(line.failed).toBe("terminal t9 is gone");
+      expect(c.input()).toBe("hello");
+      // Not waiting any more, so sending it again is allowed.
+      expect(lib.waitingLine(`fm:${name}`, "hello")).toBeNull();
+    } finally {
+      mock.resetHcHandler();
+      mock.setTerminalsList([]);
+    }
+  });
+
+  it("the chat card shows the state under the owner's line", async () => {
+    const { readFileSync } = await import("node:fs");
+    const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    expect(chat).toContain("mine && Boolean(sentLineState(e))");
+    expect(chat).toContain("if (waitingLine(key, text))");
+  });
+});
