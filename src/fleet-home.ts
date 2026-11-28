@@ -83,9 +83,8 @@ export function findFleetRoot(opts: FleetHomeOptions = {}): string | null {
   if (named !== undefined && named.trim() !== "") candidates.push(named);
   // The PC's fixed folder is not under the home folder, so a caller that names its own home
   // (a test's throwaway one) on the real disk does not get it: it would be the PC's real fleet.
-  const ownHome =
-    opts.home !== undefined && opts.home !== homedir() && !opts.exists;
-  if (platform === "win32" && !ownHome) candidates.push("W:\\Code\\Github");
+  if (platform === "win32" && !namesOwnHome(opts))
+    candidates.push("W:\\Code\\Github");
   candidates.push(joinPath(p, p.home, "Documents", "GitHub"));
   const legacySettings = joinPath(p, legacyFleetHome(opts), "settings.json");
   if (exists(legacySettings)) {
@@ -105,6 +104,30 @@ export function findFleetRoot(opts: FleetHomeOptions = {}): string | null {
     if (exists(joinPath(p, root, "FleetCommand", ".git"))) return root;
   }
   return null;
+}
+
+/**
+ * Whether the caller named a home folder of its own (a test's throwaway one) on the real disk,
+ * not the real home folder and not a stubbed file system.
+ */
+function namesOwnHome(opts: FleetHomeOptions): boolean {
+  if (opts.home === undefined || opts.exists) return false;
+  const fold = (s: string) =>
+    process.platform === "win32" || process.platform === "darwin"
+      ? s.toLowerCase()
+      : s;
+  return fold(opts.home) !== fold(homedir());
+}
+
+/** Whether `path` is `folder` or lies inside it (either slash; case-blind on Windows and macOS). */
+function liesIn(path: string, folder: string, platform: Platform): boolean {
+  const fold = (s: string) => {
+    const t = s.replaceAll("\\", "/").replace(/\/+$/, "");
+    return platform === "win32" || platform === "darwin" ? t.toLowerCase() : t;
+  };
+  const a = fold(path);
+  const b = fold(folder);
+  return a === b || a.startsWith(`${b}/`);
 }
 
 /** `<fleet root>/FleetCommand/.fleet/home`, or null when no fleet root is found. */
@@ -144,6 +167,9 @@ export function getFleetHome(opts: FleetHomeOptions = {}): string {
   const legacy = legacyFleetHome(opts);
   const inRepo = repoFleetHome(opts);
   if (inRepo === null) return legacy;
+  // An explicit home of the caller's own (a test's throwaway one) wins over a fleet home found in
+  // a repo outside it: that would be the machine's real fleet (task P8.SS1.SH1.T53).
+  if (namesOwnHome(opts) && !liesIn(inRepo, p.home, platform)) return legacy;
   if (exists(joinPath(p, inRepo, "settings.json"))) return inRepo;
   if (exists(joinPath(p, legacy, "settings.json"))) return legacy;
   return inRepo;
