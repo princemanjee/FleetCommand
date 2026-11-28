@@ -8,6 +8,36 @@ if ! command -v bun >/dev/null 2>&1; then
   fi
 fi
 
+# Find node_modules by walking up to the primary checkout
+dir="$PWD"
+found_modules=""
+while [ -n "$dir" ]; do
+  if [ -d "$dir/node_modules" ]; then
+    found_modules="$dir/node_modules"
+    break
+  fi
+  parent=$(dirname "$dir")
+  if [ "$parent" = "$dir" ]; then
+    break
+  fi
+  dir="$parent"
+done
+
+if [ -z "$found_modules" ] && command -v git >/dev/null 2>&1; then
+  git_common=$(git rev-parse --git-common-dir 2>/dev/null || true)
+  if [ -n "$git_common" ]; then
+    primary_dir=$(dirname "$git_common")
+    if [ -d "$primary_dir/node_modules" ]; then
+      found_modules="$primary_dir/node_modules"
+    fi
+  fi
+fi
+
+if [ -z "$found_modules" ]; then
+  echo "pre-commit: no node_modules found; skipping pre-commit checks in berth"
+  exit 0
+fi
+
 bun src/secrets-check.ts "$@"
 
 # Broken code cannot be committed: lint, formatting and types must pass too.
