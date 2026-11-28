@@ -1,0 +1,334 @@
+# Quick Start Guide
+
+This guide takes one machine from nothing to a finished task. You set the machine up, open FleetView, add a repository, give an agent a task and accept its work. It takes about half an hour, most of it installs.
+
+The steps are the same on a Mac and a PC except where a heading says **On a Mac** or **On Windows (PC)**.
+
+## Contents
+
+- [What FleetCommand does](#what-fleetcommand-does)
+- [What you need](#what-you-need)
+- [Step 1: Set up the machine](#step-1-set-up-the-machine)
+  - [On a Mac](#on-a-mac)
+  - [On Windows (PC)](#on-windows-pc)
+- [Step 2: Check the install](#step-2-check-the-install)
+  - [On a Mac](#on-a-mac-1)
+  - [On Windows (PC)](#on-windows-pc-1)
+- [Step 3: Open FleetView](#step-3-open-fleetview)
+- [Step 4: Start the First Mate](#step-4-start-the-first-mate)
+- [Step 5: Commission a repository](#step-5-commission-a-repository)
+- [Step 6: Add a task](#step-6-add-a-task)
+- [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
+- [Step 8: Watch the work](#step-8-watch-the-work)
+- [Step 9: Answer a decision](#step-9-answer-a-decision)
+- [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- [What the words mean](#what-the-words-mean)
+- [Where to go next](#where-to-go-next)
+- [Index](#index)
+
+## What FleetCommand does
+
+FleetCommand runs AI coding agents for you. Each agent gets one task and works in its own copy of your repository, so it never touches your checkout. You watch the agents in FleetView, answer their questions and accept their work. `fleetctl` is the command-line tool behind it all.
+
+```mermaid
+flowchart LR
+  You[You: the owner] -->|add a task| Plan[(Plan)]
+  Plan -->|fleetctl dispatch| Agent[Commander agent]
+  Agent -->|works in| Berth[Berth: its own copy]
+  Agent -->|fleetctl report| Ledger[(Ledger)]
+  Ledger --> View[FleetView screens]
+  View -->|you answer and accept| You
+  Berth -->|fleetctl ship merge| Main[main branch]
+```
+
+## What you need
+
+| Thing | Why |
+| --- | --- |
+| A Mac (Apple silicon) or a Windows x64 PC | FleetCommand runs on both |
+| An administrator password | The setup script turns on the SSH server so your other machines can reach this one |
+| A GitHub account | The setup script signs in to GitHub with `gh` |
+| A Claude account | Agents run in Claude Code (`claude`) |
+| Herdr | The desktop app (`herdr-app`) and its terminal core (`hc`) that agents run in. Get it from [herdr.dev](https://herdr.dev) and open it once |
+| A git repository with at least one commit | The repository your agents will work on |
+
+## Step 1: Set up the machine
+
+One script per system installs everything else: Git, the GitHub command line (`gh`), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. Both scripts are in the FleetCommand repository under `scripts/`.
+
+### On a Mac
+
+1. Install Herdr from [herdr.dev](https://herdr.dev) and open it once.
+2. Open **Terminal** as the user who will run the agents.
+3. Run the setup script:
+
+   ```sh
+   zsh new-machine.sh
+   ```
+
+   It asks for your password once, to switch on Remote Login (SSH). It installs Homebrew first if it is missing.
+4. When the script asks, sign in to GitHub in the browser.
+5. The script puts FleetCommand in `~/Documents/GitHub/FleetCommand`, runs `bun install` and `bun run upgrade`, and prints the `fleetctl` version.
+6. Run `claude` once and sign in.
+
+FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application Support/FleetCommand`.
+
+### On Windows (PC)
+
+1. Install Herdr from [herdr.dev](https://herdr.dev) and open it once.
+2. Open **PowerShell** with **Run as administrator**, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.
+3. Run the setup script:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File new-machine.ps1
+   ```
+
+   It installs Git, the GitHub command line, Node and Bun with `winget`.
+4. When the script asks, sign in to GitHub in the browser.
+5. The script puts FleetCommand in `~\Code\FleetCommand`, runs `bun install` and `bun run upgrade`, and prints the `fleetctl` version.
+6. Open a new PowerShell window, so it finds `fleetctl` on your path. Run `claude` once and sign in.
+
+FleetCommand keeps its own files (its **fleet home**) in `%LOCALAPPDATA%\FleetCommand`.
+
+## Step 2: Check the install
+
+`bun run upgrade` builds `fleetctl`, puts it on your path and installs the FleetView screens into Herdr (`fleetctl install ui`). Check that the right `fleetctl` answers and that Herdr's core is running.
+
+### On a Mac
+
+```sh
+which -a fleetctl
+fleetctl --version
+fleetctl fleet home
+fleetctl hc status
+```
+
+### On Windows (PC)
+
+```powershell
+where.exe fleetctl
+fleetctl --version
+fleetctl fleet home
+fleetctl hc status
+```
+
+`fleetctl --version` prints a version, a commit and a date, for example `0.1.0 (abc1234 2026-11-24)`. `fleetctl hc status` prints the core's version. If it says `core_not_running`, open Herdr, or run `hc server start`.
+
+## Step 3: Open FleetView
+
+FleetView is FleetCommand's layout for the Herdr window. Open Herdr, then switch to it:
+
+```sh
+herdr-app do layout.switch --name fleet-view
+```
+
+You can also press `Ctrl+Shift+L` in Herdr and pick `fleet-view`. These keys work in FleetView on both systems:
+
+| Keys | What they do |
+| --- | --- |
+| `Ctrl+K` or `F1` | Open the command palette: type a page name, such as `Tasks` |
+| `Ctrl+J` | Jump to the agent that is waiting for you |
+| `Ctrl+Shift+D` | Open the Dashboard |
+| `Ctrl+/` | Show every shortcut |
+
+## Step 4: Start the First Mate
+
+The **First Mate** is the agent that runs your fleet. It hands out tasks, checks finished work and asks you when it needs a decision. Start it, with the watcher that wakes it when an agent reports:
+
+```sh
+fleetctl hq
+```
+
+It opens the First Mate's terminal in Herdr. If one is already open, the command just shows it. The **First Mate** button at the top right of FleetView opens the same conversation.
+
+## Step 5: Commission a repository
+
+To **commission** a repository is to register it with FleetCommand. Go to your repository and run:
+
+```sh
+fleetctl commission
+fleetctl charter check
+fleetctl spacedock ls
+```
+
+`fleetctl commission` prints what it made:
+
+```text
+created .fleet/
+created .fleet/ops.toml
+created .fleet/ships/
+created .fleet/spacedock/
+created .fleet/ledger/
+created .fleet/palace/
+created .fleet/palace/pointer.toml
+added /.fleet/ to the repository exclude file
+registered spacedock in fleet home registry
+mirrored the charter to the fleet home
+```
+
+`.fleet/ops.toml` is the **charter**, the repository's settings. `fleetctl charter check` prints `charter ok: .fleet/ops.toml`. Git ignores `.fleet/`, so `git status` stays clean. Running `fleetctl commission` twice changes nothing.
+
+## Step 6: Add a task
+
+```sh
+fleetctl task add --title "Add a README" --desc "Write a short README that says what this repository is for."
+fleetctl task list
+```
+
+The first command prints the new task's id, for example `added P1.SS1.SH1.T1`. A task added with no parent goes into a default sprint, made the first time it is needed. `fleetctl task list` shows it waiting:
+
+```text
+P1.SS1.SH1.T1  task  backlog  Add a README
+```
+
+## Step 7: Dispatch an agent
+
+To **dispatch** is to start an agent (a **Commander**) on one task:
+
+```sh
+fleetctl dispatch P1.SS1.SH1.T1
+```
+
+FleetCommand makes the agent its own copy of the repository (its **berth**) in `.fleet/spacedock/cmd-P1.SS1.SH1.T1`, on its own branch. Then it starts the agent in a Herdr terminal with a brief that names the task.
+
+```mermaid
+sequenceDiagram
+  participant You
+  participant fleetctl
+  participant Berth as Berth (own copy)
+  participant Agent as Commander
+  You->>fleetctl: fleetctl dispatch P1.SS1.SH1.T1
+  fleetctl->>Berth: make a git worktree on its own branch
+  fleetctl->>Agent: start in a Herdr terminal with the brief
+  Agent->>Berth: change, commit, run the check
+  Agent->>fleetctl: fleetctl report done "what it delivered"
+  fleetctl-->>You: the task shows "ready for you"
+```
+
+Your own checkout is never touched. Check that with:
+
+```sh
+fleetctl agent ls
+git status --porcelain
+```
+
+`git status --porcelain` prints nothing.
+
+## Step 8: Watch the work
+
+Open the **Tasks** page: the top icon of FleetView's activity bar, or `Ctrl+K` then `Tasks`. It lists every running agent with its task and state, then every repository's tasks. It reads them again every few seconds.
+
+![The Tasks page on a Mac: running agents at the top, then each repository's tasks with their state](img/mac-tasks-page.png)
+
+A task's state is in plain words:
+
+| State | Meaning |
+| --- | --- |
+| waiting | Not started yet |
+| working | An agent is on it |
+| waiting on you | The agent asked a question or is blocked |
+| ready for you | The agent reported done; you review it |
+| accepted | You or the First Mate accepted it |
+| done | Finished |
+
+From the command line:
+
+```sh
+fleetctl task list
+fleetctl status
+```
+
+`fleetctl status` says where every task is: its last report, any open decision and the last order.
+
+## Step 9: Answer a decision
+
+When an agent needs your choice, it asks with options and a recommendation. The **Decisions** page lists every open question, grouped by repository. Click **Decide** to answer, or **Open task** to see the task first.
+
+![The Decisions page on a Mac: each open question with its Open task and Decide buttons](img/mac-decisions.png)
+
+To send an agent a message yourself:
+
+```sh
+fleetctl inbox send P1.SS1.SH1.T1 "Keep the README under one page."
+```
+
+## Step 10: Review, accept and merge
+
+When the agent reports done, the task shows **ready for you**. An agent never accepts its own work.
+
+1. Look at the work. This prints the branch's commits and its changes against main, and changes nothing:
+
+   ```sh
+   fleetctl berth diff P1.SS1.SH1.T1
+   ```
+
+2. Accept it, with a few words on why:
+
+   ```sh
+   fleetctl task accept P1.SS1.SH1.T1 "README reads well"
+   ```
+
+3. Merge it into your default branch:
+
+   ```sh
+   fleetctl ship merge P1.SS1.SH1.T1
+   ```
+
+4. Clean up the agent's terminal and its copy:
+
+   ```sh
+   fleetctl teardown P1.SS1.SH1.T1
+   ```
+
+The First Mate can accept and merge a task itself once its check passes. You can still accept or reject by hand.
+
+## What the words mean
+
+FleetView uses Starfleet names. The commands use the same words.
+
+| Plain word | Screen name | Meaning |
+| --- | --- | --- |
+| owner | Fleet Admiral | You. You accept finished tasks |
+| supervisor | First Mate | The agent that runs one machine's fleet |
+| agent | Commander | The worker on one task |
+| repository | Spacedock | A git repository commissioned for FleetCommand |
+| isolated copy | Berth | The git worktree an agent works in |
+| machine | Sector | A computer running a fleet and Herdr's core |
+| sprint | Ship | A group of tasks in the plan |
+
+The full list is in the repository's `GLOSSARY.md`.
+
+## Where to go next
+
+- [Manuals home](../README.md): every manual, and how to build the searchable site.
+- `fleetctl --help`: the main commands.
+- `fleetctl recover`: after a restart, checks tasks and says what to run next.
+
+## Index
+
+- **Accept** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Agent** — [What FleetCommand does](#what-fleetcommand-does), [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
+- **Berth** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
+- **berth diff** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Charter** — [Step 5: Commission a repository](#step-5-commission-a-repository)
+- **Command palette** — [Step 3: Open FleetView](#step-3-open-fleetview)
+- **Commander** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
+- **Commission** — [Step 5: Commission a repository](#step-5-commission-a-repository)
+- **Decision** — [Step 9: Answer a decision](#step-9-answer-a-decision)
+- **Decisions page** — [Step 9: Answer a decision](#step-9-answer-a-decision)
+- **Dispatch** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
+- **First Mate** — [Step 4: Start the First Mate](#step-4-start-the-first-mate), [What the words mean](#what-the-words-mean)
+- **Fleet home** — [On a Mac](#on-a-mac), [On Windows (PC)](#on-windows-pc)
+- **FleetView** — [Step 3: Open FleetView](#step-3-open-fleetview)
+- **Herdr** — [What you need](#what-you-need), [Step 3: Open FleetView](#step-3-open-fleetview)
+- **Inbox** — [Step 9: Answer a decision](#step-9-answer-a-decision)
+- **Merge** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **new-machine.ps1** — [On Windows (PC)](#on-windows-pc)
+- **new-machine.sh** — [On a Mac](#on-a-mac)
+- **Ready for you** — [Step 8: Watch the work](#step-8-watch-the-work), [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Spacedock** — [Step 5: Commission a repository](#step-5-commission-a-repository), [What the words mean](#what-the-words-mean)
+- **Status** — [Step 8: Watch the work](#step-8-watch-the-work)
+- **Task** — [Step 6: Add a task](#step-6-add-a-task)
+- **Tasks page** — [Step 8: Watch the work](#step-8-watch-the-work)
+- **Teardown** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Upgrade** — [Step 2: Check the install](#step-2-check-the-install)

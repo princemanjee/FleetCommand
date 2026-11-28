@@ -34,6 +34,10 @@ Line endings are LF everywhere (`.gitattributes`).
 
 The check is `bun test test/insignia.test.ts`: a copy of a system program stands in for `herdr-app.exe` (the swap, the backup, the restore, the wait, the Herdr update and the shortcuts, all in temporary folders), and a stand-in app bundle with stand-in tools covers the Mac steps. The real `herdr-app.exe` and the real shortcuts are never touched.
 
+## Manuals site
+
+The manuals live in `docs/manuals/<slug>/README.md`, listed in `docs/manuals/README.md`. `bun run docs:site` (`scripts/docs-site.ts`) builds them into one static site in `docs/manuals/site/` (ignored by git) that works from `file://` with no network: full-text search over every manual (the index is `search-index.js`), one combined index of terms built from each manual's `## Index` list, a table of contents for each manual, Mermaid diagrams drawn by a local copy of mermaid, and a Mac / PC filter over the `On a Mac` and `On Windows (PC)` sections. It exits 1 with a `PROBLEM:` line for a link to a missing heading, a missing picture, or a manual with no contents or index. The check is `bun test test/docs-site.test.ts`, which also checks the real manuals.
+
 ## Release binaries
 
 `bun run release` builds one single-file executable per supported system into `dist/` (ignored by git), using `bun build --compile`:
