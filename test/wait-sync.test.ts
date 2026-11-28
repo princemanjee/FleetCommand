@@ -32,6 +32,7 @@ import {
 import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { appendEvent } from "../src/ledger.ts";
+import { sectorSshHost } from "../src/sector.ts";
 
 setDefaultTimeout(60_000);
 
@@ -398,6 +399,35 @@ describe("fleetctl wait", () => {
 });
 
 describe("sync: helpers", () => {
+  test("the ssh host of a Sector is its ssh config Host when there is one, else its target", () => {
+    const config = join(base, "ssh-config");
+    writeFileSync(
+      config,
+      [
+        "Host macstudios-mac-studio",
+        "  HostName 10.0.0.214",
+        "  User macstudio",
+        "  HostKeyAlias MacStudios-Mac-Studio.local",
+        "  BatchMode yes",
+        "Host *",
+        "  ServerAliveInterval 15",
+        "",
+      ].join("\n"),
+    );
+    const mac = {
+      name: "macstudios-mac-studio",
+      target: "macstudio@MacStudios-Mac-Studio.local",
+    };
+    expect(sectorSshHost(mac, config)).toBe("macstudios-mac-studio");
+    expect(
+      sectorSshHost({ ...mac, name: "MacStudios-Mac-Studio" }, config),
+    ).toBe("MacStudios-Mac-Studio");
+    expect(
+      sectorSshHost({ name: "linux", target: "me@linux.lan" }, config),
+    ).toBe("me@linux.lan");
+    expect(sectorSshHost(mac, join(base, "no-such-config"))).toBe(mac.target);
+  });
+
   test("the ssh address of a checkout", () => {
     expect(sshFetchUrl("mac", "/srv/code/FleetCommand")).toBe(
       "mac:/srv/code/FleetCommand",
@@ -481,6 +511,7 @@ function syncOpts(
       fleetHome,
       env: {},
       connect: core.connect,
+      sshConfig: join(base, "no-such-config"),
       fetchUrl: (target: string, path: string) => {
         fetched.push(target);
         return path;
@@ -593,6 +624,53 @@ describe("fleetctl sync", () => {
     expect(await runSyncCommand([], { ...c2.o, ...s2.opts })).toBe(1);
     expect(upgrades).toHaveLength(1);
     expect(c2.err.join("\n")).toContain("the upgrade on mac failed");
+  });
+
+  test("fetches through the Sector's ssh config Host, not herdr-core's recorded target", async () => {
+    const m = machines("alias");
+    const config = join(base, "alias-ssh-config");
+    writeFileSync(config, "Host mac\n  HostName 10.0.0.214\n  BatchMode yes\n");
+    const s = syncOpts(m, macCore(m), []);
+    const c = capture();
+    const code = await runSyncCommand(["--no-upgrade"], {
+      ...c.o,
+      ...s.opts,
+      sshConfig: config,
+    });
+    expect(c.err).toEqual([]);
+    expect(code).toBe(0);
+    expect(s.fetched).toEqual(["mac"]);
+  });
+
+  test("a fetch that fails exits non-zero, names the step and changes nothing", async () => {
+    const m = machines("nofetch");
+    commit(m.other, "on the mac");
+    const before = head(m.here);
+    const s = syncOpts(m, macCore(m), []);
+    const c = capture();
+    const code = await runSyncCommand(["--no-upgrade"], {
+      ...c.o,
+      ...s.opts,
+      fetchUrl: () => join(base, "no-such-repo"),
+    });
+    expect(code).toBe(1);
+    expect(c.err.join("\n")).toContain("fleetctl sync: git");
+    expect(c.err.join("\n")).toContain("fetch");
+    expect(head(m.here)).toBe(before);
+    expect(head(m.origin)).toBe(before);
+  });
+
+  test("the fleetctl process exits non-zero when sync fails", () => {
+    const r = spawnSync(
+      "bun",
+      [join(import.meta.dir, "..", "src", "cli.ts"), "sync", "--bogus"],
+      {
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("Usage: fleetctl sync");
   });
 
   test("more than one connected Sector needs --on", async () => {
