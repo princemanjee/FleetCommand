@@ -8,7 +8,7 @@ import {
   fmtBytes, pct, hpCmd, installKey, grid, gridCols, sshAlias, OK, WARN, BAD, INFO, colorFor, agentAvatar, liveAgent,
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
-  agentMachine, machineChip,
+  agentMachine, machineChip, machineShort,
   machineOnline, engineHas, isLocalFleet, machineAddress, } from "./lib.js";
 import { shared } from "herdr";
 import { moneyStrip } from "./spendview.js";
@@ -36,6 +36,9 @@ export function attachState(p, m) {
     // Access tab listed every fleet's spacedocks unticked, two of each name, where the Overview said "Projects 5").
     if (!p.fm && !p.herdr && !p.loose && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name)) {
       return { on: true, fixed: "lives here", why: `${p.name} is a spacedock of the fleet on ${m.name}; it lives there and cannot be detached from it.` };
+    }
+    if (p.loose && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name || arr(p.machines).includes(m.name))) {
+      return { on: true, fixed: "lives here", why: `${p.agents?.[0]?.name ?? p.name} is running on ${m.name}; it lives there and cannot be detached from it.` };
     }
     const on = arr(p.machines).includes(m.name);
     // Without the engine's project attach, a spacedock elsewhere cannot be attached here: it is left out of the list.
@@ -72,6 +75,21 @@ export async function toggleAttach(p, m) {
   if (now === !on) return { title: on ? "Detached" : "Attached", body: `${m.name} ${on ? "detached from" : "attached to"} ${p.name}.`, level: "success" };
   return { title: `Could not ${verb} ${m.name} ${rel} ${p.name}`, body: q ? `The change was written, but reading ${p.name} back shows ${m.name} ${now ? "still attached" : "not attached"}.` : `The change was written, but ${p.name} could not be read back.`, level: "error" };
 }
+
+// Chip label on the Machine > Access "Attached to" card: when two spacedocks or loose agents share a name
+// across fleets (e.g. FleetCommand or fleet-watcher on both Mac and PC), append the fleet's short machine name
+// so the user can tell which copy each chip refers to (P1.SS2.SH1.T18).
+export function attachChipLabel(p, allProjects = []) {
+  const base = p.loose ? `${p.agents?.[0]?.name ?? p.name} (agent)` : p.name;
+  const key = base.toLowerCase();
+  const same = (allProjects ?? []).filter((x) => (x.loose ? `${x.agents?.[0]?.name ?? x.name} (agent)` : x.name).toLowerCase() === key);
+  if (same.length <= 1) return base;
+  const mach = machineShort(p.local === false ? p.fleet : isLocalFleet(p.fleet) ? null : p.fleet);
+  return mach ? `${base} · ${mach}` : base;
+}
+
+// Color for Memory and Disk meters: consistent with All machines (red >= 90%, amber >= 75%).
+export const loadMeterColor = (v, fallback) => (Number.isFinite(v) && v >= 90 ? BAD : Number.isFinite(v) && v >= 75 ? WARN : fallback);
 
 // Metric cell of a stat strip (no card of its own): label + value on one line, chart or meter, a dim note.
 function metric(ws, t, id, iconName, color, label, value, sub, v, history, n = 4) {
@@ -113,8 +131,8 @@ export function vmView(ws, t, v) {
     return v_flex().gap(16)
       .child(card(t, "mp-vm-cpu").child(cardHeader(t, "CPU"))
         .child(div().px(12).pb(12).child(spark(`vm-cpu-big-${m.name}`, hist, t.accent, Math.max(300, ws.width - 82), 140, { max: 100 }))))
-      .child(strip(ws, t, "mp-vm-mg", [metric(ws, t, "mp-vm-m-ram", "memory", INFO, "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} of ${fmtBytes(st.memTotal)}` : "", st?.ram),
-        metric(ws, t, "mp-vm-m-disk", "hard-drive", WARN, "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskUsed)} of ${fmtBytes(st.diskTotal)}` : "", st?.disk),
+      .child(strip(ws, t, "mp-vm-mg", [metric(ws, t, "mp-vm-m-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} of ${fmtBytes(st.memTotal)}` : "", st?.ram),
+        metric(ws, t, "mp-vm-m-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskUsed)} of ${fmtBytes(st.diskTotal)}` : "", st?.disk),
         netMetric("mp-vm-m-net")]));
   }
 
@@ -153,7 +171,7 @@ export function vmView(ws, t, v) {
                 });
               })
               .child(p.loose ? tile(p.name, { size: 14, glyph: "bot", radius: 7 }) : tile(p.name, { kind: "project", size: 14, color: p.color }))
-              .child(p.loose ? `${p.agents[0]?.name ?? p.name} (agent)` : p.name)
+              .child(attachChipLabel(p, ws.projects))
             .when(on, (el) => el.child(iconEl("check", t.accent, 12)))
             .when(Boolean(st.fixed), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(st.fixed)));
           }))))
@@ -168,10 +186,13 @@ export function vmView(ws, t, v) {
   }
 
   // overview
+  const connText = m.here ? "This machine: the terminal core runs here"
+    : m.herdr ? `Terminal core machine · ${m.state ?? "unknown"}` : null;
+  const showDesc = Boolean(m.desc) && m.desc !== connText;
   return v_flex().gap(16)
     .child(strip(ws, t, "mp-vm-og", [metric(ws, t, "mp-vm-o-cpu", "cpu", t.accent, "CPU", pct(st?.cpu), st?.cores ? `${st.cores} cores` : "", undefined, hist.slice(-24)),
-      metric(ws, t, "mp-vm-o-ram", "memory", INFO, "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} / ${fmtBytes(st.memTotal)}` : "", st?.ram),
-      metric(ws, t, "mp-vm-o-disk", "hard-drive", WARN, "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskTotal - st.diskUsed)} free` : "", st?.disk),
+      metric(ws, t, "mp-vm-o-ram", "memory", loadMeterColor(st?.ram, INFO), "Memory", pct(st?.ram), st?.ok ? `${fmtBytes(st.memUsed)} / ${fmtBytes(st.memTotal)}` : "", st?.ram),
+      metric(ws, t, "mp-vm-o-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskTotal - st.diskUsed)} free` : "", st?.disk),
       netMetric("mp-vm-o-net")]))
     .child(splitRow(ws.contentW())
       .child(card(t, "mp-vm-info").flex_1().min_w(0).child(cardHeader(t, "Machine"))
@@ -180,11 +201,10 @@ export function vmView(ws, t, v) {
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
           .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
           .child(ws.metaRow(t, "Address", machineAddress(m)))
-          .child(m.here ? ws.metaRow(t, "Connection", "This machine: the terminal core runs here")
-            : m.herdr ? ws.metaRow(t, "Connection", `Terminal core machine · ${m.state ?? "unknown"}`) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
+          .child(connText ? ws.metaRow(t, "Connection", connText) : ws.metaRow(t, "SSH alias", sshAlias(m.name)))
           .child(ws.metaRow(t, "Sudo", m.sudo ? `On for ${m.user}` : "Off"))
           .child(ws.metaRow(t, "Uptime", uptime(st?.uptime)))
-          .when(Boolean(m.desc), (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
+          .when(showDesc, (el) => el.child(ws.metaRow(t, "Description", m.desc)))))
       .child(sideCol(card(t, "mp-vm-rel"), ws.contentW(), 340).child(cardHeader(t, `Projects (${projects.length})`))
         .child(v_flex().px(12).pb(12)
           .when(projects.length === 0, (el) => el.child(emptyLine(t, "mp-vm-ov-p-empty", "Not attached to a project.", ["Attach", () => openVm(m.name, "access")])))
