@@ -253,9 +253,14 @@ describe("fleet-view: a First Mate on every machine", () => {
         "First Mate · Prince-Desktop",
       ]);
       expect(lib.showFirstMate(fms[1])).toBe("shown");
-      expect(mock.runCalls).toContainEqual({
-        name: "terminal.peek",
-        args: { terminal: "Prince-Desktop/t4" },
+      // P1.SS2.SH1.T17: another machine's First Mate opens look-only at its own size, never a resizing peek.
+      expect(
+        mock.runCalls.some((c: { name: string }) => c.name === "terminal.peek"),
+      ).toBe(false);
+      expect(mock.openOverlayCalls.at(-1)?.props).toEqual({
+        role: "termpeek",
+        terminal: "Prince-Desktop/t4",
+        name: "First Mate · Prince-Desktop",
       });
     } finally {
       mock.setAgentsList([]);

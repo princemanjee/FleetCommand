@@ -9,6 +9,7 @@
 import { div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, run, theme, agents, setShared, terminals, notify } from "herdr";
+import { openTermPeek } from "./termpeek.js";
 
 const DOT = { error: "blocked", warning: "working", success: "done", info: "accent" };
 const TERMINAL_ACTIONS = new Set(["agent.focus", "terminal.show", "pane.focus", "terminal.peek", "tab.select", "space.select", "agent.next", "agent.prev"]);
@@ -16,7 +17,9 @@ const TERMINAL_ACTIONS = new Set(["agent.focus", "terminal.show", "pane.focus", 
 export const isToastProps = (p) => Boolean(p && !p.role && p.overlay && typeof p.title === "string");
 
 // What a click does; exported for testing. Returns the list of commands run, in order.
-export function toastClick(p, runFn = run, liveAgents = null) {
+// A terminal that is not a pane of this window opens look-only at its own size (peekFn, termpeek.js): Herdr's
+// terminal.peek resized it under the window that shows it, and both garbled (P1.SS2.SH1.T17).
+export function toastClick(p, runFn = run, liveAgents = null, peekFn = openTermPeek) {
   const done = [];
   const go = (name, args) => { done.push([name, args]); try { runFn(name, args); } catch {} };
   const a = p?.action;
@@ -35,7 +38,8 @@ export function toastClick(p, runFn = run, liveAgents = null) {
     let seen = true;
     try { seen = (terminals() ?? []).some((x) => x.address === term && x.state === "live"); } catch {}
     if (!seen) { done.push(["unreachable", { terminal: term }]); try { notify({ title: "Cannot show that terminal", body: `${term} is not reachable now (its machine is offline or restarting, or it has ended). Nothing else was opened.`, level: "error", timeout: 6000 }); } catch {} return done; }
-    go("terminal.peek", { terminal: term });
+    done.push(["termpeek", { terminal: term }]);
+    try { peekFn(term); } catch {}
     return done;
   }
   go(a.name, a.args ?? {});
