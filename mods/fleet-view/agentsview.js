@@ -29,7 +29,11 @@ const STATUS_RANK = { blocked: 0, working: 1, idle: 2, done: 3 };
 export function agentMachines(a, p) {
   const own = arr(a.machines);
   if (a.term) return { machines: own.length ? own : [a.machine ?? a.term.machine ?? "this machine"], allMachines: false };
-  return own.length ? { machines: own.filter((m) => arr(p.machines).includes(m)), allMachines: false } : { machines: arr(p.machines), allMachines: true };
+  if (own.length) return { machines: own.filter((m) => arr(p.machines).includes(m)), allMachines: false };
+  if (arr(p.machines).length) return { machines: arr(p.machines), allMachines: true };
+  // No list on the agent or its spacedock: it runs on its fleet's machine (the Mac's workers, seen from the PC,
+  // still read "all 0" after the first fix).
+  return { machines: [a.machine ?? (isLocalFleet(p.fleet) ? "this machine" : String(p.fleet))], allMachines: false };
 }
 const linkedTask = (p, a) => (a?.task != null ? (p.tasks ?? []).find((x) => String(x.id) === String(a.task)) ?? null : null);
 // One row of data per agent (everything the table shows and sorts by).
