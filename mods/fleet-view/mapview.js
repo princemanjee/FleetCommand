@@ -459,7 +459,7 @@ export const cubeKey = (a) => `${a.fleet}/${a.project}/${a.id}`;
 // Task P8.SS1.SH1.T65: each Assimilation is a Borg cube (lit until it is done), each of its Species a Borg sphere under it
 // (icons/borg-sphere.png; lit while its Scan runs or waits, dimmed once its report is in or it was dropped, ringed red
 // while paused). A cube opens the Assimilation's page, a sphere its Species tab.
-export const sphereLit = (s) => { const st = String(s?.scan?.state ?? "").toLowerCase(); return !["done", "review", "report in", "dropped", "continued", "paused", "failed", "declined", "blocked"].includes(st); };
+export const sphereLit = (s) => { const st = String(s?.scan?.state ?? "").toLowerCase(); return !["done", "review", "report in", "dropped", "continued", "skipped", "paused", "failed", "declined", "blocked"].includes(st); };
 function borgSector(t, G, list) {
   const [x0, y0, x1, y1] = ZONES.rea.rect;
   const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
@@ -470,7 +470,7 @@ function borgSector(t, G, list) {
   return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
     .children(list.map((a, i) => {
       const c = i % cols, r = Math.floor(i / cols), key = assimKey(a);
-      const lit = stageKey(a.stage) !== "done";
+      const lit = !["done", "stopped"].includes(stageKey(a.stage));
       const sp = arr(a.species);
       const bw = Math.min(cw - 6, 170);
       const ss = Math.round(clamp(Math.min((bw - 4) / Math.max(1, Math.min(sp.length, 5)) - 4, s * 0.6), 14, 48));
