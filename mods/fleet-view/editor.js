@@ -11,7 +11,7 @@ import { T } from "./tokens.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, InputState, Input } from "gpui-base";
 import { theme, shared, setShared, props, exec, hc, run, readTextFile, appHome, home } from "herdr";
-import * as fs from "fs/promises";
+import * as fs from "./safefs.js";
 import { savedEditor } from "./editorpick.js";
 import {
   MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
@@ -316,8 +316,8 @@ export async function openEditor(vm, { again = false } = {}) {
     }
     await hc(["rm", c.name]).catch(() => {});
     // A socket file left by an earlier editor makes nvim refuse its address (a Windows pipe vanishes with its owner).
-    // The app's fs has unlink, not rm: fs.rm threw before its .catch, so on a Mac the editor stayed on "Opening the editor…" (P1.SS2.SH1.T10).
-    if (hostOs() !== "windows") await fs.unlink(c.pipe).catch(() => {});
+    // Removed with rm -f, not fs: /tmp is outside the mod's granted folders, and the app's fs has no rm (P1.SS2.SH1.T10).
+    if (hostOs() !== "windows") await exec("rm", ["-f", c.pipe], { timeout: 4000 }).catch(() => null);
     const vars = [
       c2(vm).demo || c2(vm).local ? "let g:hv_local=1" : `let g:hv_host=${vimStr(c2(vm).host)}`,
       `let g:hv_name=${vimStr(vm)}`,

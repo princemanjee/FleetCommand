@@ -233,3 +233,34 @@ describe("the mod calls only the fs functions the app has (P1.SS2.SH1.T10)", () 
     expect(bad).toEqual([]);
   });
 });
+
+describe("the app's fs refusals reach .catch (P1.SS2.SH1.T10)", () => {
+  // The app's fs throws at once for a path outside the mod's folders; the Editor's fs.exists(...).catch() missed it.
+  it("a function that throws at once gives a rejected promise", async () => {
+    const safe = await import(
+      pathToFileURL(joinPath(p, dir, "safefs.js")).href
+    );
+    const refused = safe.settle(() => {
+      throw new Error(
+        "`/opt/homebrew/bin/nvim` is outside every granted read root",
+      );
+    });
+    expect(await refused("/opt/homebrew/bin/nvim").catch(() => false)).toBe(
+      false,
+    );
+    expect(await safe.settle(async (x: string) => `ok ${x}`)("a")).toBe("ok a");
+  });
+  it("every mod file takes fs from safefs.js, and the editor removes its socket with rm -f", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const files = readdirSync(dir).filter(
+      (x: string) => x.endsWith(".js") && x !== "safefs.js",
+    );
+    const direct = files.filter((f: string) =>
+      readFileSync(joinPath(p, dir, f), "utf8").includes('from "fs/promises"'),
+    );
+    expect(direct).toEqual([]);
+    const ed = readFileSync(joinPath(p, dir, "editor.js"), "utf8");
+    expect(ed).toContain('exec("rm", ["-f", c.pipe]');
+    expect(ed).not.toContain("fs.unlink(c.pipe)");
+  });
+});
