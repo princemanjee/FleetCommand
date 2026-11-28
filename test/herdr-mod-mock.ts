@@ -14,7 +14,7 @@ export interface ExecResult {
 export type ExecHandler = (
   command: string,
   args?: string[],
-  options?: { timeout?: number },
+  options?: { timeout?: number; cwd?: string; stdin?: string },
 ) => Promise<ExecResult>;
 
 export type ReadTextFileHandler = (path: string) => Promise<string | null>;
@@ -366,6 +366,40 @@ mock.module("gpui-base", () => ({
   VirtualListScrollHandle: { new: () => ({}) },
 }));
 
+// P1.SS2.SH1.T10: on a Mac the mod runs this computer's programs and reads files in ~/Documents through herdr-core
+// (`hc exec`, `hc file read`). Those reach the test's exec and readTextFile fakes, as a direct call would, so a
+// test reads the same on every system. `hcThrough` lists what went that way.
+export const hcThrough: string[][] = [];
+function throughCoreFakes(args: string[]): Promise<ExecResult> | null {
+  if (args[0] === "exec") {
+    hcThrough.push(args);
+    const cut = args.indexOf("--");
+    const secs = Number(args[args.indexOf("--timeout") + 1]) || 60;
+    const at = args.indexOf("--cwd");
+    const [command = "", ...rest] = args.slice(cut + 1);
+    return currentExecHandler(command, rest, {
+      timeout: secs * 1000,
+      ...(at > 0 && at < cut ? { cwd: args[at + 1] } : {}),
+    });
+  }
+  if (args[0] === "file" && args[1] === "read") {
+    hcThrough.push(args);
+    const path = args[2] ?? "";
+    return currentReadTextFileHandler(path).then((t) =>
+      t === null
+        ? {
+            code: 3,
+            stdout: JSON.stringify({
+              error: { kind: "not_found", message: `no file ${path}` },
+            }),
+            stderr: "",
+          }
+        : { code: 0, stdout: t, stderr: "" },
+    );
+  }
+  return null;
+}
+
 mock.module("herdr", () => ({
   exec: (command: string, args?: string[], options?: { timeout?: number }) =>
     currentExecHandler(command, args, options),
@@ -400,7 +434,7 @@ mock.module("herdr", () => ({
   },
   // A real folder watch waits for a change; one that answers at once would spin the mod's watch loop.
   watchFolder: () => new Promise<string[]>(() => {}),
-  hc: (args: string[]) => currentHcHandler(args),
+  hc: (args: string[]) => throughCoreFakes(args) ?? currentHcHandler(args),
   layout: () => currentLayoutTree,
   theme: () => ({
     foreground: "#fff",
