@@ -8,7 +8,7 @@ import { image, div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { appHome } from "herdr";
-import * as fs from "fs/promises";
+import * as fs from "./safefs.js";
 
 const DIR_REL = "mods/fleet-view/.gen";
 const dirAbs = () => `${String(appHome()).replace(/\\/g, "/")}/${DIR_REL}`;
