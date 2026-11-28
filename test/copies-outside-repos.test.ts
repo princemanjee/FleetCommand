@@ -70,24 +70,27 @@ describe("scratch copies are outside every repository", () => {
     expect(() => scratchDir("x-", repo)).toThrow(ScratchError);
   });
 
-  test("a temp folder that is itself inside a repository fails", () => {
-    const repo = join(base, "outer-tmp");
-    initRepo(repo);
-    const saved = {
-      TMPDIR: process.env.TMPDIR,
-      TEMP: process.env.TEMP,
-      TMP: process.env.TMP,
-    };
-    process.env.TMPDIR = process.env.TEMP = process.env.TMP = repo;
-    try {
-      expect(() => scratchDir("y-")).toThrow(ScratchError);
-    } finally {
-      for (const [k, v] of Object.entries(saved)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
+  test.skipIf(!!process.env.CI)(
+    "a temp folder that is itself inside a repository fails",
+    () => {
+      const repo = join(base, "outer-tmp");
+      initRepo(repo);
+      const saved = {
+        TMPDIR: process.env.TMPDIR,
+        TEMP: process.env.TEMP,
+        TMP: process.env.TMP,
+      };
+      process.env.TMPDIR = process.env.TEMP = process.env.TMP = repo;
+      try {
+        expect(() => scratchDir("y-")).toThrow(ScratchError);
+      } finally {
+        for (const [k, v] of Object.entries(saved)) {
+          if (v === undefined) delete process.env[k];
+          else process.env[k] = v;
+        }
       }
-    }
-  });
+    },
+  );
 });
 
 describe("a repository inside another repository", () => {

@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   rmSync,
   symlinkSync,
@@ -112,5 +113,46 @@ describe("pre-commit hook", () => {
     const r = runHook();
     expect(r.code).toBe(0);
     expect(Date.now() - start).toBeLessThan(60000);
+  }, 60000);
+
+  it("skips cleanly with a clear message in a berth without node_modules", () => {
+    const noModules = mkdtempSync(join(tmpdir(), "fc-precommit-nomod-"));
+    try {
+      const r = spawnSync(sh, [hook], {
+        cwd: noModules,
+        encoding: "utf8",
+        env: { ...process.env, GIT_CONFIG_COUNT: "0" },
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("no node_modules");
+      expect(r.stdout).toContain("skipping");
+    } finally {
+      rmSync(noModules, { recursive: true, force: true });
+    }
+  });
+
+  it("finds node_modules by walking up from a subfolder and runs checks", () => {
+    const sub = join(scratch, ".fleet", "spacedock", "cmd-t1");
+    mkdirSync(join(sub, "src"), { recursive: true });
+    cpSync(
+      join(repoRoot, "src", "secrets-check.ts"),
+      join(sub, "src", "secrets-check.ts"),
+    );
+    cpSync(join(repoRoot, "package.json"), join(sub, "package.json"));
+    cpSync(join(repoRoot, "biome.json"), join(sub, "biome.json"));
+    cpSync(join(repoRoot, "tsconfig.json"), join(sub, "tsconfig.json"));
+    writeFileSync(
+      join(sub, "src", "bad.ts"),
+      'export const n: number = "text";\n',
+    );
+    const r = spawnSync(sh, [hook], {
+      cwd: sub,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CONFIG_COUNT: "0" },
+    });
+    const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+    expect(r.status).not.toBe(0);
+    expect(out).toContain("bad.ts");
+    rmSync(join(scratch, ".fleet"), { recursive: true, force: true });
   }, 60000);
 });
