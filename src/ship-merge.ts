@@ -8,6 +8,12 @@
 // A Task whose Ship was never launched merges into the default branch instead (working
 // slice, ticket 26). That is the one case that touches a working tree: the copy where the
 // default branch is checked out is fast-forwarded to the merge, so its files follow.
+//
+// Before anything moves, two guards run (plan task P8.SS1.SH1.T54, `src/merge-guard.ts`): a
+// branch that deletes or changes biome.json, tsconfig.json or the package.json scripts is
+// refused unless its Task names the file, and the merged tree must pass the repository's
+// `check` script in a temporary worktree. `--skip-check "<the owner's words>"` skips both
+// and records the words.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -27,6 +33,7 @@ import {
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
+import { configTampering, runRepoCheck } from "./merge-guard.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -43,6 +50,12 @@ import { ShipError } from "./ship.ts";
 export const SHIP_MERGE_EVENT = "ship.merge";
 export const SHIP_MERGE_REFUSED_EVENT = "ship.merge-refused";
 export const TASK_BRANCH_PREFIX = "fleet/cmd/";
+
+/** `ship merge` options: the plan's, and the owner's words when the guards are skipped. */
+export interface MergeOptions extends PlanOptions {
+  /** The owner's explicit word to merge without the guards; recorded in the ledger. */
+  skipCheck?: string;
+}
 
 export interface MergeResult {
   /** `merged`, `up-to-date` (nothing to merge) or `conflict` (nothing changed). */
@@ -115,6 +128,78 @@ async function markDone(
   }
 }
 
+/** Refuse a merge: record why in the ledger, then throw. Nothing has moved. */
+async function refuse(
+  root: string,
+  data: { ship: string; task: string; branch: string },
+  reason: string,
+  popts: { platform: Platform; home?: string },
+): Promise<never> {
+  try {
+    await appendEvent(
+      root,
+      {
+        kind: SHIP_MERGE_REFUSED_EVENT,
+        actor: "fleetctl",
+        data: { ...data, reason },
+      },
+      popts,
+    );
+  } catch {
+    // The refusal stands without its record.
+  }
+  throw new ShipError(`${reason} (nothing was merged)`);
+}
+
+/**
+ * The first guard: refuse a branch that changes how it is checked (biome.json, tsconfig.json,
+ * the package.json scripts) unless the Task's description or title names the file.
+ */
+async function guardConfig(
+  root: string,
+  data: { ship: string; task: string; branch: string },
+  base: string,
+  tip: string,
+  taskText: string,
+  skip: string | undefined,
+  popts: { platform: Platform; home?: string },
+): Promise<void> {
+  if (skip !== undefined) return;
+  const found = configTampering(root, base, tip, taskText);
+  if (found.length === 0) return;
+  await refuse(
+    root,
+    data,
+    `${TASK_BRANCH_PREFIX}${data.task} ${found.join(", ")}, which the Task's description does not name; name the file in the Task, or merge with --skip-check "<the owner's words>"`,
+    popts,
+  );
+}
+
+/** The second guard: the merged tree must pass the repository's `check` script. */
+async function guardCheck(
+  root: string,
+  data: { ship: string; task: string; branch: string },
+  merged: string,
+  skip: string | undefined,
+  popts: { platform: Platform; home?: string },
+  result: MergeResult,
+): Promise<void> {
+  if (skip !== undefined) {
+    result.warnings.push(
+      `the check and the config guard were skipped on the owner's word: ${skip}`,
+    );
+    return;
+  }
+  const c = runRepoCheck(root, merged);
+  if (!c.ran || c.ok) return;
+  await refuse(
+    root,
+    data,
+    `the merged tree fails the repository's check at step \`${c.step}\` (exit ${c.code}):\n${c.output}`,
+    popts,
+  );
+}
+
 /** The inbox that reaches the Ship's commanding officer. */
 function officerInbox(log: BridgeLog): string {
   return log.commanding_officer.task ?? `sprint-${log.sprint}`;
@@ -168,6 +253,8 @@ async function mergeIntoDefault(
   title: string,
   popts: { platform: Platform; home?: string },
   via: "ship" | "berth" = "ship",
+  desc = "",
+  skip?: string,
 ): Promise<MergeResult> {
   let policy: MergePolicy;
   try {
@@ -234,6 +321,16 @@ async function mergeIntoDefault(
         `${where} has changes not committed on ${branch}; commit or put them aside first (nothing was merged)`,
       );
   }
+  const guard = { ship: sprint, task, branch };
+  await guardConfig(
+    root,
+    guard,
+    old.out,
+    theirs.out,
+    `${title}\n${desc}`,
+    skip,
+    popts,
+  );
 
   let next: string;
   const ahead =
@@ -296,6 +393,8 @@ async function mergeIntoDefault(
     );
   }
 
+  await guardCheck(root, guard, next, skip, popts, result);
+
   // The branch moves only while the owner's acceptance stands (ticket 13).
   const move = (): void => {
     if (where !== undefined) {
@@ -335,7 +434,15 @@ async function mergeIntoDefault(
       {
         kind: SHIP_MERGE_EVENT,
         actor: "fleetctl",
-        data: { ship: sprint, task, branch, from: old.out, to: next, policy },
+        data: {
+          ship: sprint,
+          task,
+          branch,
+          from: old.out,
+          to: next,
+          policy,
+          ...(skip !== undefined ? { skip_check: skip } : {}),
+        },
       },
       popts,
     );
@@ -355,7 +462,7 @@ async function mergeIntoDefault(
 export async function mergeBerth(
   repo: string,
   task: string,
-  o: PlanOptions = {},
+  o: MergeOptions = {},
 ): Promise<MergeResult> {
   const popts = {
     platform: o.platform ?? (process.platform as Platform),
@@ -389,14 +496,23 @@ export async function mergeBerth(
     throw new ShipError(
       `berth ${berth.path} has uncommitted changes; commit them first (nothing was merged)`,
     );
-  return mergeIntoDefault(root, item.parent, task, item.title, popts, "berth");
+  return mergeIntoDefault(
+    root,
+    item.parent,
+    task,
+    item.title,
+    popts,
+    "berth",
+    item.desc,
+    o.skipCheck,
+  );
 }
 
 /** Merge the branch of `task` into the integration branch of its Ship. */
 export async function mergeTask(
   repo: string,
   task: string,
-  o: PlanOptions = {},
+  o: MergeOptions = {},
 ): Promise<MergeResult> {
   const popts = {
     platform: o.platform ?? (process.platform as Platform),
@@ -430,7 +546,16 @@ export async function mergeTask(
       throw new ShipError(
         `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
       );
-    return mergeIntoDefault(root, sprint, task, item.title, popts);
+    return mergeIntoDefault(
+      root,
+      sprint,
+      task,
+      item.title,
+      popts,
+      "ship",
+      item.desc,
+      o.skipCheck,
+    );
   }
   const branch = log.branch === shipBranchOf(sprint) ? log.branch : "";
   const taskBranch = `${TASK_BRANCH_PREFIX}${task}`;
@@ -465,6 +590,17 @@ export async function mergeTask(
     result.outcome = "up-to-date";
     return result;
   }
+
+  const guard = { ship: sprint, task, branch };
+  await guardConfig(
+    root,
+    guard,
+    old.out,
+    theirs.out,
+    `${item.title}\n${item.desc}`,
+    o.skipCheck,
+    popts,
+  );
 
   // The merge, in the object database only.
   const mt = git(root, [
@@ -525,6 +661,7 @@ export async function mergeTask(
     ],
     env,
   );
+  await guardCheck(root, guard, commit, o.skipCheck, popts, result);
   // Move the branch only if nobody moved it meanwhile.
   const up = git(root, [
     "update-ref",
@@ -554,7 +691,14 @@ export async function mergeTask(
       {
         kind: SHIP_MERGE_EVENT,
         actor: "fleetctl",
-        data: { ship: sprint, task, branch, from: old.out, to: commit },
+        data: {
+          ship: sprint,
+          task,
+          branch,
+          from: old.out,
+          to: commit,
+          ...(o.skipCheck !== undefined ? { skip_check: o.skipCheck } : {}),
+        },
       },
       popts,
     );

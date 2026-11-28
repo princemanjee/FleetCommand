@@ -14,7 +14,7 @@ import { landShip, signOffShip } from "./ship-land.ts";
 const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--captain] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]
        fleetctl ship show <sprint-id> [--json] [--repo <path>]
-       fleetctl ship merge <task> [--repo <path>]
+       fleetctl ship merge <task> [--skip-check "<the owner's words>"] [--repo <path>]
        fleetctl ship signoff <sprint-id> <the Fleet Admiral's words> [--repo <path>]
        fleetctl ship land <sprint-id> [--repo <path>]
        fleetctl ship report <state> <line> [--ship <sprint-id>] [--key <slug>]
@@ -94,9 +94,15 @@ export async function runShipCommand(args: string[], io: Io): Promise<number> {
       return 0;
     }
     if (sub === "merge") {
-      const p = parse(rest, ["repo"], []);
+      const p = parse(rest, ["repo", "skip-check"], []);
       if (p.positional.length !== 1) throw new ShipError(USAGE);
-      const r = await mergeTask(p.repo, p.positional[0] as string, { home });
+      const skip = p.flags.get("skip-check") as string | undefined;
+      if (skip !== undefined && skip.trim() === "")
+        throw new ShipError("--skip-check needs the owner's words");
+      const r = await mergeTask(p.repo, p.positional[0] as string, {
+        home,
+        skipCheck: skip,
+      });
       for (const w of r.warnings) io.err(`fleetctl ship: ${w}`);
       if (r.outcome === "conflict") {
         io.err(
