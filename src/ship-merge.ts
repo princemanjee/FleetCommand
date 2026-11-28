@@ -12,7 +12,8 @@
 // Before anything moves, two guards run (plan task P8.SS1.SH1.T54, `src/merge-guard.ts`): a
 // branch that deletes or changes biome.json, tsconfig.json or the package.json scripts is
 // refused unless its Task names the file, and the merged tree must pass the repository's
-// `check` script in a temporary worktree. `--skip-check "<the owner's words>"` skips both
+// check (the charter's `verify.check`, else the package.json `check` script) in a worktree
+// at `<root>/.fleet/merge-check/<task>`. `--skip-check "<the owner's words>"` skips both
 // and records the words.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -175,7 +176,7 @@ async function guardConfig(
   );
 }
 
-/** The second guard: the merged tree must pass the repository's `check` script. */
+/** The second guard: the merged tree must pass the repository's check. */
 async function guardCheck(
   root: string,
   data: { ship: string; task: string; branch: string },
@@ -190,7 +191,15 @@ async function guardCheck(
     );
     return;
   }
-  const c = runRepoCheck(root, merged);
+  // A fleet can name a faster check in the charter; a charter that does not load leaves
+  // the repository's own package.json check.
+  let charterCheck: string | undefined;
+  try {
+    charterCheck = loadCharter(root, popts).charter.verify.check;
+  } catch {
+    charterCheck = undefined;
+  }
+  const c = runRepoCheck(root, merged, data.task, charterCheck);
   if (!c.ran || c.ok) return;
   await refuse(
     root,
