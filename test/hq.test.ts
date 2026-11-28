@@ -28,8 +28,10 @@ import {
   firstMateLabels,
   HQ_USAGE,
   installFirstMateHook,
+  ownerOrdersSection,
   placeFirstMate,
   prepareFirstMateFolder,
+  readOwnerOrders,
   runHqCommand,
   WAKE_HOOK_COMMAND,
 } from "../src/hq.ts";
@@ -88,6 +90,77 @@ describe("fleetctl hq usage and lookup", () => {
     expect(text).toContain("Written by `fleetctl hq`");
     expect(text).toContain("docs/supervisor-contract.md");
     expect(text).toContain("# supervisor contract");
+  });
+
+  // P8.SS1.SH1.T56: the owner's standing orders come from the charter and end the AGENTS.md.
+  test("the owner's standing orders from the charter end the First Mate's AGENTS.md", () => {
+    const dir = join(base, "mate-orders");
+    const contract = join(base, "orders-contract.md");
+    writeFileSync(contract, "# supervisor contract\n");
+    const charter = join(base, "orders-ops.toml");
+    writeFileSync(
+      charter,
+      'schema_version = 1\n[owner_orders]\norders = ["Keep going automatically.", "Up to 5 agents per provider."]\n',
+    );
+    const read = readOwnerOrders(charter);
+    expect(read).toEqual({
+      orders: ["Keep going automatically.", "Up to 5 agents per provider."],
+    });
+    expect(
+      prepareFirstMateFolder(
+        dir,
+        contract,
+        "orders" in read ? read.orders : [],
+      ),
+    ).toBeUndefined();
+    const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    const at = text.indexOf("## Owner's standing orders");
+    expect(at).toBeGreaterThan(text.indexOf("# supervisor contract"));
+    expect(text.slice(at)).toContain("- Keep going automatically.\n");
+    expect(text.slice(at)).toContain("- Up to 5 agents per provider.\n");
+    // The orders never lift a safety boundary.
+    expect(text.slice(at)).toContain(
+      "destructive, irreversible or security-sensitive, spends money or needs a credential",
+    );
+  });
+
+  test("no orders, or no charter, adds no section", () => {
+    expect(ownerOrdersSection([])).toBe("");
+    expect(readOwnerOrders(join(base, "no-such-ops.toml"))).toEqual({
+      orders: [],
+    });
+    const dir = join(base, "mate-no-orders");
+    expect(prepareFirstMateFolder(dir)).toBeUndefined();
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).not.toContain(
+      "## Owner's standing orders",
+    );
+  });
+
+  test("a charter that fails the check is a problem, so no First Mate starts without the orders", () => {
+    const charter = join(base, "bad-orders-ops.toml");
+    writeFileSync(
+      charter,
+      'schema_version = 1\n[owner_orders]\norders = "keep going"\n',
+    );
+    const read = readOwnerOrders(charter);
+    expect("problem" in read && read.problem).toContain(
+      "owner_orders.orders: expected an array of strings",
+    );
+  });
+
+  // The built-in contract has the First Mate decide and act, and keeps the safety boundaries.
+  test("the built-in contract decides and acts, asks once, and keeps every safety boundary", () => {
+    expect(SUPERVISOR_CONTRACT).not.toContain("ask one short question first");
+    expect(SUPERVISOR_CONTRACT).not.toContain("or something outside the Task");
+    expect(SUPERVISOR_CONTRACT).toContain("decide and act");
+    expect(SUPERVISOR_CONTRACT).toContain("never restate it");
+    for (const boundary of [
+      "**Never write to a project.**",
+      "**Merge only work you have checked and accepted.**",
+      "**Never tear down unlanded work.**",
+      "Destructive, irreversible, security-sensitive, discard and merge actions still need the Fleet Admiral to name the action.",
+    ])
+      expect(SUPERVISOR_CONTRACT).toContain(boundary);
   });
 
   // B24r: the no-core failure carries the kind, like `fleetctl recover` and the others do.
@@ -257,6 +330,11 @@ describe.skipIf(hc === undefined)(
       mkdirSync(fleetHome, { recursive: true });
       const contract = join(base, "supervisor-contract.md");
       writeFileSync(contract, "# supervisor contract\n");
+      const charter = join(base, "first-run-ops.toml");
+      writeFileSync(
+        charter,
+        'schema_version = 1\n[owner_orders]\norders = ["Keep going automatically."]\n',
+      );
       // A stand-in harness as the First Mate's program, and the watcher from the real code
       // in the private core's environment, with a throwaway fleet home.
       const fake = join(import.meta.dir, "fixtures", "fake-harness.mjs");
@@ -296,6 +374,7 @@ describe.skipIf(hc === undefined)(
           },
           harness: { program: process.execPath, args: [fake] },
           contractFile: contract,
+          charterFile: charter,
         });
         return { code, out };
       };
@@ -321,6 +400,9 @@ describe.skipIf(hc === undefined)(
         expect(norm((await labelled())[0]?.cwd ?? "")).toBe(norm(mateDir));
         expect(readFileSync(join(mateDir, "AGENTS.md"), "utf8")).toContain(
           "# supervisor contract",
+        );
+        expect(readFileSync(join(mateDir, "AGENTS.md"), "utf8")).toContain(
+          "- Keep going automatically.\n",
         );
         expect(readFileSync(join(mateDir, "CLAUDE.md"), "utf8")).toBe(
           "@AGENTS.md\n",

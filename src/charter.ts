@@ -78,6 +78,12 @@ export interface Charter {
   routes: Partial<Record<RouteRank, string>>;
   /** `[routes] local_down`: `fallback` (the default) goes on to the next model in a route, `hold` holds the Ship. */
   local_down?: LocalDownPolicy;
+  /**
+   * `[owner_orders] orders`: the Fleet Admiral's standing orders for the First Mate, one line
+   * each, in their own words. `fleetctl hq` writes them into the First Mate's AGENTS.md.
+   * Absent or empty means none.
+   */
+  owner_orders: string[];
 }
 
 /** Applied to every key the charter leaves out. */
@@ -208,6 +214,7 @@ export function validateCharter(data: TomlTable): Charter {
       "berth",
       "routes",
       "verify",
+      "owner_orders",
     ],
     "",
   );
@@ -346,6 +353,24 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [owner_orders]: one line per standing order, in the Fleet Admiral's own words
+  const ownerOrders: string[] = [];
+  const oo = c.table(data, "owner_orders", "owner_orders");
+  if (oo) {
+    c.unknownKeys(oo, ["orders"], "owner_orders.");
+    const list = oo.orders;
+    if (list !== undefined) {
+      if (!Array.isArray(list))
+        c.bad("owner_orders.orders", "an array of strings", list);
+      else
+        list.forEach((v, i) => {
+          if (typeof v !== "string" || v.trim() === "" || /[\r\n\0]/.test(v))
+            c.bad(`owner_orders.orders[${i}]`, "one non-empty line of text", v);
+          else ownerOrders.push(v.trim());
+        });
+    }
+  }
+
   if (c.problems.length > 0) throw new CharterError(c.problems);
 
   const out: Charter = {
@@ -356,6 +381,7 @@ export function validateCharter(data: TomlTable): Charter {
     berth: { location },
     verify: check === undefined ? {} : { check },
     routes,
+    owner_orders: ownerOrders,
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (name !== undefined) out.name = name;
