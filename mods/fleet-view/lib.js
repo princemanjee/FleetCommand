@@ -3,6 +3,7 @@
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar } from "gpui-base";
+import { openTermPeek } from "./termpeek.js";
 import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, agents, spaces, panes, run, notify, watchFolder, hc, layout, machines as herdrMachineStates, terminals } from "herdr";
 import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "fs/promises";
@@ -2400,7 +2401,9 @@ export function showAgentTerminal(project, name, live) {
     toast(`Cannot show ${name}'s terminal`, `${addr} is not reachable now (${mach ? `${mach} is offline or restarting, or ` : ""}the terminal has ended). Nothing else was opened.`, "error");
     return false;
   }
-  run("terminal.peek", { terminal: addr });
+  // P1.SS2.SH1.T17: not a pane of this window, so another window or machine shows it: a look-only view at its
+  // own size (Herdr's peek resized it, and both windows garbled while they took the size in turn).
+  openTermPeek(addr, name);
   return true;
 }
 // The header's Terminals control and Ctrl+` on an agent's page mean that agent's terminal.
@@ -2567,7 +2570,7 @@ export function showFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
   if (!pick) return noFirstMate();
   if (pick.none) return noFirstMateOn(pick.machine);
-  if (pick.remote) { run("terminal.peek", { terminal: pick.address }); return "shown"; }
+  if (pick.remote) { openTermPeek(pick.address, pick.label ?? "First Mate"); return "shown"; }
   run("agent.focus", { terminal: pick.address });
   showCenter("mp-terms");
   return "shown";
