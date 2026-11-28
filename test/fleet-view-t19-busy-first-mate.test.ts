@@ -146,7 +146,23 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
         text: "Delivered",
       });
 
-      // Delivered, the same line may be sent again on purpose.
+      // Typed while it worked, the first sits in Claude Code's queue: while the First Mate still works, sending it
+      // again does nothing (live on the Mac it arrived twice when only hc send's wait was counted).
+      Chat.prototype.sendFirstMate.call(c.self, c.cx, "status?");
+      expect(sends.length).toBe(2);
+      // Its turn over (idle), the queue has been read: the same line may be sent again on purpose.
+      mock.setTerminalsList([
+        {
+          address: "t9",
+          name,
+          state: "live",
+          status: "idle",
+          labels: { "fleet.role": "first-mate" },
+        },
+      ]);
+      expect(lib.sentLineState(lines()[0], Date.now(), false)?.text).toBe(
+        "Delivered",
+      );
       Chat.prototype.sendFirstMate.call(c.self, c.cx, "status?");
       expect(sends.length).toBe(3);
       for (const r of held.splice(0)) r();
@@ -211,10 +227,65 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
     }
   });
 
+  it("a scripted line (palette first-mate-say, sent from render) never calls cx.notify() there, and still goes out", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    const { Chat } = await load("chat.js");
+    const name = "fm-t19-scripted";
+    mock.setTerminalsList([
+      {
+        address: "t9",
+        name,
+        state: "live",
+        status: "working",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    const sends: string[][] = [];
+    mock.setHcHandler(async (args) => {
+      if (args[0] === "send") sends.push(args);
+      return { code: 0, stdout: '{"status":"working"}', stderr: "" };
+    });
+    const c = chatSelf(name);
+    // Live in the window: "cx.notify() is not allowed during the `render` phase", and the send never ran.
+    const renderCx = {
+      ...c.cx,
+      notify() {
+        throw new Error("cx.notify() is not allowed during the render phase");
+      },
+    };
+    try {
+      c.type("my draft");
+      Chat.prototype.sendFirstMate.call(
+        c.self,
+        renderCx,
+        "where are things?",
+        true,
+      );
+      Chat.prototype.sendFirstMate.call(
+        c.self,
+        renderCx,
+        "where are things?",
+        true,
+      );
+      await Promise.all(c.pending.splice(0));
+      expect(sends.length).toBe(1);
+      expect(c.input()).toBe("my draft");
+      const line = lib.localChat(`fm:${name}`)[0];
+      expect(lib.sentLineState(line)?.kind).toBe("delivered");
+    } finally {
+      mock.resetHcHandler();
+      mock.setTerminalsList([]);
+    }
+  });
+
   it("the chat card shows the state under the owner's line", async () => {
     const { readFileSync } = await import("node:fs");
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
-    expect(chat).toContain("mine && Boolean(sentLineState(e))");
-    expect(chat).toContain("if (waitingLine(key, text))");
+    expect(chat).toContain("const sent = mine ? sentLineState(e, Date.now()");
+    expect(chat).toContain(".when(Boolean(sent), (el) =>");
+    expect(chat).toContain("if (waitingLine(key, text, busy))");
+    // Once it answers, the line is no longer in its queue.
+    expect(chat).toContain("line.queued = false;");
   });
 });
