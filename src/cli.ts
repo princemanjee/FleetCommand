@@ -79,6 +79,7 @@ import { runShipsLogCommand } from "./ships-log.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
+import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
@@ -105,14 +106,14 @@ export const HELP_LINES: readonly string[] = [
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
+  "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen:",
-  "  answer, api, approve, ask, bearings, berth, board, brief, captain, charter,",
-  "  colors, consolidate, decide, decommission, dev, doctor, events, exec,",
-  "  fighter, fleet, gate, git, hc, hold, hp, hq, icon, import, install, lint,",
-  "  mailbox, memory, migrate, owner, plan, pr, recall, reject, remember, route,",
-  "  run, say, screen, search, secret, sector, source, spend, stats, thread,",
-  "  topology, upgrade, usage, wait-approval, wake, watch",
+  "  answer, api, approve, ask, bearings, berth, board, brief, captain, charter, colors,",
+  "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc,",
+  "  hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, owner, plan, pr, recall,",
+  "  reject, remember, route, run, say, screen, search, secret, sector, source, spend, stats,",
+  "  thread, topology, upgrade, usage, wait-approval, wake, watch",
 ];
 
 const REPORT_USAGE = [
@@ -186,6 +187,13 @@ async function runReport(
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
+    // Keep .fleet/status.md current, so where things are is surfaced without asking. Best
+    // effort: a digest that cannot be written never fails the report.
+    try {
+      writeStatusFile(r.root);
+    } catch {
+      // the next report or `fleetctl status --write` writes it
+    }
     if (r.planError !== undefined)
       err(
         `fleetctl report: the plan does not show the task as ready: ${r.planError}`,
@@ -491,6 +499,8 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "status")
+    return runStatusCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "shipslog")
     return runShipsLogCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "doctor")
