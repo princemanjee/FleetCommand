@@ -95,7 +95,35 @@ export const stripTags = (html: string) =>
 
 /** Markdown to HTML, with an id on every heading. */
 export function renderMarkdown(md: string): string {
-  return Bun.markdown.html(md, { headings: true });
+  return githubIds(Bun.markdown.html(md, { headings: true }));
+}
+
+/**
+ * The id GitHub gives a heading, so a link written for GitHub works on the site too: lower case,
+ * every character but letters, digits, spaces, `-` and `_` dropped, each space a `-` (so
+ * "15. Tokens & Access" is `15-tokens--access`).
+ */
+export function githubSlug(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M} _-]/gu, "")
+    .replace(/ /g, "-");
+}
+
+/** Give every heading its GitHub id; a repeated id gets -1, -2 and so on, as on GitHub. */
+export function githubIds(html: string): string {
+  const seen = new Map<string, number>();
+  return html.replace(
+    /<h([1-6]) id="[^"]*"><a href="#[^"]*">([\s\S]*?)<\/a><\/h\1>/g,
+    (_m, level: string, inner: string) => {
+      const base = githubSlug(decode(inner.replace(/<[^>]+>/g, "")));
+      const n = seen.get(base) ?? 0;
+      seen.set(base, n + 1);
+      const id = n === 0 ? base : `${base}-${n}`;
+      return `<h${level} id="${id}"><a href="#${id}">${inner}</a></h${level}>`;
+    },
+  );
 }
 
 /**
@@ -190,15 +218,26 @@ export function wrapPlatforms(html: string): string {
  * followed by links to headings: `- **Berth** — [Words](#words), [Set up](#set-up)`.
  */
 export function parseIndex(md: string): IndexTerm[] {
-  const start = md.search(/^## Index\s*$/m);
+  const start = md.search(/^## Index( of terms)?\s*$/im);
   if (start < 0) return [];
   const rest = md.slice(start).split("\n").slice(1);
   const terms: IndexTerm[] = [];
   for (const line of rest) {
     if (/^#{1,2} /.test(line)) break;
     const item = /^\s*[-*] (.+)$/.exec(line);
-    if (!item) continue;
-    const body = item[1] ?? "";
+    const row = /^\s*\|(.+)\|\s*$/.exec(line);
+    let body: string;
+    if (item) body = item[1] ?? "";
+    else if (row) {
+      // A table row: the term is the first cell, the links are in any cell.
+      const cells = (row[1] ?? "").split("|").map((c) => c.trim());
+      const first = cells[0] ?? "";
+      if (/^-+$/.test(first.replace(/:/g, "")) || /^term$/i.test(first))
+        continue;
+      const links = [...(row[1] ?? "").matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)];
+      if (links.length === 0) continue;
+      body = `${first.replace(/\[|\]\([^)]*\)/g, "")} ${links.map((l) => l[0]).join(", ")}`;
+    } else continue;
     const links = [...body.matchAll(/\[([^\]]+)\]\(([^)\s]+)\)/g)].map((l) => ({
       label: l[1] ?? "",
       anchor: l[2] ?? "",
@@ -574,8 +613,37 @@ export function buildSite(o: {
 
 /** Where the mermaid browser build is, from the installed package. */
 export function mermaidPath(): string {
-  const pkg = Bun.resolveSync("mermaid/package.json", import.meta.dir);
-  return join(dirname(pkg), "dist", "mermaid.min.js");
+  const find = () =>
+    join(
+      dirname(Bun.resolveSync("mermaid/package.json", import.meta.dir)),
+      "dist",
+      "mermaid.min.js",
+    );
+  try {
+    return find();
+  } catch {
+    // A checkout that has not run `bun install` since mermaid was added: install, then look again.
+    console.log("mermaid is not installed: running bun install");
+    const r = Bun.spawnSync([process.execPath, "install"], {
+      cwd: join(import.meta.dir, ".."),
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    // Bun remembers the failed lookup, so look for the file itself.
+    const file = join(
+      import.meta.dir,
+      "..",
+      "node_modules",
+      "mermaid",
+      "dist",
+      "mermaid.min.js",
+    );
+    if (r.exitCode !== 0 || !existsSync(file))
+      throw new Error(
+        "mermaid is still missing: run bun install, then bun run docs:site",
+      );
+    return file;
+  }
 }
 
 if (import.meta.main) {
