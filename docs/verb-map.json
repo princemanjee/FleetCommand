@@ -411,8 +411,8 @@
       "hpOutput": "text: ok: merged <branch> into <default> (<sha>, <n> commit(s))",
       "fleetctl": "fleetctl berth merge <task>",
       "output": "text: merged <branch> into <default> (<sha>)",
-      "status": "planned",
-      "note": "merges the berth branch into the default branch (--no-ff) and refuses on conflicts; a merge needs the owner's word, so the command is not built and the control stays hidden"
+      "status": "implemented",
+      "note": "merges the berth branch into the default branch under the repo's merge rule with the same checks as ship merge (owner acceptance, clean berth and default branch, no conflicts); the screen confirms with a second click"
     },
     {
       "hp": "worktree prune",

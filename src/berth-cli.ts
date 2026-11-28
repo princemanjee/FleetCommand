@@ -1,4 +1,5 @@
-// Command line for `fleetctl berth get|return|ls|diff`.
+// Command line for `fleetctl berth get|return|ls|diff|merge`.
+import { homedir } from "node:os";
 import {
   type Berth,
   BerthError,
@@ -8,12 +9,16 @@ import {
 } from "./berth.ts";
 import { berthCommits, berthDiff, reviewText } from "./berth-diff.ts";
 import { shipOf } from "./dispatch.ts";
+import { LedgerError } from "./ledger.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
+import { ShipError } from "./ship.ts";
+import { mergeBerth, TASK_BRANCH_PREFIX } from "./ship-merge.ts";
 
 const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [--json]
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
        fleetctl berth ls [--repo <path>] [--json]
-       fleetctl berth diff <task> [--scope all|uncommitted] [--file <path>] [--repo <path>] [--json]`;
+       fleetctl berth diff <task> [--scope all|uncommitted] [--file <path>] [--repo <path>] [--json]
+       fleetctl berth merge <task> [--repo <path>] [--json]`;
 
 interface Parsed {
   positional: string[];
@@ -69,13 +74,62 @@ function line(b: Berth): string {
   return `${b.task}\t${b.state}\t${b.branch ?? "(detached)"}\t${b.path}`;
 }
 
+async function runBerthMerge(
+  rest: string[],
+  out: (line: string) => void,
+  err: (line: string) => void,
+): Promise<number> {
+  const json = rest.includes("--json");
+  try {
+    const p = parse(rest, ["--repo", "--json"]);
+    if (p.positional.length !== 1) throw new BerthError(USAGE);
+    const r = await mergeBerth(p.repo, p.positional[0] as string, {
+      home: homedir(),
+    });
+    if (!p.json) for (const w of r.warnings) err(`fleetctl berth: ${w}`);
+    if (r.outcome === "conflict") {
+      const message = `${r.task} conflicts with ${r.branch} in: ${r.files.join(", ")}; ${r.branch} was not moved`;
+      if (p.json)
+        err(
+          JSON.stringify({
+            error: { kind: "conflict", message, files: r.files },
+          }),
+        );
+      else err(`fleetctl berth: ${message}`);
+      return 1;
+    }
+    if (p.json) out(JSON.stringify(r));
+    else
+      out(
+        r.outcome === "up-to-date"
+          ? `${TASK_BRANCH_PREFIX}${r.task} is already part of ${r.branch}`
+          : `merged ${TASK_BRANCH_PREFIX}${r.task} into ${r.branch} (${r.head})`,
+      );
+    return 0;
+  } catch (e) {
+    if (
+      e instanceof ShipError ||
+      e instanceof BerthError ||
+      e instanceof PlanError ||
+      e instanceof LedgerError
+    ) {
+      if (json)
+        err(JSON.stringify({ error: { kind: "error", message: e.message } }));
+      else for (const l of e.message.split("\n")) err(`fleetctl berth: ${l}`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
 /** Run `fleetctl berth ...` and return the exit code. */
 export function berthMain(
   args: string[],
   out: (line: string) => void,
   err: (line: string) => void,
-): number {
+): number | Promise<number> {
   const [sub, ...rest] = args;
+  if (sub === "merge") return runBerthMerge(rest, out, err);
   try {
     if (sub === "get") {
       const p = parse(rest, ["--ship", "--repo", "--json"]);
