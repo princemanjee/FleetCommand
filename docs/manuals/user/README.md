@@ -1,0 +1,845 @@
+# FleetCommand User Manual
+
+This manual walks through every screen of FleetView, the FleetCommand window.
+It says what each screen shows, what each control does, and how to reach it.
+It is for the owner (the Fleet Admiral) and anyone else who drives the window.
+
+Words such as Spacedock, Commander and First Mate are defined in [`GLOSSARY.md`](../../../GLOSSARY.md).
+How the parts work underneath is in the [Technical Manual](../technical/README.md).
+How to install FleetCommand is in the [Installation Manual](../installation/README.md).
+
+Each screen has a Mac screenshot taken from the real window with real data.
+Home-folder paths are greyed out in four of them (Dashboard, Topology, Settings and Editor).
+Windows differences sit under the heading "On Windows (PC)" in each section.
+Where a Windows screenshot is still to come, the section carries a `TODO-PC-SHOT` marker.
+
+## Contents
+
+1. [The window at a glance](#1-the-window-at-a-glance)
+2. [The activity bar (sidebar pages)](#2-the-activity-bar-sidebar-pages)
+3. [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
+4. [The status bar](#4-the-status-bar)
+5. [Dashboard](#5-dashboard)
+6. [Spacedocks](#6-spacedocks)
+7. [Tasks](#7-tasks)
+8. [Plan](#8-plan)
+9. [Epics](#9-epics)
+10. [Activity](#10-activity)
+11. [Decisions](#11-decisions)
+12. [Mailbox](#12-mailbox)
+13. [Clipboard](#13-clipboard)
+14. [Artifacts](#14-artifacts)
+15. [Tokens & Access](#15-tokens--access)
+16. [Machines](#16-machines)
+17. [Agents](#17-agents)
+18. [Agent map](#18-agent-map)
+19. [Topology](#19-topology)
+20. [Ship's Log](#20-ships-log)
+21. [Spend](#21-spend)
+22. [Editor](#22-editor)
+23. [Settings](#23-settings)
+24. [Chat](#24-chat)
+25. [The command palette and keys](#25-the-command-palette-and-keys)
+26. [On a Mac](#26-on-a-mac)
+27. [On Windows (PC)](#27-on-windows-pc)
+28. [Index](#index)
+
+## 1. The window at a glance
+
+FleetView is a mod that runs inside the Herdr desktop app (`herdr-app`).
+The window has five parts.
+
+```mermaid
+flowchart LR
+  subgraph Window["FleetView window"]
+    direction LR
+    Rail["Activity bar<br/>one icon per page"]
+    Explorer["Explorer<br/>Spacedocks, Machines<br/>or Agents tree"]
+    subgraph Middle[" "]
+      direction TB
+      Header["Header<br/>breadcrumb, actions,<br/>First Mate button"]
+      Page["The page"]
+      Status["Status bar"]
+    end
+    Chat["Chat column"]
+  end
+  Rail --> Explorer --> Middle --> Chat
+```
+
+- The **activity bar** is the thin column of icons on the far left. Each icon opens one page.
+- The **explorer** is the tree beside it. It shows only on pages that need it (Spacedocks, Machines, Agents).
+- The **header** runs across the top. It shows where you are and holds the page's buttons.
+- The **page** fills the middle.
+- The **chat column** sits on the right on pages that have one.
+- The **status bar** runs along the bottom.
+
+Each page decides which side columns it shows.
+The table lists them as the code sets them (`toolbar.js`, `MODES`).
+
+| Page | Explorer | Chat column |
+| --- | --- | --- |
+| Dashboard, Tasks, Mailbox, Clipboard, Artifacts, Decisions, Ship's Log, Tokens & Access, Agent map, Topology, Settings | folded to the rail | hidden |
+| Spacedocks | open | open |
+| Machines | open | hidden |
+| Agents | open | open |
+
+If you show or hide a column by hand, FleetView remembers that for the page.
+When the window is narrow, the chat folds first, then the explorer, so the page keeps at least 420 pixels.
+
+## 2. The activity bar (sidebar pages)
+
+The activity bar lists every page.
+The lit icon is the page you are on.
+A number on an icon counts items that wait for you.
+
+![The activity bar on the Mac, on the Dashboard](img/mac-dashboard.png)
+
+From top to bottom:
+
+| Icon | Page | Key |
+| --- | --- | --- |
+| Starfleet insignia | (the logo) | — |
+| Check box | [Tasks](#7-tasks) | — |
+| Blue cross | [Dashboard](#5-dashboard) | Ctrl+Shift+D |
+| Layers | [Spacedocks](#6-spacedocks) | Ctrl+Shift+E |
+| Server | [Machines](#16-machines) | Ctrl+Shift+H |
+| Bot | [Agents](#17-agents) | Ctrl+Shift+G |
+| Inbox | [Mailbox](#12-mailbox) | Ctrl+Shift+M |
+| Paper clip | [Clipboard](#13-clipboard) | G then C |
+| Page | [Artifacts](#14-artifacts) | — |
+| Warning sign | [Decisions](#11-decisions) | — |
+| Ship's Log badge | [Ship's Log](#20-ships-log) | — |
+| Key | [Tokens & Access](#15-tokens--access) | Ctrl+Shift+A |
+| Map emblem | [Agent map](#18-agent-map) | — |
+| Layers | [Fleet topology](#19-topology) | — |
+| Gear (at the bottom) | [Settings](#23-settings) | Ctrl+, |
+
+Some icons keep their own colour (blue, gold, red, green, yellow) whether lit or not.
+The Decisions icon turns yellow when decisions wait and an agent in that spacedock still works.
+It turns red when decisions wait and nothing in that spacedock works.
+
+[Spend](#21-spend) and [Editor](#22-editor) have no icon of their own.
+Open Spend from the Dashboard's spend tile or from the command palette.
+Open the Editor from a machine's page.
+
+```mermaid
+flowchart TD
+  Rail[Activity bar] --> Tasks
+  Rail --> Dashboard
+  Rail --> Spacedocks
+  Rail --> Machines
+  Rail --> Agents
+  Rail --> Mailbox
+  Rail --> Clipboard
+  Rail --> Artifacts
+  Rail --> Decisions
+  Rail --> ShipsLog["Ship's Log"]
+  Rail --> Tokens["Tokens & Access"]
+  Rail --> Map["Agent map"]
+  Rail --> Topology
+  Rail --> Settings
+  Dashboard -->|Spend tile| Spend
+  Spacedocks --> Overview & SDTasks["Tasks tab"] & Plan & Epics & Activity
+  Machines --> Editor
+```
+
+### On Windows (PC)
+
+The activity bar is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-activity-bar.png` (the activity bar on the PC).
+
+## 3. The header and the First Mate button
+
+The header runs across the top of every page.
+On the left is the breadcrumb: the page, then the spacedock, machine or agent, then the tab.
+A green dot and a count (for example "7 working") show how many agents work there.
+
+![The header buttons on a spacedock page](img/mac-first-mate-button.png)
+
+On a spacedock page the buttons are, from left to right:
+
+| Button | What it does |
+| --- | --- |
+| Pause (two bars) | Pauses the spacedock. It turns into Play, which resumes it. |
+| Check box | Opens the New task form. |
+| Bot | Opens the Add agent form. |
+| Three dots | Spacedock actions. The `.` key opens the same list. |
+| Grid / terminal pair | Switches the middle between the page (Workspace) and the terminals. Ctrl+` does the same. |
+| Vulcan salute | Shows the First Mate's terminal. If no First Mate runs, it offers to start one. |
+| First Mate · *machine* | Talks to that machine's First Mate in the chat. |
+
+On a machine page the header shows Open editor + terminal (Alt+2) and Edit machine instead.
+
+### The First Mate button
+
+The First Mate button is on every page, at the top right.
+It reads "First Mate · *machine name*".
+There is one button for each machine that has a First Mate.
+
+- **Click it** to talk to that First Mate. The chat column opens, even on a page that hides it, and the First Mate is put in the composer.
+- **Right-click it** (on another machine's button) to show that First Mate's terminal.
+- When no First Mate runs on a machine, the button says so in its tooltip.
+
+The Vulcan salute button beside it opens the First Mate's terminal itself.
+
+### On Windows (PC)
+
+The header is the same on Windows.
+The window's own close, minimise and maximise buttons are drawn by Herdr.
+
+> TODO-PC-SHOT: `img/pc-first-mate-button.png` (the header on the PC).
+
+## 4. The status bar
+
+The status bar is a thin strip along the bottom.
+It shows, from left to right:
+
+- the spacedock and git branch the window is on;
+- how many agents work, and how many agents there are;
+- how many agents wait for orders;
+- this computer's CPU, RAM and disk use (read every 5 seconds);
+- how many machines are online (read every 15 seconds);
+- the usage left on Claude and Codex. Enter on one refreshes it, or logs in when you are signed out.
+
+F6 moves the keyboard into the status bar. The arrow keys move along it and Enter runs an entry.
+
+### On Windows (PC)
+
+A Windows machine has no `sh`.
+FleetView reads a Windows machine's figures by asking its `fleetctl stats --json` instead.
+
+> TODO-PC-SHOT: `img/pc-status-bar.png`.
+
+## 5. Dashboard
+
+The Dashboard is the fleet on one page.
+Open it with the blue cross, or Ctrl+Shift+D.
+
+![Dashboard on the Mac](img/mac-dashboard.png)
+
+From top to bottom:
+
+1. **Spend tiles.** Spent today, this week, this month, and since the first record. A "~" means the figure is an estimate from session logs. Click to open [Spend](#21-spend).
+2. **Duplicate clones.** Shown only when a spacedock has a stray clone on disk. It names the registered folder and each stray one. Nothing is removed for you; removing a clone needs your word each time.
+3. **Stat tiles,** each with a small chart:
+   - Agents working
+   - Needs you (blocked, in review, asking, open decisions)
+   - Blocked · waiting on you
+   - Tasks done · 7 days
+   - Open tasks
+   - Machines online (click to open [Machines](#16-machines))
+   - Spend today
+   - Tokens today (Claude, Codex and Gemini together)
+4. **Needs you list.** One list grouped by state: Needs you, Working, Ready, Done · 7 days.
+5. **Charts.** Activity by project, tokens per day and task throughput.
+6. **A short board** across all projects, then the machines heat grid and rate limits.
+
+The page fills in as data arrives. A slow read shows a partly filled page, never a blank one.
+
+Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows actions, A approves, Esc clears.
+
+### On Windows (PC)
+
+The Dashboard is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-dashboard.png`.
+
+## 6. Spacedocks
+
+A spacedock is a git repository commissioned for FleetCommand.
+Open the Spacedocks page with the layers icon, or Ctrl+Shift+E.
+
+![A spacedock's Overview on the Mac, with the chat column open](img/mac-spacedocks.png)
+
+### The explorer
+
+The explorer lists every spacedock, grouped by fleet ("This fleet", then each other machine).
+
+- The **Filter** box narrows the list. Ctrl+F also filters it.
+- **+** commissions a new spacedock.
+- Each row may say "has the work" or "1 stray clone" or "also on This fleet".
+- The **Tour** button beside the logo starts a short guided tour on demo data.
+
+### The tabs
+
+A spacedock has these tabs. Alt+1 to Alt+7 jump to the first seven.
+
+| Tab | What it shows |
+| --- | --- |
+| Overview | Spend tiles, a strip of counts (Agents, Open tasks, In progress, Blocked, Completed, Needs you), today's events, the agents and recent activity. |
+| Agents | A sortable table of every agent, with Start, Stop, Restart, Set risk and Auto-restart for the selected rows. |
+| Tasks | The spacedock's tasks. See [Tasks](#7-tasks). |
+| Epics | The epics and their progress. See [Epics](#9-epics). |
+| Machines | The machines this spacedock may use. |
+| Activity | Every agent's runs. See [Activity](#10-activity). |
+| Plan | The plan tree and the task board. See [Plan](#8-plan). |
+| Board | The tactical board: each Planet with its Space Stations and Ships. |
+| Pull requests | The spacedock's open pull requests. |
+
+The **Needs you** count on the Overview opens the [Mailbox](#12-mailbox).
+
+### On Windows (PC)
+
+The Spacedocks page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-spacedocks.png`.
+
+## 7. Tasks
+
+There are two task screens: the fleet-wide **Tasks** page and a spacedock's **Tasks** tab.
+
+### The Tasks page
+
+Open it with the check-box icon at the top of the activity bar.
+It lists every running agent and then every spacedock's tasks, each with its state in plain words.
+
+![The Tasks page on the Mac](img/mac-tasks-page.png)
+
+- **Running agents** come first: task id, title, agent name, machine and state.
+- Then one block per spacedock: **Tasks in** *name*.
+- Click an agent to open its terminal.
+- The page reads `fleetctl` again every few seconds while it is on screen.
+- If `fleetctl` cannot be read, the page says why instead of showing a list.
+
+### A spacedock's Tasks tab
+
+![A spacedock's Tasks tab on the Mac](img/mac-spacedock-tasks.png)
+
+- **Board** and **By agent** switch between columns by state and one lane per agent.
+- **Search tasks or #id** finds a task. The `/` key jumps to it.
+- **Blocked**, **Waiting** and **High+** are filters. Each shows its count.
+- **Agent** picks one agent's tasks.
+- **New Task** opens the New task form.
+- The columns are Backlog, To Do, In Progress, Review and Done.
+- Each card shows the title, its epic, its number, its agent and how far it has got.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Backlog
+  Backlog --> ToDo: planned
+  ToDo --> InProgress: an agent starts
+  InProgress --> Blocked: waits on you
+  Blocked --> InProgress: you decide
+  InProgress --> Review: agent reports done
+  Review --> Done: owner or First Mate accepts
+  Done --> [*]
+```
+
+### On Windows (PC)
+
+The task screens are the same on Windows.
+The Tasks page also lists the other machine's spacedocks and their tasks.
+
+> TODO-PC-SHOT: `img/pc-tasks-page.png`.
+
+## 8. Plan
+
+The Plan tab shows a spacedock's build plan.
+Open a spacedock, then the **Plan** tab.
+
+![The Plan tab on the Mac](img/mac-plan.png)
+
+- The top line counts the plan: Planets, Space Stations, Ships and Tasks.
+- **Refresh** reads the plan again.
+- The **tree** shows each Planet, its Space Stations and its Ships, each with a bar and "done" count. Click the arrow to open a level.
+- Under the tree is **Board: every task**, with the columns Backlog, To Do, In Progress, Review and Blocked.
+- Click a task to open its workspace. It has four tabs: **Chat**, **Diff**, **Terminal** and **Merge**.
+
+The plan's levels are Planet (epic), Space Station (feature), Ship (sprint), Task and Target (work item).
+
+### On Windows (PC)
+
+The Plan tab is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-plan.png`.
+
+## 9. Epics
+
+The Epics tab lists a spacedock's epics.
+Open a spacedock, then **Epics** (Alt+4).
+
+![The Epics tab on the Mac](img/mac-epics.png)
+
+- The top line counts the open epics.
+- **New Epic** adds one.
+- Each row shows the epic's number and name, its lead, its plan state and a progress bar.
+- Click the arrow to open the epic's branches.
+
+### On Windows (PC)
+
+The Epics tab is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-epics.png`.
+
+## 10. Activity
+
+The Activity tab shows what every agent did, as runs.
+A run is one session of one agent.
+A run splits when the agent switches task, or after 30 minutes of quiet.
+Open a spacedock, then **Activity**, or click **Open full activity** on the Overview.
+
+![The Activity tab on the Mac](img/mac-activity.png)
+
+- **Runs** and **Steps** switch between one row per run and every step.
+- **Agent** picks one agent.
+- Runs are grouped by day ("Today", then earlier days).
+- Each run shows its first line, the agent, its state (running or ended), and small counts of edits and commands.
+- Click a run to open its key steps: prompts, commits, tests, errors, messages and task changes.
+
+### On Windows (PC)
+
+The Activity tab is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-activity.png`.
+
+## 11. Decisions
+
+Decisions lists what waits on you, by spacedock.
+Open it with the warning-sign icon.
+
+![Decisions on the Mac](img/mac-decisions.png)
+
+- **Fleet** picks This fleet, another machine's fleet, or All fleets.
+- The spacedock chips pick one spacedock. Each shows its count.
+- Each spacedock heading says how many wait and how many you decided.
+  "Red alert · work is stopped waiting on you" means nothing in that spacedock is working.
+- **From the plan** marks a blocked plan task with no decision of its own.
+- **Open task** opens the task.
+- **Decide** opens the decision form. Pick an option, or type your own words, or both. FleetView sends it with `fleetctl answer`.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent
+  participant F as fleetctl
+  participant D as Decisions page
+  participant O as You
+  A->>F: report needs-decision (options)
+  F->>D: shows it under its spacedock
+  O->>D: Decide: an option or your words
+  D->>F: fleetctl answer
+  F->>A: the answer reaches the agent
+```
+
+### On Windows (PC)
+
+The Decisions page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-decisions.png`.
+
+## 12. Mailbox
+
+The Mailbox holds everything that waits for you across all spacedocks.
+Open it with the inbox icon, or Ctrl+Shift+M.
+
+![The Mailbox on the Mac](img/mac-mailbox.png)
+
+- **Open**, **Snoozed** and **Done** are the three lists.
+- Items are grouped by importance: Approvals, Questions, Blocked, Review, Messages, Reports.
+- One key per action: **A** approve, **X** reject, **R** reply, **E** done, **S** snooze, Enter open.
+- Snooze offers fixed choices: 1 hour, This evening, Tomorrow 9:00, Next week. The item comes back then.
+- A snoozed item counts nowhere until it comes back.
+- The tick at the end of a row marks it done.
+- The **bell** turns notifications on or off.
+
+Done marks and snoozes are kept in `mailbox.json` in the fleet home.
+
+### On Windows (PC)
+
+The Mailbox is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-mailbox.png`.
+
+## 13. Clipboard
+
+The Clipboard holds your own notes, prompts and snippets.
+Open it with the paper-clip icon, or press G then C.
+
+![The Clipboard on the Mac, still empty](img/mac-clipboard.png)
+
+- **New snippet** (or the **+** in the header) adds one.
+- In the list, **E** edits a snippet.
+- Snippets are kept in `clipboard.json` in the fleet home, outside the layout folder. Sharing the layout never shares your notes.
+
+### On Windows (PC)
+
+The Clipboard is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-clipboard.png`.
+
+## 14. Artifacts
+
+Artifacts are the plans and reports that agents wrote.
+Open them with the page icon.
+
+![Artifacts on the Mac, showing a plan's map](img/mac-artifacts.png)
+
+- The left column lists each spacedock's plan first, then the reports.
+- Each plan has three views: **Plan**, **Breakdown** (with its item count) and **Map**.
+- The map draws the plan as a star system: the Planet in the middle, its Space Stations around it.
+  The legend explains each ship: Epic, Feature not finished, Feature finished, Target not reached, Work item still open, Under attack, Blocked: waiting on you, Destroyed (done).
+- "This is *name*'s plan" marks a spacedock's own plan.
+- **Convert** turns a report's breakdown into a spacedock's plan.
+
+### On Windows (PC)
+
+The Artifacts page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-artifacts.png`.
+
+## 15. Tokens & Access
+
+Tokens & Access lists the secrets your agents may use.
+Open it with the key icon, or Ctrl+Shift+A.
+
+![Tokens & Access on the Mac, with no secrets yet](img/mac-tokens-access.png)
+
+- **Add a secret** (or the **+** in the header) starts the secret wizard.
+- Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.
+- The page shows names, never values. Values live in the operating system's secret store, never in a file.
+
+From a terminal, `fleetctl secret` does the same work.
+
+### On Windows (PC)
+
+The page is the same on Windows.
+The secret store is the Windows one.
+
+> TODO-PC-SHOT: `img/pc-tokens-access.png`.
+
+## 16. Machines
+
+The Machines page shows each computer in the fleet.
+Open it with the server icon, or Ctrl+Shift+H.
+
+![A machine's Overview on the Mac](img/mac-machines.png)
+
+- The explorer lists **All machines**, then each machine with its CPU use.
+- A machine has three tabs: **Overview**, **Editor** and **Access** (Alt+1 to Alt+3).
+- **Overview** shows CPU, memory, disk and network, then the machine's details: OS, address, connection, sudo, uptime and description. On the right are its projects and the agents with access.
+- **Access** sets which spacedocks and agents may use the machine.
+- The header's **Edit machine** changes its name, host, user, port or description.
+
+The machine's actions (the `.` key, or the palette) include Open, Editor, Terminal under editor, Access, Edit, Install SSH key, Lock, Unlock and Delete.
+Delete removes the machine from the fleet. The server itself is untouched.
+
+### On Windows (PC)
+
+The page is the same on Windows.
+A Windows machine's figures come from its own `fleetctl stats --json`.
+
+> TODO-PC-SHOT: `img/pc-machines.png`.
+
+## 17. Agents
+
+The Agents page lists every agent, grouped by spacedock, then loose agents.
+Open it with the bot icon, or Ctrl+Shift+G.
+
+![An agent's page on the Mac](img/mac-agents.png)
+
+Each row shows the agent's name, its machine badge and a state dot.
+Click an agent to open its page:
+
+- **Stop** (or Start), **Assign Task** and **Chat** at the top.
+- **Risk:** Careful, Balanced or Autonomous.
+- **Auto-restart:** On restarts the agent while work is open.
+- **Model**, **Machines**, **Tokens today · 7d** and **Last active**.
+- **Now:** the task in progress.
+- **Machine access:** which machines the agent may reach, and whether it may use sudo there.
+- **Recent activity:** its last runs. **All runs** opens its full activity.
+
+### On Windows (PC)
+
+The page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-agents.png`.
+
+## 18. Agent map
+
+The Agent map draws every agent as a ship on a sector map.
+Where a ship sits says what it is doing.
+Open it with the map emblem.
+
+![The Agent map on the Mac](img/mac-agent-map.png)
+
+| Sector | Means |
+| --- | --- |
+| Neutral Zone | working |
+| Federation Space | waiting for your orders |
+| Ion Nebula | blocked |
+| Spacedock | finished |
+| Mothball Yard | stood down |
+| REA (the Borg cube) | Assimilations (REA tasks) |
+
+- The chips at the top left pick All, one spacedock on one machine, or Loose agents.
+- The counts at the top right sum each state. **−** and **+** zoom (60 % to 260 %).
+- Click a ship for a card with its task, a small board and actions: Chat, Assign task, Open, Start, Stop.
+- Drag a ship to the Mothball Yard to stop it, or to the Neutral Zone to start it.
+- Click a Borg cube for its Assimilation's report.
+- **Legend** at the bottom right explains the ships.
+
+The map holds still. A ship moves only when its state, the fleet or the window changes.
+
+### On Windows (PC)
+
+The map is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-agent-map.png`.
+
+## 19. Topology
+
+Fleet topology shows each fleet as a tree: its First Mate, its spacedocks, their Ships, and each Ship's Captain, Commanders and Fighters.
+Open it with the lower layers icon.
+
+![Fleet topology on the Mac](img/mac-topology.png)
+
+- **Fleet** picks This fleet, another machine's fleet, or All fleets.
+- Each fleet's line counts its spacedocks, ships, captains, commanders and fighters.
+- A coloured dot shows each agent's state.
+- A spacedock with a stray clone is marked in amber.
+- Click an agent to open its terminal. Another machine's agent opens read-only.
+
+```mermaid
+flowchart TD
+  FA["Fleet Admiral (you)"] --> O[Orchestrator]
+  O --> FM1["First Mate · Mac"]
+  O --> FM2["First Mate · PC"]
+  FM1 --> A[Admiral]
+  A --> C[Captain]
+  C --> Cm[Commander]
+  Cm --> F[Fighter]
+```
+
+### On Windows (PC)
+
+The page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-topology.png`.
+
+## 20. Ship's Log
+
+The Ship's Log is one screen of the talk between agents, by rank.
+Open it with the Ship's Log icon.
+
+![Ship's Log on the Mac](img/mac-ships-log.png)
+
+- The left column, **Chain of command**, lists the agents that have spoken, by rank.
+- **Fleet Admiral (all)** shows the whole log.
+- The right side shows the selected agent's lines, newest first: its reports up, its messages and its orders.
+- The **Reply** field sends to the selected agent. On the Fleet Admiral row it sends to whoever wrote to you last. FleetView sends it with `fleetctl shipslog send`, which also types it into the agent's terminal.
+
+### On Windows (PC)
+
+The page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-ships-log.png`.
+
+## 21. Spend
+
+Spend shows what the fleet costs.
+Open it from the Dashboard's spend tiles, or the palette entry **Spend and usage**.
+
+![Spend on the Mac](img/mac-spend.png)
+
+- **Fleet** picks This fleet, another machine's fleet, or All fleets.
+- The tiles show spend today, this week, this month and since the first record.
+- When spend cannot be read, a banner says why: the service is down, the read is not authorised, or something else. It says what to run to fix it.
+- **Spend today** explains the estimate: it is at list price, not what was paid.
+- **Claude Code and Codex** shows each tool's tokens today, and marks the part that did not pass through StarFleet Command.
+- **Since** *date* lists spend by source since the first record.
+- When StarFleet Command answers, bars split spend by spacedock, Ship, rank and task, and each Ship's shield shows as a ring.
+
+From a terminal, `fleetctl spend` prints the same totals.
+
+### On Windows (PC)
+
+The page is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-spend.png`.
+
+## 22. Editor
+
+The Editor edits a machine's files.
+Open a machine, then the **Editor** tab (Alt+2), or the header's **Open editor + terminal**.
+
+![The Editor on the Mac, running Neovim](img/mac-editor.png)
+
+- The bar above the editor shows the machine, the folder breadcrumb and the git branch.
+- **Files** shows the file tree.
+- **Search** searches in files.
+- **Commands** lists the editor's commands.
+- **Terminal** opens the machine's shell under the editor.
+
+The default editor is an IDE-style Neovim.
+Its start screen lists Find file (Ctrl+P), Search in files (Ctrl+Alt+F), File tree (Ctrl+B), Source control, Commands (Ctrl+Alt+P), New file (Ctrl+N) and Quit.
+It edits another machine's files over SSH; nothing is installed on that machine.
+To pick another editor for a machine, see [Settings](#23-settings).
+A terminal editor runs in this pane. An app editor (such as VS Code) opens as its own window.
+
+### On a Mac
+
+Neovim talks to FleetView through a short socket file in `/tmp`.
+
+### On Windows (PC)
+
+Neovim talks to FleetView through a named pipe.
+Where no terminal editor is installed on a machine, Settings says so ("No terminal editor was found").
+
+> TODO-PC-SHOT: `img/pc-editor.png`.
+
+## 23. Settings
+
+There are two Settings screens.
+
+### FleetView Settings
+
+The gear at the bottom of the activity bar opens FleetView's own Settings page.
+The palette calls it **Bridge settings**.
+
+![FleetView Settings on the Mac](img/mac-settings.png)
+
+- **Appearance:** System, Light or Dark.
+- **Bridge colours:** None, Nightdrive or LCARS. Every panel works with any choice.
+- **LCARS frame:** Off or On.
+- **Editor:** which editor each machine's Editor tab opens. The choices are those found on the machine, such as Automatic (Neovim), Neovim, Trae, Antigravity, Vim, nano, vi or Custom….
+- **Agent command (fleetctl):** where `fleetctl` is, where its data is, where the secret list is, and that secret values live in the operating system's secret store.
+
+### Herdr Settings
+
+Ctrl+, (or the palette entry **Settings**) opens the Herdr app's own Settings.
+
+![Herdr Settings on the Mac](img/mac-herdr-settings.png)
+
+Its sections are Look, Keyboard, Machines, Alerts, Updates and Privacy.
+Under **Look**, pick the **fleet-view** layout (or **fleet-view-lcars**) and the theme.
+**Send feedback** drafts feedback about Herdr for you to review and send.
+
+### On Windows (PC)
+
+Both Settings screens are the same on Windows.
+The Agent command card shows the Windows paths.
+
+> TODO-PC-SHOT: `img/pc-settings.png`.
+
+## 24. Chat
+
+The chat column is on the right of the Spacedocks and Agents pages.
+It is the conversation with the selected spacedock's agents.
+
+![The chat column on the Mac](img/mac-chat.png)
+
+- The tab at the top names who you talk to, for example "→ First Mate · *machine*". Its **×** stops talking to the First Mate. The terminal button beside it shows the First Mate's terminal.
+- **>** (Collapse panel) folds the column to a rail of agent avatars. The arrows (Expand to full width) widen it; press again to restore.
+- Messages show who wrote, to whom, and when.
+- The composer at the bottom sends your message. Enter or Ctrl+Enter sends.
+- Type **@** to ask one agent.
+- What you send is typed into the agent's terminal. The line under the composer says where it goes and which screen you were on.
+- When an agent asks you a question, quick answers appear: **A** approve, **R** reject, **W** wait.
+
+On an agent's page the chat is that agent's alone.
+
+### On Windows (PC)
+
+The chat is the same on Windows.
+
+> TODO-PC-SHOT: `img/pc-chat.png`.
+
+## 25. The command palette and keys
+
+Ctrl+K (or F1) opens the command palette.
+Type to find any spacedock, task, agent, machine, secret or page, or to run an action.
+↑ and ↓ move, Enter runs, → or Tab shows a row's actions, Esc closes.
+Ctrl+/ opens the full keyboard sheet.
+
+| Keys | What they do |
+| --- | --- |
+| Ctrl+K, F1 | Command palette |
+| F6, Shift+F6 | Next or previous zone: activity bar, explorer, header, page, chat, status bar |
+| Ctrl+J | Next waiting agent |
+| Alt+1 to Alt+7 | Spacedock tabs (on a machine: Alt+1 to Alt+3) |
+| Ctrl+Shift+↑ / ↓ | Previous or next spacedock |
+| Ctrl+Shift+E | Spacedocks and the explorer |
+| Ctrl+Shift+H | Machines and the explorer |
+| Ctrl+Shift+G | Agents and the explorer |
+| Ctrl+Shift+B | Show or hide the explorer |
+| Ctrl+` | Workspace ↔ Terminals |
+| Ctrl+Shift+D | Dashboard |
+| Ctrl+Shift+M | Mailbox |
+| Ctrl+Shift+A | Tokens & Access |
+| Ctrl+, | Herdr Settings |
+| Ctrl+F | Search the page, or filter the explorer |
+| Ctrl+/ | The keyboard sheet |
+| G then D, M, T, S, C | Dashboard, Mailbox, Tokens, Settings, Clipboard |
+
+The palette also runs **Start tutorial**, **New project**, **New agent**, **New task**, **Add machine**, **Add secret** and the three **Bridge colours**.
+
+## 26. On a Mac
+
+- FleetView keys use **Ctrl**, not Cmd, on the Mac too (for example Ctrl+K).
+- Cmd+A selects a whole terminal's screen and history.
+- `fleetctl`'s data lives under `~/Library/Application Support/FleetCommand`. The Settings page's Agent command card shows the exact paths.
+- The Editor's Neovim uses a socket file in `/tmp`.
+- All the screenshots in this manual are from the Mac.
+
+## 27. On Windows (PC)
+
+- The keys are the same as on the Mac.
+- A Windows machine has no `sh`. FleetView reads its figures through its `fleetctl stats --json`.
+- The Editor's Neovim uses a named pipe.
+- The Agent command card on the Settings page shows the Windows paths.
+- Windows screenshots are still to come; each section marks its place with `TODO-PC-SHOT`.
+
+## Index
+
+- Activity bar: [The activity bar (sidebar pages)](#2-the-activity-bar-sidebar-pages)
+- Activity tab: [Activity](#10-activity)
+- Agent map: [Agent map](#18-agent-map)
+- Agents: [Agents](#17-agents)
+- Alt+1 to Alt+7: [The command palette and keys](#25-the-command-palette-and-keys)
+- Appearance: [Settings](#23-settings)
+- Artifacts: [Artifacts](#14-artifacts)
+- Assimilation: [Agent map](#18-agent-map)
+- Auto-restart: [Agents](#17-agents)
+- Board tab: [Spacedocks](#6-spacedocks)
+- Bridge colours: [Settings](#23-settings)
+- Chain of command: [Topology](#19-topology), [Ship's Log](#20-ships-log)
+- Chat: [Chat](#24-chat)
+- Clipboard: [Clipboard](#13-clipboard)
+- Command palette: [The command palette and keys](#25-the-command-palette-and-keys)
+- Dashboard: [Dashboard](#5-dashboard)
+- Decide: [Decisions](#11-decisions)
+- Decisions: [Decisions](#11-decisions)
+- Duplicate clones: [Dashboard](#5-dashboard)
+- Editor: [Editor](#22-editor)
+- Epics: [Epics](#9-epics)
+- Explorer: [Spacedocks](#6-spacedocks), [The window at a glance](#1-the-window-at-a-glance)
+- First Mate button: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
+- Fleet topology: [Topology](#19-topology)
+- Header: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
+- Herdr Settings: [Settings](#23-settings)
+- Keys: [The command palette and keys](#25-the-command-palette-and-keys)
+- LCARS: [Settings](#23-settings)
+- Machines: [Machines](#16-machines)
+- Mailbox: [Mailbox](#12-mailbox)
+- Neovim: [Editor](#22-editor)
+- New task: [The header and the First Mate button](#3-the-header-and-the-first-mate-button), [Tasks](#7-tasks)
+- On a Mac: [On a Mac](#26-on-a-mac)
+- On Windows (PC): [On Windows (PC)](#27-on-windows-pc)
+- Pause spacedock: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
+- Plan: [Plan](#8-plan)
+- Pull requests: [Spacedocks](#6-spacedocks)
+- Risk: [Agents](#17-agents)
+- Secrets: [Tokens & Access](#15-tokens--access)
+- Settings: [Settings](#23-settings)
+- Ship's Log: [Ship's Log](#20-ships-log)
+- Snooze: [Mailbox](#12-mailbox)
+- Spacedocks: [Spacedocks](#6-spacedocks)
+- Spend: [Spend](#21-spend)
+- Status bar: [The status bar](#4-the-status-bar)
+- Tasks: [Tasks](#7-tasks)
+- Tokens & Access: [Tokens & Access](#15-tokens--access)
+- Topology: [Topology](#19-topology)
+- Tour: [Spacedocks](#6-spacedocks)
+- TODO-PC-SHOT: [On Windows (PC)](#27-on-windows-pc)
+- Vulcan salute: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
+- Workspace ↔ Terminals: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
