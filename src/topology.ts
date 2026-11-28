@@ -6,6 +6,7 @@
 // `fleetctl topology [--json]` prints it; the FleetView panel (mods/fleet-view/topologyview.js)
 // reads the same JSON. Read-only: it never creates, signals or removes a terminal.
 import { type AgentState, agentState } from "./adapters.ts";
+import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { listSpacedocks, type SpacedockRecord } from "./fleet-home.ts";
 import { listFleets } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -77,6 +78,8 @@ export interface TopologySpacedock {
   name: string;
   path: string;
   exists: boolean;
+  /** Other clones of the same remote on this machine, from the stray cache (omitted when none). */
+  strays?: string[];
   ships: TopologyShip[];
   /** Agents of this spacedock that belong to no launched Ship. */
   loose: TopologyAgent[];
@@ -268,11 +271,13 @@ export function buildFleet(
   verificationsOf?: (
     dock: SpacedockRecord,
   ) => Map<string, TopologyShipVerification>,
+  straysOf?: (dock: SpacedockRecord) => string[],
 ): TopologyFleet {
   const spacedocks: TopologySpacedock[] = docks.map((d) => {
     const mine = terminals.filter((t) => t.labels?.[L_SPACEDOCK] === d.name);
     const used = new Set<string>();
     const verifications = verificationsOf ? verificationsOf(d) : undefined;
+    const strays = straysOf ? straysOf(d) : undefined;
     const ships: TopologyShip[] = shipsOf(d).map((s) => {
       const ofShip = mine.filter((t) => t.labels?.[L_SHIP] === s.sprint);
       const agents = ofShip.flatMap((t) => {
@@ -302,7 +307,14 @@ export function buildFleet(
       const a = agentOf(t);
       return a ? [a] : [];
     });
-    return { name: d.name, path: d.path, exists: d.exists, ships, loose };
+    return {
+      name: d.name,
+      path: d.path,
+      exists: d.exists,
+      ...(strays && strays.length > 0 ? { strays } : {}),
+      ships,
+      loose,
+    };
   });
   return {
     name,
@@ -329,6 +341,7 @@ export async function gatherLocalFleet(
       (t) => typeof t?.address === "string" && !t.address.includes("/"),
     );
   }
+  const strayCache = readStrayCache({ home: o.home, fleetHome: o.fleetHome });
   return buildFleet(
     "local",
     true,
@@ -350,6 +363,7 @@ export async function gatherLocalFleet(
         return new Map();
       }
     },
+    (d) => (d.exists ? cachedStraysFor(strayCache, d.path).strays : []),
   );
 }
 

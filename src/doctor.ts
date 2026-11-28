@@ -20,6 +20,7 @@ import {
   recordStrays,
   registeredCopyElsewhere,
   remoteOf,
+  sameFolder,
   strayLine,
 } from "./clones.ts";
 import {
@@ -281,17 +282,18 @@ export function findDoctorFindings(
     const copyOpts = { platform, home: o.home, fleetHome: o.fleetHome };
     const elsewhere = registeredCopyElsewhere(root, copyOpts);
     if (elsewhere !== null) {
+      const home = homeElsewhere(elsewhere.path, elsewhere.name, copyOpts);
+      const isHome = home !== null && sameFolder(home, root, platform);
       findings.push({
         kind: "not-registered-copy",
-        line:
-          homeElsewhere(elsewhere.path, elsewhere.name, copyOpts) === null
-            ? `this checkout is a stray clone of ${elsewhere.name}; the registered copy is ${elsewhere.path} (nothing was removed, and removing a clone needs the owner's word)`
-            : `this checkout is the home of ${elsewhere.name}; the registered copy ${elsewhere.path} is out of its home: run fleetctl consolidate to move it (nothing was removed)`,
+        line: isHome
+          ? `this checkout is the home of ${elsewhere.name}; the registered copy ${elsewhere.path} is out of its home: run fleetctl consolidate to move it (nothing was removed)`
+          : `this checkout is a stray clone of ${elsewhere.name}; the registered copy is ${elsewhere.path} (nothing was removed, and removing a clone needs the owner's word)`,
         fixable: false,
       });
     } else {
-      const reg = listSpacedocks(copyOpts).find(
-        (s) => normalizePath(s.path, p) === root,
+      const reg = listSpacedocks(copyOpts).find((s) =>
+        sameFolder(s.path, root, platform),
       );
       if (reg !== undefined) {
         const found = findStrayClones(root, copyOpts);
@@ -304,6 +306,7 @@ export function findDoctorFindings(
               stray,
               root,
               homeElsewhere(root, reg.name, copyOpts),
+              platform,
             ),
             fixable: false,
           });
