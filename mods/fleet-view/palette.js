@@ -65,10 +65,14 @@ export const ACTIONS = [
 export const VIEWS = [
   { cmd: "tasks-page", title: "Tasks", icon: "check-square", words: "tasks agents states waiting working ready accepted done slice", go: goView(() => setShared("mp.view", { kind: "tasks-page" })) },
   { cmd: "dashboard", title: "Dashboard", icon: "activity", go: goView(openDashboard) },
+  // P8.SS1.SH1.T68: every failure in the owner's failure log, with its Est. cost (the Dashboard's Dollars wasted tile).
+  { cmd: "failures", title: "Failures and dollars wasted", icon: "activity", words: "failure log waste wasted cost errors mistakes", go: () => import("./waste.js").then((m) => m.openWasteList()) },
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
   { cmd: "tokens", title: "Tokens & Access", icon: "key", words: "secrets credentials passwords keys", go: goView(openSecrets) },
   { cmd: "topology", title: "Fleet topology", icon: "layers", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
+  { cmd: "bugs", title: "Bugs", icon: "alert", words: "bug report defect broken fix issue problem", go: goView(() => setShared("mp.view", { kind: "bugs" })) },
+  { cmd: "report-bug", title: "Report a bug", icon: "plus", words: "bug new defect broken fix issue problem", go: () => openForm("bug-report", {}) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
   { cmd: "clipboard", title: "Clipboard", icon: "paperclip", words: "notes snippets", go: goView(openClipboard) },
   { cmd: "artifacts", title: "Artifacts", icon: "file-text", words: "plans reports epics features sprints tasks convert", go: goView(() => setShared("mp.view", { kind: "artifacts" })) },
@@ -85,6 +89,9 @@ export function runCommand(c) {
   const cm = /^colors[:=](.+)$/.exec(String(c));
   if (cm) { applyBridgeColour(cm[1].trim()); return; }
   if (c === "lcars-frame-on") { setLcarsFrame(true); return; }
+  // "failure:<id>" opens one failure's detail (fleetctl waste show <id>).
+  const fm = /^failure:(.+)$/.exec(String(c));
+  if (fm) { import("./waste.js").then((m) => m.openWasteDetail(fm[1].trim())); return; }
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
   if (c === "tour-end") { import("./tour.js").then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
@@ -128,6 +135,10 @@ export function runCommand(c) {
     }).catch(() => {});
     return;
   }
+  // "dash-act:<project>": the Dashboard with its Activity board showing that project alone, as a click on it
+  // shows it; "dash-act:" (no name) shows all projects (P8.SS1.SH1.T69).
+  const da = /^dash-act[:=](.*)$/.exec(String(c));
+  if (da) { setShared("mp.dashAct", da[1].trim() || null); setShared("mp.view", { kind: "dashboard", at: Date.now() }); showCenter("mp-view"); return; }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);

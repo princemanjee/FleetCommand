@@ -16,13 +16,13 @@ import {
 } from "./bearings.ts";
 import {
   type DecisionOption,
+  needsSuggestion,
   normalizeOptions,
   optionsFromFlags,
   optionTexts,
   recommendedReasons,
   type StoredOption,
   type SuggestDeps,
-  needsSuggestion,
   withFallback,
 } from "./decision-options.ts";
 import { suggestedFor } from "./decision-suggest-cache.ts";
@@ -291,6 +291,8 @@ export interface BearingHold {
 
 export interface AnsweredHold {
   id: string;
+  /** The task the decision was asked about (task P8.SS1.SH1.T70: the screen covers that task's row with it). */
+  origin?: string;
   prompt: string;
   option: string;
   words: string;
@@ -316,6 +318,7 @@ export function answeredHolds(
     if (i.hold === undefined || a === undefined) continue;
     out.push({
       id: i.id,
+      origin: i.hold.origin,
       prompt: i.hold.prompt,
       option: a.option,
       words: a.words,

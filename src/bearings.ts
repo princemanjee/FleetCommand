@@ -207,6 +207,7 @@ export const BEARINGS_SCHEMA = {
               additionalProperties: false,
               properties: {
                 id: str,
+                origin: str,
                 prompt: str,
                 option: str,
                 words: str,

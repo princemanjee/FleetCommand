@@ -9,6 +9,7 @@ import { IMPORT_PH, IMPORT_EXAMPLE, parseMachines, pickFile, slugify } from "./v
 import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { assimilationFields } from "./assimilationbox.js";
+import { SEVERITIES as BUG_SEVERITIES, reportCall, reportProblem, bugsChanged, openBugs } from "./bugsview.js";
 import { kbd } from "./ide.js";
 import { decisionFormSpec, filledDecision } from "./decisionspec.js";
 import {
@@ -210,8 +211,11 @@ export function openForm(kind, extra = {}) {
   const no = formRefusal(kind, extra);
   if (no) { toast(`${FORM_EN[kind] ?? "This"}: not available here`, no, "info"); return; }
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)
-  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" ? 640 : kind === "task-add" ? 520 : 480, modal: true });
+  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" || kind === "bug-report" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480, modal: true });
 }
+
+// The tallest a note field grows before it scrolls (about nine lines of a decision's Why).
+export const NOTE_MAX_H = 220;
 
 // Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi, choices?, optional?, show?(values) }
 // No help text under fields: a label on top and a short placeholder inside.
@@ -235,6 +239,19 @@ function spec(p, data) {
   const defaultDock = p.project ?? docks[0]?.[0] ?? "";
   switch (p.kind) {
     case "assimilation": return { title: "New Assimilation", submit: "Assimilate", icon: "box", fields: assimilationFields(data.assimilation) };
+    // Report a bug (P8.SS1.SH1.T71): the project on either machine; `fleetctl bug add` makes the fix Task at once.
+    case "bug-report": return {
+      title: "Report a bug", submit: "Report bug", icon: "alert",
+      fields: [
+        { key: "spacedock", label: "Project", type: "choice", value: defaultDock, choices: docks.length ? docks : [[defaultDock, defaultDock || "No project yet", defaultDock]] },
+        { key: "title", label: "Title", ph: "Save button does nothing" },
+        { key: "happens", label: "What happens", type: "textarea", rows: 3, ph: "Clicking Save leaves the file unsaved, no message" },
+        { key: "should", label: "What should happen", type: "textarea", rows: 2, ph: "The file is saved and the title loses its dot" },
+        { key: "steps", label: "Steps", type: "textarea", rows: 2, optional: true, ph: "1. Open a file  2. Change a line  3. Click Save" },
+        { key: "severity", label: "Severity", type: "seg", value: "normal", choices: BUG_SEVERITIES },
+        { key: "screenshot", label: "Screenshot path", optional: true, ph: "C:\\shots\\save-bug.png" },
+      ],
+    };
     case "project-new": return {
       title: "Commission Spacedock", submit: "Commission", icon: "layout",
       fields: [
@@ -798,6 +815,20 @@ export class Form {
         toast("Assimilation started", `${s("program")} on ${s("machine") || "this computer"}`, "success");
         return null;
       }
+      case "bug-report": {
+        if (demo()) { toast("Demo mode", "No bug was reported.", "info"); return null; }
+        const sd = await this.resolveSpacedock();
+        const problem = reportProblem(sd, v);
+        if (problem) return problem;
+        const c = reportCall(sd, v);
+        const r = await fleetctlFor(c.fleet, c.positional, c.options, 60000);
+        if (!r.ok) return r.err || "The bug could not be reported.";
+        const b = r.json ?? {};
+        toast(`Bug ${b.id ?? ""} reported`.replace("  ", " "), b.task ? `Fix Task ${b.task} made in ${sd.name}'s Bugs Ship` : sd.name, "success");
+        bugsChanged();
+        openBugs();
+        return null;
+      }
       case "task-add": {
         if (this.p.tour || demo()) { toast("Demo mode", "Nothing was created.", "info"); return null; }
         const sd = await this.resolveSpacedock();
@@ -996,7 +1027,9 @@ export class Form {
       if (type === "team") {
         return v_flex().child(label(f)).child(this.teamEditor(t));
       }
-      if (type === "note") return v_flex().child(label(f)).child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""));
+      // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
+      // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
+      if (type === "note") return v_flex().child(label(f)).child(scrollY(`mp-f-note-${f.key}`, div().max_h(NOTE_MAX_H).pr(T.sp.lg).text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""), { grow: false }));
       if (type === "import") return this.importPanel(t);
       if (type === "access") {
         return v_flex().child(label(f)).child(accessEditor(t, this.access ?? {}, this.data.machines, "mp-f-acc"));
@@ -1034,7 +1067,7 @@ export class Form {
       return v_flex().child(label(f)).child(control);
     };
     // Header and buttons stay put; only the fields scroll when the dialog is tall.
-    const tall = this.p.kind === "agent-new";
+    const tall = this.p.kind === "agent-new" || this.p.kind === "bug-report";
     const compact = this.p.kind === "task-add";
     const fixedFor = compact && this.p.for ? this.p.for : null;
     return v_flex().id("mp-form").track_focus(this.handle)
