@@ -67,3 +67,67 @@ describe("Spend page (P8.SS1.SH1.T48)", () => {
     ).toBe("Not authorised to read usage");
   });
 });
+
+describe("Machine page Network on the Mac (P8.SS1.SH1.T48)", () => {
+  let status: Mod;
+  beforeAll(async () => {
+    status = await import(pathToFileURL(joinPath(p, dir, "status.js")).href);
+  });
+  // The Mac's probe printed "net 0 0" twice, so its Network tile read 0 B/s with agents busy on it. This is the
+  // patched probe's real output from the Mac Studio on 27 Nov.
+  const real = [
+    "cpu 0 0 0 0",
+    "net 28239611751 13855593979",
+    "cpu 684 0 268 9046",
+    "net 28239748665 13857439985",
+    "MemTotal: 100663296",
+    "MemAvailable: 22824848",
+    "disk 971350180 408864308 535790180",
+    "os macOS 27.2.1",
+    "cores 28",
+    "up 667557",
+  ].join("\n");
+  it("reads the bytes moved between the two samples", () => {
+    const s = status.parseProbe(real);
+    expect(s.rx).toBe(136914);
+    expect(s.tx).toBe(1846006);
+    expect(Math.round(s.ram)).toBe(77);
+  });
+  it("the probe measures netstat, never a fixed zero", () => {
+    expect(status.MAC_NET).toContain("netstat -ibn");
+    expect(status.MAC_NET).toContain("$(NF-4)");
+  });
+});
+
+describe("Agents table Machines column (P8.SS1.SH1.T48)", () => {
+  let agents: Mod;
+  beforeAll(async () => {
+    agents = await import(
+      pathToFileURL(joinPath(p, dir, "agentsview.js")).href
+    );
+  });
+  it("a worker with a running terminal and no machine recorded is on one machine, not 'all 0'", () => {
+    const r = agents.agentMachines(
+      { machines: [], term: { address: "t83" } },
+      { machines: [] },
+    );
+    expect(r).toEqual({ machines: ["this machine"], allMachines: false });
+    expect(
+      agents.agentMachines(
+        { machines: [], machine: "windows", term: {} },
+        { machines: [] },
+      ).machines,
+    ).toEqual(["windows"]);
+  });
+  it("an agent without a terminal and no list keeps the spacedock's machines, marked all", () => {
+    expect(
+      agents.agentMachines({ machines: [] }, { machines: ["windows", "mac"] }),
+    ).toEqual({ machines: ["windows", "mac"], allMachines: true });
+    expect(
+      agents.agentMachines(
+        { machines: ["mac", "x"] },
+        { machines: ["windows", "mac"] },
+      ),
+    ).toEqual({ machines: ["mac"], allMachines: false });
+  });
+});
