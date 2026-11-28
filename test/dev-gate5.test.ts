@@ -111,8 +111,8 @@ describe("fleetctl dev gate 5 --shot", () => {
     }
   });
 
-  test(
-    "the open window shows every panel with no error and a screenshot of each is saved (skips where absent)",
+  test.skipIf(process.env.FLEET_UI_TESTS !== "1")(
+    "the open window shows every panel with no error and a screenshot of each is saved (runs only when FLEET_UI_TESTS=1)",
     async () => {
       if (
         findHerdrApp({ includeDefault: true }) === undefined ||

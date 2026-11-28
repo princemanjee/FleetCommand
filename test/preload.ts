@@ -23,6 +23,7 @@
 // re-applied before every test, and whatever FLEET_HOME the replaced object already names is
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
 import { afterAll, beforeEach } from "bun:test";
+import { isDescendant, sampleParents } from "../src/dev-gate3.ts";
 
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
 //    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.
@@ -47,7 +48,10 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
+import { processEnd } from "../src/proc.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
+import { closeAllHerdrApps } from "./ui-app.ts";
+import { spawnSync } from "node:child_process";
 
 /** The real fleet home, as the environment named it before the run. */
 export const realHome = getFleetHome();
@@ -201,6 +205,52 @@ export function wrapEnv(): void {
   process.env = proxy;
 }
 
+export function liveHerdrPids(): number[] {
+  if (process.platform === "win32") {
+    try {
+      const r = spawnSync(
+        "tasklist",
+        ["/NH", "/FO", "CSV", "/FI", "IMAGENAME eq herdr-app.exe"],
+        {
+          encoding: "utf8",
+          windowsHide: true,
+          timeout: 10_000,
+        },
+      );
+      const lines = (r.stdout ?? "").trim().split(/\r?\n/).filter(Boolean);
+      const pids: number[] = [];
+      for (const line of lines) {
+        const match = line.match(/^"herdr-app\.exe","(\d+)"/i);
+        if (match && match[1]) pids.push(Number(match[1]));
+      }
+      return pids;
+    } catch {
+      return [];
+    }
+  }
+  try {
+    const r = spawnSync("pgrep", ["-x", "herdr-app"], {
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    return (r.stdout ?? "").trim().split(/\s+/).filter(Boolean).map(Number);
+  } catch {
+    return [];
+  }
+}
+
+export const herdrPidsBefore = new Set<number>(liveHerdrPids());
+
+export function ourSpawnedHerdrPids(): number[] {
+  const spawnedPids = liveHerdrPids().filter(
+    (pid) => !herdrPidsBefore.has(pid),
+  );
+  if (spawnedPids.length === 0) return [];
+  const parents = sampleParents();
+  if (!parents) return spawnedPids;
+  return spawnedPids.filter((pid) => isDescendant(parents, pid, process.pid));
+}
+
 wrapEnv();
 beforeEach(wrapEnv);
 
@@ -211,6 +261,7 @@ process.env[FLEET_HOME_ENV] = join(
 );
 
 afterAll(() => {
+  closeAllHerdrApps();
   cleanUpNotedHomes(notedHomes, { inherited: inheritedHome, tempRoots });
   const changed = changedFiles(realHome, realBefore);
   if (changed.length > 0) {
@@ -219,4 +270,20 @@ afterAll(() => {
     );
   }
   failIfBackgroundAlive();
+
+  const spawnedPids = ourSpawnedHerdrPids();
+  if (spawnedPids.length > 0) {
+    for (const pid of spawnedPids) {
+      processEnd(pid);
+    }
+    if (process.env.FLEET_UI_TESTS !== "1") {
+      throw new Error(
+        `a test started herdr-app without FLEET_UI_TESTS=1 (pid ${spawnedPids.join(", ")}): tests that launch real herdr-app must be gated by FLEET_UI_TESTS=1`,
+      );
+    } else {
+      throw new Error(
+        `a UI test left herdr-app running after completion (pid ${spawnedPids.join(", ")}): tests must close every window they open`,
+      );
+    }
+  }
 });

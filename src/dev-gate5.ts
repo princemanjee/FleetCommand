@@ -15,6 +15,7 @@
 // requires that the window reports no error, and saves one screenshot per panel in the folder.
 // A PASS line names no machine-specific path. Standard library only; paths go through ./paths.ts.
 import { holdForOwner } from "./owner-wait.ts";
+import { processAlive, processEnd } from "./proc.ts";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -207,9 +208,12 @@ export async function shootGate5Window(o: {
     return saved;
   } finally {
     if (kid !== undefined) {
-      run(["do", "app.quit"], 15_000);
+      run(["do", "window.close"], 5_000);
+      run(["do", "app.quit"], 10_000);
       try {
-        if (kid.pid !== undefined) process.kill(kid.pid, "SIGTERM");
+        if (kid.pid !== undefined && processAlive(kid.pid)) {
+          processEnd(kid.pid);
+        }
       } catch {
         // already gone
       }

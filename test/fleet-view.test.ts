@@ -660,26 +660,29 @@ describe("fleet-view layout and mod", () => {
     expect(noCore.err.length).toBeGreaterThan(0);
   });
 
-  it("herdr-app check passes on mods/fleet-view where herdr-app is installed", () => {
-    // The same finder `fleetctl install ui` uses, so the check runs wherever the app is installed
-    // (on macOS it is ~/.local/bin/herdr-app or Herdr.app, which a fixed list of paths missed).
-    const program = findHerdrApp({ includeDefault: true });
-    if (program === undefined) {
-      console.log("skip: herdr-app is not installed on this machine");
-      return;
-    }
-    // A Herdr home of its own: the check runs the mod's init for real.
-    const home = mkdtempSync(joinPath(p, tmpdir(), "fc-fv-check-"));
-    try {
-      const r = checkMod(program, modDir, {
-        env: { ...process.env, HERDR_APP_HOME: home },
-      });
-      expect(r.lines.join("\n")).toContain("check passed");
-      expect(r.code).toBe(0);
-    } finally {
-      rmSync(home, { recursive: true, force: true });
-    }
-  });
+  it.skipIf(process.env.FLEET_UI_TESTS !== "1")(
+    "herdr-app check passes on mods/fleet-view where herdr-app is installed (runs only when FLEET_UI_TESTS=1)",
+    () => {
+      // The same finder `fleetctl install ui` uses, so the check runs wherever the app is installed
+      // (on macOS it is ~/.local/bin/herdr-app or Herdr.app, which a fixed list of paths missed).
+      const program = findHerdrApp({ includeDefault: true });
+      if (program === undefined) {
+        console.log("skip: herdr-app is not installed on this machine");
+        return;
+      }
+      // A Herdr home of its own: the check runs the mod's init for real.
+      const home = mkdtempSync(joinPath(p, tmpdir(), "fc-fv-check-"));
+      try {
+        const r = checkMod(program, modDir, {
+          env: { ...process.env, HERDR_APP_HOME: home },
+        });
+        expect(r.lines.join("\n")).toContain("check passed");
+        expect(r.code).toBe(0);
+      } finally {
+        rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
 
   it("every fleet-view module loads, uses only supported runtime APIs, and NOTICE paths exist", async () => {
     const files = readdirSync(modDir).filter((n) => n.endsWith(".js"));
