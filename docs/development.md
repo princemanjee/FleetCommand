@@ -1,5 +1,7 @@
 # Development
 
+The [Development Manual](manuals/development/README.md) gathers this file's working rules (repo layout, the check, safe tests, adding a sprint class or a screen, release, generated files) in one place, and the [Technical Manual](manuals/technical/README.md) explains the architecture. This file keeps the full detail of each feature.
+
 FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then run `bun install` once.
 
 | Task | Command |
