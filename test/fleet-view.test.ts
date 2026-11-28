@@ -597,12 +597,13 @@ describe("fleet-view layout and mod", () => {
       return { code: 0, stdout: '[{"name":"alpha"}]\n', stderr: "" };
     });
 
-    const ok = await lib.hp(["spacedock", "ls"], { json: true }, 12345);
+    // Whole seconds: on a Mac the call goes through herdr-core, whose limit is in seconds (P1.SS2.SH1.T10).
+    const ok = await lib.hp(["spacedock", "ls"], { json: true }, 12000);
     expect(seen).toEqual([
       {
         command: "fleetctl",
         args: ["spacedock", "ls", "--json"],
-        options: { timeout: 12345 },
+        options: { timeout: 12000 },
       },
     ]);
     expect(ok.ok).toBe(true);
