@@ -1231,6 +1231,22 @@ The view reads and runs only the shared CLI contract, kept in one place (`mods/f
 
 The check is `bun test test/fleet-view-t65-assimilations.test.ts`.
 
+## Bugs
+
+Task P8.SS1.SH1.T71. A bug the owner reports becomes, at once, a fix Task in that project's plan, and the two stay linked (`src/bugs.ts`, `src/bugs-cli.ts`).
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl bug add --project <name> --title <text> --happens <text> --should <text> [--steps <text>] [--severity critical\|high\|normal\|low] [--screenshot <path>] [--json]` | Records the bug (`B1`, `B2`, ... in the project) in `<project>/.fleet/ledger/bugs.json` and, in one plan write, adds its fix Task (`Fix bug <id>: <title>`, status To Do, priority from the severity: critical is urgent) to the project's standing Bugs sprint. The sprint sits under an epic and feature named Bugs, made on first use and found again by those titles. The Task's description is the bug's words as written. The supervisor dispatches the Task on the normal path. |
+| `fleetctl bug list [--project <name>] [--state open\|fixing\|closed] [--json]` | Every bug of this machine's projects, newest first, with its Task id and that Task's live status. `--json` gives `{machine, bugs}`. |
+| `fleetctl bug show <id> [--project <name>] [--json]` | One bug; `--project` is needed when two projects have a bug of that id. |
+
+A bug's state is read from its Task each time: open while the Task waits (backlog, To Do, blocked), fixing while it is worked or ready for review, closed once the Task is done (`closed` is the Task's completion time). Nothing else closes a bug.
+
+The activity bar's Bugs item (`mods/fleet-view/bugsview.js`, palette commands `bugs` and `report-bug`; its picture is `mods/fleet-view/icons/bugs.png`, the craft cut from the owner's picture onto a transparent 128-pixel square) opens the Bugs view: a Report a bug panel whose button (and the header's +) opens the Report a bug form (project picker across both machines, title, what happens, what should happen, steps, severity, optional screenshot path), and the list of every bug from `fleetctl [--fleet <machine>] bug list --json` on each machine, newest first, with filters by project (named with its machine when both machines have bugs) and by state. Each row shows the bug's Task id and that Task's status; clicking it opens the Task in its project. The form runs `fleetctl [--fleet <machine>] bug add ... --json` on the machine that holds the project. A machine whose fleetctl has no `bug` command yet is named above the list.
+
+The check is `bun test test/bugs.test.ts test/fleet-view-t71-bugs.test.ts`. Live screenshots of the icon, the form and the list: `.fleet/shots/P8.SS1.SH1.T71/`.
+
 ## Decisions in the sidebar
 
 Plan task 96. The activity bar's Decisions item (`mods/fleet-view/decisions.js`, palette command `decisions`) lists the open and answered decisions waiting on the owner from `fleetctl bearings --json`, by repo, alongside any uncovered blocked plan tasks ("From the plan"). It reads no firstmate-home or `~/.herdr` files: all data comes from `fleetctl`. Each repo group shows its waiting and decided counts, red/yellow alert state (published on `mp.decisions` for the activity bar badge and header), and filter chips. Each decision shows its prompt, blocking badge, recommendation with reasons, other options and a Decide button opening the decision dialog (`form.js`), which lets the owner pick an option (the recommended one first, marked) and/or type custom instructions and calls `saveDecision` -> `fleetctl answer <id> --root <spacedock> --option <number> [--words <text>]` (or `--words <text>` alone for a custom decision). Answered decisions remain listed with the words they were closed with.

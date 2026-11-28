@@ -79,6 +79,7 @@ export const ACTIVITY = [
   { id: "shipslog", icon: "messages", img: "ships-log.png", label: "Ship's Log", cmd: "shipslog" },
   { id: "tokens", icon: "key", div: "div-security", tint: "red", label: "Tokens & Access", cmd: "tokens" },
   { id: "assimilations", icon: "box", img: "assimilations.png", label: "Assimilations", cmd: "assimilations" },
+  { id: "bugs", icon: "alert", img: "bugs.png", label: "Bugs", cmd: "bugs" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
@@ -148,6 +149,7 @@ export async function openMode(mode) {
   if (mode === "tokens") return go({ kind: "secrets" });
   if (mode === "map") return go({ kind: "map" });
   if (mode === "assimilations") return go({ kind: "assimilations" });
+  if (mode === "bugs") return go({ kind: "bugs" });
   if (mode === "topology") return go({ kind: "topology" });
   if (mode === "tasks-page") return go({ kind: "tasks-page" });
   if (mode === "settings") return run("app.settings", {});

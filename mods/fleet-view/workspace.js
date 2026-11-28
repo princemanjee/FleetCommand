@@ -25,6 +25,7 @@ import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
 import { shipslogView, loadShipsLog, shipslogInput } from "./shipslog.js";
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
+import { bugsView, loadBugs } from "./bugsview.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
 import { spendView } from "./spendview.js";
@@ -148,6 +149,7 @@ export class Workspace {
       if (v.kind === "shipslog") await loadShipsLog();
       if (v.kind === "assimilations") { await loadAssimilations(); if (v.id) await loadAssimilation(v.id); }
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
+      if (v.kind === "bugs") await loadBugs();
       this.loadedKey = this.key(v);
       cx.notify();
     });
@@ -247,6 +249,7 @@ export class Workspace {
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
     else if (v.kind === "assimilations") body = assimilationsView(this, t, cx);
+    else if (v.kind === "bugs") body = bugsView(this, t, cx, openForm);
     else if (v.kind === "topology") body = topologyView(this, t, cx);
     else if (v.kind === "tasks-page") body = tasksView(this, t, cx);
     else body = this.projectView(t, v, cx);
