@@ -279,7 +279,7 @@ function listRow(t, a, i) {
   const tone = toneColor(t, M.stageTone(a.stage));
   return h_flex().id(`mp-as-row-${i}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
     .on_click(() => openAssimilations(key))
-    .child(cube(28, M.stageKey(a.stage) !== "done"))
+    .child(cube(28, !["done", "stopped"].includes(M.stageKey(a.stage))))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().min_w(0).truncate().text_size(T.text.base).font_semibold().child(a.title ?? a.id))
@@ -426,7 +426,7 @@ function pageView(t, cx, v) {
     .when(Boolean(banner(t)), (e) => e.child(banner(t)))
     .child(card(t, "mp-as-head").p(T.pad.card).gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(cube(36, M.stageKey(a.stage) !== "done"))
+        .child(cube(36, !["done", "stopped"].includes(M.stageKey(a.stage))))
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title ?? a.id))
           .child(div().text_size(T.text.xs).text_color(t.dim).child([a.project, a.fleet && a.fleet !== "local" ? `fleet ${a.fleet}` : "", a.id].filter(Boolean).join(" · "))))

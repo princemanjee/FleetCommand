@@ -347,3 +347,21 @@ describe("wiring", () => {
     expect(pngSize("borg-cube.png")).toEqual([300, 300]);
   });
 });
+
+describe("what T63's fleetctl gives beyond the sample set", () => {
+  it("a stopped Assimilation is Stopped, with no Build and no Stop", () => {
+    expect(M.stageLabel("Stopped")).toBe("Stopped");
+    expect(M.canBuild({ stage: "Stopped" })).toBe(false);
+    expect(M.canStop({ stage: "Stopped" })).toBe(false);
+  });
+  it("a skipped Scan is Skipped, and pause choices given as { key, label } are understood", () => {
+    expect(M.scanLabel("skipped")).toBe("Skipped");
+    const choices = M.pauseChoices({
+      choices: [
+        { key: "continue", label: "Continue without it" },
+        { key: "drop", label: "Drop the Species" },
+      ],
+    });
+    expect(choices.map((c: string[]) => c[0])).toEqual(["continue", "drop"]);
+  });
+});

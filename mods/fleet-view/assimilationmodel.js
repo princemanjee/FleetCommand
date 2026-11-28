@@ -29,8 +29,10 @@ export function stageKey(stage) {
   const k = str(stage).trim().toLowerCase().replace(/[\s_]+/g, "-");
   return STAGES.some(([s]) => s === k) ? k : k || "scanning";
 }
+// "Stopped" is not a step of the flow: the owner stopped it (fleetctl assimilation stop).
 export function stageLabel(stage) {
   const k = stageKey(stage);
+  if (k === "stopped") return "Stopped";
   return STAGES.find(([s]) => s === k)?.[1] ?? str(stage);
 }
 export const stageIndex = (stage) => STAGES.findIndex(([s]) => s === stageKey(stage));
@@ -38,6 +40,7 @@ export const stageIndex = (stage) => STAGES.findIndex(([s]) => s === stageKey(st
 export function stageTone(stage) {
   const k = stageKey(stage);
   if (k === "done") return "ok";
+  if (k === "stopped") return "dim";
   if (k === "grilling" || k === "awaiting-build") return "warn";
   return "info";
 }
@@ -45,13 +48,13 @@ export function stageTone(stage) {
 // ------------------------------------------------------------ scans
 const SCAN_LABEL = { waiting: "Waiting", queued: "Waiting", backlog: "Waiting", ready: "Waiting", running: "Scanning", doing: "Scanning",
   working: "Scanning", review: "Report in", done: "Report in", "report in": "Report in", paused: "Paused", failed: "Failed",
-  declined: "Declined", blocked: "Paused", dropped: "Dropped", continued: "Skipped" };
+  declined: "Declined", blocked: "Paused", dropped: "Dropped", continued: "Skipped", skipped: "Skipped" };
 export const scanLabel = (state) => SCAN_LABEL[str(state).toLowerCase()] ?? (str(state) || "Waiting");
 export function scanTone(state) {
   const s = str(state).toLowerCase();
   if (["done", "review", "report in"].includes(s)) return "ok";
   if (["paused", "failed", "declined", "blocked"].includes(s)) return "bad";
-  if (["dropped", "continued"].includes(s)) return "dim";
+  if (["dropped", "continued", "skipped"].includes(s)) return "dim";
   if (["running", "doing", "working"].includes(s)) return "info";
   return "dim";
 }
@@ -201,7 +204,7 @@ export const buildArgs = (a) => ["assimilation", "build", str(a?.id)];
 export const stopArgs = (a) => ["assimilation", "stop", str(a?.id)];
 // The Build button: live once the tickets are in and the build Ship waits for the owner's word.
 export const canBuild = (a) => stageKey(a?.stage) === "awaiting-build";
-export const canStop = (a) => !["done"].includes(stageKey(a?.stage));
+export const canStop = (a) => !["done", "stopped"].includes(stageKey(a?.stage));
 // Tickets are build-Ship Tasks: edited and dropped as tasks of the Assimilation's project.
 export const ticketSetArgs = (tk, title) => ["task", "set", str(tk?.task), "--title", str(title)];
 export const ticketDropArgs = (tk) => ["task", "rm", str(tk?.task)];
