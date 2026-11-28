@@ -215,6 +215,9 @@ export function openForm(kind, extra = {}) {
   openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" || kind === "assimilation" ? 640 : kind === "task-add" ? 520 : 480, modal: true });
 }
 
+// The tallest a note field grows before it scrolls (about nine lines of a decision's Why).
+export const NOTE_MAX_H = 220;
+
 // Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi, choices?, optional?, show?(values) }
 // No help text under fields: a label on top and a short placeholder inside.
 
@@ -1041,7 +1044,9 @@ export class Form {
         return v_flex().child(label(f)).child(this.teamEditor(t));
       }
       if (type === "species") return v_flex().child(label(f)).child(this.speciesEditor(t, f));
-      if (type === "note") return v_flex().child(label(f)).child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""));
+      // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
+      // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
+      if (type === "note") return v_flex().child(label(f)).child(scrollY(`mp-f-note-${f.key}`, div().max_h(NOTE_MAX_H).pr(T.sp.lg).text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""), { grow: false }));
       if (type === "import") return this.importPanel(t);
       if (type === "access") {
         return v_flex().child(label(f)).child(accessEditor(t, this.access ?? {}, this.data.machines, "mp-f-acc"));

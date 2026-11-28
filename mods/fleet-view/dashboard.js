@@ -22,6 +22,7 @@ import { openDecisionCount } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, spendTile, moneyStrip } from "./spendview.js";
+import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
@@ -354,7 +355,7 @@ const head = (t, title, meta, right) => h_flex().h(T.h.rowDense).gap(T.sp.sm).it
 // lines drawn over the panel's top edge and over the chart).
 const chartHead = (t, title, meta, items) => v_flex().w_full().min_w(0).gap(T.sp.xs)
   .child(head(t, title, meta))
-  .child(legend(t, items));
+  .child(Array.isArray(items) ? legend(t, items) : items);
 const panel = (t, id) => v_flex().id(id).min_w(0).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.md).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border);
 const link = (t, id, label, fn) => h_flex().id(id).flex_none().gap(T.sp.xs).items_center().cursor_pointer()
   .on_click((_e, cx) => { fn(cx); cx.notify(); })
@@ -496,6 +497,10 @@ function tiles(t, G, X, cw) {
     // cannot be read); a click opens the Spend page.
     ...((sp) => [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile()),
+    // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
+    // waste), read every 30 s; a click opens the list of every failure (waste.js).
+    ...((w) => [{ label: "Dollars wasted", value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
+      onClick: () => openWasteList() }])(wasteTile()),
     { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.gemini[i]), spark: CLAUDE,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } },
   ];
@@ -504,16 +509,43 @@ function tiles(t, G, X, cw) {
   for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x))));
   return v_flex().w_full().gap(T.sp.lg).children(rowsOut);
 }
+// P8.SS1.SH1.T69: the Activity board shows one project alone when it is clicked (its legend entry or its part of
+// a bar), on a scale of its own: the highest day of that project, not of all projects. A second click on it, or
+// "All projects", shows them all again. The choice is shared "mp.dashAct" (a project's name; null for all).
+export function actView(act, sel) {
+  const key = (s) => String(s ?? "").toLowerCase();
+  const hit = sel ? act.find((p) => key(p.name) === key(sel)) : null;
+  const shown = hit ? [hit] : act;
+  const n = Math.max(0, ...shown.map((p) => p.v.length));
+  const days = Array.from({ length: n }, (_, i) => shown.reduce((s, p) => s + (Number(p.v[i]) || 0), 0));
+  return { sel: hit ? hit.name : null, shown, max: Math.max(1, ...days), total: sum(days) };
+}
+export const actToggle = (cur, name) => (cur && String(cur).toLowerCase() === String(name).toLowerCase() ? null : name);
+const setAct = (name) => setShared("mp.dashAct", name ?? null);
+function actChip(t, id, label, color, on, dim, tip, fn) {
+  return h_flex().id(id).flex_none().h(22).px(T.sp.sm).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
+    .border_1().border_color(on ? (color ?? t.accent) : t.surface).when(on, (e) => e.bg(t.raised))
+    .hover((s) => s.bg(t.hover)).tooltip(tip)
+    .on_click((_e, cx) => { fn(); cx.notify(); })
+    .when(Boolean(color), (e) => e.child(div().flex_none().size(8).rounded(2).bg(color).when(dim, (x) => x.opacity(0.45))))
+    .child(txt(T.text.xs, on ? t.foreground : dim ? t.dim : t.muted).when(on, (e) => e.font_medium()).child(label));
+}
 function activityPanel(t, X, h) {
-  const total = X.act.reduce((s, p) => s + sum(p.v), 0);
+  const V = actView(X.act, shared("mp.dashAct"));
   const cols = X.labels.map((l, i) => {
-    const segs = X.act.map((p) => [p.v[i], p.color]);
+    const segs = V.shown.map((p) => [p.v[i], p.color]);
     const tot = segs.reduce((s, [v]) => s + v, 0);
-    return { label: l, segs, tip: `${l} · ${tot} event${tot === 1 ? "" : "s"}${tot ? `\n${X.act.filter((p) => p.v[i]).map((p) => `${p.name} ${p.v[i]}`).join(" · ")}` : ""}` };
+    return { label: l, segs, tip: `${l} · ${tot} event${tot === 1 ? "" : "s"}${tot ? `\n${V.shown.filter((p) => p.v[i]).map((p) => `${p.name} ${p.v[i]}`).join(" · ")}` : ""}\n${V.sel ? "Click to show all projects" : "Click a project to show it alone"}` };
   });
+  const legendRow = h_flex().flex_wrap().gap(T.sp.xs).items_center()
+    .child(actChip(t, "mp-dk-act-all", "All projects", null, !V.sel, false, "Show every project, on the full scale", () => setAct(null)))
+    .children(X.act.map((p, i) => {
+      const on = V.sel === p.name;
+      return actChip(t, `mp-dk-act-l${i}`, p.name, p.color, on, Boolean(V.sel) && !on, on ? "Click again to show all projects" : `Show ${p.name} alone, on its own scale`, () => setAct(actToggle(V.sel, p.name)));
+    }));
   return panel(t, "mp-dk-act")
-    .child(chartHead(t, "Activity", `${fmtNum(total)} events · 30 days`, X.act.map((p) => [p.name, p.color])))
-    .child(columnChart(t, "mp-dk-actc", cols, { h }));
+    .child(chartHead(t, "Activity", `${fmtNum(V.total)} events · 30 days${V.sel ? ` · ${V.sel} only` : ""}`, legendRow))
+    .child(columnChart(t, "mp-dk-actc", cols, { h, max: V.max, onSeg: (_i, k) => setAct(actToggle(V.sel, V.shown[k]?.name)) }));
 }
 function tokensPanel(t, X, h) {
   const total = sum(X.claude) + sum(X.codex) + sum(X.gemini), agy = sum(X.agy);
@@ -627,6 +659,7 @@ function straysPanel(t) {
 // ------------------------------------------------------------ view
 export function dashboardView(ws, t, cx) {
   if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  if (!demo()) ensureWaste(cx); // the failure log's total, read again every 30 s (waste.js)
   const G = rows();
   const ready = G.ready.length;
   const needsN = G.needs.filter((r) => !r.waiting).length;
