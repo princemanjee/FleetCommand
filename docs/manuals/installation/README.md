@@ -228,7 +228,9 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
 
    You should now see the FleetCommand sidebar, activity bar, and main workspace inside the Herdr window.
 
-<!-- MAC-SHOT: img/mac-fleetview-dashboard.png -->
+![FleetView Dashboard running on macOS with active agents and two connected machines](img/mac-fleetview-dashboard.png)
+
+*FleetView Dashboard on a Mac after running `fleetctl install ui` and switching to the `fleet-view` layout.*
 
 5. **(Optional) Install `hp` compatibility shims:** If you have scripts or agents that still call HyperView's `hp` command, install the shims beside `fleetctl`:
 
@@ -456,9 +458,13 @@ fleetctl exec --on <sector> -- git --version
 
 Pass `--fleet-cwd <remote-repo-path>` whenever a remote `fleetctl` command acts on a repository folder.
 
-<!-- MAC-SHOT: img/mac-fleet-topology.png -->
+![Fleet topology on macOS showing both the local Mac fleet and the connected Windows PC fleet](img/mac-fleet-topology.png)
 
-<!-- MAC-SHOT: img/mac-machines-view.png -->
+*Fleet topology (`Ctrl+K` -> `Fleet topology`) on a Mac showing both fleets, their First Mates, Spacedocks, and active Commanders.*
+
+![Machines view on macOS showing the local Mac Sector and the connected Windows PC Sector](img/mac-machines-view.png)
+
+*Machines view (`Ctrl+Shift+H`) on a Mac listing both Sectors with live CPU, memory, disk, projects, and agents.*
 
 TODO-PC-SHOT pc-fleet-topology.png
 
@@ -665,7 +671,9 @@ fleetctl secret list
 
 Open FleetView and switch to the **Tasks** screen (top icon on the left activity bar, or `Ctrl+K` -> `Tasks`). If FleetView finds `fleetctl`, you will see your running agents and registered Spacedock tasks listed cleanly.
 
-<!-- MAC-SHOT: img/mac-tasks-screen.png -->
+![Tasks and agents screen on macOS confirming FleetView reads fleetctl](img/mac-tasks-screen.png)
+
+*Tasks screen (`Ctrl+K` -> `Tasks`) on a Mac confirming FleetView reads `fleetctl` and lists live agents across connected Sectors.*
 
 ### On Windows (PC)
 
