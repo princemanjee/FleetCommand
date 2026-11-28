@@ -11,6 +11,7 @@ import type { HcSession } from "../src/herdr/transport.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { runTopologyCommand } from "../src/topology.ts";
 import {
+  openOverlayCalls,
   resetSharedStore,
   runCalls,
   setAgentsList,
@@ -107,7 +108,7 @@ describe("Fleet topology screen fixes (P1.SS2.SH1.T16 batch 2)", () => {
     ]);
   });
 
-  it("clicking a local agent focuses it and switches the center to Terminals; remote and headless agents peek", () => {
+  it("clicking a local agent focuses it and switches the center to Terminals; remote and headless agents open look-only", () => {
     setAgentsList([
       {
         address: "t145",
@@ -147,9 +148,12 @@ describe("Fleet topology screen fixes (P1.SS2.SH1.T16 batch 2)", () => {
         name: "cmd-headless",
       }),
     ).toBe(true);
-    expect(runCalls).toContainEqual({
-      name: "terminal.peek",
-      args: { terminal: "t200" },
+    // P1.SS2.SH1.T17: look-only at the terminal's own size, never Herdr's resizing peek.
+    expect(runCalls.some((c) => c.name === "terminal.peek")).toBe(false);
+    expect(openOverlayCalls.at(-1)?.props).toEqual({
+      role: "termpeek",
+      terminal: "t200",
+      name: "cmd-headless",
     });
 
     runCalls.length = 0;
@@ -160,9 +164,12 @@ describe("Fleet topology screen fixes (P1.SS2.SH1.T16 batch 2)", () => {
         name: "cmd-pc",
       }),
     ).toBe(true);
-    expect(runCalls).toContainEqual({
-      name: "terminal.peek",
-      args: { terminal: "prince-desktop/t71" },
+    // P1.SS2.SH1.T17: look-only at the terminal's own size, never Herdr's resizing peek.
+    expect(runCalls.some((c) => c.name === "terminal.peek")).toBe(false);
+    expect(openOverlayCalls.at(-1)?.props).toEqual({
+      role: "termpeek",
+      terminal: "prince-desktop/t71",
+      name: "cmd-pc",
     });
   });
 

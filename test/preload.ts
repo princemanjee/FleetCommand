@@ -41,6 +41,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 
@@ -74,6 +75,9 @@ const key = (path: string): string => {
     : r;
 };
 
+/** The checkout these tests run from. */
+const CHECKOUT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
 /** Whether `child` lies strictly inside `parent` (never the folder itself). */
 function strictlyInside(child: string, parent: string): boolean {
   const rel = relative(key(parent), key(child));
@@ -86,9 +90,18 @@ function strictlyInside(child: string, parent: string): boolean {
  */
 export function mayRemove(
   folder: string,
-  opts: { inherited?: string; tempRoots: string[] },
+  opts: { inherited?: string; tempRoots: string[]; checkout?: string },
 ): boolean {
   if (!opts.tempRoots.some((root) => strictlyInside(folder, root)))
+    return false;
+  // A checkout that is itself in the temporary folder (a throwaway clone) is never removed, nor
+  // anything in it or above it.
+  const checkout = opts.checkout ?? CHECKOUT;
+  if (
+    key(folder) === key(checkout) ||
+    strictlyInside(folder, checkout) ||
+    strictlyInside(checkout, folder)
+  )
     return false;
   const inherited = opts.inherited;
   if (inherited !== undefined) {

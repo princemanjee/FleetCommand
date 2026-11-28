@@ -216,6 +216,21 @@ function parameterValues(
   return values.length > 0 ? values : null;
 }
 
+/**
+ * A local constant in command position (the chat's `verb`): the literal or the two literals
+ * of a ternary in the nearest `const name = ...;` above the call.
+ */
+function localValues(file: string, name: string, at: number): string[] | null {
+  const re = new RegExp(`(?:const|let)\\s+${name}\\s*=\\s*([^;\\n]+);`, "g");
+  let last: RegExpExecArray | null = null;
+  for (let m = re.exec(file); m !== null && m.index < at; m = re.exec(file))
+    last = m;
+  if (last === null) return null;
+  const expr = last[1] ?? "";
+  const lit = literal(expr);
+  return lit !== null ? [lit] : ternary(expr);
+}
+
 function words(
   file: string,
   expr: string,
@@ -227,7 +242,9 @@ function words(
   const found =
     ternary(expr) ??
     tableValues(file, expr) ??
-    (/^[A-Za-z_$][\w$]*$/.test(expr) ? parameterValues(file, expr, at) : null);
+    (/^[A-Za-z_$][\w$]*$/.test(expr)
+      ? (parameterValues(file, expr, at) ?? localValues(file, expr, at))
+      : null);
   if (found === null)
     throw new VerbMapError(
       `${where}: cannot tell which command "${expr}" names`,
@@ -276,6 +293,8 @@ const CALL_RE =
 /** Every engine call in one screens file. */
 function sitesIn(name: string, file: string): Site[] {
   const sites: Site[] = [];
+  // The regex is shared and global: a scan that threw part way must not leave it mid-file.
+  CALL_RE.lastIndex = 0;
   for (let m = CALL_RE.exec(file); m !== null; m = CALL_RE.exec(file)) {
     const lineStart = file.lastIndexOf("\n", m.index) + 1;
     if (file.slice(lineStart, m.index).trimStart().startsWith("//")) continue;

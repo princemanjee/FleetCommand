@@ -253,6 +253,15 @@
       "note": "the Spend and usage view (plan task 95): one day of StarFleet Command spend, each Ship's shield, and Claude Code and Codex usage from the session logs; hp() runs fleetctl directly, so the legacy case only refuses"
     },
     {
+      "hp": "stats",
+      "args": "",
+      "hpOutput": "json: { host, platform, release, arch, uptimeSeconds, cpu, memory, ... }",
+      "fleetctl": "fleetctl stats --json [--path <folder>]",
+      "output": "json: { host, platform, release, arch, uptimeSeconds, cpu: { model, cores, usagePercent, loadAverage }, memory, ... }",
+      "status": "implemented",
+      "note": "the machine panel's CPU and memory for a machine whose shell probe fails, read through that machine's fleet (--fleet <name>)"
+    },
+    {
       "hp": "task add",
       "args": "",
       "hpOutput": "text: #<id> (with the routed owner when --for auto or an epic lead)",
