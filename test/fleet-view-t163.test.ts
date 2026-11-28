@@ -185,7 +185,15 @@ describe("the terminal button shows the lead agent's terminal (task 163)", () =>
     const keys = readFileSync(joinPath(p, modDir, "shortcuts.js"), "utf8");
     expect(toolbar).toContain("terminalButton(");
     expect(toolbar).not.toContain("showTerminalsFor(");
-    expect(keys).toContain('c === "toggle-terminals") { if (terminalButton()');
+    // The handler, whatever else it does (P1.SS2.SH1.T17 added: on an agent's page, that agent's terminal).
+    const handler =
+      /if \(c === "toggle-terminals"\) \{([\s\S]*?)\n {2}\}/.exec(keys)?.[1] ??
+      "";
+    expect(handler).toContain(
+      'if (terminalButton() === "shown") focusTerminal();',
+    );
+    expect(handler).toContain("terminalButton(p, v)");
+    expect(handler).not.toContain("showTerminalsFor(");
   });
 });
 
