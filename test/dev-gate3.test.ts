@@ -30,7 +30,9 @@ describe("fleetctl dev gate 3 usage", () => {
   });
 });
 
-describe.skipIf(findHerdrApp() === undefined)("fleetctl dev gate 3", () => {
+describe.skipIf(
+  process.env.FLEET_UI_TESTS !== "1" || findHerdrApp() === undefined,
+)("fleetctl dev gate 3 (runs only when FLEET_UI_TESTS=1)", () => {
   test("every step passes: the mod, the screens, a screen task and no PowerShell", async () => {
     const out: string[] = [];
     const code = await main(

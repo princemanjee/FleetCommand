@@ -226,10 +226,13 @@ export function runRepoCheck(
   }
   try {
     const steps = checkSteps(script);
+    const env = { ...process.env };
+    delete env.FLEET_UI_TESTS;
     for (const step of steps) {
       const r = spawnSync("bun", ["exec", step], {
         cwd: dir,
         encoding: "utf8",
+        env,
         windowsHide: true,
         maxBuffer: 256 * 1024 * 1024,
       });

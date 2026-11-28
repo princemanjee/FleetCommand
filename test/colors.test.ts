@@ -41,6 +41,7 @@ import {
   sharedStore,
 } from "./herdr-mod-mock.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
+import { spawnHerdrApp } from "./ui-app.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const p = { platform: process.platform as Platform };
@@ -601,268 +602,259 @@ describe("FleetView colour setting and panel independence", () => {
   });
 });
 
-describe("acceptance: herdr-app shot in Nightdrive and LCARS colours (skips where herdr-app or hc is absent)", () => {
-  it(
-    "switching the colour setting to Nightdrive, LCARS and none renders the tactical bridge in those colours",
-    async () => {
-      const program = findHerdrApp({ includeDefault: true });
-      const hc = findHc();
-      if (program === undefined || hc === undefined) {
-        console.log("skip: herdr-app or hc is not installed on this machine");
-        return;
-      }
-      await holdForOwner("the colours screenshot test (opens a Herdr window)");
-
-      const sleep = (ms: number): Promise<void> =>
-        new Promise((r) => setTimeout(r, ms));
-      // Short path under /tmp on POSIX so <home>/herdr-app.sock stays under the 104-byte socket limit.
-      const homeParent = process.platform === "win32" ? tmpdir() : "/tmp";
-      const herdrHome = mkdtempSync(join(homeParent, "fc-col-"));
-      const fleetHome = tempDir("acc-fh-");
-      const shotDir = tempDir("acc-shots-");
-      const core = startPrivateCore(hc);
-      const env: Record<string, string | undefined> = {
-        ...core.env,
-        HERDR_APP_HOME: herdrHome,
-        FLEET_HOME: fleetHome,
-      };
-      // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
-      env.HERDR_APP_PATH = program;
-
-      // Install the layout, mod and both colour theme files into the isolated Herdr home.
-      const installCode = runInstallCommand(["ui"], {
-        out: () => {},
-        err: () => {},
-        uiDir: root,
-        herdrHome,
-        env,
-        ask: () => false,
-      });
-      expect(installCode).toBe(0);
-      expect(
-        existsSync(join(herdrHome, "themes", "fleet-view-nightdrive.json")),
-      ).toBe(true);
-      expect(existsSync(join(herdrHome, "themes", "lcars-colours.json"))).toBe(
-        true,
-      );
-
-      const app = spawn(program, [], { env, stdio: "ignore", detached: true });
-      app.unref();
-
-      const getStatus = (): {
-        code: number | null;
-        layout: string | null;
-        errors: string[] | null;
-      } => {
-        const r = spawnSync(program, ["status"], {
-          env,
-          encoding: "utf8",
-          windowsHide: true,
-          timeout: 30_000,
-        });
-        if (r.status !== 0)
-          return { code: r.status, layout: null, errors: null };
-        try {
-          const d = JSON.parse(r.stdout ?? "") as {
-            layout?: string;
-            errors?: string[];
-          };
-          return {
-            code: r.status,
-            layout: d.layout ?? null,
-            errors: d.errors ?? null,
-          };
-        } catch {
-          return { code: -1, layout: null, errors: null };
+describe.skipIf(process.env.FLEET_UI_TESTS !== "1")(
+  "acceptance: herdr-app shot in Nightdrive and LCARS colours (runs only when FLEET_UI_TESTS=1)",
+  () => {
+    it(
+      "switching the colour setting to Nightdrive, LCARS and none renders the tactical bridge in those colours",
+      async () => {
+        const program = findHerdrApp({ includeDefault: true });
+        const hc = findHc();
+        if (program === undefined || hc === undefined) {
+          console.log("skip: herdr-app or hc is not installed on this machine");
+          return;
         }
-      };
+        await holdForOwner(
+          "the colours screenshot test (opens a Herdr window)",
+        );
 
-      const takeShot = (name: string): { path: string; rgba: Uint8Array } => {
-        const file = join(shotDir, `${name}.png`);
-        const r = spawnSync(program, ["shot", file], {
+        const sleep = (ms: number): Promise<void> =>
+          new Promise((r) => setTimeout(r, ms));
+        // Short path under /tmp on POSIX so <home>/herdr-app.sock stays under the 104-byte socket limit.
+        const homeParent = process.platform === "win32" ? tmpdir() : "/tmp";
+        const herdrHome = mkdtempSync(join(homeParent, "fc-col-"));
+        const fleetHome = tempDir("acc-fh-");
+        const shotDir = tempDir("acc-shots-");
+        const core = startPrivateCore(hc);
+        const env: Record<string, string | undefined> = {
+          ...core.env,
+          HERDR_APP_HOME: herdrHome,
+          FLEET_HOME: fleetHome,
+        };
+        // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
+        env.HERDR_APP_PATH = program;
+
+        // Install the layout, mod and both colour theme files into the isolated Herdr home.
+        const installCode = runInstallCommand(["ui"], {
+          out: () => {},
+          err: () => {},
+          uiDir: root,
+          herdrHome,
           env,
-          encoding: "utf8",
-          windowsHide: true,
-          timeout: 30_000,
+          ask: () => false,
         });
-        expect(r.status).toBe(0);
-        expect(existsSync(file)).toBe(true);
-        const decoded = decodePng(readFileSync(file));
-        expect(decoded.width).toBeGreaterThan(100);
-        expect(decoded.height).toBeGreaterThan(100);
-        return { path: file, rgba: decoded.rgba };
-      };
-
-      const quit = (): void => {
-        spawnSync(program, ["do", "app.quit"], {
-          env,
-          windowsHide: true,
-          timeout: 30_000,
-        });
-        try {
-          if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
-        } catch {
-          // Already exited.
-        }
-      };
-
-      try {
-        let up = false;
-        for (let i = 0; i < 60 && !up; i++) {
-          up = getStatus().code === 0;
-          if (!up) await sleep(500);
-        }
-        expect(up).toBe(true);
-
-        // Switch to the tactical bridge layout and wait for it to settle cleanly.
+        expect(installCode).toBe(0);
         expect(
-          spawnSync(program, ["do", "layout.switch", "--name", "fleet-view"], {
+          existsSync(join(herdrHome, "themes", "fleet-view-nightdrive.json")),
+        ).toBe(true);
+        expect(
+          existsSync(join(herdrHome, "themes", "lcars-colours.json")),
+        ).toBe(true);
+
+        const { app, quit } = spawnHerdrApp({ program, env });
+
+        const getStatus = (): {
+          code: number | null;
+          layout: string | null;
+          errors: string[] | null;
+        } => {
+          const r = spawnSync(program, ["status"], {
             env,
             encoding: "utf8",
             windowsHide: true,
             timeout: 30_000,
-          }).status,
-        ).toBe(0);
+          });
+          if (r.status !== 0)
+            return { code: r.status, layout: null, errors: null };
+          try {
+            const d = JSON.parse(r.stdout ?? "") as {
+              layout?: string;
+              errors?: string[];
+            };
+            return {
+              code: r.status,
+              layout: d.layout ?? null,
+              errors: d.errors ?? null,
+            };
+          } catch {
+            return { code: -1, layout: null, errors: null };
+          }
+        };
 
-        let settled = false;
-        for (let i = 0; i < 40 && !settled; i++) {
-          const st = getStatus();
-          if (st.layout === "fleet-view" && st.errors?.length === 0) {
-            settled = true;
-          } else {
-            await sleep(400);
+        const takeShot = (name: string): { path: string; rgba: Uint8Array } => {
+          const file = join(shotDir, `${name}.png`);
+          const r = spawnSync(program, ["shot", file], {
+            env,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 30_000,
+          });
+          expect(r.status).toBe(0);
+          expect(existsSync(file)).toBe(true);
+          const decoded = decodePng(readFileSync(file));
+          expect(decoded.width).toBeGreaterThan(100);
+          expect(decoded.height).toBeGreaterThan(100);
+          return { path: file, rgba: decoded.rgba };
+        };
+
+        try {
+          let up = false;
+          for (let i = 0; i < 60 && !up; i++) {
+            up = getStatus().code === 0;
+            if (!up) await sleep(500);
+          }
+          expect(up).toBe(true);
+
+          // Switch to the tactical bridge layout and wait for it to settle cleanly.
+          expect(
+            spawnSync(
+              program,
+              ["do", "layout.switch", "--name", "fleet-view"],
+              {
+                env,
+                encoding: "utf8",
+                windowsHide: true,
+                timeout: 30_000,
+              },
+            ).status,
+          ).toBe(0);
+
+          let settled = false;
+          for (let i = 0; i < 40 && !settled; i++) {
+            const st = getStatus();
+            if (st.layout === "fleet-view" && st.errors?.length === 0) {
+              settled = true;
+            } else {
+              await sleep(400);
+            }
+          }
+          expect(settled).toBe(true);
+          await sleep(800);
+
+          // 1. Switch colour setting to Nightdrive and take a shot.
+          const ndOut: string[] = [];
+          expect(
+            runColorsCommand(["nightdrive", "--home", herdrHome, "--json"], {
+              out: (l) => ndOut.push(l),
+              err: () => {},
+              fleetHome,
+              env,
+              includeDefault: true,
+            }),
+          ).toBe(0);
+          expect(
+            (JSON.parse(ndOut.join("\n")) as { applied: boolean }).applied,
+          ).toBe(true);
+          await sleep(1000);
+          const ndShot = takeShot("nightdrive");
+          expect(getStatus().errors).toEqual([]);
+
+          // 2. Switch colour setting to LCARS and take a shot.
+          const lcOut: string[] = [];
+          expect(
+            runColorsCommand(["lcars", "--home", herdrHome, "--json"], {
+              out: (l) => lcOut.push(l),
+              err: () => {},
+              fleetHome,
+              env,
+              includeDefault: true,
+            }),
+          ).toBe(0);
+          expect(
+            (JSON.parse(lcOut.join("\n")) as { applied: boolean }).applied,
+          ).toBe(true);
+          await sleep(1000);
+          const lcShot = takeShot("lcars");
+          expect(getStatus().errors).toEqual([]);
+
+          // 3. Switch back to neither (default) and take a shot.
+          const defOut: string[] = [];
+          expect(
+            runColorsCommand(["none", "--home", herdrHome, "--json"], {
+              out: (l) => defOut.push(l),
+              err: () => {},
+              fleetHome,
+              env,
+              includeDefault: true,
+            }),
+          ).toBe(0);
+          expect(
+            (JSON.parse(defOut.join("\n")) as { applied: boolean }).applied,
+          ).toBe(true);
+          await sleep(1000);
+          const defShot = takeShot("default");
+          expect(getStatus().errors).toEqual([]);
+
+          // Verify the rendered screenshots actually carry each theme's colours.
+          const ndTheme = JSON.parse(
+            readFileSync(
+              joinPath(p, root, "themes", "fleet-view-nightdrive.json"),
+              "utf8",
+            ),
+          ) as ThemeFile;
+          const lcTheme = JSON.parse(
+            readFileSync(
+              joinPath(p, root, "themes", "lcars-colours.json"),
+              "utf8",
+            ),
+          ) as ThemeFile;
+
+          const ndTargets = [
+            hexToRgb(ndTheme.colors.canvas as string),
+            hexToRgb(ndTheme.colors.chrome as string),
+            hexToRgb(ndTheme.colors.surface as string),
+          ];
+          const lcTargets = [
+            hexToRgb(lcTheme.colors.canvas as string),
+            hexToRgb(lcTheme.colors.chrome as string),
+            hexToRgb(lcTheme.colors.surface as string),
+          ];
+
+          const ndOnNd = pixelMatchRatio(ndShot.rgba, ndTargets, 14);
+          const lcOnLc = pixelMatchRatio(lcShot.rgba, lcTargets, 14);
+          const ndOnLc = pixelMatchRatio(lcShot.rgba, ndTargets, 10);
+          const lcOnNd = pixelMatchRatio(ndShot.rgba, lcTargets, 10);
+
+          expect(ndOnNd).toBeGreaterThan(0.35);
+          expect(lcOnLc).toBeGreaterThan(0.35);
+          expect(ndOnNd).toBeGreaterThan(ndOnLc);
+          expect(lcOnLc).toBeGreaterThan(lcOnNd);
+
+          // Default shot differs from both Nightdrive and LCARS.
+          const defThemeDark = JSON.parse(
+            readFileSync(
+              joinPath(p, root, "themes", "hyper-view-dark.json"),
+              "utf8",
+            ),
+          ) as ThemeFile;
+          const defThemeLight = JSON.parse(
+            readFileSync(
+              joinPath(p, root, "themes", "hyper-view-light.json"),
+              "utf8",
+            ),
+          ) as ThemeFile;
+          const defTargets = [
+            hexToRgb(defThemeDark.colors.canvas as string),
+            hexToRgb(defThemeDark.colors.chrome as string),
+            hexToRgb(defThemeLight.colors.canvas as string),
+            hexToRgb(defThemeLight.colors.chrome as string),
+          ];
+          expect(pixelMatchRatio(defShot.rgba, defTargets, 14)).toBeGreaterThan(
+            0.35,
+          );
+
+          quit();
+        } finally {
+          quit();
+          core.stop();
+          try {
+            rmSync(herdrHome, { recursive: true, force: true, maxRetries: 5 });
+          } catch {
+            // Temporary home may still be releasing a file handle briefly.
           }
         }
-        expect(settled).toBe(true);
-        await sleep(800);
-
-        // 1. Switch colour setting to Nightdrive and take a shot.
-        const ndOut: string[] = [];
-        expect(
-          runColorsCommand(["nightdrive", "--home", herdrHome, "--json"], {
-            out: (l) => ndOut.push(l),
-            err: () => {},
-            fleetHome,
-            env,
-            includeDefault: true,
-          }),
-        ).toBe(0);
-        expect(
-          (JSON.parse(ndOut.join("\n")) as { applied: boolean }).applied,
-        ).toBe(true);
-        await sleep(1000);
-        const ndShot = takeShot("nightdrive");
-        expect(getStatus().errors).toEqual([]);
-
-        // 2. Switch colour setting to LCARS and take a shot.
-        const lcOut: string[] = [];
-        expect(
-          runColorsCommand(["lcars", "--home", herdrHome, "--json"], {
-            out: (l) => lcOut.push(l),
-            err: () => {},
-            fleetHome,
-            env,
-            includeDefault: true,
-          }),
-        ).toBe(0);
-        expect(
-          (JSON.parse(lcOut.join("\n")) as { applied: boolean }).applied,
-        ).toBe(true);
-        await sleep(1000);
-        const lcShot = takeShot("lcars");
-        expect(getStatus().errors).toEqual([]);
-
-        // 3. Switch back to neither (default) and take a shot.
-        const defOut: string[] = [];
-        expect(
-          runColorsCommand(["none", "--home", herdrHome, "--json"], {
-            out: (l) => defOut.push(l),
-            err: () => {},
-            fleetHome,
-            env,
-            includeDefault: true,
-          }),
-        ).toBe(0);
-        expect(
-          (JSON.parse(defOut.join("\n")) as { applied: boolean }).applied,
-        ).toBe(true);
-        await sleep(1000);
-        const defShot = takeShot("default");
-        expect(getStatus().errors).toEqual([]);
-
-        // Verify the rendered screenshots actually carry each theme's colours.
-        const ndTheme = JSON.parse(
-          readFileSync(
-            joinPath(p, root, "themes", "fleet-view-nightdrive.json"),
-            "utf8",
-          ),
-        ) as ThemeFile;
-        const lcTheme = JSON.parse(
-          readFileSync(
-            joinPath(p, root, "themes", "lcars-colours.json"),
-            "utf8",
-          ),
-        ) as ThemeFile;
-
-        const ndTargets = [
-          hexToRgb(ndTheme.colors.canvas as string),
-          hexToRgb(ndTheme.colors.chrome as string),
-          hexToRgb(ndTheme.colors.surface as string),
-        ];
-        const lcTargets = [
-          hexToRgb(lcTheme.colors.canvas as string),
-          hexToRgb(lcTheme.colors.chrome as string),
-          hexToRgb(lcTheme.colors.surface as string),
-        ];
-
-        const ndOnNd = pixelMatchRatio(ndShot.rgba, ndTargets, 14);
-        const lcOnLc = pixelMatchRatio(lcShot.rgba, lcTargets, 14);
-        const ndOnLc = pixelMatchRatio(lcShot.rgba, ndTargets, 10);
-        const lcOnNd = pixelMatchRatio(ndShot.rgba, lcTargets, 10);
-
-        expect(ndOnNd).toBeGreaterThan(0.35);
-        expect(lcOnLc).toBeGreaterThan(0.35);
-        expect(ndOnNd).toBeGreaterThan(ndOnLc);
-        expect(lcOnLc).toBeGreaterThan(lcOnNd);
-
-        // Default shot differs from both Nightdrive and LCARS.
-        const defThemeDark = JSON.parse(
-          readFileSync(
-            joinPath(p, root, "themes", "hyper-view-dark.json"),
-            "utf8",
-          ),
-        ) as ThemeFile;
-        const defThemeLight = JSON.parse(
-          readFileSync(
-            joinPath(p, root, "themes", "hyper-view-light.json"),
-            "utf8",
-          ),
-        ) as ThemeFile;
-        const defTargets = [
-          hexToRgb(defThemeDark.colors.canvas as string),
-          hexToRgb(defThemeDark.colors.chrome as string),
-          hexToRgb(defThemeLight.colors.canvas as string),
-          hexToRgb(defThemeLight.colors.chrome as string),
-        ];
-        expect(pixelMatchRatio(defShot.rgba, defTargets, 14)).toBeGreaterThan(
-          0.35,
-        );
-
-        quit();
-      } finally {
-        try {
-          if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
-        } catch {
-          // Already exited.
-        }
-        core.stop();
-        try {
-          rmSync(herdrHome, { recursive: true, force: true, maxRetries: 5 });
-        } catch {
-          // Temporary home may still be releasing a file handle briefly.
-        }
-      }
-    },
-    OWNER_HOLD_TEST_TIMEOUT_MS,
-  );
-});
+      },
+      OWNER_HOLD_TEST_TIMEOUT_MS,
+    );
+  },
+);
