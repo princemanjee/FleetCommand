@@ -10,6 +10,10 @@
 //    later file runs without its own setting then re-creates the fleet home there, and an empty
 //    folder is left in the temporary folder. Every value given to FLEET_HOME is noted here and
 //    removed when the whole run ends, with its parent folder if that is then empty.
+// 5. The removal never touches a folder the run did not make (task P8.SS1.SH1.T46: a Commander's
+//    test run noted the real fleet home it inherited and deleted it). A noted value is removed only
+//    when it lies inside the temporary folder the run started with, and never when it is, holds or
+//    lies inside the FLEET_HOME the run inherited; any other value is left where it is.
 //
 // The notes go through a Proxy on process.env. A test may replace process.env with a plain
 // object (install-ui restores its environment that way), which would let the values set after
@@ -28,11 +32,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmdirSync,
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 
@@ -41,6 +46,73 @@ export const realRegistry = join(getFleetHome(), "spacedocks.json");
 const readRegistry = (): string | null =>
   existsSync(realRegistry) ? readFileSync(realRegistry, "utf8") : null;
 const registryBefore = readRegistry();
+
+/** The FLEET_HOME this run was started with (a Commander's real fleet home, say); never removed. */
+export const inheritedHome: string | undefined = (() => {
+  const v = process.env[FLEET_HOME_ENV];
+  return v === undefined || v === "" ? undefined : v;
+})();
+
+/** The temporary folder the run started with, in both spellings (macOS links /var to /private/var). */
+export const tempRoots: string[] = (() => {
+  const roots = [tmpdir()];
+  try {
+    roots.push(realpathSync(tmpdir()));
+  } catch {
+    // keep the one spelling
+  }
+  return roots;
+})();
+
+const key = (path: string): string => {
+  const r = resolve(path);
+  return process.platform === "win32" || process.platform === "darwin"
+    ? r.toLowerCase()
+    : r;
+};
+
+/** Whether `child` lies strictly inside `parent` (never the folder itself). */
+function strictlyInside(child: string, parent: string): boolean {
+  const rel = relative(key(parent), key(child));
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/**
+ * Whether the end-of-run cleanup may remove `folder`: it lies inside the run's temporary folder,
+ * and it is not the inherited FLEET_HOME, a folder inside it, or a folder that holds it.
+ */
+export function mayRemove(
+  folder: string,
+  opts: { inherited?: string; tempRoots: string[] },
+): boolean {
+  if (!opts.tempRoots.some((root) => strictlyInside(folder, root)))
+    return false;
+  const inherited = opts.inherited;
+  if (inherited !== undefined) {
+    if (key(folder) === key(inherited)) return false;
+    if (strictlyInside(folder, inherited)) return false;
+    if (strictlyInside(inherited, folder)) return false;
+  }
+  return true;
+}
+
+/** Remove the noted fleet homes the run may remove (see mayRemove), with an emptied parent. */
+export function cleanUpNotedHomes(
+  homes: Iterable<string>,
+  opts: { inherited?: string; tempRoots: string[] },
+): void {
+  for (const home of homes) {
+    if (!mayRemove(home, opts)) continue;
+    rmSync(home, { recursive: true, force: true });
+    try {
+      const parent = dirname(home);
+      if (mayRemove(parent, opts) && readdirSync(parent).length === 0)
+        rmdirSync(parent);
+    } catch {
+      // The parent is gone or still holds something of its owner's; leave it.
+    }
+  }
+}
 
 export const notedHomes = new Set<string>();
 let proxy: NodeJS.ProcessEnv | undefined;
@@ -72,15 +144,7 @@ process.env[FLEET_HOME_ENV] = join(
 );
 
 afterAll(() => {
-  for (const home of notedHomes) {
-    rmSync(home, { recursive: true, force: true });
-    try {
-      const parent = dirname(home);
-      if (readdirSync(parent).length === 0) rmdirSync(parent);
-    } catch {
-      // The parent is gone or still holds something of its owner's; leave it.
-    }
-  }
+  cleanUpNotedHomes(notedHomes, { inherited: inheritedHome, tempRoots });
   if (readRegistry() !== registryBefore) {
     throw new Error(
       `the test run changed the real fleet home's spacedock registry (${realRegistry}): a test or gate ran without a temporary FLEET_HOME`,
