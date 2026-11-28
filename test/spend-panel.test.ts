@@ -25,6 +25,7 @@ import {
   markOutsideGateway,
   runSpendPanelCommand,
   type SpendPanel,
+  monthStart,
   weekStart,
 } from "../src/spend-panel.ts";
 
@@ -247,6 +248,20 @@ describe("spend panel", () => {
     );
     expect(p.week?.total.requests).toBe(4);
     expect(p.week?.total.cost_usd).toBe(9.055);
+  });
+
+  test("this month (P8.SS1.SH1.T47): the month to today equals fleetctl spend --period month", async () => {
+    const p = (await run(runSpendPanelCommand, [])).json as SpendPanel;
+    expect(monthStart(DAY)).toBe("2026-11-01");
+    expect(p.month?.since).toBe("2026-11-01");
+    expect(p.month?.until).toBe(DAY);
+    const s = await run(runSpendCommand, ["--period", "month"]);
+    expect(p.month?.total).toEqual(
+      (s.json as { total: SpendPanel["total"] }).total,
+    );
+    expect(p.month?.total.requests).toBeGreaterThanOrEqual(
+      p.week?.total.requests ?? 0,
+    );
   });
 
   test("totals by spacedock, Ship, rank and task each add up to the total, with the Ship's shield", async () => {

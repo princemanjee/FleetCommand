@@ -91,6 +91,8 @@ export function mergeSpendPanels(panels) {
     agents: [...agents.values()],
     // This week (P8.SS1.SH1.T42): added up when every fleet's fleetctl gave one; else none, not a part-total.
     week: list.every((p) => p.week) ? { since: first.week.since, until: first.week.until, total: list.reduce((t, p) => addTotals(t, p.week.total), {}) } : null,
+    // This month (P8.SS1.SH1.T47): the same rule.
+    month: list.every((p) => p.month) ? { since: first.month.since, until: first.month.until, total: list.reduce((t, p) => addTotals(t, p.month.total), {}) } : null,
   };
 }
 

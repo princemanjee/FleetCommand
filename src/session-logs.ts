@@ -352,3 +352,33 @@ export function readSessionUsage(o: LogOptions): ReadResult {
   );
   return { rows, sessions, files: found.length, filesRead };
 }
+
+/** The session ids (log file names without `.jsonl`) of this machine's Claude Code logs. */
+export function claudeSessionIds(o: LogOptions): Set<string> {
+  return new Set(
+    walk(claudeLogDir(o)).map((f) =>
+      (f.split(/[\\/]/).pop() ?? "").replace(/\.jsonl$/, ""),
+    ),
+  );
+}
+
+/** Usage rows of one Claude Code log read whole, outside the cache (an archived copy, P8.SS1.SH1.T47). */
+export function readClaudeLogFile(file: string): UsageRow[] {
+  const st: FileState = { offset: 0, agent: "claude", rows: {} };
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      const rec: unknown = JSON.parse(line);
+      if (isObj(rec)) applyClaudeLine(st, rec);
+    } catch {
+      // A damaged line is skipped, as in the cached read.
+    }
+  }
+  return Object.values(st.rows);
+}

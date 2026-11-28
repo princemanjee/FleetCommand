@@ -239,6 +239,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       await lib.loadMachines();
       // P8.SS1.SH1.T39: the "Spend today" tile reads the Spend page's panel (spendview.ensureSpend).
       await lib.hp(["spend", "panel"], { json: true }, 60000);
+      // P8.SS1.SH1.T47: the money strip's "Since <first record>" (spendview.ensureHistory).
+      await lib.hp(["spend"], { period: "history", json: true }, 300000);
     },
     decisions: async () => {
       const { loadDecisions } = await import(
@@ -248,6 +250,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     },
     spend: async () => {
       await lib.hp(["spend", "panel"], { json: true }, 60000);
+      await lib.hp(["spend"], { period: "history", json: true }, 300000);
       await lib.fleetctl(["fleet", "ls"], { json: true });
     },
     attention: async () => {
