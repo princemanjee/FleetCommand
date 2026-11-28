@@ -3,8 +3,10 @@
 // 1. No test touches the real fleet home. Before any test file loads, FLEET_HOME is pointed at a
 //    fresh temporary folder for the whole run, so a test that sets no fleet home of its own (or
 //    restores "the previous value" after setting one) still writes into a temporary folder. The
-//    real fleet home's spacedock registry is read before the run and again after it; if it
-//    changed, the run fails and names the file.
+//    real fleet home's top-level files (settings.json, the spacedock registry and the rest) are
+//    read before the run and again after it; if one changed, appeared or went, the run fails and
+//    names the file (task P8.SS1.SH1.T53: a test once rewrote the real settings.json). The caches
+//    the running fleet rewrites by itself during a run (LIVE_FILES) are not compared.
 // 2. Test files point FLEET_HOME at a folder inside their own temporary folder and remove that
 //    temporary folder when they end, but the variable keeps naming the removed folder. Code that a
 //    later file runs without its own setting then re-creates the fleet home there, and an empty
@@ -33,13 +35,13 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
 import {
-  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmdirSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -47,11 +49,58 @@ import { fileURLToPath } from "node:url";
 import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 
-/** The real fleet home's spacedock registry file, as the environment named it before the run. */
-export const realRegistry = join(getFleetHome(), "spacedocks.json");
-const readRegistry = (): string | null =>
-  existsSync(realRegistry) ? readFileSync(realRegistry, "utf8") : null;
-const registryBefore = readRegistry();
+/** The real fleet home, as the environment named it before the run. */
+export const realHome = getFleetHome();
+/** The real fleet home's spacedock registry file. */
+export const realRegistry = join(realHome, "spacedocks.json");
+
+/**
+ * Top-level files the running fleet (FleetView, the watcher) rewrites on its own while a test run
+ * is under way; a change to one of them is not the run's doing.
+ */
+export const LIVE_FILES: readonly string[] = [
+  "usage-cache.json",
+  "strays.json",
+  "daily-report.json",
+  "route-watch.json",
+];
+
+/** Every top-level file of `folder` (not the live ones) with its contents; empty when it is absent. */
+export function snapshotFiles(folder: string): Map<string, string> {
+  const files = new Map<string, string>();
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    return files;
+  }
+  for (const name of names) {
+    if (LIVE_FILES.includes(name)) continue;
+    const path = join(folder, name);
+    try {
+      if (!statSync(path).isFile()) continue;
+      files.set(name, readFileSync(path, "latin1"));
+    } catch {
+      // gone between the listing and the read: left out, so it shows as removed if it was there
+    }
+  }
+  return files;
+}
+
+/** The files of `folder` that changed, appeared or went since `before`, as full paths. */
+export function changedFiles(
+  folder: string,
+  before: Map<string, string>,
+): string[] {
+  const after = snapshotFiles(folder);
+  const names = new Set([...before.keys(), ...after.keys()]);
+  return [...names]
+    .filter((n) => before.get(n) !== after.get(n))
+    .sort()
+    .map((n) => join(folder, n));
+}
+
+const realBefore = snapshotFiles(realHome);
 
 /** The FLEET_HOME this run was started with (a Commander's real fleet home, say); never removed. */
 export const inheritedHome: string | undefined = (() => {
@@ -163,9 +212,10 @@ process.env[FLEET_HOME_ENV] = join(
 
 afterAll(() => {
   cleanUpNotedHomes(notedHomes, { inherited: inheritedHome, tempRoots });
-  if (readRegistry() !== registryBefore) {
+  const changed = changedFiles(realHome, realBefore);
+  if (changed.length > 0) {
     throw new Error(
-      `the test run changed the real fleet home's spacedock registry (${realRegistry}): a test or gate ran without a temporary FLEET_HOME`,
+      `the test run changed the real fleet home (${changed.join(", ")}): a test or gate ran without a temporary FLEET_HOME`,
     );
   }
   failIfBackgroundAlive();
