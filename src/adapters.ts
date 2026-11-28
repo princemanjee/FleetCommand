@@ -8,6 +8,7 @@
 // core reports for the terminal (`status`, from the program's own OSC 7501
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
+import { existsSync, readFileSync } from "node:fs";
 import { HcError, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -119,6 +120,14 @@ export interface ShipClass {
    * the message is sent to the terminal once the agent is idle.
    */
   messageFlag?: string;
+  /**
+   * The program works the brief and ends (OpenCode's `run`): it reports no status to the core,
+   * so it counts as launched once it has run RUN_SETTLE_MS without ending, or ended with exit
+   * code 0 (the brief already done). It takes no message after the brief.
+   */
+  runsToEnd?: boolean;
+  /** Turns the brief into the first message the program gets (Perplexity's route instructions). */
+  wrapBrief?: (brief: string) => string;
   /** Screen text that means the program is not signed in: the launch is blocked, never retried or moved to another class. */
   loginPrompts?: string[];
   /** Report a program that is not on PATH as a blocker, before anything is started. */
@@ -342,7 +351,97 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "Antigravity",
   },
+  {
+    // OpenCode (plan task P8.SS1.SH1.T50), as `opencode run`: the brief is the last argument,
+    // the program works it and ends. Its interactive screen in 2.4 has no model flag and keeps
+    // the model last picked by hand whatever the settings say; `run` takes `--model`. With
+    // `--standalone` it runs a private server that reads the settings this launch passes (a
+    // local route's provider), not the background service's. `--auto` approves the tools
+    // (fleetctl report, git, bun) an unattended Commander runs. Needs OpenCode 2.x.
+    name: "opencode",
+    description: "OpenCode",
+    program: "opencode",
+    args: ["run", "--standalone", "--auto"],
+    modelFlag: "--model",
+    cheapModel: "opencode/big-pickle",
+    trustPrompts: [],
+    messageFlag: "",
+    runsToEnd: true,
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "OpenCode",
+  },
+  {
+    // Google's Gemini CLI (plan task P8.SS1.SH1.T50). The brief is the first message, given
+    // with `-i` (run it, then stay interactive); `--approval-mode yolo` lets it run its tools
+    // (fleetctl report, git, bun) without a person at the keyboard, as a Commander must, and
+    // `--skip-trust` trusts the berth for this session only. A missing program or a sign-in
+    // screen blocks the launch; at most 5 live workers. Gemini CLI 0.56 refuses the Google
+    // sign-in for individuals ("This client is no longer supported for Gemini Code Assist for
+    // individuals ... migrate to the Antigravity suite"): every launch is blocked. The
+    // owner set Gemini aside for now (2026-11-28); no API key is used for it.
+    name: "gemini",
+    description: "Gemini CLI",
+    program: "gemini",
+    args: ["--approval-mode", "yolo", "--skip-trust"],
+    modelFlag: "--model",
+    cheapModel: "gemini-2.5-flash",
+    trustPrompts: [],
+    messageFlag: "-i",
+    loginPrompts: [
+      "how would you like to authenticate",
+      "waiting for auth",
+      "no longer supported for gemini code assist",
+    ],
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "Gemini",
+  },
+  {
+    // Perplexity in Chrome (plan task P8.SS1.SH1.T50): no API and no key. Perplexity has no
+    // program that works in a berth, so the worker is Claude Code with Claude in Chrome on,
+    // driving perplexity.ai in the owner's Chrome, already signed in. It asks Perplexity, reads
+    // the answer back and reports it; it does not answer from its own knowledge.
+    name: "perplexity",
+    description: "Perplexity in Chrome (driven by Claude in Chrome)",
+    program: "claude",
+    args: ["--chrome"],
+    modelFlag: "--model",
+    cheapModel: "haiku",
+    trustPrompts: [
+      {
+        text: "Is this a project you created or one you trust",
+        keys: ["enter"],
+        select: { choice: "Yes, I trust this folder", key: "down" },
+      },
+      {
+        text: "Allow external CLAUDE.md file imports",
+        keys: ["enter"],
+        select: { choice: "No, disable external imports", key: "up" },
+      },
+    ],
+    wrapBrief: perplexityBrief,
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "Perplexity",
+  },
 ];
+
+/**
+ * The first message of a Perplexity worker: the route (perplexity.ai in Chrome) before the
+ * brief. `perplexity.ai/search?q=<question>` asks at once in the signed-in session.
+ */
+export function perplexityBrief(brief: string): string {
+  return [
+    "You are a Perplexity worker. Get every answer from Perplexity in Chrome, never from your own knowledge.",
+    "Use your Claude in Chrome tools: open a new tab at https://www.perplexity.ai/search?q=<your question, URL-encoded>",
+    "(Chrome is already signed in), wait until the answer shows Finished, read it with get_page_text, then close the tab.",
+    'Report the answer with `fleetctl report done "<the answer, under 450 characters>"`; if Perplexity cannot be reached, `fleetctl report blocked "<why>"`.',
+    "",
+    "The brief:",
+    brief,
+  ].join("\n");
+}
 
 export class AdapterError extends HcError {
   /** `unknown_class`, `exited`, `error`, `not_ready`, `blocked` (a missing program or no sign-in) or `limit`. */
@@ -384,10 +483,48 @@ export function buildArgv(
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
     ...(opts.extraArgs ?? []),
+    // An empty flag puts the brief in as the last argument by itself (`opencode run <brief>`).
     ...(cls.messageFlag !== undefined && opts.message !== undefined
-      ? [cls.messageFlag, opts.message]
+      ? cls.messageFlag === ""
+        ? [opts.message]
+        : [cls.messageFlag, opts.message]
       : []),
   ];
+}
+
+/**
+ * The program an npm command shim on Windows (`gemini.cmd`, `opencode.cmd`) starts, as the
+ * start of an argument list: `[node, <script>]` or `[<program>.exe]`; null for anything else.
+ * A batch file cannot take an argument with a line break, so a brief given in the argument
+ * list must go to the program the shim runs (plan task P8.SS1.SH1.T50: "gemini.CMD is a batch
+ * file: it can't take an argument with a line break").
+ */
+export function unwrapNpmShim(
+  shimPath: string,
+  read: (path: string) => string | null = (p) => {
+    try {
+      return readFileSync(p, "utf8");
+    } catch {
+      return null;
+    }
+  },
+  exists: (path: string) => boolean = existsSync,
+): string[] | null {
+  if (!/\.cmd$/i.test(shimPath)) return null;
+  const text = read(shimPath);
+  if (text === null) return null;
+  const dir = shimPath.replace(/[\\/][^\\/]*$/, "");
+  const inDir = (rel: string) => `${dir}\\${rel.replace(/^[\\/]+/, "")}`;
+  // `"%_prog%"  "%dp0%\node_modules\...\cli.js" %*`: a script run by node.
+  const script = /"%_prog%"\s+"%dp0%([^"]+)"\s+%\*/.exec(text);
+  if (script?.[1] !== undefined) {
+    const node = inDir("node.exe");
+    return [exists(node) ? node : "node", inDir(script[1])];
+  }
+  // `"%dp0%\node_modules\...\program.exe"   %*`: a program of its own.
+  const exe = /"%dp0%([^"]+\.exe)"\s+%\*/i.exec(text);
+  if (exe?.[1] !== undefined) return [inDir(exe[1])];
+  return null;
 }
 
 const STATE_WORDS: Record<string, AgentState> = {
@@ -436,6 +573,10 @@ export interface LaunchDeps {
   now?: () => number;
   /** Finds a program on PATH (null when absent). Default: Bun.which. */
   which?: (program: string) => string | null;
+  /** The platform the agent starts on. Default: this process's. */
+  platform?: string;
+  /** Turns a Windows npm shim into the program it runs. Default: unwrapNpmShim. */
+  unwrapShim?: (path: string) => string[] | null;
 }
 
 export interface Launched {
@@ -444,7 +585,7 @@ export interface Launched {
   /** The terminal as the core reported it when the agent became idle. */
   terminal: Terminal;
   /** Whether the first message was sent, and whether the agent started on it. */
-  message?: { started: boolean | null };
+  message?: { started: boolean | null; resubmitted?: true };
   /** Trust prompts that were answered while starting. */
   answered: string[];
 }
@@ -459,6 +600,9 @@ const KEY_GAP_MS = 400;
  * program (exit code 1).
  */
 export const PROMPT_SETTLE_MS = 400;
+
+/** How long a `runsToEnd` program must run without ending before it counts as launched, in ms. */
+export const RUN_SETTLE_MS = 3000;
 
 /** How many times a prompt's selection is moved and checked before the launch gives up. */
 const SELECT_ATTEMPTS = 8;
@@ -520,6 +664,8 @@ export async function launchAgent(
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
   const ops = createTerminalOps(client);
+  if (cls.wrapBrief !== undefined && opts.message !== undefined)
+    opts = { ...opts, message: cls.wrapBrief(opts.message) };
   if (cls.requireProgram) {
     const program = opts.program ?? cls.program;
     if ((deps.which ?? ((p) => Bun.which(p)))(program) === null)
@@ -538,7 +684,19 @@ export async function launchAgent(
         `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
       );
   }
-  const run = await ops.run(buildArgv(cls, opts), {
+  const argv = buildArgv(cls, opts);
+  // A brief in the argument list cannot pass through a Windows batch file (an npm shim).
+  if (
+    (deps.platform ?? process.platform) === "win32" &&
+    cls.messageFlag !== undefined &&
+    opts.message !== undefined
+  ) {
+    const found = (deps.which ?? ((p) => Bun.which(p)))(argv[0] as string);
+    const real =
+      found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
+    if (real !== null) argv.splice(0, 1, ...real);
+  }
+  const run = await ops.run(argv, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
     ...(cls.env === undefined && opts.env === undefined
@@ -557,11 +715,18 @@ export async function launchAgent(
   const asked = new Set<string>();
   let terminal: Terminal | undefined;
   let state: AgentState = "starting";
+  const started = now();
   try {
     for (;;) {
       terminal = await client.call("terminal.get", { terminal: address });
       state = agentState(terminal);
       if (state === "idle") break;
+      // A program that works the brief and ends reports no status: still running after the
+      // settle time, or ended cleanly, is launched.
+      if (cls.runsToEnd) {
+        if (state === "exited" && terminal.exit_code === 0) break;
+        if (state !== "exited" && now() - started >= RUN_SETTLE_MS) break;
+      }
       // A class given its brief in the argument list (`messageFlag`) goes from its prompts
       // straight to work on it: working is started, and waiting for idle would wait for the
       // whole brief (plan task P8.SS1.SH1.T50: "still blocked after 60000 ms").
@@ -629,10 +794,37 @@ export async function launchAgent(
     launched.message = { started: true };
   else if (opts.message !== undefined) {
     const sent = await ops.send(address, opts.message);
-    launched.message = { started: sent.started ?? null };
+    let started = sent.started ?? null;
+    // Codex 0.172 on Windows shows a long brief as "[Pasted Content N chars]" and the Enter
+    // after the paste did not submit it: the Commander sat idle with its brief unsent (plan
+    // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would.
+    if (started !== true) {
+      const working = async (): Promise<boolean> => {
+        for (let i = 0; i < SUBMIT_CHECKS; i++) {
+          await sleep(SUBMIT_CHECK_MS);
+          const t = await client.call("terminal.get", { terminal: address });
+          if (agentState(t) !== "idle") return true;
+        }
+        return false;
+      };
+      if (await working()) started = true;
+      else {
+        await ops.keys(address, ["enter"]);
+        if (await working()) {
+          started = true;
+          launched.message = { started, resubmitted: true };
+          return launched;
+        }
+      }
+    }
+    launched.message = { started };
   }
   return launched;
 }
+
+/** After a first message that started no turn: how often and how many times to look for one. */
+const SUBMIT_CHECK_MS = 1000;
+const SUBMIT_CHECKS = 5;
 
 /**
  * End the agent's program and remove its terminal, and the tunnel it was given

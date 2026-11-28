@@ -4,6 +4,11 @@
 // arrived, the agent worked in the berth and reached the ledger. A real launch costs model
 // tokens, so this runs only for the classes named in FLEET_PROOF_CLASS (a comma list), and
 // only where the class's program is installed. FLEET_PROOF_MODEL overrides the cheap model.
+// FLEET_PROOF_LOCAL_MODEL puts the Commander on a local route (oMLX) instead, with
+// FLEET_PROOF_LOCAL_SERVER (default http://127.0.0.1:8000/v1), FLEET_PROOF_LOCAL_ON (a Sector,
+// reached through the tunnel; its name is read from this machine's core) and FLEET_PROOF_LOCAL_KEY.
+// FLEET_PROOF_DESC replaces the Task's text and FLEET_PROOF_EXPECT is then text the done line
+// must hold (Perplexity: a question, and a word of its answer).
 // The same command on macOS and Windows:
 //   FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -26,8 +31,9 @@ import {
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient } from "../src/herdr/client.ts";
-import type { HcSession } from "../src/herdr/transport.ts";
+import { connectHc, type HcSession } from "../src/herdr/transport.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
+import type { LocalRoute } from "../src/local-route.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { importPlan, type Plan } from "../src/plan-store.ts";
 import { REPORT_KIND } from "../src/report.ts";
@@ -96,7 +102,9 @@ const PLAN: Plan = {
       ref: 1,
       after: [],
       priority: "normal",
-      desc: 'This is a proof run. From your current folder run exactly this one shell command: fleetctl report done "proof ready". Change no file and run nothing else.',
+      desc:
+        process.env.FLEET_PROOF_DESC ??
+        'This is a proof run. From your current folder run exactly this one shell command: fleetctl report done "proof ready". Change no file and run nothing else.',
     },
   ],
 };
@@ -113,12 +121,15 @@ describe.skipIf(classes.length === 0 || hc === undefined)(
   () => {
     let core: PrivateCore;
     let session: HcSession | undefined;
+    // This machine's own core, read for its Sectors only when a local route names one.
+    let sectors: HcSession | undefined;
     const homeBefore = process.env.FLEET_HOME;
     beforeAll(() => {
       core = startPrivateCore(hc as string);
     });
     afterAll(() => {
       session?.close();
+      sectors?.close();
       core?.stop();
       if (homeBefore === undefined) delete process.env.FLEET_HOME;
       else process.env.FLEET_HOME = homeBefore;
@@ -146,6 +157,21 @@ describe.skipIf(classes.length === 0 || hc === undefined)(
           session ??= await core.connect(60_000);
           const client = createHcClient(session);
           const cls = findShipClass(c.name);
+          const on = process.env.FLEET_PROOF_LOCAL_ON;
+          const localRoute: LocalRoute | undefined =
+            process.env.FLEET_PROOF_LOCAL_MODEL === undefined
+              ? undefined
+              : {
+                  server:
+                    process.env.FLEET_PROOF_LOCAL_SERVER ??
+                    "http://127.0.0.1:8000/v1",
+                  model: process.env.FLEET_PROOF_LOCAL_MODEL,
+                  ...(on === undefined ? {} : { on }),
+                  ...(process.env.FLEET_PROOF_LOCAL_KEY === undefined
+                    ? {}
+                    : { keyName: process.env.FLEET_PROOF_LOCAL_KEY }),
+                };
+          if (on !== undefined) sectors ??= await connectHc();
           const t0 = Date.now();
           const r = await dispatchTask(
             client,
@@ -154,10 +180,19 @@ describe.skipIf(classes.length === 0 || hc === undefined)(
               repo,
               kind: "build",
               shipClass: cls,
-              model: process.env.FLEET_PROOF_MODEL ?? cls.cheapModel,
               readyTimeoutMs: 120_000,
+              ...(localRoute === undefined
+                ? { model: process.env.FLEET_PROOF_MODEL ?? cls.cheapModel }
+                : { localRoute }),
             },
-            { home: base, ledger: { home: base, mirrorDir: null } },
+            {
+              home: base,
+              ledger: { home: base, mirrorDir: null },
+              // The Sectors are those of this machine's own core; the tunnel runs in the private one.
+              ...(sectors === undefined
+                ? {}
+                : { local: { tunnel: { sectors: createHcClient(sectors) } } }),
+            },
           );
           const launchedS = ((Date.now() - t0) / 1000).toFixed(1);
           const seen: string[] = [];
@@ -212,7 +247,12 @@ describe.skipIf(classes.length === 0 || hc === undefined)(
               // a program that was just closed may still hold the folder
             }
           }
-          expect(line).toBe("proof ready");
+          if (process.env.FLEET_PROOF_EXPECT === undefined)
+            expect(line).toBe("proof ready");
+          else
+            expect(line?.toLowerCase()).toContain(
+              process.env.FLEET_PROOF_EXPECT.toLowerCase(),
+            );
         },
         600_000,
       );

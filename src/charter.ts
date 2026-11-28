@@ -19,7 +19,14 @@ import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
 export const CHARTER_SCHEMA_VERSION = 1;
 
 /** The harnesses a Ship's agents can run on (Ship Class, plan task 44). */
-export const SHIP_CLASSES = ["claude-code", "codex", "antigravity"] as const;
+export const SHIP_CLASSES = [
+  "claude-code",
+  "codex",
+  "antigravity",
+  "opencode",
+  "gemini",
+  "perplexity",
+] as const;
 export const SHELLS = ["pwsh", "powershell", "bash", "zsh", "sh"] as const;
 /** What a rank route does when its local (oMLX) model's server does not answer. */
 export const LOCAL_DOWN_POLICIES = ["fallback", "hold"] as const;

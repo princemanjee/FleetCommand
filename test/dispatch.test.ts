@@ -583,7 +583,7 @@ describe("fleetctl dispatch (fake session)", () => {
     const r = await run([TASK, "--class", "nope"]);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain(
-      "known: claude-code, codex, antigravity",
+      "known: claude-code, codex, antigravity, opencode, gemini",
     );
   });
 

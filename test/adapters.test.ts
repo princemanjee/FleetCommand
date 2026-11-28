@@ -17,8 +17,10 @@ import {
   launchAgent,
   listAgents,
   PROMPT_SETTLE_MS,
+  RUN_SETTLE_MS,
   SHIP_CLASSES,
   type ShipClass,
+  unwrapNpmShim,
 } from "../src/adapters.ts";
 import { runAgentCommand } from "../src/agent-cli.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -76,6 +78,9 @@ describe("the class table", () => {
       "claude-code",
       "codex",
       "antigravity",
+      "opencode",
+      "gemini",
+      "perplexity",
     ]);
     for (const c of SHIP_CLASSES) {
       expect(c.program).toBeTruthy();
@@ -86,8 +91,8 @@ describe("the class table", () => {
   });
 
   test("an unknown class names the known ones", () => {
-    expect(() => findShipClass("gemini")).toThrow(
-      /claude-code, codex, antigravity/,
+    expect(() => findShipClass("nope")).toThrow(
+      /claude-code, codex, antigravity, opencode, gemini/,
     );
   });
 
@@ -434,7 +439,7 @@ describe("fleetctl agent (fake session)", () => {
     expect((await run([], [term()])).code).toBe(1);
     expect((await run(["ls", "--nope"], [term()])).code).toBe(1);
     expect((await run(["ls", "extra"], [term()])).code).toBe(1);
-    const unknown = await run(["launch", "gemini"], [term()]);
+    const unknown = await run(["launch", "nope"], [term()]);
     expect(unknown.code).toBe(1);
     expect(unknown.err.join("\n")).toContain("unknown_class");
   });
@@ -615,6 +620,9 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
       "claude-code",
       "codex",
       "antigravity",
+      "opencode",
+      "gemini",
+      "perplexity",
     ]);
     expect(agy().program).toBe("agy");
     expect(agy().cheapModel).toBe("gemini-3.8-flash-medium");
@@ -783,5 +791,262 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       },
     ).catch((x: unknown) => x);
     expect((e as AdapterError).kind).toBe("not_ready");
+  });
+});
+
+describe("the opencode class (plan task P8.SS1.SH1.T50)", () => {
+  const oc = () => findShipClass("opencode");
+  const present = { which: () => "/bin/opencode" };
+
+  test("runs the brief with opencode run: model flag, then the brief as the last argument", async () => {
+    const { client, calls } = scripted([term()]);
+    let t = 0;
+    const r = await launchAgent(
+      client,
+      oc(),
+      { cwd: "/work", model: "opencode/big-pickle", message: "the brief" },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 1000;
+          return t;
+        },
+        ...present,
+      },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual([
+      "opencode",
+      "run",
+      "--standalone",
+      "--auto",
+      "--model",
+      "opencode/big-pickle",
+      "the brief",
+    ]);
+    expect(calls.some((c) => c.method === "terminal.send")).toBe(false);
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("it reports no status, so running past the settle time is launched", async () => {
+    const { client } = scripted([term()]);
+    let t = 0;
+    const r = await launchAgent(
+      client,
+      oc(),
+      { message: "x", readyTimeoutMs: 60_000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 500;
+          return t;
+        },
+        ...present,
+      },
+    );
+    expect(r.class).toBe("opencode");
+    expect(t).toBeGreaterThanOrEqual(RUN_SETTLE_MS);
+  });
+
+  test("a brief already done (ended with exit code 0) is launched; a failed run is not", async () => {
+    const ok = scripted([term({ state: "finished", exit_code: 0 })]);
+    const r = await launchAgent(
+      ok.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    );
+    expect(r.class).toBe("opencode");
+    const bad = scripted([term({ state: "finished", exit_code: 1 })]);
+    const e = await launchAgent(
+      bad.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("exited");
+  });
+
+  test("a missing opencode program is a blocked launch, and at most 5 run at once", async () => {
+    const none = scripted([term()]);
+    const e = await launchAgent(
+      none.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, which: () => null },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("blocked");
+    const live = Array.from({ length: 5 }, (_, i) =>
+      term({ address: `o${i}`, labels: { [CLASS_LABEL]: "opencode" } }),
+    );
+    const full = scripted(live);
+    const f = await launchAgent(
+      full.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((f as AdapterError).message).toMatch(/at most 5 OpenCode workers/);
+  });
+});
+
+describe("a first message that starts no turn (plan task P8.SS1.SH1.T50)", () => {
+  test("Enter is pressed once more and the launch says so", async () => {
+    const idle = term({ status: { state: "idle" } });
+    const working = term({ status: { state: "working" } });
+    const calls: { method: string; params: Record<string, unknown> }[] = [];
+    let entered = false;
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        calls.push({ method, params });
+        if (method === "terminal.run") return term({ address: "t9" });
+        if (method === "terminal.get") return entered ? working : idle;
+        if (method === "terminal.send") return { started: false, turn: 0 };
+        if (method === "terminal.keys") {
+          entered = true;
+          return {};
+        }
+        return {};
+      }) as never,
+    };
+    const r = await launchAgent(
+      client,
+      findShipClass("codex"),
+      { message: "a long brief" },
+      noSleep,
+    );
+    expect(
+      calls
+        .filter((c) => c.method === "terminal.keys")
+        .map((c) => c.params.keys),
+    ).toEqual([["enter"]]);
+    expect(r.message).toEqual({ started: true, resubmitted: true });
+  });
+
+  test("a message that started a turn gets no extra key", async () => {
+    const { client, calls } = scripted([term({ status: { state: "idle" } })]);
+    await launchAgent(
+      client,
+      findShipClass("codex"),
+      { message: "brief" },
+      noSleep,
+    );
+    expect(calls.some((c) => c.method === "terminal.keys")).toBe(false);
+  });
+});
+
+describe("the gemini class (plan task P8.SS1.SH1.T50)", () => {
+  const gem = () => findShipClass("gemini");
+  const present = { which: () => "/bin/gemini" };
+
+  test("the brief goes after -i, with yolo approvals and the berth trusted for the session", async () => {
+    const { client, calls } = scripted([
+      term({ status: { state: "working" } }),
+    ]);
+    const r = await launchAgent(
+      client,
+      gem(),
+      { model: "gemini-2.5-flash", message: "the brief" },
+      { ...noSleep, ...present },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual([
+      "gemini",
+      "--approval-mode",
+      "yolo",
+      "--skip-trust",
+      "--model",
+      "gemini-2.5-flash",
+      "-i",
+      "the brief",
+    ]);
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("the refused Google sign-in is a blocked launch, never retried on another class", async () => {
+    const { client, calls } = scripted(
+      [term(), term()],
+      [
+        "How would you like to authenticate for this project?\nFailed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals.",
+      ],
+    );
+    const e = await launchAgent(
+      client,
+      gem(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("blocked");
+    expect(calls.map((c) => c.method)).toContain("terminal.kill");
+  });
+});
+
+describe("a Windows npm shim (plan task P8.SS1.SH1.T50)", () => {
+  const SCRIPT_SHIM = [
+    "@ECHO off",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js" %*',
+  ].join("\r\n");
+  const EXE_SHIM = [
+    "@ECHO off",
+    '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*',
+  ].join("\r\n");
+
+  test("a script shim becomes node and the script; an exe shim becomes the exe", () => {
+    expect(
+      unwrapNpmShim(
+        "C:\\npm\\gemini.cmd",
+        () => SCRIPT_SHIM,
+        () => false,
+      ),
+    ).toEqual([
+      "node",
+      "C:\\npm\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js",
+    ]);
+    expect(unwrapNpmShim("C:\\npm\\opencode.CMD", () => EXE_SHIM)).toEqual([
+      "C:\\npm\\node_modules\\opencode-ai\\bin\\opencode.exe",
+    ]);
+    expect(unwrapNpmShim("C:\\bin\\agy.exe", () => EXE_SHIM)).toBeNull();
+  });
+
+  test("on Windows a brief in the argument list goes to the program the shim runs", async () => {
+    const { client, calls } = scripted([
+      term({ status: { state: "working" } }),
+    ]);
+    await launchAgent(
+      client,
+      findShipClass("gemini"),
+      { message: "line one\nline two" },
+      {
+        ...noSleep,
+        which: () => "C:\\npm\\gemini.cmd",
+        platform: "win32",
+        unwrapShim: () => ["node", "C:\\npm\\gemini.js"],
+      },
+    );
+    const argv = calls.find((c) => c.method === "terminal.run")?.params
+      .argv as string[];
+    expect(argv.slice(0, 2)).toEqual(["node", "C:\\npm\\gemini.js"]);
+    expect(argv.at(-1)).toBe("line one\nline two");
+  });
+});
+
+describe("Perplexity in Chrome (plan task P8.SS1.SH1.T50)", () => {
+  test("Claude Code with Claude in Chrome gets the route before the brief", async () => {
+    const { client, calls } = scripted([term({ status: { state: "idle" } })]);
+    await launchAgent(
+      client,
+      findShipClass("perplexity"),
+      { message: "What is the latest Bun?" },
+      { ...noSleep, which: () => "claude" },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual(["claude", "--chrome"]);
+    const send = calls.find((c) => c.method === "terminal.send");
+    const text = send?.params.text as string;
+    expect(text).toContain("https://www.perplexity.ai/search?q=");
+    expect(text).toContain("fleetctl report done");
+    expect(text.endsWith("What is the latest Bun?")).toBe(true);
+    expect(text.toLowerCase()).not.toContain("api key");
   });
 });

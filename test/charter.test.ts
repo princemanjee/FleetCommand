@@ -107,8 +107,8 @@ describe("errors name the bad key and what was expected", () => {
     ],
     [
       "an unknown ship class",
-      'schema_version = 1\n[ship]\ndefault_class = "gemini"\n',
-      'ship.default_class: expected one of "claude-code", "codex", "antigravity", got "gemini"',
+      'schema_version = 1\n[ship]\ndefault_class = "nope"\n',
+      'ship.default_class: expected one of "claude-code", "codex", "antigravity", "opencode", "gemini", "perplexity", got "nope"',
     ],
     [
       "an unknown shell",
