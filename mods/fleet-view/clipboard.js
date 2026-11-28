@@ -6,12 +6,13 @@ import { h_flex, v_flex } from "gpui-base";
 import { readTextFile, writeTextFile } from "herdr";
 import { DEMO_CLIPS } from "./demo.js";
 import { relTime, emptyLine, trackHover, hovered, kbd } from "./ide.js";
-import { demo, fleetHome, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
+import { demo, fleetHome, primeFleetHome, button, iconButton, card, grid, toast, fmtDate, iconEl } from "./lib.js";
 
 const file = () => `${fleetHome()}/clipboard.json`;
 
 export async function loadClips(real = false) {
   if (demo() && !real) return { text: null, items: DEMO_CLIPS };
+  await primeFleetHome();
   const text = await readTextFile(file()).catch(() => null);
   try { return { text, items: text ? JSON.parse(text.replace(/^﻿/, "")).items ?? [] : [] }; } catch { return { text, items: [] }; }
 }

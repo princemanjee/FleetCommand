@@ -28,6 +28,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
@@ -87,6 +88,8 @@ const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
 /** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
 export const MONITOR_EVERY_MS = 60_000;
+/** How often registered spacedocks are scanned for stray clones (reads disk only, no git starts). */
+export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
 
 export interface WatcherPaths {
   dir: string;
@@ -244,6 +247,8 @@ export interface WatchOptions {
   verifyMs?: number | null;
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
+  /** How often registered spacedocks are scanned for stray clones (no git starts); `null` never. Default 5 min (CLONE_SCAN_EVERY_MS). */
+  clonesMs?: number | null;
   /** How often the inference providers are checked and a change written to provider-health.jsonl; `null` never. Default 60 s. */
   providerMs?: number | null;
   /** How often StarFleet Command is checked and its Ships held or resumed (no model); `null` never. Default 10 s. */
@@ -518,6 +523,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastChatPoll = 0;
   let lastVerify = 0;
   let lastMonitor = 0;
+  let lastClones = 0;
   let lastProviders = 0;
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
@@ -614,6 +620,25 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               `vice admiral ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
             ),
           );
+      }
+      // Stray clones: refresh strays.json in the fleet home so the screens always see duplicate
+      // clones on this machine without running a scan on every spacedock listing. Reads .git/config
+      // from disk (no git starts) and never removes a clone.
+      if (
+        o.clonesMs !== null &&
+        Date.now() - lastClones >= (o.clonesMs ?? CLONE_SCAN_EVERY_MS)
+      ) {
+        lastClones = Date.now();
+        try {
+          const found = scanAllSpacedockStrays({ fleetHome: o.fleetHome });
+          for (const entry of found)
+            if (entry.strays.length > 0)
+              o.log?.(
+                `stray clones of ${entry.name} (registered ${entry.path}): ${entry.strays.join(", ")}`,
+              );
+        } catch (e) {
+          o.log?.(`clones: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
       // A provider that stops answering (the Mac or the server is off) is written down once.
       if (

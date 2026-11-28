@@ -6,9 +6,9 @@
 // `fleetctl spacedock ls --json`. View kind: { kind: "topology" } (shared "mp.view").
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, run } from "herdr";
+import { agents } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -42,15 +42,18 @@ const S = (globalThis.__fvTopology ??= { at: 0, loading: 0, fleets: [], error: n
 // One line of text for a fleet's counts: the figures a shot is read for.
 export const countsLine = (c) => `${c.spacedocks} spacedocks · ${c.ships} ships · ${c.captains} captains · ${c.commanders} commanders · ${c.fighters} fighters`;
 
-// Flat rows of the tree: { kind, depth, text, color?, address?, verify?, key }.
+// Flat rows of the tree: { kind, depth, text, color?, address?, name?, fleet?, verify?, key }.
 export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
-    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: isLocalFleet(f.name) ? "This fleet" : f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
     for (const d of arr(f.spacedocks)) {
-      rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note: d.exists ? "" : "missing" });
+      const strays = arr(d.strays).filter(Boolean);
+      const strayNote = strays.length ? `${strays.length} stray clone${strays.length === 1 ? "" : "s"}: ${strays.join(", ")}` : "";
+      const note = [d.exists ? "" : "missing", strayNote].filter(Boolean).join(" · ");
+      rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note, stray: strays.length > 0 });
       const agent = (a, depth, role) => rows.push({
-        kind: "agent", depth, key: `a:${a.address}`, address: a.address, fleet: f.name, color: stateColor(a.state),
+        kind: "agent", depth, key: `a:${f.name}:${a.address}`, address: a.address, name: a.name ?? a.address, fleet: f.name, color: stateColor(a.state),
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
       });
       for (const s of arr(d.ships)) {
@@ -81,6 +84,19 @@ async function refresh(cx) {
   if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = r.json.fleets; S.error = null; }
   else S.error = r.error?.message ?? r.err ?? "fleetctl topology failed";
   cx.notify();
+}
+
+// Opens a topology agent's terminal: local agents focus and switch the center to Terminals (or peek if
+// only in hc); remote agents open a read-only peek using their `<fleet>/<address>` address.
+export function openTopologyAgent(r) {
+  const name = r.name ?? r.address;
+  if (isLocalFleet(r.fleet)) {
+    let inWin = null;
+    try { inWin = arr(agents()).find((a) => a.address === r.address) ?? null; } catch {}
+    return showAgentTerminal(null, name, inWin ?? { address: r.address });
+  }
+  const addr = String(r.address).includes("/") ? r.address : `${r.fleet}/${r.address}`;
+  return showAgentTerminal(null, name, { address: addr, remote: true, machine: r.fleet });
 }
 
 export function topologyView(ws, t, cx) {
@@ -117,12 +133,10 @@ export function topologyView(ws, t, cx) {
           .child(r.verify.label),
       );
     }
-    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : t.dim).child(r.note));
+    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : r.stray ? WARN : t.dim).child(r.note));
     if (r.kind === "agent") {
       row.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx2) => {
-        // A terminal is focused in the fleet that owns it: only this fleet's terminals are in this window's core.
-        if (!isLocalFleet(r.fleet)) { toast("Fleet topology", `${r.address} belongs to fleet ${r.fleet}; focus it in that Sector's own window`, "warning"); cx2.notify(); return; }
-        try { run("pane.focus", { terminal: r.address }); } catch (e) { toast("Fleet topology", `Could not focus ${r.address}`, "error"); }
+        try { openTopologyAgent(r); } catch (_e) { toast("Fleet topology", `Could not open ${r.address}`, "error"); }
         cx2.notify();
       });
     }

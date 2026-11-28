@@ -54,3 +54,58 @@ export function copyNote(slug, groups) {
   }
   return null;
 }
+
+export const STRAY_REMOVE_NOTE = "Nothing was removed. Removing a stray clone needs your word each time.";
+
+// Duplicate clones of one registered spacedock on the same machine (P1.SS2.SH1.T9):
+// returns null when there are no strays, otherwise which copy is registered and which are strays.
+export function straySummary(project) {
+  const strays = Array.isArray(project?.strays) ? project.strays.filter((s) => typeof s === "string" && s.trim() !== "") : [];
+  if (!strays.length) return null;
+  const count = strays.length;
+  const machine = project.fleetLabel || project.fleetName || (project.local !== false ? "this machine" : String(project.fleet ?? "this machine"));
+  const registered = String(project.path || project.portable || "");
+  const badge = count === 1 ? "1 stray clone" : `${count} stray clones`;
+  const tip = `Registered: ${registered} · ${badge} on ${machine}: ${strays.join(", ")} · ${STRAY_REMOVE_NOTE}`;
+  return { count, registered, strays, machine, badge, tip, notice: STRAY_REMOVE_NOTE };
+}
+
+// Every non-loose registered spacedock that has stray clones on its machine (for Dashboard / summary banners).
+export function projectsWithStrays(projects) {
+  const out = [];
+  for (const p of projects ?? []) {
+    if (!p || p.loose) continue;
+    const s = straySummary(p);
+    if (s) out.push({ slug: p.slug, name: p.name, fleet: p.fleet, ...s });
+  }
+  return out;
+}
+
+// Sidebar right-hand status for one spacedock row: stray clones are always flagged (never hidden by
+// multi-machine copy notes, working status, or waiting badges) and the tooltip names both the
+// registered copy and every stray clone.
+export function sidebarProjectRight(project, copy, { needN = 0, offline = false, working = 0, colors = {} } = {}) {
+  const stray = straySummary(project);
+  const tip = [
+    project.name,
+    project.fleetLabel,
+    copy?.tip,
+    stray?.tip,
+    project.portable || project.path,
+    project.missing ? "missing folder" : null,
+    offline ? "a machine is offline" : null,
+    working ? `${working} working` : null,
+  ].filter(Boolean).join(" · ");
+  if (needN) {
+    return {
+      badge: needN,
+      ...(stray ? { dot: colors.WARN } : {}),
+      tip: [`${needN} waiting for you · Ctrl+J`, stray?.tip].filter(Boolean).join(" · "),
+    };
+  }
+  return {
+    dot: project.missing ? colors.WARN : offline ? colors.BAD : stray ? colors.WARN : working ? colors.OK : null,
+    text: project.missing ? "missing" : stray ? (copy?.holdsWork ? `${stray.badge} · has the work` : stray.badge) : copy?.text ?? null,
+    tip,
+  };
+}
