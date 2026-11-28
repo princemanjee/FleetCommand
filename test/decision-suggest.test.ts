@@ -1,13 +1,12 @@
 // Ticket 37b: a cheap model suggests options for a decision that has none.
 // A fake OpenAI-compatible server stands in for oMLX; nothing real is reached.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   ensureOptions,
-  FREE_MODEL,
   parseSuggested,
   suggestOptions,
 } from "../src/decision-options.ts";
@@ -111,21 +110,26 @@ describe("parseSuggested", () => {
 });
 
 describe("suggestOptions", () => {
-  test("uses the free model on the oMLX provider with the key", async () => {
+  test("asks the first model the oMLX server lists, with the key (P8.SS1.SH1.T57)", async () => {
     reply = GOOD;
     seen.length = 0;
-    listed = ["other", FREE_MODEL];
+    listed = ["served-now", "another"];
     const o = await suggestOptions("Ship or wait?", deps());
     expect(o?.length).toBe(3);
-    expect(seen[0]).toEqual({ model: FREE_MODEL, auth: "Bearer secret-1" });
+    expect(seen[0]).toEqual({ model: "served-now", auth: "Bearer secret-1" });
     listed = ["other"];
   });
-  test("asks the model oMLX lists when it no longer serves the named free model (P8.SS1.SH1.T52)", async () => {
+  test("names no model in code: whatever the server lists is what is asked", async () => {
     reply = GOOD;
     seen.length = 0;
     listed = ["other"];
     expect((await suggestOptions("Ship or wait?", deps()))?.length).toBe(3);
     expect(seen.map((x) => x.model)).toEqual(["other"]);
+    const src = readFileSync(
+      join(import.meta.dir, "..", "src", "decision-options.ts"),
+      "utf8",
+    );
+    expect(src).not.toMatch(/Huihui|FREE_MODEL/);
   });
   test("returns null when the model gives junk or errors", async () => {
     reply = "I cannot";

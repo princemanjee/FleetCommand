@@ -107,12 +107,11 @@ export function recommendedReasons(options: DecisionOption[]): string {
 }
 
 // Ticket 37b: a decision that arrives with no options (or fewer than two) gets 2 to 4
-// suggested ones from a cheap model. The free route comes first (the oMLX provider's
-// Huihui model, over the OpenAI chat API); then each other configured provider's first
-// listed model. If nothing answers, the options stay empty and only write-my-own shows.
-// FleetCommand never pays: only providers in providers.json are used.
-
-export const FREE_MODEL = "Huihui-GLM-4.7-Flash-abliterated-mlx-4bit";
+// suggested ones from a cheap model. The free route comes first (the oMLX provider, over the
+// OpenAI chat API); then each other configured provider. Each is asked with the first model its
+// server's /models lists right now: no model is named in code (P8.SS1.SH1.T57), so one the
+// server dropped is never asked for. If nothing answers, the options stay empty and only
+// write-my-own shows. FleetCommand never pays: only providers in providers.json are used.
 
 export interface SuggestDeps extends FleetHomeOptions {
   secrets?: SecretOptions;
@@ -218,8 +217,7 @@ export async function suggestOptions(
   const ordered = free
     ? [free, ...providers.filter((p) => p !== free)]
     : providers;
-  // Each provider's listed models (P8.SS1.SH1.T52: the free route's named model is used only while oMLX still
-  // serves it; otherwise the model it does list), so a model the server dropped is never asked by name.
+  // Each provider's models as its server lists them now; the first one is asked.
   for (const p of ordered) {
     const st = await probeProvider(p, {
       secrets: d.secrets ?? d,
@@ -228,8 +226,7 @@ export async function suggestOptions(
       exec: d.exec,
       localSector: d.localSector,
     }).catch(() => ({ models: [] as string[] }));
-    const model =
-      p === free && st.models.includes(FREE_MODEL) ? FREE_MODEL : st.models[0];
+    const model = st.models[0];
     if (!model) continue;
     const r = await ask(p, model, prompt, d);
     if (r) return r;
