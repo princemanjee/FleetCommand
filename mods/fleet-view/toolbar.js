@@ -11,6 +11,7 @@ import {
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
   terminalButton, activeSpace, engineHas, leadTerminal, openSettings, } from "./lib.js";
 import { openForm } from "./form.js";
+import { bugsHeader } from "./bugsview.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
 // ------------------------------------------------------------ collapsing panels
@@ -49,6 +50,7 @@ export const MODES = {
   mailbox: { left: "rail", right: "hidden" },
   tokens: { left: "rail", right: "hidden" },
   map: { left: "rail", right: "hidden" },
+  bugs: { left: "rail", right: "hidden" },
   topology: { left: "rail", right: "hidden" },
   "tasks-page": { left: "rail", right: "hidden" },
   clipboard: { left: "rail", right: "hidden" },
@@ -65,6 +67,7 @@ export function modeOf(v) {
     case "vm": case "machines": return "vms";
     case "secrets": return "tokens";
     case "map": return "map";
+    case "bugs": return "bugs";
     case "topology": return "topology";
     case "tasks-page": return "tasks-page";
     case "mailbox": case "clipboard": case "settings": case "artifacts": case "decisions": case "shipslog": return v.kind;
@@ -482,6 +485,7 @@ export class Header {
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
     if (v.kind === "tasks-page") return this.frame(t, crumbs(["Tasks"]), null, seg, null);
+    if (v.kind === "bugs") return this.frame(t, crumbs(["Bugs"]), act("mp-h-bug", "plus", "Report a bug", () => openForm("bug-report", {})), seg, bugsHeader().sub);
     if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, shared("mp.mapSub") ?? null);
     if (v.kind === "spend") return this.frame(t, crumbs(["Spend"]), null, seg, "StarFleet Command usage");
     return this.frame(t, crumbs(["Tokens & Access"]), act("mp-h-secret", "plus", "Add secret", () => openForm("secret-add", {})), seg, `${this.secrets.length} secret${this.secrets.length === 1 ? "" : "s"}`);
