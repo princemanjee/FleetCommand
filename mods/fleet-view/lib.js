@@ -2649,6 +2649,61 @@ export function screenContext(v = view(), over = null) {
 // The message the First Mate receives: the screen line, then what the owner typed.
 export const firstMateMessage = (context, text) => `${context}
 ${text}`;
+// The First Mate's answer to one line sent from the chat, read from its terminal (`hc read`): the last thing it wrote
+// in words (not a tool call or its output) after the prompt that starts with `context`, the screen line the chat put
+// in front of the message. Claude Code marks what it writes with "●" (Windows) or "⏺" (macOS) and a prompt with "❯".
+// { text, done }: done once a later prompt follows the answer (its turn is over); text null while there is none yet.
+// P1.SS2.SH1.T6: the First Mate's replies showed only in its terminal, so the conversation in the chat had one side.
+const BULLET = /^[●⏺] /;
+const TOOL_CALL = /^[●⏺] [\w.-]+\(|\(ctrl\+o to expand\)/;
+const COLLAPSED = /^ {2}(?:Ran|Read|Searched|Listed|Wrote|Updated|Edited|Fetched|Called|Waited|Found|Created)\b/;
+const RULE = /^─{10,}/;
+export function firstMateReply(screen, context) {
+  const rows = String(screen ?? "").replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\s+$/u, ""));
+  const ctx = String(context ?? "").trim();
+  let at = -1;
+  for (let i = rows.length - 1; i >= 0; i--) if (/^[❯>] /.test(rows[i]) && rows[i].slice(2).trim() === ctx) { at = i; break; }
+  if (at < 0) return { text: null, done: false };
+  let last = null, cur = null, done = false;
+  const close = () => { if (cur) { while (cur.length && !cur[cur.length - 1].trim()) cur.pop(); if (cur.length) last = cur; } cur = null; };
+  for (let i = at + 1; i < rows.length; i++) {
+    const l = rows[i];
+    if (RULE.test(l)) break; // the input box: the turn is still open (or nothing came after it)
+    if (/^[❯>] \S/.test(l)) { done = true; break; } // a later prompt: this turn is over
+    if (BULLET.test(l)) { close(); if (!TOOL_CALL.test(l)) cur = [l.slice(2)]; continue; }
+    if (!cur) continue;
+    if (l === "") { cur.push(""); continue; }
+    if (!l.startsWith("  ") || l.startsWith("  ⎿") || COLLAPSED.test(l)) { close(); continue; }
+    cur.push(l.slice(2));
+  }
+  close();
+  return { text: last ? last.join("\n").replace(/\n{3,}/g, "\n\n").trim() : null, done };
+}
+// Waits for that answer (every 3 s, up to 30 min) and hands it to `onReply` once. Read when the First Mate's turn
+// is over: while it works `hc read` gives only its screen, so the answer is taken then only when a later prompt
+// shows it ended. `alive()` false stops it.
+export function watchFirstMateReply(cx, f, context, onReply, o = {}) {
+  const every = o.every ?? 3000, until = Date.now() + (o.forMs ?? 30 * 60 * 1000);
+  let busy = false, over = false;
+  const task = repeat(cx, every, (cx) => {
+    if (over || busy) return;
+    if (Date.now() > until) { over = true; try { task?.cancel(); } catch {} return; }
+    busy = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await hc(["read", "--json", "--lines", "3000", f.address]);
+        if (r.code === 0) {
+          const j = JSON.parse(r.stdout || "{}");
+          const idle = j.why !== "working";
+          const got = firstMateReply(j.text, context);
+          if (got.text && (got.done || idle)) { over = true; try { task?.cancel(); } catch {} onReply(got.text, cx); }
+        }
+      } catch {}
+      busy = false;
+    });
+  }, () => !over && (!o.alive || o.alive()));
+  return task;
+}
 // The header's First Mate button: open the conversation with that First Mate. The chat panel opens (its terminal is
 // one click away: right-click the button, or the terminal button on the chat's pill) and every message carries the
 // screen the owner is on when it is sent; `context` here is the screen of the press, shown until the first send.
