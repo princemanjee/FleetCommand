@@ -2207,9 +2207,10 @@ export function logLocalChat(slug, ev) {
 // A line to a First Mate shows in the chat the moment it is sent, marked `wait` until hc send returns
 // (P1.SS2.SH1.T19: hc send to a First Mate in its turn was held until the turn ended, about 20 minutes once, and the
 // chat showed nothing, so the owner sent it again and it arrived twice). The same line still waiting is not sent again.
-export function waitingLine(key, text) {
+// A line typed while the First Mate was working sits in its harness's queue: it still waits while `busy`.
+export function waitingLine(key, text, busy = false) {
   const want = String(text ?? "").trim();
-  return arr(LOCAL_CHAT[key]).find((e) => e.from === "ty" && e.wait && String(e.text ?? "").trim() === want) ?? null;
+  return arr(LOCAL_CHAT[key]).find((e) => e.from === "ty" && (e.wait || (e.queued && busy)) && String(e.text ?? "").trim() === want) ?? null;
 }
 // Its terminal is in a turn now (the fleet-wide list, else the core's own list): what is typed waits for that turn.
 export function firstMateBusy(address) {
@@ -2222,13 +2223,13 @@ export function firstMateBusy(address) {
   return false;
 }
 // The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
-export function sentLineState(e, now = Date.now()) {
+export function sentLineState(e, now = Date.now(), busy = true) {
   if (e?.failed) return { kind: "failed", text: `Not delivered: ${e.failed}` };
   if (e?.wait) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
   }
-  if (e?.delivered) return { kind: "delivered", text: e.queued ? "Delivered · in its queue until the step it is on ends" : "Delivered" };
+  if (e?.delivered) return { kind: "delivered", text: e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered" };
   return null;
 }
 // What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
