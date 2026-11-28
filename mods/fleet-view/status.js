@@ -27,9 +27,15 @@ const VM_PROBE = [
   "echo up $(cut -d. -f1 /proc/uptime)",
 ].join("; ");
 
+export const MAC_NET = "netstat -ibn | awk '$1 !~ /^lo/ && $3 ~ /^<Link/ {i += $(NF-4); o += $(NF-1)} END {print \"net\", i+0, o+0}'";
 const MAC_PROBE = [
-  "echo cpu 0 0 0 0; echo net 0 0; echo net 0 0",
+  // The bytes in and out of every interface but loopback, before and after top's one-second sample (P8.SS1.SH1.T48:
+  // the probe printed "net 0 0" twice, so the Mac's Network tile always read 0 B/s). netstat leaves the Address
+  // column empty on some interfaces, so the byte columns are counted from the end of the line.
+  "echo cpu 0 0 0 0",
+  MAC_NET,
   "top -l 2 -n 0 -s 1 | awk '/CPU usage/ {u=$3; s=$5; i=$7} END {print \"cpu\", int(u*100), 0, int(s*100), int(i*100)}'",
+  MAC_NET,
   "echo MemTotal: $(( $(sysctl -n hw.memsize) / 1024 ))",
   "vm_stat | awk '/page size of/ {ps=$8} /Pages free/ {f=$3} /Pages inactive/ {n=$3} /Pages speculative/ {sp=$3} /Pages purgeable/ {pu=$3} END {print \"MemAvailable:\", int((f+n+sp+pu)*ps/1024)}'",
   "df -Pk /System/Volumes/Data 2>/dev/null | tail -1 | awk '{print \"disk\", $2, $3, $4}'",
