@@ -92,6 +92,26 @@ export function listSectors(client: HcClient): Promise<MachineListResult> {
   return client.call("machine.list", {});
 }
 
+/**
+ * The ssh host that reaches a Sector, as fleetctl's own ssh calls (the Memory Alpha forward) and
+ * herdr-core's transport do: the Sector's name when the ssh config has a `Host` block of that
+ * name, so its HostName, User, HostKeyAlias and BatchMode apply; else the target herdr-core
+ * recorded. A recorded `user@name.local` target skips that block and fails wherever mDNS does.
+ */
+export function sectorSshHost(
+  m: { name: string; target: string },
+  sshConfig: string = defaultSshConfig(),
+): string {
+  let hosts: SshHost[] = [];
+  try {
+    hosts = readSshConfig(sshConfig);
+  } catch {
+    return m.target;
+  }
+  const name = m.name.toLowerCase();
+  return hosts.some((h) => h.name.toLowerCase() === name) ? m.name : m.target;
+}
+
 export interface ExecOptions extends SectorTarget {
   /** Seconds before the program is ended (core default 60, at most 600). */
   timeout?: number | null;
