@@ -2,7 +2,11 @@
 // `fleetctl --fleet <sector>` against a fake core whose Sectors answer for their
 // own fleetctl; the live test asks a private core (never the default session).
 // The same command on macOS and Windows: bun test test/fleets.test.ts
+
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import {
   extractFleetFlag,
@@ -11,6 +15,7 @@ import {
 } from "../src/fleets.ts";
 import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
+import { hcRemote } from "../src/screen-fleet.ts";
 import { getVersion } from "../src/version.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
 
@@ -265,6 +270,58 @@ describe("fleet ls against a private core", () => {
       expect(listing.unreachable).toEqual([]);
     } finally {
       pc.stop();
+    }
+  });
+});
+
+describe("another fleet's output reaches a pipe whole (P1.SS2.SH1.T11)", () => {
+  // process.stdout.write into a pipe is asynchronous in Bun; process.exit cut the PC's 172 KB
+  // `shipslog --json` at 131072 bytes and the Ship's Log could not parse it.
+  // Through a shell pipe, as the screens and `| wc -c` read it (a direct reader drains too fast to show it).
+  test.skipIf(process.platform === "win32")(
+    "writeStdout has written everything before the process exits",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "fleet-pipe-"));
+      const sector = new URL("../src/sector.ts", import.meta.url).pathname;
+      const script = join(dir, "w.ts");
+      writeFileSync(
+        script,
+        `import { writeStdout } from ${JSON.stringify(sector)};
+await writeStdout(new TextEncoder().encode("x".repeat(300000)));
+process.exit(0);
+`,
+      );
+      const r = Bun.spawnSync([
+        "sh",
+        "-c",
+        `"${process.execPath}" "${script}" | wc -c`,
+      ]);
+      rmSync(dir, { recursive: true, force: true });
+      expect(Number(r.stdout.toString().trim())).toBe(300000);
+    },
+  );
+});
+
+describe("the screens' fleet data commands a fleet on the same release (P1.SS2.SH1.T11)", () => {
+  // The Mac was upgraded to another build than the PC; `screen fleet` refused the PC
+  // ("runs fleetctl 0.1.0 (2fc6c4f …), this is 0.1.0 (e8b0c4c …)") while `--fleet` commanded it,
+  // so the window listed none of the PC's spacedocks.
+  test("another build of the same release answers; another release is refused", async () => {
+    const release = V.split(" ")[0] as string;
+    const c = core([
+      { name: "pc", version: `${release} (abc1234 2026-11-20)`, stdout: "[]" },
+      { name: "old", version: "0.0.1", stdout: "[]" },
+    ]);
+    const remote = hcRemote({ connect: c.connect, version: V });
+    try {
+      const ok = await remote.run("pc", ["spacedock", "ls", "--json"]);
+      expect(ok.code).toBe(0);
+      expect(ok.stdout).toBe("[]");
+      const old = await remote.run("old", ["spacedock", "ls", "--json"]);
+      expect(old.code).toBe(1);
+      expect(old.stderr).toContain("refusing to command");
+    } finally {
+      remote.close();
     }
   });
 });

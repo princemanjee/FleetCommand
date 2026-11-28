@@ -192,14 +192,28 @@ describe("fleet-view: the Ship's Log fits the window (task P8.SS1.SH1.T36)", () 
     expect(sl).toContain('scrollY("mp-sl-tree"');
     expect(sl).toContain('scrollY("mp-sl-lines"');
     expect(sl).toContain("track_scroll(S.scroll)");
-    // The reply row is after the scrolling lines, not inside them.
-    expect(sl.indexOf('id("mp-sl-in")')).toBeGreaterThan(
+    // The reply row is above the scrolling lines, not inside them (newest first, P1.SS2.SH1.T11).
+    expect(sl.indexOf('id("mp-sl-in")')).toBeLessThan(
       sl.indexOf('scrollY("mp-sl-lines"'),
     );
-    // Scrolled to the newest line from a timer, never during render.
+    // Scrolled to the newest line, the first, from a timer, never during render.
     expect(sl).toMatch(
-      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(last\)/,
+      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(0\)/,
     );
+  });
+});
+
+describe("fleet-view: the Ship's Log shows the newest line first (P1.SS2.SH1.T11)", () => {
+  it("reverses the conversation it draws", () => {
+    const sl = src("shipslog.js");
+    const col = sl.slice(
+      sl.indexOf("function conversationColumn"),
+      sl.indexOf("export function shipslogView"),
+    );
+    expect(col).toContain(
+      "conversation(S.log, S.selected).slice(-SHOW).reverse()",
+    );
+    expect(col).toContain("newest first");
   });
 });
 
@@ -214,5 +228,16 @@ describe("fleet-view: the Ship's Log reply field takes the click (task P8.SS1.SH
     expect(field).toContain(
       '.on_mouse_down("left", (_e, cx) => cx.stop_propagation())',
     );
+  });
+});
+
+describe("fleet-view: the chain-of-command rows fit their two lines (P1.SS2.SH1.T11)", () => {
+  // A name and its rank in a 28 px dense row: each rank line ran into the next row's name.
+  it("each tree row is the tall row, made for two lines of text", () => {
+    const sl = src("shipslog.js");
+    const at = sl.indexOf("mp-sl-n-");
+    const row = sl.slice(at, sl.indexOf(".on_click", at));
+    expect(row).toContain(".h(T.h.rowTall)");
+    expect(row).not.toContain("rowDense");
   });
 });

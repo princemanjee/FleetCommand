@@ -189,11 +189,13 @@ const optionDetail = (o) => ({ text: String(o.text ?? ""), recommended: Boolean(
 const EVERY = 15000;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
 const normPath = (s) => String(s ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-const shortKey = (k) => {
+// A decision's id at the row's left: its task's last part and its number ("T34·D1"). The number alone read
+// "D1" on two different decisions of one spacedock (P8.SS1.SH1.T34.D1 and P8.SS1.SH1.T19.D1; task P1.SS2.SH1.T13).
+export const shortKey = (k) => {
   const s = String(k ?? "");
   if (s.length <= 4) return s;
-  const m = /\.(D\d+)$/.exec(s);
-  return m ? m[1] : "";
+  const m = /(?:^|\.)([^.]+)\.(D\d+)$/.exec(s);
+  return m ? `${m[1]}·${m[2]}` : "";
 };
 
 // Does a plan task ask the same thing as a decision? Explicit links win; otherwise the task's
@@ -503,7 +505,7 @@ export function decisionsView(ws, t, cx, openForm) {
       cx.stop_propagation();
     };
     return h_flex().id(`mp-dec-${safe(g.key)}-${safe(d.key)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
-      .child(div().flex_none().w(40).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(shortKey(d.key)))
+      .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(shortKey(d.key)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(d.title))
@@ -534,7 +536,7 @@ export function decisionsView(ws, t, cx, openForm) {
     const sg = G.sug[sugKey(g.fleet, p?.path ?? g.path, x.id)];
     const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
-      .child(div().flex_none().w(40).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(String(x.id).length <= 6 ? String(x.id) : ""))
+      .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(String(x.id).length <= 6 ? String(x.id) : ""))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
