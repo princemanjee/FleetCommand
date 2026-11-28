@@ -19,7 +19,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst,
-  agentMachine, machineChip, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, } from "./lib.js";
+  agentMachine, machineChip, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote } from "./copies.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
@@ -374,10 +374,10 @@ export class Sidebar {
           if (agOpen) for (const a of q && agentHit.length ? agentHit : (p.agents ?? [])) {
             const la = liveAgent(p, a.name);
             rows.push({
-              key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, sec, ref: { kind: "agent", slug: p.slug, name: a.name },
+              key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la), exp: null, sel: onAgent && v.agent === a.name,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
           }
           child("tasks", "Tasks", "check-square", d?.tasks ?? null);
@@ -442,7 +442,7 @@ export class Sidebar {
         for (const { p, a } of ag) {
           const la = liveAgent(p, a.name);
           const sel = v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name));
-          rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, sec, exp: null, sel,
+          rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, display: shortAgentName(a.name), sec, exp: null, sel,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
             icon: () => this.agentIcon(t, a.name, la), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
             right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
@@ -512,7 +512,7 @@ export class Sidebar {
       .on_click((_e, cx) => { cx.stop_propagation(); if (n.exp != null) { n.toggle(cx); cx.notify(); } })
       .when(n.exp != null, (c) => c.child(iconEl(n.exp ? "chevron-down" : "chevron-right", null, 12))));
     return el.when(Boolean(n.icon), (e) => e.child(n.icon()))
-      .child(this.label(t, n.label, fg))
+      .child(this.label(t, n.display ?? n.label, fg))
       .when(Boolean(r?.lock), (e) => e.child(iconEl("lock", WARN, 11)))
       // Team lead (answers team messages, gets epics): a quiet "lead" after the name.
       .when(Boolean(r?.lead), (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")))

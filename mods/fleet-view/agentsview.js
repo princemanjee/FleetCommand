@@ -10,10 +10,10 @@ import { run } from "herdr";
 import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
   liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
-  ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, popFocus, restoreFocus, leadOf,
+  ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest,
-  agentMachine, machineChip, toolName, arr, TASK_EN,
+  agentMachine, machineChip, toolName, arr, TASK_EN, isLocalFleet,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
@@ -50,10 +50,34 @@ export function agentFacts(ws, p, a) {
   };
 }
 
+// Machine access entries for an agent page. A FleetCommand spacedock carries p.machines = [] even though it lives
+// on its fleet's machine and its agents run on a real machine; derive the access map from the fleet's machines so
+// the agent page never says "Machines: None" / "This project has no machines yet" (P1.SS2.SH1.T18).
+export function agentMachineAccess(p, a, live, allMachines = []) {
+  const all = !(a?.machines ?? []).length;
+  const pm = arr(p?.machines);
+  const ms = arr(allMachines);
+  if (p?.loose) {
+    const names = ms.map((m) => m.name);
+    const runM = agentMachine(p, a, live);
+    return Object.fromEntries(names.map((m) => [m, { on: pm.includes(m) || (!pm.length && runM === m), sudo: arr(a?.sudo).includes(m) }]));
+  }
+  if (pm.length) {
+    return Object.fromEntries(pm.map((m) => [m, { on: all || arr(a?.machines).includes(m), sudo: arr(a?.sudo).includes(m) }]));
+  }
+  if (!p?.herdr && !p?.fm) {
+    const home = isLocalFleet(p?.fleet) ? ms.find((m) => m.here)?.name : p?.fleet;
+    const runM = agentMachine(p, a, live) ?? home;
+    const names = [home, ...ms.map((m) => m.name).filter((n) => n !== home)].filter(Boolean);
+    return Object.fromEntries(names.map((m) => [m, { on: Boolean(runM && m === runM), sudo: arr(a?.sudo).includes(m) }]));
+  }
+  return {};
+}
+
 // [key, label, width ("grow" = flexible), right-aligned, sort value, minimum view width to show]
 const COLS = [
-  ["name", "Name", 180, false, (f) => f.a.name.toLowerCase(), 0],
-  ["status", "Status", 104, false, (f) => f.statusRank, 0],
+  ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
+  ["status", "Status", 124, false, (f) => f.statusRank, 0],
   ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1020],
   ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 760],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
@@ -283,7 +307,7 @@ function row(ws, t, p, f, cols, on, toggle) {
 export function agentsSummary(ws, t, p) {
   const facts = p.agents.map((a) => agentFacts(ws, p, a));
   const by = (k) => facts.filter((f) => (k === "stopped" ? !f.live : f.live?.status === k)).length;
-  const stats = [["working", "working", OK], ["blocked", "waiting", WARN], ["idle", "idle", "#9aa3ad"], ["stopped", "stopped", t.dim]].map(([k, label, c]) => [by(k), label, c]).filter(([n]) => n);
+  const stats = [["working", "working", OK], ["blocked", "waiting", WARN], ["idle", "idle", "#9aa3ad"], ["done", "finished", INFO], ["stopped", "stopped", t.dim]].map(([k, label, c]) => [by(k), label, c]).filter(([n]) => n);
   const tok = facts.reduce((s, f) => s + f.tok7, 0);
   const waiting = facts.filter((f) => f.live?.status === "blocked" || f.cur?.status === "blocked").slice(0, 3);
   const open = (_e, cx) => { openTab("agents"); cx?.notify?.(); };
