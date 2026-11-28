@@ -111,9 +111,19 @@ async function gather(io: NewAssimilationIo, here: boolean): Promise<Gathered> {
       if (r.code !== 0) throw new Error(r.stderr.trim() || "fleetctl failed");
       const j = JSON.parse(r.stdout) as Partial<Gathered>;
       g.machines.push(
-        ...(j.machines ?? []).map((m) => ({ ...m, local: false })),
+        ...(j.machines ?? []).map((m) => ({
+          ...m,
+          name: !m.name || m.name === "local" ? name : m.name,
+          fleet: !m.fleet || m.fleet === "local" ? name : m.fleet,
+          local: false,
+        })),
       );
-      g.projects.push(...(j.projects ?? []));
+      g.projects.push(
+        ...(j.projects ?? []).map((p) => ({
+          ...p,
+          fleet: !p.fleet || p.fleet === "local" ? name : p.fleet,
+        })),
+      );
     } catch (e) {
       g.unreachable.push({
         fleet: name,

@@ -410,6 +410,8 @@ function describe(f: TopologyFleet): string[] {
   const lines = [
     `${f.name}${f.reachable ? "" : `  NOT REACHABLE: ${f.reason ?? "no answer"}`}`,
   ];
+  const row = (a: TopologyAgent, indent: string) =>
+    `${indent}${a.rank} ${a.name ?? a.address}${a.lieutenant ? ` (lieutenant ${a.lieutenant})` : ""}  ${a.state}`;
   for (const d of f.spacedocks) {
     lines.push(`  spacedock ${d.name}${d.exists ? "" : " (missing)"}`);
     for (const s of d.ships) {
@@ -417,11 +419,11 @@ function describe(f: TopologyFleet): string[] {
         ? `  verify:${s.verification.mark} (windows:${s.verification.windows} macos:${s.verification.macos})`
         : "";
       lines.push(`    ship ${s.id}${s.status ? ` [${s.status}]` : ""}${v}`);
-      const row = (a: TopologyAgent) =>
-        `      ${a.rank} ${a.name ?? a.address}${a.lieutenant ? ` (lieutenant ${a.lieutenant})` : ""}  ${a.state}`;
-      if (s.captain) lines.push(row(s.captain));
-      for (const a of [...s.commanders, ...s.fighters]) lines.push(row(a));
+      if (s.captain) lines.push(row(s.captain, "      "));
+      for (const a of [...s.commanders, ...s.fighters])
+        lines.push(row(a, "      "));
     }
+    for (const a of d.loose) lines.push(row(a, "    "));
   }
   const c = f.counts;
   lines.push(
