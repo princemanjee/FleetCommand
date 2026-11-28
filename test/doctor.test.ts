@@ -210,6 +210,27 @@ describe("doctor checks", () => {
     expect(out.join("\n")).toContain("restored the charter .fleet/ops.toml");
     expect(kinds(repo)).toEqual([]);
   }, 30000);
+
+  test("an unset core.hooksPath is reported when .githooks exists and --fix sets it", () => {
+    const repo = sampleRepo();
+    commission(repo);
+    mkdirSync(join(repo, ".githooks"));
+    writeFileSync(join(repo, ".githooks", "pre-commit"), "#!/bin/sh\n");
+
+    const f = findDoctorFindings(repo);
+    expect(f.map((x) => x.kind)).toEqual(["hooks-path"]);
+    expect(f[0]?.line).toContain("unset core.hooksPath");
+    expect(f[0]?.fixable).toBe(true);
+
+    expect(main(["doctor", repo], () => {})).toBe(1);
+    const out: string[] = [];
+    expect(main(["doctor", repo, "--fix"], (l) => out.push(l))).toBe(0);
+    expect(out.join("\n")).toContain("set core.hooksPath to .githooks");
+    expect(git(repo, "config", "--get", "core.hooksPath").trim()).toBe(
+      ".githooks",
+    );
+    expect(kinds(repo)).toEqual([]);
+  }, 30000);
 });
 
 describe("doctor --fix restores from the fleet home mirror", () => {

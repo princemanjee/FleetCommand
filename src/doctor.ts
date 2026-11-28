@@ -47,7 +47,8 @@ export type DoctorKind =
   | "ledger"
   | "orphan-berths"
   | "stray-clones"
-  | "not-registered-copy";
+  | "not-registered-copy"
+  | "hooks-path";
 
 export interface DoctorFinding {
   kind: DoctorKind;
@@ -117,6 +118,32 @@ function gitVersionText(cwd: string): string {
   const r = spawnSync("git", ["--version"], { cwd, encoding: "utf8" });
   if (r.error) return "";
   return r.stdout.trim();
+}
+
+/** Read a git config setting from a repository; null when unset. */
+export function gitConfigGet(cwd: string, key: string): string | null {
+  const r = spawnSync("git", ["config", "--get", key], {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (r.error || r.status !== 0) return null;
+  const val = r.stdout.trim();
+  return val === "" ? null : val;
+}
+
+/** Set a git config setting in a repository. */
+export function gitConfigSet(cwd: string, key: string, value: string): void {
+  const r = spawnSync("git", ["config", key, value], {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (r.error || r.status !== 0) {
+    throw new DoctorError(
+      `git config ${key} ${value} failed: ${r.stderr?.trim() || r.error?.message || "no output"}`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -244,6 +271,25 @@ export function findDoctorFindings(
         line: "missing exclude entry /.fleet/ (git clean can remove .fleet/)",
         fixable: true,
       });
+  }
+
+  // core.hooksPath: when .githooks exists, core.hooksPath must point to it so hooks run.
+  const githooks = joinPath(p, root, ".githooks");
+  if (existsSync(githooks)) {
+    const hooks = gitConfigGet(root, "core.hooksPath");
+    if (!hooks) {
+      findings.push({
+        kind: "hooks-path",
+        line: "unset core.hooksPath (.githooks/pre-commit never runs)",
+        fixable: true,
+      });
+    } else if (hooks !== ".githooks") {
+      findings.push({
+        kind: "hooks-path",
+        line: `core.hooksPath is "${hooks}" (not .githooks; .githooks/pre-commit never runs)`,
+        fixable: true,
+      });
+    }
   }
 
   // Ledger: only a problem when the fleet home mirror holds records the repository lost.
@@ -380,6 +426,9 @@ export function runDoctor(
     if (f.kind === "exclude") {
       if (ensureExcludeEntry(root, p) === "added")
         fixed.push("re-added the exclude entry /.fleet/");
+    } else if (f.kind === "hooks-path" && f.fixable) {
+      gitConfigSet(root, "core.hooksPath", ".githooks");
+      fixed.push("set core.hooksPath to .githooks");
     } else if (f.kind === "orphan-berths") {
       pruneOrphanBerths(c);
       fixed.push("pruned the orphan worktree records");
