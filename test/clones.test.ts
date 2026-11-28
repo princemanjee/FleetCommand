@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,12 +17,21 @@ import { main } from "../src/cli.ts";
 import {
   findStrayClones,
   normalizeRemote,
+  readStrayCache,
   registeredCopyElsewhere,
+  sameFolder,
+  scanAllSpacedockStrays,
 } from "../src/clones.ts";
 import { commission } from "../src/commission.ts";
 import { findDoctorFindings } from "../src/doctor.ts";
-import { registerSpacedock } from "../src/fleet-home.ts";
+import {
+  defaultFleetSettings,
+  registerSpacedock,
+  writeFleetSettings,
+} from "../src/fleet-home.ts";
+import { gatherLocalFleet } from "../src/topology.ts";
 import { runUpgradeCommand } from "../src/upgrade.ts";
+import { CLONE_SCAN_EVERY_MS, runWatcher } from "../src/watcher.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-clones-")));
 const fleetHome = join(base, "fleet-home");
@@ -109,6 +119,39 @@ describe("default scan", () => {
       stray.toLowerCase(),
     ]); // Windows folders ignore case
   }, 20000);
+
+  test("finds a stray in ~/Documents/GitHub and in a configured projects folder (including firstmate/projects)", () => {
+    const home = join(base, "machome");
+    const url = "https://example.invalid/owner/macproj.git";
+    const reg = repo(join(base, "macreg", "a", "b", "c", "d"), url);
+    const docStray = repo(join(home, "Documents", "GitHub"), url);
+    const projRoot = join(base, "proj-root");
+    const fmStray = repo(join(projRoot, "firstmate", "projects"), url);
+    const fh = join(base, "fh-projroot");
+    writeFleetSettings(fh, {
+      ...defaultFleetSettings(),
+      projects_root: projRoot,
+    });
+    const found = findStrayClones(reg, { home, fleetHome: fh });
+    expect(found.some((x) => sameFolder(x, docStray))).toBe(true);
+    expect(found.some((x) => sameFolder(x, fmStray))).toBe(true);
+    expect(found).toHaveLength(2);
+  }, 20000);
+
+  test("a symlink to the registered folder is never reported as a stray of itself", () => {
+    if (process.platform === "win32") return;
+    const area = join(base, "symlink-area");
+    const url = "https://example.invalid/owner/sym.git";
+    const reg = repo(join(area, "real"), url);
+    const aliasParent = join(area, "alias");
+    mkdirSync(aliasParent, { recursive: true });
+    const link = join(aliasParent, "proj-link");
+    symlinkSync(reg, link, "dir");
+    expect(findStrayClones(link, { roots: [area] })).toEqual([]);
+    const fh = join(base, "fh-sym");
+    registerSpacedock({ fleetHome: fh, spacedock: { name: "Sym", path: reg } });
+    expect(registeredCopyElsewhere(link, { fleetHome: fh })).toBeNull();
+  }, 20000);
 });
 
 describe("doctor and upgrade", () => {
@@ -171,6 +214,100 @@ describe("doctor and upgrade", () => {
     expect(err.join(" ")).toContain(reg);
     expect(existsSync(join(base, "h"))).toBe(false);
   }, 30000);
+
+  test("upgrade refuses from a stray checkout even when --ui-dir points elsewhere", () => {
+    const area = join(base, "up2");
+    const url = `https://example.invalid/owner/${basename(area)}.git`;
+    const reg = registered(area, url);
+    const stray = repo(area, url);
+    const straySrc = join(stray, "src");
+    mkdirSync(straySrc, { recursive: true });
+    const externalPkg = join(base, "up2-pkg");
+    mkdirSync(join(externalPkg, "mods"), { recursive: true });
+    const err: string[] = [];
+    const code = runUpgradeCommand(
+      ["--ui-dir", externalPkg, "--home", join(base, "h2")],
+      {
+        out: () => {},
+        err: (l) => err.push(l),
+        execPath: process.execPath,
+        srcDir: straySrc,
+        env: { ...process.env },
+      },
+    );
+    expect(code).toBe(1);
+    expect(err.join(" ")).toContain("stray clone");
+    expect(err.join(" ")).toContain(reg);
+    expect(existsSync(join(base, "h2"))).toBe(false);
+  }, 30000);
+
+  test("scripts/upgrade.ts refuses immediately from a stray checkout without creating dist/", () => {
+    const area = join(base, "up-script");
+    const url = `https://example.invalid/owner/${basename(area)}.git`;
+    const reg = registered(area, url);
+    const stray = repo(area, url);
+    const script = join(import.meta.dir, "..", "scripts", "upgrade.ts");
+    const r = spawnSync(process.execPath, [script], {
+      cwd: stray,
+      encoding: "utf8",
+      env: { ...process.env, FLEET_HOME: fleetHome },
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("stray clone");
+    expect(r.stderr).toContain(reg);
+    expect(existsSync(join(stray, "dist"))).toBe(false);
+  }, 30000);
+
+  test("doctor on a third stray does not mislabel it as the project's home", () => {
+    const area = join(base, "doc3");
+    const url = "https://example.invalid/owner/third.git";
+    const fh = join(base, "fh-doc3");
+    const projRoot = join(area, "home-root");
+    writeFleetSettings(fh, {
+      ...defaultFleetSettings(),
+      projects_root: projRoot,
+    });
+    const reg = join(area, "firstmate", "projects", "Third");
+    mkdirSync(reg, { recursive: true });
+    git(reg, "init", "-q");
+    git(reg, "config", "user.email", "t@example.invalid");
+    git(reg, "config", "user.name", "t");
+    writeFileSync(join(reg, "a.txt"), "a\n");
+    git(reg, "add", "a.txt");
+    git(reg, "commit", "-q", "-m", "init");
+    git(reg, "remote", "add", "origin", url);
+    commission(reg, { fleetHome: fh });
+    // Create the project's home copy AND a third unrelated stray clone.
+    const homeDir = join(projRoot, "Third");
+    mkdirSync(homeDir, { recursive: true });
+    git(homeDir, "init", "-q");
+    git(homeDir, "remote", "add", "origin", url);
+    const thirdStray = repo(join(area, "other"), url);
+
+    const homeFindings = findDoctorFindings(homeDir, { fleetHome: fh });
+    expect(
+      homeFindings.find((f) => f.kind === "not-registered-copy")?.line,
+    ).toContain("is the home of Third");
+    const thirdFindings = findDoctorFindings(thirdStray, { fleetHome: fh });
+    expect(
+      thirdFindings.find((f) => f.kind === "not-registered-copy")?.line,
+    ).toContain("stray clone of Third");
+
+    // Upgrade from the unregistered home copy also refuses and names both checkouts.
+    const upErr: string[] = [];
+    expect(
+      runUpgradeCommand(["--ui-dir", homeDir, "--home", join(base, "h3")], {
+        out: () => {},
+        err: (l) => upErr.push(l),
+        execPath: process.execPath,
+        srcDir: join(homeDir, "src"),
+        fleetHome: fh,
+        env: { ...process.env },
+      }),
+    ).toBe(1);
+    expect(upErr.join(" ")).toContain("consolidate");
+    expect(upErr.join(" ")).toContain(reg);
+  }, 30000);
 });
 
 describe("spacedock ls", () => {
@@ -207,5 +344,64 @@ describe("spacedock ls", () => {
     const text: string[] = [];
     main(["spacedock", "ls"], (l) => text.push(l));
     expect(text.join("\n")).toContain(`stray clone: ${stray}`);
+
+    // Once the owner deletes the stray clone, plain spacedock ls stops flagging it immediately.
+    rmSync(stray, { recursive: true, force: true });
+    const afterRm: string[] = [];
+    main(["spacedock", "ls", "--json"], (l) => afterRm.push(l));
+    expect(
+      JSON.parse(afterRm.join("\n")).find(
+        (s: { path: string }) => s.path === reg,
+      ).strays,
+    ).toBeUndefined();
+  }, 30000);
+});
+
+describe("watcher and topology stray cache", () => {
+  test("scanAllSpacedockStrays and the watcher refresh strays.json and topology exposes cached strays", async () => {
+    expect(CLONE_SCAN_EVERY_MS).toBeGreaterThan(0);
+    const area = join(base, "watch-strays");
+    const fh = join(base, "fh-watch-strays");
+    const url = "https://example.invalid/owner/watchproj.git";
+    const reg = repo(area, url);
+    commission(reg, { fleetHome: fh });
+    const stray = repo(area, url);
+
+    const ac = new AbortController();
+    let passes = 0;
+    await runWatcher({
+      fleetHome: fh,
+      connect: null,
+      pollMs: 10,
+      staleScanMs: 60_000,
+      verifyMs: null,
+      monitorMs: null,
+      providerMs: null,
+      routeMs: null,
+      memoryMs: null,
+      kernelMs: null,
+      budgetCheckMs: null,
+      supervisorMs: null,
+      nudgePollMs: null,
+      chatPollMs: null,
+      clonesMs: 10,
+      signal: ac.signal,
+      onPass: () => {
+        passes += 1;
+        if (passes >= 2) ac.abort();
+      },
+    });
+    const cache = readStrayCache({ fleetHome: fh });
+    expect(cache[reg]?.strays).toEqual([stray]);
+
+    const topo = await gatherLocalFleet(null, { fleetHome: fh });
+    const dock = topo.spacedocks.find((d) => sameFolder(d.path, reg));
+    expect(dock?.strays).toEqual([stray]);
+
+    // Direct helper agrees too.
+    const scanned = scanAllSpacedockStrays({ fleetHome: fh });
+    expect(scanned.find((s) => sameFolder(s.path, reg))?.strays).toEqual([
+      stray,
+    ]);
   }, 30000);
 });

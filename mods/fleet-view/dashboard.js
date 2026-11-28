@@ -24,6 +24,7 @@ import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, spendTile, moneyStrip } from "./spendview.js";
 import { T } from "./tokens.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
+import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 
 const DAY = 86400000;
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2";
@@ -609,6 +610,20 @@ function limits(t) {
     }));
 }
 
+function straysPanel(t) {
+  const items = projectsWithStrays(S.projects);
+  if (!items.length) return null;
+  return panel(t, "mp-dk-strays").border_color(WARN).gap(T.sp.sm)
+    .child(head(t, "Duplicate clones", `${items.length} spacedock${items.length === 1 ? "" : "s"} with stray clones`))
+    .children(items.map((it, i) => h_flex().id(`mp-dk-stray-${i}`).min_h(T.h.rowDense).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).tooltip(it.tip)
+      .on_click((_e, cx) => { selectProject(it.slug, "overview"); showCenter("mp-view"); cx.notify(); })
+      .child(div().flex_none().size(T.dot).rounded_full().bg(WARN))
+      .child(txt(T.text.sm, t.foreground).font_medium().flex_none().child(`${it.name} (${it.machine})`))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(`registered: ${it.registered} · stray: ${it.strays.join(", ")}`))))
+    .child(txt(T.text.xs, t.dim).whitespace_normal().child(`${STRAY_REMOVE_NOTE} Upgrades refuse to run from a stray clone.`));
+}
+
 // ------------------------------------------------------------ view
 export function dashboardView(ws, t, cx) {
   if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
@@ -633,10 +648,12 @@ export function dashboardView(ws, t, cx) {
     .child(activityPanel(t, X, chartH))
     .child((cw >= 760 ? h_flex() : v_flex()).w_full().gap(T.sp.lg).items_start().child(tokensPanel(t, X, small)).child(throughputPanel(t, X, small)));
   const side = panel(t, "mp-dk-side").gap(T.sp.lg).child(machinesPanel(t)).child(div().h(1).bg(t.border)).child(limits(t));
+  const strays = straysPanel(t);
   const skip = Number(shared("mp.devDashSkip")) || 0;
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx)))
+    .when(Boolean(strays), (e) => e.child(strays))
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw)))
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))
     .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side.w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side));

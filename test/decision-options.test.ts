@@ -123,9 +123,8 @@ describe("hold and answer with options", () => {
     process.env.FLEET_HOME = fleetHome;
     registerSpacedock({ fleetHome, spacedock: { name: "repo", path: repo } });
 
-    const bad = await run("hold", T, ...root, "--prompt", "q", "--option", "a");
-    expect(bad.code).toBe(1);
-    expect(bad.err).toContain("2 to 4");
+    // One option is allowed since P9.SS1.SH2.T14: the hold then gets suggested options
+    // (test/decision-suggest.test.ts), so only the reasons and recommendations are refused here.
     const noReason = await run(
       ...["hold", T, ...root, "--prompt", "q"],
       ...["--option", "a", "--option", "b", "--reason", "x"],

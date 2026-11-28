@@ -79,6 +79,7 @@ A Commander reports with `fleetctl report <state> <line> [--key <slug>]` from it
 
 Supervise with the tools, not with memory:
 
+- `fleetctl status` answers "where are things?" in one call: for every Task in flight, its last report and how long ago, its open decisions, blockers and waits, and the last order sent; then what waits on the Fleet Admiral, what was decided and what finished in the last day. `fleetctl status --task <id>` is one Task's reports and orders in order. When the Fleet Admiral asks for status, answer from it straight away; do not open berths, terminals, branches or logs to build a status answer, and look deeper only at what it shows as unclear. Every report rewrites the same digest into `.fleet/status.md`, so the Fleet Admiral can also read it without asking.
 - `fleetctl events` is the live stream of terminal changes (`--json`, `--count`, `--timeout`). It only reads and starts no core.
 - `fleetctl agent ls` is the state of each Commander. A report line or an event is history; use `fleetctl agent ls` and `fleetctl recover` when the current state matters, especially before you raise an old decision again.
 - `fleetctl recover` is the first thing to run after a restart of the core or of this session. It names each Task as `running`, `stopped responding` or `left over`, with the last report and what to run next. Reconcile reality with it before taking new work. A restart must be a non-event.

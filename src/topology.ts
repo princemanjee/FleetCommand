@@ -6,6 +6,7 @@
 // `fleetctl topology [--json]` prints it; the FleetView panel (mods/fleet-view/topologyview.js)
 // reads the same JSON. Read-only: it never creates, signals or removes a terminal.
 import { type AgentState, agentState } from "./adapters.ts";
+import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { listSpacedocks, type SpacedockRecord } from "./fleet-home.ts";
 import { listFleets } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -87,6 +88,8 @@ export interface TopologySpacedock {
   exists: boolean;
   /** The Admiral of each Planet that has one running (decision D18). */
   admirals: TopologyAgent[];
+  /** Other clones of the same remote on this machine, from the stray cache (omitted when none). */
+  strays?: string[];
   ships: TopologyShip[];
   /** Agents of this spacedock that belong to no launched Ship. */
   loose: TopologyAgent[];
@@ -325,11 +328,13 @@ export function buildFleet(
   verificationsOf?: (
     dock: SpacedockRecord,
   ) => Map<string, TopologyShipVerification>,
+  straysOf?: (dock: SpacedockRecord) => string[],
 ): TopologyFleet {
   const spacedocks: TopologySpacedock[] = docks.map((d) => {
     const mine = terminals.filter((t) => t.labels?.[L_SPACEDOCK] === d.name);
     const used = new Set<string>();
     const verifications = verificationsOf ? verificationsOf(d) : undefined;
+    const strays = straysOf ? straysOf(d) : undefined;
     const ships: TopologyShip[] = shipsOf(d).map((s) => {
       const ofShip = mine.filter((t) => t.labels?.[L_SHIP] === s.sprint);
       const agents = ofShip.flatMap((t) => {
@@ -369,6 +374,7 @@ export function buildFleet(
       path: d.path,
       exists: d.exists,
       admirals,
+      ...(strays && strays.length > 0 ? { strays } : {}),
       ships,
       loose,
     };
@@ -400,6 +406,7 @@ export async function gatherLocalFleet(
       (t) => typeof t?.address === "string" && !t.address.includes("/"),
     );
   }
+  const strayCache = readStrayCache({ home: o.home, fleetHome: o.fleetHome });
   return buildFleet(
     "local",
     true,
@@ -421,6 +428,7 @@ export async function gatherLocalFleet(
         return new Map();
       }
     },
+    (d) => (d.exists ? cachedStraysFor(strayCache, d.path).strays : []),
   );
 }
 
@@ -500,6 +508,8 @@ function describe(f: TopologyFleet): string[] {
           ? "  first mate: none running"
           : "  first mate: not reported (that fleet's fleetctl is older)",
     );
+  const row = (a: TopologyAgent, indent: string) =>
+    `${indent}${a.rank} ${a.name ?? a.address}${a.lieutenant ? ` (lieutenant ${a.lieutenant})` : ""}  ${a.state}`;
   for (const d of f.spacedocks) {
     lines.push(`  spacedock ${d.name}${d.exists ? "" : " (missing)"}`);
     for (const a of d.admirals ?? [])
@@ -511,11 +521,11 @@ function describe(f: TopologyFleet): string[] {
         ? `  verify:${s.verification.mark} (windows:${s.verification.windows} macos:${s.verification.macos})`
         : "";
       lines.push(`    ship ${s.id}${s.status ? ` [${s.status}]` : ""}${v}`);
-      const row = (a: TopologyAgent) =>
-        `      ${a.rank} ${a.name ?? a.address}${a.lieutenant ? ` (lieutenant ${a.lieutenant})` : ""}  ${a.state}`;
-      if (s.captain) lines.push(row(s.captain));
-      for (const a of [...s.commanders, ...s.fighters]) lines.push(row(a));
+      if (s.captain) lines.push(row(s.captain, "      "));
+      for (const a of [...s.commanders, ...s.fighters])
+        lines.push(row(a, "      "));
     }
+    for (const a of d.loose) lines.push(row(a, "    "));
   }
   const c = f.counts;
   lines.push(
