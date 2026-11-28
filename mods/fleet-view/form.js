@@ -211,7 +211,7 @@ export function openForm(kind, extra = {}) {
   const no = formRefusal(kind, extra);
   if (no) { toast(`${FORM_EN[kind] ?? "This"}: not available here`, no, "info"); return; }
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)
-  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480, modal: true });
+  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" || kind === "bug-report" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480, modal: true });
 }
 
 // Field: { key, label, ph?, value?, type: text|masked|textarea|choice|multi, choices?, optional?, show?(values) }
@@ -244,7 +244,7 @@ function spec(p, data) {
         { key: "title", label: "Title", ph: "Save button does nothing" },
         { key: "happens", label: "What happens", type: "textarea", rows: 3, ph: "Clicking Save leaves the file unsaved, no message" },
         { key: "should", label: "What should happen", type: "textarea", rows: 2, ph: "The file is saved and the title loses its dot" },
-        { key: "steps", label: "Steps", type: "textarea", rows: 3, optional: true, ph: "1. Open a file  2. Change a line  3. Click Save" },
+        { key: "steps", label: "Steps", type: "textarea", rows: 2, optional: true, ph: "1. Open a file  2. Change a line  3. Click Save" },
         { key: "severity", label: "Severity", type: "seg", value: "normal", choices: BUG_SEVERITIES },
         { key: "screenshot", label: "Screenshot path", optional: true, ph: "C:\\shots\\save-bug.png" },
       ],
@@ -1062,7 +1062,7 @@ export class Form {
       return v_flex().child(label(f)).child(control);
     };
     // Header and buttons stay put; only the fields scroll when the dialog is tall.
-    const tall = this.p.kind === "agent-new";
+    const tall = this.p.kind === "agent-new" || this.p.kind === "bug-report";
     const compact = this.p.kind === "task-add";
     const fixedFor = compact && this.p.for ? this.p.for : null;
     return v_flex().id("mp-form").track_focus(this.handle)
