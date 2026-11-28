@@ -206,3 +206,30 @@ describe("FleetView reaches ~/Documents through herdr-core on a Mac (P1.SS2.SH1.
     expect(art).toContain("fmExec(a.h, local, sh");
   });
 });
+
+describe("the mod calls only the fs functions the app has (P1.SS2.SH1.T10)", () => {
+  // The app's fs/promises (gpui-kit.d.ts) has no rm: editor.js called fs.rm on a Mac and the editor never opened.
+  it("every fs.<name>( in the mod is declared by the app, or guarded", async () => {
+    const { readFileSync, readdirSync } = await import("node:fs");
+    const kit = readFileSync(joinPath(p, dir, "gpui-kit.d.ts"), "utf8");
+    const mod = kit.slice(kit.indexOf('declare module "fs/promises"'));
+    const block = mod.slice(0, mod.indexOf("\ndeclare module", 1));
+    const have = new Set(
+      [...block.matchAll(/export function (\w+)/g)].map((m) => m[1]),
+    );
+    expect(have.has("unlink")).toBe(true);
+    const bad: string[] = [];
+    for (const f of readdirSync(dir).filter((x: string) => x.endsWith(".js"))) {
+      const src = readFileSync(joinPath(p, dir, f), "utf8");
+      for (const m of src.matchAll(/\bfs\.(\w+)\(/g)) {
+        const name = m[1] ?? "";
+        if (
+          !have.has(name) &&
+          !src.includes(`typeof fs.${name} === "function"`)
+        )
+          bad.push(`${f}: fs.${name}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+});
