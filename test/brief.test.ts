@@ -50,6 +50,8 @@ Rules
   shell: none
   budget: none
   route: none
+  commit: commit on your branch at each working step (WIP commits are fine), not only at the end
+    every fleetctl report pushes your branch to origin; never leave work uncommitted
 
 Reporting  (run from the berth)
   fleetctl report working "what you are doing"
@@ -86,6 +88,8 @@ Rules
   shell: none
   budget: none
   route: none
+  commit: commit on your branch at each working step (WIP commits are fine), not only at the end
+    every fleetctl report pushes your branch to origin; never leave work uncommitted
 
 Reporting  (run from the berth)
   fleetctl report working "what you are doing"
