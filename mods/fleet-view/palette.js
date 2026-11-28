@@ -107,6 +107,15 @@ export function runCommand(c) {
   // "map-zoom:<percent>" sets the agent map's zoom (60-260 %, the wheel's and the +/- buttons' range); the page is not changed.
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
+  // "first-mate-say:<text>": the First Mate conversation opens (as the header button opens it) and the text is sent
+  // from it with the screen on show, so a check can prove what arrives without typing into the window (P1.SS2.SH1.T6).
+  const fs = /^first-mate-say[:=]([\s\S]+)$/.exec(String(c));
+  if (fs) {
+    import("./toolbar.js").then((m) => {
+      if (m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } }) === "opened") setShared("mp.fmSay", { text: fs[1], at: Date.now() });
+    }).catch(() => {});
+    return;
+  }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);

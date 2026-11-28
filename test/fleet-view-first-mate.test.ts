@@ -637,6 +637,74 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     }
   });
 
+  it("first-mate-say:<text> opens the conversation and sends from it, the owner's draft kept (P1.SS2.SH1.T6)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const palette = await load("palette.js");
+    const { Chat } = await load("chat.js");
+    mock.setTerminalsList([
+      {
+        address: "t11n",
+        name: "fm-t6",
+        state: "live",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    const sent: string[][] = [];
+    mock.setHcHandler(async (args) => {
+      sent.push(args);
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    mock.sharedStore.set("mp.fleet", "all");
+    mock.sharedStore.set("mp.view", { kind: "spend" });
+    try {
+      palette.runCommand("first-mate-say:which agents cost most today?");
+      await new Promise((r) => setTimeout(r, 20));
+      expect(
+        (mock.sharedStore.get("mp.fmTalk") as Record<string, unknown>).address,
+      ).toBe("t11n");
+      expect(
+        (mock.sharedStore.get("mp.fmSay") as Record<string, unknown>).text,
+      ).toBe("which agents cost most today?");
+      let input = "half-written line";
+      const self = {
+        fmTo: { ...(mock.sharedStore.get("mp.fmTalk") as object) },
+        input: {
+          set_value: (v: string) => {
+            input = v;
+          },
+          value: () => input,
+        },
+        draft: input,
+        scroll: { scroll_to_item: () => {} },
+        visible: () => [],
+      };
+      let done: Promise<unknown> = Promise.resolve();
+      const cx = {
+        spawn: (f: (cx: unknown) => Promise<unknown>) => {
+          done = f({ notify() {} });
+        },
+        notify() {},
+      };
+      Chat.prototype.sendFirstMate.call(
+        self,
+        cx,
+        "which agents cost most today?",
+        true,
+      );
+      await done;
+      expect(sent.find((a) => a[0] === "send")?.[2]).toBe(
+        "[Screen: page spend]\nwhich agents cost most today?",
+      );
+      expect(input).toBe("half-written line");
+    } finally {
+      mock.resetHcHandler();
+      mock.setTerminalsList([]);
+      mock.sharedStore.delete("mp.fmTalk");
+      mock.sharedStore.delete("mp.fmSay");
+      mock.sharedStore.set("mp.view", { kind: "dashboard" });
+    }
+  });
+
   it("asking to talk puts the First Mate in the chat with the screen attached", async () => {
     const mock = await import("./herdr-mod-mock.ts");
     const lib = await load("lib.js");
