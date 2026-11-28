@@ -163,6 +163,26 @@ function reaStages(id: string): string[] {
   return lines;
 }
 
+/**
+ * The Stages block of a Scan (a REA task with a findings path: one Species of an Assimilation,
+ * src/assimilation.ts). It writes the findings report and nothing else; grilling, the spec and the
+ * tickets are later Tasks. Nothing here limits what the worker may study (docs/adr/0001).
+ */
+function scanStages(findings: string): string[] {
+  return [
+    "Stages",
+    `  1. Analysis: the REA analysis, with these sections in this order: ${REA_REPORT_SECTIONS.join(", ")}. File: ${findings}`,
+    "  This is a Scan: write the findings report and change nothing else in the project. Grilling, the spec and the tickets are later Tasks.",
+  ];
+}
+
+function scanDone(findings: string): string[] {
+  return [
+    `The findings report is written at ${findings} and committed on the berth's branch, and the project's check passes.`,
+    "Report done with a line that says what you found. If you cannot or will not do the study, report failed in your own words.",
+  ];
+}
+
 function reaDone(id: string): string[] {
   return [
     `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
@@ -199,7 +219,9 @@ export function renderBrief(input: BriefInput): string {
     if (item.feature !== undefined) lines.push(`  feature: ${item.feature}`);
   }
   if (item.desc !== "") lines.push(`  ${item.desc}`);
-  if (rea) lines.push("", ...reaStages(item.id));
+  const scan = rea ? item.findings : undefined;
+  if (scan !== undefined) lines.push("", ...scanStages(scan));
+  else if (rea) lines.push("", ...reaStages(item.id));
   lines.push(
     "",
     "Rules",
@@ -214,7 +236,11 @@ export function renderBrief(input: BriefInput): string {
   );
   for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
-  for (const l of rea ? reaDone(item.id) : BRIEF_TEMPLATES.done[kind])
+  for (const l of scan !== undefined
+    ? scanDone(scan)
+    : rea
+      ? reaDone(item.id)
+      : BRIEF_TEMPLATES.done[kind])
     lines.push(`  ${l}`);
   const text = `${lines.join("\n")}\n`;
   return input.sitrep === undefined ? text : insertSitrep(text, input.sitrep);

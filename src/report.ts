@@ -163,9 +163,12 @@ function requireReaReport(
   };
   const id = berth.slice(BERTH_PREFIX.length);
   let isRea = false;
+  let findings: string | undefined;
   try {
     const plan = readPlan(root, popts);
-    isRea = plan !== undefined && findItem(plan, id).kind === "rea";
+    const item = plan === undefined ? undefined : findItem(plan, id);
+    isRea = item?.kind === "rea";
+    findings = item?.findings;
   } catch {
     return;
   }
@@ -174,6 +177,14 @@ function requireReaReport(
     "rev-parse",
     "--show-toplevel",
   ]);
+  // A Scan writes its findings report at its own path (src/assimilation.ts).
+  if (findings !== undefined) {
+    if (!existsSync(joinPath(popts, top ?? root, findings)))
+      throw new ReportError(
+        `${id} is a Scan: write the findings report at ${findings} before reporting done`,
+      );
+    return;
+  }
   const dir = joinPath(popts, top ?? root, REA_REPORT_DIR);
   let found = false;
   try {
