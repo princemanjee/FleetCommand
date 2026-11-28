@@ -155,4 +155,54 @@ describe("FleetView reaches ~/Documents through herdr-core on a Mac (P1.SS2.SH1.
     );
     expect(hcThrough.length).toBe(0);
   });
+
+  it("a firstmate home in ~/Documents is read and written by its script through herdr-core, not by fs here", async () => {
+    setHomes({ home: MAC });
+    const ran: string[] = [];
+    setExecHandler(
+      async (c, args) => {
+        ran.push(`${c} ${(args ?? []).join(" ")}`);
+        return { code: 0, stdout: "ok\n", stderr: "" };
+      },
+      { raw: true },
+    );
+    let touched = false;
+    const out = await lib.fmExec(
+      { machine: null, home: `${MAC}/Documents/GitHub/firstmate` },
+      async () => {
+        touched = true;
+        return "fs";
+      },
+      'echo "$d"',
+    );
+    expect(out).toBe("ok\n");
+    expect(touched).toBe(false);
+    expect(hcThrough.length).toBe(1);
+    expect(ran[0]).toContain(`d=${MAC}/Documents/GitHub/firstmate; echo "$d"`);
+  });
+
+  it("a firstmate home on another machine still goes over that machine, not through this core", async () => {
+    setHomes({ home: MAC });
+    setExecHandler(async () => ({ code: 0, stdout: "x", stderr: "" }), {
+      raw: true,
+    });
+    await lib.fmExec({ machine: "pc", home: "~/firstmate" }, null, "echo a");
+    expect(hcThrough.length).toBe(0);
+  });
+
+  it("the editor's branch read and Artifacts use the routed reads", async () => {
+    setHomes({ home: MAC });
+    const head = `${MAC}/Documents/GitHub/App/.git/HEAD`;
+    setReadTextFileHandler(async (path) =>
+      path === head ? "ref: refs/heads/main\n" : null,
+    );
+    expect(await lib.readHere(head)).toBe("ref: refs/heads/main\n");
+    expect(hcThrough).toEqual([["file", "read", head]]);
+    const { readFileSync } = await import("node:fs");
+    const ed = readFileSync(joinPath(p, dir, "editor.js"), "utf8");
+    expect(ed).toContain("await readHere(`${p}/.git/HEAD`)");
+    const art = readFileSync(joinPath(p, dir, "artifacts.js"), "utf8");
+    expect(art).toContain("fmExec(h, local, sh");
+    expect(art).toContain("fmExec(a.h, local, sh");
+  });
 });

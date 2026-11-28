@@ -202,6 +202,8 @@ export async function readKept(path) {
   if (coreError(r)?.kind === "not_found") return null;
   throw new Error(coreError(r)?.message || r.stderr || `could not read ${path}`);
 }
+// A text file wherever it is: through herdr-core when it is in a kept folder, else read here. null: no such file.
+export const readHere = (path) => (keptFolder(path) ? readKept(path) : readTextFile(path));
 // The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
 // FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
 const FH = (globalThis.__fvFleetHome ??= { dir: null, p: null });
@@ -1270,7 +1272,8 @@ async function fmLoadLocal(h) {
   return fmParse(h, text, metas, tasks, backlog).map((p) => ({ ...p, fmReqs: reqs }));
 }
 async function fmLoad(h) {
-  if (!h.machine && (await fs.readdir(localPath(h.home)).then(() => true, () => false))) {
+  // A home in a kept folder on a Mac is read by the script below, run through herdr-core (P1.SS2.SH1.T10).
+  if (!h.machine && !keptFolder(localPath(h.home)) && (await fs.readdir(localPath(h.home)).then(() => true, () => false))) {
     return fmLoadLocal(h);
   }
   const metas = [];
@@ -1282,7 +1285,7 @@ async function fmLoad(h) {
       if (x.code !== 0) throw new Error(x.stderr || `exit code ${x.code}`);
       return x;
     })
-    : exec("sh", ["-c", sh], { timeout: 14000 }));
+    : runHere("sh", ["-c", sh], { timeout: 14000 }));
   if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
   const [text, rest = ""] = r.stdout.replace(/\r\n/g, "\n").split(/^@@META\n/m);
   const [metaPart, rest2 = ""] = rest.split(/^@@TASKS\n/m);
@@ -1347,12 +1350,12 @@ async function cachedRemote(key, cacheMs, run) {
 }
 export async function fmExec(h, localFn, sh, timeout = 14000, cacheMs = 0) {
   const dir = localPath(h.home);
-  if (!h.machine && typeof localFn === "function" && (await fs.readdir(dir).then(() => true, () => false))) {
+  if (!h.machine && typeof localFn === "function" && !keptFolder(dir) && (await fs.readdir(dir).then(() => true, () => false))) {
     try { return String((await localFn(dir)) ?? "").replace(/\r\n/g, "\n"); } catch (e) { if (typeof sh !== "string") throw e; }
   }
   const cmd = typeof sh === "string" ? sh : String(localFn ?? "");
   const go = async () => {
-    const r = await exec("sh", ["-c", `d=${h.home}; ${cmd}`], h.machine ? { on: h.machine, timeout } : { timeout });
+    const r = await runHere("sh", ["-c", `d=${h.home}; ${cmd}`], h.machine ? { on: h.machine, timeout } : { timeout });
     if (r.code !== 0) throw new Error(r.stderr || `exit code ${r.code}`);
     return r.stdout.replace(/\r\n/g, "\n");
   };
