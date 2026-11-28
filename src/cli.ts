@@ -11,11 +11,13 @@ import { runBriefCommand } from "./brief.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
 import {
+  cachedStraysFor,
   findStrayClones,
   homeElsewhere,
   readStrayCache,
   recordStrays,
   remoteOf,
+  sameFolder,
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
 import { CommissionError, commission } from "./commission.ts";
@@ -426,8 +428,9 @@ export function main(
       const cache = readStrayCache();
       const list = listSpacedocks().map((s) => {
         if (!s.exists) return s;
-        let remote = cache[s.path]?.remote ?? "";
-        let strays = cache[s.path]?.strays ?? [];
+        const cached = cachedStraysFor(cache, s.path);
+        let remote = cached.remote;
+        let strays = cached.strays;
         if (scan) {
           remote = remoteOf(s.path);
           strays = remote === "" ? [] : findStrayClones(s.path);
@@ -451,9 +454,7 @@ export function main(
             const home = s.exists ? homeElsewhere(s.path, s.name) : null;
             for (const stray of (s as { strays?: string[] }).strays ?? [])
               out(
-                home !== null &&
-                  stray.split("\\").join("/").toLowerCase() ===
-                    home.split("\\").join("/").toLowerCase()
+                home !== null && sameFolder(stray, home)
                   ? `${"".padEnd(20)} home: ${stray} (this copy is out of its home; run fleetctl consolidate)`
                   : `${"".padEnd(20)} stray clone: ${stray}`,
               );
@@ -462,7 +463,7 @@ export function main(
       }
       return 0;
     }
-    err("Usage: fleetctl spacedock ls [--json]");
+    err("Usage: fleetctl spacedock ls [--strays] [--json]");
     return 1;
   }
   if (args[0] === "plan" || args[0] === "task")

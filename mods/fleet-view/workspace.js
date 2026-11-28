@@ -43,6 +43,7 @@ import { activitySection, activityView, pinnedStale, projectRuns, runList, openP
 import { startDailyReport } from "./dailyreport.js";
 import { prsView, prsLoaded, loadPrs } from "./prs.js";
 import { boardTab } from "./boardview.js";
+import { straySummary } from "./copies.js";
 import { VirtualListScrollHandle, Popover } from "gpui-base";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
@@ -408,10 +409,28 @@ export class Workspace {
   // The Agents tab (sortable table + bulk actions) and Overview's summary live in agentsview.js.
 
   // ------------------------------------------------------------ overview
+  // Duplicate clones of this spacedock on its machine (P1.SS2.SH1.T9): names the registered copy
+  // and every stray clone, and never offers automatic deletion (removing one needs the owner's word).
+  straysCard(t, p) {
+    const s = straySummary(p);
+    if (!s) return null;
+    const row = (id, tag, color, path) => h_flex().id(id).min_h(T.h.rowDense).px(12).gap(8).items_center()
+      .child(pill(t, tag, color))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).tooltip(path).child(path));
+    return card(t, "mp-strays").border_color(WARN)
+      .child(cardHeader(t, `Duplicate clones on ${s.machine}`, pill(t, s.badge, WARN)))
+      .child(v_flex().pb(10).gap(4)
+        .child(row("mp-strays-reg", "registered", OK, s.registered))
+        .children(s.strays.map((path, i) => row(`mp-strays-${i}`, "stray", WARN, path)))
+        .child(div().px(12).pt(4).text_size(T.text.xs).text_color(t.muted).whitespace_normal()
+          .child(`${s.notice} Upgrades refuse to run from a stray clone.`)));
+  }
   overviewTab(t, p) {
+    const strays = this.straysCard(t, p);
     return v_flex().gap(16)
       // P8.SS1.SH1.T42: money spent in dollars, today and this week (the Spend page's read), on every Overview.
       .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx)))
+      .when(Boolean(strays), (e) => e.child(strays))
       .child(this.kpis(t, p))
       .child(this.todayCard(t, p))
       .child(agentsSummary(this, t, p))
@@ -1122,13 +1141,16 @@ export class Workspace {
 
   // ------------------------------------------------------------ project settings
   settingsTab(t, p) {
+    const strays = this.straysCard(t, p);
     if (!isEngineProject(p)) return v_flex().gap(16).child(card(t, "mp-ps-main").child(cardHeader(t, "Project", null))
       .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "Folder", shownPath(p) || "—")).child(this.metaRow(t, "Description", p.desc || "—"))
-        .child(div().pt(8).text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(engineRefusal(p, p.name)))));
+        .child(div().pt(8).text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(engineRefusal(p, p.name)))))
+      .when(Boolean(strays), (e) => e.child(strays));
     return v_flex().gap(16)
       .child(card(t, "mp-ps-main").child(cardHeader(t, "Project", button(t, "mp-ps-edit", "Edit", () => openForm("project-edit", { project: p.slug, name: p.name, desc: p.desc ?? "" }), { small: true })))
         .child(v_flex().px(12).pb(12).child(this.metaRow(t, "Name", p.name)).child(this.metaRow(t, "ID", p.slug)).child(this.metaRow(t, "Folder", shownPath(p)))
           .child(this.metaRow(t, "Description", p.desc || "—"))))
+      .when(Boolean(strays), (e) => e.child(strays))
       .child(card(t, "mp-ps-danger").child(cardHeader(t, "Delete project", this.confirmButton(t, "mp-ps-rm", "Delete Project", (_e, cx) => {
           cx.spawn(async (cx) => {
             const r = await hp(["project", "rm"], { p: p.slug, confirm: p.slug });
