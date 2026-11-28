@@ -15,7 +15,7 @@ import * as fs from "fs/promises";
 import { savedEditor } from "./editorpick.js";
 import {
   MOD, execFleetctl, claimJob, repeat, icon, fleetHome, sshAlias, hostOs, showCenter, bindBlocks, termBlock, parseJson, sleepMs, tile, toast, demo,
-  loadMachines, openSettings, cachedSpacedock, isLocalFleet,
+  loadMachines, openSettings, cachedSpacedock, isLocalFleet, readHere,
 } from "./lib.js";
 
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9_-]/g, "-");
@@ -453,7 +453,7 @@ function crumbs(path, root) {
 async function localBranch(path) {
   let p = String(path ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
   for (let i = 0; i < 12 && p; i++) {
-    const head = await readTextFile(`${p}/.git/HEAD`).catch(() => null);
+    const head = await readHere(`${p}/.git/HEAD`).catch(() => null); // through herdr-core in ~/Documents on a Mac (P1.SS2.SH1.T10)
     if (head) return head.startsWith("ref:") ? head.trim().replace(/^ref:\s*refs\/heads\//, "") : head.trim().slice(0, 7);
     const cut = p.lastIndexOf("/");
     if (cut <= 0) break;
