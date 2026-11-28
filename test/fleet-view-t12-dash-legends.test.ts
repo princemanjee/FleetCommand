@@ -75,6 +75,7 @@ describe("Dashboard chart legends (P1.SS2.SH1.T12)", () => {
       "Open tasks",
       "Machines online",
       "Spend today",
+      "Dollars wasted",
       "Tokens today",
     ]);
     const parts = tiles
