@@ -37,6 +37,7 @@ Your instructions name the task, what stays out of scope and how your work will 
 - What must never be committed: `docs/what-not-to-commit.md`.
 - Issues, specs and tickets: `docs/agents/issue-tracker.md`.
 - Words and recorded decisions: `docs/agents/domain.md`.
+- Judgement rules for reviewers: `CODING_STANDARDS.md`.
 
 ## Agent skills
 
