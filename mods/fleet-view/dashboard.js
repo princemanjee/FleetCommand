@@ -10,7 +10,7 @@ import {
   demo, fleetAgents, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskKey, isEpic,
-  showAgentTerminal, agentMachine, machineChip, machineShort,
+  showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
   machineOnline, shipCounts, liveSync, hms, fmDataAt,
 } from "./lib.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -243,7 +243,7 @@ function row(t, r, i) {
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.dot))
     .child(agentAvatar(t, r.name, r.live, 18))
     .child(h_flex().flex_none().w(S.whoW).min_w(0).gap(T.sp.xs).items_center().overflow_hidden()
-      .child(div().flex_none().max_w(Math.round(S.whoW * 0.52)).truncate().text_size(T.text.sm).font_medium().child(r.name))
+      .child(div().flex_none().max_w(Math.round(S.whoW * 0.56)).truncate().text_size(T.text.sm).font_medium().child(shortAgentName(r.name)))
       .when(Boolean(r.p) && !r.p.loose && (Boolean(r.live) || (r.p.agents ?? []).some((x) => x.name === r.name)), (e) => e.child(machineChip(t, agentMachine(r.p, (r.p.agents ?? []).find((x) => x.name === r.name), r.live))))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${who(r.p)}`)))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(r.text))
