@@ -93,6 +93,23 @@ const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "age
 export const allAgents = (projects) => fleetAgents(projects)
   .sort((x, y) => mateFirst(x.a, y.a) || x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
 
+// The Agents explorer's groups: one per project with agents, then "Loose agents". One project checked out on two
+// machines (FleetCommand on the Mac and on the PC) is one group, its agents in allAgents' order (the First Mate
+// first), each with its machine's badge (P1.SS2.SH1.T12: it showed as two FleetCommand groups in one colour).
+export function agentGroups(projects, all) {
+  const groups = [];
+  for (const p of projects.filter((x) => !x.loose)) {
+    const ag = all.filter((x) => x.p === p);
+    if (!ag.length) continue;
+    const g = groups.find((x) => String(x.name).toLowerCase() === String(p.name).toLowerCase());
+    if (g) g.ag.push(...ag); else groups.push({ id: p.slug, name: p.name, p, ag });
+  }
+  for (const g of groups) g.ag.sort((x, y) => all.indexOf(x) - all.indexOf(y));
+  const loose = all.filter((x) => x.p.loose);
+  if (loose.length) groups.push({ id: "*loose", name: "Loose agents", p: null, ag: loose });
+  return groups;
+}
+
 export const herdrAgents = (projects) => {
   let live = [];
   try { live = agents() ?? []; } catch { return []; }
@@ -386,10 +403,7 @@ export class Sidebar {
       // group last. No per-row project badge (they truncated); the project is the group.
       const all = allAgents(this.projects);
       count = all.length;
-      const groups = [];
-      for (const p of this.projects.filter((x) => !x.loose)) { const ag = all.filter((x) => x.p === p); if (ag.length) groups.push({ id: p.slug, name: p.name, p, ag }); }
-      const loose = all.filter((x) => x.p.loose);
-      if (loose.length) groups.push({ id: "*loose", name: "Loose agents", p: null, ag: loose });
+      const groups = agentGroups(this.projects, all);
       // The First Mate is pinned at the top of the tree: its group comes first, and it is first in it (allAgents).
       const hasMate = (g) => g.ag.some(({ a }) => a.firstMate);
       groups.sort((x, y) => Number(hasMate(y)) - Number(hasMate(x)));
