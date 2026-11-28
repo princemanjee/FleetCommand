@@ -208,7 +208,10 @@ describe.skipIf(findHc() === undefined)(
       mkdirSync(freshHerdrHome, { recursive: true });
       mkdirSync(freshRepo, { recursive: true });
 
-      const realHerdrApp = findHerdrApp({ includeDefault: true });
+      const realHerdrApp =
+        process.env.FLEET_UI_TESTS === "1"
+          ? findHerdrApp({ includeDefault: true })
+          : undefined;
       const herdrAppBin =
         realHerdrApp ?? makeFakeHerdrApp(join(runDir, "fake-bin"));
 
