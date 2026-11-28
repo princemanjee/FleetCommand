@@ -1,0 +1,384 @@
+# FleetCommand FAQ
+
+Short answers to the questions people ask most. Each answer names the real command or screen to use. For a fault you need to fix, see the [Support Manual](../support/README.md).
+
+Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything else is the same on both.
+
+## Contents
+
+- [The basics](#the-basics)
+  - [What is FleetCommand?](#what-is-fleetcommand)
+  - [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+  - [Which version am I running?](#which-version-am-i-running)
+  - [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
+  - [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
+  - [How do I upgrade?](#how-do-i-upgrade)
+- [Tasks and agents](#tasks-and-agents)
+  - [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+  - [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
+  - [How do I tell a running agent something?](#how-do-i-tell-a-running-agent-something)
+  - [Can an agent accept its own work?](#can-an-agent-accept-its-own-work)
+  - [What does "ready for you" mean?](#what-does-ready-for-you-mean)
+  - [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout)
+  - [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
+  - [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
+  - [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
+- [Decisions and approvals](#decisions-and-approvals)
+  - [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
+  - [Why do some messages have no Approve button?](#why-do-some-messages-have-no-approve-button)
+  - [What is the small pop-up with Hold and Run now?](#what-is-the-small-pop-up-with-hold-and-run-now)
+- [Two machines](#two-machines)
+  - [Is each machine its own fleet?](#is-each-machine-its-own-fleet)
+  - [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
+  - [Why is the other machine listed as incompatible?](#why-is-the-other-machine-listed-as-incompatible)
+  - [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)
+- [Secrets](#secrets)
+  - [Where are secrets stored?](#where-are-secrets-stored)
+  - [How do I give a secret to a command?](#how-do-i-give-a-secret-to-a-command)
+- [On a Mac](#on-a-mac)
+  - [Where is fleetctl installed on a Mac?](#where-is-fleetctl-installed-on-a-mac)
+  - [Where is the fleet home on a Mac?](#where-is-the-fleet-home-on-a-mac)
+  - [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
+  - [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac)
+  - [Why does the Dock still show the old Herdr icon?](#why-does-the-dock-still-show-the-old-herdr-icon)
+- [On Windows (PC)](#on-windows-pc)
+  - [Where is fleetctl installed on a PC?](#where-is-fleetctl-installed-on-a-pc)
+  - [Where is the fleet home on a PC?](#where-is-the-fleet-home-on-a-pc)
+  - [What is fleetctl.exe.old?](#what-is-fleetctlexeold)
+  - [How do I let the Mac reach my PC?](#how-do-i-let-the-mac-reach-my-pc)
+  - [Why did removing an isolated copy say "Filename too long"?](#why-did-removing-an-isolated-copy-say-filename-too-long)
+  - [Why are the tests run in four groups?](#why-are-the-tests-run-in-four-groups)
+- [Index](#index)
+
+## The basics
+
+### What is FleetCommand?
+
+FleetCommand runs AI coding agents for you. Each agent works one task in its own isolated copy of a repository. You watch them in the Herdr window, through the FleetView screens, or with the `fleetctl` command.
+
+`fleetctl --help` lists the main commands. A second list, headed `Frozen:`, names the older commands that still work.
+
+### What do the Starfleet words mean?
+
+The screens use Starfleet names. The commands and docs often use plain words. They mean the same thing.
+
+| Plain word | Screen name |
+| --- | --- |
+| owner (you) | Fleet Admiral |
+| supervisor agent | First Mate |
+| agent | Commander |
+| machine | Sector |
+| repository | Spacedock |
+| isolated copy | Berth |
+| epic, feature, sprint | Planet, Space Station, Ship |
+
+The full list is in [`GLOSSARY.md`](../../../GLOSSARY.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. `fleetctl chain` prints it.
+
+### Which version am I running?
+
+Run `fleetctl --version`. It prints the release, then the build's commit and date:
+
+```text
+0.1.0 (3210c34 2026-11-28)
+```
+
+A run from a source checkout prints `0.1.0 (source checkout)`.
+
+### Where does FleetCommand keep its files?
+
+In two places:
+
+- **The fleet home.** One per machine. It holds the list of repositories, the watcher's files, settings and the First Mate's folder. `fleetctl fleet home` prints where it is.
+- **The `.fleet/` folder** in each repository. It holds the charter (`ops.toml`), the plan, the event ledger, the reports and the isolated copies. Git ignores it.
+
+Set `FLEET_HOME` to use another fleet home. Tests do this so they never touch the real one.
+
+### Is anything built or tested on GitHub?
+
+No. GitHub only holds the repository. All builds and checks run on your own machines. `bun run check` checks one machine; `bun run verify:sectors` checks both (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+
+### How do I upgrade?
+
+From an up-to-date source checkout:
+
+```sh
+git pull
+bun run upgrade
+```
+
+This builds the program, puts it in place of the installed `fleetctl`, and updates the FleetView screens. Herdr picks up the new screens without a restart. Run it again and it reports that everything is up to date.
+
+Upgrade **both** machines. A fleet only commands another fleet on the same release (see [Why is the other machine listed as incompatible?](#why-is-the-other-machine-listed-as-incompatible)).
+
+## Tasks and agents
+
+### How does a task go from idea to merged?
+
+```mermaid
+flowchart LR
+  A["fleetctl task add"] --> B["fleetctl dispatch"]
+  B --> C["Agent works in its<br/>isolated copy"]
+  C --> D["fleetctl report done<br/>(ready for you)"]
+  D --> E["fleetctl berth diff<br/>(review)"]
+  E --> F["fleetctl task accept"]
+  F --> G["fleetctl ship merge"]
+  G --> H["fleetctl teardown"]
+```
+
+1. `fleetctl task add --title "..."` adds the task.
+2. `fleetctl dispatch <task>` starts an agent on it in an isolated copy.
+3. The agent reports with `fleetctl report`. When it finishes it reports `done`.
+4. `fleetctl berth diff <task>` shows its commits and changes. It changes nothing.
+5. `fleetctl task accept <task> <your words>` accepts it.
+6. `fleetctl ship merge <task>` merges it.
+7. `fleetctl teardown <task>` closes the agent's terminal and removes its isolated copy. The branch stays.
+
+The First Mate may accept and merge a checked task for you. A pull-request merge and a Ship landing still wait for your word.
+
+### How do I see where everything stands?
+
+Run `fleetctl status`. It prints each task in flight with its last report, what waits on you, what was decided and what finished in the last day. `fleetctl status --task <id>` shows one task.
+
+The same digest is written to `.fleet/status.md` in the repository on every report, so you can just open that file.
+
+Other views:
+
+| Command | Shows |
+| --- | --- |
+| `fleetctl task list` | Every task and its state in plain words |
+| `fleetctl agent ls` | Running agents and their state |
+| `fleetctl recover` | Each task as running, stopped responding or left over, with what to run next |
+| `fleetctl topology` | Every reachable fleet, its First Mate, repositories and agents |
+
+In FleetView, the **Tasks** page shows the same as `fleetctl task list` and `fleetctl agent ls`.
+
+### How do I tell a running agent something?
+
+```sh
+fleetctl inbox send <task> "Keep to src/auth.ts only."
+```
+
+The message is saved as a numbered file in `.fleet/ledger/inbox/<task>/`, so it survives a restart. It is also typed into the agent's terminal. The agent reads it with `fleetctl inbox list <task>` and acknowledges it with `fleetctl inbox ack <task> <number>`.
+
+Use the inbox. Do not type into an agent's terminal yourself.
+
+### Can an agent accept its own work?
+
+No. Only you or the First Mate accepts a task. `fleetctl task accept` is refused from inside an agent's isolated copy. An agent's `report done` means "ready for review", never "accepted".
+
+### What does "ready for you" mean?
+
+The agent reported `done`. The task waits for your review. `fleetctl task list` and `fleetctl agent ls` show it as `ready for you`. It becomes `accepted` after `fleetctl task accept`, and `done` after the merge.
+
+### Does an agent ever touch my main checkout?
+
+No. Each agent works in its own git worktree, by default `.fleet/spacedock/cmd-<task>/`, on the branch `fleet/cmd/<task>`. `git status --porcelain` in your main checkout stays empty.
+
+### What is the difference between teardown and recover?
+
+- `fleetctl recover` only reads. After a restart it lists each task as `running`, `stopped responding` or `left over`, and prints the commands to run next.
+- `fleetctl teardown <task>` cleans up one task. It saves the agent's report to `.fleet/reports/<task>.json`, closes the terminal and removes the isolated copy. The branch and its commits stay.
+
+Teardown refuses when work would be lost: uncommitted changes, commits on no other branch, or no `done` report. `--force` goes ahead anyway. Use it only when you mean to throw that work away.
+
+### Why will dispatch not start a task again?
+
+A task's terminal name stays taken after a restart, even when its program has stopped. Run `fleetctl teardown <task>` first (add `--force` if the agent never reported `done`), then `fleetctl dispatch <task>`. The new agent picks up the same branch where it stood.
+
+### Which agent programs can work a task?
+
+The charter's `ship.default_class` picks the default. `fleetctl dispatch <task> --class <class>` picks another. The classes in the code are `claude-code`, `codex`, `antigravity`, `opencode`, `gemini` and `perplexity` (Claude Code driving Perplexity in Chrome). `docs/ship-classes.md` records which ones have been proven on which machine.
+
+## Decisions and approvals
+
+### Where do the questions for me show up?
+
+An agent asks in one of three ways. Each one shows up for you:
+
+| The agent runs | You see it in | You answer with |
+| --- | --- | --- |
+| `fleetctl report needs-decision ... --key <slug>` | `fleetctl status`, the **Decisions** page | Tell the First Mate, or `fleetctl inbox send` |
+| `fleetctl ask <prompt>` | **Mailbox**, the chat, `fleetctl bearings` | **Approve** / **Reject**, or `fleetctl approve <id>` / `fleetctl reject <id>` |
+| A hold (`fleetctl hold <task> ...`) | **Decisions** page, `fleetctl hold list` | **Decide**, or `fleetctl hold answer <hold-id> --option <n>` |
+
+The watcher also raises a system alert for blocked work. `FLEETCTL_NO_ALERTS=1` turns that off.
+
+### Why do some messages have no Approve button?
+
+Approve, Reject and Wait are offered only on a message that asks something: a question or an approval request. A plain statement, such as the First Mate's "received" line, gets only Done and Reply. A question that is already answered gets no buttons either.
+
+### What is the small pop-up with Hold and Run now?
+
+Some steps open a real window, take a screenshot or move the mouse. If you used the keyboard or mouse in the last 180 seconds, a small pop-up in the bottom-right corner says what wants to run and counts down 30 seconds.
+
+- Do nothing, or press **Run now**, and the step runs.
+- Press **Hold** and it waits until you press Run now, or until you have been idle for 180 seconds.
+
+`fleetctl owner show` prints the setting. `fleetctl owner set off` turns it off on a machine nobody sits at.
+
+## Two machines
+
+### Is each machine its own fleet?
+
+Yes. Each machine has its own fleet home, repositories, ledger, watcher and First Mate. A fleet keeps working while the other machine is off.
+
+```mermaid
+flowchart LR
+  subgraph Mac["Mac fleet"]
+    MF["First Mate"] --> MC["Commanders"]
+    MW["Watcher"]
+  end
+  subgraph PC["PC fleet"]
+    PF["First Mate"] --> PCC["Commanders"]
+    PW["Watcher"]
+  end
+  Mac <-- "herdr-core over ssh<br/>fleetctl --fleet" --> PC
+```
+
+### How do I run a command on the other machine?
+
+Put `--fleet <machine>` before any command:
+
+```sh
+fleetctl fleet ls
+fleetctl --fleet <machine> agent ls
+fleetctl --fleet <machine> --fleet-cwd <repo folder there> dispatch <task>
+```
+
+`fleetctl fleet ls` lists `local` and every connected machine whose `fleetctl` answers. The command runs on that machine's own `fleetctl`, and you get its exact output and exit code. `fleetctl exec --on <machine> -- <program>` runs any other program there.
+
+![The Machines page with both machines online](img/machines.png)
+
+*The Machines page. Both machines are online; the status bar reads `2/2 online`.*
+
+### Why is the other machine listed as incompatible?
+
+Its `fleetctl` is on a different release. A fleet never commands a fleet on another release. Upgrade the older machine (`git pull` then `bun run upgrade` there), then run `fleetctl fleet ls` again. Two builds of the **same** release work together.
+
+### How do I check both machines pass the tests?
+
+```sh
+bun run verify:sectors
+```
+
+It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+
+## Secrets
+
+### Where are secrets stored?
+
+In the system's own secret store: Windows Credential Manager on a PC, the Keychain on a Mac. The fleet home keeps only each secret's name and who it is shared with, never the value.
+
+```sh
+fleetctl secret set github-token -
+fleetctl secret list
+```
+
+The `-` reads the value from standard input, so it never appears on a command line.
+
+### How do I give a secret to a command?
+
+```sh
+fleetctl run --secret github-token=GH_TOKEN -- gh api user
+fleetctl git --secret github-token -- fetch origin
+```
+
+The value goes into the command's environment, and FleetCommand masks it in the output.
+
+## On a Mac
+
+### Where is fleetctl installed on a Mac?
+
+`bun run upgrade` puts it at `~/.local/bin/fleetctl`. Check that it is the one your shell finds:
+
+```sh
+which -a fleetctl
+fleetctl --version
+```
+
+### Where is the fleet home on a Mac?
+
+Run `fleetctl fleet home`. The new place is `~/Documents/GitHub/FleetCommand/.fleet/home`. A fleet that has not been moved yet is still at the old place, `~/Library/Application Support/FleetCommand`. `fleetctl fleet move-home --dry-run` shows what a move would do.
+
+### Why are my repositories empty in FleetView on a Mac?
+
+macOS keeps the Documents, Desktop and Downloads folders from an app until you allow it. Every Mac repository lives under `~/Documents`. FleetView now reads those folders through herdr-core, so this should not happen with a current build. If a page still says it cannot read a folder, allow Herdr in **System Settings > Privacy & Security > Files and Folders**. See [macOS will not let FleetView read Documents](../support/README.md#macos-will-not-let-fleetview-read-documents) in the Support Manual.
+
+### How do I let the PC reach my Mac?
+
+Turn on **System Settings > General > Sharing > Remote Login**. The setup script `scripts/new-machine.sh` tries to do this for you, and prints the `hc machine add` line to run on the other machine.
+
+### Why does the Dock still show the old Herdr icon?
+
+The upgrade swaps in the Starfleet insignia, but it never closes Herdr. It waits until Herdr is closed, then swaps. The Dock shows the new icon after you reopen Herdr. `fleetctl icon restore` puts the old one back.
+
+## On Windows (PC)
+
+### Where is fleetctl installed on a PC?
+
+`fleetctl upgrade` puts `fleetctl.exe` in place and adds its folder to your user path when it is not there. Open a new PowerShell window, then check:
+
+```powershell
+where.exe fleetctl
+fleetctl --version
+```
+
+### Where is the fleet home on a PC?
+
+Run `fleetctl fleet home`. The new place is `W:\Code\Github\FleetCommand\.fleet\home`. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`.
+
+### What is fleetctl.exe.old?
+
+The previous `fleetctl.exe`. Windows lets you rename a running program but not overwrite it, so the upgrade renames the old one to `fleetctl.exe.old` and puts the new one beside it.
+
+### How do I let the Mac reach my PC?
+
+Run `scripts/new-machine.ps1` as administrator. It installs and starts the OpenSSH server (`sshd`) and prints the `hc machine add` line to run on the Mac. If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own folder. Put the Mac's public key there.
+
+### Why did removing an isolated copy say "Filename too long"?
+
+`git worktree remove` can fail on Windows when the copy holds installed dependencies with long paths. FleetCommand then deletes the folder with long-path names and prunes git's record of it. Nothing more is needed from you.
+
+### Why are the tests run in four groups?
+
+Bun sometimes crashed with a segmentation fault part way through a long run on Windows. `bun run test` therefore splits the test files into four groups, runs each in its own process, runs a crashed group again in halves, and prints one `TOTAL:` line.
+
+## Index
+
+- **accept** — [Can an agent accept its own work?](#can-an-agent-accept-its-own-work), [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+- **agent ls** — [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
+- **alerts** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
+- **Approve / Reject** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up), [Why do some messages have no Approve button?](#why-do-some-messages-have-no-approve-button)
+- **berth (isolated copy)** — [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout), [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+- **berth diff** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+- **chain of command** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+- **class (agent program)** — [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
+- **Decisions page** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
+- **dispatch** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged), [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
+- **Documents folder (Mac)** — [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
+- **fleet home** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files), [Where is the fleet home on a Mac?](#where-is-the-fleet-home-on-a-mac), [Where is the fleet home on a PC?](#where-is-the-fleet-home-on-a-pc)
+- **--fleet** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
+- **FLEET_HOME** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
+- **fleetctl.exe.old** — [What is fleetctl.exe.old?](#what-is-fleetctlexeold)
+- **Filename too long** — [Why did removing an isolated copy say "Filename too long"?](#why-did-removing-an-isolated-copy-say-filename-too-long)
+- **GitHub** — [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
+- **glossary** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+- **Hold / Run now pop-up** — [What is the small pop-up with Hold and Run now?](#what-is-the-small-pop-up-with-hold-and-run-now)
+- **icon (insignia)** — [Why does the Dock still show the old Herdr icon?](#why-does-the-dock-still-show-the-old-herdr-icon)
+- **inbox** — [How do I tell a running agent something?](#how-do-i-tell-a-running-agent-something)
+- **incompatible machine** — [Why is the other machine listed as incompatible?](#why-is-the-other-machine-listed-as-incompatible)
+- **install location** — [Where is fleetctl installed on a Mac?](#where-is-fleetctl-installed-on-a-mac), [Where is fleetctl installed on a PC?](#where-is-fleetctl-installed-on-a-pc)
+- **Machines page** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
+- **Mailbox** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
+- **merge** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+- **ready for you** — [What does "ready for you" mean?](#what-does-ready-for-you-mean)
+- **recover** — [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
+- **Remote Login (Mac)** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac)
+- **secrets** — [Where are secrets stored?](#where-are-secrets-stored), [How do I give a secret to a command?](#how-do-i-give-a-secret-to-a-command)
+- **ssh** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac), [How do I let the Mac reach my PC?](#how-do-i-let-the-mac-reach-my-pc)
+- **status** — [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
+- **teardown** — [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
+- **tests in four groups** — [Why are the tests run in four groups?](#why-are-the-tests-run-in-four-groups)
+- **upgrade** — [How do I upgrade?](#how-do-i-upgrade)
+- **verify:sectors** — [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)
+- **version** — [Which version am I running?](#which-version-am-i-running)
