@@ -11,7 +11,13 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
-import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
+import {
+  BerthError,
+  checkTaskName,
+  defaultBase,
+  isClean,
+  listBerths,
+} from "./berth.ts";
 import {
   addMergedTask,
   type BridgeLog,
@@ -161,6 +167,7 @@ async function mergeIntoDefault(
   task: string,
   title: string,
   popts: { platform: Platform; home?: string },
+  via: "ship" | "berth" = "ship",
 ): Promise<MergeResult> {
   let policy: MergePolicy;
   try {
@@ -302,7 +309,7 @@ async function mergeIntoDefault(
       const up = git(root, [
         "update-ref",
         "-m",
-        `ship merge ${task}`,
+        `${via} merge ${task}`,
         ref,
         next,
         old.out,
@@ -336,6 +343,53 @@ async function mergeIntoDefault(
     result.warnings.push(`ledger record not written: ${(e as Error).message}`);
   }
   return result;
+}
+
+/**
+ * Merge a Task's berth branch (`fleet/cmd/<task>`) into the repository's default branch with
+ * the same checks as `ship merge` into the default branch: owner acceptance (checked early and
+ * under lock), charter `merge.policy`, clean berth (when present), clean and non-rebasing
+ * default branch, conflict check in the object database, ledger recording, and marking the
+ * accepted task done.
+ */
+export async function mergeBerth(
+  repo: string,
+  task: string,
+  o: PlanOptions = {},
+): Promise<MergeResult> {
+  const popts = {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  };
+  try {
+    checkTaskName(task);
+  } catch (e) {
+    if (e instanceof BerthError) throw new ShipError(e.message);
+    throw e;
+  }
+  const root = findRepoRoot(repo, popts);
+  const plan = requirePlan(root, popts);
+  const item = (() => {
+    try {
+      return findItem(plan, task);
+    } catch {
+      throw new ShipError(`${task} is not in the plan`);
+    }
+  })();
+  if (item.level !== "task" || item.parent === null)
+    throw new ShipError(`${task} is not a Task of a Ship`);
+  if (item.accepted === undefined)
+    throw new ShipError(
+      `${task} is not merged: ${notAccepted(task)} (nothing was merged)`,
+    );
+  const berth = listBerths(root, popts).find(
+    (b) => b.task.toLowerCase() === task.toLowerCase(),
+  );
+  if (berth !== undefined && berth.state !== "missing" && !isClean(berth.path))
+    throw new ShipError(
+      `berth ${berth.path} has uncommitted changes; commit them first (nothing was merged)`,
+    );
+  return mergeIntoDefault(root, item.parent, task, item.title, popts, "berth");
 }
 
 /** Merge the branch of `task` into the integration branch of its Ship. */

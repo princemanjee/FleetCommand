@@ -18,7 +18,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   charter: ["check"],
   spacedock: ["ls", "list", "show", "set"],
   source: ["add", "set", "ls", "list", "show", "rm", "remove"],
-  berth: ["get", "return", "ls"],
+  berth: ["get", "return", "ls", "diff", "merge"],
   report: [],
   plan: [
     "import",
@@ -49,7 +49,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   doctor: [],
   decommission: [],
   secret: ["set", "get", "list", "remove", "share"],
-  sector: ["ls"],
+  sector: ["ls", "here", "import", "rm"],
   exec: [],
   hc: ["discover", "status"],
   agent: [
