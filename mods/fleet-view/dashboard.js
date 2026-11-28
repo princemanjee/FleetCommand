@@ -11,8 +11,9 @@ import {
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskKey, isEpic,
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
-  machineOnline, shipCounts, liveSync, hms, fmDataAt,
+  machineOnline, shipCounts, liveSync, hms, fmDataAt, isLocalFleet,
 } from "./lib.js";
+import { selectedFleet, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
@@ -57,7 +58,7 @@ async function load(onPartial) {
 // ran). Plan task 156: the Dashboard said 0 tokens today (261M counted by fleetctl) because it summed only the
 // sessions that ran inside a spacedock's folder. Read at most every USAGE_EVERY ms, while the Dashboard is drawn.
 const USAGE_EVERY = 5 * 60000;
-const U = (globalThis.__fvDashUsage ??= { at: 0, busy: false, days: null });
+const U = (globalThis.__fvDashUsage ??= { at: 0, busy: false, days: null, sel: null });
 export function usageDays(report) {
   const out = {};
   for (const d of Array.isArray(report?.days) ? report.days : []) {
@@ -71,13 +72,32 @@ export function usageDays(report) {
   }
   return out;
 }
+// Sum `fleetctl usage --json` across all selected reachable fleets so Dashboard Tokens today and Tokens per day
+// cover both machines just like Spent today does (P1.SS2.SH1.T18).
+export function mergeUsageDays(reports) {
+  const out = {};
+  for (const rep of reports ?? []) {
+    for (const [day, row] of Object.entries(usageDays(rep))) {
+      const cur = (out[day] ??= { claude: 0, codex: 0 });
+      cur.claude += row.claude;
+      cur.codex += row.codex;
+    }
+  }
+  return out;
+}
 function refreshUsage(cx) {
-  if (demo() || U.busy || Date.now() - U.at < USAGE_EVERY) return;
+  const sel = selectedFleet();
+  if (demo() || U.busy || (U.sel === sel && Date.now() - U.at < USAGE_EVERY)) return;
   U.busy = true;
   cx.spawn(async (cx) => {
     try {
-      const r = await hp(["usage"], { json: true }, 120000);
-      if (r.ok && r.json) { U.days = usageDays(r.json); U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
+      const names = targetFleets(sel, await loadFleetChoices());
+      const got = await Promise.all(names.map(async (fleet) => {
+        const r = await hp(["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
+        return r.ok && r.json ? r.json : null;
+      }));
+      const ok = got.filter(Boolean);
+      if (ok.length) { U.days = mergeUsageDays(ok); U.sel = sel; U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
     } finally { U.busy = false; }
   });
@@ -446,13 +466,14 @@ function tiles(t, G, X, cw) {
   const TSd = taskSets(S.projects);
   const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
   const blocked = TSd.blocked.length || mbBlocked, review = TSd.review.length || mbReview;
-  const needsN = G.needs.filter((r) => !r.waiting).length; // same rule as the badge: mailbox items only
+  const needsMail = G.needs.filter((r) => !r.waiting);
+  const needsN = needsMail.length; // same rule as the badge: mailbox items only
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value is the agent map's Neutral Zone count (lib.shipCounts: a firstmate worker whose turn ended while its task is in progress is working).
     ...((c) => [{ label: "Agents working", value: c.working, sub: `of ${agentsAll} · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`, values: pad(HIST.working, c.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(G.needs) : "all clear", (() => { try { const d = openDecisionCount(S.projects); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(needsMail) : "all clear", (() => { try { const d = openDecisionCount(S.projects); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
     { label: "Tasks done · 7d", value: d7, sub: [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,

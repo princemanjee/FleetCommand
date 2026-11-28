@@ -1371,8 +1371,10 @@ export function machineOnline(m, stats) {
 export function shipCounts(projects, { tasksKnown = true } = {}) {
   const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0 };
   for (const p of projects ?? []) for (const a of p.agents ?? []) {
-    let s = shipState(p, a, liveAgent(p, a.name)).state;
-    if (!tasksKnown && a.commander && s === "waiting") s = "review";
+    const live = liveAgent(p, a.name);
+    let s = shipState(p, a, live).state;
+    // A Commander stopped at a prompt/question (isWaiting) needs attention even before tasks load (P1.SS2.SH1.T18).
+    if (!tasksKnown && a.commander && s === "waiting" && !isWaiting(a.name, live)) s = "review";
     by[s] = (by[s] ?? 0) + 1;
   }
   return by;
