@@ -537,15 +537,58 @@ A spacedock that both machines hold is marked "also on This fleet".
 
 ## 15. On Windows (PC)
 
-- Fleet home: `W:\Code\Github\FleetCommand\.fleet\home`. The old place, still used while it holds the fleet, is `%LOCALAPPDATA%\FleetCommand`.
-- The fleet root is looked for in `$FLEET_ROOT`, then `W:\Code\Github`.
-- herdr-app is found at `%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe` or `~/.local/bin/herdr-app.exe`.
-- The release build is `dist/fleetctl-windows-x64.exe`.
-- `fleetctl upgrade` renames the old program to `<name>.old` first, because a running program cannot be overwritten.
+This is the Fleet topology panel on the PC, with real data.
+"This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
+
+![The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders](img/pc-topology.png)
+
+### Paths on the PC
+
+| What | Windows path |
+| --- | --- |
+| Fleet root | `W:\Code\Github` |
+| Fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
+| First Mate folder | `W:\Code\Github\FleetCommand\.fleet\home\first-mate` |
+| Berths | `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>` |
+| Old fleet home (before task P8.SS1.SH1.T43) | `%LOCALAPPDATA%\FleetCommand`, still used while it holds the fleet |
+| Old work folder | `C:\fc-work`, copied by `fleetctl fleet move-home` to `<FleetCommand>\.fleet\fc-work` |
+| Herdr home | `%USERPROFILE%\.config\herdr-app` (`HERDR_APP_HOME` overrides) |
+| herdr-app | `%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe`, else `~\.local\bin\herdr-app.exe` (`HERDR_APP_PATH` overrides) |
+| herdr-core | `%LOCALAPPDATA%\Programs\herdr-core\hc.exe` |
+| Installed `fleetctl` | Where the upgrade placed it; on the owner's PC, `%USERPROFILE%\bin\fleetctl.exe` |
+| Insignia backups | `<fleet home>\insignia\backups\` |
+| askpass helper for `fleetctl git` and `run` | `<fleet home>\tmp\` |
+
+The fleet root is looked for in `$FLEET_ROOT`, then `W:\Code\Github`.
+The release build is `dist/fleetctl-windows-x64.exe`.
+
+### The secret store on the PC
+
+Secret values are kept in Windows Credential Manager. One value can be at most 2560 bytes, Credential Manager's limit.
+`<fleet home>\secrets.json` records only each secret's name, kind, owner and sharing, never the value.
+`fleetctl secret set <name> -` reads the value from standard input, so it never appears on a command line.
+
+### Processes on the PC
+
+- Programs start from argument lists, never a shell string. Helper windows start hidden, so no console window flashes up.
+- `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` first, because a running program cannot be overwritten. If that `.old` file is still in use, the old copy gets a dated name (`.old-<time>`).
+- Only `fleetctl upgrade` changes the user `PATH`, and only when the installed folder is missing from it.
+- Before a step opens a window or takes a screenshot, FleetCommand waits for the owner to be idle. On Windows it reads `GetLastInputInfo`.
 - `fleetctl watch stop` ends the watcher outright, because no signal handler runs. The next start sees the dead process and takes the lock.
 - Removing a berth that holds dependencies can fail with "Filename too long". FleetCommand then deletes the folder with long-path names and prunes git's record.
 - A Ship Class that takes its brief as an argument is started through the program its npm shim runs, because a `.cmd` file cannot take an argument with a line break.
-- `fleetctl fleet move-home` also copies `C:\fc-work` into `<FleetCommand>/.fleet/fc-work`.
+### Codex on the PC
+
+- The local route passes `-c windows.sandbox="unelevated"` to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.
+- Codex 0.172's unelevated sandbox still could not start any process on the PC ("CreateProcessAsUserW failed: 5"), and it asked a person to approve every command. So the route also passes `--dangerously-bypass-approvals-and-sandbox`. The berth, not Codex's sandbox, is the boundary.
+- Codex showed a long first brief as "[Pasted Content N chars]" and left it unsent. When a first message starts no turn, the adapter sends one more Enter.
+- The route passes `features.shell_snapshot=false`, so Codex does not write its environment into `shell_snapshots/`.
+
+### Reaching the Mac from the PC
+
+herdr-core reaches the Mac by its `.local` network name. That name often fails to resolve from Windows, and ssh exits with code 255.
+So, for its tunnel, the local route uses the Mac's own host name when the PC's ssh config names a host for it.
+The ssh settings are in the [Instructions manual](../instructions/README.md).
 
 ## Index
 
@@ -554,6 +597,8 @@ A spacedock that both machines hold is marked "also on This fleet".
 - agent ls: [Terminals and labels](#terminals-and-labels)
 - berth: [Berths](#9-berths)
 - Board tab: [Where the screens get their data](#where-the-screens-get-their-data)
+- Codex on Windows: [Codex on the PC](#codex-on-the-pc)
+- Credential Manager: [The secret store on the PC](#the-secret-store-on-the-pc)
 - Captain: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - chain of command: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - charter (`ops.toml`): [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
@@ -579,6 +624,7 @@ A spacedock that both machines hold is marked "also on This fleet".
 - mirror: [The fleet home](#5-the-fleet-home)
 - Orchestrator: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - PC paths: [On Windows (PC)](#15-on-windows-pc)
+- `.local` name: [Reaching the Mac from the PC](#reaching-the-mac-from-the-pc)
 - plan store: [The plan store](#8-the-plan-store)
 - report: [The event ledger](#7-the-event-ledger)
 - safefs: [Where the screens get their data](#where-the-screens-get-their-data)
