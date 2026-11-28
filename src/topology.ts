@@ -26,6 +26,7 @@ import {
 export const TOPOLOGY_USAGE = "Usage: fleetctl topology [--local] [--json]";
 
 export type TopologyRank =
+  | "orchestrator"
   | "first-mate"
   | "admiral"
   | "captain"
@@ -113,6 +114,8 @@ export interface TopologyFleet {
    * does not report it.
    */
   first_mate?: TopologyAgent | null;
+  /** The Orchestrator, when it runs in this fleet: there is one, at the top (decision D18). */
+  orchestrator?: TopologyAgent | null;
   spacedocks: TopologySpacedock[];
   counts: TopologyCounts;
 }
@@ -188,21 +191,36 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
   };
 }
 
-/** The fleet's First Mate: the live terminal labelled fleet.role=first-mate, or null. */
-export function firstMateOf(
+/** The live terminal of a fleet-wide role (first-mate or orchestrator), or null. */
+function roleAgentOf(
   terminals: readonly RawTerminal[],
+  role: "first-mate" | "orchestrator",
 ): TopologyAgent | null {
   const t = terminals.find(
-    (x) => x.labels?.[L_ROLE] === "first-mate" && x.state !== "finished",
+    (x) => x.labels?.[L_ROLE] === role && x.state !== "finished",
   );
   if (t === undefined) return null;
   return {
     address: t.address,
     name: t.name ?? null,
-    rank: "first-mate",
+    rank: role,
     state: agentState(t as Parameters<typeof agentState>[0]),
     status: t.status?.state ?? null,
   };
+}
+
+/** The fleet's First Mate: the live terminal labelled fleet.role=first-mate, or null. */
+export function firstMateOf(
+  terminals: readonly RawTerminal[],
+): TopologyAgent | null {
+  return roleAgentOf(terminals, "first-mate");
+}
+
+/** The Orchestrator, when this fleet runs it: the live terminal labelled fleet.role=orchestrator. */
+export function orchestratorOf(
+  terminals: readonly RawTerminal[],
+): TopologyAgent | null {
+  return roleAgentOf(terminals, "orchestrator");
 }
 
 /** Combine the two machines' verification states into one mark: failed, pass or running. */
@@ -360,6 +378,7 @@ export function buildFleet(
     local,
     reachable: true,
     first_mate: firstMateOf(terminals),
+    orchestrator: orchestratorOf(terminals),
     spacedocks,
     counts: countTopology(spacedocks),
   };
@@ -412,6 +431,7 @@ function unreachableFleet(name: string, reason: string): TopologyFleet {
     reachable: false,
     reason,
     first_mate: null,
+    orchestrator: null,
     spacedocks: [],
     counts: emptyCounts(),
   };
@@ -468,6 +488,10 @@ function describe(f: TopologyFleet): string[] {
   const lines = [
     `${f.name}${f.reachable ? "" : `  NOT REACHABLE: ${f.reason ?? "no answer"}`}`,
   ];
+  if (f.reachable && f.orchestrator)
+    lines.push(
+      `  orchestrator ${f.orchestrator.name ?? f.orchestrator.address}  ${f.orchestrator.state}  (the top of the chain of command)`,
+    );
   if (f.reachable)
     lines.push(
       f.first_mate

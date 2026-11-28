@@ -138,3 +138,5 @@ Where a decision was answered more than once, the newest answer is the one recor
   - Every Ship has a Captain, small or big; D5's size rule no longer decides whether a Ship has one.
   - Each fleet's First Mate is shown in that fleet's tree (`fleetctl topology` and the FleetView Fleet topology panel), so with a First Mate on both machines both are seen, one under each fleet, and a fleet with none running says so.
   - The Vice Admiral's watcher checks stay as checks; they are not an agent and not a rank.
+  - The Orchestrator is one agent (`fleetctl orchestrator start`) in its own folder of the fleet home, on whichever machine starts it first; a start anywhere else is refused while it runs. Its orders reach a First Mate, and a First Mate's reports reach it, through the team chat each machine's watcher already delivers (`fleetctl orchestrator order <fleet> <line>`, `fleetctl orchestrator report <line>`). The plan does not fix which machine hosts it.
+  - Each Captain reports to its Planet's Admiral (`fleetctl captain send <ship> <line> --to admiral`), and each Admiral to its fleet's First Mate (`fleetctl admiral send <planet> <line> --to first-mate`).
