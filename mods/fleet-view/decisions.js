@@ -197,6 +197,14 @@ export const shortKey = (k) => {
   const m = /(?:^|\.)([^.]+)\.(D\d+)$/.exec(s);
   return m ? `${m[1]}·${m[2]}` : "";
 };
+// A plan task's id at the row's left: short ids as they are, long ones as their first and last parts
+// ("E4.SS1.SH1.T1" reads "E4·T1"); the column was blank for every plan task (task P1.SS2.SH1.T13).
+export const shortPlanId = (id) => {
+  const s = String(id ?? "");
+  if (s.length <= 6) return s;
+  const parts = s.split(".");
+  return parts.length > 1 ? `${parts[0]}·${parts[parts.length - 1]}` : "";
+};
 
 // Does a plan task ask the same thing as a decision? Explicit links win; otherwise the task's
 // own words (minus filler and the project's name) must mostly appear in the decision's title and options.
@@ -536,7 +544,7 @@ export function decisionsView(ws, t, cx, openForm) {
     const sg = G.sug[sugKey(g.fleet, p?.path ?? g.path, x.id)];
     const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
-      .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(String(x.id).length <= 6 ? String(x.id) : ""))
+      .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(shortPlanId(x.id)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
