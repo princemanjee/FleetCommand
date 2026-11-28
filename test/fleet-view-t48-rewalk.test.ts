@@ -130,6 +130,18 @@ describe("Agents table Machines column (P8.SS1.SH1.T48)", () => {
       ),
     ).toEqual({ machines: ["mac"], allMachines: false });
   });
+  it("another fleet's agent with no list anywhere is on that fleet's machine (the Mac's workers still read 'all 0')", () => {
+    expect(
+      agents.agentMachines(
+        { machines: [] },
+        { machines: [], fleet: "macstudios-mac-studio" },
+      ),
+    ).toEqual({ machines: ["macstudios-mac-studio"], allMachines: false });
+    expect(
+      agents.agentMachines({ machines: [] }, { machines: [], fleet: "local" })
+        .machines,
+    ).toEqual(["this machine"]);
+  });
 });
 
 describe("Mailbox list by command (P8.SS1.SH1.T48)", () => {
