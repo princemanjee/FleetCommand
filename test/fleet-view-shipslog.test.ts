@@ -230,3 +230,14 @@ describe("fleet-view: the Ship's Log reply field takes the click (task P8.SS1.SH
     );
   });
 });
+
+describe("fleet-view: the chain-of-command rows fit their two lines (P1.SS2.SH1.T11)", () => {
+  // A name and its rank in a 28 px dense row: each rank line ran into the next row's name.
+  it("each tree row is the tall row, made for two lines of text", () => {
+    const sl = src("shipslog.js");
+    const at = sl.indexOf("mp-sl-n-");
+    const row = sl.slice(at, sl.indexOf(".on_click", at));
+    expect(row).toContain(".h(T.h.rowTall)");
+    expect(row).not.toContain("rowDense");
+  });
+});
