@@ -460,4 +460,14 @@ describe("a decision's id names its task (P1.SS2.SH1.T13)", () => {
     expect(m.shortKey("D2")).toBe("D2");
     expect(m.shortKey("blocked-task")).toBe("");
   });
+  test("a plan task's row shows its id, not a blank column", async () => {
+    const m = await import(
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
+      ).href
+    );
+    expect(m.shortPlanId("E4.SS1.SH1.T1")).toBe("E4·T1");
+    expect(m.shortPlanId("P1.SS1.SH1.T12")).toBe("P1·T12");
+    expect(m.shortPlanId("12")).toBe("12");
+  });
 });
