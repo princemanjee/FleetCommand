@@ -24,6 +24,13 @@ import { openAgentPage } from "./toolbar.js";
 const sum4 = (v) => (v ? v[0] + v[1] + v[2] + v[3] : 0);
 const STATUS_RANK = { blocked: 0, working: 1, idle: 2, done: 3 };
 
+// The machines an agent's row counts. A running terminal is on one machine whatever the spacedock lists (plan task
+// 159); with no machine recorded it is still on one (P8.SS1.SH1.T48: the PC's workers read "all 0").
+export function agentMachines(a, p) {
+  const own = arr(a.machines);
+  if (a.term) return { machines: own.length ? own : [a.machine ?? a.term.machine ?? "this machine"], allMachines: false };
+  return own.length ? { machines: own.filter((m) => arr(p.machines).includes(m)), allMachines: false } : { machines: arr(p.machines), allMachines: true };
+}
 const linkedTask = (p, a) => (a?.task != null ? (p.tasks ?? []).find((x) => String(x.id) === String(a.task)) ?? null : null);
 // One row of data per agent (everything the table shows and sorts by).
 export function agentFacts(ws, p, a) {
@@ -38,13 +45,13 @@ export function agentFacts(ws, p, a) {
   const sess = items.find((x) => x.s && x.s !== "hp");
   const model = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
-  const machines = a.term ? arr(a.machines) : (a.machines ?? []).length ? a.machines.filter((m) => p.machines.includes(m)) : p.machines;
+  const { machines, allMachines } = agentMachines(a, p);
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
     engine: a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
     status: live ? (live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status) : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
-    tok7: sum4(tk.d7), machines, allMachines: !(a.machines ?? []).length,
+    tok7: sum4(tk.d7), machines, allMachines,
     // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
     task: cur ? `#${cur.id} ${cur.title}` : linkedTask(p, a) ? `#${linkedTask(p, a).id} ${linkedTask(p, a).title} · ${TASK_EN[linkedTask(p, a).status] ?? linkedTask(p, a).status}` : nextTask(p, a.name) ? `Next: #${nextTask(p, a.name).id} ${nextTask(p, a.name).title}` : "",
   };

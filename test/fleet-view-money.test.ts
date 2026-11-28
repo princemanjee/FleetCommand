@@ -224,6 +224,22 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     expect(spend.moneyLine(st, { hist, err: "mac: x", missing: ["mac"] })).toBe(
       "$0 TODAY · $0 THIS WEEK · $0 THIS MONTH",
     );
+    // P8.SS1.SH1.T48: history read from this machine only while the month read both (the Mac left out of that
+    // read, no error): his window showed Since ~$13391 under This month ~$19592. A fleet the month counted and
+    // the history did not read is missing too.
+    const onlyHere = { hist, err: null, fleets: ["local"] };
+    const both = { ...st, fleets: ["local", "mac"] };
+    const gap = spend.spendSince(onlyHere, both);
+    expect(gap.value).toBe("—");
+    expect(gap.sub).toBe(
+      "mac: no history yet (older fleetctl) · the rest ~$124",
+    );
+    expect(spend.moneyLine(both, onlyHere)).toBe(
+      "$0 TODAY · $0 THIS WEEK · $0 THIS MONTH",
+    );
+    expect(
+      spend.spendSince({ ...onlyHere, fleets: ["local", "mac"] }, both).value,
+    ).toBe("~$124");
   });
 
   it("the mod's week start matches fleetctl spend panel's", async () => {
