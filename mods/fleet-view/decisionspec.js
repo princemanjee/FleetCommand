@@ -6,7 +6,7 @@
 export function normalizeOptions(raw, fallbackReason = "") {
   return (raw ?? []).map((o, i) =>
     o && typeof o === "object"
-      ? { text: String(o.text ?? ""), recommended: Boolean(o.recommended), reason: String(o.reason ?? "") }
+      ? { text: String(o.text ?? ""), recommended: Boolean(o.recommended), reason: String(o.reason ?? ""), ...(o.fallback ? { fallback: true } : {}) }
       : { text: String(o), recommended: i === 0, reason: i === 0 ? String(fallbackReason ?? "") : "" });
 }
 
@@ -21,9 +21,54 @@ export const optionReason = (opts, index) => opts[index]?.reason ?? "";
 
 export const OWN_WORDS = "None of these: use my own words below";
 
+// Plan task P8.SS1.SH1.T52: every decision dialog shows a drop-down of 2 or more options. When the record and the
+// model give fewer, a fixed fallback built from the item fills them in (the same texts as fleetctl's
+// src/decision-options.ts `fallbackOptions`): a blocked plan task gets unblock / keep blocked / drop, a hold its
+// question as Yes, go ahead / No / Not now. Never empty.
+export const FALLBACK_NOTE = "No model answered for this decision, so these are fixed options; pick one or write your own.";
+export function fallbackOptions(kind, prompt = "") {
+  const one = String(prompt ?? "").replace(/\s+/g, " ").trim();
+  const q = one.length > 120 ? `${one.slice(0, 117)}...` : one;
+  const about = q ? ` (${q})` : "";
+  const mark = (list) => list.map((o) => ({ ...o, fallback: true }));
+  if (kind === "task")
+    return mark([
+      { text: "Unblock it: carry on with the recommended next step", recommended: true, reason: "The work moves again on the step its Commander or the plan recommends." },
+      { text: "Keep it blocked for now", recommended: false, reason: "Nothing changes until you decide later." },
+      { text: "Drop this task", recommended: false, reason: "The task is not worth doing; it leaves the plan's open work." },
+    ]);
+  return mark([
+    { text: "Yes, go ahead", recommended: true, reason: `Approve what is asked${about}, so the waiting work carries on.` },
+    { text: "No", recommended: false, reason: `Refuse what is asked${about}; the work takes another way.` },
+    { text: "Not now", recommended: false, reason: "Leave it open and decide later." },
+  ]);
+}
+// The given options topped up from the fallback to 2 or more (at most 4); a given recommendation is kept.
+export function withFallback(given, kind, prompt = "") {
+  const out = normalizeOptions(given).filter((o) => o.text.trim() !== "");
+  if (out.length >= 2) return out;
+  const had = out.some((o) => o.recommended);
+  for (const f of fallbackOptions(kind, prompt)) {
+    if (out.length >= 4) break;
+    if (out.some((o) => o.text.trim().toLowerCase() === f.text.toLowerCase())) continue;
+    out.push({ ...f, recommended: had ? false : f.recommended });
+  }
+  if (!out.some((o) => o.recommended) && out[0]) out[0].recommended = true;
+  return out;
+}
+// A decision as its dialog shows it: 2 or more options always. `filled` marks options that are not on the
+// decision's record, so its answer goes as words (an old fleetctl refuses an option it does not hold).
+export function filledDecision(d = {}) {
+  if (d.answer || normalizeOptions(d.options).filter((o) => o.text.trim() !== "").length >= 2) return d;
+  const options = withFallback(d.options, d.task ? "task" : "hold", d.title ?? "");
+  const why = [d.why, FALLBACK_NOTE].filter(Boolean).join("\n\n");
+  return { ...d, options, recommended: true, filled: true, why, ...(d.whyLabel ? {} : { whyLabel: "About this decision" }) };
+}
+
 // The "decision" dialog: a drop-down of the options (check boxes when `multi`), every option's reason, and a
 // write-my-own box on every decision. d.options may be objects or strings; d.why is the fallback reason.
-export function decisionFormSpec(d = {}) {
+export function decisionFormSpec(given = {}) {
+  const d = filledDecision(given);
   const opts = normalizeOptions(d.options, d.why ?? "");
   const choices = opts.map((o, i) => [String(i), o.recommended ? `${o.text}  (recommended)` : o.text]);
   const reasons = opts.filter((o) => o.reason).map((o) => `• ${o.text}${o.recommended ? " (recommended)" : ""}: ${o.reason}`).join("\n");

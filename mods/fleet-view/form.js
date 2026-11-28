@@ -10,7 +10,7 @@ import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
 import { assimilationFields } from "./assimilationbox.js";
 import { kbd } from "./ide.js";
-import { decisionFormSpec } from "./decisionspec.js";
+import { decisionFormSpec, filledDecision } from "./decisionspec.js";
 import {
   fleetctl, ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
   say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, } from "./lib.js";
@@ -729,7 +729,8 @@ export class Form {
         return null;
       }
       case "decision": {
-        const d = p.decision ?? {};
+        // The same options the dialog shows (filledDecision tops them up to 2 or more), so an index picks right.
+        const d = filledDecision(p.decision ?? {});
         const texts = (d.options ?? []).map((o) => (o && typeof o === "object" ? o.text : o));
         const pick = Array.isArray(v.choice) ? v.choice.map((i) => texts[Number(i)]).filter((x) => x != null) : v.choice === "__custom" || v.choice == null ? "__custom" : texts[Number(v.choice)] ?? "__custom";
         return (await import("./decisions.js")).saveDecision(d, pick, s("text"));

@@ -3,7 +3,10 @@
 // pushes the question to a date, and completing the work the hold came from is refused while it
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   BEARINGS_SCHEMA,
   type HeldShip,
@@ -19,6 +22,8 @@ import {
   recommendedReasons,
   type StoredOption,
   type SuggestDeps,
+  needsSuggestion,
+  withFallback,
 } from "./decision-options.ts";
 import { suggestedFor } from "./decision-suggest-cache.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -390,14 +395,17 @@ async function suggestFor(
 ): Promise<{
   options: DecisionOption[] | null;
   cached: boolean;
-  error?: string;
+  /** True when no model answered and the fixed fallback stands in (plan task P8.SS1.SH1.T52). */
+  fallback?: boolean;
+  warning?: string;
 }> {
   const plan = readPlan(root, po);
   const item = plan === undefined ? undefined : findItem(plan, id);
   const hold = item?.hold;
   if (hold !== undefined && hold.state === "answered")
     throw new PlanError(`${id} is already answered`);
-  if (hold !== undefined && optionTexts(hold.options).length >= 2)
+  // Options of its own (not only the fixed fallback) are final; fallback ones may still be replaced.
+  if (hold !== undefined && !needsSuggestion(hold.options))
     return { options: normalizeOptions(hold.options), cached: true };
   const prompt =
     hold?.prompt ??
@@ -406,19 +414,33 @@ async function suggestFor(
       .filter(Boolean)
       .join("\n\n");
   const key = `${root.replaceAll("\\", "/").toLowerCase()}|${id}`;
-  const got = await suggestedFor(key, prompt, o.suggest ?? { home: o.home });
-  if (got.options === null)
-    return {
-      ...got,
-      error: "no model answered; the options are left empty",
-    };
+  const asked = await suggestedFor(key, prompt, o.suggest ?? { home: o.home });
+  // No model answered: the fixed fallback stands in, so a decision is never left without options.
+  const got: {
+    options: DecisionOption[];
+    cached: boolean;
+    fallback?: boolean;
+    warning?: string;
+  } =
+    asked.options !== null
+      ? { options: asked.options, cached: asked.cached }
+      : {
+          options: withFallback(
+            hold === undefined ? [] : normalizeOptions(hold.options),
+            hold === undefined ? "task" : "hold",
+            prompt,
+          ),
+          cached: false,
+          fallback: true,
+          warning: "no model answered; the fixed fallback options stand in",
+        };
   if (hold !== undefined) {
     const options = got.options;
     await updatePlan(root, po, (current) => {
       const p = requirePlanIn(current);
       const it = heldItem(p, id);
       const h = it.hold as Hold;
-      if (h.state === "answered" || optionTexts(h.options).length >= 2)
+      if (h.state === "answered" || !needsSuggestion(h.options))
         return { plan: undefined, result: undefined };
       const next: PlanItem = {
         ...it,
@@ -433,13 +455,38 @@ async function suggestFor(
   return got;
 }
 
+/**
+ * Ask for a decision's options in a detached `fleetctl hold suggest`, so raising a decision never waits on
+ * a model. Off when FLEETCTL_NO_BG_SUGGEST is set (the test preload sets it). Returns whether it started.
+ */
+export function suggestInBackground(root: string, id: string): boolean {
+  if (process.env.FLEETCTL_NO_BG_SUGGEST) return false;
+  try {
+    // This same program: the compiled binary, or `bun src/cli.ts` from a checkout (as dev-gate's selfCommand).
+    const entry = join(import.meta.dir, "cli.ts");
+    const [program, ...lead] = existsSync(entry)
+      ? [process.execPath, entry]
+      : [process.execPath];
+    const kid = spawn(
+      program as string,
+      [...lead, "hold", "suggest", id, "--root", root],
+      { detached: true, stdio: "ignore", windowsHide: true },
+    );
+    kid.on("error", () => {});
+    kid.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
-  "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a cheap model suggests 2 to 4 at once)",
+  "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>]  (options, your own words, or both; several --option only on a --multi decision)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
-  "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none; asked once, kept)",
+  "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -640,13 +687,19 @@ export async function runHoldCommand(
       const legacy = one(f, "reasons");
       const given = f.values.get("reason") ?? [];
       if (texts.length < 2 && f.values.get("recommend") === undefined) {
-        // Fewer than two options: held as given, then the cheap model suggests 2 to 4 (below).
-        options = texts.map((text, i) => ({
+        // Fewer than two options: a warning, and the fixed fallback is added at once, so the decision is
+        // never without a drop-down; then a model is asked (below) and its options replace the fallback
+        // ones when it answers (plan task P8.SS1.SH1.T52).
+        o.err(
+          `${name}: warning: ${texts.length} option${texts.length === 1 ? "" : "s"} given; a decision needs 2 to 4, so the fixed fallback options are added${f.noSuggest ? "" : " until a model suggests better ones"}`,
+        );
+        const own = texts.map((text, i) => ({
           text,
           recommended: i === 0,
           reason: given[i] ?? legacy ?? "",
         }));
-        reasons = legacy ?? given.join("; ");
+        options = withFallback(own, "hold", prompt);
+        reasons = legacy ?? recommendedReasons(options as DecisionOption[]);
       } else if (legacy !== undefined && f.values.get("reason") === undefined) {
         // FleetView's own question for a plan-blocked task: plain options and one overall reason.
         options = texts;
@@ -661,18 +714,21 @@ export async function runHoldCommand(
         po,
       );
       o.out(`held ${item.id}: ${target} waits for the Fleet Admiral`);
-      // Ticket 37: a decision held with fewer than two options gets 2 to 4 suggested ones now, written onto
-      // the hold, so `hold list`, bearings and the Decisions screen show them. A model that does not answer
-      // leaves the hold as it is (and is not remembered, so the screen's own ask tries again).
-      if (texts.length < 2 && !f.noSuggest) {
+      // Ticket 37, P8.SS1.SH1.T52: a decision held with fewer than two options is asked about when it is
+      // raised. A model can take most of a minute, so the real command asks in a background fleetctl and
+      // returns at once (the fallback stands meanwhile); a caller with its own model route (tests) asks inline.
+      // A model that does not answer leaves the fallback, and the screen asks again later.
+      if (texts.length < 2 && !f.noSuggest && o.suggest === undefined) {
+        if (suggestInBackground(root, item.id))
+          o.out(`  ${item.id}: asking a model for options in the background`);
+      } else if (texts.length < 2 && !f.noSuggest) {
         const r = await suggestFor(root, item.id, o, po).catch((e) => ({
           options: null,
           cached: false,
-          error: e instanceof Error ? e.message : String(e),
+          warning: e instanceof Error ? e.message : String(e),
         }));
-        if (r.options === null)
-          o.err(`${name}: ${item.id}: ${r.error ?? "no model answered"}`);
-        else
+        if (r.warning !== undefined) o.err(`${name}: ${item.id}: ${r.warning}`);
+        if (r.options !== null)
           for (const [i, x] of r.options.entries())
             o.out(
               `  ${i + 1}. ${x.text}${x.recommended ? " (recommended)" : ""}: ${x.reason}`,
@@ -699,12 +755,14 @@ export async function runHoldCommand(
     } else if (verb === "suggest") {
       const r = await suggestFor(root, target, o, po);
       if (f.json) o.out(JSON.stringify(r));
-      else if (r.options === null) o.out(`${target}: ${r.error}`);
-      else
+      else if (r.options === null) o.out(`${target}: ${r.warning}`);
+      else {
+        if (r.warning !== undefined) o.err(`${name}: ${target}: ${r.warning}`);
         for (const [i, x] of r.options.entries())
           o.out(
             `${i + 1}. ${x.text}${x.recommended ? " (recommended)" : ""}: ${x.reason}`,
           );
+      }
     } else if (verb === "defer") {
       const until = one(f, "until");
       if (until === undefined) throw new PlanError("defer needs --until");

@@ -239,19 +239,53 @@ describe("hold and answer with options", () => {
 });
 
 describe("report needs-decision with options", () => {
-  test("is refused without 2 to 4 options each with a reason", async () => {
+  test("with fewer than 2 options warns and adds the fixed fallback; 2 to 4 options each need a reason", async () => {
     const cwd = process.cwd();
     process.chdir(repo);
     try {
-      const none = await run("report", "needs-decision", "A or B?");
-      expect(none.code).toBe(1);
-      expect(none.err).toContain("2 to 4");
+      const none = await run(
+        "report",
+        "needs-decision",
+        "Shall I merge it?",
+        "--key",
+        "none",
+      );
+      expect(none.code).toBe(0);
+      expect(none.err).toContain("warning: 0 --option given");
+      let rec0 = readFileLedger();
+      expect(rec0).toContain('"text":"Yes, go ahead"');
+      expect(rec0).toContain('"text":"Not now"');
       const one = await run(
-        ...["report", "needs-decision", "A or B?", "--option", "a"],
+        ...[
+          "report",
+          "needs-decision",
+          "A or B?",
+          "--key",
+          "one",
+          "--option",
+          "a",
+        ],
         ...["--reason", "x", "--recommend", "1"],
       );
-      expect(one.code).toBe(1);
-      expect(one.err).toContain("2 to 4");
+      expect(one.code).toBe(0);
+      expect(one.err).toContain("warning: 1 --option given");
+      rec0 = readFileLedger();
+      expect(rec0).toContain('{"text":"a","recommended":true,"reason":"x"}');
+      expect(rec0).toContain('{"text":"No","recommended":false');
+      const noReason = await run(
+        ...[
+          "report",
+          "needs-decision",
+          "A or B?",
+          "--option",
+          "a",
+          "--option",
+          "b",
+        ],
+        ...["--reason", "x", "--recommend", "1"],
+      );
+      expect(noReason.code).toBe(1);
+      expect(noReason.err).toContain("has no reason");
       const ok = await run(
         ...["report", "needs-decision", "A or B?", "--key", "ab", "--multi"],
         ...["--option", "a", "--reason", "x", "--option", "b", "--reason", "y"],

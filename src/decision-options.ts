@@ -20,6 +20,8 @@ export interface DecisionOption {
   reason: string;
   /** Set on an option a cheap model suggested (ticket 37b); never chosen for the owner. */
   suggested?: true;
+  /** Set on a fixed fallback option (P8.SS1.SH1.T52): a model's suggestion may still replace it. */
+  fallback?: true;
 }
 
 export const MIN_OPTIONS = 2;
@@ -213,24 +215,32 @@ export async function suggestOptions(
     return null;
   }
   const free = providers.find((p) => p.name === DEFAULT_PROVIDER_NAME);
-  if (free) {
-    const r = await ask(free, FREE_MODEL, prompt, d);
-    if (r) return r;
-  }
-  for (const p of providers) {
+  const ordered = free
+    ? [free, ...providers.filter((p) => p !== free)]
+    : providers;
+  // Each provider's listed models (P8.SS1.SH1.T52: the free route's named model is used only while oMLX still
+  // serves it; otherwise the model it does list), so a model the server dropped is never asked by name.
+  for (const p of ordered) {
     const st = await probeProvider(p, {
       secrets: d.secrets ?? d,
       fetch: d.fetch,
       openTunnel: d.openTunnel,
       exec: d.exec,
       localSector: d.localSector,
-    });
-    const model = st.models.find((m) => !(p === free && m === FREE_MODEL));
+    }).catch(() => ({ models: [] as string[] }));
+    const model =
+      p === free && st.models.includes(FREE_MODEL) ? FREE_MODEL : st.models[0];
     if (!model) continue;
     const r = await ask(p, model, prompt, d);
     if (r) return r;
   }
   return null;
+}
+
+/** True when a decision still wants a model's options: fewer than two, or only fixed fallback ones. */
+export function needsSuggestion(options: StoredOption[]): boolean {
+  const all = normalizeOptions(options);
+  return all.length < MIN_OPTIONS || all.some((o) => o.fallback === true);
 }
 
 /** Keep a decision's own options when it has two or more; else fill in suggestions (or none). */
@@ -240,4 +250,91 @@ export async function ensureOptions<
   if (decision.options.length >= 2) return decision;
   const suggested = await suggestOptions(decision.prompt, d);
   return { ...decision, options: suggested ?? [] };
+}
+
+// Plan task P8.SS1.SH1.T52: every decision always has 2 or more options. When neither the record nor a
+// model gives two, a fixed fallback built from the item fills them in. It is never empty.
+
+export type FallbackKind = "task" | "hold";
+
+function shortQuestion(prompt: string): string {
+  const one = prompt.replace(/\s+/g, " ").trim();
+  return one.length > 120 ? `${one.slice(0, 117)}...` : one;
+}
+
+/**
+ * The fixed options of a decision no model answered for. A blocked plan task gets unblock / keep
+ * blocked / drop; a hold (or a needs-decision report) gets its question as Yes, go ahead / No / Not now.
+ */
+export function fallbackOptions(
+  kind: FallbackKind,
+  prompt = "",
+): DecisionOption[] {
+  const q = shortQuestion(prompt);
+  const about = q === "" ? "" : ` (${q})`;
+  if (kind === "task")
+    return marked([
+      {
+        text: "Unblock it: carry on with the recommended next step",
+        recommended: true,
+        reason:
+          "The work moves again on the step its Commander or the plan recommends.",
+      },
+      {
+        text: "Keep it blocked for now",
+        recommended: false,
+        reason: "Nothing changes until you decide later.",
+      },
+      {
+        text: "Drop this task",
+        recommended: false,
+        reason: "The task is not worth doing; it leaves the plan's open work.",
+      },
+    ]);
+  return marked([
+    {
+      text: "Yes, go ahead",
+      recommended: true,
+      reason: `Approve what is asked${about}, so the waiting work carries on.`,
+    },
+    {
+      text: "No",
+      recommended: false,
+      reason: `Refuse what is asked${about}; the work takes another way.`,
+    },
+    {
+      text: "Not now",
+      recommended: false,
+      reason: "Leave it open and decide later.",
+    },
+  ]);
+}
+
+function marked(o: Omit<DecisionOption, "fallback">[]): DecisionOption[] {
+  return o.map((x) => ({ ...x, fallback: true }));
+}
+
+/**
+ * The given options topped up from the fallback to at least two (at most four), duplicates left out, and
+ * exactly the given recommendation kept (or the fallback's when none of the given ones is recommended).
+ */
+export function withFallback(
+  given: DecisionOption[],
+  kind: FallbackKind,
+  prompt = "",
+): DecisionOption[] {
+  if (given.length >= MIN_OPTIONS) return given;
+  const out = given.map((o) => ({
+    ...o,
+    reason: o.reason.trim() === "" ? "Given with the decision." : o.reason,
+  }));
+  const had = out.some((o) => o.recommended);
+  for (const f of fallbackOptions(kind, prompt)) {
+    if (out.length >= MAX_OPTIONS) break;
+    if (out.some((o) => o.text.trim().toLowerCase() === f.text.toLowerCase()))
+      continue;
+    out.push({ ...f, recommended: had ? false : f.recommended });
+  }
+  if (!out.some((o) => o.recommended) && out[0]) out[0].recommended = true;
+  return out;
 }
