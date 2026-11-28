@@ -176,8 +176,7 @@ type Mod = any;
 let formMod: Mod;
 let decMod: Mod;
 
-beforeAll(async () => {
-  resetSharedStore();
+function installExecHandler() {
   setExecHandler(async (_c, args = []) => {
     calls.push(args);
     if (args[0] === "fleet" && args[1] === "ls") {
@@ -200,6 +199,11 @@ beforeAll(async () => {
     const r = await run(...args);
     return { code: r.code, stdout: r.out, stderr: r.err };
   });
+}
+
+beforeAll(async () => {
+  resetSharedStore();
+  installExecHandler();
 
   const formUrl = pathToFileURL(
     joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "form.js"),
@@ -273,6 +277,9 @@ function newDecisionForm(dec: any) {
 }
 
 beforeEach(() => {
+  process.env.FLEET_HOME = fleetHome;
+  process.env.FLEET_ROOT = base;
+  installExecHandler();
   (globalThis as any).__fvStoreReset?.();
   const g = (globalThis as any).__fvDec3;
   if (g) {
@@ -282,6 +289,9 @@ beforeEach(() => {
 });
 
 async function refreshDecisions() {
+  process.env.FLEET_HOME = fleetHome;
+  process.env.FLEET_ROOT = base;
+  installExecHandler();
   (globalThis as any).__fvStoreReset?.();
   const g = (globalThis as any).__fvDec3;
   if (g) {

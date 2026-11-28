@@ -54,9 +54,14 @@ import {
 import { REPORT_KIND, report } from "../src/report.ts";
 
 setDefaultTimeout(60_000);
+const prevFleetHome = process.env.FLEET_HOME;
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-t63-")));
 process.env.FLEET_HOME = join(base, "home");
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+afterAll(() => {
+  if (prevFleetHome === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = prevFleetHome;
+  rmSync(base, { recursive: true, force: true });
+});
 
 const git = (cwd: string, ...a: string[]) => {
   const r = spawnSync("git", a, { cwd, encoding: "utf8" });
