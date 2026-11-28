@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { BERTH_PREFIX } from "./berth.ts";
-import { REA_REPORT_DIR } from "./brief.ts";
+import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
@@ -163,20 +163,36 @@ function requireReaReport(
   };
   const id = berth.slice(BERTH_PREFIX.length);
   let isRea = false;
+  let isGrill = false;
   let findings: string | undefined;
+  let specPathFile: string | undefined;
   try {
     const plan = readPlan(root, popts);
     const item = plan === undefined ? undefined : findItem(plan, id);
     isRea = item?.kind === "rea";
     findings = item?.findings;
+    if (plan && item && isGrillTask(plan, item)) {
+      isGrill = true;
+      const m = /write\s+(docs\/assimilations\/[^\s)]+\/spec\.md)/.exec(
+        item.desc,
+      );
+      if (m) specPathFile = m[1];
+    }
   } catch {
     return;
   }
-  if (!isRea) return;
+  if (!isRea && !isGrill) return;
   const top = git(normalizePath(o.cwd ?? ".", popts), [
     "rev-parse",
     "--show-toplevel",
   ]);
+  if (isGrill && specPathFile !== undefined) {
+    if (!existsSync(joinPath(popts, top ?? root, specPathFile)))
+      throw new ReportError(
+        `${id} is a grilling Task: write the spec at ${specPathFile} before reporting done`,
+      );
+    return;
+  }
   // A Scan writes its findings report at its own path (src/assimilation.ts).
   if (findings !== undefined) {
     if (!existsSync(joinPath(popts, top ?? root, findings)))
