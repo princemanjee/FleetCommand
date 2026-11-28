@@ -1398,3 +1398,23 @@ The environment overrides the setting: `FLEET_OWNER_WAIT=off|on`, `FLEET_OWNER_C
 ## Look-only view of another window's terminal (P1.SS2.SH1.T17)
 
 Herdr's `terminal.peek` resizes the terminal it shows. A terminal of another machine is usually in a pane of that machine's window too, so the two windows took the size in turn and the Mac's peek of the PC supervisor (211×65 on the PC, 124×35 in the peek) showed a 211-column screen laid into a 124-column grid: garbled. A terminal that is not a pane of this window (the agent page's terminal control and Ctrl+`, the supervisor on another machine, a toast about one) now opens look-only: overlay role `termpeek` (`mods/fleet-view/termpeek.js`) shows the core's text of its screen (`hc read --json`) at the terminal's own size, rows clipped (scroll sideways) and read again every second, Nerd Font icons drawn in Herdr's bundled Symbols Nerd Font. It never resizes the terminal and has no colours or typing. A terminal this window owns keeps Herdr's live view. The check is `bun test test/fleet-view-t17-termpeek.test.ts`.
+
+## Known flaky tests and Mac commands
+
+Berths carry their own `FLEET_HOME`, and tests always run with a throwaway `FLEET_HOME` so they never touch the real fleet home.
+
+Four known flaky or pre-existing failures and how to tell them from real failures:
+
+- **install-ui timeout (`test/install-ui.test.ts`).** Starts a private `herdr-core`, launches the real `herdr-app`, switches layout to `fleet-view`, and waits for the mod to load without errors. Under machine load or slow window initialization, waiting for the app or mod status can exceed the timeout ceiling (e.g. `OWNER_HOLD_TEST_TIMEOUT_MS` or 30–60 s status loops). Tell it from a real failure: it fails on a timeout waiting for the app to come up or report quiet status, not with an assertion failure on `s.errors` or a mod runtime exception. Rerunning `bun test test/install-ui.test.ts` on a quiet machine passes.
+- **events.test.ts two processes one core (`test/events.test.ts`).** The acceptance test "two processes, one core (private session)" starts a private core, runs a harness terminal, subscribes to events, and spawns `test/fixtures/events-actor.ts` in a second process to change a label and report 7501 blocked status. Under CPU contention or on a single core, process scheduling and socket IPC timing can cause the harness's initial idle report and the actor's status change to arrive out of order or time out. Tell it from a real failure: ordering or timeout failure in the multi-process integration block under load; unit tests with `FakeConn` pass, and rerunning the single file alone passes.
+- **scratch copies temp folder inside a repository (`test/copies-outside-repos.test.ts`).** The test "a temp folder that is itself inside a repository fails" sets `TMPDIR`/`TEMP`/`TMP` to a repository path to check that `scratchDir` throws `ScratchError`. It can fail if an earlier test replaced `process.env` instead of mutating properties (cutting `os.tmpdir()` off from environment changes on Windows) or if the system temp directory itself resides inside an enclosing git repository. Tell it from a real failure: the failure reports `ScratchError` during normal scratch creation or fails the assertion expecting an error when `TEMP` was redirected, rather than an error in path resolution. Running `bun test test/copies-outside-repos.test.ts` alone in a clean environment passes.
+- **pre-commit hook tests in berths without node_modules (`test/pre-commit-hook.test.ts`).** Creates a scratch repository in a temporary folder and junctions or symlinks `join(repoRoot, "node_modules")` into it so the hook can execute Biome and TypeScript checks. In an agent berth (isolated worktree) where `node_modules` is absent because dependencies were not installed directly in the berth, symlinking fails or the hook cannot find `biome` or `tsc`. Tell it from a real failure: the hook fails with missing `node_modules`, symlink creation error, or command not found for Biome/tsc, not with a secret-detection or hook-logic failure. It passes when run in the primary repository or after running `bun install` in the berth.
+
+### Running test subsets on macOS
+
+On the Mac, zsh does not word-split scalar variable expansions (`$files`) by default. To run a subset of tests matching a pattern in zsh, use `xargs`:
+
+```sh
+git grep -l <pattern> -- test | xargs bun test
+```
+
