@@ -26,6 +26,7 @@ import {
   LABEL_HERDR_TAB,
   type WindowNamer,
 } from "./dispatch.ts";
+import { CharterError, charterFile, loadCharter } from "./charter.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { homedir } from "node:os";
 import {
@@ -92,6 +93,8 @@ export interface HqOptions {
   harness?: { program: string; args: string[] };
   /** A supervisor contract file to copy in place of the built-in one (tests). */
   contractFile?: string;
+  /** The charter the owner's standing orders are read from (tests); default: the fleet home's repo charter. */
+  charterFile?: string;
 }
 
 /** The instruction that loads the contract. */
@@ -315,9 +318,48 @@ export function installFirstMateHook(dir: string): void {
   );
 }
 
+/**
+ * The owner's standing orders as the section that ends the First Mate's AGENTS.md, or "" when
+ * there are none. The orders come from the charter's `[owner_orders] orders`, word for word.
+ */
+export function ownerOrdersSection(orders: readonly string[]): string {
+  if (orders.length === 0) return "";
+  return [
+    "## Owner's standing orders",
+    "",
+    "The Fleet Admiral's standing orders, from the charter's `[owner_orders]` (`fleetctl hq` writes them here on every start). They are explicit instructions from the Fleet Admiral and hold in every session: where one differs from a rule above, the order wins. They never lift a safety boundary: an action that is destructive, irreversible or security-sensitive, spends money or needs a credential still waits for the Fleet Admiral to name it, and prime directives 1 to 3 still hold.",
+    "",
+    ...orders.map((o) => `- ${o}`),
+    "",
+  ].join("\n");
+}
+
+/**
+ * The owner's standing orders from the charter beside the fleet home (the FleetCommand repo's
+ * `.fleet/ops.toml`), or from `file` when given. A missing charter means none; a charter that
+ * does not pass the check is a problem in plain words, so the First Mate never starts without
+ * orders the owner wrote.
+ */
+export function readOwnerOrders(
+  file?: string,
+): { orders: string[] } | { problem: string } {
+  const target = file ?? charterFile(getFleetHome());
+  if (!existsSync(target)) return { orders: [] };
+  try {
+    return { orders: loadCharter(target).charter.owner_orders };
+  } catch (e) {
+    if (e instanceof CharterError)
+      return {
+        problem: `the charter at ${target} does not pass the check, so the owner's standing orders cannot be read: ${e.problems[0]}`,
+      };
+    throw e;
+  }
+}
+
 export function prepareFirstMateFolder(
   dir: string,
   contractFile?: string,
+  ownerOrders: readonly string[] = [],
 ): string | undefined {
   const p = { platform: process.platform as Platform };
   if (contractFile !== undefined && !existsSync(contractFile))
@@ -329,9 +371,10 @@ export function prepareFirstMateFolder(
   if (outOfBounds(dir))
     return `${dir} is inside a repo, and the First Mate starts only in the fleet home or outside every repo (default: the fleet home); pass --cwd with such a folder`;
   mkdirSync(dir, { recursive: true });
+  const orders = ownerOrdersSection(ownerOrders);
   writeFileSync(
     joinPath(p, dir, "AGENTS.md"),
-    `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md on every start of the First Mate; edit that file, not this copy. -->\n\n${contract}`,
+    `<!-- Written by \`fleetctl hq\` from FleetCommand's docs/supervisor-contract.md and the charter's [owner_orders] on every start of the First Mate; edit those, not this copy. -->\n\n${contract}${orders === "" ? "" : `${contract.endsWith("\n") ? "" : "\n"}\n${orders}`}`,
   );
   writeFileSync(joinPath(p, dir, "CLAUDE.md"), "@AGENTS.md\n");
   installFirstMateHook(dir);
@@ -404,7 +447,12 @@ export async function runHqCommand(
           getFleetHome(),
           FIRST_MATE_NAME,
         );
-      const problem = prepareFirstMateFolder(dir, o.contractFile);
+      const owner = readOwnerOrders(o.charterFile);
+      if ("problem" in owner) {
+        o.err(`fleetctl hq: ${owner.problem}`);
+        return 1;
+      }
+      const problem = prepareFirstMateFolder(dir, o.contractFile, owner.orders);
       if (problem !== undefined) {
         o.err(`fleetctl hq: ${problem}`);
         return 1;

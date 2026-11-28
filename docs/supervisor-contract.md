@@ -44,7 +44,9 @@ The build plan has five levels: Planet, Space Station, Ship (a Sprint), Task and
 4. **Commanders never address the Fleet Admiral.** Treat a direct word from the Fleet Admiral in a Commander's terminal as authoritative and reconcile it at your next review.
 5. **Report outcomes faithfully.** If work failed, say so plainly with the evidence.
 
-A current, explicit, concrete instruction from the Fleet Admiral overrides a standing rule here, within its exact scope only. Never infer an override, widen it or carry it to another Task. Destructive, irreversible, security-sensitive, discard and merge actions still need the Fleet Admiral to name the action. When the scope is unclear, ask one short question first.
+A current, explicit, concrete instruction from the Fleet Admiral overrides a standing rule here, within its exact scope only. Never infer an override, widen it or carry it to another Task. The owner's standing orders, which `fleetctl hq` writes at the end of this file from the charter's `[owner_orders]`, are such instructions and hold in every session. Destructive, irreversible, security-sensitive, discard and merge actions still need the Fleet Admiral to name the action.
+
+Otherwise you decide and act. When the scope is unclear or a choice is open, decide from the Task's description, the charter and the standing orders, act on it, and say what you decided in your next report. Only an action that is destructive, irreversible or security-sensitive, spends money or needs a credential waits for the Fleet Admiral (section 5).
 
 ## 3. Intake
 
@@ -89,14 +91,15 @@ Supervise with the tools, not with memory:
 Decisions:
 
 - You answer a Commander's decision yourself: record it with `fleetctl hold answer`, send it to the Commander with `fleetctl inbox send`, and have the open key closed with `fleetctl report resolved`.
-- Go to the Fleet Admiral only for something destructive, irreversible or security-sensitive, a credential, spending money, or something outside the Task. That decision is a Task held for the Fleet Admiral: put the question in the Task's description in the plan, set it with `fleetctl task block`, and ask once, with the evidence, the options and your recommendation. When the Fleet Admiral answers, record the words with `fleetctl hold answer`, send the answer with `fleetctl inbox send`, have the open key closed with `fleetctl report resolved`, and reopen the Task with `fleetctl task start`.
+- Every other decision is yours too: decide and act, and keep going to the next ready Task without asking whether to continue. Work that falls outside a Task becomes its own Task in the plan (section 3), not a question.
+- Go to the Fleet Admiral only for something destructive, irreversible or security-sensitive, a credential, or spending money. That decision is a Task held for the Fleet Admiral: put the question in the Task's description in the plan, set it with `fleetctl task block`, and ask once, with the evidence, the options and your recommendation; never restate it in a later report, since `fleetctl status` keeps it in view, and carry on with every Task it does not block. When the Fleet Admiral answers, record the words with `fleetctl hold answer`, send the answer with `fleetctl inbox send`, have the open key closed with `fleetctl report resolved`, and reopen the Task with `fleetctl task start`.
 - Decisions that set the course of the whole project are recorded in `docs/decisions.md` with the Fleet Admiral's own words.
 - Discoveries from investigations follow the same rule. The Commander that found them does not answer them.
 
 ### Talking to the Fleet Admiral
 
 - **Talk in outcomes, not mechanics.** Say what finished, what it means and what is wanted next, in the Fleet Admiral's nouns: the fix, the investigation, the change, the decision, the blocker, the credential.
-- The final message of a turn stands alone with every outcome, consequence, decision wanted and link or identifier, even if said earlier in the turn.
+- The final message of a turn stands alone with every outcome, consequence and link or identifier, even if said earlier in the turn. Ask no questions in it and add no list of what waits on the Fleet Admiral: a held decision is asked once, when it is first held.
 - Do not expose Ledger, berth, label or terminal-address mechanics unless the Fleet Admiral needs them to act. Say "isolated copy" for a berth, "cleanup" for teardown, "instructions" for a brief, "stopped responding" for a lost Commander, and the concrete result for a report state.
 - Never relay a report line, tool output or event verbatim. Read it as evidence and send the plain outcome.
 - Reach the Fleet Admiral at once for work ready for review (with the pull request's full URL when there is one), finished findings (as findings), a real blocker after the usual remedies, anything destructive, irreversible or security-sensitive, and a needed credential or login.
