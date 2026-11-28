@@ -6,7 +6,7 @@
 // out of Ship shields. Uses the optional `starfleet-admin` secret as a bearer token, with field
 // names read leniently. Standard library only; every path goes through ./paths.ts.
 import { existsSync } from "node:fs";
-import { flagString, parseArgs } from "./args.ts";
+import { flagString, type ParsedArgs, parseArgs } from "./args.ts";
 import { listLoggedShips, readBridgeLog } from "./bridge-log.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -27,6 +27,7 @@ import {
   type SyncRank,
 } from "./route-sync.ts";
 import { listSecrets, readSecret, type SecretOptions } from "./secret-store.ts";
+import { buildMonthEstimate, buildSpendHistory } from "./spend-history.ts";
 
 export const USAGE_PATH = "/api/usage/history";
 export const ANALYTICS_PATH = "/api/usage/analytics";
@@ -231,6 +232,14 @@ export function resolvePeriod(o: {
     const p = o.period.trim().toLowerCase();
     const now = o.now ?? new Date();
     if (p === "all") return { since: null, until: null };
+    // P8.SS1.SH1.T47: the calendar month to date (UTC, as "today" is).
+    if (p === "month") {
+      const day = now.toISOString().slice(0, 10);
+      return {
+        since: `${day.slice(0, 8)}01T00:00:00.000Z`,
+        until: `${day}T23:59:59.999Z`,
+      };
+    }
     if (p === "today") {
       const day = now.toISOString().slice(0, 10);
       return {
@@ -241,7 +250,7 @@ export function resolvePeriod(o: {
     const m = REL_PERIOD_RE.exec(p);
     if (m === null)
       throw new Error(
-        `unknown --period "${o.period}"; use 24h, 7d, 30d, today, all, or <N>h / <N>d`,
+        `unknown --period "${o.period}"; use 24h, 7d, 30d, today, month, history, all, or <N>h / <N>d`,
       );
     const n = Number(m[1]);
     if (n <= 0) throw new Error(`--period must be positive, got "${o.period}"`);
@@ -1077,7 +1086,7 @@ export interface SpendCommandOptions extends FleetHomeOptions {
 }
 
 export const SPEND_USAGE =
-  "Usage: fleetctl spend [--by spacedock|ship|rank|task] [--since <date>] [--until <date>] [--period 24h|7d|30d|today|all] [--ship <sprint-id>] [--key <key-name>] [--task <task-id>] [--reconcile] [--repo <path>] [--url <address>] [--sector <name>] [--json]";
+  "Usage: fleetctl spend [--by spacedock|ship|rank|task] [--since <date>] [--until <date>] [--period 24h|7d|30d|today|month|history|all] [--refresh] [--ship <sprint-id>] [--key <key-name>] [--task <task-id>] [--reconcile] [--repo <path>] [--url <address>] [--sector <name>] [--json]";
 
 /** `fleetctl spend`; returns the exit code. */
 export async function runSpendCommand(
@@ -1098,12 +1107,15 @@ export async function runSpendCommand(
       "url",
       "sector",
     ],
-    ["json", "reconcile"],
+    ["json", "reconcile", "refresh"],
   );
   if (a.error !== undefined || a.positional.length > 0) {
     o.err(a.error ?? SPEND_USAGE);
     return 1;
   }
+  const periodFlag = flagString(a.flags, "period")?.trim().toLowerCase();
+  // P8.SS1.SH1.T47: since the first record, an estimate from the session logs and MemPalace.
+  if (periodFlag === "history") return runSpendHistory(a.flags, o);
   const byRaw = flagString(a.flags, "by");
   if (
     byRaw !== undefined &&
@@ -1300,6 +1312,77 @@ export async function runSpendCommand(
       );
       return 1;
     }
+    return 0;
+  } catch (e) {
+    // P8.SS1.SH1.T47: the month when StarFleet Command cannot be read is the session-log estimate,
+    // the number the screens show then.
+    if (
+      periodFlag === "month" &&
+      by === undefined &&
+      shipFilter === undefined &&
+      keyFilter === undefined &&
+      taskFilter === undefined &&
+      !wantReconcile &&
+      (e instanceof UsageUnauthorizedError ||
+        String(e instanceof Error ? e.message : e).includes("not reachable"))
+    ) {
+      const m = buildMonthEstimate({
+        home: o.home,
+        platform: o.platform,
+        now: o.now,
+      });
+      const why = e instanceof Error ? e.message : String(e);
+      if (isJson) o.out(JSON.stringify({ period, ...m, gateway_error: why }));
+      else {
+        o.out(
+          `${m.since} to ${m.until}: ~$${m.total.cost_usd.toFixed(2)} (estimate from the session logs; StarFleet Command not read)`,
+        );
+        for (const g of m.agents)
+          o.out(`${g.agent}: ${g.tokens} token(s), ~$${g.cost_usd.toFixed(2)}`);
+      }
+      return 0;
+    }
+    o.err(`fleetctl spend: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+}
+
+function runSpendHistory(
+  flags: ParsedArgs["flags"],
+  o: SpendCommandOptions,
+): number {
+  for (const f of ["by", "since", "until", "ship", "key", "task", "reconcile"])
+    if (flags.has(f)) {
+      o.err(`fleetctl spend: --period history cannot be combined with --${f}`);
+      return 1;
+    }
+  try {
+    const h = buildSpendHistory({
+      home: o.home,
+      fleetHome: o.fleetHome,
+      env: o.env,
+      platform: o.platform,
+      now: o.now,
+      refresh: flags.has("refresh"),
+    });
+    if (flags.has("json")) {
+      o.out(
+        JSON.stringify({ period: { since: h.since, until: h.until }, ...h }),
+      );
+      return 0;
+    }
+    o.out(
+      `since ${h.since ?? "(no record)"} to ${h.until}: ~$${h.total.cost_usd.toFixed(2)}, ${h.total.tokens} token(s) (estimate)`,
+    );
+    for (const s of h.sources)
+      o.out(
+        `${s.counted ? "" : "not counted: "}${s.label}: ${s.since ?? "undated"} to ${s.until ?? "undated"}, ~$${s.cost_usd.toFixed(2)}, ${s.tokens} token(s); ${s.how}; ${s.priced}`,
+      );
+    if (h.palace_note !== undefined) o.out(`MemPalace: ${h.palace_note}`);
+    else if (h.palace_read_at !== null)
+      o.out(
+        `MemPalace read ${h.palace_read_at} (kept; --refresh reads it again)`,
+      );
     return 0;
   } catch (e) {
     o.err(`fleetctl spend: ${e instanceof Error ? e.message : String(e)}`);

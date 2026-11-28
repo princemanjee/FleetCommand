@@ -38,6 +38,11 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     const panel = {
       total: tot(3, 1.5),
       week: { since: "2026-11-21", until: "2026-11-27", total: tot(40, 123.4) },
+      month: {
+        since: "2026-11-01",
+        until: "2026-11-27",
+        total: tot(90, 456.7),
+      },
     };
     const st = { panel, err: null, logs: null, logsWeek: null };
     expect(spend.spendTile(st).value).toBe("$1.50");
@@ -46,7 +51,10 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
       sub: "2026-11-21 to 2026-11-27 · 40 requests",
       tone: "ok",
     });
-    expect(spend.moneyLine(st)).toBe("$1.50 TODAY · $123 THIS WEEK");
+    expect(spend.spendMonth(st).value).toBe("$457");
+    expect(spend.moneyLine(st, { hist: null })).toBe(
+      "$1.50 TODAY · $123 THIS WEEK · $457 THIS MONTH",
+    );
   });
 
   it("StarFleet Command down: the week is the session-log estimate over the last 7 local days", () => {
@@ -75,6 +83,134 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     expect(spend.spendWeek(st).value).toBe("~$5.50");
     expect(spend.localWeekStart(new Date(2026, 10, 27, 20))).toBe("2026-11-21");
     expect(spend.localWeekStart(new Date(2026, 11, 3, 1))).toBe("2026-11-27");
+  });
+
+  it("this month (P8.SS1.SH1.T47): the panel's month, else the session-log estimate from the 1st", () => {
+    const usage = [
+      {
+        days: [
+          {
+            day: "2026-10-31",
+            agents: { claude: { input: 1, output: 1, costUsd: 50 } },
+          },
+          {
+            day: "2026-11-01",
+            agents: { claude: { input: 1, output: 1, costUsd: 4 } },
+          },
+          {
+            day: "2026-11-27",
+            agents: { codex: { input: 1, output: 1, costUsd: 3.5 } },
+          },
+        ],
+      },
+    ];
+    const logsMonth = spend.logSpend(usage, "2026-11-27", "2026-11-01");
+    const st = {
+      panel: null,
+      err: DOWN,
+      logs: null,
+      logsWeek: null,
+      logsMonth,
+    };
+    expect(spend.spendMonth(st).value).toBe("~$7.50");
+    expect(spend.spendMonth(st).sub).toContain("estimate");
+    expect(spend.localMonthStart(new Date(2026, 10, 27, 20))).toBe(
+      "2026-11-01",
+    );
+    expect(spend.localMonthStart(new Date(2027, 0, 1, 0, 30))).toBe(
+      "2027-01-01",
+    );
+    expect(
+      spend.spendMonth({ panel: { total: tot(1, 1) }, err: null }).value,
+    ).toBe("—");
+  });
+
+  it("the mod's month start matches fleetctl spend panel's", async () => {
+    const { monthStart } = await import("../src/spend-panel.ts");
+    for (const d of ["2026-11-27", "2026-12-01", "2027-02-28"])
+      expect(spend.utcMonthStart(d)).toBe(monthStart(d));
+  });
+
+  it("since the first record: says the date and estimate, never all-time; fleets added up", () => {
+    const a = {
+      fleet: "local",
+      json: {
+        since: "2026-07-29",
+        until: "2026-11-27",
+        total: { tokens: 10, cost_usd: 100 },
+        sources: [
+          {
+            id: "session-logs:claude",
+            label: "Claude Code session logs",
+            counted: true,
+            cost_usd: 100,
+            since: "2026-07-29",
+            until: "2026-11-27",
+            method: "session-logs",
+          },
+        ],
+      },
+    };
+    const b = {
+      fleet: "mac",
+      json: {
+        since: "2023-09-18",
+        until: "2026-11-26",
+        total: { tokens: 5, cost_usd: 23.5 },
+        sources: [
+          {
+            id: "chatgpt",
+            label: "ChatGPT",
+            counted: true,
+            cost_usd: 23.5,
+            since: "2023-09-18",
+            until: "2026-10-07",
+            method: "text-estimate",
+          },
+          {
+            id: "claude_code",
+            label: "Claude Code (MemPalace copy)",
+            counted: false,
+            cost_usd: 0,
+            since: null,
+            until: null,
+            method: "duplicate",
+          },
+        ],
+      },
+    };
+    const hist = spend.mergeHistories([a, b, { fleet: "old", json: null }]);
+    expect(hist.since).toBe("2023-09-18");
+    expect(hist.total.cost_usd).toBe(123.5);
+    expect(hist.sources.map((s: { label: string }) => s.label)).toContain(
+      "ChatGPT (mac)",
+    );
+    const x = spend.spendSince({ hist, err: null });
+    expect(x).toEqual({
+      label: "Since 18 Sep 2023",
+      value: "~$124",
+      sub: "estimate · 2 sources",
+      tone: "ok",
+    });
+    expect(spend.sourceDays(b.json.sources[0])).toBe(
+      "18 Sep 2023 – 7 Oct 2026",
+    );
+    expect(spend.sourceDays(b.json.sources[1])).toBe("undated");
+    const st = {
+      panel: {
+        total: tot(0, 0),
+        week: { since: "s", until: "d", total: tot(0, 0) },
+        month: { since: "s", until: "d", total: tot(0, 0) },
+      },
+      err: null,
+    };
+    expect(spend.moneyLine(st, { hist })).toBe(
+      "$0 TODAY · $0 THIS WEEK · $0 THIS MONTH · ~$124 SINCE SEP 2023",
+    );
+    expect(
+      spend.spendSince({ hist: null, err: "mac: unknown --period" }).value,
+    ).toBe("—");
+    expect(spend.spendSince({ hist: null, err: null }).tone).toBe("wait");
   });
 
   it("the mod's week start matches fleetctl spend panel's", async () => {
@@ -114,6 +250,10 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     expect(
       fleetsel.mergeSpendPanels([a, { ...b, week: null }]).week,
     ).toBeNull();
+    const ma = { ...a, month: { since: "m", until: "d", total: tot(4, 10) } };
+    const mb = { ...b, month: { since: "m", until: "d", total: tot(5, 2.5) } };
+    expect(fleetsel.mergeSpendPanels([ma, mb]).month.total.cost_usd).toBe(12.5);
+    expect(fleetsel.mergeSpendPanels([ma, b]).month).toBeNull();
   });
 
   it("the strip is on the Dashboard, every Overview, All machines and the LCARS status line", () => {
@@ -127,6 +267,10 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     const sv = src("spendview.js");
     expect(sv).toContain('"Spent today"');
     expect(sv).toContain('"Spent this week"');
+    expect(sv).toContain('"Spent this month"');
+    expect(sv).toContain("since.label");
+    expect(sv).toContain('moneyStrip(t, "mp-sp-money", cx)');
+    expect(src("lcars.js")).toContain("ensureHistory(cx)");
     expect(sv).toContain("T.text.display");
   });
 });

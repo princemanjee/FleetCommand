@@ -14,7 +14,11 @@ import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetB
 
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
-const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null });
+const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null, logsMonth: null });
+// P8.SS1.SH1.T47: spend since the first record (`fleetctl spend --period history --json`), read apart from the
+// panel and kept 10 minutes: fleetctl keeps its MemPalace read for days, so this never searches MemPalace.
+const H = (globalThis.__fvSpendHist ??= { hist: null, err: null, at: 0, loading: false, sel: null });
+export const HISTORY_TTL = 600000;
 
 export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2 : 4)}`;
 // Share of a shield used, 0..100 (a Ship with no shield has none to use).
@@ -78,6 +82,16 @@ export const utcWeekStart = (day) => {
   d.setUTCDate(d.getUTCDate() - 6);
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 };
+// The first local day of this month (P8.SS1.SH1.T47), as the session logs count days.
+export const localMonthStart = (now = new Date()) => localDay(new Date(now.getFullYear(), now.getMonth(), 1, 12));
+// The first UTC day of the month of `day`, as fleetctl spend panel counts it (src/spend-panel.ts monthStart).
+export const utcMonthStart = (day) => `${String(day).slice(0, 8)}01`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// "2023-09-18" -> "18 Sep 2023"; "" for no date.
+export const fmtDay = (d) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d ?? ""));
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "";
+};
 // The big number: the estimate, or the plain reason there is none.
 export const logSpendText = (r) =>
   r.tokens === 0 ? "No usage in the logs today"
@@ -117,18 +131,27 @@ function refresh(cx) {
       const r = await hp(["spend"], isLocalFleet(g.fleet) ? { since, until, json: true } : { fleet: g.fleet, since, until, json: true }, 60000);
       if (r.ok && r.json?.total) g.json = { ...g.json, week: { since, until, total: r.json.total } };
     }));
+    // P8.SS1.SH1.T47: the same for this month.
+    await Promise.all(ok.filter((g) => !g.json.month && g.json.day).map(async (g) => {
+      const since = utcMonthStart(g.json.day), until = g.json.day;
+      const r = await hp(["spend"], isLocalFleet(g.fleet) ? { since, until, json: true } : { fleet: g.fleet, since, until, json: true }, 60000);
+      if (r.ok && r.json?.total) g.json = { ...g.json, month: { since, until, total: r.json.total } };
+    }));
     const bad = got.filter((g) => !g.ok);
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
     // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
-    const day = localDay(), since = localWeekStart();
+    // P8.SS1.SH1.T47: and the month, so the read starts at whichever of the two is earlier.
+    const day = localDay(), wk = localWeekStart(), mo = localMonthStart();
+    const since = mo < wk ? mo : wk;
     const logs = await Promise.all(bad.map(async (g) => {
       const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
       return r.ok ? r.json : null;
     }));
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
-    S.logsWeek = bad.length ? logSpend(logs.filter(Boolean), day, since) : null;
+    S.logsWeek = bad.length ? logSpend(logs.filter(Boolean), day, wk) : null;
+    S.logsMonth = bad.length ? logSpend(logs.filter(Boolean), day, mo) : null;
     cx.notify();
   });
 }
@@ -219,15 +242,90 @@ export function spendWeek(st = S) {
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
   return { value: "…", sub: "reading spend", tone: "wait" };
 }
+// This month's money (P8.SS1.SH1.T47): the calendar month to today, the same way as the week. The panel's month
+// total when StarFleet Command was read, else the session-log estimate for the month.
+export function spendMonth(st = S) {
+  const p = st.panel, M = st.logsMonth;
+  if (p?.month) {
+    const n = p.month.total?.requests ?? 0;
+    return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
+  }
+  if (M && (st.err || p)) {
+    const text = logSpendText(M);
+    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs, this month" : "No usage in the logs this month", tone: "dim" };
+  }
+  if (p) return { value: "—", sub: "this month not read: that fleet's fleetctl has no month total yet", tone: "dim" };
+  if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
+  return { value: "…", sub: "reading spend", tone: "wait" };
+}
+
+// Several fleets' histories in one: totals added, the earliest start, every source kept and named by its fleet.
+export function mergeHistories(got) {
+  const list = (got ?? []).filter((g) => g?.json?.total);
+  if (!list.length) return null;
+  const many = list.length > 1;
+  const since = list.map((g) => g.json.since).filter(Boolean).sort()[0] ?? null;
+  return {
+    since,
+    until: list.map((g) => g.json.until).filter(Boolean).sort().pop() ?? null,
+    total: {
+      tokens: list.reduce((n, g) => n + (g.json.total.tokens ?? 0), 0),
+      cost_usd: list.reduce((n, g) => n + (g.json.total.cost_usd ?? 0), 0),
+    },
+    sources: list.flatMap((g) => (g.json.sources ?? []).map((s) => (many ? { ...s, label: `${s.label} (${isLocalFleet(g.fleet) ? "this machine" : g.fleet})` } : s))),
+    palace_read_at: list.map((g) => g.json.palace_read_at).filter(Boolean).sort()[0] ?? null,
+    notes: list.map((g) => g.json.palace_note).filter(Boolean),
+  };
+}
+function refreshHistory(cx) {
+  H.loading = true;
+  const sel = selectedFleet();
+  cx.spawn(async (cx) => {
+    const names = targetFleets(sel, await loadFleetChoices());
+    // Reading MemPalace the first time (or after a week) takes a while; after that fleetctl answers from its keep.
+    const got = await Promise.all(names.map(async (fleet) => {
+      const r = await hp(["spend"], isLocalFleet(fleet) ? { period: "history", json: true } : { fleet, period: "history", json: true }, 300000);
+      return { fleet, json: r.ok ? r.json : null, err: r.ok ? "" : r.err || "no answer" };
+    }));
+    H.loading = false;
+    H.at = Date.now();
+    if (sel !== selectedFleet()) { H.at = 0; cx.notify(); return; }
+    H.sel = sel;
+    H.hist = mergeHistories(got);
+    const bad = got.filter((g) => !g.json);
+    H.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
+    cx.notify();
+  });
+}
+export function ensureHistory(cx) {
+  if (!H.loading && (Date.now() - H.at > HISTORY_TTL || H.sel !== selectedFleet())) refreshHistory(cx);
+}
+// Since the first record (P8.SS1.SH1.T47): always an estimate, and it says from when, so it never passes for an
+// all-time figure. { label, value, sub, tone }.
+export function spendSince(h = H) {
+  const x = h.hist;
+  if (x?.since) {
+    const n = x.sources?.filter((s) => s.counted).length ?? 0;
+    return { label: `Since ${fmtDay(x.since)}`, value: `~${usd(x.total.cost_usd)}`, sub: `estimate · ${n} source${n === 1 ? "" : "s"}${h.err ? " · some fleets not read" : ""}`, tone: "ok" };
+  }
+  if (x) return { label: "Since the first record", value: "—", sub: "no usage recorded", tone: "dim" };
+  if (h.err) return { label: "Since the first record", value: "—", sub: "history not read: that fleet's fleetctl has no history yet", tone: "dim" };
+  return { label: "Since the first record", value: "…", sub: "reading history", tone: "wait" };
+}
+// "SEP 2023": the start of the long-range total in the status line.
+const sinceShort = (d) => { const s = fmtDay(d).split(" "); return s.length === 3 ? `${s[1].toUpperCase()} ${s[2]}` : ""; };
 // One line for a narrow bar (the LCARS frame's status line, seen from every space, the First Mate's HQ included).
-export function moneyLine(st = S) {
-  const d = spendTile(st), w = spendWeek(st);
-  return `${d.value} TODAY · ${w.value} THIS WEEK`;
+export function moneyLine(st = S, h = H) {
+  const d = spendTile(st), w = spendWeek(st), m = spendMonth(st), x = spendSince(h);
+  return `${d.value} TODAY · ${w.value} THIS WEEK · ${m.value} THIS MONTH`
+    + (h.hist?.since ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "");
 }
 // Money spent in dollars, large and plain: today and this week, the Spend page's read (P8.SS1.SH1.T42). Shown on
 // the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
 export function moneyStrip(t, id, cx) {
   ensureSpend(cx);
+  ensureHistory(cx);
+  const since = spendSince();
   const cell = (cid, label, x) => v_flex().id(cid).flex_1().min_w(0).px(T.pad.card).py(T.sp.lg).gap(T.sp.xs)
     .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_semibold()
@@ -237,7 +335,31 @@ export function moneyStrip(t, id, cx) {
     .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open the Spend page")
     .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); })
     .child(cell(`${id}-today`, "Spent today", spendTile()))
-    .child(cell(`${id}-week`, "Spent this week", spendWeek()).border_l_1().border_color(t.border));
+    .child(cell(`${id}-week`, "Spent this week", spendWeek()).border_l_1().border_color(t.border))
+    .child(cell(`${id}-month`, "Spent this month", spendMonth()).border_l_1().border_color(t.border))
+    .child(cell(`${id}-since`, since.label, since).border_l_1().border_color(t.border));
+}
+
+// The Spend page's history card (P8.SS1.SH1.T47): each source with the days it covers, how it was counted and
+// priced, and its estimate. A source listed but not counted (already in another) says so.
+const METHOD = { "session-logs": "session-log tokens", "log-tokens": "log tokens", "text-estimate": "text length", local: "local, $0", free: "free model, $0", duplicate: "not counted" };
+export const sourceDays = (s) => (s.since ? (s.since === s.until ? fmtDay(s.since) : `${fmtDay(s.since)} – ${fmtDay(s.until)}`) : "undated");
+function historyCard(t) {
+  const x = H.hist, s = spendSince();
+  const head = cardHeader(t, s.label, null, x?.since ? `${s.value} · estimate at API list price, not what was paid` : s.sub);
+  if (!x) return card(t, "mp-sp-hist").child(head).child(H.err ? empty(t, H.err) : skeleton(t, 3));
+  const rows = [...(x.sources ?? [])].sort((a, b) => Number(b.counted) - Number(a.counted) || b.cost_usd - a.cost_usd);
+  return card(t, "mp-sp-hist").child(head)
+    .child(v_flex().gap(T.sp.sm).px(T.pad.card).pb(T.pad.card)
+      .children(rows.map((r, i) => h_flex().id(`mp-sp-h${i}`).gap(T.sp.md).items_center()
+        .tooltip(`${r.label}: ${r.how}. ${r.priced}.`)
+        .child(div().flex_none().w(220).truncate().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(r.label))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sourceDays(r)))
+        .child(div().flex_none().w(110).truncate().text_size(T.text.xs).text_color(t.muted).child(METHOD[r.method] ?? r.method))
+        .child(div().flex_none().w(72).text_right().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(r.counted ? `~${usd(r.cost_usd)}` : "—"))))
+      .child(div().pt(T.sp.xs).text_size(T.text.xs).text_color(t.dim)
+        .child("Text-only chats: characters ÷ 4 for tokens, the person's lines as input and the replies as output, at the service's model list price; context sent again each turn is not in the text, so these are floors. Subscriptions bill a flat fee, not per token. Hover a row for its method."))
+      .when(Boolean(x.notes?.length), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`MemPalace: ${x.notes.join("; ")}`))));
 }
 
 export function spendView(ws, t, cx) {
@@ -247,8 +369,10 @@ export function spendView(ws, t, cx) {
   if (!p) {
     const L = S.logs;
     return v_flex().gap(12).child(bar)
+      .child(moneyStrip(t, "mp-sp-money", cx))
       .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
-      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(usageCard(t, L.agents)));
+      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(usageCard(t, L.agents)))
+      .child(historyCard(t));
   }
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(S.by === k ? t.surface : "#00000000").text_color(S.by === k ? t.foreground : t.muted)
@@ -256,6 +380,7 @@ export function spendView(ws, t, cx) {
   const groups = p.by[S.by] ?? [];
   return v_flex().gap(12)
     .child(bar)
+    .child(moneyStrip(t, "mp-sp-money", cx))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
     .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
     .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
@@ -269,5 +394,6 @@ export function spendView(ws, t, cx) {
       .child(groups.length ? bars(t, groups) : empty(t, "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
-      .child(v_flex().flex_1().min_w(0).child(usageCard(t, p.agents))));
+      .child(v_flex().flex_1().min_w(0).child(usageCard(t, p.agents))))
+    .child(historyCard(t));
 }

@@ -58,6 +58,13 @@ export interface SpendPanel {
   /** P8.SS1.SH1.T42: the last 7 UTC days ending with `day` (`week.since` .. `day`), for the dashboards'
    * "this week". Null when that read failed; the day's numbers above do not depend on it. */
   week: { since: string; until: string; total: SpendTotals } | null;
+  /** P8.SS1.SH1.T47: the calendar month of `day` to `day` (UTC), for "this month"; null when that read failed. */
+  month: { since: string; until: string; total: SpendTotals } | null;
+}
+
+/** The first day of the calendar month of `day` (YYYY-MM-DD). */
+export function monthStart(day: string): string {
+  return `${day.slice(0, 8)}01`;
 }
 
 /** The first day of the 7-day week ending with `day` (YYYY-MM-DD). */
@@ -180,11 +187,25 @@ export async function buildSpendPanel(
   } catch {
     week = null;
   }
+  let month: SpendPanel["month"] = null;
+  try {
+    const since = monthStart(day);
+    const mp = resolvePeriod({ since, until: day });
+    const mo = await readUsage(
+      target.url,
+      { since: mp.since, until: mp.until },
+      apiOpts,
+    );
+    month = { since, until: day, total: totalEntries(mo, localProviders) };
+  } catch {
+    month = null;
+  }
   return {
     day,
     period,
     total: totalEntries(entries, localProviders),
     week,
+    month,
     by,
     ships: buildSpend(entries, localProviders, catalog.shields).ships,
     agents: markOutsideGateway(logs, entries),
