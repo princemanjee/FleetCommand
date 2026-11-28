@@ -1,6 +1,6 @@
 // Fleet topology panel (plan task 93): one tree for each fleet (one for each Sector) with its spacedocks,
 // each spacedock's launched Ships, and each Ship's Captain or commanding Commander, its Commanders and its
-// Fighters with their Lieutenants, each with a status colour. A fleet that cannot be reached is marked.
+// Fighters with their Lieutenants, each with a status colour. Each fleet's First Mate heads its tree. A fleet that cannot be reached is marked.
 // Clicking an agent focuses its terminal. The data is `fleetctl topology --json`; the counts line of each
 // fleet (spacedocks, ships, captains, commanders, fighters) is what a `herdr-app shot` is checked against
 // `fleetctl spacedock ls --json`. View kind: { kind: "topology" } (shared "mp.view").
@@ -47,6 +47,17 @@ export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
     rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: isLocalFleet(f.name) ? "This fleet" : f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
+    if (f.reachable && f.orchestrator) {
+      const o = f.orchestrator;
+      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${o.address}`, address: o.address, name: o.name ?? o.address, fleet: f.name, color: stateColor(o.state), text: `Orchestrator ${o.name ?? o.address}`, note: o.status ?? o.state });
+    }
+    // Each fleet's own First Mate (decision D18): with one on each machine, both show, one under each fleet.
+    if (f.reachable && f.first_mate) {
+      const m = f.first_mate;
+      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${m.address}`, address: m.address, name: m.name ?? m.address, fleet: f.name, color: stateColor(m.state), text: `First Mate ${m.name ?? m.address}`, note: m.status ?? m.state });
+    } else if (f.reachable && f.first_mate === null) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "none running" });
+    else if (f.reachable && f.local === false && f.first_mate === undefined) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "not reported (that fleet's fleetctl is older)" });
     for (const d of arr(f.spacedocks)) {
       const strays = arr(d.strays).filter(Boolean);
       const strayNote = strays.length ? `${strays.length} stray clone${strays.length === 1 ? "" : "s"}: ${strays.join(", ")}` : "";
@@ -56,6 +67,7 @@ export function topologyRows(fleets) {
         kind: "agent", depth, key: `a:${f.name}:${a.address}`, address: a.address, name: a.name ?? a.address, fleet: f.name, color: stateColor(a.state),
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
       });
+      for (const a of arr(d.admirals)) agent(a, 2, `Admiral${a.planet ? ` of ${a.planet}` : ""}`);
       for (const s of arr(d.ships)) {
         const verify = shipVerification(s);
         rows.push({

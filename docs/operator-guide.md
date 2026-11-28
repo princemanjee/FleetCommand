@@ -151,7 +151,7 @@ fleetctl spacedock ls
 Key settings in `.fleet/ops.toml`:
 
 - `name`, `sector`: spacedock name and hosting Sector.
-- `[ship]`: `default_class` (`claude-code` or `codex`), `default_shell`, `big_task_threshold` (default `3`; Ships at or above this task count get a Captain), `default_budget_usd`.
+- `[ship]`: `default_class` (`claude-code` or `codex`), `default_shell`, `big_task_threshold` (default `3`; kept for older charters: since decision D18 every Ship gets a Captain), `default_budget_usd`.
 - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
 - `[berth]`: `location` (default `.fleet/spacedock`, where Commander git worktrees live).
 - `[verify]`: `check` (optional one-line verification command for pull requests).
@@ -239,7 +239,8 @@ fleetctl status              # where every task is: last report, open decisions,
 fleetctl status --task <id>  # one task's reports and orders in order
 fleetctl bearings            # open decisions, held Ships, and work across spacedocks
 fleetctl board               # tactical board: Planets, Space Stations, Ships, velocity, Targets
-fleetctl topology            # every reachable fleet, spacedock, Ship, and agent
+fleetctl topology            # every reachable fleet with its First Mate, spacedocks, Ships, and agents
+fleetctl chain [<item>]      # the chain of command, or who commands an item at each rank and what it is given
 fleetctl ship ls             # launched Ships, commanding officers, and hold state
 fleetctl agent ls            # live Commander/Captain/Fighter terminals
 fleetctl plan health         # Vice Admiral readiness, gate status, and drift
@@ -274,11 +275,29 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
   fleetctl hold answer <hold-id> --option 1 --words "Use TOML"
   fleetctl hold defer <hold-id> --until 2026-12-01
   ```
-- **Big Ships (Captains):** a Ship with at least `ship.big_task_threshold` Tasks (or launched with `--captain`) is commanded by a Captain:
+- **Captains (one for each Ship, decision D18):** every Ship is commanded by a Captain, given only its Tasks, which reports to its Planet's Admiral (`--to admiral`):
   ```sh
   fleetctl captain start <sprint-id>
   fleetctl captain send <sprint-id> "Prioritize T1 before T2"
+  fleetctl captain send <sprint-id> "T1 is done" --to admiral   # the Captain's report
   fleetctl captain stop <sprint-id>
+  ```
+- **The Orchestrator (one, at the top, decision D18):** the agent you talk to; it commands each fleet through that fleet's First Mate. It starts on the machine you run this on, in `<fleet home>/orchestrator/`, and is refused while another machine runs one:
+  ```sh
+  fleetctl orchestrator start
+  fleetctl orchestrator status                       # where it runs, and every fleet's First Mate
+  fleetctl orchestrator order <fleet|local> "Land P1 before P2"   # to that fleet's First Mate
+  fleetctl orchestrator report "P1 landed"           # a First Mate's line up to it
+  fleetctl orchestrator stop
+  ```
+- **Admirals (one for each Planet, decision D18):** an Admiral holds one Planet and is given only the epic's brief (its Space Stations and Ships by title and status, no Task detail). It orders its Ships' Captains and reports to the First Mate. Its terminal is `adm-<planet>`, listed under its spacedock in `fleetctl topology`:
+  ```sh
+  fleetctl admiral brief <planet-id>                 # print the brief it would be given
+  fleetctl admiral start <planet-id>
+  fleetctl admiral send <planet-id> "Fly SH2 before SH3"            # to the Admiral
+  fleetctl admiral send <planet-id> "SH2 is done" --to first-mate   # the Admiral's report
+  fleetctl admiral ack <planet-id> 1
+  fleetctl admiral stop <planet-id>
   ```
 - **Fighters (Lieutenants):** a Commander can launch a child Fighter on a Target (`item`) with advisory file reservations:
   ```sh
@@ -411,6 +430,8 @@ To inspect every fleet in one tree (or view them in FleetView's sidebar and Flee
 ```sh
 fleetctl topology
 ```
+
+Each fleet's tree starts with its own First Mate (decision D18), so when both machines run one, both are listed, one under each fleet; a fleet with none running says `first mate: none running`.
 
 To run an arbitrary non-`fleetctl` command on a Sector without opening a terminal:
 

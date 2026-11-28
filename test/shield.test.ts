@@ -247,13 +247,13 @@ describe("deflector shields", () => {
       { home, backend },
     );
     expect(r.recorded).toBe(true);
-    expect(r.messaged).toBe("s1t"); // the Commander in command
+    expect(r.messaged).toBe("s1"); // the Captain in command: every Ship has one (decision D18)
     const budgetRecords = () =>
       readLedger(ledgerPath(repo)).records.filter(
         (x) => x.kind === BUDGET_KIND,
       );
     expect(budgetRecords().length).toBe(1);
-    expect(listInbox(repo, "s1t").length).toBe(1);
+    expect(listInbox(repo, "s1").length).toBe(1);
     const wakes = listPending(wakeQueuePaths(home));
     expect(wakes.length).toBe(1);
     expect(wakes[0]?.ship).toBe("s1");

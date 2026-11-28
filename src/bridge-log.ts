@@ -558,6 +558,22 @@ export function setCaptain(
 }
 
 /**
+ * Give a Ship launched small (a Commander in command) its Captain: the commanding officer becomes
+ * the Captain (decision D18). `changed` is false when a Captain already commands it.
+ */
+export function promoteToCaptain(
+  root: string,
+  sprint: string,
+  o: LogOptions = {},
+): { found: boolean; changed: boolean; mirrorError?: string } {
+  return change(root, sprint, o, (log) => {
+    if (log.commanding_officer.rank === "captain") return false;
+    log.commanding_officer = { rank: "captain" };
+    return true;
+  });
+}
+
+/**
  * Atomically read and update a Ship's bridge log under its lock. Returns `undefined` when the
  * Ship has no bridge log.
  */

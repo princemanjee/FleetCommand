@@ -15,6 +15,7 @@ import { commission } from "../src/commission.ts";
 import { appendEvent } from "../src/ledger.ts";
 import type { Plan } from "../src/plan-store.ts";
 import { listPullRequests } from "../src/pr-list.ts";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { launchShip } from "../src/ship.ts";
 import { shipReport } from "../src/ship-report.ts";
 import { otherSector, sectorOf } from "../src/verify-sectors.ts";
@@ -232,6 +233,15 @@ describe("pr list", () => {
     const smallRepo = scratch();
     git(smallRepo, "branch", "-D", `fleet/cmd/${T}`);
     await launchShip(smallRepo, "P1.SS1.SH1");
+    // A Ship launched before decision D18, when a small Ship had no Captain: a Commander commands it.
+    {
+      const old = readBridgeLog(smallRepo, "P1.SS1.SH1");
+      if (old === undefined) throw new Error("no log");
+      writeBridgeLog(smallRepo, {
+        ...old,
+        commanding_officer: { rank: "commander" },
+      });
+    }
     const berth = getBerth(smallRepo, T, { ship: "P1.SS1.SH1" }).berth.path;
     expect(listPullRequests(smallRepo)[0]?.signoff).toEqual({
       ship: "P1.SS1.SH1",

@@ -138,6 +138,13 @@ describe("fleetctl topology", () => {
       name: "ignored",
       local: true,
       reachable: true,
+      first_mate: {
+        address: "t3",
+        name: "first-mate",
+        rank: "first-mate",
+        state: "idle",
+        status: "idle",
+      },
       spacedocks: [],
       counts: {
         spacedocks: 0,
@@ -154,6 +161,21 @@ describe("fleetctl topology", () => {
         if (method === "terminal.list")
           return {
             terminals: [
+              // This fleet's First Mate, and the other machine's seen through the core: only the
+              // first is this fleet's; the other fleet's own fleetctl reports its own (D18).
+              {
+                address: "fm",
+                name: "first-mate",
+                labels: { "fleet.role": "first-mate" },
+                state: "live",
+                status: { state: "working" },
+              },
+              {
+                address: "win/fm",
+                name: "first-mate",
+                labels: { "fleet.role": "first-mate" },
+                state: "live",
+              },
               term(
                 "m9",
                 "commander",
@@ -225,6 +247,24 @@ describe("fleetctl topology", () => {
       ]);
       const local = t.fleets[0] as TopologyFleet;
       expect(local.counts.commanders).toBe(1);
+      // A First Mate on both machines: both show, each under its own fleet.
+      expect(local.first_mate?.address).toBe("fm");
+      expect(local.first_mate?.rank).toBe("first-mate");
+      expect(t.fleets[1]?.first_mate?.address).toBe("t3");
+      expect(t.fleets[2]?.first_mate).toBeNull();
+      // The text form names both First Mates, one under each fleet.
+      const text: string[] = [];
+      await runTopologyCommand([], {
+        out: (l) => text.push(l),
+        err: (l) => text.push(l),
+        connect: async () => session,
+        fleetHome: fh,
+      });
+      const mateLines = text.join("\n").split("\n");
+      expect(mateLines.filter((l) => l.startsWith("  first mate "))).toEqual([
+        "  first mate first-mate  working",
+        "  first mate first-mate  idle",
+      ]);
       // The panel's spacedock count equals `fleetctl spacedock ls --json`.
       process.env.FLEET_HOME = fh;
       const lines: string[] = [];

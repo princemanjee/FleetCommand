@@ -1848,8 +1848,9 @@ export async function scanChatNudges(
     // Code terminal takes typed input mid-turn and shows it as a new message, so the line is typed at once, busy or
     // not (task P8.SS1.SH1.T38: on the wake queue alone, which its stop hook hands over only at a turn's end, the
     // owner's line sat unanswered 10+ minutes). The wake queue is kept only for when the type fails.
+    // The Orchestrator (decision D18) is as busy as a First Mate and takes a typed line the same way.
     if (
-      target.agent === FIRST_MATE_ROLE &&
+      (target.agent === FIRST_MATE_ROLE || target.agent === "orchestrator") &&
       live !== undefined &&
       agentState(live) !== "idle"
     ) {
