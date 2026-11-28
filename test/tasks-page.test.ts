@@ -194,6 +194,87 @@ describe("running agents with their task and state (ticket 19)", () => {
       ["d", null, null, "", "waiting on you"],
     ]);
   });
+
+  it("names another machine's agent with its machine and finds its task on that machine first (P1.SS2.SH1.T13)", () => {
+    const repos = [
+      {
+        name: "FleetCommand",
+        path: "/r/fc",
+        tasks: [{ id: "P8.T1", title: "Mac copy", status: "todo" }],
+      },
+      {
+        name: "FleetCommand",
+        machine: "prince-desktop",
+        path: "W:\\fc",
+        tasks: [{ id: "P8.T1", title: "PC copy", status: "doing" }],
+      },
+    ];
+    const rows = model.agentRows(
+      [
+        { address: "t1", name: "mac", task: "P8.T1", state: "working" },
+        {
+          address: "prince-desktop/t7k",
+          name: "pc",
+          task: "P8.T1",
+          state: "working",
+        },
+      ],
+      repos,
+    );
+    expect(rows.map((r: Mod) => [r.machine, r.repo, r.title])).toEqual([
+      [null, "FleetCommand", "Mac copy"],
+      ["prince-desktop", "FleetCommand on prince-desktop", "PC copy"],
+    ]);
+    expect(model.taskRows(repos).map((r: Mod) => r.key)).toEqual([
+      "FleetCommand:P8.T1",
+      "FleetCommand on prince-desktop:P8.T1",
+    ]);
+  });
+});
+
+describe("the other machines' repos (P1.SS2.SH1.T13)", () => {
+  it("adds them after this computer's repos, tasks only, and keeps an unreadable one as its sentence", async () => {
+    const model = await load("tasksmodel.js");
+    const run = async (args: string[]) => {
+      if (args[0] === "spacedock")
+        return {
+          code: 0,
+          stdout: JSON.stringify([{ name: "here", path: "/r/here" }]),
+          stderr: "",
+        };
+      if (args[0] === "task")
+        return {
+          code: 0,
+          stdout: JSON.stringify([{ id: "T1", title: "a", status: "todo" }]),
+          stderr: "",
+        };
+      return { code: 0, stdout: "[]", stderr: "" };
+    };
+    const page = await model.loadPage(run, {
+      others: async () => [
+        {
+          name: "there",
+          machine: "pc",
+          tasks: [
+            { id: "P1", level: "epic", title: "epic", status: "doing" },
+            { id: "P1.T1", level: "task", title: "pc task", status: "doing" },
+          ],
+        },
+        { name: "gone", machine: "pc", error: "could not be read" },
+      ],
+    });
+    expect(page.error).toBeNull();
+    expect(
+      model.taskRows(page.repos).map((r: Mod) => [r.repo, r.id, r.state]),
+    ).toEqual([
+      ["here", "T1", "waiting"],
+      ["there on pc", "P1.T1", "working"],
+    ]);
+    expect(page.repos[2]).toMatchObject({
+      name: "gone",
+      error: "could not be read",
+    });
+  });
 });
 
 describe("the page against the stand-in Herdr and the real fleetctl", () => {

@@ -8,8 +8,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD } from "./lib.js";
-import { loadPage, taskRows } from "./tasksmodel.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet } from "./lib.js";
+import { loadPage, taskRows, repoKey } from "./tasksmodel.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
@@ -21,11 +21,25 @@ const read = (args) => execFleetctl(args, { timeout: 30000 });
 /** The page's last answer: { at, repos, tasks, agents, error, agentsError }. */
 export const tasksPage = () => S;
 
+// The other machines' spacedocks with their tasks, from the shared snapshots (lib.js store; no program of
+// its own): on the Mac the page listed only the Mac's repos, so the PC's tasks and Commanders were missing.
+export async function otherMachineRepos() {
+  const out = [];
+  for (const p of await listProjects()) {
+    if (!p || p.loose || isLocalFleet(p.fleet)) continue;
+    const full = await loadProject(p.slug).catch(() => null);
+    const items = Array.isArray(full?.planItems) ? full.planItems : null;
+    out.push(items ? { name: p.name, machine: p.fleet, path: p.path, tasks: items }
+      : { name: p.name, machine: p.fleet, path: p.path, error: `The plan of ${p.name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
+  }
+  return out;
+}
+
 /** Reads fleetctl once and keeps the answer. */
 export async function refreshTasksPage() {
   S.loading = Date.now();
   try {
-    const page = await loadPage(read, { bin: hpCmd() });
+    const page = await loadPage(read, { bin: hpCmd(), others: otherMachineRepos });
     S.repos = page.repos;
     S.tasks = taskRows(page.repos);
     S.agents = page.agents;
@@ -74,14 +88,16 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       .on_click((_e, cx2) => { openAgentTerminal(a.address); cx2.notify(); })
       .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(a.task ?? "no task"))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(a.title ? `${a.title} · ${a.name}` : a.name))
+      .when(Boolean(a.machine), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`on ${a.machine}`)))
       .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
 
   if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No repos are registered (fleetctl spacedock ls lists none)."));
   for (const r of S.repos) {
-    root.child(heading(t, `mp-tasks-repo-${r.name}`, `Tasks in ${r.name}`));
-    if (r.error) { root.child(line(t, `mp-tasks-repoerr-${r.name}`, BAD, r.error)); continue; }
-    const rows = S.tasks.filter((x) => x.repo === r.name);
-    if (!rows.length) root.child(line(t, `mp-tasks-none-${r.name}`, t.dim, "No tasks"));
+    const k = repoKey(r);
+    root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${k}`));
+    if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
+    const rows = S.tasks.filter((x) => x.repo === k);
+    if (!rows.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))

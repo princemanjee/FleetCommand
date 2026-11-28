@@ -51,7 +51,10 @@ interface PlanModel {
   ) => [string[], Record<string, unknown>];
   mergeCall: (t: string, root?: string) => [string[], Record<string, unknown>];
   berthOf: (rows: unknown, task: string) => { path: string } | null;
-  diffArgs: (b: { path: string } | null, base?: string) => string[] | null;
+  berthDiffCall: (
+    t: string,
+    root?: string,
+  ) => [string[], Record<string, unknown>];
   terminalOf: (
     rows: unknown,
     task: string,
@@ -174,15 +177,12 @@ describe("plan screen engine calls", () => {
   test("diff and terminal find the task's berth and terminal", () => {
     const berth = lib.berthOf([{ task: "T1", path: "C:\\x\\cmd-T1" }], "T1");
     expect(berth?.path).toBe("C:\\x\\cmd-T1");
-    expect(lib.diffArgs(berth)).toEqual([
-      "-C",
-      "C:\\x\\cmd-T1",
-      "diff",
-      "--stat",
-      "--patch",
-      "HEAD",
+    // The diff is fleetctl's, on the spacedock's own machine (a PC task from the Mac; P1.SS2.SH1.T13).
+    expect(lib.berthDiffCall("T1", "W:\\r")).toEqual([
+      ["berth", "diff", "T1"],
+      { repo: "W:\\r" },
     ]);
-    expect(lib.diffArgs(null)).toBeNull();
+    expect(lib.berthDiffCall("T1")).toEqual([["berth", "diff", "T1"], {}]);
     const rows = [
       { address: "a1", name: "other", cwd: "/w/other" },
       { address: "a2", name: "x", cwd: "c:/x/cmd-T1/" },
