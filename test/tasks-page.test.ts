@@ -277,6 +277,21 @@ describe("the other machines' repos (P1.SS2.SH1.T13)", () => {
   });
 });
 
+describe("finished tasks fold into one line (P1.SS2.SH1.T13)", () => {
+  it("keeps open tasks as rows and done or accepted ones apart", async () => {
+    const model = await load("tasksmodel.js");
+    const rows = [
+      { id: "T1", state: "done" },
+      { id: "T2", state: "waiting on you" },
+      { id: "T3", state: "accepted" },
+      { id: "T4", state: "working" },
+    ];
+    const { open, finished } = model.splitFinished(rows);
+    expect(open.map((x: Mod) => x.id)).toEqual(["T2", "T4"]);
+    expect(finished.map((x: Mod) => x.id)).toEqual(["T1", "T3"]);
+  });
+});
+
 describe("the page against the stand-in Herdr and the real fleetctl", () => {
   let base: string;
   let home: string;

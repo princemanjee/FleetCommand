@@ -9,12 +9,12 @@ import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
 import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet } from "./lib.js";
-import { loadPage, taskRows, repoKey } from "./tasksmodel.js";
+import { loadPage, taskRows, repoKey, splitFinished } from "./tasksmodel.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
 
-const S = (globalThis.__fvTasksPage ??= { at: 0, loading: 0, tickAt: 0, repos: [], tasks: [], agents: [], error: null, agentsError: null });
+const S = (globalThis.__fvTasksPage ??= { shown: new Set(), at: 0, loading: 0, tickAt: 0, repos: [], tasks: [], agents: [], error: null, agentsError: null });
 
 const read = (args) => execFleetctl(args, { timeout: 30000 });
 
@@ -96,13 +96,21 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     const k = repoKey(r);
     root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${k}`));
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
-    const rows = S.tasks.filter((x) => x.repo === k);
-    if (!rows.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
+    const all = S.tasks.filter((x) => x.repo === k);
+    if (!all.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
+    const { open, finished } = splitFinished(all);
+    const shown = (S.shown ??= new Set()).has(k);
+    const rows = shown ? all : open;
+    if (all.length && !open.length && !shown) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.title))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
+    if (finished.length)
+      root.child(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
+        .on_click((_e, cx2) => { if (shown) S.shown.delete(k); else S.shown.add(k); cx2.notify(); })
+        .child(shown ? `Hide the ${finished.length} finished` : `${finished.length} finished · show`));
   }
   return root;
 }
