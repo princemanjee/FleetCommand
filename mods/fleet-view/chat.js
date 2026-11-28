@@ -90,6 +90,9 @@ export class Chat {
     bindSendKey(cx);
     // "Chat with …" from the palette / list actions (actions.js chatWith): shared "mp.chatGo" = { name, text, at }.
     this.cgAt = shared("mp.chatGo")?.at;
+    // A scripted line for the First Mate (palette "first-mate-say:<text>", shared "mp.fmSay"); one kept from before
+    // a restart is not sent again.
+    this.fsAt = shared("mp.fmSay")?.at;
     // Task detail panel (shared "mp.taskPanel"); only opens that happen after start expand the panel.
     this.tpProject = null;
     this.tpEvents = [];
@@ -390,7 +393,8 @@ export class Chat {
   // opening another page named the old one). The conversation stays on that First Mate until the pill's × is pressed.
   // It goes to that First Mate as it runs now (task P8.SS1.SH1.T41: the address kept from the press, saved across
   // restarts, still went to the old terminal after the First Mate was started again).
-  sendFirstMate(cx, text) {
+  // `scripted` (the palette's first-mate-say command): the owner's draft in the composer is left as it is.
+  sendFirstMate(cx, text, scripted = false) {
     const now = liveFirstMate(this.fmTo);
     if (!now) {
       toast(`Not delivered to ${this.fmTo.label}`, this.fmTo.machine ? `No First Mate runs on ${this.fmTo.machine} now.` : "No First Mate runs on this machine now. Start it with the First Mate terminal button.", "error");
@@ -399,13 +403,12 @@ export class Chat {
     const f = { ...this.fmTo, address: now.address, name: now.name, context: screenContext() };
     this.fmTo = { ...this.fmTo, context: f.context };
     if (f.address !== this.fmTo.address) { this.fmTo = f; setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
-    this.input.set_value("");
-    this.draft = "";
+    if (!scripted) { this.input.set_value(""); this.draft = ""; }
     cx.spawn(async (cx) => {
       const err = await sendToAgent(null, f.name, { address: f.address, remote: Boolean(f.machine) }, firstMateMessage(f.context, text));
       if (err) {
         toast(`Not delivered to ${f.label}`, err, "error");
-        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
       } else { logLocalChat(`fm:${f.name}`, { to: f.name, text }); toast(`Sent to ${f.label}`, f.context, "success"); }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
@@ -671,6 +674,14 @@ export class Chat {
         this.input.focus();
         cx.notify();
       });
+    }
+    // "first-mate-say:<text>" (herdr-app do fleet-view.first-mate-say:…): sent as the composer sends it, with the
+    // screen on show, so a check can send from any screen without keys (P1.SS2.SH1.T6).
+    const fs = shared("mp.fmSay");
+    if (fs && fs.at !== this.fsAt && this.fmTo) {
+      this.fsAt = fs.at;
+      const text = String(fs.text ?? "").trim();
+      if (text) this.sendFirstMate(cx, text, true);
     }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }
     // Hidden column (or sliding away / in): an empty panel; the mode decides (toolbar.js setChat).
