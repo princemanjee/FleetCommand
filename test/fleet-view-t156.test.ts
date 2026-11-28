@@ -197,9 +197,13 @@ describe("Project Access on a spacedock with no agents (t156)", () => {
 
 describe("project Settings breadcrumb (t156)", () => {
   it("names the Settings tab, not the raw key", () => {
-    expect(src("toolbar.js")).toContain(
-      '{ resources: "Machines", settings: "Settings" }[v.tab]',
-    );
+    // The tab label map, whatever other tabs it names (P1.SS2.SH1.T18 added Metrics to it).
+    const map = /const tabLabel = [^\n]*\(\{([^}]*)\}\[v\.tab\]/.exec(
+      src("toolbar.js"),
+    )?.[1];
+    expect(map).toContain('settings: "Settings"');
+    expect(map).toContain('resources: "Machines"');
+    expect(map).toContain('metrics: "Metrics"');
   });
 });
 
