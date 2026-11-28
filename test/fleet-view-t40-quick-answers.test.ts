@@ -75,7 +75,7 @@ describe("quick answers only on a question, in its thread (T40)", () => {
     );
     const chat = src("chat.js");
     expect(chat).toContain(
-      'const askedMe = !mine && e.to === "ty" && asksSomething(e);',
+      'const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);',
     );
     expect(chat).toContain(
       "this.sendTo(cx, e.from, text, e.task, replyThread(e));",

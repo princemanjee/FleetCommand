@@ -31,6 +31,8 @@ const CODE_FOLDERS = [
   "Github",
   "Code/GitHub",
   "Code/Github",
+  "Documents/GitHub",
+  "Documents/Github",
   "source",
   "src",
   "dev",
@@ -55,13 +57,19 @@ export function normalizeRemote(url: string): string {
 export function remoteOf(dir: string): string {
   // A clone keeps its remotes in .git/config; reading it starts no program, which keeps a scan cheap.
   try {
-    const text = readFileSync(`${dir}/.git/config`, "utf8");
+    const configPath = joinPath(
+      { platform: process.platform as Platform },
+      dir,
+      ".git",
+      "config",
+    );
+    const text = readFileSync(configPath, "utf8");
     let inOrigin = false;
     for (const line of text.split(String.fromCharCode(10))) {
       const t = line.trim();
-      if (t.startsWith("[")) inOrigin = /^\[remote\s+"origin"\]$/.test(t);
+      if (t.startsWith("[")) inOrigin = /^\[remote\s+"origin"\]$/i.test(t);
       else if (inOrigin) {
-        const m = /^url\s*=\s*(.+)$/.exec(t);
+        const m = /^url\s*=\s*(.+)$/i.exec(t);
         if (m !== null) return normalizeRemote(m[1] as string);
       }
     }
@@ -77,7 +85,11 @@ export function remoteOf(dir: string): string {
   return r.status === 0 ? normalizeRemote(r.stdout) : "";
 }
 
-function isCloneRoot(dir: string, p: { platform: Platform }): boolean {
+/** True when `dir` is a standalone git clone root (linked worktrees have a `.git` file, never a folder). */
+export function isCloneRoot(
+  dir: string,
+  p: { platform: Platform } = { platform: process.platform as Platform },
+): boolean {
   try {
     return statSync(joinPath(p, dir, ".git")).isDirectory();
   } catch {
@@ -87,7 +99,7 @@ function isCloneRoot(dir: string, p: { platform: Platform }): boolean {
 
 function key(path: string, platform: Platform): string {
   const n = path.replace(/\\/g, "/").replace(/\/+$/, "");
-  return platform === "win32" ? n.toLowerCase() : n;
+  return platform === "linux" ? n : n.toLowerCase();
 }
 
 /** The folder's real name as the disk stores it (links followed, letter case fixed); the name given when it cannot be read. */
@@ -99,10 +111,21 @@ function realOf(dir: string): string {
   }
 }
 
+/** True when `a` and `b` name the same folder on `platform` (case-folded on Windows/macOS, symlinks resolved). */
+export function sameFolder(
+  a: string,
+  b: string,
+  platform: Platform = process.platform as Platform,
+): boolean {
+  if (key(a, platform) === key(b, platform)) return true;
+  return key(realOf(a), platform) === key(realOf(b), platform);
+}
+
 export interface FindClonesOptions {
   platform?: Platform;
   home?: string;
-  /** Folders to scan; default: the registered folder's parent plus FLEET_CLONE_ROOTS. */
+  fleetHome?: string;
+  /** Folders to scan; default: the registered folder's parent, projects folder, ancestors, code folders and FLEET_CLONE_ROOTS. */
   roots?: string[];
   env?: Record<string, string | undefined>;
 }
@@ -130,8 +153,14 @@ export function findStrayClones(
     for (let i = 0; i < n; i++) x = joinPath(p, x, "..");
     return x;
   };
-  // The registered folder's parent goes deepest; its ancestors (so a clone beside the
-  // projects folder is found) and the usual code folders get a shallow look.
+  const projRoot = projectsRoot({
+    platform,
+    home: o.home,
+    ...(o.fleetHome !== undefined ? { fleetHome: o.fleetHome } : {}),
+  });
+  // The registered folder's parent (and configured projects folder) go deepest; ancestors
+  // (so a clone beside the projects folder is found) and the usual code folders get a shallow look.
+  const deepRoots = [up(reg, 1), ...(projRoot !== null ? [projRoot] : [])];
   const wide = [
     up(reg, 2),
     up(reg, 3),
@@ -142,10 +171,11 @@ export function findStrayClones(
     o.roots !== undefined
       ? o.roots.map((r): [string, number] => [r, CLONE_SCAN_DEPTH])
       : [
-          [up(reg, 1), CLONE_SCAN_DEPTH],
+          ...deepRoots.map((r): [string, number] => [r, CLONE_SCAN_DEPTH]),
           ...wide.map((r): [string, number] => [r, WIDE_SCAN_DEPTH]),
         ];
   const regKey = key(reg, platform);
+  const regReal = key(realOf(reg), platform);
   const seen = new Set<string>();
   const strays: string[] = [];
   const walk = (dir: string, depth: number, max: number): void => {
@@ -155,10 +185,15 @@ export function findStrayClones(
     const real = key(realOf(dir), platform);
     if (seen.has(real)) return;
     seen.add(real);
-    if (k !== regKey && !k.startsWith(`${regKey}/`) && isCloneRoot(dir, p)) {
+    const isReg =
+      k === regKey ||
+      k.startsWith(`${regKey}/`) ||
+      real === regReal ||
+      real.startsWith(`${regReal}/`);
+    if (!isReg && isCloneRoot(dir, p)) {
       if (remoteOf(dir) === remote) strays.push(dir);
     }
-    if (depth >= max || k === regKey) return;
+    if (depth >= max || k === regKey || real === regReal) return;
     let names: string[];
     try {
       names = readdirSync(dir);
@@ -177,8 +212,12 @@ export function findStrayClones(
   };
   // The system temp folder holds throwaway folders, never a project's second home: skip it as an ancestor.
   const temp = key(tmpdir(), platform);
-  for (const [r, max] of plan)
-    if (existsSync(r) && key(r, platform) !== temp) walk(r, 0, max);
+  const tempReal = key(realOf(tmpdir()), platform);
+  for (const [r, max] of plan) {
+    const rk = key(r, platform);
+    const rr = key(realOf(r), platform);
+    if (existsSync(r) && rk !== temp && rr !== tempReal) walk(r, 0, max);
+  }
   return strays;
 }
 
@@ -213,12 +252,9 @@ export function strayLine(
   stray: string,
   registered: string,
   home: string | null = null,
+  platform: Platform = process.platform as Platform,
 ): string {
-  if (
-    home !== null &&
-    key(home, process.platform as Platform) ===
-      key(stray, process.platform as Platform)
-  )
+  if (home !== null && sameFolder(home, stray, platform))
     return `${stray} is the home of ${name}; the registered copy ${registered} is out of its home: run fleetctl consolidate to move it (nothing was removed)`;
   return `stray clone of ${name}: ${stray} (the registered copy is ${registered}; nothing was removed, and removing a clone needs the owner's word)`;
 }
@@ -267,8 +303,7 @@ export function registeredCopyElsewhere(
     env: o.env,
     fleetHome: o.fleetHome,
   });
-  if (list.some((s) => key(s.path, platform) === key(main, platform)))
-    return null;
+  if (list.some((s) => sameFolder(s.path, main, platform))) return null;
   const match = list.find((s) => s.exists && remoteOf(s.path) === remote);
   return match === undefined ? null : { name: match.name, path: match.path };
 }
@@ -307,6 +342,35 @@ export function readStrayCache(
   }
 }
 
+/**
+ * Cached remote and live strays for one spacedock path. Matches paths case-insensitively on
+ * Windows/macOS and drops stray folders that have since been removed from disk (starts no program).
+ */
+export function cachedStraysFor(
+  cache: Record<string, StrayCacheEntry>,
+  spacedockPath: string,
+  platform: Platform = process.platform as Platform,
+): { remote: string; strays: string[] } {
+  const direct = cache[spacedockPath];
+  const entry =
+    direct ??
+    Object.entries(cache).find(([p]) =>
+      sameFolder(p, spacedockPath, platform),
+    )?.[1];
+  if (entry === undefined) return { remote: "", strays: [] };
+  const p = { platform };
+  const live = (Array.isArray(entry.strays) ? entry.strays : []).filter(
+    (s) =>
+      typeof s === "string" &&
+      !sameFolder(s, spacedockPath, platform) &&
+      isCloneRoot(s, p),
+  );
+  return {
+    remote: typeof entry.remote === "string" ? entry.remote : "",
+    strays: live,
+  };
+}
+
 /** Remember one spacedock's scan result for the screens. */
 export function recordStrays(
   root: string,
@@ -325,4 +389,29 @@ export function recordStrays(
   } catch {
     // the cache only saves the screens a scan; without it they show no strays
   }
+}
+
+/** Scan every existing registered spacedock for stray clones and update the cache. Reads disk only (no git spawns for plain clones). */
+export function scanAllSpacedockStrays(
+  o: FindClonesOptions & { fleetHome?: string } = {},
+): Array<{ name: string; path: string; remote: string; strays: string[] }> {
+  const results: Array<{
+    name: string;
+    path: string;
+    remote: string;
+    strays: string[];
+  }> = [];
+  for (const s of listSpacedocks({
+    platform: o.platform,
+    home: o.home,
+    env: o.env,
+    fleetHome: o.fleetHome,
+  })) {
+    if (!s.exists) continue;
+    const remote = remoteOf(s.path);
+    const strays = remote === "" ? [] : findStrayClones(s.path, o);
+    recordStrays(s.path, remote, strays, o);
+    results.push({ name: s.name, path: s.path, remote, strays });
+  }
+  return results;
 }

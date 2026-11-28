@@ -16,8 +16,12 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
-import type { IconHooks } from "./insignia-cli.ts";
-import { registeredCopyElsewhere } from "./clones.ts";
+import {
+  homeElsewhere,
+  mainCheckoutOf,
+  registeredCopyElsewhere,
+  sameFolder,
+} from "./clones.ts";
 import {
   FLEETCTL_FILE,
   FLEETCTL_UI_DIR_ENV,
@@ -186,6 +190,7 @@ export interface UpgradeOptions
   > {
   platform?: Platform;
   home?: string;
+  fleetHome?: string;
   env?: Record<string, string | undefined>;
   srcDir?: string;
   execPath?: string;
@@ -349,16 +354,36 @@ export function runUpgradeCommand(
     return 1;
   }
   // An upgrade runs only from the registered checkout of a project, never from a stray clone of it.
-  const stray = registeredCopyElsewhere(uiDir, {
+  // Check the UI package folder, the source folder (source run) and the binary's folder (compiled run)
+  // so passing `--ui-dir` cannot bypass the check from inside a stray checkout.
+  const copyOpts = {
     platform,
     home: opts.home,
+    fleetHome: opts.fleetHome,
     env,
-  });
-  if (stray !== null) {
-    opts.err(
-      `fleetctl upgrade: ${uiDir} is a stray clone of ${stray.name}; the registered one is ${stray.path}. Run the upgrade from there (nothing was changed or removed)`,
-    );
-    return 1;
+  };
+  const checkoutCandidates = [
+    uiDir,
+    ...(opts.srcDir !== undefined && existsSync(opts.srcDir)
+      ? [opts.srcDir]
+      : []),
+    ...(invocation.args.length === 0
+      ? [joinPath({ platform }, invocation.command, "..")]
+      : []),
+  ];
+  for (const dir of checkoutCandidates) {
+    const stray = registeredCopyElsewhere(dir, copyOpts);
+    if (stray !== null) {
+      const main = mainCheckoutOf(dir, copyOpts) ?? dir;
+      const home = homeElsewhere(stray.path, stray.name, copyOpts);
+      const isHome = home !== null && sameFolder(home, main, platform);
+      opts.err(
+        isHome
+          ? `fleetctl upgrade: ${main} is the home of ${stray.name}, but the registered copy is ${stray.path}. Run fleetctl consolidate to move the registration to its home, or upgrade from ${stray.path} (nothing was changed or removed)`
+          : `fleetctl upgrade: ${dir} is a stray clone of ${stray.name}; the registered one is ${stray.path}. Run the upgrade from there (nothing was changed or removed)`,
+      );
+      return 1;
+    }
   }
   const installArgs = ["ui", "--home", herdrHome, "--ui-dir", uiDir];
   const installOpts: InstallOptions = {

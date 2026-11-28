@@ -294,7 +294,7 @@ describe("FleetView topology rows", () => {
       },
     ]) as { text: string }[];
     expect(withTop.map((r) => r.text).slice(0, 3)).toEqual([
-      "local",
+      "This fleet",
       "Orchestrator orchestrator",
       "First Mate first-mate",
     ]);

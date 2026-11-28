@@ -12,7 +12,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
-  fleetHome, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
+  fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
   say as sayTo, taskKey,
 } from "./lib.js";
@@ -25,6 +25,7 @@ const now = () => Date.now();
 const live = (snooze) => Object.fromEntries(Object.entries(snooze ?? {}).filter(([, u]) => new Date(u).getTime() > now()));
 
 async function readState() {
+  if (!demo()) await primeFleetHome();
   const text = await readTextFile(file()).catch(() => null);
   try {
     const o = text ? JSON.parse(text.replace(/^﻿/, "")) ?? {} : {};
@@ -68,6 +69,17 @@ function demoExtras(projects) {
         + "comm-agent is blocked on #4 (share results with the team) waiting for your answer.\n"
         + "Tokens: 514k today (Codex month 100%). Machines: 5/6 online, monitor-01 offline since 06:10." },
   ];
+}
+
+// Newest timestamp first; undated items sort after dated ones (never as "undefined" above "2026-...").
+export const compareMailboxItems = (a, b) => String(b?.ts ?? "").localeCompare(String(a?.ts ?? ""));
+// Name the machine when an item belongs to another fleet so Mac and PC copies of one project stay distinct.
+export function mailboxProjectLabel(proj, slug) {
+  const base = proj?.loose ? "loose" : proj?.name ?? slug;
+  const remote = proj && (proj.local === false || (proj.fleet && !isLocalFleet(proj.fleet)))
+    ? proj.fleetLabel || proj.fleetName || proj.fleet
+    : null;
+  return remote ? `${base} · ${remote}` : base;
 }
 
 // All items for every project (loose agents included), newest first.
@@ -118,7 +130,7 @@ export async function loadMailbox() {
     }
   }
   if (demo()) items.push(...demoExtras(projs));
-  items.sort((a, b) => String(b.ts).localeCompare(String(a.ts)));
+  items.sort(compareMailboxItems);
   const inactive = new Set([...doneSet, ...Object.keys(snooze)]);
   const openItems = needsYouItems(items, inactive);
   const open = openItems.length;
@@ -289,14 +301,14 @@ function row(t, it, key) {
   const avatar = it.kind === "report"
     ? h_flex().flex_none().size(18).rounded_full().items_center().justify_center().bg(t.raised).child(iconEl("file-text", t.muted, 11))
     : agentAvatar(t, it.from, liveA, 18);
-  const pname = it.proj?.loose ? "loose" : it.proj?.name ?? it.slug;
+  const pname = mailboxProjectLabel(it.proj, it.slug);
   // One 32px line per item (Linear Inbox): avatar, sender, text (full text on hover), project, actions, time, done.
   const text = it.kind === "task" ? `${TASK_EN[it.status]} · ${it.text}` : it.kind === "report" ? String(it.text).split("\n")[0] : it.text;
   const main = trackHover(h_flex().id(k).h(T.h.row).px(12).gap(8).items_center(), "mb", k)
     .child(avatar)
     .child(div().w(120).flex_none().min_w(0).truncate().text_size(T.text.sm).font_medium().text_color(done ? t.muted : t.foreground).child(it.kind === "report" ? "Daily report" : it.from))
     .child(div().id(`${k}-txt`).flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(done ? t.dim : t.muted).tooltip(it.text).child(text))
-    .when(!hot, (e) => e.child(div().flex_none().max_w(140).truncate().text_size(T.text.xs).text_color(t.dim).child(pname)))
+    .when(!hot, (e) => e.child(div().id(`${k}-proj`).flex_none().max_w(220).truncate().text_size(T.text.xs).text_color(t.dim).tooltip(pname).child(pname)))
     .child(actions)
     .child(until ? relTime(t, `${k}-ts`, until, { text: whenLabel(until), color: INFO }).text_right() : relTime(t, `${k}-ts`, it.ts).w(40).text_right())
     .child(check);

@@ -12,6 +12,7 @@ import {
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
+  screenContext, showFirstMate, noFirstMate, watchFirstMateReply,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -89,6 +90,9 @@ export class Chat {
     bindSendKey(cx);
     // "Chat with …" from the palette / list actions (actions.js chatWith): shared "mp.chatGo" = { name, text, at }.
     this.cgAt = shared("mp.chatGo")?.at;
+    // A scripted line for the First Mate (palette "first-mate-say:<text>", shared "mp.fmSay"); one kept from before
+    // a restart is not sent again.
+    this.fsAt = shared("mp.fmSay")?.at;
     // Task detail panel (shared "mp.taskPanel"); only opens that happen after start expand the panel.
     this.tpProject = null;
     this.tpEvents = [];
@@ -260,8 +264,9 @@ export class Chat {
     if (this.fmTo) {
       const now = liveFirstMate(this.fmTo);
       const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
-      return div().px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).truncate()
-        .child(now ? `→ the First Mate running ${where} (${now.address}) · typed into its terminal` : `No First Mate runs ${where} now`);
+      // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
+      return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
+        .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : `No First Mate runs ${where} now`);
     }
     const p = this.project, lead = leadOf(p);
     if (!p || p.loose) return null;
@@ -366,6 +371,16 @@ export class Chat {
     return list.slice(-SHOW);
   }
 
+  // The pill's terminal button: that First Mate's terminal as it runs now (another machine's opens look-only over the
+  // page, as the header button's right-click does); with none running, showFirstMate says so.
+  showFirstMateTerminal() {
+    const f = this.fmTo;
+    if (!f) return "none";
+    const now = liveFirstMate(f);
+    if (now) return showFirstMate({ ...now, remote: Boolean(f.machine), label: f.label });
+    return f.machine ? showFirstMate({ ...f, none: true, remote: true }) : noFirstMate();
+  }
+
   // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
   leaveFirstMate() {
     this.fmTo = null;
@@ -374,26 +389,37 @@ export class Chat {
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
   }
 
-  // The header's First Mate button (shared "mp.fmTalk"): what you type goes to that First Mate, with the screen it was
-  // pressed on in front of it. The conversation stays on that First Mate until the pill's × is pressed.
+  // The header's First Mate button (shared "mp.fmTalk"): what you type goes to that First Mate, with the screen you
+  // are on as you send it in front of it (P1.SS2.SH1.T6: it was the screen of the press, so a message written after
+  // opening another page named the old one). The conversation stays on that First Mate until the pill's × is pressed.
   // It goes to that First Mate as it runs now (task P8.SS1.SH1.T41: the address kept from the press, saved across
   // restarts, still went to the old terminal after the First Mate was started again).
-  sendFirstMate(cx, text) {
+  // `scripted` (the palette's first-mate-say command): the owner's draft in the composer is left as it is.
+  sendFirstMate(cx, text, scripted = false) {
     const now = liveFirstMate(this.fmTo);
     if (!now) {
       toast(`Not delivered to ${this.fmTo.label}`, this.fmTo.machine ? `No First Mate runs on ${this.fmTo.machine} now.` : "No First Mate runs on this machine now. Start it with the First Mate terminal button.", "error");
       return;
     }
-    const f = { ...this.fmTo, address: now.address, name: now.name };
+    const f = { ...this.fmTo, address: now.address, name: now.name, context: screenContext() };
+    this.fmTo = { ...this.fmTo, context: f.context };
     if (f.address !== this.fmTo.address) { this.fmTo = f; setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
-    this.input.set_value("");
-    this.draft = "";
+    if (!scripted) { this.input.set_value(""); this.draft = ""; }
     cx.spawn(async (cx) => {
       const err = await sendToAgent(null, f.name, { address: f.address, remote: Boolean(f.machine) }, firstMateMessage(f.context, text));
       if (err) {
         toast(`Not delivered to ${f.label}`, err, "error");
-        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else { logLocalChat(`fm:${f.name}`, { to: f.name, text }); toast(`Sent to ${f.label}`, f.context, "success"); }
+        if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+      } else {
+        logLocalChat(`fm:${f.name}`, { to: f.name, text });
+        toast(`Sent to ${f.label}`, f.context, "success");
+        // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6).
+        watchFirstMateReply(cx, f, f.context, (answer, cx) => {
+          logLocalChat(`fm:${f.name}`, { from: f.name, to: "ty", text: answer, fm: true });
+          if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+          cx.notify();
+        });
+      }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
     });
@@ -450,7 +476,7 @@ export class Chat {
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
     // A question or approval request to you; a plain statement to you ("received ...") gets no Approve / Reject / Wait (P8.SS1.SH1.T40).
-    const askedMe = !mine && e.to === "ty" && asksSomething(e);
+    const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);
     // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
     // Read against every event: the decision record is a system line the chat tab does not list (the Mailbox's rule).
     const answered = askedMe && answeredLater(this.events, this.events.indexOf(e));
@@ -659,6 +685,14 @@ export class Chat {
         cx.notify();
       });
     }
+    // "first-mate-say:<text>" (herdr-app do fleet-view.first-mate-say:…): sent as the composer sends it, with the
+    // screen on show, so a check can send from any screen without keys (P1.SS2.SH1.T6).
+    const fs = shared("mp.fmSay");
+    if (fs && fs.at !== this.fsAt && this.fmTo) {
+      this.fsAt = fs.at;
+      const text = String(fs.text ?? "").trim();
+      if (text) this.sendFirstMate(cx, text, true);
+    }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }
     // Hidden column (or sliding away / in): an empty panel; the mode decides (toolbar.js setChat).
     if (chatHidden()) return div().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border);
@@ -692,8 +726,10 @@ export class Chat {
         .child(div().text_size(T.text.sm).font_semibold().child("Chat"))
         .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
         .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
-          .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`${this.fmTo.context} Press × to go back to the team chat.`)
+          .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`Each message goes with the screen you are on: ${screenContext()} Press × to go back to the team chat.`)
           .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
+        // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
+        .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))

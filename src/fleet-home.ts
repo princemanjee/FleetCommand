@@ -81,7 +81,11 @@ export function findFleetRoot(opts: FleetHomeOptions = {}): string | null {
   const candidates: string[] = [];
   const named = env[FLEET_ROOT_ENV];
   if (named !== undefined && named.trim() !== "") candidates.push(named);
-  if (platform === "win32") candidates.push("W:\\Code\\Github");
+  // The PC's fixed folder is not under the home folder, so a caller that names its own home
+  // (a test's throwaway one) on the real disk does not get it: it would be the PC's real fleet.
+  const ownHome =
+    opts.home !== undefined && opts.home !== homedir() && !opts.exists;
+  if (platform === "win32" && !ownHome) candidates.push("W:\\Code\\Github");
   candidates.push(joinPath(p, p.home, "Documents", "GitHub"));
   const legacySettings = joinPath(p, legacyFleetHome(opts), "settings.json");
   if (exists(legacySettings)) {
