@@ -41,8 +41,13 @@ export const LOCAL_ROUTE_HARNESS = "opencode";
 export function providerRouteProblem(
   className: string,
   localRoute: boolean,
+  /** How the caller names the class and the fix, e.g. for `fleetctl agent launch <class>`. */
+  how: { named: string; fix: string } = {
+    named: `--class ${className}`,
+    fix: `--class ${LOCAL_ROUTE_HARNESS} (or leave --class out)`,
+  },
 ): string | null {
   if (!localRoute) return null;
   if (className === LOCAL_ROUTE_HARNESS) return null;
-  return `--class ${className} with a local route breaks the owner's provider routes: ${PROVIDER_ROUTE_RULES.omlx}. Use --class ${LOCAL_ROUTE_HARNESS} (or leave --class out), or drop the --local flags`;
+  return `${how.named} with a local route breaks the owner's provider routes: ${PROVIDER_ROUTE_RULES.omlx}. Use ${how.fix}, or drop the --local flags`;
 }
