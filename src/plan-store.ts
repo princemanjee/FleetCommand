@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   existsSync,
+  readdirSync,
   readFileSync,
   renameSync,
   statSync,
@@ -576,8 +577,34 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
       });
       return r.status === 0 ? r.stdout.trim() : "";
     })();
-  if (top === "") throw new PlanError(`not inside a git repository: ${start}`);
+  if (top === "") {
+    const denied = folderDenied(dir);
+    if (denied)
+      throw new PlanError(
+        `cannot read ${start}: this program is not allowed into the folder (${denied})${
+          p.platform === "darwin"
+            ? "; macOS keeps Documents, Desktop and Downloads from an app until it is allowed: System Settings > Privacy & Security > Files and Folders, turn on the folder for the app that runs fleetctl (Herdr for FleetView)"
+            : ""
+        }`,
+      );
+    throw new PlanError(`not inside a git repository: ${start}`);
+  }
   return normalizePath(top, p);
+}
+
+/**
+ * The error code when the folder exists but this process may not list it (EPERM, EACCES), else null.
+ * On a Mac an app not allowed into Documents sees the folder but none of its files, so the repository
+ * looked like no repository at all (task P1.SS2.SH1.T14: every Mac spacedock on FleetView's Tasks page).
+ */
+export function folderDenied(dir: string): string | null {
+  try {
+    readdirSync(dir);
+    return null;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException)?.code;
+    return code === "EPERM" || code === "EACCES" ? code : null;
+  }
 }
 
 /**
