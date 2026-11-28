@@ -87,6 +87,7 @@ Only `schema_version = 1` is required, so the charter `fleetctl commission` writ
 | `berth.location` | Where Agent isolated copies are made (`.fleet/spacedock`) |
 | `verify.check` | The repository's check command for pull request verification, one line of commands joined by `&&` (none) |
 | `routes.first_mate`, `.captain`, `.commander`, `.lieutenant` | The model route for each rank |
+| `owner_orders.orders` | The owner's standing orders for the supervisor, one line each (none). `fleetctl hq` reads them from the charter of the repo that holds the fleet home and writes them as the last section of the supervisor's `AGENTS.md`; a charter that fails the check stops `fleetctl hq` |
 
 TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and Node. The check is one command in PowerShell and zsh: `bun test test/charter.test.ts && bun run fleetctl charter check examples/ops.toml`.
 
