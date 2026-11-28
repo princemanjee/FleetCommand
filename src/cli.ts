@@ -83,6 +83,7 @@ import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { runChainCommand } from "./chain-cli.ts";
+import { runAdmiralCommand } from "./admiral-cli.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
@@ -108,12 +109,12 @@ export const HELP_LINES: readonly string[] = [
   "  recover                     Check tasks after a restart and show what to run next",
   "",
   "Frozen:",
-  "  answer, api, approve, ask, bearings, berth, board, brief, captain, chain,",
-  "  charter, colors, consolidate, decide, decommission, dev, doctor, events,",
-  "  exec, fighter, fleet, gate, git, hc, hold, hp, hq, icon, import, install,",
-  "  lint, mailbox, memory, migrate, owner, plan, pr, recall, reject, remember,",
-  "  route, run, say, screen, search, secret, sector, source, spend, stats, thread,",
-  "  topology, upgrade, usage, wait-approval, wake, watch",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain,",
+  "  chain, charter, colors, consolidate, decide, decommission, dev, doctor,",
+  "  events, exec, fighter, fleet, gate, git, hc, hold, hp, hq, icon, import,",
+  "  install, lint, mailbox, memory, migrate, owner, plan, pr, recall, reject,",
+  "  remember, route, run, say, screen, search, secret, sector, source, spend,",
+  "  stats, thread, topology, upgrade, usage, wait-approval, wake, watch",
 ];
 
 const REPORT_USAGE = [
@@ -580,6 +581,8 @@ export function main(
   if (args[0] === "fleet") return runFleetCommand(args.slice(1), { out, err });
   if (args[0] === "consolidate")
     return runConsolidateCommand(args.slice(1), { out, err });
+  if (args[0] === "admiral")
+    return runAdmiralCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "chain")
     return runChainCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "topology")

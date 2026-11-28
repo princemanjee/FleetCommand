@@ -277,6 +277,15 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
   fleetctl captain send <sprint-id> "Prioritize T1 before T2"
   fleetctl captain stop <sprint-id>
   ```
+- **Admirals (one for each Planet, decision D18):** an Admiral holds one Planet and is given only the epic's brief (its Space Stations and Ships by title and status, no Task detail). It orders its Ships' Captains and reports to the First Mate. Its terminal is `adm-<planet>`, listed under its spacedock in `fleetctl topology`:
+  ```sh
+  fleetctl admiral brief <planet-id>                 # print the brief it would be given
+  fleetctl admiral start <planet-id>
+  fleetctl admiral send <planet-id> "Fly SH2 before SH3"            # to the Admiral
+  fleetctl admiral send <planet-id> "SH2 is done" --to first-mate   # the Admiral's report
+  fleetctl admiral ack <planet-id> 1
+  fleetctl admiral stop <planet-id>
+  ```
 - **Fighters (Lieutenants):** a Commander can launch a child Fighter on a Target (`item`) with advisory file reservations:
   ```sh
   fleetctl fighter launch --target <target-id>
