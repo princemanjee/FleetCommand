@@ -152,6 +152,9 @@ export const BEARINGS_SCHEMA = {
                       text: str,
                       recommended: { type: "boolean" },
                       reason: str,
+                      // A model's suggestion (ticket 37b), a fixed fallback option (P8.SS1.SH1.T52).
+                      suggested: { type: "boolean" },
+                      fallback: { type: "boolean" },
                     },
                   },
                 },

@@ -24,6 +24,7 @@ let tmp: string;
 let server: Server;
 let port: number;
 let reply: string | number = "";
+let listed: string[] = ["other"];
 const seen: { model?: string; auth?: string }[] = [];
 
 const GOOD = JSON.stringify([
@@ -42,7 +43,9 @@ beforeAll(async () => {
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
       if (req.url === "/v1/models")
-        return void res.end(JSON.stringify({ data: [{ id: "other" }] }));
+        return void res.end(
+          JSON.stringify({ data: listed.map((id) => ({ id })) }),
+        );
       seen.push({
         model: JSON.parse(body || "{}").model,
         auth: req.headers.authorization,
@@ -111,9 +114,18 @@ describe("suggestOptions", () => {
   test("uses the free model on the oMLX provider with the key", async () => {
     reply = GOOD;
     seen.length = 0;
+    listed = ["other", FREE_MODEL];
     const o = await suggestOptions("Ship or wait?", deps());
     expect(o?.length).toBe(3);
     expect(seen[0]).toEqual({ model: FREE_MODEL, auth: "Bearer secret-1" });
+    listed = ["other"];
+  });
+  test("asks the model oMLX lists when it no longer serves the named free model (P8.SS1.SH1.T52)", async () => {
+    reply = GOOD;
+    seen.length = 0;
+    listed = ["other"];
+    expect((await suggestOptions("Ship or wait?", deps()))?.length).toBe(3);
+    expect(seen.map((x) => x.model)).toEqual(["other"]);
   });
   test("returns null when the model gives junk or errors", async () => {
     reply = "I cannot";

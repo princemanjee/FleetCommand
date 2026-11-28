@@ -746,6 +746,12 @@ export async function runPlanCommand(
             ? `${id}: ${r.from} -> ${r.item.status}`
             : `no change: ${id} is already ${r.item.status}`,
         );
+        // P8.SS1.SH1.T52: a blocked task is a decision for the Fleet Admiral; its options are asked for now,
+        // in the background, so the Decisions page has them (or the fixed fallback) when it is opened.
+        if (verb === "block" && r.changed && r.item.level === "task") {
+          const { suggestInBackground } = await import("./hold.ts");
+          suggestInBackground(root, id);
+        }
         return 0;
       }
     }

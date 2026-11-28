@@ -398,13 +398,21 @@ describe("decisions: options, answers and the screen's logic", () => {
           p: { name: "repo", path: repo },
         },
       );
-      // The dialog shows the question and everything the plan says, and has no fixed options.
+      // The dialog shows the question and everything the plan says, and (no model asked yet) the fixed
+      // blocked-task fallback, the first recommended (P8.SS1.SH1.T52).
       expect(d).toMatchObject({
         task: T2,
         title: "Which store?",
-        options: [],
-        why: "waits on the owner\n\nOptions: files or a database.\nRecommended: files.",
+        recommended: true,
       });
+      expect((d.options as { text: string }[]).map((o) => o.text)).toEqual([
+        "Unblock it: carry on with the recommended next step",
+        "Keep it blocked for now",
+        "Drop this task",
+      ]);
+      expect(String(d.why)).toStartWith(
+        "waits on the owner\n\nOptions: files or a database.\nRecommended: files.",
+      );
       expect(mod.heldId("held A.B.D7: A.B waits for the Fleet Admiral")).toBe(
         "A.B.D7",
       );
@@ -412,7 +420,7 @@ describe("decisions: options, answers and the screen's logic", () => {
 
       // No words: nothing is put on record.
       expect(await mod.saveDecision(d, "__custom", "  ")).toBe(
-        "Write your decision.",
+        "Choose an option or write your decision.",
       );
       expect(calls.some((c) => c[0] === "hold")).toBe(false);
 

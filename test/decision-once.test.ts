@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { runHoldCommand } from "../src/hold.ts";
+import { holdTask, runHoldCommand } from "../src/hold.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
 import { addProvider } from "../src/providers.ts";
 import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
@@ -115,7 +115,7 @@ beforeAll(async () => {
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
       if (req.url === "/v1/models")
-        return void res.end(JSON.stringify({ data: [] }));
+        return void res.end(JSON.stringify({ data: [{ id: "local-model" }] }));
       asked++;
       res.end(JSON.stringify({ choices: [{ message: { content: reply } }] }));
     });
@@ -224,12 +224,20 @@ describe("hold suggest: options for a decision with none, asked once", () => {
     expect(asked).toBe(1);
   });
 
-  test("no model answers: null options and an error, and a failure is never remembered", async () => {
+  test("no model answers: the fixed blocked-task fallback, a warning, and a failure is never remembered", async () => {
     reply = "not json";
     asked = 0;
     const a = await suggest(T2);
-    expect(a.json.options).toBeNull();
-    expect(a.json.error).toContain("no model answered");
+    expect(a.json.fallback).toBe(true);
+    expect(a.json.warning).toContain("no model answered");
+    expect(a.json.options.map((o: { text: string }) => o.text)).toEqual([
+      "Unblock it: carry on with the recommended next step",
+      "Keep it blocked for now",
+      "Drop this task",
+    ]);
+    expect(
+      a.json.options.filter((o: { recommended: boolean }) => o.recommended),
+    ).toHaveLength(1);
     const askedOnce = asked;
     expect(askedOnce).toBeGreaterThan(0);
     await suggest(T2);
@@ -238,21 +246,13 @@ describe("hold suggest: options for a decision with none, asked once", () => {
 
   test("a hold with one option gets the suggested options written onto it", async () => {
     reply = GOOD;
-    const held = await run(
-      "hold",
-      T1,
-      "--root",
+    // An old hold recorded with one option (before every hold got two or more).
+    const held = await holdTask(
       repo,
-      "--prompt",
-      "Thin one",
-      "--option",
-      "Only",
-      "--reasons",
-      "r",
-      "--no-suggest",
+      { origin: T1, prompt: "Thin one", options: ["Only"], reasons: "r" },
+      { home: base },
     );
-    expect(held.code).toBe(0);
-    const id = `${T1}.D2`;
+    const id = held.id;
     const a = await suggest(id);
     expect(a.json.options).toHaveLength(2);
     const h = (readPlan(repo) as Plan).items.find((i) => i.id === id)?.hold;
@@ -295,22 +295,51 @@ describe("hold with fewer than two options: suggested options at once", () => {
     expect(mine?.choices.length).toBeLessThanOrEqual(4);
     expect(mine?.choices.filter((c) => c.recommended)).toHaveLength(1);
     expect(mine?.choices.every((c) => c.reason !== "")).toBe(true);
+    // The fallback written at once was replaced by the model's options (P8.SS1.SH1.T52).
+    expect(mine?.choices.map((c) => c.text)).toEqual(["Files", "Database"]);
   });
 
-  test("no model answers: the hold still stands, with a plain warning, and exit 0", async () => {
+  test("no model answers: the hold stands with the fixed Yes / No / Not now fallback, a warning, and exit 0", async () => {
     reply = "not json";
     const h = await holdNow(T2, "--prompt", "Nobody answers this one");
     expect(h.code).toBe(0);
+    expect(h.err).toContain("warning: 0 options given");
     expect(h.err).toContain("no model answered");
     const id = /held (\S+):/.exec(h.out)?.[1] as string;
-    expect((await openList()).find((x) => x.id === id)?.choices).toEqual([]);
-    // Not remembered: a later ask goes to the model again and fills the hold.
-    reply = GOOD;
-    const again = await suggest(id);
-    expect(again.json.options).toHaveLength(2);
-    expect((await openList()).find((x) => x.id === id)?.choices).toHaveLength(
-      2,
+    const choices = (await openList()).find((x) => x.id === id)?.choices;
+    expect(choices?.map((c) => c.text)).toEqual([
+      "Yes, go ahead",
+      "No",
+      "Not now",
+    ]);
+    expect(choices?.filter((c) => c.recommended)).toHaveLength(1);
+    expect(choices?.every((c) => c.reason !== "")).toBe(true);
+  });
+
+  test("--no-suggest with fewer than two options: a warning and the fallback added at once, no model asked", async () => {
+    asked = 0;
+    const h = await holdNow(
+      T2,
+      "--prompt",
+      "Ship it?",
+      "--option",
+      "Ship it today",
+      "--no-suggest",
     );
+    expect(h.code).toBe(0);
+    expect(h.err).toContain("warning: 1 option given");
+    expect(asked).toBe(0);
+    const id = /held (\S+):/.exec(h.out)?.[1] as string;
+    const choices = (await openList()).find((x) => x.id === id)?.choices;
+    expect(choices?.map((c) => c.text)).toEqual([
+      "Ship it today",
+      "Yes, go ahead",
+      "No",
+      "Not now",
+    ]);
+    expect(choices?.filter((c) => c.recommended).map((c) => c.text)).toEqual([
+      "Ship it today",
+    ]);
   });
 
   test("--no-suggest and a hold with two or more options never ask the model", async () => {

@@ -127,8 +127,16 @@ describe("decision options: dropdown, check boxes, own words", () => {
     });
     expect(multi.fields.some((f) => f.key === "text")).toBe(true);
 
+    // P8.SS1.SH1.T52: no options on record still gives a drop-down (the fixed fallback) and the text box.
     const none = m.decisionFormSpec({ title: "T", options: [] });
-    expect(none.fields.some((f) => f.key === "choice")).toBe(false);
+    expect(none.fields.find((f) => f.key === "choice")).toMatchObject({
+      type: "choice",
+      dropdown: true,
+    });
+    expect(
+      (none.fields.find((f) => f.key === "choice") as { choices: string[][] })
+        .choices.length,
+    ).toBeGreaterThanOrEqual(3);
     expect(none.fields.some((f) => f.key === "text")).toBe(true);
   });
 });
