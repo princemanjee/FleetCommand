@@ -101,10 +101,10 @@ async function machineActions({ name }) {
       ...(!engineHas("lock") ? [] : [locked
         ? { id: "unlock", title: "Unlock", icon: "lock", sub: lockOf(name)?.owner ? `locked by ${lockOf(name).owner}` : "", go: async () => { await change(["unlock", name], { as: "ty" }, `Unlocked ${name}`); loadLocks().catch(() => {}); } }
         : { id: "lock", title: "Lock", icon: "lock", sub: "60 min, for everyone", go: async () => { await change(["lock", name, "Locked by the human"], { as: "ty", ttl: 60 }, `Locked ${name}`); loadLocks().catch(() => {}); } }]),
-      ...(!engineHas("vm", "rm") ? [] : [{ id: "rm", title: "Delete", icon: "x", danger: true, sub: "the server itself is untouched", go: async () => {
+      ...(!m.here && engineHas("vm", "rm") ? [{ id: "rm", title: "Delete", icon: "x", danger: true, sub: "the server itself is untouched", go: async () => {
         if (!(await change(["vm", "rm", name], {}, `Deleted ${name}`))) return;
         openDashboard(); center();
-      } }]),
+      } }] : []),
     ],
   };
 }
