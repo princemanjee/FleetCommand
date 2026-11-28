@@ -20,6 +20,10 @@ import {
 } from "./herdr/transport.ts";
 import { commanderGate } from "./local-models.ts";
 import { routeFromFlags } from "./local-route.ts";
+import {
+  LOCAL_ROUTE_HARNESS,
+  providerRouteProblem,
+} from "./provider-routes.ts";
 import type { DispatchDeps } from "./dispatch.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 
@@ -126,10 +130,21 @@ export async function runDispatchCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${readySeconds}"`,
       );
+    // The owner's provider routes (P8.SS1.SH1.T57): a local (oMLX) route runs only through
+    // OpenCode, so a class that breaks that is refused before anything else is read or made.
+    const named = str("class");
+    const wantsLocal = [...flags.keys()].some(
+      (k) => k === "local" || k.startsWith("local-"),
+    );
+    if (named !== undefined) {
+      const broken = providerRouteProblem(named, wantsLocal);
+      if (broken !== null) throw new DispatchError("provider_route", broken);
+    }
     // A local route: the flags over the fleet home's local-route.json.
     const localRoute = routeFromFlags(flags, { home: o.home });
-    // The harness: the one named, else Codex for a local route, else the charter's default.
-    let className = str("class") ?? (localRoute === null ? undefined : "codex");
+    // The harness: the one named, else OpenCode for a local route, else the charter's default.
+    let className =
+      named ?? (localRoute === null ? undefined : LOCAL_ROUTE_HARNESS);
     if (className === undefined) {
       const repo = findRepoRoot(str("repo") ?? ".", { home: o.home });
       className = loadCharter(repo, { home: o.home }).charter.ship

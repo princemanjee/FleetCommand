@@ -602,13 +602,56 @@ describe("fleetctl agent launch --local", () => {
 
   test("needs a server and a model", async () => {
     const errs: string[] = [];
-    const code = await runAgentCommand(["launch", "codex", "--local"], {
+    const code = await runAgentCommand(["launch", "opencode", "--local"], {
       out: () => {},
       err: (l) => errs.push(l),
       connect: connectTo(fakeCore().client),
     });
     expect(code).toBe(1);
     expect(errs.join("\n")).toMatch(/needs a server and a model/);
+  });
+
+  test("codex with --local-server is refused by the owner's route, nothing started (P8.SS1.SH1.T57)", async () => {
+    const core = fakeCore();
+    const errs: string[] = [];
+    const code = await runAgentCommand(
+      [
+        "launch",
+        "codex",
+        "--local-server",
+        "http://127.0.0.1:8000/v1",
+        "--local-model",
+        "m",
+      ],
+      {
+        out: () => {},
+        err: (l) => errs.push(l),
+        connect: connectTo(core.client),
+      },
+    );
+    expect(code).toBe(1);
+    const msg = errs.join("\n");
+    expect(msg).toContain("provider_route: fleetctl agent launch codex");
+    expect(msg).toContain("only through OpenCode, never Codex");
+    expect(msg).toContain("Use fleetctl agent launch opencode");
+    expect(core.calls).toEqual([]);
+  });
+
+  test("every other non-OpenCode class with --local is refused the same way", async () => {
+    for (const cls of ["claude-code", "antigravity", "perplexity", "gemini"]) {
+      const core = fakeCore();
+      const errs: string[] = [];
+      const code = await runAgentCommand(["launch", cls, "--local"], {
+        out: () => {},
+        err: (l) => errs.push(l),
+        connect: connectTo(core.client),
+      });
+      expect(code).toBe(1);
+      expect(errs.join("\n")).toContain(
+        `provider_route: fleetctl agent launch ${cls}`,
+      );
+      expect(core.calls).toEqual([]);
+    }
   });
 });
 

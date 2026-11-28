@@ -19,6 +19,7 @@
 // folder of its first terminal, so a best-effort step afterwards renames the space to the
 // spacedock's name and the tab to the Task's title (see WindowNamer).
 // Standard library only.
+import { providerRouteProblem } from "./provider-routes.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -346,6 +347,9 @@ export async function dispatchTask(
   // refused here with nothing made. A tunnel it opens is closed again if anything later fails.
   let local: Awaited<ReturnType<typeof prepareLocalRoute>> | undefined;
   if (input.localRoute !== undefined) {
+    // The owner's provider routes (P8.SS1.SH1.T57): oMLX runs only through OpenCode.
+    const broken = providerRouteProblem(input.shipClass.name, true);
+    if (broken !== null) throw new DispatchError("provider_route", broken);
     try {
       local = await prepareLocalRoute(
         client,
