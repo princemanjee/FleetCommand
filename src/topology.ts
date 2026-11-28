@@ -25,7 +25,7 @@ import {
 
 export const TOPOLOGY_USAGE = "Usage: fleetctl topology [--local] [--json]";
 
-export type TopologyRank = "captain" | "commander" | "fighter";
+export type TopologyRank = "first-mate" | "captain" | "commander" | "fighter";
 export type ShipVerificationMark = "pass" | "running" | "failed";
 export type MachineVerificationState = VerificationState | "none";
 
@@ -97,6 +97,12 @@ export interface TopologyFleet {
   reachable: boolean;
   /** Why the fleet cannot be reached. */
   reason?: string;
+  /**
+   * The fleet's First Mate (decision D18, plan task P1.SS2.SH1.T7): each fleet has its own, and the
+   * topology shows every fleet's, so a First Mate on both machines shows twice, once in each fleet.
+   * Null when none is running there (or the fleet's fleetctl is older than this field).
+   */
+  first_mate: TopologyAgent | null;
   spacedocks: TopologySpacedock[];
   counts: TopologyCounts;
 }
@@ -161,6 +167,23 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
     ...(rank === "fighter" && t.name ? { lieutenant: t.name } : {}),
     ...(labels[L_TASK] === undefined ? {} : { task: labels[L_TASK] }),
     ...(labels[L_TARGET] === undefined ? {} : { target: labels[L_TARGET] }),
+    state: agentState(t as Parameters<typeof agentState>[0]),
+    status: t.status?.state ?? null,
+  };
+}
+
+/** The fleet's First Mate: the live terminal labelled fleet.role=first-mate, or null. */
+export function firstMateOf(
+  terminals: readonly RawTerminal[],
+): TopologyAgent | null {
+  const t = terminals.find(
+    (x) => x.labels?.[L_ROLE] === "first-mate" && x.state !== "finished",
+  );
+  if (t === undefined) return null;
+  return {
+    address: t.address,
+    name: t.name ?? null,
+    rank: "first-mate",
     state: agentState(t as Parameters<typeof agentState>[0]),
     status: t.status?.state ?? null,
   };
@@ -308,6 +331,7 @@ export function buildFleet(
     name,
     local,
     reachable: true,
+    first_mate: firstMateOf(terminals),
     spacedocks,
     counts: countTopology(spacedocks),
   };
@@ -359,6 +383,7 @@ function unreachableFleet(name: string, reason: string): TopologyFleet {
     local: false,
     reachable: false,
     reason,
+    first_mate: null,
     spacedocks: [],
     counts: emptyCounts(),
   };
@@ -394,7 +419,13 @@ export async function gatherTopology(
       if (r.timedOut || r.code !== 0)
         throw new Error(r.timedOut ? "timed out" : `fleetctl exited ${r.code}`);
       const one = JSON.parse(text) as TopologyFleet;
-      fleets.push({ ...one, name: f.name, local: false, reachable: true });
+      fleets.push({
+        ...one,
+        first_mate: one.first_mate ?? null,
+        name: f.name,
+        local: false,
+        reachable: true,
+      });
     } catch (e) {
       fleets.push(
         unreachableFleet(f.name, e instanceof Error ? e.message : String(e)),
@@ -410,6 +441,12 @@ function describe(f: TopologyFleet): string[] {
   const lines = [
     `${f.name}${f.reachable ? "" : `  NOT REACHABLE: ${f.reason ?? "no answer"}`}`,
   ];
+  if (f.reachable)
+    lines.push(
+      f.first_mate
+        ? `  first mate ${f.first_mate.name ?? f.first_mate.address}  ${f.first_mate.state}`
+        : "  first mate: none running",
+    );
   for (const d of f.spacedocks) {
     lines.push(`  spacedock ${d.name}${d.exists ? "" : " (missing)"}`);
     for (const s of d.ships) {

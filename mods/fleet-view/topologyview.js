@@ -1,6 +1,6 @@
 // Fleet topology panel (plan task 93): one tree for each fleet (one for each Sector) with its spacedocks,
 // each spacedock's launched Ships, and each Ship's Captain or commanding Commander, its Commanders and its
-// Fighters with their Lieutenants, each with a status colour. A fleet that cannot be reached is marked.
+// Fighters with their Lieutenants, each with a status colour. Each fleet's First Mate heads its tree. A fleet that cannot be reached is marked.
 // Clicking an agent focuses its terminal. The data is `fleetctl topology --json`; the counts line of each
 // fleet (spacedocks, ships, captains, commanders, fighters) is what a `herdr-app shot` is checked against
 // `fleetctl spacedock ls --json`. View kind: { kind: "topology" } (shared "mp.view").
@@ -47,6 +47,11 @@ export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
     rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    // Each fleet's own First Mate (decision D18): with one on each machine, both show, one under each fleet.
+    if (f.reachable && f.first_mate) {
+      const m = f.first_mate;
+      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${m.address}`, address: m.address, fleet: f.name, color: stateColor(m.state), text: `First Mate ${m.name ?? m.address}`, note: m.status ?? m.state });
+    } else if (f.reachable && f.first_mate === null) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "none running" });
     for (const d of arr(f.spacedocks)) {
       rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note: d.exists ? "" : "missing" });
       const agent = (a, depth, role) => rows.push({

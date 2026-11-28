@@ -235,7 +235,8 @@ The watcher follows herdr-core events and every registered spacedock's ledger, d
 ```sh
 fleetctl bearings            # open decisions, held Ships, and work across spacedocks
 fleetctl board               # tactical board: Planets, Space Stations, Ships, velocity, Targets
-fleetctl topology            # every reachable fleet, spacedock, Ship, and agent
+fleetctl topology            # every reachable fleet with its First Mate, spacedocks, Ships, and agents
+fleetctl chain [<item>]      # the chain of command, or who commands an item at each rank and what it is given
 fleetctl ship ls             # launched Ships, commanding officers, and hold state
 fleetctl agent ls            # live Commander/Captain/Fighter terminals
 fleetctl plan health         # Vice Admiral readiness, gate status, and drift
@@ -407,6 +408,8 @@ To inspect every fleet in one tree (or view them in FleetView's sidebar and Flee
 ```sh
 fleetctl topology
 ```
+
+Each fleet's tree starts with its own First Mate (decision D18), so when both machines run one, both are listed, one under each fleet; a fleet with none running says `first mate: none running`.
 
 To run an arbitrary non-`fleetctl` command on a Sector without opening a terminal:
 
