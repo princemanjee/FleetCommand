@@ -58,3 +58,35 @@ describe("Agents explorer groups (P1.SS2.SH1.T12)", () => {
     expect(groups[2].ag.map((x: Mod) => x.a.name)).toEqual(["fleet-watcher"]);
   });
 });
+
+describe("an agent page names an agent the listing has (P1.SS2.SH1.T12)", () => {
+  let lib: Mod;
+  beforeAll(async () => {
+    lib = await import(pathToFileURL(joinPath(p, dir, "lib.js")).href);
+  });
+  const mate = {
+    name: "first-mate",
+    firstMate: true,
+    term: {
+      address: "prince-desktop/t7r",
+      machine: "prince-desktop",
+      state: "live",
+    },
+  };
+
+  it("a live terminal the listing puts in the spacedock is kept when its snapshot does not name it", () => {
+    const got = lib.withListed(
+      [{ name: "cmd-p8" }],
+      [mate, { name: "planned" }],
+    );
+    expect(got.map((a: Mod) => a.name)).toEqual(["cmd-p8", "first-mate"]);
+  });
+
+  it("an agent the snapshot already names is not added twice", () => {
+    const own = [
+      { name: "first-mate", term: { address: "prince-desktop/t7r" } },
+    ];
+    expect(lib.withListed(own, [mate])).toHaveLength(1);
+    expect(lib.withListed([{ name: "first-mate" }], [mate])).toHaveLength(1);
+  });
+});
