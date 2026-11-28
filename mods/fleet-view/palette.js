@@ -128,6 +128,10 @@ export function runCommand(c) {
     }).catch(() => {});
     return;
   }
+  // "dash-act:<project>": the Dashboard with its Activity board showing that project alone, as a click on it
+  // shows it; "dash-act:" (no name) shows all projects (P8.SS1.SH1.T69).
+  const da = /^dash-act[:=](.*)$/.exec(String(c));
+  if (da) { setShared("mp.dashAct", da[1].trim() || null); setShared("mp.view", { kind: "dashboard", at: Date.now() }); showCenter("mp-view"); return; }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);
