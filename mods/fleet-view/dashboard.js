@@ -354,7 +354,7 @@ const head = (t, title, meta, right) => h_flex().h(T.h.rowDense).gap(T.sp.sm).it
 // lines drawn over the panel's top edge and over the chart).
 const chartHead = (t, title, meta, items) => v_flex().w_full().min_w(0).gap(T.sp.xs)
   .child(head(t, title, meta))
-  .child(legend(t, items));
+  .child(Array.isArray(items) ? legend(t, items) : items);
 const panel = (t, id) => v_flex().id(id).min_w(0).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.md).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border);
 const link = (t, id, label, fn) => h_flex().id(id).flex_none().gap(T.sp.xs).items_center().cursor_pointer()
   .on_click((_e, cx) => { fn(cx); cx.notify(); })
@@ -504,16 +504,43 @@ function tiles(t, G, X, cw) {
   for (let i = 0; i < T6.length; i += per) rowsOut.push(h_flex().id(`mp-dk-tr${i}`).w_full().gap(T.sp.lg).children(T6.slice(i, i + per).map((x, j) => statTile(t, `mp-dk-t${i + j}`, x))));
   return v_flex().w_full().gap(T.sp.lg).children(rowsOut);
 }
+// P8.SS1.SH1.T69: the Activity board shows one project alone when it is clicked (its legend entry or its part of
+// a bar), on a scale of its own: the highest day of that project, not of all projects. A second click on it, or
+// "All projects", shows them all again. The choice is shared "mp.dashAct" (a project's name; null for all).
+export function actView(act, sel) {
+  const key = (s) => String(s ?? "").toLowerCase();
+  const hit = sel ? act.find((p) => key(p.name) === key(sel)) : null;
+  const shown = hit ? [hit] : act;
+  const n = Math.max(0, ...shown.map((p) => p.v.length));
+  const days = Array.from({ length: n }, (_, i) => shown.reduce((s, p) => s + (Number(p.v[i]) || 0), 0));
+  return { sel: hit ? hit.name : null, shown, max: Math.max(1, ...days), total: sum(days) };
+}
+export const actToggle = (cur, name) => (cur && String(cur).toLowerCase() === String(name).toLowerCase() ? null : name);
+const setAct = (name) => setShared("mp.dashAct", name ?? null);
+function actChip(t, id, label, color, on, dim, tip, fn) {
+  return h_flex().id(id).flex_none().h(22).px(T.sp.sm).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
+    .border_1().border_color(on ? (color ?? t.accent) : t.surface).when(on, (e) => e.bg(t.raised))
+    .hover((s) => s.bg(t.hover)).tooltip(tip)
+    .on_click((_e, cx) => { fn(); cx.notify(); })
+    .when(Boolean(color), (e) => e.child(div().flex_none().size(8).rounded(2).bg(color).when(dim, (x) => x.opacity(0.45))))
+    .child(txt(T.text.xs, on ? t.foreground : dim ? t.dim : t.muted).when(on, (e) => e.font_medium()).child(label));
+}
 function activityPanel(t, X, h) {
-  const total = X.act.reduce((s, p) => s + sum(p.v), 0);
+  const V = actView(X.act, shared("mp.dashAct"));
   const cols = X.labels.map((l, i) => {
-    const segs = X.act.map((p) => [p.v[i], p.color]);
+    const segs = V.shown.map((p) => [p.v[i], p.color]);
     const tot = segs.reduce((s, [v]) => s + v, 0);
-    return { label: l, segs, tip: `${l} · ${tot} event${tot === 1 ? "" : "s"}${tot ? `\n${X.act.filter((p) => p.v[i]).map((p) => `${p.name} ${p.v[i]}`).join(" · ")}` : ""}` };
+    return { label: l, segs, tip: `${l} · ${tot} event${tot === 1 ? "" : "s"}${tot ? `\n${V.shown.filter((p) => p.v[i]).map((p) => `${p.name} ${p.v[i]}`).join(" · ")}` : ""}\n${V.sel ? "Click to show all projects" : "Click a project to show it alone"}` };
   });
+  const legendRow = h_flex().flex_wrap().gap(T.sp.xs).items_center()
+    .child(actChip(t, "mp-dk-act-all", "All projects", null, !V.sel, false, "Show every project, on the full scale", () => setAct(null)))
+    .children(X.act.map((p, i) => {
+      const on = V.sel === p.name;
+      return actChip(t, `mp-dk-act-l${i}`, p.name, p.color, on, Boolean(V.sel) && !on, on ? "Click again to show all projects" : `Show ${p.name} alone, on its own scale`, () => setAct(actToggle(V.sel, p.name)));
+    }));
   return panel(t, "mp-dk-act")
-    .child(chartHead(t, "Activity", `${fmtNum(total)} events · 30 days`, X.act.map((p) => [p.name, p.color])))
-    .child(columnChart(t, "mp-dk-actc", cols, { h }));
+    .child(chartHead(t, "Activity", `${fmtNum(V.total)} events · 30 days${V.sel ? ` · ${V.sel} only` : ""}`, legendRow))
+    .child(columnChart(t, "mp-dk-actc", cols, { h, max: V.max, onSeg: (_i, k) => setAct(actToggle(V.sel, V.shown[k]?.name)) }));
 }
 function tokensPanel(t, X, h) {
   const total = sum(X.claude) + sum(X.codex) + sum(X.gemini), agy = sum(X.agy);

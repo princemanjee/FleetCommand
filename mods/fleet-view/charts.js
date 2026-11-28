@@ -102,7 +102,9 @@ export const fmtNum = (n) => (n >= 1e9 ? `${+(n / 1e9).toFixed(1)}B` : n >= 1e6 
 // Column chart with axes: 3 y ticks on quiet gridlines, sparse x labels, a hover tooltip per column.
 // cols: [{ label, tip, segs: [[value, color], ...] }] (segments stack bottom-up). opts.line: { values, color }
 // draws a native line over the bars (or alone when the segments are empty: a line chart with hover columns).
-export function columnChart(t, id, cols, { h = 160, fmt = fmtNum, xEvery = 5, max, line, barW, today = true } = {}) {
+// onSeg(column, segment, cx): a click on a bar's segment, segment being its index in that column's segs
+// (P8.SS1.SH1.T69: a click on a project's part of a bar filters the Activity board to it).
+export function columnChart(t, id, cols, { h = 160, fmt = fmtNum, xEvery = 5, max, line, barW, today = true, onSeg } = {}) {
   const totals = cols.map((c) => (c.segs ?? []).reduce((s, [v]) => s + (Number(v) || 0), 0));
   const hi = niceMax(max ?? Math.max(1, ...totals, ...(line?.values ?? [0])));
   const n = cols.length;
@@ -111,10 +113,11 @@ export function columnChart(t, id, cols, { h = 160, fmt = fmtNum, xEvery = 5, ma
   const grid = [0, 0.5, 1].map((f, i) => div().absolute().left(0).right(0).top(Math.round(h * f) - (i === 2 ? 1 : 0)).h(1).bg(i === 2 ? t.border : alpha(t.border, "99")));
   const bars = h_flex().absolute().top(0).left(0).size_full().items_end().gap(n > 40 ? 1 : 2)
     .children(cols.map((c, i) => {
-      const segs = (c.segs ?? []).filter(([v]) => v > 0);
+      const segs = (c.segs ?? []).map(([v, color], k0) => [v, color, k0]).filter(([v]) => v > 0);
       let col = v_flex().id(`${id}-c${i}`).flex_1().min_w(0).h_full().justify_end().items_center().rounded_t(2).hover((s) => s.bg(t.hover)).tooltip(c.tip ?? `${c.label}: ${fmt(totals[i])}`);
-      const inner = v_flex().w(barW ?? "72%").min_w(2).justify_end().children(segs.slice().reverse().map(([v, color], k) =>
-        div().w_full().flex_none().h(Math.max(1, Math.round((h * v) / hi))).bg(color).when(k === 0, (e) => e.rounded_t(2))));
+      const inner = v_flex().w(barW ?? "72%").min_w(2).justify_end().children(segs.slice().reverse().map(([v, color, k0], k) =>
+        (onSeg ? div().id(`${id}-c${i}-s${k0}`) : div()).w_full().flex_none().h(Math.max(1, Math.round((h * v) / hi))).bg(color).when(k === 0, (e) => e.rounded_t(2))
+          .when(Boolean(onSeg), (e) => e.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => { onSeg(i, k0, cx); cx.notify(); }))));
       return col.child(inner);
     }));
   const plot = div().id(`${id}-plot`).relative().flex_1().min_w(0).h(h).children(grid).child(bars)
