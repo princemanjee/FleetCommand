@@ -78,7 +78,8 @@ const REA = [
   "macstudios-mac-studio",
 ];
 
-const reaProject = () => join(fleetHome, "projects", "REA");
+// `<fleet home>/REA` since P8.SS1.SH1.T29 (no `projects` folder is made).
+const reaProject = () => join(fleetHome, "REA");
 
 test("task add --kind rea in a project stores kind, program, feature and machine; list and --json show them", async () => {
   const repo = registeredRepo();

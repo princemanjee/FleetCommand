@@ -77,7 +77,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   lint: ["agents", "skills"],
   ship: ["launch", "ls", "show", "resume", "merge"],
   fighter: ["launch", "accept", "ls", "reservations"],
-  fleet: ["ls"],
+  fleet: ["ls", "home", "root", "move-home", "leftovers"],
   topology: [],
   migrate: [],
   pr: ["create"],
@@ -107,6 +107,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   install: ["ui"],
   upgrade: [],
   colors: [],
+  consolidate: [],
   owner: ["wait", "set", "show"],
 };
 

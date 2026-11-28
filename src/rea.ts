@@ -87,7 +87,8 @@ export function makeRunner(
       timeout: 240_000,
       shell: platform === "win32",
     });
-    if (r.error !== undefined && r.status === null) return null;
+    // Bun leaves `status` undefined (Node: null) when the program is not found.
+    if (r.error !== undefined && (r.status ?? null) === null) return null;
     // On Windows the shell reports a missing program as status 1 with a "not recognized" message.
     if (
       platform === "win32" &&

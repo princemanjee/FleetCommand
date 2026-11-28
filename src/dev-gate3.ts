@@ -185,7 +185,34 @@ function registerScreenMocks(): void {
     run: () => {},
     notify: () => {},
     watchFolder: async () => [],
-    hc: async () => ({ code: 0, stdout: "", stderr: "" }),
+    // On a Mac the mod runs this computer's fleetctl and reads files in ~/Documents through
+    // herdr-core (`hc exec`, `hc file read`; P1.SS2.SH1.T10): they run here as herdr-core would.
+    hc: async (args: readonly string[]) => {
+      if (args[0] === "exec") {
+        const cut = args.indexOf("--");
+        const secs = Number(args[args.indexOf("--timeout") + 1]) || 60;
+        const at = args.indexOf("--cwd");
+        const [command = "", ...rest] = args.slice(cut + 1);
+        return screen.exec(command, rest, {
+          timeout: secs * 1000,
+          ...(at > 0 && at < cut ? { cwd: args[at + 1] } : {}),
+        });
+      }
+      if (args[0] === "file" && args[1] === "read") {
+        const path = args[2] ?? "";
+        const text = await readFile(path, "utf8").catch(() => null);
+        return text === null
+          ? {
+              code: 3,
+              stdout: JSON.stringify({
+                error: { kind: "not_found", message: `no file ${path}` },
+              }),
+              stderr: "",
+            }
+          : { code: 0, stdout: text, stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    },
     layout: () => ({}),
     theme: () => colors,
     props: () => ({}),
