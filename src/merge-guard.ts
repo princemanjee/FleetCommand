@@ -1,12 +1,13 @@
 // The two guards `fleetctl ship merge` puts in front of a merge (plan task P8.SS1.SH1.T54):
 // a branch may not quietly change the rules it is checked by (biome.json, tsconfig.json or the
 // package.json scripts) unless its Task names the file, and the merged tree must pass the
-// repository's own `check` script, run in a temporary worktree outside the repository so no
-// parent folder's configuration is picked up. Workers had reported done after deleting
-// biome.json or setting biome `root: false`; these guards catch both before anything moves.
+// repository's check (the charter's `verify.check`, else the package.json `check` script).
+// Workers had reported done after deleting biome.json or setting biome `root: false`; these
+// guards catch both before anything moves.
+// The check worktree lives under the repository's own `.fleet/`, never in the system temp
+// folder (owner rule: nothing runs on C: or in the profile).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 /** Files whose change alters how a branch is checked. Matched by name at any depth. */
@@ -141,33 +142,56 @@ function tail(text: string, n: number): string {
   return lines.slice(-n).join("\n");
 }
 
+/** The folder a Task's check worktree lives in: under the repository's own `.fleet/`. */
+export function checkDir(root: string, task: string): string {
+  return join(root, ".fleet", "merge-check", task);
+}
+
+/** Remove a check worktree and its folder, and forget it in git. */
+function dropWorktree(root: string, dir: string): void {
+  git(root, ["worktree", "remove", "--force", dir]);
+  rmSync(dir, { recursive: true, force: true });
+  git(root, ["worktree", "prune"]);
+}
+
 /**
- * Run the `check` script of package.json in `commit`'s tree, in a temporary worktree outside
- * the repository, one `&&` step at a time through Bun's shell (so a step reads the same in
- * PowerShell, Git Bash and zsh). The repository's own node_modules is linked in when present;
- * the link is removed before the worktree, so nothing under it is touched. A tree with no
- * package.json or no `check` script runs nothing.
+ * Run the repository's check on `commit`'s tree in a worktree at
+ * `<root>/.fleet/merge-check/<task>`, one `&&` step at a time through Bun's shell (so a step
+ * reads the same in PowerShell, Git Bash and zsh). The check is the charter's `verify.check`
+ * when given (`charterCheck`), so a fleet can pick a faster one; otherwise the `check` script
+ * of the tree's package.json. The worktree sits inside the repository, never in the system
+ * temp folder or the profile, so its packages are found in the repository's own node_modules
+ * by the usual walk up the folders. A tree with neither runs nothing. The worktree is removed
+ * afterwards, and a leftover from an interrupted run is removed first.
  */
-export function runRepoCheck(root: string, commit: string): CheckOutcome {
-  const pkg = git(root, ["show", `${commit}:package.json`]);
-  if (pkg.status !== 0) return { ran: false };
-  let script: unknown;
-  try {
-    script = (JSON.parse(pkg.out) as { scripts?: Record<string, unknown> })
-      .scripts?.check;
-  } catch {
-    return {
-      ran: true,
-      ok: false,
-      step: "read package.json",
-      code: 1,
-      output: "package.json does not parse",
-    };
+export function runRepoCheck(
+  root: string,
+  commit: string,
+  task: string,
+  charterCheck?: string,
+): CheckOutcome {
+  let script: unknown = charterCheck;
+  if (script === undefined || String(script).trim() === "") {
+    const pkg = git(root, ["show", `${commit}:package.json`]);
+    if (pkg.status !== 0) return { ran: false };
+    try {
+      script = (JSON.parse(pkg.out) as { scripts?: Record<string, unknown> })
+        .scripts?.check;
+    } catch {
+      return {
+        ran: true,
+        ok: false,
+        step: "read package.json",
+        code: 1,
+        output: "package.json does not parse",
+      };
+    }
   }
   if (typeof script !== "string" || script.trim() === "") return { ran: false };
 
-  const holder = mkdtempSync(join(tmpdir(), "fleetctl-check-"));
-  const dir = join(holder, "tree");
+  const dir = checkDir(root, task);
+  if (existsSync(dir)) dropWorktree(root, dir);
+  mkdirSync(join(root, ".fleet", "merge-check"), { recursive: true });
   const add = git(root, [
     "worktree",
     "add",
@@ -177,23 +201,16 @@ export function runRepoCheck(root: string, commit: string): CheckOutcome {
     commit,
   ]);
   if (add.status !== 0) {
-    rmSync(holder, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
     return {
       ran: true,
       ok: false,
-      step: "make the temporary worktree",
+      step: "make the check worktree",
       code: add.status,
       output: add.err,
     };
   }
-  const link = join(dir, "node_modules");
-  let linked = false;
   try {
-    const modules = join(root, "node_modules");
-    if (existsSync(modules) && !existsSync(link)) {
-      symlinkSync(modules, link, "junction");
-      linked = true;
-    }
     const steps = checkSteps(script);
     for (const step of steps) {
       const r = spawnSync("bun", ["exec", step], {
@@ -221,18 +238,6 @@ export function runRepoCheck(root: string, commit: string): CheckOutcome {
     }
     return { ran: true, ok: true, steps };
   } finally {
-    // The link first: removing it never reaches into the repository's node_modules.
-    // If the link will not go, the worktree is left in place rather than risk a removal
-    // that follows it.
-    if (linked) {
-      try {
-        rmSync(link, { force: true });
-      } catch {}
-    }
-    if (!linked || !existsSync(link)) {
-      git(root, ["worktree", "remove", "--force", dir]);
-      rmSync(holder, { recursive: true, force: true });
-      git(root, ["worktree", "prune"]);
-    }
+    dropWorktree(root, dir);
   }
 }

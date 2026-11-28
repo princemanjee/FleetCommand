@@ -76,8 +76,10 @@ async function repoWithCheck(desc = "", launch = false): Promise<string> {
     [
       'const fs = require("node:fs");',
       'if (fs.existsSync("fail.txt")) { console.error("gate: fail.txt is present"); process.exit(4); }',
-      // The repository's node_modules is linked into the temporary worktree.
-      'if (fs.existsSync("need-modules.txt") && !fs.existsSync("node_modules/marker.txt")) { console.error("no node_modules"); process.exit(5); }',
+      // The repository's node_modules is found from the check worktree by walking up.
+      'if (fs.existsSync("need-modules.txt")) require("guard-marker");',
+      // Where the check ran, for the test to read.
+      "if (process.env.GUARD_WHERE) fs.writeFileSync(process.env.GUARD_WHERE, process.cwd());",
       "",
     ].join("\n"),
   );
@@ -183,17 +185,72 @@ describe("ship merge runs the repository's check", () => {
     expect(worktrees(repo)).toBe(2);
   });
 
-  test("the repository's node_modules is linked in and left whole", async () => {
+  test("the check runs under the repository's .fleet/, never the temp folder, and finds its node_modules", async () => {
     const repo = await repoWithCheck();
-    mkdirSync(join(repo, "node_modules"));
-    writeFileSync(join(repo, "node_modules", "marker.txt"), "keep\n");
+    mkdirSync(join(repo, "node_modules", "guard-marker"), { recursive: true });
+    writeFileSync(
+      join(repo, "node_modules", "guard-marker", "index.js"),
+      "module.exports = 1;\n",
+    );
     work(repo, { "need-modules.txt": "1\n" });
+    const where = join(base, `where${n}.txt`);
+    process.env.GUARD_WHERE = where;
+    try {
+      const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+      expect(r.err).toEqual([]);
+      expect(r.code).toBe(0);
+    } finally {
+      delete process.env.GUARD_WHERE;
+    }
+    const ran = readFileSync(where, "utf8").trim();
+    expect(ran.toLowerCase()).toBe(
+      join(repo, ".fleet", "merge-check", "t1").toLowerCase(),
+    );
+    expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
+    expect(existsSync(join(repo, "node_modules", "guard-marker"))).toBe(true);
+  });
+
+  test("a leftover check worktree from an interrupted run is replaced", async () => {
+    const repo = await repoWithCheck();
+    mkdirSync(join(repo, ".fleet", "merge-check", "t1"), { recursive: true });
+    writeFileSync(
+      join(repo, ".fleet", "merge-check", "t1", "stale.txt"),
+      "x\n",
+    );
+    work(repo, { "one.txt": "1\n" });
     const r = await cli(["ship", "merge", "t1", "--repo", repo]);
     expect(r.err).toEqual([]);
     expect(r.code).toBe(0);
-    expect(readFileSync(join(repo, "node_modules", "marker.txt"), "utf8")).toBe(
-      "keep\n",
+    expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
+  });
+
+  test("the charter's verify.check runs instead of the package.json check", async () => {
+    const repo = await repoWithCheck();
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\ncheck = "bun ok.js"\n`,
     );
+    // The package.json check would fail on this branch; the charter's faster one passes.
+    work(repo, { "fail.txt": "x\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a failing charter verify.check is refused and names its step", async () => {
+    const repo = await repoWithCheck();
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\ncheck = "bun ok.js && bun gate.js"\n`,
+    );
+    work(repo, { "fail.txt": "x\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("at step `bun gate.js`");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
   });
 
   test("--skip-check with the owner's words merges and records the words", async () => {
