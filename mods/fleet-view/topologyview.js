@@ -48,7 +48,10 @@ export function topologyRows(fleets) {
   for (const f of arr(fleets)) {
     rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: isLocalFleet(f.name) ? "This fleet" : f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
     for (const d of arr(f.spacedocks)) {
-      rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note: d.exists ? "" : "missing" });
+      const strays = arr(d.strays).filter(Boolean);
+      const strayNote = strays.length ? `${strays.length} stray clone${strays.length === 1 ? "" : "s"}: ${strays.join(", ")}` : "";
+      const note = [d.exists ? "" : "missing", strayNote].filter(Boolean).join(" · ");
+      rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note, stray: strays.length > 0 });
       const agent = (a, depth, role) => rows.push({
         kind: "agent", depth, key: `a:${f.name}:${a.address}`, address: a.address, name: a.name ?? a.address, fleet: f.name, color: stateColor(a.state),
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
@@ -130,7 +133,7 @@ export function topologyView(ws, t, cx) {
           .child(r.verify.label),
       );
     }
-    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : t.dim).child(r.note));
+    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : r.stray ? WARN : t.dim).child(r.note));
     if (r.kind === "agent") {
       row.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx2) => {
         try { openTopologyAgent(r); } catch (_e) { toast("Fleet topology", `Could not open ${r.address}`, "error"); }
