@@ -137,11 +137,8 @@ export const mergeCall = (task, root) => [["ship", "merge", String(task)], root 
 export function berthOf(rows, task) {
   return arr(rows).find((b) => String(b?.task) === String(task)) ?? null;
 }
-// The diff in a berth against the Ship (or default) branch: git arguments as a list, never a shell line.
-export function diffArgs(berth, base) {
-  if (!berth?.path) return null;
-  return ["-C", String(berth.path), "diff", "--stat", "--patch", base ? `${base}...HEAD` : "HEAD"];
-}
+// The task's branch against its Ship's branch (commits and changes), read on the spacedock's own machine.
+export const berthDiffCall = (task, root) => [["berth", "diff", String(task)], root ? { repo: root } : {}];
 export const berthListCall = (root) => [["berth", "ls"], { json: true, ...(root ? { repo: root } : {}) }];
 export const agentListCall = () => [["agent", "ls"], { json: true }];
 // The terminal of a task from `agent ls --json` (rows carry address, name, class, state, cwd): the one working in

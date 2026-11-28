@@ -420,6 +420,40 @@ export function matchCwd(cwd, projects) {
   return best?.slug ?? null;
 }
 
+// A home folder (/Users/x, /home/x, C:\\Users\\x): every session on the machine starts under it.
+const isHomeDir = (d) => /^(?:[a-zA-Z]:)?[\\/](?:users|home)[\\/][^\\/]+[\\/]?$/i.test(normDir(d));
+// The folders whose session logs belong to each project ({ reqProjects: [{ slug, dir }], wtAgent }).
+// A firstmate project's workers run in the project's own clone and in separate working copies,
+// so those folders are watched too and each worker's sessions are named after it.
+export function requestProjects(projects, fmLocal = []) {
+  const wtAgent = {};
+  const reqProjects = projects.flatMap((p) => {
+    // A loose terminal in a home folder (the fleet watcher: a new address, so a new slug, at each restart) is not
+    // a project: its folder is the start of every session log on the machine, so each restart read them all from
+    // the start and used the whole read budget, and the spacedocks' Activity fell hours behind (task P1.SS2.SH1.T14).
+    if (p.loose && isHomeDir(sessionDir(p))) return [];
+    if (!p.fm && !p.herdr) return sessionProjects([p]);
+    const out = p.path ? [{ slug: p.slug, dir: String(p.path) }] : [];
+    if (p.fmMachine) return out;
+    const seenDir = new Set(out.map((x) => normDir(x.dir).toLowerCase()));
+    const add = (d) => { const w = normDir(d); if (w && !seenDir.has(w.toLowerCase())) { seenDir.add(w.toLowerCase()); out.push({ slug: p.slug, dir: w }); } };
+    if (p.fm) add(p.dir);
+    else {
+      const home = fmLocal.find((h) => h.split("/").pop().toLowerCase() === String(p.name ?? "").toLowerCase());
+      if (home) add(home);
+      else if (p.dir && !isHomeDir(p.dir)) add(p.dir);
+    }
+    for (const a of p.agents ?? []) {
+      if (!a.wt) continue;
+      const w = normDir(a.wt);
+      wtAgent[w.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()] = a.name;
+      add(w.split("/").slice(0, -2).join("/"));
+    }
+    return out;
+  });
+  return { reqProjects, wtAgent };
+}
+
 async function poll(projects, full) {
   A.seen ??= await readJson(codexSeenPath(), {}) ?? {};
   for (const p of projects) A.agents[p.slug] = (p.agents ?? []).map((a) => a.name);
@@ -431,30 +465,8 @@ async function poll(projects, full) {
     if (f.prov === "codex" && !full && (f.mt ?? 0) < recent && f.off > 0) continue;
     known.push({ p: path, off: f.off ?? 0, prov: f.prov, slug });
   }
-  // A firstmate project's workers run in the project's own clone and in separate working copies,
-  // so those folders are watched too and each worker's sessions are named after it.
-  const wtAgent = {};
   const fmLocal = (await fmHomes().catch(() => [])).filter((h) => !h.machine).map((h) => h.home);
-  const reqProjects = projects.flatMap((p) => {
-    if (!p.fm && !p.herdr) return sessionProjects([p]);
-    const out = p.path ? [{ slug: p.slug, dir: String(p.path) }] : [];
-    if (p.fmMachine) return out;
-    const seenDir = new Set(out.map((x) => normDir(x.dir).toLowerCase()));
-    const add = (d) => { const w = normDir(d); if (w && !seenDir.has(w.toLowerCase())) { seenDir.add(w.toLowerCase()); out.push({ slug: p.slug, dir: w }); } };
-    if (p.fm) add(p.dir);
-    else {
-      const home = fmLocal.find((h) => h.split("/").pop().toLowerCase() === String(p.name ?? "").toLowerCase());
-      if (home) add(home);
-      else if (p.dir && !/^(?:[a-zA-Z]:)?[\\/](?:users|home)[\\/][^\\/]+[\\/]?$/i.test(normDir(p.dir))) add(p.dir);
-    }
-    for (const a of p.agents ?? []) {
-      if (!a.wt) continue;
-      const w = normDir(a.wt);
-      wtAgent[w.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()] = a.name;
-      add(w.split("/").slice(0, -2).join("/"));
-    }
-    return out;
-  });
+  const { reqProjects, wtAgent } = requestProjects(projects, fmLocal);
   const esc = (x) => String(x ?? "").replace(/[^a-zA-Z0-9]/g, "-").toLowerCase();
   for (const r of (await readJson(`${fleetHome()}/fm-remote-workers.json`, [])) ?? []) {
     const p = projects.find((x) => x.fm && !x.fmMachine && String(x.dir ?? "").split("/").pop() === r.project);

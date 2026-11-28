@@ -869,7 +869,11 @@ export class Workspace {
     if (dev?.at && dev.at !== this.devEpicAt) { this.devEpicAt = dev.at; this.epicOpen[dev.id] = true; }
     const ORDER = { doing: 0, review: 1, blocked: 2, todo: 3, backlog: 4, done: 5 };
     const w = Math.floor(this.layoutW()) - 2 * T.sp.xxl;
-    const showWhen = w >= 640, showLeadName = w >= 560;
+    // The title keeps at least ~200 px: the side columns give way first (Mac, chat open: a 620 px centre left
+    // "Deli…" of "Delivery: the PC first, …"; task P1.SS2.SH1.T13). Updated goes, then the lead's name, then the
+    // plan state's words (its dot stays, the words are in the tooltip).
+    const showWhen = w >= 900, showLeadName = w >= 760, showPlanWords = w >= 520;
+    const planW = showPlanWords ? 132 : 12;
     const newEpic = () => openForm("task-add", { project: p.slug, asEpic: true });
     // Plan state in plain words: needs plan / awaiting approval / revise / in progress / done.
     const planOf = (e, kids) => {
@@ -885,7 +889,7 @@ export class Workspace {
       .text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().min_w(0).child("Epic"))
       .child(div().flex_none().w(showLeadName ? 140 : 24).child("Lead"))
-      .child(div().flex_none().w(132).child("Plan"))
+      .child(div().flex_none().w(planW).when(showPlanWords, (el) => el.child("Plan")))
       .child(div().flex_none().w(120).child("Progress"))
       .when(showWhen, (el) => el.child(div().flex_none().w(56).child("Updated")));
     const row = (e) => {
@@ -897,7 +901,7 @@ export class Workspace {
       const when = latest(e, kids);
       const line = this.navMark(h_flex().id(`mp-epic-${e.id}`).h(T.h.rowTall).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
         .bg(taskPanelOpen(p.slug, e.id) ? t.selected : clear).hover((s) => s.bg(t.hover))
-        .on_click(() => openTaskPanel(p.slug, e.id)).tooltip(`Epic #${e.id} ${e.title} · lead ${e.agent ?? "—"} · ${d}/${n} done`)
+        .on_click(() => openTaskPanel(p.slug, e.id)).tooltip(`Epic #${e.id} ${e.title} · lead ${e.agent ?? "—"} · ${label} · ${d}/${n} done`)
         .child(h_flex().id(`mp-epic-x-${e.id}`).flex_none().size(20).items_center().justify_center().rounded(T.r.chip).hover((s) => s.bg(t.raised))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { cx.stop_propagation(); toggle()(cx); })
@@ -910,9 +914,9 @@ export class Workspace {
         .child(h_flex().flex_none().w(showLeadName ? 140 : 24).gap(T.sp.sm).items_center()
           .child(agentAvatar(t, e.agent ?? "?", e.agent ? liveAgent(p, e.agent) : null, 18))
           .when(showLeadName, (el) => el.child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(e.agent ?? "Unassigned"))))
-        .child(h_flex().flex_none().w(132).gap(T.sp.sm).items_center()
+        .child(h_flex().flex_none().w(planW).gap(T.sp.sm).items_center()
           .child(div().flex_none().size(T.dot).rounded_full().bg(lc))
-          .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(lc === t.muted ? t.muted : lc).child(label)))
+          .when(showPlanWords, (el) => el.child(div().min_w(0).truncate().text_size(T.text.xs).text_color(lc === t.muted ? t.muted : lc).child(label))))
         .child(h_flex().flex_none().w(120).gap(T.sp.sm).items_center()
           .child(div().flex_1().child(meter(t, n ? (100 * d) / n : 0, OK, 3)))
           .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.muted).child(`${d}/${n}`)))
