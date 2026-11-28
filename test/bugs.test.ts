@@ -169,18 +169,22 @@ test("the Bugs Ship sits beside a plan that already has work", async () => {
 test("bug list is newest first, filters by project and state, and shows the Task's live status", async () => {
   const all = (await run("list", "--json")).json();
   expect(all.machine).toBe("windows");
-  expect(all.bugs.map((b: any) => `${b.project}:${b.id}`)).toEqual([
-    "beta:B1",
-    "alpha:B2",
-    "alpha:B1",
-  ]);
+  expect(
+    all.bugs.map(
+      (b: { id: string; project: string }) => `${b.project}:${b.id}`,
+    ),
+  ).toEqual(["beta:B1", "alpha:B2", "alpha:B1"]);
   const onlyAlpha = (await run("list", "--project", "alpha", "--json")).json();
-  expect(onlyAlpha.bugs.map((b: any) => b.id)).toEqual(["B2", "B1"]);
+  expect(
+    onlyAlpha.bugs.map((b: { id: string; project: string }) => b.id),
+  ).toEqual(["B2", "B1"]);
 
   const b1 = readBugs(alpha).find((b) => b.id === "B1");
   await setItem(alpha, b1?.task as string, { status: "doing" });
   const fixing = (await run("list", "--state", "fixing", "--json")).json();
-  expect(fixing.bugs.map((b: any) => b.id)).toEqual(["B1"]);
+  expect(fixing.bugs.map((b: { id: string; project: string }) => b.id)).toEqual(
+    ["B1"],
+  );
   expect(fixing.bugs[0].task_status).toBe("doing");
   const text = await run("list");
   expect(text.out[2]).toContain("B1  fixing  high  alpha");
@@ -210,7 +214,9 @@ test("a bug closes when its Task is done", async () => {
     closed: "2026-11-28T12:00:00.000Z",
   });
   const closed = (await run("list", "--state", "closed", "--json")).json();
-  expect(closed.bugs.map((b: any) => b.id)).toEqual(["B1"]);
+  expect(closed.bugs.map((b: { id: string; project: string }) => b.id)).toEqual(
+    ["B1"],
+  );
   const text = await run("show", "B1", "--project", "alpha");
   expect(text.out).toContain("state: closed (closed 2026-11-28T12:00:00.000Z)");
 });
