@@ -2,6 +2,9 @@
 // `fleetctl --fleet <sector>` against a fake core whose Sectors answer for their
 // own fleetctl; the live test asks a private core (never the default session).
 // The same command on macOS and Windows: bun test test/fleets.test.ts
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { main } from "../src/cli.ts";
 import {
@@ -267,4 +270,32 @@ describe("fleet ls against a private core", () => {
       pc.stop();
     }
   });
+});
+
+describe("another fleet's output reaches a pipe whole (P1.SS2.SH1.T11)", () => {
+  // process.stdout.write into a pipe is asynchronous in Bun; process.exit cut the PC's 172 KB
+  // `shipslog --json` at 131072 bytes and the Ship's Log could not parse it.
+  // Through a shell pipe, as the screens and `| wc -c` read it (a direct reader drains too fast to show it).
+  test.skipIf(process.platform === "win32")(
+    "writeStdout has written everything before the process exits",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "fleet-pipe-"));
+      const sector = new URL("../src/sector.ts", import.meta.url).pathname;
+      const script = join(dir, "w.ts");
+      writeFileSync(
+        script,
+        `import { writeStdout } from ${JSON.stringify(sector)};
+await writeStdout(new TextEncoder().encode("x".repeat(300000)));
+process.exit(0);
+`,
+      );
+      const r = Bun.spawnSync([
+        "sh",
+        "-c",
+        `"${process.execPath}" "${script}" | wc -c`,
+      ]);
+      rmSync(dir, { recursive: true, force: true });
+      expect(Number(r.stdout.toString().trim())).toBe(300000);
+    },
+  );
 });

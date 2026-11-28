@@ -22,6 +22,8 @@ import {
   listSectors,
   type SectorCommandOptions,
   withClient,
+  writeStderr,
+  writeStdout,
 } from "./sector.ts";
 import { getVersion } from "./version.ts";
 
@@ -239,8 +241,8 @@ export async function runInFleet(
         cwd: o.cwd ?? null,
         timeout: o.commandTimeout ?? 600,
       });
-      (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
-      (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
+      await (o.writeOut ?? writeStdout)(r.stdout);
+      await (o.writeErr ?? writeStderr)(r.stderr);
       if (r.timedOut) {
         o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
         return 124;
