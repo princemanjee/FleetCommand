@@ -477,14 +477,14 @@ export function buildEngineArgs(positional, options = {}) {
 // Engine commands the screens call that fleetctl has no command for (docs/verb-map.md: planned or
 // dropped). hp() answers these without running fleetctl, and screens hide the control with
 // engineHas(). Matched on the first word, or on the first two for the grouped ones.
-// Machine management by password (a machine's password, its sudo password, its key) and the
-// merge of a task branch stay here until the owner decides them; the task verbs, the berth diff,
-// attach / detach and Delete machine (`sector rm`) have a command (toFleetctlCalls below names it).
+// Machine management by password (a machine's password, its sudo password, its key) stays here
+// out of scope; the task verbs, berth diff, berth merge, attach / detach and Delete machine
+// (`sector rm`) have a command (toFleetctlCalls below names each one).
 const NO_ENGINE_COMMAND = new Set([
   "lock", "unlock", "limits", "maintain", "install",
   "vm add", "vm set", "vm sudo", "vm password", "vm trust",
   "project docs",
-  "worktree merge", "worktree prune",
+  "worktree prune",
   "mr show", "mr approve", "mr comment",
   "task release",
   "nudges flush",
@@ -546,6 +546,7 @@ export function parseEngineResult(r, { json: expectJson = false, command } = {})
 //   task handoff <id>          --root <path> --to <agent> --note <text> --by <name>
 //   approve|reject <id>        --root <path>; the revise note stays (--note)
 //   worktree diff <id>         berth diff <id> --repo <path>
+//   worktree merge <id>        berth merge <id> --repo <path>
 //   project attach|detach <m>  spacedock attach|detach <m> --spacedock <path>
 //   agent set|rm               the roster is fleet-wide: no spacedock option
 //   secret share|unshare       --with <agent>: one call for each agent of the spacedock
@@ -578,7 +579,7 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
     || a === "approve" || a === "reject"
     || a === "usage"
     || decision
-    || (a === "worktree" && b === "diff")
+    || (a === "worktree" && (b === "diff" || b === "merge"))
     || (a === "project" && ["set", "rm", "attach", "detach"].includes(b));
   if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
   const { p, as, to, note } = opts;
@@ -603,7 +604,7 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (a === "task" && b === "handoff") return [call(pos, { root: sd.path, ...(to ? { to: String(to) } : {}), ...(note ? { note: String(note) } : {}), ...(as ? { by: as } : {}) }, sd)];
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
   if (decision) return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];
-  if (a === "worktree") return [call(["berth", "diff", ...pos.slice(2)], { repo: sd.path }, sd)];
+  if (a === "worktree") return [call(["berth", b, ...pos.slice(2)], { repo: sd.path }, sd)];
   // The spacedock is named by its folder: two fleets may hold one of the same name.
   if (a === "project" && (b === "attach" || b === "detach")) return [call(["spacedock", b, ...pos.slice(2)], { spacedock: sd.path }, sd)];
   if (a === "usage") return [call(pos, { repo: sd.path }, sd)];

@@ -81,6 +81,7 @@ const REWRITES: Record<string, Rewrite> = {
   ],
   "worktree diff": (r) => ["berth", "diff", ...r],
   "worktree merge": (r) => ["berth", "merge", ...r],
+  "vm rm": (r) => ["sector", "rm", ...r],
   "project new": (r) => ["commission", ...r],
   "project rm": (r) => ["decommission", ...spacedockToRemove(r)],
   "project docs": (r) => ["brief", "render", ...r],
