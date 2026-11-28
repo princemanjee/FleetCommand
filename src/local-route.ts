@@ -12,6 +12,7 @@
 // in `machine.list`), run as a terminal in the agent's own core and labelled on
 // the agent (TUNNEL_LABEL), so closing the agent closes the tunnel. The server
 // is never opened to the network. Standard library only.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import {
@@ -46,8 +47,71 @@ export interface LocalRoute {
   program?: string;
 }
 
-/** The classes that speak the OpenAI Responses API and so can take a local route. */
-export const LOCAL_ROUTE_CLASSES: readonly string[] = ["codex"];
+/** How one class is pointed at a local server: the model it is given, its arguments and environment. */
+export type LocalRouteLaunch = (o: {
+  baseUrl: string;
+  model: string;
+  withKey: boolean;
+  platform: string;
+}) => { model: string; extraArgs: string[]; env: Record<string, string> };
+
+/**
+ * OpenCode: the server as an OpenAI-compatible provider in settings passed for this launch
+ * only (OPENCODE_CONFIG_CONTENT), the key read from the environment by OpenCode itself. The
+ * model is `<provider>/<model>`.
+ */
+export function opencodeRouteConfig(
+  baseUrl: string,
+  model: string,
+  withKey: boolean,
+): string {
+  return JSON.stringify({
+    $schema: "https://opencode.ai/config.json",
+    model: `${LOCAL_PROVIDER_ID}/${model}`,
+    provider: {
+      [LOCAL_PROVIDER_ID]: {
+        npm: "@ai-sdk/openai-compatible",
+        name: "Local model",
+        options: {
+          baseURL: baseUrl,
+          ...(withKey ? { apiKey: `{env:${LOCAL_KEY_ENV}}` } : {}),
+        },
+        models: { [model]: { name: model } },
+      },
+    },
+  });
+}
+
+/** The classes that can take a local route, and how each is pointed at the server. */
+export const LOCAL_ROUTES: Readonly<Record<string, LocalRouteLaunch>> = {
+  codex: (o) => ({
+    model: o.model,
+    extraArgs: [
+      ...codexRouteArgs(o.baseUrl, o.platform, o.withKey),
+      // Codex 0.172's unelevated sandbox on Windows cannot start a process at all
+      // ("CreateProcessAsUserW failed: 5"), and then it asks a person to approve each command,
+      // so the Commander sat blocked before `fleetctl report` (plan task P8.SS1.SH1.T50).
+      ...(o.platform === "win32"
+        ? ["--dangerously-bypass-approvals-and-sandbox"]
+        : []),
+    ],
+    env: {},
+  }),
+  opencode: (o) => ({
+    model: `${LOCAL_PROVIDER_ID}/${o.model}`,
+    extraArgs: [],
+    env: {
+      OPENCODE_CONFIG_CONTENT: opencodeRouteConfig(
+        o.baseUrl,
+        o.model,
+        o.withKey,
+      ),
+    },
+  }),
+};
+
+/** The classes that speak the OpenAI API and so can take a local route. */
+export const LOCAL_ROUTE_CLASSES: readonly string[] = Object.keys(LOCAL_ROUTES);
 
 /** The environment variable that carries the key to the harness. */
 export const LOCAL_KEY_ENV = "FLEET_LOCAL_MODEL_KEY";
@@ -210,6 +274,26 @@ export interface TunnelDeps extends LaunchDeps {
   tunnelTimeoutMs?: number;
   /** Labels to add to the tunnel's terminal, from its local port. */
   extraLabels?: (port: number) => Record<string, string>;
+  /** Whether this machine's ssh settings name a host for `name` (a `Host` entry). Default: sshHasAlias. */
+  sshAlias?: (name: string) => boolean;
+}
+
+/**
+ * Whether this machine's ssh settings make `name` an alias for some other host: `ssh -G`
+ * prints the settings ssh would use, and an alias's `hostname` is not the name itself.
+ * Nothing is connected to.
+ */
+export function sshHasAlias(name: string): boolean {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) return false;
+  const r = spawnSync("ssh", ["-G", name], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 10_000,
+  });
+  if (r.error || r.status !== 0) return false;
+  const line = r.stdout.split(/\r?\n/).find((l) => l.startsWith("hostname "));
+  const host = line?.slice("hostname ".length).trim().toLowerCase();
+  return host !== undefined && host !== "" && host !== name.toLowerCase();
 }
 
 export function defaultFreePort(): Promise<number> {
@@ -278,7 +362,12 @@ export async function openTunnel(
     );
   const remotePort =
     url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
-  const target = await sectorTarget(deps.sectors ?? client, route.on as string);
+  const sector = route.on as string;
+  const known = await sectorTarget(deps.sectors ?? client, sector);
+  // The core's destination for the Mac Studio is its .local name, which often fails to
+  // resolve from Windows (ssh exit code 255), while the owner's ssh settings name the Sector
+  // with its address (plan task P8.SS1.SH1.T50). The name ssh works by in a shell wins.
+  const target = (deps.sshAlias ?? sshHasAlias)(sector) ? sector : known;
   const port = await (deps.freePort ?? defaultFreePort)();
   const run = await client.call("terminal.run", {
     argv: [
@@ -290,6 +379,8 @@ export async function openTunnel(
       "ExitOnForwardFailure=yes",
       "-o",
       "ServerAliveInterval=30",
+      "-o",
+      "ConnectTimeout=15",
       "-L",
       `127.0.0.1:${port}:127.0.0.1:${remotePort}`,
       target,
@@ -309,10 +400,23 @@ export async function openTunnel(
     for (;;) {
       if (await accepts(port)) break;
       const t = await client.call("terminal.get", { terminal: address });
-      if (t.state === "finished")
+      if (t.state === "finished") {
+        // ssh's own words say why (a name that does not resolve, a refused key, a port in use).
+        const said = await client
+          .call("terminal.read", { terminal: address })
+          .then((x) =>
+            (x as { text?: string }).text
+              ?.split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter((l) => l !== "")
+              .slice(-3)
+              .join(" / "),
+          )
+          .catch(() => undefined);
         throw new LocalRouteError(
-          `the tunnel to ${route.on} ended at once (exit code ${t.exit_code ?? "none"}); ssh must reach the Sector without a password`,
+          `the tunnel to ${route.on} (ssh ${target}) ended at once (exit code ${t.exit_code ?? "none"})${said ? `: ${said}` : ""}; ssh must reach the Sector without a password`,
         );
+      }
       if (now() >= deadline)
         throw new LocalRouteError(`the tunnel to ${route.on} did not come up`);
       await sleep(250);
@@ -410,16 +514,20 @@ export async function prepareLocalRoute(
     route.on === undefined ? null : await openTunnel(client, route, deps);
   const baseUrl =
     tunnel?.baseUrl ?? parseServer(route.server).toString().replace(/\/$/, "");
+  const pointed = (LOCAL_ROUTES[cls.name] as LocalRouteLaunch)({
+    baseUrl,
+    model: route.model,
+    withKey: key !== undefined,
+    platform: process.platform,
+  });
   return {
     options: {
-      model: route.model,
+      model: pointed.model,
       ...(route.program === undefined ? {} : { program: route.program }),
-      extraArgs: [
-        ...codexRouteArgs(baseUrl, process.platform, key !== undefined),
-        ...(base.extraArgs ?? []),
-      ],
+      extraArgs: [...pointed.extraArgs, ...(base.extraArgs ?? [])],
       env: {
         ...base.env,
+        ...pointed.env,
         ...(key === undefined ? {} : { [LOCAL_KEY_ENV]: key }),
       },
       labels: {
