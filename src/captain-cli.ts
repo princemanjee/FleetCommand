@@ -12,6 +12,7 @@ import {
 import { readBridgeLog } from "./bridge-log.ts";
 import {
   ackCaptainMessage,
+  CAPTAIN_TO_ADMIRAL,
   CAPTAIN_TO_FIRST_MATE,
   CaptainError,
   FIRST_MATE_TO_CAPTAIN,
@@ -33,8 +34,8 @@ import { findRepoRoot } from "./plan-store.ts";
 
 export const CAPTAIN_USAGE = `Usage: fleetctl captain start <sprint-id> [--class C] [--model M] [--limit N] [--repo DIR] [--ready-timeout SECONDS] [--json]
        fleetctl captain stop <sprint-id> [--repo DIR] [--json]
-       fleetctl captain send <sprint-id> <line> [--to captain|first-mate] [--repo DIR]
-       fleetctl captain ack <sprint-id> <number> [--as captain|first-mate] [--repo DIR]`;
+       fleetctl captain send <sprint-id> <line> [--to captain|admiral|first-mate] [--repo DIR]
+       fleetctl captain ack <sprint-id> <number> [--as captain|admiral|first-mate] [--repo DIR]`;
 
 export interface CaptainCommandOptions {
   out: (line: string) => void;
@@ -99,10 +100,15 @@ function parse(
 
 function party(v: string | undefined, flag: string, dflt: Party): Party {
   if (v === undefined) return dflt;
-  if (v === FIRST_MATE_TO_CAPTAIN || v === CAPTAIN_TO_FIRST_MATE) return v;
+  if (
+    v === FIRST_MATE_TO_CAPTAIN ||
+    v === CAPTAIN_TO_FIRST_MATE ||
+    v === CAPTAIN_TO_ADMIRAL
+  )
+    return v;
   throw new CaptainError(
     "usage",
-    `--${flag}: expected captain or first-mate, got "${v}"`,
+    `--${flag}: expected captain, admiral or first-mate, got "${v}"`,
   );
 }
 

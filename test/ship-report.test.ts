@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ShipClass, closeAgent, launchAgent } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
-import { readBridgeLog } from "../src/bridge-log.ts";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -111,6 +111,22 @@ async function sampleRepo(): Promise<string> {
   return dir;
 }
 
+/**
+ * A Ship launched before decision D18, when a Ship with fewer Tasks than the charter's size had
+ * no Captain: its bridge log names a Commander (its first Task's, or none yet) as in command. New
+ * launches always give a Ship a Captain; logs written then still work.
+ */
+async function launchSmallBeforeD18(repo: string, ship: string, task?: string) {
+  await launchShip(repo, ship);
+  const log = readBridgeLog(repo, ship);
+  if (log === undefined) throw new Error("no log");
+  writeBridgeLog(repo, {
+    ...log,
+    commanding_officer:
+      task === undefined ? { rank: "commander" } : { rank: "commander", task },
+  });
+}
+
 async function cli(args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
@@ -123,9 +139,21 @@ async function cli(args: string[]) {
 }
 
 describe("the commanding officer", () => {
-  test("a Commander for one Task, a Captain at the charter's size, in ship ls --json", async () => {
+  test("every new Ship has a Captain, whatever its size (decision D18)", async () => {
     const repo = await sampleRepo();
     await launchShip(repo, "small");
+    await launchShip(repo, "big");
+    expect(readBridgeLog(repo, "small")?.commanding_officer).toEqual({
+      rank: "captain",
+    });
+    expect(readBridgeLog(repo, "big")?.commanding_officer).toEqual({
+      rank: "captain",
+    });
+  });
+
+  test("a Ship launched small before D18 shows its Commander, a big one its Captain, in ship ls --json", async () => {
+    const repo = await sampleRepo();
+    await launchSmallBeforeD18(repo, "small", "small-t1");
     await launchShip(repo, "big");
     const ls = await cli(["ship", "ls", "--json", "--repo", repo]);
     expect(ls.code).toBe(0);
@@ -139,7 +167,7 @@ describe("the commanding officer", () => {
     expect(by("big")).toEqual({ rank: "captain" });
   });
 
-  test("a small Ship launched with no Task is commanded by the first Commander dispatched", async () => {
+  test("a small Ship launched before D18 with no Task is commanded by the first Commander dispatched", async () => {
     const repo = await sampleRepo();
     await addItem(repo, {
       level: "sprint",
@@ -147,7 +175,7 @@ describe("the commanding officer", () => {
       parent: "SS1",
       title: "e",
     });
-    await launchShip(repo, "empty");
+    await launchSmallBeforeD18(repo, "empty");
     expect(readBridgeLog(repo, "empty")?.commanding_officer).toEqual({
       rank: "commander",
     });
@@ -168,7 +196,7 @@ describe("the commanding officer", () => {
 describe("fleetctl ship report", () => {
   test("the Commander of a small Ship reports from its berth; others are refused", async () => {
     const repo = await sampleRepo();
-    await launchShip(repo, "small");
+    await launchSmallBeforeD18(repo, "small", "small-t1");
     const mine = getBerth(repo, "small-t1", { ship: "small" }).berth.path;
     const r = await shipReport(
       { state: "blocked", line: "needs a key", key: "k1" },
@@ -294,7 +322,7 @@ describe.skipIf(hc === undefined)(
       mkdirSync(liveHome, { recursive: true });
       process.env.FLEET_HOME = liveHome;
       const repo = await sampleRepo();
-      await launchShip(repo, "small");
+      await launchSmallBeforeD18(repo, "small", "small-t1");
       await launchShip(repo, "big");
       const berth = getBerth(repo, "small-t1", { ship: "small" }).berth.path;
 

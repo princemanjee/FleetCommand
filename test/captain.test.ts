@@ -2,7 +2,7 @@
 // repositories; the integration test starts a private herdr-core (test/private-core.ts), launches a
 // sample big Ship and a small one, runs `captain start` through the real command with a stand-in
 // harness, and checks that the big Ship has exactly one Captain terminal, that a message sent to it
-// is acknowledged in the ledger, that the small Ship is refused with the reason, and that nothing is
+// is acknowledged in the ledger, that the small Ship gets a Captain too (decision D18), and that nothing is
 // left. It skips where there is no `hc`. The same command on macOS and Windows:
 // bun test --timeout 120000 test/captain.test.ts
 import {
@@ -25,7 +25,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listAgents, type ShipClass } from "../src/adapters.ts";
-import { readBridgeLog, validateBridgeLog } from "../src/bridge-log.ts";
+import {
+  readBridgeLog,
+  validateBridgeLog,
+  writeBridgeLog,
+} from "../src/bridge-log.ts";
 import { parseToml } from "../src/toml.ts";
 import {
   ackCaptainMessage,
@@ -248,10 +252,10 @@ describe("the Captain's brief", () => {
     expect(brief).not.toContain("small-t1");
     expect(brief).toContain("after big-t1");
     expect(brief).toContain("at most 2 Commanders active at once");
-    expect(brief).toContain("When you must ask the First Mate");
-    expect(brief).toContain(
-      'fleetctl captain send big "<line>" --to first-mate',
-    );
+    // The Captain reports up the chain of command to its Planet's Admiral (decision D18).
+    expect(brief).toContain("When you must ask the Admiral of P1");
+    expect(brief).toContain('fleetctl captain send big "<line>" --to admiral');
+    expect(brief).not.toContain("--to first-mate");
     expect(brief).toContain("fleetctl inbox list big");
     expect(brief).not.toContain(repo);
     expect(brief).not.toMatch(/\r/);
@@ -352,28 +356,46 @@ describe("start, stop and messages against a scripted core", () => {
     expect(kindsOf(repo)).toContain(CAPTAIN_STOP_EVENT);
   });
 
-  test("a small Ship is refused with the reason and nothing starts", async () => {
+  test("every Ship has a Captain: one launched small before D18 is promoted when its Captain starts", async () => {
     const repo = await sampleRepo();
+    // A new launch gives even a two-Task Ship a Captain.
+    expect(readBridgeLog(repo, "small", OPTS)?.commanding_officer).toEqual({
+      rank: "captain",
+    });
+    // A bridge log written under the old size rule: a Commander commands it.
+    const old = readBridgeLog(repo, "small", OPTS);
+    if (old === undefined) throw new Error("no log");
+    writeBridgeLog(
+      repo,
+      { ...old, commanding_officer: { rank: "commander", task: "small-t1" } },
+      OPTS,
+    );
     const core = fakeCore();
-    const err = await startCaptain(
+    const r = await startCaptain(
       core.client,
       { sprint: "small", repo, shipClass: CAP },
       deps,
-    ).catch((e) => e);
-    expect(err).toBeInstanceOf(CaptainError);
-    expect(err.kind).toBe("small");
-    expect(err.message).toContain("2 Tasks");
-    expect(err.message).toContain("ship.big_task_threshold (3)");
-    expect(err.message).toContain("small-t1");
-    expect(runs(core)).toBe(0);
-    expect(readBridgeLog(repo, "small", OPTS)?.captain).toBeUndefined();
-    expect(kindsOf(repo)).not.toContain(CAPTAIN_START_EVENT);
-    // Messages to a small Ship's Captain are refused too.
+    );
+    expect(r.rank).toBe("captain");
+    expect(r.warnings.join("\n")).toContain("decision D18");
+    expect(r.warnings.join("\n")).toContain("small-t1");
+    expect(readBridgeLog(repo, "small", OPTS)?.commanding_officer).toEqual({
+      rank: "captain",
+    });
+    expect(kindsOf(repo)).toContain(CAPTAIN_START_EVENT);
+  });
+
+  test("a Captain's report goes to its Planet's Admiral, in the Admiral's inbox", async () => {
+    const repo = await sampleRepo();
     const m = await sendCaptainMessage(
-      { sprint: "small", repo, to: "captain", line: "hello" },
+      { sprint: "big", repo, to: "admiral", line: "big-t1 is done" },
       deps,
-    ).catch((e) => e);
-    expect(m.kind).toBe("small");
+    );
+    expect(m.inbox).toBe("adm-P1");
+    expect(inboxNameOf("big", "admiral", "P1")).toBe("adm-P1");
+    const waiting = listInbox(repo, "adm-P1", OPTS);
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]?.line).toBe("Captain of big: big-t1 is done");
   });
 
   test("an unknown Ship, a Task and a Ship that is not launched are refused", async () => {
@@ -541,7 +563,7 @@ describe.skipIf(findHc() === undefined)(
       throw new Error(`timed out waiting for ${what}`);
     }
 
-    test("big Ship: one Captain, a message acknowledged in the ledger; small Ship: refused", async () => {
+    test("big Ship: one Captain, a message acknowledged in the ledger; small Ship: a Captain too (D18)", async () => {
       const repo = await sampleRepo();
       session ??= await core.connect(60_000);
       const client = createHcClient(session);
@@ -568,12 +590,11 @@ describe.skipIf(findHc() === undefined)(
           })
         ).terminals;
 
-      // The small Ship is refused with the reason; no terminal is made.
+      // Every Ship has a Captain (decision D18): the two-Task Ship gets one too.
       const small = await captain(["start", "small", "--repo", repo]);
-      expect(small.code).toBe(1);
-      expect(small.err.join("\n")).toContain(
-        "small: it was launched with 2 Tasks",
-      );
+      expect(small.code).toBe(0);
+      expect(await captains()).toHaveLength(1);
+      expect((await captain(["stop", "small", "--repo", repo])).code).toBe(0);
       expect(await captains(true)).toEqual([]);
 
       // The big Ship gets exactly one Captain terminal, with its labels.

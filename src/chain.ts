@@ -84,6 +84,17 @@ export const RANKS: Readonly<Record<ChainRank, RankInfo>> = {
   },
 };
 
+/** The inbox an Admiral reads (from the First Mate above it and the Captains below it). */
+export function admiralInbox(planet: string): string {
+  return `adm-${planet}`;
+}
+
+/** The Planet an item sits under (itself for a Planet), or undefined for an item with no Planet. */
+export function planetOf(plan: Plan, id: string): PlanItem | undefined {
+  const top = ancestry(plan, id)[0];
+  return top?.level === "epic" ? top : undefined;
+}
+
 /** The rank one link up, or null at the top (the Orchestrator answers to the Fleet Admiral). */
 export function superiorOf(rank: ChainRank): ChainRank | null {
   return RANKS[rank].reportsTo;

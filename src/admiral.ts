@@ -22,7 +22,7 @@ import {
   type ShipClass as AdapterClass,
 } from "./adapters.ts";
 import { LABEL_RANK } from "./captain.ts";
-import { scopedContext } from "./chain.ts";
+import { admiralInbox, scopedContext } from "./chain.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -124,7 +124,7 @@ export function admiralLabels(a: {
 /** The inbox a party reads, by the name `fleetctl inbox` takes. */
 export function admiralInboxOf(planet: string, reader: AdmiralParty): string {
   return reader === FIRST_MATE_TO_ADMIRAL
-    ? `adm-${planet}`
+    ? admiralInbox(planet)
     : `mate-adm-${planet}`;
 }
 
@@ -179,7 +179,7 @@ export function renderAdmiralBrief(a: {
     `  fleetctl admiral send ${planet.id} "<line>" --to first-mate`,
     "",
     "Messages",
-    `  The First Mate writes to your inbox. Read it with: fleetctl inbox list adm-${planet.id}`,
+    `  The First Mate and your Captains write to your inbox (a Captain's line starts "Captain of <ship>:"). Read it with: fleetctl inbox list ${admiralInbox(planet.id)}`,
     `  Acknowledge each message once you have acted on it: fleetctl admiral ack ${planet.id} <number>`,
     "",
     "Reporting",
