@@ -897,9 +897,7 @@ describe("fleet-view layout and mod", () => {
     const peekResult = toastMod.toastClick?.({
       action: { name: "agent.focus", args: { terminal: "mac-studio/t54" } },
     }, () => {}, [{ address: "t19" }]);
-    expect(peekResult).toEqual([
-      ["terminal.peek", { terminal: "mac-studio/t54" }],
-    ]);
+    expect(peekResult).toEqual([["termpeek", { terminal: "mac-studio/t54" }]]);
 
     setTerminalsList([]);
     const deadResult = toastMod.toastClick?.({
