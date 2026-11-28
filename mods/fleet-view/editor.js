@@ -316,7 +316,8 @@ export async function openEditor(vm, { again = false } = {}) {
     }
     await hc(["rm", c.name]).catch(() => {});
     // A socket file left by an earlier editor makes nvim refuse its address (a Windows pipe vanishes with its owner).
-    if (hostOs() !== "windows") await fs.rm(c.pipe, { force: true }).catch(() => {});
+    // The app's fs has unlink, not rm: fs.rm threw before its .catch, so on a Mac the editor stayed on "Opening the editor…" (P1.SS2.SH1.T10).
+    if (hostOs() !== "windows") await fs.unlink(c.pipe).catch(() => {});
     const vars = [
       c2(vm).demo || c2(vm).local ? "let g:hv_local=1" : `let g:hv_host=${vimStr(c2(vm).host)}`,
       `let g:hv_name=${vimStr(vm)}`,
