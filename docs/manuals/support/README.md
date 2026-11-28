@@ -331,6 +331,10 @@ fleetctl exec --on <machine> -- git --version   # can it run a program?
 | Listed, but `fleet ls` does not show it | Its `fleetctl` is not on its PATH | Install it there; or set `FLEETCTL_REMOTE_PROGRAM` here to its path |
 | Listed as incompatible | Different release | [Build mismatch between machines](#build-mismatch-between-machines) |
 
+![Fleet topology showing both fleets](img/topology.png)
+
+*Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.*
+
 ### On a Mac
 
 The PC reaches the Mac through **Remote Login**. Turn it on in **System Settings > General > Sharing > Remote Login**. `scripts/new-machine.sh` tries to do it and prints the line to add this Mac on the other machine:
@@ -344,10 +348,20 @@ hc machine add <user>@<mac name>.local --install
 - The Mac reaches the PC through the OpenSSH server. Run `scripts/new-machine.ps1` as administrator: it installs `sshd`, sets it to start automatically and starts it. Run without administrator rights, it skips this step and says so.
 - If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own `.ssh` folder. Put the Mac's public key there.
 - The PC's ssh shell is `cmd.exe`, not `sh`. Past faults came from this: the Machines page showed the PC Offline with `cannot start sh: program not found`, and Settings > Editor said `The system cannot find the path specified`. Both now fall back to the PC's own `fleetctl` or to PowerShell. If you see them, upgrade.
+- `ssh` from the PC to the Mac fails with exit code 255: the Mac's `.local` name often does not resolve from Windows. Give the Mac a host block in `%USERPROFILE%\.ssh\config` with `HostName` set to its LAN address and `BatchMode yes` (ssh never asks for a password, so the PC's public key must be in the Mac's `~/.ssh/authorized_keys`). Then check:
 
-![Fleet topology showing both fleets](img/topology.png)
+  ```powershell
+  ssh macstudios-mac-studio "echo ok"
+  hc machine ls
+  ```
 
-*Fleet topology. Each fleet is listed with its own First Mate, repositories and agents.*
+![The PC's own page on the Machines screen](img/pc-machine-windows.png)
+
+*The Machines page on the PC: `windows` is this machine, the Mac is listed under it, and the status bar reads `2/2 online`.*
+
+![Fleet topology seen from the PC](img/pc-topology.png)
+
+*Fleet topology on the PC. "This fleet" is the PC; the Mac's fleet is listed below it with its own agents.*
 
 ## Build mismatch between machines
 
@@ -435,6 +449,24 @@ FleetCommand writes no single log file. Each part keeps its own record. Start wi
 | Other copies of a repository on disk | `<fleet home>/strays.json`, or `fleetctl spacedock ls --strays` |
 
 `fleetctl fleet home` prints the fleet home. `.fleet/` is at the root of each repository.
+
+### On Windows (PC)
+
+Gather this in PowerShell before you ask for help:
+
+```powershell
+fleetctl --version
+herdr-app --version
+hc --version
+herdr-app status          # layout, overlays and any mod errors
+fleetctl doctor
+fleetctl recover
+hc machine ls             # is the Mac connected?
+```
+
+- The ledger is `<repo>\.fleet\ledger\events.jsonl`. Its mirror is in `W:\Code\Github\FleetCommand\.fleet\home\mirror\<spacedock>-<hash>\`.
+- For a fault in the window, `herdr-app feedback "<what happened>"` drafts a report for you to review and send. It sends nothing by itself.
+- **Before you share anything:** screenshots and logs from the PC show `C:\Users\<name>\…` paths, the Mac's LAN address and agent conversations. Check them first. A secret value is never printed: secrets stay in Windows Credential Manager, and `fleetctl secret` shows only their names.
 
 ```mermaid
 flowchart LR
@@ -533,6 +565,7 @@ flowchart TD
 - **folder-trust prompt** — [The agent program is asking a person](#the-agent-program-is-asking-a-person)
 - **Gemini CLI** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **hc read** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed), [Logs and where to look](#logs-and-where-to-look)
+- **herdr-app feedback** — [Logs and where to look](#logs-and-where-to-look)
 - **herdr-app check** — [Blank or empty screens](#blank-or-empty-screens)
 - **herdr-app status** — [Four first checks](#four-first-checks)
 - **Hold / Run now** — [A pop-up asks to Hold or Run now](#a-pop-up-asks-to-hold-or-run-now)
@@ -550,6 +583,7 @@ flowchart TD
 - **reset-restarts** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **server_stop** — [The agent stopped responding](#the-agent-stopped-responding)
 - **ship.dispatch_failed** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
+- **ssh exit code 255** — [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - **sshd / administrators_authorized_keys** — [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - **stale screen (10 minutes)** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **status_mismatch** — [The First Mate gets no wakes](#the-first-mate-gets-no-wakes)
