@@ -5,10 +5,12 @@ import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
+import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
+import { runBugCommand } from "./bugs-cli.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { runChainCommand } from "./chain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
@@ -58,7 +60,6 @@ import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
-import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -386,6 +387,8 @@ export function main(
         }
       },
     });
+  if (args[0] === "bug" || args[0] === "bugs")
+    return runBugCommand(args.slice(1), { out, err, here: hereMachine().name });
   if (args[0] === "assimilation")
     return runAssimilationCommand(args.slice(1), {
       out,
