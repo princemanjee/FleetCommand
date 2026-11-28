@@ -2,7 +2,7 @@
 // Gemini CLI: ~/.gemini/tmp/<project>/chats/session-*.json(l), tokens per model message.
 // Antigravity CLI: ~/.gemini/antigravity-cli/history.jsonl, one line per prompt (no token counts there).
 // extDays() answers from memory and reloads in the background every few minutes.
-import * as fs from "fs/promises";
+import * as fs from "./safefs.js";
 import { home } from "herdr";
 import { dayOf } from "./activity.js";
 
