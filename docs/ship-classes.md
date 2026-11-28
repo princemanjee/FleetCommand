@@ -65,3 +65,14 @@ proof local win32 via macstudios-mac-studio: states=working -> idle check=check 
 On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the Mac Studio's destination (a private copy of Codex, installed in a temporary folder only). In both runs the key came out of the operating system's secret store (Windows Credential Manager, the Keychain) under a throwaway name that was deleted afterwards, and a search of every file the run wrote, and of the private core's state folder, found no key. The ledger held one `agent.local_model` record per run.
 
 Found while proving it: Codex 0.170 writes a snapshot of its shell environment into `shell_snapshots/` in its home folder on macOS while it runs, and that file held the key; `features.shell_snapshot=false` stops it. On Windows Codex stops at a sandbox menu unless `windows.sandbox` is set. The folder-trust prompt text changed (the adapter answers both). `herdr-core` recognises Codex and reports its status (`app: codex`, `idle`/`working`) with no configuration, so the launch wait works as for Claude Code. In one earlier Windows run the check passed but the agent had still not gone back to idle ten minutes later (the run was cut off there); the repeat went working -> idle as above. The cause was not found, so the proof waits for both.
+
+## Antigravity dispatch (plan task P8.SS1.SH1.T50)
+
+A scratch Task dispatched to a real Antigravity Commander (agy 1.5.18, `gemini-3.8-flash-medium`) in a private core on Windows. The Commander answered the brief by running `fleetctl report done "proof ready"` from its berth:
+
+```
+FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch antigravity win32: launched in 2.6s; working; report done "proof ready" after 6.6s
+```
+
+Found while proving it: agy opens on a folder-trust menu in every new berth (the core reports `blocked`, kind `permission`, message "Trust this folder?"), and nothing answered it, so every launch timed out as "still blocked after 60000 ms". With the trust menu answered, agy went straight to `working` on its `-i` brief, and the launch still waited for `idle`, that is for the whole brief. Then agy's auto mode stopped to ask a person before `fleetctl report done`. The fixes: the class answers the trust menu, a `messageFlag` class counts as launched once it reports `working`, and agy starts with `--dangerously-skip-permissions`. Not proven here: the Mac (same agy flags; not run from this PC).

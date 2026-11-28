@@ -631,6 +631,7 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
     const run = calls.find((c) => c.method === "terminal.run");
     expect(run?.params.argv).toEqual([
       "agy",
+      "--dangerously-skip-permissions",
       "--model",
       "gemini-3.8-flash-medium",
       "-i",
@@ -708,5 +709,79 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
     const { client } = scripted(mixed);
     const r = await launchAgent(client, agy(), {}, { ...noSleep, ...present });
     expect(r.class).toBe("antigravity");
+  });
+});
+
+describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
+  const agy = () => findShipClass("antigravity");
+  const present = { which: () => "/bin/agy" };
+  const TRUST = [
+    "Do you trust the contents of this project?",
+    "Antigravity CLI requires permission to read, edit, and execute files here.",
+    "> Yes, I trust this folder",
+    "  No, exit",
+  ].join("\n");
+
+  test("its folder-trust menu is answered with Yes, then the launch goes on", async () => {
+    const blocked = term({
+      labels: { [CLASS_LABEL]: "antigravity" },
+      status: {
+        state: "blocked",
+        kind: "permission",
+        msg: "Trust this folder?",
+      },
+    });
+    const { client, calls } = scripted(
+      [blocked, blocked, term({ status: { state: "working" } })],
+      [TRUST],
+    );
+    const r = await launchAgent(
+      client,
+      agy(),
+      { message: "the brief" },
+      { ...noSleep, ...present },
+    );
+    expect(r.answered).toEqual(["Do you trust the contents of this project"]);
+    const keys = calls
+      .filter((c) => c.method === "terminal.keys")
+      .map((c) => c.params.keys);
+    expect(keys).toEqual([["enter"]]);
+  });
+
+  test("working on the brief given with -i is launched: it does not wait for the brief to finish", async () => {
+    let t = 0;
+    const { client } = scripted([term({ status: { state: "working" } })]);
+    const r = await launchAgent(
+      client,
+      agy(),
+      { message: "a long brief", readyTimeoutMs: 1000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 600;
+          return t;
+        },
+        ...present,
+      },
+    );
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("a class that is sent its brief still waits for idle", async () => {
+    let t = 0;
+    const { client } = scripted([term({ status: { state: "working" } })]);
+    const e = await launchAgent(
+      client,
+      findShipClass("claude-code"),
+      { message: "the brief", readyTimeoutMs: 1000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 600;
+          return t;
+        },
+      },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("not_ready");
   });
 });
