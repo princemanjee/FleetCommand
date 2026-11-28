@@ -14,6 +14,12 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import {
+  PROVIDER_ROUTE_RULES,
+  PROVIDER_ROUTES,
+  ROUTED_PROVIDERS,
+  type RoutedProvider,
+} from "./provider-routes.ts";
 import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
 
 export const CHARTER_SCHEMA_VERSION = 1;
@@ -78,6 +84,11 @@ export interface Charter {
   routes: Partial<Record<RouteRank, string>>;
   /** `[routes] local_down`: `fallback` (the default) goes on to the next model in a route, `hold` holds the Ship. */
   local_down?: LocalDownPolicy;
+  /**
+   * The owner's provider routes (P8.SS1.SH1.T57): oMLX through OpenCode only, Antigravity by its
+   * login, Perplexity in Chrome. Always these; `[routes]` may restate them but not change them.
+   */
+  provider_routes: Readonly<Record<RoutedProvider, string>>;
 }
 
 /** Applied to every key the charter leaves out. */
@@ -330,7 +341,21 @@ export function validateCharter(data: TomlTable): Charter {
   let localDown: LocalDownPolicy | undefined;
   const rt = c.table(data, "routes", "routes");
   if (rt) {
-    c.unknownKeys(rt, [...ROUTE_RANKS, "local_down"], "routes.");
+    c.unknownKeys(
+      rt,
+      [...ROUTE_RANKS, ...ROUTED_PROVIDERS, "local_down"],
+      "routes.",
+    );
+    // The owner's provider routes are fixed: a charter may restate one, never change it.
+    for (const p of ROUTED_PROVIDERS) {
+      const v = rt[p];
+      if (v !== undefined && v !== PROVIDER_ROUTES[p])
+        c.bad(
+          `routes.${p}`,
+          `"${PROVIDER_ROUTES[p]}" (${PROVIDER_ROUTE_RULES[p]})`,
+          v,
+        );
+    }
     const ld = rt.local_down;
     if (ld !== undefined) {
       if (
@@ -356,6 +381,7 @@ export function validateCharter(data: TomlTable): Charter {
     berth: { location },
     verify: check === undefined ? {} : { check },
     routes,
+    provider_routes: PROVIDER_ROUTES,
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (name !== undefined) out.name = name;

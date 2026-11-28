@@ -157,7 +157,7 @@ Key settings in `.fleet/ops.toml`:
 - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
 - `[berth]`: `location` (default `.fleet/spacedock`, where Commander git worktrees live).
 - `[verify]`: `check` (optional one-line verification command for pull requests).
-- `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`) and `local_down` (`fallback` or `hold`).
+- `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`) and `local_down` (`fallback` or `hold`). It may also restate the owner's fixed provider routes, `omlx = "opencode"` (oMLX only through OpenCode, never Codex), `antigravity = "login"` and `perplexity = "chrome"`; any other value for these is refused, and `fleetctl dispatch` refuses a class/route pair that breaks them (for example `--class codex --local-server ...`).
 
 ### Step 3: Initialize a plan and add a Task
 
