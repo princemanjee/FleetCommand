@@ -154,7 +154,7 @@ function treeColumn(t) {
     .child(scrollY("mp-sl-tree", v_flex().gap(2).px(8).pb(8).children(rows.map((r) => {
       const on = S.selected === r.id;
       const live = r.id === OWNER || r.id === FIRST_MATE ? null : S.sd?.agents ? liveAgent(S.sd, r.id) : null;
-      return h_flex().id(`mp-sl-n-${r.id}`).h(T.h.rowDense).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
+      return h_flex().id(`mp-sl-n-${r.id}`).h(T.h.rowTall).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
         .bg(on ? `${t.accent}26` : clear).hover((s) => s.bg(on ? `${t.accent}26` : t.hover))
         .on_click((_e, cx) => { S.selected = r.id; cx.notify(); })
         .child(r.id === OWNER || r.id === FIRST_MATE
