@@ -13,7 +13,7 @@
 // A bounded summary is kept per project in .gen/activity-cache-<slug>.json, so a restart
 // continues from the saved offsets instead of reading every log again.
 import { exec, appHome, agents, window as win } from "herdr";
-import * as fs from "fs/promises";
+import * as fs from "./safefs.js";
 import { demo, execFleetctl, projectDir, readJson, centerShown, view, MOD, repeat, fmHomes, fleetHome, storePaused, windowHidden, BACKGROUND_FACTOR, MIN_EVERY, SLOW_CALL, SLOW_FACTOR } from "./lib.js";
 import { demoActivity } from "./demo.js";
 import { briefOf, stripPasted } from "./counts.js";

@@ -4,7 +4,7 @@
 // the report; an older tasks.json gives epic > task). "Convert" makes that breakdown the project's plan:
 // it writes data/project-tasks/<Project>.from naming the artifact, which lib.js then loads for the
 // project's Tasks and Epics pages. planTree() draws the branching tree, here and on the Epics page.
-import * as fs from "fs/promises";
+import * as fs from "./safefs.js";
 import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
