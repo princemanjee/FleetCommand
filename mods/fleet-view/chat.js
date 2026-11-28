@@ -12,7 +12,7 @@ import {
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
-  screenContext, showFirstMate, noFirstMate,
+  screenContext, showFirstMate, noFirstMate, watchFirstMateReply,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -264,8 +264,9 @@ export class Chat {
     if (this.fmTo) {
       const now = liveFirstMate(this.fmTo);
       const where = this.fmTo.machine ? `on ${this.fmTo.machine}` : "on this machine";
-      return div().px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).truncate()
-        .child(now ? `→ the First Mate running ${where} (${now.address}) · typed into its terminal with ${screenContext()}` : `No First Mate runs ${where} now`);
+      // Wrapped, not cut off: the screen line is the point of it (P1.SS2.SH1.T6: at chat width it ended "(prin…").
+      return div().w_full().min_w(0).px(4).text_size(T.text.xs).text_color(t.dim).opacity(0.8).whitespace_normal()
+        .child(now ? `→ First Mate ${where} · typed into its terminal with ${screenContext()}` : `No First Mate runs ${where} now`);
     }
     const p = this.project, lead = leadOf(p);
     if (!p || p.loose) return null;
@@ -409,7 +410,16 @@ export class Chat {
       if (err) {
         toast(`Not delivered to ${f.label}`, err, "error");
         if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else { logLocalChat(`fm:${f.name}`, { to: f.name, text }); toast(`Sent to ${f.label}`, f.context, "success"); }
+      } else {
+        logLocalChat(`fm:${f.name}`, { to: f.name, text });
+        toast(`Sent to ${f.label}`, f.context, "success");
+        // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6).
+        watchFirstMateReply(cx, f, f.context, (answer, cx) => {
+          logLocalChat(`fm:${f.name}`, { from: f.name, to: "ty", text: answer, fm: true });
+          if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+          cx.notify();
+        });
+      }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
     });
@@ -466,7 +476,7 @@ export class Chat {
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
     // A question or approval request to you; a plain statement to you ("received ...") gets no Approve / Reject / Wait (P8.SS1.SH1.T40).
-    const askedMe = !mine && e.to === "ty" && asksSomething(e);
+    const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);
     // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
     // Read against every event: the decision record is a system line the chat tab does not list (the Mailbox's rule).
     const answered = askedMe && answeredLater(this.events, this.events.indexOf(e));

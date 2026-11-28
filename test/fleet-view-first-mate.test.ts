@@ -567,7 +567,10 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       let done: Promise<unknown> = Promise.resolve();
       const cx = {
         spawn: (f: (cx: unknown) => Promise<unknown>) => {
-          done = f({ notify() {} });
+          done = f({
+            notify() {},
+            timer: { every: () => ({ cancel() {} }) },
+          });
         },
         notify() {},
       };
@@ -681,7 +684,10 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       let done: Promise<unknown> = Promise.resolve();
       const cx = {
         spawn: (f: (cx: unknown) => Promise<unknown>) => {
-          done = f({ notify() {} });
+          done = f({
+            notify() {},
+            timer: { every: () => ({ cancel() {} }) },
+          });
         },
         notify() {},
       };
@@ -703,6 +709,142 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       mock.sharedStore.delete("mp.fmSay");
       mock.sharedStore.set("mp.view", { kind: "dashboard" });
     }
+  });
+
+  it("reads the First Mate's answer from its terminal: words after the prompt, not tool calls (P1.SS2.SH1.T6)", async () => {
+    const lib = await load("lib.js");
+    const ctx = "[Screen: page spend]";
+    // Windows Claude Code (●), the turn over: a later prompt follows.
+    const pc = [
+      "● Earlier answer to something else.",
+      "",
+      `❯ ${ctx}`,
+      "  TEST T6 (1 of 2): please reply",
+      "",
+      "● Checking the ledger first.",
+      "",
+      "● PowerShell(fleetctl status)",
+      "  ⎿  ok",
+      "     (2s)",
+      "",
+      "● Fleet Admiral, got T6 1. It arrived with the Spend page.",
+      "  Second line of the same answer.",
+      "",
+      "  A second paragraph.",
+      "",
+      "❯ [Screen: page tasks]",
+      "  next message",
+    ].join("\n");
+    expect(lib.firstMateReply(pc, ctx)).toEqual({
+      text: "Fleet Admiral, got T6 1. It arrived with the Spend page.\nSecond line of the same answer.\n\nA second paragraph.",
+      done: true,
+    });
+    // macOS (⏺), still in its turn (the input box follows), with a collapsed tool line.
+    const mac = [
+      `❯ ${ctx}`,
+      "  hello",
+      "",
+      "⏺ Looking.",
+      "",
+      "  Ran 2 shell commands",
+      "",
+      "────────────────────────",
+      "❯",
+    ].join("\n");
+    expect(lib.firstMateReply(mac, ctx)).toEqual({
+      text: "Looking.",
+      done: false,
+    });
+    // Not answered yet, or the prompt is not on the screen.
+    expect(
+      lib.firstMateReply(`❯ ${ctx}\n  hi\n\n──────────────`, ctx).text,
+    ).toBeNull();
+    expect(lib.firstMateReply("● something", ctx)).toEqual({
+      text: null,
+      done: false,
+    });
+  });
+
+  it("the chat shows the answer once the First Mate's turn is over (P1.SS2.SH1.T6)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    const ctx = "[Screen: page spend]";
+    const screens = [
+      { why: "working", text: `❯ ${ctx}\n  hi\n\n● Half an answ` },
+      {
+        complete: true,
+        how: "stitched",
+        text: `❯ ${ctx}\n  hi\n\n● Got it.\n\n──────────\n❯`,
+      },
+    ];
+    const reads: string[][] = [];
+    mock.setHcHandler(async (args) => {
+      reads.push(args);
+      return {
+        code: 0,
+        stdout: JSON.stringify(screens.shift() ?? {}),
+        stderr: "",
+      };
+    });
+    const ticks: Array<(cx: unknown) => void> = [];
+    const pending: Promise<unknown>[] = [];
+    const cx = {
+      timer: {
+        every: (_ms: number, f: (cx: unknown) => void) => {
+          ticks.push(f);
+          return { cancel() {} };
+        },
+      },
+      spawn: (f: (cx: unknown) => Promise<unknown>) => {
+        pending.push(f(cx));
+      },
+      notify() {},
+    };
+    const got: string[] = [];
+    try {
+      lib.watchFirstMateReply(
+        cx,
+        { address: "prince-desktop/t7r" },
+        ctx,
+        (text: string) => got.push(text),
+      );
+      for (let i = 0; i < 3; i++) {
+        ticks[0]?.(cx);
+        await Promise.all(pending.splice(0));
+      }
+      expect(got).toEqual(["Got it."]);
+      expect(reads[0]).toEqual([
+        "read",
+        "--json",
+        "--lines",
+        "3000",
+        "prince-desktop/t7r",
+      ]);
+      expect(reads.length).toBe(2); // it stops once the answer is in
+      const { readFileSync } = await import("node:fs");
+      const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+      expect(chat).toContain("watchFirstMateReply(cx, f, f.context");
+      expect(chat).toContain(
+        '{ from: f.name, to: "ty", text: answer, fm: true }',
+      );
+    } finally {
+      mock.resetHcHandler();
+    }
+  });
+
+  it("the line under the composer wraps instead of cutting off the screen (P1.SS2.SH1.T6)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    const hint = chat.slice(
+      chat.indexOf("  teamHint(t) {"),
+      chat.indexOf(
+        "const p = this.project, lead = leadOf(p);",
+        chat.indexOf("  teamHint(t) {"),
+      ),
+    );
+    expect(hint).toContain("whitespace_normal()");
+    expect(hint).not.toContain("truncate()");
+    expect(hint).toContain("typed into its terminal with ${screenContext()}");
   });
 
   it("asking to talk puts the First Mate in the chat with the screen attached", async () => {
