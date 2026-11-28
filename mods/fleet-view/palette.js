@@ -116,6 +116,18 @@ export function runCommand(c) {
     }).catch(() => {});
     return;
   }
+  // "decide:<id>": the Decisions page and the dialog of that open decision or blocked plan task, as its Decide
+  // button opens it, so a check can show the dialog without the pointer (P8.SS1.SH1.T52).
+  const dm = /^decide[:=](.+)$/.exec(String(c));
+  if (dm) {
+    setShared("mp.view", { kind: "decisions", at: Date.now() });
+    showCenter("mp-view");
+    import("./decisions.js").then(async (m) => {
+      const d = await m.decisionById(dm[1].trim());
+      if (d) openForm("decision", { decision: d });
+    }).catch(() => {});
+    return;
+  }
   const pm = /^plan-map[:=](.+)$/.exec(String(c));
   if (pm) { setShared("mp.view", { kind: "artifacts", tab: "map", plan: pm[1].trim(), at: Date.now() }); showCenter("mp-view"); return; }
   const a = [...ACTIONS, ...VIEWS].find((x) => x.cmd === c);

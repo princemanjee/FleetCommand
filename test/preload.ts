@@ -27,6 +27,8 @@ import { afterAll, beforeEach } from "bun:test";
 process.env.FLEET_GATE_SLACK ??= "6";
 // 4. `fleetctl install ui` and `upgrade` run through main() never swap a real icon (ticket 34).
 process.env.FLEETCTL_NO_ICON ??= "1";
+// P8.SS1.SH1.T52: `fleetctl hold` and `plan block` ask a model in a detached fleetctl; never from a test.
+process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";

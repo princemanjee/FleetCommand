@@ -22,7 +22,11 @@ import {
 import { runColorsCommand } from "./colors.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
-import { type DecisionOption, optionsFromFlags } from "./decision-options.ts";
+import {
+  type DecisionOption,
+  optionsFromFlags,
+  withFallback,
+} from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevCommand, selfCommand } from "./dev-gate.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
@@ -170,7 +174,23 @@ async function runReport(
     const hasOptions =
       texts.length + reasons.length + recommend.length > 0 || multi;
     let options: DecisionOption[] | undefined;
-    if (rest[0] === "needs-decision") {
+    if (rest[0] === "needs-decision" && texts.length < 2) {
+      // Plan task P8.SS1.SH1.T52: a decision always shows 2 or more options, so fewer is a warning
+      // and the fixed fallback (the question as Yes, go ahead / No / Not now) is added.
+      err(
+        `fleetctl report: warning: ${texts.length} --option given; a decision needs 2 to 4, so the fixed fallback options are added`,
+      );
+      options = withFallback(
+        texts.map((text, i) => ({
+          text,
+          recommended:
+            recommend.includes(String(i + 1)) || recommend.includes(text),
+          reason: reasons[i] ?? "",
+        })),
+        "hold",
+        rest[1] as string,
+      );
+    } else if (rest[0] === "needs-decision") {
       try {
         options = optionsFromFlags(texts, reasons, recommend);
       } catch (e) {
