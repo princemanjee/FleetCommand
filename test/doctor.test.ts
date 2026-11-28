@@ -72,6 +72,9 @@ function kinds(repo: string): string[] {
 }
 
 describe("doctor checks", () => {
+  // Each `fleetctl doctor` run asks this machine's real REA (`rea --version`, `rea mcp doctor`): about 5 s on
+  // the PC (P8.SS1.SH1.T65 measured 0.9 s + 4.1 s), so a test with two runs took 12.7 s alone and passed 15 s
+  // under the full suite's load. Every test here that runs doctor through the CLI gets 30 s.
   test("a healthy commissioned repository has no findings", () => {
     const repo = sampleRepo();
     commission(repo);
@@ -83,7 +86,7 @@ describe("doctor checks", () => {
     expect(repoLines).toHaveLength(1);
     expect(repoLines[0]).toContain("doctor ok");
     expect(out.some((l) => l.startsWith("REA: pinned"))).toBe(true);
-  }, 15000);
+  }, 30000);
 
   test("a missing exclude entry is reported and --fix re-adds it", () => {
     const repo = sampleRepo();
@@ -101,7 +104,7 @@ describe("doctor checks", () => {
     expect(readFileSync(excludeFile(repo), "utf8")).toContain(EXCLUDE_ENTRY);
     expect(kinds(repo)).toEqual([]);
     expect(git(repo, "status", "--porcelain")).toBe("");
-  }, 15000);
+  }, 30000);
 
   test("a missing ledger with an empty mirror is not a finding", () => {
     // Right after commission the ledger has no records yet, so there is nothing to lose.
