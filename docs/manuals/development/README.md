@@ -411,13 +411,31 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 
 ## 16. On Windows (PC)
 
+This is the Board tab on the PC, the screen section 10 uses as its model, drawing `fleetctl board --json` with real data.
+
+![The Board tab on the PC: Planets, Ships and Targets read from the plan store](img/pc-project-board.png)
+
+### Set up on the PC
+
+- The checkout is `W:\Code\Github\FleetCommand`. Commanders work in `W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-<task>`, each a git worktree on `fleet/cmd/<task>`.
+- The owner's PC has Bun 1.4.2 at `%USERPROFILE%\.bun\bin\bun.exe`, Git 2.53 for Windows and PowerShell 7.7.
 - The same commands work in PowerShell and Git Bash.
+- Keep LF line endings. Do not let an editor turn them into CRLF.
+- Never commit `C:\Users\<name>\…` paths. Write `%USERPROFILE%`, `%LOCALAPPDATA%` or `~`. The pre-commit hook refuses them once `git config core.hooksPath .githooks` is set.
+
+### Tests on the PC
+
+- Never assign a new object to `process.env` (`process.env = saved`). On Windows that cuts it off from the real environment, so later changes to `TEMP` or `TMP` no longer reach `os.tmpdir()`. Change keys in place instead.
+- A test that opens a window also sets `HERDR_APP_HOME`, uses a private core, and waits for the owner to be idle (`holdForOwner`, which reads `GetLastInputInfo` on Windows).
+- `FLEETCTL_NO_ICON=1` from the preload means tests never rewrite the real `herdr-app.exe`. `bun test test/insignia.test.ts` uses a copy of a system program in its place.
+
+### Other PC notes
 - Check the mod with `herdr-app.exe check mods/fleet-view`, installed at `%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe`.
 - The release build for this system is `dist/fleetctl-windows-x64.exe`.
 - `bun run test` runs the files in 4 processes because one Bun process running every file sometimes crashed with a segmentation fault on Windows (ticket 33).
 - Removing a worktree that holds dependencies can fail with "Filename too long". FleetCommand falls back to deleting the folder with long-path names. Berth code runs git with `-c core.longpaths=true` on every call, because berths sit deeper than the repository; do the same in new code that runs git on a berth.
 - A program that was just closed can hold its folder for a moment. Retry folder removal for a few seconds instead of failing at once.
-- `fleetctl upgrade` renames the running program to `<name>.old` before it places the new one, because a running program cannot be overwritten.
+- `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` before it places the new one, because a running program cannot be overwritten. If the `.old` file is still in use, the old copy gets a dated name.
 - A test that checks "no PowerShell process started" counts only processes that come from its own process, not every PowerShell on the machine.
 - `bun run smoke:linux` needs WSL with git, sh and node. Without WSL it prints `linux smoke: SKIPPED` and exits 0.
 
@@ -442,6 +460,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - `generate:verbs`: [Generated files](#12-generated-files)
 - generated files: [Generated files](#12-generated-files)
 - hang guard: [Tests that must not depend on machine speed](#7-tests-that-must-not-depend-on-machine-speed)
+- `holdForOwner`: [Tests on the PC](#tests-on-the-pc)
 - `herdr-app check`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
 - `herdr-app shot`: [On a Mac](#15-on-a-mac)
 - `install ui`: [Release and upgrade](#13-release-and-upgrade)
@@ -450,6 +469,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - `onPass`: [Tests that must not depend on machine speed](#7-tests-that-must-not-depend-on-machine-speed)
 - PC notes: [On Windows (PC)](#16-on-windows-pc)
 - preload: [The test preload rules](#6-the-test-preload-rules)
+- `process.env` on Windows: [Tests on the PC](#tests-on-the-pc)
 - private core: [Tests that need herdr-core](#8-tests-that-need-herdr-core)
 - proof runs: [Tests that need herdr-core](#8-tests-that-need-herdr-core)
 - release: [Release and upgrade](#13-release-and-upgrade)
