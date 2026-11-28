@@ -224,26 +224,28 @@ export class Palette {
     const out = [];
     const projects = await listAllProjects();
     for (const p of projects) {
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: `${(p.agents ?? []).length} agents`, tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
+      const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
       for (const a of full?.agents ?? p.agents ?? []) {
         const live = liveAgent(p, a.name);
-        out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: p.loose ? "loose agent" : p.name, words: a.role ?? "", agent: { name: a.name, live },
+        out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: on(p.loose ? "loose agent" : p.name), words: a.role ?? "", agent: { name: a.name, live },
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
         const own = isEngineProject(p);
         if (!p.loose && full && (own || live || full.fm)) out.push(live
-          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: p.name, icon: "square", words: "kill", go: () => {
+          ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => {
             if (own) return import("./supervisor.js").then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
             return stopAgentTerminal(full, a.name, live).then((err) => { if (err) toast(`Could not stop ${a.name}`, err, "error"); else { toast(`Stopped ${a.name}`, "", "success"); fmRefresh(); } });
           } }
-          : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${p.name} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
-          : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${a.name}`, sub: p.name, icon: "play", words: "run launch", go: () => startAgent(full, a) });
+          : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
+          : { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Start agent ${a.name}`, sub: on(p.name), icon: "play", words: "run launch", go: () => startAgent(full, a) });
       }
       for (const x of full?.tasks ?? []) {
         if (x.status === "done") continue;
-        out.push({ id: `t:${p.slug}:${x.id}`, group: "Tasks", title: `#${x.id} ${x.title}`, sub: `${p.name} · ${TASK_EN[x.status] ?? x.status}`, icon: "check-square", words: x.agent ?? "",
+        out.push({ id: `t:${p.slug}:${x.id}`, group: "Tasks", title: `#${x.id} ${x.title}`, sub: `${on(p.name)} · ${TASK_EN[x.status] ?? x.status}`, icon: "check-square", words: x.agent ?? "",
           ref: { kind: "task", slug: p.slug, id: x.id },
           go: () => { selectProject(p.slug, "tasks"); import("./taskpanel.js").then((m) => m.openTaskPanel(p.slug, x.id)); showCenter("mp-view"); } });
       }
