@@ -259,7 +259,7 @@ function row(t, r, i) {
     .child(hoverAction(t, `${k}-x`, "Cancel", () => { S.replyId = null; }, "Esc")));
 }
 function tabs(t, G) {
-  const all = GROUPS.map(([g, label]) => [g, label, G[g].length]);
+  const all = GROUPS.map(([g, label]) => [g, label, groupCount(g, G[g])]);
   return h_flex().id("mp-dk-tabs").flex_wrap().gap(T.sp.xxs).items_center()
     .children(all.map(([g, label, n]) => {
       const on = S.filter === g;
@@ -425,11 +425,21 @@ function statTile(t, id, { label: lab, value, sub, color, values, spark: sc, onC
     .child(txt(T.text.xs, t.dim).h(T.lh.xs).truncate().child(sub ?? ""))
     .child(div().pt(T.sp.xs).child(sparkLine(`${id}-sp`, values?.length ? values : [0, 0], sc ?? t.accent, "100%", 28, { stroke: 1.5 })));
 }
-function needsSub(needs) {
-  const n = (f) => needs.filter(f).length;
-  const wait = n((r) => r.key?.startsWith("w:")), blk = n((r) => r.taskId != null && /^Blocked/.test(r.text ?? "")), rev = n((r) => r.taskId != null && /^Review/.test(r.text ?? ""));
-  const ask = needs.length - wait - blk - rev;
-  return [wait && `${wait} waiting`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`].filter(Boolean).join(" · ") || "questions, approvals, reviews";
+// The tile counts open mailbox items only (V21); an agent waiting in its terminal is a row of the list but not
+// counted, so the line names those apart (P8.SS1.SH1.T48: it read "2 waiting · 12 blocked · 4 review" under 18,
+// beside a list tab of 20).
+export function needsSub(needs) {
+  const counted = needs.filter((r) => !r.waiting);
+  const n = (f) => counted.filter(f).length;
+  const blk = n((r) => r.taskId != null && /^Blocked/.test(r.text ?? "")), rev = n((r) => r.taskId != null && /^Review/.test(r.text ?? ""));
+  const ask = counted.length - blk - rev, wait = needs.length - counted.length;
+  return [blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, reviews";
+}
+// The list tab's number: the tile's count, and the waiting rows after a "+" (P8.SS1.SH1.T48).
+export function groupCount(g, rows) {
+  if (g !== "needs") return String(rows.length);
+  const wait = rows.filter((r) => r.waiting).length;
+  return `${rows.length - wait}${wait ? ` +${wait}` : ""}`;
 }
 function blockedBy(list) {
   const m = new Map();

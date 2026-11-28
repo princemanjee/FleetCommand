@@ -32,7 +32,16 @@ export const spendCase = (text) =>
   : String(text ?? "").includes("not reachable") ? "down"
   : "error";
 // The heading of the banner: the case names it.
-export const spendErrorTitle = (err) =>
+// Several fleets ("local: ...; mac: ...") whose reads failed differently: each fleet's case, so "Not authorised"
+// does not head a fleet whose service is down (P8.SS1.SH1.T48).
+const CASE_WORDS = { unauthorised: "not authorised", down: "StarFleet Command down", error: "not read" };
+export const spendErrorTitle = (err) => {
+  const parts = String(err ?? "").split(/;\s+(?=[\w.-]+: )/).map((s) => /^([\w.-]+): ([\s\S]*)$/.exec(s)).filter(Boolean);
+  const cases = new Set(parts.map((m) => spendCase(m[2])));
+  if (parts.length > 1 && cases.size > 1) return `Spend not read: ${parts.map((m) => `${m[1] === "local" ? "this fleet" : m[1]} ${CASE_WORDS[spendCase(m[2])]}`).join(", ")}`;
+  return spendErrorTitle1(err);
+};
+const spendErrorTitle1 = (err) =>
   spendCase(err) === "unauthorised" ? "Not authorised to read usage"
   : spendCase(err) === "down" ? "StarFleet Command is down"
   : "Spend could not be read";
@@ -123,6 +132,7 @@ function refresh(cx) {
     S.at = Date.now();
     if (sel !== selectedFleet()) { S.at = 0; cx.notify(); return; }
     S.sel = sel;
+    S.fleets = names; // the fleets this read covered (P8.SS1.SH1.T48: the Since tile checks its history read the same)
     const ok = got.filter((g) => g.ok);
     // P8.SS1.SH1.T42: a fleet whose fleetctl predates the panel's week (the Mac until it is upgraded) is asked
     // for the week with `fleetctl spend --since --until`, the command the week total equals.
@@ -182,6 +192,9 @@ function shieldCard(t, ships) {
       })));
 }
 
+// A source's estimate: "$0" when nothing was used, "not priced" when its tokens have no list price (Codex read
+// "~$0.0000" in his window, P8.SS1.SH1.T48).
+export const usageCost = (a) => (a.log_cost_usd >= 0.005 ? `~${usd(a.log_cost_usd)}` : a.log_tokens ? "not priced" : "$0");
 function usageCard(t, agents) {
   const row = (a) => {
     const color = a.agent === "codex" ? CODEX : CLAUDE;
@@ -190,8 +203,10 @@ function usageCard(t, agents) {
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().flex_none().size(8).rounded(2).bg(color))
         .child(div().flex_1().min_w(0).text_size(T.text.sm).font_medium().child(name))
-        .child(div().flex_none().text_size(T.text.sm).child(`${fmtTok(a.log_tokens)} tokens`))
-        .child(div().flex_none().w(64).text_right().text_size(T.text.xs).text_color(t.muted).child(`~${usd(a.log_cost_usd)}`)))
+        // P8.SS1.SH1.T48: "1.8M tokens ~$1487" read as too few tokens for the money: these are input and output
+        // only (what StarFleet Command is compared on); cache reads and writes are priced but not in the count.
+        .child(div().flex_none().text_size(T.text.sm).tooltip("Input and output tokens; cache reads and writes are in the cost, not in this count").child(`${fmtTok(a.log_tokens)} tokens in and out`))
+        .child(div().flex_none().w(72).text_right().text_size(T.text.xs).text_color(t.muted).child(usageCost(a))))
       .child(div().pl(16).text_size(T.text.xs).text_color(a.outside_gateway ? WARN : t.dim)
         .child(a.outside_gateway
           ? `${fmtTok(a.outside_tokens)} tokens did not pass through StarFleet Command`
@@ -291,6 +306,7 @@ function refreshHistory(cx) {
     H.at = Date.now();
     if (sel !== selectedFleet()) { H.at = 0; cx.notify(); return; }
     H.sel = sel;
+    H.fleets = names;
     H.hist = mergeHistories(got);
     const bad = got.filter((g) => !g.json);
     H.missing = bad.map((g) => g.fleet);
@@ -299,16 +315,26 @@ function refreshHistory(cx) {
   });
 }
 export function ensureHistory(cx) {
-  if (!H.loading && (Date.now() - H.at > HISTORY_TTL || H.sel !== selectedFleet())) refreshHistory(cx);
+  // Read again at once when the month counted a fleet this history did not read (P8.SS1.SH1.T48).
+  const behind = H.fleets && S.fleets && S.sel === H.sel && S.fleets.some((f) => !H.fleets.includes(f));
+  if (!H.loading && (Date.now() - H.at > HISTORY_TTL || H.sel !== selectedFleet() || (behind && Date.now() - H.at > 30000))) refreshHistory(cx);
 }
 // Since the first record (P8.SS1.SH1.T47): always an estimate, and it says from when, so it never passes for an
 // all-time figure. { label, value, sub, tone }.
-export function spendSince(h = H) {
+// The fleets the month counted that the history did not (P8.SS1.SH1.T48: a fleet left out of the history read,
+// with no error, made the part-total look whole), plus those whose history failed.
+function historyMissing(h, st) {
+  const got = new Set(h.fleets ?? []);
+  const left = h.fleets && st?.fleets ? st.fleets.filter((f) => !got.has(f)) : [];
+  return [...new Set([...(h.missing ?? []), ...left])];
+}
+export function spendSince(h = H, st = S) {
   const x = h.hist;
+  const missing = historyMissing(h, st);
   // A fleet that gave no history (its fleetctl predates it): no part-total, which would read below this month's
   // all-fleet number; the fleets that did answer are named in the line under it (the week's rule, fleetsel.js).
-  if (x?.since && h.err) {
-    const who = (h.missing ?? []).map((f) => (isLocalFleet(f) ? "this machine" : f)).join(", ") || "a fleet";
+  if (x?.since && (h.err || missing.length)) {
+    const who = missing.map((f) => (isLocalFleet(f) ? "this machine" : f)).join(", ") || "a fleet";
     return { label: `Since ${fmtDay(x.since)}`, value: "—", sub: `${who}: no history yet (older fleetctl) · the rest ~${usd(x.total.cost_usd)}`, tone: "dim" };
   }
   if (x?.since) {
@@ -323,9 +349,9 @@ export function spendSince(h = H) {
 const sinceShort = (d) => { const s = fmtDay(d).split(" "); return s.length === 3 ? `${s[1].toUpperCase()} ${s[2]}` : ""; };
 // One line for a narrow bar (the LCARS frame's status line, seen from every space, the First Mate's HQ included).
 export function moneyLine(st = S, h = H) {
-  const d = spendTile(st), w = spendWeek(st), m = spendMonth(st), x = spendSince(h);
+  const d = spendTile(st), w = spendWeek(st), m = spendMonth(st), x = spendSince(h, st);
   return `${d.value} TODAY · ${w.value} THIS WEEK · ${m.value} THIS MONTH`
-    + (h.hist?.since && !h.err ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "");
+    + (h.hist?.since && !h.err && !historyMissing(h, st).length ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "");
 }
 // Money spent in dollars, large and plain: today and this week, the Spend page's read (P8.SS1.SH1.T42). Shown on
 // the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
