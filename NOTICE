@@ -235,6 +235,15 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/fonts/Antonio-Regular.ttf
   - mods/fleet-view/fonts/OFL.txt
 
+### Mermaid
+
+- Project: Mermaid
+- Upstream: https://github.com/mermaid-js/mermaid (npm package `mermaid`, a development dependency)
+- License: MIT
+- Copyright: (c) 2014 - 2022 Knut Sveidqvist
+- Files Carried:
+  - None in the repository. `bun run docs:site` copies `node_modules/mermaid/dist/mermaid.min.js` into the built manuals site (`docs/manuals/site/assets/`, not committed) so diagrams draw offline.
+
 ### Other Evaluated Mods
 
 #### Nightdrive Mods

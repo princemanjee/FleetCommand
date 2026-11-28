@@ -26,11 +26,13 @@
     "generate:verbs": "bun scripts/generate-verb-map.ts",
     "generate:contract": "bun scripts/generate-supervisor-contract.ts",
     "check:secrets": "bun src/secrets-check.ts",
+    "docs:site": "bun scripts/docs-site.ts",
     "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",
     "@types/bun": "1.4.4",
+    "mermaid": "11.4.1",
     "typescript": "5.9.2"
   },
   "dependencies": {
