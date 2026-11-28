@@ -43,9 +43,14 @@ Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything
   - [Why does the Dock still show the old Herdr icon?](#why-does-the-dock-still-show-the-old-herdr-icon)
 - [On Windows (PC)](#on-windows-pc)
   - [Where is fleetctl installed on a PC?](#where-is-fleetctl-installed-on-a-pc)
+  - [Why does fleetctl not run in a PowerShell window that was open before the upgrade?](#why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade)
   - [Where is the fleet home on a PC?](#where-is-the-fleet-home-on-a-pc)
   - [What is fleetctl.exe.old?](#what-is-fleetctlexeold)
   - [How do I let the Mac reach my PC?](#how-do-i-let-the-mac-reach-my-pc)
+  - [ssh to the Mac fails with exit code 255. What now?](#ssh-to-the-mac-fails-with-exit-code-255-what-now)
+  - [Why does the install say Ghidra or JADX is not installed?](#why-does-the-install-say-ghidra-or-jadx-is-not-installed)
+  - [Why does Codex on Windows run without its sandbox?](#why-does-codex-on-windows-run-without-its-sandbox)
+  - [Can I take a screenshot of FleetView while the window is covered?](#can-i-take-a-screenshot-of-fleetview-while-the-window-is-covered)
   - [Why did removing an isolated copy say "Filename too long"?](#why-did-removing-an-isolated-copy-say-filename-too-long)
   - [Why are the tests run in four groups?](#why-are-the-tests-run-in-four-groups)
 - [Index](#index)
@@ -323,17 +328,47 @@ where.exe fleetctl
 fleetctl --version
 ```
 
+![fleetctl upgrade in PowerShell on the PC](img/pc-upgrade.png)
+
+*`fleetctl upgrade` on the PC. It says it added the folder to the Windows user path, updates the screens, then `fleetctl --version` answers.*
+
+### Why does fleetctl not run in a PowerShell window that was open before the upgrade?
+
+`upgrade` adds the program's folder to your user `PATH`. Only new PowerShell windows read that change. Open a new window.
+
 ### Where is the fleet home on a PC?
 
-Run `fleetctl fleet home`. The new place is `W:\Code\Github\FleetCommand\.fleet\home`. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`.
+Run `fleetctl fleet home`. The new place is `W:\Code\Github\FleetCommand\.fleet\home`, inside the repos folder and not in your profile. A fleet that has not been moved is still at `%LOCALAPPDATA%\FleetCommand`. `$env:FLEET_HOME` overrides both.
 
 ### What is fleetctl.exe.old?
 
-The previous `fleetctl.exe`. Windows lets you rename a running program but not overwrite it, so the upgrade renames the old one to `fleetctl.exe.old` and puts the new one beside it.
+The previous `fleetctl.exe`. Windows lets you rename a running program but not overwrite it, so the upgrade renames the old one to `fleetctl.exe.old` and puts the new one beside it. Delete it once nothing is using it.
 
 ### How do I let the Mac reach my PC?
 
 Run `scripts/new-machine.ps1` as administrator. It installs and starts the OpenSSH server (`sshd`) and prints the `hc machine add` line to run on the Mac. If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own folder. Put the Mac's public key there.
+
+### ssh to the Mac fails with exit code 255. What now?
+
+The Mac's `.local` name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:
+
+```powershell
+ssh macstudios-mac-studio "echo ok"
+```
+
+The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac's LAN address and `BatchMode yes`, so ssh never asks for a password. The PC's public key must be in the Mac's `~/.ssh/authorized_keys`.
+
+### Why does the install say Ghidra or JADX is not installed?
+
+winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (`fleetctl doctor` lists them). The rest of the install completes either way.
+
+### Why does Codex on Windows run without its sandbox?
+
+Codex's Windows sandbox could not start any process on the PC (`CreateProcessAsUserW failed: 5`). It then asked a person to approve every command. The agent's isolated copy is its boundary instead.
+
+### Can I take a screenshot of FleetView while the window is covered?
+
+Yes. `herdr-app shot <file>.png` saves the app's own frame, even while the window is covered or minimised.
 
 ### Why did removing an isolated copy say "Filename too long"?
 
@@ -352,6 +387,7 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **berth (isolated copy)** — [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout), [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
 - **berth diff** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
 - **chain of command** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+- **Codex sandbox (PC)** — [Why does Codex on Windows run without its sandbox?](#why-does-codex-on-windows-run-without-its-sandbox)
 - **class (agent program)** — [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
 - **Decisions page** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
 - **dispatch** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged), [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
@@ -361,8 +397,10 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **FLEET_HOME** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
 - **fleetctl.exe.old** — [What is fleetctl.exe.old?](#what-is-fleetctlexeold)
 - **Filename too long** — [Why did removing an isolated copy say "Filename too long"?](#why-did-removing-an-isolated-copy-say-filename-too-long)
+- **Ghidra / JADX** — [Why does the install say Ghidra or JADX is not installed?](#why-does-the-install-say-ghidra-or-jadx-is-not-installed)
 - **GitHub** — [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
 - **glossary** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+- **herdr-app shot** — [Can I take a screenshot of FleetView while the window is covered?](#can-i-take-a-screenshot-of-fleetview-while-the-window-is-covered)
 - **Hold / Run now pop-up** — [What is the small pop-up with Hold and Run now?](#what-is-the-small-pop-up-with-hold-and-run-now)
 - **icon (insignia)** — [Why does the Dock still show the old Herdr icon?](#why-does-the-dock-still-show-the-old-herdr-icon)
 - **inbox** — [How do I tell a running agent something?](#how-do-i-tell-a-running-agent-something)
@@ -371,11 +409,12 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **Machines page** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
 - **Mailbox** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
 - **merge** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+- **PATH (PC)** — [Why does fleetctl not run in a PowerShell window that was open before the upgrade?](#why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade)
 - **ready for you** — [What does "ready for you" mean?](#what-does-ready-for-you-mean)
 - **recover** — [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
 - **Remote Login (Mac)** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac)
 - **secrets** — [Where are secrets stored?](#where-are-secrets-stored), [How do I give a secret to a command?](#how-do-i-give-a-secret-to-a-command)
-- **ssh** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac), [How do I let the Mac reach my PC?](#how-do-i-let-the-mac-reach-my-pc)
+- **ssh** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac), [How do I let the Mac reach my PC?](#how-do-i-let-the-mac-reach-my-pc), [ssh to the Mac fails with exit code 255](#ssh-to-the-mac-fails-with-exit-code-255-what-now)
 - **status** — [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
 - **teardown** — [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
 - **tests in four groups** — [Why are the tests run in four groups?](#why-are-the-tests-run-in-four-groups)
