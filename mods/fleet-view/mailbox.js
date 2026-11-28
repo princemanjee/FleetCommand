@@ -344,7 +344,13 @@ function navItem(it) {
   return { key: `mb:${it.id}`, open: () => openItem(it), ref, keys };
 }
 
+// "go:mailbox@done" (and @open, @snoozed) opens that list, once per command (P8.SS1.SH1.T48: the tab was ignored).
+export function takeTab(v, st = S) {
+  if (["open", "snoozed", "done"].includes(v?.tab) && v.at !== st.tabAt) { st.tabAt = v.at; st.filter = v.tab; }
+  return st.filter;
+}
 export function mailboxView(ws, t, cx) {
+  takeTab(shared("mp.view"));
   if (!S.loading && now() - S.at > 3000) refresh(cx);
   const openN = countOpen();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
