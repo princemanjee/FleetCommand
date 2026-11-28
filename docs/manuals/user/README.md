@@ -11,7 +11,7 @@ How to install FleetCommand is in the [Installation Manual](../installation/READ
 Each screen has a Mac screenshot taken from the real window with real data.
 Home-folder paths are greyed out in four of them (Dashboard, Topology, Settings and Editor).
 Windows differences sit under the heading "On Windows (PC)" in each section.
-Where a Windows screenshot is still to come, the section carries a `TODO-PC-SHOT` marker.
+The Windows screenshots were taken on the PC in the LCARS frame (`fleet-view-lcars` layout), dark theme, window zoom 1.5.
 
 ## Contents
 
@@ -29,7 +29,7 @@ Where a Windows screenshot is still to come, the section carries a `TODO-PC-SHOT
 12. [Mailbox](#12-mailbox)
 13. [Clipboard](#13-clipboard)
 14. [Artifacts](#14-artifacts)
-15. [Tokens & Access](#15-tokens--access)
+15. [Tokens and Access](#15-tokens-and-access)
 16. [Machines](#16-machines)
 17. [Agents](#17-agents)
 18. [Agent map](#18-agent-map)
@@ -109,7 +109,7 @@ From top to bottom:
 | Page | [Artifacts](#14-artifacts) | — |
 | Warning sign | [Decisions](#11-decisions) | — |
 | Ship's Log badge | [Ship's Log](#20-ships-log) | — |
-| Key | [Tokens & Access](#15-tokens--access) | Ctrl+Shift+A |
+| Key | [Tokens & Access](#15-tokens-and-access) | Ctrl+Shift+A |
 | Map emblem | [Agent map](#18-agent-map) | — |
 | Layers | [Fleet topology](#19-topology) | — |
 | Gear (at the bottom) | [Settings](#23-settings) | Ctrl+, |
@@ -147,7 +147,7 @@ flowchart TD
 
 The activity bar is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-activity-bar.png` (the activity bar on the PC).
+![The activity bar on the PC, in the LCARS frame](img/pc-dashboard.png)
 
 ## 3. The header and the First Mate button
 
@@ -188,7 +188,9 @@ The Vulcan salute button beside it opens the First Mate's terminal itself.
 The header is the same on Windows.
 The window's own close, minimise and maximise buttons are drawn by Herdr.
 
-> TODO-PC-SHOT: `img/pc-first-mate-button.png` (the header on the PC).
+![The header and First Mate button on the PC, with the First Mate's terminal open](img/pc-explorer-agents.png)
+
+In the LCARS frame the frame's own MIN, RESTORE and CLOSE buttons sit at the top right, in place of the Windows title bar.
 
 ## 4. The status bar
 
@@ -209,7 +211,9 @@ F6 moves the keyboard into the status bar. The arrow keys move along it and Ente
 A Windows machine has no `sh`.
 FleetView reads a Windows machine's figures by asking its `fleetctl stats --json` instead.
 
-> TODO-PC-SHOT: `img/pc-status-bar.png`.
+![The status bar on the PC, along the bottom of the Dashboard](img/pc-dashboard.png)
+
+Until Codex is signed in on the PC, the sidebar foot shows "Codex: login needed" with **Log In**, and the status bar shows "Codex log in".
 
 ## 5. Dashboard
 
@@ -243,7 +247,7 @@ Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows
 
 The Dashboard is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-dashboard.png`.
+![Dashboard on the PC](img/pc-dashboard.png)
 
 ## 6. Spacedocks
 
@@ -283,7 +287,17 @@ The **Needs you** count on the Overview opens the [Mailbox](#12-mailbox).
 
 The Spacedocks page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-spacedocks.png`.
+![A spacedock's Overview on the PC](img/pc-project-overview.png)
+
+The other spacedock tabs on the PC:
+
+- ![Agents tab on the PC](img/pc-project-agents.png)
+- ![Machines tab on the PC](img/pc-project-machines.png)
+- ![Board tab on the PC](img/pc-project-board.png)
+- ![Pull requests tab on the PC](img/pc-project-prs.png)
+- ![A spacedock's Settings tab on the PC](img/pc-project-settings.png)
+
+On the PC its own spacedock is `local:FleetCommand`. The Mac's copy shows as `macstudios-mac-studio:FleetCommand`.
 
 ## 7. Tasks
 
@@ -331,7 +345,9 @@ stateDiagram-v2
 The task screens are the same on Windows.
 The Tasks page also lists the other machine's spacedocks and their tasks.
 
-> TODO-PC-SHOT: `img/pc-tasks-page.png`.
+![The Tasks page on the PC](img/pc-tasks.png)
+
+![A spacedock's Tasks tab on the PC](img/pc-project-tasks.png)
 
 ## 8. Plan
 
@@ -352,7 +368,7 @@ The plan's levels are Planet (epic), Space Station (feature), Ship (sprint), Tas
 
 The Plan tab is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-plan.png`.
+![The Plan tab on the PC](img/pc-project-plan.png)
 
 ## 9. Epics
 
@@ -370,7 +386,7 @@ Open a spacedock, then **Epics** (Alt+4).
 
 The Epics tab is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-epics.png`.
+![The Epics tab on the PC](img/pc-project-epics.png)
 
 ## 10. Activity
 
@@ -391,7 +407,7 @@ Open a spacedock, then **Activity**, or click **Open full activity** on the Over
 
 The Activity tab is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-activity.png`.
+![The Activity tab on the PC, for a spacedock with no runs yet](img/pc-project-activity.png)
 
 ## 11. Decisions
 
@@ -425,7 +441,7 @@ sequenceDiagram
 
 The Decisions page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-decisions.png`.
+![Decisions on the PC](img/pc-decisions.png)
 
 ## 12. Mailbox
 
@@ -448,7 +464,7 @@ Done marks and snoozes are kept in `mailbox.json` in the fleet home.
 
 The Mailbox is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-mailbox.png`.
+![The Mailbox on the PC](img/pc-mailbox.png)
 
 ## 13. Clipboard
 
@@ -465,7 +481,7 @@ Open it with the paper-clip icon, or press G then C.
 
 The Clipboard is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-clipboard.png`.
+![The Clipboard on the PC](img/pc-clipboard.png)
 
 ## 14. Artifacts
 
@@ -485,9 +501,9 @@ Open them with the page icon.
 
 The Artifacts page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-artifacts.png`.
+![Artifacts on the PC](img/pc-artifacts.png)
 
-## 15. Tokens & Access
+## 15. Tokens and Access
 
 Tokens & Access lists the secrets your agents may use.
 Open it with the key icon, or Ctrl+Shift+A.
@@ -505,7 +521,7 @@ From a terminal, `fleetctl secret` does the same work.
 The page is the same on Windows.
 The secret store is the Windows one.
 
-> TODO-PC-SHOT: `img/pc-tokens-access.png`.
+![Tokens & Access on the PC](img/pc-tokens.png)
 
 ## 16. Machines
 
@@ -528,7 +544,11 @@ Delete removes the machine from the fleet. The server itself is untouched.
 The page is the same on Windows.
 A Windows machine's figures come from its own `fleetctl stats --json`.
 
-> TODO-PC-SHOT: `img/pc-machines.png`.
+![The Machines explorer on the PC](img/pc-explorer-machines.png)
+
+![The PC's own machine page](img/pc-machine-windows.png)
+
+On the PC this machine is called `windows` (Windows, "this machine"). The Mac shows as `macstudios-mac-studio`.
 
 ## 17. Agents
 
@@ -552,7 +572,9 @@ Click an agent to open its page:
 
 The page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-agents.png`.
+![The Agents explorer on the PC, with the First Mate open](img/pc-explorer-agents.png)
+
+Agents on the PC carry a **PC** badge; agents on the Mac carry a **Mac** badge.
 
 ## 18. Agent map
 
@@ -584,7 +606,7 @@ The map holds still. A ship moves only when its state, the fleet or the window c
 
 The map is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-agent-map.png`.
+![The Agent map on the PC](img/pc-agent-map.png)
 
 ## 19. Topology
 
@@ -614,7 +636,7 @@ flowchart TD
 
 The page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-topology.png`.
+![Fleet topology on the PC](img/pc-topology.png)
 
 ## 20. Ship's Log
 
@@ -632,7 +654,7 @@ Open it with the Ship's Log icon.
 
 The page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-ships-log.png`.
+![Ship's Log on the PC](img/pc-ships-log.png)
 
 ## 21. Spend
 
@@ -655,7 +677,9 @@ From a terminal, `fleetctl spend` prints the same totals.
 
 The page is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-spend.png`.
+![Spend on the PC](img/pc-spend.png)
+
+Until Codex is signed in on the PC, Spend says it cannot read Codex usage.
 
 ## 22. Editor
 
@@ -685,7 +709,7 @@ Neovim talks to FleetView through a short socket file in `/tmp`.
 Neovim talks to FleetView through a named pipe.
 Where no terminal editor is installed on a machine, Settings says so ("No terminal editor was found").
 
-> TODO-PC-SHOT: `img/pc-editor.png`.
+No PC screenshot of the Editor was taken yet.
 
 ## 23. Settings
 
@@ -719,7 +743,9 @@ Under **Look**, pick the **fleet-view** layout (or **fleet-view-lcars**) and the
 Both Settings screens are the same on Windows.
 The Agent command card shows the Windows paths.
 
-> TODO-PC-SHOT: `img/pc-settings.png`.
+![The Herdr Settings dialog on the PC](img/pc-settings.png)
+
+The PC pictures do not include FleetView's own Settings page.
 
 ## 24. Chat
 
@@ -742,7 +768,7 @@ On an agent's page the chat is that agent's alone.
 
 The chat is the same on Windows.
 
-> TODO-PC-SHOT: `img/pc-chat.png`.
+The PC pictures show the First Mate's terminal rather than the chat column; see the [header](#3-the-header-and-the-first-mate-button) picture.
 
 ## 25. The command palette and keys
 
@@ -787,7 +813,14 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - A Windows machine has no `sh`. FleetView reads its figures through its `fleetctl stats --json`.
 - The Editor's Neovim uses a named pipe.
 - The Agent command card on the Settings page shows the Windows paths.
-- Windows screenshots are still to come; each section marks its place with `TODO-PC-SHOT`.
+- This machine is called `windows`; the Mac shows as `macstudios-mac-studio`. Agents carry a **PC** or **Mac** badge.
+- The PC's spacedock is `local:FleetCommand`, in `W:\Code\Github\FleetCommand`. Commanders' isolated copies sit under its `.fleet\spacedock\cmd-<task>`; each is a Herdr tab in the FleetCommand space.
+- The First Mate's folder is `.fleet\home\first-mate` in that spacedock, so its terminal header shows that path.
+- Herdr gives Windows no default key for select all; Ctrl+A stays with the shell.
+- The LCARS frame draws its own MIN, RESTORE and CLOSE buttons in place of the Windows title bar.
+- Until Codex is signed in on the PC, the sidebar foot shows "Codex: login needed" with **Log In**.
+- To take your own picture: `herdr-app shot "$env:TEMP\fleetview.png"` in PowerShell. Close any dialog first.
+- The PC screenshots are in the LCARS frame, dark theme, zoom 1.5.
 
 ## Index
 
@@ -829,7 +862,7 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - Plan: [Plan](#8-plan)
 - Pull requests: [Spacedocks](#6-spacedocks)
 - Risk: [Agents](#17-agents)
-- Secrets: [Tokens & Access](#15-tokens--access)
+- Secrets: [Tokens & Access](#15-tokens-and-access)
 - Settings: [Settings](#23-settings)
 - Ship's Log: [Ship's Log](#20-ships-log)
 - Snooze: [Mailbox](#12-mailbox)
@@ -837,9 +870,9 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - Spend: [Spend](#21-spend)
 - Status bar: [The status bar](#4-the-status-bar)
 - Tasks: [Tasks](#7-tasks)
-- Tokens & Access: [Tokens & Access](#15-tokens--access)
+- Tokens & Access: [Tokens & Access](#15-tokens-and-access)
 - Topology: [Topology](#19-topology)
 - Tour: [Spacedocks](#6-spacedocks)
-- TODO-PC-SHOT: [On Windows (PC)](#27-on-windows-pc)
+- PC badge: [Agents](#17-agents), [On Windows (PC)](#27-on-windows-pc)
 - Vulcan salute: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
 - Workspace ↔ Terminals: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
