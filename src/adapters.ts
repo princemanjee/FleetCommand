@@ -126,6 +126,8 @@ export interface ShipClass {
    * code 0 (the brief already done). It takes no message after the brief.
    */
   runsToEnd?: boolean;
+  /** Turns the brief into the first message the program gets (Perplexity's route instructions). */
+  wrapBrief?: (brief: string) => string;
   /** Screen text that means the program is not signed in: the launch is blocked, never retried or moved to another class. */
   loginPrompts?: string[];
   /** Report a program that is not on PATH as a blocker, before anything is started. */
@@ -376,8 +378,8 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     // `--skip-trust` trusts the berth for this session only. A missing program or a sign-in
     // screen blocks the launch; at most 5 live workers. Gemini CLI 0.56 refuses the Google
     // sign-in for individuals ("This client is no longer supported for Gemini Code Assist for
-    // individuals ... migrate to the Antigravity suite"): it works only with a Gemini API key
-    // (GEMINI_API_KEY in its environment) or Vertex AI.
+    // individuals ... migrate to the Antigravity suite"): every launch is blocked. The
+    // owner set Gemini aside for now (2026-11-28); no API key is used for it.
     name: "gemini",
     description: "Gemini CLI",
     program: "gemini",
@@ -395,7 +397,51 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "Gemini",
   },
+  {
+    // Perplexity in Chrome (plan task P8.SS1.SH1.T50): no API and no key. Perplexity has no
+    // program that works in a berth, so the worker is Claude Code with Claude in Chrome on,
+    // driving perplexity.ai in the owner's Chrome, already signed in. It asks Perplexity, reads
+    // the answer back and reports it; it does not answer from its own knowledge.
+    name: "perplexity",
+    description: "Perplexity in Chrome (driven by Claude in Chrome)",
+    program: "claude",
+    args: ["--chrome"],
+    modelFlag: "--model",
+    cheapModel: "haiku",
+    trustPrompts: [
+      {
+        text: "Is this a project you created or one you trust",
+        keys: ["enter"],
+        select: { choice: "Yes, I trust this folder", key: "down" },
+      },
+      {
+        text: "Allow external CLAUDE.md file imports",
+        keys: ["enter"],
+        select: { choice: "No, disable external imports", key: "up" },
+      },
+    ],
+    wrapBrief: perplexityBrief,
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "Perplexity",
+  },
 ];
+
+/**
+ * The first message of a Perplexity worker: the route (perplexity.ai in Chrome) before the
+ * brief. `perplexity.ai/search?q=<question>` asks at once in the signed-in session.
+ */
+export function perplexityBrief(brief: string): string {
+  return [
+    "You are a Perplexity worker. Get every answer from Perplexity in Chrome, never from your own knowledge.",
+    "Use your Claude in Chrome tools: open a new tab at https://www.perplexity.ai/search?q=<your question, URL-encoded>",
+    "(Chrome is already signed in), wait until the answer shows Finished, read it with get_page_text, then close the tab.",
+    'Report the answer with `fleetctl report done "<the answer, under 450 characters>"`; if Perplexity cannot be reached, `fleetctl report blocked "<why>"`.',
+    "",
+    "The brief:",
+    brief,
+  ].join("\n");
+}
 
 export class AdapterError extends HcError {
   /** `unknown_class`, `exited`, `error`, `not_ready`, `blocked` (a missing program or no sign-in) or `limit`. */
@@ -618,6 +664,8 @@ export async function launchAgent(
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
   const ops = createTerminalOps(client);
+  if (cls.wrapBrief !== undefined && opts.message !== undefined)
+    opts = { ...opts, message: cls.wrapBrief(opts.message) };
   if (cls.requireProgram) {
     const program = opts.program ?? cls.program;
     if ((deps.which ?? ((p) => Bun.which(p)))(program) === null)

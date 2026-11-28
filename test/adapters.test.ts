@@ -18,9 +18,9 @@ import {
   listAgents,
   PROMPT_SETTLE_MS,
   RUN_SETTLE_MS,
-  unwrapNpmShim,
   SHIP_CLASSES,
   type ShipClass,
+  unwrapNpmShim,
 } from "../src/adapters.ts";
 import { runAgentCommand } from "../src/agent-cli.ts";
 import { createHcClient } from "../src/herdr/client.ts";
@@ -80,6 +80,7 @@ describe("the class table", () => {
       "antigravity",
       "opencode",
       "gemini",
+      "perplexity",
     ]);
     for (const c of SHIP_CLASSES) {
       expect(c.program).toBeTruthy();
@@ -621,6 +622,7 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
       "antigravity",
       "opencode",
       "gemini",
+      "perplexity",
     ]);
     expect(agy().program).toBe("agy");
     expect(agy().cheapModel).toBe("gemini-3.8-flash-medium");
@@ -1026,5 +1028,25 @@ describe("a Windows npm shim (plan task P8.SS1.SH1.T50)", () => {
       .argv as string[];
     expect(argv.slice(0, 2)).toEqual(["node", "C:\\npm\\gemini.js"]);
     expect(argv.at(-1)).toBe("line one\nline two");
+  });
+});
+
+describe("Perplexity in Chrome (plan task P8.SS1.SH1.T50)", () => {
+  test("Claude Code with Claude in Chrome gets the route before the brief", async () => {
+    const { client, calls } = scripted([term({ status: { state: "idle" } })]);
+    await launchAgent(
+      client,
+      findShipClass("perplexity"),
+      { message: "What is the latest Bun?" },
+      { ...noSleep, which: () => "claude" },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual(["claude", "--chrome"]);
+    const send = calls.find((c) => c.method === "terminal.send");
+    const text = send?.params.text as string;
+    expect(text).toContain("https://www.perplexity.ai/search?q=");
+    expect(text).toContain("fleetctl report done");
+    expect(text.endsWith("What is the latest Bun?")).toBe(true);
+    expect(text.toLowerCase()).not.toContain("api key");
   });
 });

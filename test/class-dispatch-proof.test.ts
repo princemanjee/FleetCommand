@@ -7,6 +7,8 @@
 // FLEET_PROOF_LOCAL_MODEL puts the Commander on a local route (oMLX) instead, with
 // FLEET_PROOF_LOCAL_SERVER (default http://127.0.0.1:8000/v1), FLEET_PROOF_LOCAL_ON (a Sector,
 // reached through the tunnel; its name is read from this machine's core) and FLEET_PROOF_LOCAL_KEY.
+// FLEET_PROOF_DESC replaces the Task's text and FLEET_PROOF_EXPECT is then text the done line
+// must hold (Perplexity: a question, and a word of its answer).
 // The same command on macOS and Windows:
 //   FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -100,7 +102,9 @@ const PLAN: Plan = {
       ref: 1,
       after: [],
       priority: "normal",
-      desc: 'This is a proof run. From your current folder run exactly this one shell command: fleetctl report done "proof ready". Change no file and run nothing else.',
+      desc:
+        process.env.FLEET_PROOF_DESC ??
+        'This is a proof run. From your current folder run exactly this one shell command: fleetctl report done "proof ready". Change no file and run nothing else.',
     },
   ],
 };
@@ -243,7 +247,12 @@ describe.skipIf(classes.length === 0 || hc === undefined)(
               // a program that was just closed may still hold the folder
             }
           }
-          expect(line).toBe("proof ready");
+          if (process.env.FLEET_PROOF_EXPECT === undefined)
+            expect(line).toBe("proof ready");
+          else
+            expect(line?.toLowerCase()).toContain(
+              process.env.FLEET_PROOF_EXPECT.toLowerCase(),
+            );
         },
         600_000,
       );
