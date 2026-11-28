@@ -76,3 +76,16 @@ proof class dispatch antigravity win32: launched in 2.6s; working; report done "
 ```
 
 Found while proving it: agy opens on a folder-trust menu in every new berth (the core reports `blocked`, kind `permission`, message "Trust this folder?"), and nothing answered it, so every launch timed out as "still blocked after 60000 ms". With the trust menu answered, agy went straight to `working` on its `-i` brief, and the launch still waited for `idle`, that is for the whole brief. Then agy's auto mode stopped to ask a person before `fleetctl report done`. The fixes: the class answers the trust menu, a `messageFlag` class counts as launched once it reports `working`, and agy starts with `--dangerously-skip-permissions`. Not proven here: the Mac (same agy flags; not run from this PC).
+
+## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
+
+Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
+
+```
+FLEET_PROOF_CLASS=codex FLEET_PROOF_LOCAL_MODEL=Qwen3.8-27B-Uncensored-oQ4e-mtp FLEET_PROOF_LOCAL_ON=macstudios-mac-studio bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch codex win32: launched in 14.0s; working; report done "proof ready" after 34.0s
+```
+
+Before the fixes the same run failed twice: the brief sat unsent as "[Pasted Content 1436 chars]" (idle for 5 minutes), then Codex's Windows sandbox could not start a process and it asked to approve `fleetctl report`. The tunnel came up 3 of 3 times from this PC's own herdr-core, on the Sector's ssh name and on the old `.local` destination alike: the 255 exit was not reproduced, so the change (the ssh name the owner's settings give, and ssh's words in the error) is the fix for a name that does not resolve, not a proven cause.
+
+OpenCode 2.4.1 on the Mac (driven from the PC's core in a terminal on the Mac, not through this branch's dispatch, which the Mac does not have): `opencode run --standalone --auto --model fleet_local/Qwen3.8-27B-Uncensored-oQ4e-mtp <brief>` with the provider in `OPENCODE_CONFIG_CONTENT` ran the brief's shell command on oMLX and ended with exit code 0 in 37 s. Not proven: an OpenCode dispatch end to end (the Mac needs this branch; the PC needs OpenCode 2.x), and Codex on the local route from the Mac with this branch.

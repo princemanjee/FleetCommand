@@ -17,6 +17,7 @@ import {
   launchAgent,
   listAgents,
   PROMPT_SETTLE_MS,
+  RUN_SETTLE_MS,
   SHIP_CLASSES,
   type ShipClass,
 } from "../src/adapters.ts";
@@ -76,6 +77,7 @@ describe("the class table", () => {
       "claude-code",
       "codex",
       "antigravity",
+      "opencode",
     ]);
     for (const c of SHIP_CLASSES) {
       expect(c.program).toBeTruthy();
@@ -87,7 +89,7 @@ describe("the class table", () => {
 
   test("an unknown class names the known ones", () => {
     expect(() => findShipClass("gemini")).toThrow(
-      /claude-code, codex, antigravity/,
+      /claude-code, codex, antigravity, opencode/,
     );
   });
 
@@ -615,6 +617,7 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
       "claude-code",
       "codex",
       "antigravity",
+      "opencode",
     ]);
     expect(agy().program).toBe("agy");
     expect(agy().cheapModel).toBe("gemini-3.8-flash-medium");
@@ -783,5 +786,147 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       },
     ).catch((x: unknown) => x);
     expect((e as AdapterError).kind).toBe("not_ready");
+  });
+});
+
+describe("the opencode class (plan task P8.SS1.SH1.T50)", () => {
+  const oc = () => findShipClass("opencode");
+  const present = { which: () => "/bin/opencode" };
+
+  test("runs the brief with opencode run: model flag, then the brief as the last argument", async () => {
+    const { client, calls } = scripted([term()]);
+    let t = 0;
+    const r = await launchAgent(
+      client,
+      oc(),
+      { cwd: "/work", model: "opencode/big-pickle", message: "the brief" },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 1000;
+          return t;
+        },
+        ...present,
+      },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual([
+      "opencode",
+      "run",
+      "--standalone",
+      "--auto",
+      "--model",
+      "opencode/big-pickle",
+      "the brief",
+    ]);
+    expect(calls.some((c) => c.method === "terminal.send")).toBe(false);
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("it reports no status, so running past the settle time is launched", async () => {
+    const { client } = scripted([term()]);
+    let t = 0;
+    const r = await launchAgent(
+      client,
+      oc(),
+      { message: "x", readyTimeoutMs: 60_000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 500;
+          return t;
+        },
+        ...present,
+      },
+    );
+    expect(r.class).toBe("opencode");
+    expect(t).toBeGreaterThanOrEqual(RUN_SETTLE_MS);
+  });
+
+  test("a brief already done (ended with exit code 0) is launched; a failed run is not", async () => {
+    const ok = scripted([term({ state: "finished", exit_code: 0 })]);
+    const r = await launchAgent(
+      ok.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    );
+    expect(r.class).toBe("opencode");
+    const bad = scripted([term({ state: "finished", exit_code: 1 })]);
+    const e = await launchAgent(
+      bad.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("exited");
+  });
+
+  test("a missing opencode program is a blocked launch, and at most 5 run at once", async () => {
+    const none = scripted([term()]);
+    const e = await launchAgent(
+      none.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, which: () => null },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("blocked");
+    const live = Array.from({ length: 5 }, (_, i) =>
+      term({ address: `o${i}`, labels: { [CLASS_LABEL]: "opencode" } }),
+    );
+    const full = scripted(live);
+    const f = await launchAgent(
+      full.client,
+      oc(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((f as AdapterError).message).toMatch(/at most 5 OpenCode workers/);
+  });
+});
+
+describe("a first message that starts no turn (plan task P8.SS1.SH1.T50)", () => {
+  test("Enter is pressed once more and the launch says so", async () => {
+    const idle = term({ status: { state: "idle" } });
+    const working = term({ status: { state: "working" } });
+    const calls: { method: string; params: Record<string, unknown> }[] = [];
+    let entered = false;
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        calls.push({ method, params });
+        if (method === "terminal.run") return term({ address: "t9" });
+        if (method === "terminal.get") return entered ? working : idle;
+        if (method === "terminal.send") return { started: false, turn: 0 };
+        if (method === "terminal.keys") {
+          entered = true;
+          return {};
+        }
+        return {};
+      }) as never,
+    };
+    const r = await launchAgent(
+      client,
+      findShipClass("codex"),
+      { message: "a long brief" },
+      noSleep,
+    );
+    expect(
+      calls
+        .filter((c) => c.method === "terminal.keys")
+        .map((c) => c.params.keys),
+    ).toEqual([["enter"]]);
+    expect(r.message).toEqual({ started: true, resubmitted: true });
+  });
+
+  test("a message that started a turn gets no extra key", async () => {
+    const { client, calls } = scripted([term({ status: { state: "idle" } })]);
+    await launchAgent(
+      client,
+      findShipClass("codex"),
+      { message: "brief" },
+      noSleep,
+    );
+    expect(calls.some((c) => c.method === "terminal.keys")).toBe(false);
   });
 });
