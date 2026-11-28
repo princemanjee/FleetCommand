@@ -17,14 +17,21 @@
 // instead, so FleetView still starts one program on this machine.
 //
 // Other fleets are reached through herdr-core, one connection per program.
-import { askVersion, listFleets, remoteProgram } from "./fleets.ts";
+
 import type { FleetListing } from "./fleets.ts";
+import {
+  askVersion,
+  listFleets,
+  remoteProgram,
+  sameRelease,
+} from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import {
   type ConnectOptions,
   connectHc,
   type HcSession,
 } from "./herdr/transport.ts";
+import type { Terminal } from "./herdr/types.ts";
 import {
   assembleSnapshot,
   inPool,
@@ -40,7 +47,6 @@ import {
   placesOf,
 } from "./screen-terminals.ts";
 import { execOnSector } from "./sector.ts";
-import type { Terminal } from "./herdr/types.ts";
 import { getVersion } from "./version.ts";
 
 export interface Captured {
@@ -115,7 +121,8 @@ export function hcRemote(
             stdout: "",
             stderr: `fleet ${fleet} is not reachable: ${v.reason}`,
           };
-        if (v !== mine)
+        // Builds of one release command each other, as `fleet ls` and `--fleet` judge it.
+        if (!sameRelease(v, mine))
           return {
             code: 1,
             stdout: "",
