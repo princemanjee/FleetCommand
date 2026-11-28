@@ -297,6 +297,20 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
     expect(w.wasteTile({ rep: null, err: "boom" }).sub).toBe("boom");
   });
 
+  it("reads again on a file change, else at a 5 min backstop; 30 s when the file cannot be stat'ed; failures back off", () => {
+    expect(w.nextWasteRead(0, { ok: true, fails: 0, watched: true })).toBe(
+      300000,
+    );
+    expect(w.nextWasteRead(0, { ok: true, fails: 0, watched: false })).toBe(
+      30000,
+    );
+    expect(
+      [1, 2, 3, 4, 5, 9].map((fails) =>
+        w.nextWasteRead(0, { ok: false, fails }),
+      ),
+    ).toEqual([5000, 30000, 60000, 120000, 240000, 300000]);
+  });
+
   it("money reads with cents and thousands commas, without toLocaleString", () => {
     expect(w.wasteUsd(3908.5)).toBe("$3,908.50");
     expect(w.wasteUsd(4.5)).toBe("$4.50");
