@@ -103,6 +103,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   thread: [],
   mailbox: ["inbox", "ack", "view"],
   spend: [],
+  waste: ["show"],
   ask: [],
   approve: [],
   reject: [],

@@ -207,6 +207,8 @@ export interface FleetSettings {
   owner_idle_seconds?: number;
   /** Seconds the pop-up counts down before a held step runs by itself (default 30). */
   owner_countdown_seconds?: number;
+  /** The owner's failure log, whose Est. cost lines `fleetctl waste` sums (P8.SS1.SH1.T68). */
+  failure_log?: string;
 }
 
 export function defaultFleetSettings(
@@ -291,6 +293,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(typeof parsed.owner_countdown_seconds === "number" &&
       parsed.owner_countdown_seconds > 0
         ? { owner_countdown_seconds: parsed.owner_countdown_seconds }
+        : {}),
+      ...(typeof parsed.failure_log === "string" &&
+      parsed.failure_log.trim() !== ""
+        ? { failure_log: parsed.failure_log }
         : {}),
       ...(typeof parsed.projects_root === "string" &&
       parsed.projects_root.trim() !== ""

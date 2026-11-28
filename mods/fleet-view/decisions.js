@@ -114,6 +114,9 @@ export function planOptionHoldArgs(d, opts) {
   (rec.length ? rec : [1]).forEach((n) => args.push("--recommend", String(n)));
   return args;
 }
+// The task a decision was asked about: its `origin` (bearings since task P8.SS1.SH1.T70), else its id less
+// its ".D<n>" (a decision's id is always <task>.D<n>; an older fleetctl on the other machine sends no origin).
+export const originOf = (h) => String(h?.origin ?? "") || (/^(.+)\.D\d+$/.exec(String(h?.id ?? ""))?.[1] ?? "");
 // The id `fleetctl hold` gave the new decision ("held <id>: ...").
 export const heldId = (out) => /^held (\S+):/m.exec(String(out ?? ""))?.[1] ?? null;
 
@@ -150,7 +153,7 @@ export function bearingsToRaw(bearings) {
         note,
         why: h.reasons,
         answer: null,
-        links: h.gates?.id ? [String(h.gates.id)] : [],
+        links: [...new Set([h.gates?.id ? String(h.gates.id) : "", originOf(h)].filter(Boolean))],
       });
     }
   }
@@ -175,7 +178,9 @@ export function bearingsToRaw(bearings) {
         note: "",
         why: "",
         answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at },
-        links: [],
+        // The task it was asked about, so that task's row is covered by it and not offered again (task
+        // P8.SS1.SH1.T70: a Review row or a not yet refreshed blocked row was decided again and again).
+        links: [originOf(a)].filter(Boolean),
       });
     }
   }
@@ -223,7 +228,9 @@ export function coveringDecision(g, x) {
   if (!tw.size) return null;
   let best = null, bestN = 0;
   for (const d of g.items) {
-    if (d.held) continue;
+    // An answered decision covers only the task it was asked about (by link, above): matched by its words it
+    // hid other blocked tasks of the spacedock that share a word with it (task P8.SS1.SH1.T70).
+    if (d.held || d.answer) continue;
     const dw = (d._w ??= words([d.title, ...d.options].join(" "), g.project.toLowerCase()));
     let n = 0;
     for (const w of tw) if (dw.has(w)) n++;
@@ -313,7 +320,10 @@ export function build(projects) {
     const key = projectBase(it.p);
     const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "", it.p.fleet);
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
-    g.review.push(it);
+    // Decided on this page already (its decision names the task): the row is covered, not offered again
+    // (task P8.SS1.SH1.T70: each Decide on a Review row made one more decision and the row stayed).
+    const d = g.items.find((m) => m.links.includes(String(it.x.id)));
+    if (d) d.also.push(it); else g.review.push(it);
   }
   const out = [...groups.values()].filter((g) => g.items.length || g.plan.length || g.review.length);
   for (const g of out) {
@@ -458,6 +468,18 @@ async function savePlanDecision(d, text, picked = []) {
   const withOptions = opts.length >= 2;
   const idxs = withOptions ? picked.map((c) => opts.findIndex((o) => o.text === c)).filter((i) => i >= 0) : [];
   if (idxs.length === 0 && words.trim() === "") return withOptions ? "Choose an option or write your decision." : "Write your decision.";
+  // A decision on this task already on record and still open (an earlier answer that did not go through):
+  // answer that one, never hold a second (task P8.SS1.SH1.T70). The chosen option goes as words, since
+  // its options on record may differ from the ones this dialog showed.
+  const open = (G.raw ?? []).filter((r) => (r.fleet ?? "local") === fleet).flatMap((r) => r.items ?? [])
+    .find((m) => !m.answer && m.links.includes(String(d.task)) && (!d.path || !m.path || normPath(m.path) === normPath(d.path)));
+  if (open) {
+    const said = [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". ");
+    const r = await fleetctlFor(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
+    G.at = 0;
+    await loadDecisions(true).catch(() => {});
+    return r.ok ? null : r.err || "Could not record the decision.";
+  }
   // The question goes on record with its options (suggested ones, or the one placeholder), then it is answered.
   const held = await fleetctlFor(fleet, withOptions ? planOptionHoldArgs(d, opts) : planHoldArgs(d));
   if (!held.ok) return held.err || "Could not put the decision on record.";

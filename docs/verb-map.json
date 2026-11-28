@@ -253,6 +253,15 @@
       "note": "the Spend and usage view (plan task 95): one day of StarFleet Command spend, each Ship's shield, and Claude Code and Codex usage from the session logs; hp() runs fleetctl directly, so the legacy case only refuses"
     },
     {
+      "hp": "waste",
+      "args": "",
+      "hpOutput": "none: the legacy engine has no failure log",
+      "fleetctl": "fleetctl waste [--json] [--file <path>]",
+      "output": "json: { total, count, costed, newest: { id, date, title, amount }, entries: [{ id, date, project, title, part, amount, basis, what_happened, cause, cost, body, line }], file }",
+      "status": "implemented",
+      "note": "the Dashboard's Dollars wasted tile and its Failures dialogs (task P8.SS1.SH1.T68): the sum of the failure log's Est. cost lines and every failure in it"
+    },
+    {
       "hp": "stats",
       "args": "",
       "hpOutput": "json: { host, platform, release, arch, uptimeSeconds, cpu, memory, ... }",
