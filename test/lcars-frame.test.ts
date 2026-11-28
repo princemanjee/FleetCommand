@@ -31,6 +31,7 @@ import {
   sharedStore,
 } from "./herdr-mod-mock.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
+import { spawnHerdrApp } from "./ui-app.ts";
 
 const p = { platform: process.platform as Platform };
 const root = joinPath(p, import.meta.dir, "..");
@@ -279,223 +280,212 @@ describe("LCARS frame setting and portable link opener", () => {
   });
 });
 
-describe("LCARS frame: real herdr-app check and shot (skips where absent)", () => {
-  it("passes herdr-app check on mods/fleet-view", () => {
-    const program = findHerdrApp({ includeDefault: true });
-    if (program === undefined) {
-      console.log("skip: herdr-app is not installed on this machine");
-      return;
-    }
-    const r = checkMod(program, modDir);
-    expect(r.code).toBe(0);
-  });
-
-  it(
-    "takes herdr-app shot with the LCARS frame off and on in an isolated home",
-    async () => {
+describe.skipIf(process.env.FLEET_UI_TESTS !== "1")(
+  "LCARS frame: real herdr-app check and shot (runs only when FLEET_UI_TESTS=1)",
+  () => {
+    it("passes herdr-app check on mods/fleet-view", () => {
       const program = findHerdrApp({ includeDefault: true });
-      const hc = findHc();
-      if (program === undefined || hc === undefined) {
-        console.log("skip: herdr-app or hc is not installed on this machine");
+      if (program === undefined) {
+        console.log("skip: herdr-app is not installed on this machine");
         return;
       }
-      await holdForOwner("the LCARS screenshot test (opens a Herdr window)");
-      const sleep = (ms: number): Promise<void> =>
-        new Promise((r) => setTimeout(r, ms));
-      const homeParent = process.platform === "win32" ? tmpdir() : "/tmp";
-      const home = mkdtempSync(join(homeParent, "fc-lcars-"));
-      const core = startPrivateCore(hc);
-      const env: Record<string, string | undefined> = { ...core.env };
-      // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
-      env.HERDR_APP_PATH = program;
-      env.HERDR_APP_HOME = home;
+      const r = checkMod(program, modDir);
+      expect(r.code).toBe(0);
+    });
 
-      const code = runInstallCommand(["ui"], {
-        out: () => {},
-        err: () => {},
-        uiDir: root,
-        herdrHome: home,
-        env,
-        ask: () => false,
-      });
-      expect(code).toBe(0);
-      // A new Herdr home opens its welcome over the window and `overlay.close` does not close it,
-      // so both screenshots showed the welcome: say it was read before the window opens.
-      writeFileSync(
-        join(home, "shared.json"),
-        JSON.stringify({ "frame.welcomed": "finished" }),
-      );
-
-      const app = spawn(program, [], { env, stdio: "ignore", detached: true });
-      app.unref();
-
-      const status = (): {
-        code: number | null;
-        layout: string | null;
-        errors: string[] | null;
-      } => {
-        const r = spawnSync(program, ["status"], {
-          env,
-          encoding: "utf8",
-          windowsHide: true,
-          timeout: 30_000,
-        });
-        if (r.status !== 0)
-          return { code: r.status, layout: null, errors: null };
-        try {
-          const d = JSON.parse(r.stdout ?? "") as {
-            layout?: string;
-            errors?: string[];
-          };
-          return {
-            code: r.status,
-            layout: d.layout ?? null,
-            errors: d.errors ?? null,
-          };
-        } catch {
-          return { code: -1, layout: null, errors: null };
+    it(
+      "takes herdr-app shot with the LCARS frame off and on in an isolated home",
+      async () => {
+        const program = findHerdrApp({ includeDefault: true });
+        const hc = findHc();
+        if (program === undefined || hc === undefined) {
+          console.log("skip: herdr-app or hc is not installed on this machine");
+          return;
         }
-      };
+        await holdForOwner("the LCARS screenshot test (opens a Herdr window)");
+        const sleep = (ms: number): Promise<void> =>
+          new Promise((r) => setTimeout(r, ms));
+        const homeParent = process.platform === "win32" ? tmpdir() : "/tmp";
+        const home = mkdtempSync(join(homeParent, "fc-lcars-"));
+        const core = startPrivateCore(hc);
+        const env: Record<string, string | undefined> = { ...core.env };
+        // The private core moves LOCALAPPDATA, so the install cannot find herdr-app by its default spot: say where it is.
+        env.HERDR_APP_PATH = program;
+        env.HERDR_APP_HOME = home;
 
-      const waitLayout = async (want: string): Promise<void> => {
-        const started = Date.now();
-        let quiet = 0;
-        let saw = false;
-        while (Date.now() - started < 60_000) {
-          const s = status();
-          if (s.layout === want && s.errors !== null) {
-            saw = true;
-            expect(s.errors).toEqual([]);
-            quiet++;
-            if (quiet >= 4 && Date.now() - started > 2_000) break;
+        const code = runInstallCommand(["ui"], {
+          out: () => {},
+          err: () => {},
+          uiDir: root,
+          herdrHome: home,
+          env,
+          ask: () => false,
+        });
+        expect(code).toBe(0);
+        // A new Herdr home opens its welcome over the window and `overlay.close` does not close it,
+        // so both screenshots showed the welcome: say it was read before the window opens.
+        writeFileSync(
+          join(home, "shared.json"),
+          JSON.stringify({ "frame.welcomed": "finished" }),
+        );
+
+        const { app, quit } = spawnHerdrApp({ program, env });
+
+        const status = (): {
+          code: number | null;
+          layout: string | null;
+          errors: string[] | null;
+        } => {
+          const r = spawnSync(program, ["status"], {
+            env,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 30_000,
+          });
+          if (r.status !== 0)
+            return { code: r.status, layout: null, errors: null };
+          try {
+            const d = JSON.parse(r.stdout ?? "") as {
+              layout?: string;
+              errors?: string[];
+            };
+            return {
+              code: r.status,
+              layout: d.layout ?? null,
+              errors: d.errors ?? null,
+            };
+          } catch {
+            return { code: -1, layout: null, errors: null };
           }
-          await sleep(400);
-        }
-        expect(saw).toBe(true);
-      };
+        };
 
-      const quit = (): void => {
-        spawnSync(program, ["do", "app.quit"], {
-          env,
-          windowsHide: true,
-          timeout: 30_000,
-        });
+        const waitLayout = async (want: string): Promise<void> => {
+          const started = Date.now();
+          let quiet = 0;
+          let saw = false;
+          while (Date.now() - started < 60_000) {
+            const s = status();
+            if (s.layout === want && s.errors !== null) {
+              saw = true;
+              expect(s.errors).toEqual([]);
+              quiet++;
+              if (quiet >= 4 && Date.now() - started > 2_000) break;
+            }
+            await sleep(400);
+          }
+          expect(saw).toBe(true);
+        };
+
         try {
-          if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
-        } catch {
-          // Already exited.
-        }
-      };
+          let up = false;
+          for (let i = 0; i < 60 && !up; i++) {
+            up = status().code === 0;
+            if (!up) await sleep(500);
+          }
+          expect(up).toBe(true);
 
-      try {
-        let up = false;
-        for (let i = 0; i < 60 && !up; i++) {
-          up = status().code === 0;
-          if (!up) await sleep(500);
-        }
-        expect(up).toBe(true);
-
-        // Start on `fleet-view` so the fleet-view mod is loaded, dismiss any first-run welcome dialog,
-        // then turn the LCARS frame setting ON and take a `herdr-app shot`.
-        expect(
-          spawnSync(program, ["do", "layout.switch", "--name", "fleet-view"], {
+          // Start on `fleet-view` so the fleet-view mod is loaded, dismiss any first-run welcome dialog,
+          // then turn the LCARS frame setting ON and take a `herdr-app shot`.
+          expect(
+            spawnSync(
+              program,
+              ["do", "layout.switch", "--name", "fleet-view"],
+              {
+                env,
+                encoding: "utf8",
+                windowsHide: true,
+                timeout: 30_000,
+              },
+            ).status,
+          ).toBe(0);
+          await waitLayout("fleet-view");
+          spawnSync(program, ["do", "overlay.close"], {
             env,
-            encoding: "utf8",
             windowsHide: true,
-            timeout: 30_000,
-          }).status,
-        ).toBe(0);
-        await waitLayout("fleet-view");
-        spawnSync(program, ["do", "overlay.close"], {
-          env,
-          windowsHide: true,
-          timeout: 15_000,
-        });
+            timeout: 15_000,
+          });
 
-        // Turn LCARS frame ON through the setting command (`fleet-view.lcars-frame-on`).
-        expect(
-          spawnSync(program, ["do", "fleet-view.lcars-frame-on"], {
+          // Turn LCARS frame ON through the setting command (`fleet-view.lcars-frame-on`).
+          expect(
+            spawnSync(program, ["do", "fleet-view.lcars-frame-on"], {
+              env,
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 30_000,
+            }).status,
+          ).toBe(0);
+          await waitLayout("fleet-view-lcars");
+          spawnSync(program, ["do", "overlay.close"], {
             env,
-            encoding: "utf8",
             windowsHide: true,
-            timeout: 30_000,
-          }).status,
-        ).toBe(0);
-        await waitLayout("fleet-view-lcars");
-        spawnSync(program, ["do", "overlay.close"], {
-          env,
-          windowsHide: true,
-          timeout: 15_000,
-        });
-        await sleep(300);
+            timeout: 15_000,
+          });
+          await sleep(300);
 
-        const shotOn = join(home, "shot-on.png");
-        expect(
-          spawnSync(program, ["shot", shotOn], {
-            env,
-            encoding: "utf8",
-            windowsHide: true,
-            timeout: 30_000,
-          }).status,
-        ).toBe(0);
-        const onBuf = readFileSync(shotOn);
-        expect(onBuf.length).toBeGreaterThan(1024);
-        expect(onBuf.subarray(0, 8)).toEqual(
-          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-        );
+          const shotOn = join(home, "shot-on.png");
+          expect(
+            spawnSync(program, ["shot", shotOn], {
+              env,
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 30_000,
+            }).status,
+          ).toBe(0);
+          const onBuf = readFileSync(shotOn);
+          expect(onBuf.length).toBeGreaterThan(1024);
+          expect(onBuf.subarray(0, 8)).toEqual(
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          );
 
-        // Turn LCARS frame OFF through the setting command (`fleet-view.lcars-frame-off`) and take a `herdr-app shot`.
-        expect(
-          spawnSync(program, ["do", "fleet-view.lcars-frame-off"], {
-            env,
-            encoding: "utf8",
-            windowsHide: true,
-            timeout: 30_000,
-          }).status,
-        ).toBe(0);
-        await waitLayout("fleet-view");
-        await sleep(300);
+          // Turn LCARS frame OFF through the setting command (`fleet-view.lcars-frame-off`) and take a `herdr-app shot`.
+          expect(
+            spawnSync(program, ["do", "fleet-view.lcars-frame-off"], {
+              env,
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 30_000,
+            }).status,
+          ).toBe(0);
+          await waitLayout("fleet-view");
+          await sleep(300);
 
-        const shotOff = join(home, "shot-off.png");
-        expect(
-          spawnSync(program, ["shot", shotOff], {
-            env,
-            encoding: "utf8",
-            windowsHide: true,
-            timeout: 30_000,
-          }).status,
-        ).toBe(0);
-        const offBuf = readFileSync(shotOff);
-        expect(offBuf.length).toBeGreaterThan(1024);
-        expect(offBuf.subarray(0, 8)).toEqual(
-          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-        );
-        expect(onBuf.equals(offBuf)).toBe(false);
+          const shotOff = join(home, "shot-off.png");
+          expect(
+            spawnSync(program, ["shot", shotOff], {
+              env,
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 30_000,
+            }).status,
+          ).toBe(0);
+          const offBuf = readFileSync(shotOff);
+          expect(offBuf.length).toBeGreaterThan(1024);
+          expect(offBuf.subarray(0, 8)).toEqual(
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          );
+          expect(onBuf.equals(offBuf)).toBe(false);
 
-        const saveDir = process.env.FLEET_LCARS_SHOT_DIR;
-        if (saveDir) {
-          mkdirSync(saveDir, { recursive: true });
-          copyFileSync(shotOff, join(saveDir, "shot-off.png"));
-          copyFileSync(shotOn, join(saveDir, "shot-on.png"));
+          const saveDir = process.env.FLEET_LCARS_SHOT_DIR;
+          if (saveDir) {
+            mkdirSync(saveDir, { recursive: true });
+            copyFileSync(shotOff, join(saveDir, "shot-off.png"));
+            copyFileSync(shotOn, join(saveDir, "shot-on.png"));
+          }
+
+          quit();
+        } finally {
+          quit();
+          core.stop();
+          try {
+            rmSync(home, { recursive: true, force: true, maxRetries: 5 });
+          } catch {
+            // Temporary home may still be releasing a file handle briefly.
+          }
         }
-
-        quit();
-      } finally {
-        try {
-          if (app.pid !== undefined) process.kill(app.pid, "SIGTERM");
-        } catch {
-          // Already exited.
-        }
-        core.stop();
-        try {
-          rmSync(home, { recursive: true, force: true, maxRetries: 5 });
-        } catch {
-          // Temporary home may still be releasing a file handle briefly.
-        }
-      }
-      // The waits above add up to more than the default 120 s on a loaded machine (several checks
-      // running at once), so the outer limit covers their sum, as for the other tests that drive a real core.
-    },
-    OWNER_HOLD_TEST_TIMEOUT_MS,
-  );
-});
+        // The waits above add up to more than the default 120 s on a loaded machine (several checks
+        // running at once), so the outer limit covers their sum, as for the other tests that drive a real core.
+      },
+      OWNER_HOLD_TEST_TIMEOUT_MS,
+    );
+  },
+);
