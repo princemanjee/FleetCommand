@@ -91,7 +91,8 @@ export async function loadArtifacts(force = false) {
     A.list = [...(await spacedockPlans()), ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
     if (!A.sel && A.list.length) A.sel = A.list[0].key;
   } catch {}
-  A.at = Date.now(); A.busy = 0;
+  // An early empty read (before spacedocks loaded) retries in 5 s instead of staying empty for a minute.
+  A.at = A.list.length ? Date.now() : Date.now() - EVERY + 5000; A.busy = 0;
 }
 async function loadBody(a) {
   if (a.spacedock) return a.body;
@@ -421,6 +422,28 @@ function reportText(t, text) {
   return v_flex().gap(T.sp.xxs).children(out);
 }
 
+// Pure helpers for Artifacts selection and map source caption (P1.SS2.SH1.T15).
+export function pickArtifactSelection(list, want, currentSel) {
+  if (!want || !list?.length) return currentSel ?? null;
+  if (typeof want === "string") {
+    const [nm, mc] = want.toLowerCase().split("@");
+    const of = list.filter((x) => String(x.planOf ?? "").toLowerCase() === nm);
+    const hit = of.find((x) => (mc ? String(x.h?.machine ?? "").toLowerCase().includes(mc) : !x.h?.machine)) ?? of[0] ?? null;
+    if (hit) return hit.key;
+  } else if (currentSel) {
+    // Switching tabs (Breakdown / Map) without naming a plan keeps the selected plan when it already has a breakdown.
+    const cur = list.find((x) => x.key === currentSel);
+    if (cur && (cur.planOf || cur.hasTree || cur.hasTasks)) return cur.key;
+  }
+  const fallback = list.find((x) => x.planOf) ?? list.find((x) => x.hasTree);
+  return fallback ? fallback.key : currentSel ?? null;
+}
+export function artifactSourceLabel(a, project, own) {
+  if (own) return `${project}'s plan, as the dashboard counts it`;
+  if (a?.spacedock) return `${project || a.id}'s plan (fleetctl)`;
+  return "this report's breakdown file";
+}
+
 // ------------------------------------------------------------ view
 export function artifactsView(ws, t, cx) {
   if (!A.at && !A.busy) cx.spawn(async (cx) => { await loadArtifacts(); cx.notify(); });
@@ -430,14 +453,8 @@ export function artifactsView(ws, t, cx) {
   if (!list.length) return empty(t, A.at ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
-    let w = null;
-    if (typeof want === "string") {
-      const [nm, mc] = want.toLowerCase().split("@");
-      const of = list.filter((x) => String(x.planOf ?? "").toLowerCase() === nm);
-      w = of.find((x) => (mc ? String(x.h.machine ?? "").toLowerCase().includes(mc) : !x.h.machine)) ?? of[0] ?? null;
-    }
-    w ??= list.find((x) => x.planOf) ?? list.find((x) => x.hasTree);
-    if (w) A.sel = w.key;
+    const next = pickArtifactSelection(list, want, A.sel);
+    if (next) A.sel = next;
   }
   const a = list.find((x) => x.key === A.sel) ?? list[0];
   const body = ensureBody(a, cx);
@@ -456,7 +473,7 @@ export function artifactsView(ws, t, cx) {
   const tree = own ? own.tree : arr(body.tree);
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
   const extra = { held: projs.length ? taskSets(projs).blocked.filter(({ x }) => x.hold != null) : [],
-    readAt: own ? hms(A.fmpRead) : hms(body.at), src: own ? `${project}'s plan, as the dashboard counts it` : "this report's breakdown file" };
+    readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const n = tree.length;
   const busy = A.converting === a.key;
   const doConvert = (_e, cx) => {
