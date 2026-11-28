@@ -211,6 +211,19 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
       spend.spendSince({ hist: null, err: "mac: unknown --period" }).value,
     ).toBe("—");
     expect(spend.spendSince({ hist: null, err: null }).tone).toBe("wait");
+    // A fleet without history: no part-total (it read below the all-fleet month in his window); the line says who.
+    const part = spend.spendSince({
+      hist,
+      err: "mac: unknown --period",
+      missing: ["mac"],
+    });
+    expect(part.value).toBe("—");
+    expect(part.sub).toBe(
+      "mac: no history yet (older fleetctl) · the rest ~$124",
+    );
+    expect(spend.moneyLine(st, { hist, err: "mac: x", missing: ["mac"] })).toBe(
+      "$0 TODAY · $0 THIS WEEK · $0 THIS MONTH",
+    );
   });
 
   it("the mod's week start matches fleetctl spend panel's", async () => {
