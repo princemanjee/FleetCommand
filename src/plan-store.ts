@@ -130,6 +130,11 @@ export interface PlanItem {
   feature?: string;
   /** REA tasks only: the machine that runs the task. */
   machine?: string;
+  /**
+   * REA tasks only: the repository path the findings report is written to. A REA task with it is
+   * a Scan of an Assimilation (src/assimilation.ts): it writes that one report and changes nothing.
+   */
+  findings?: string;
 }
 
 /** The owner's acceptance of a task: their own words and when they gave them. */
@@ -212,6 +217,7 @@ const TASK_KEYS = [
   "program",
   "feature",
   "machine",
+  "findings",
 ];
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -434,14 +440,14 @@ export function validatePlan(value: unknown): string[] {
         out.push(`${at}.assignee: expected a non-empty string`);
       if (it.kind !== undefined && !oneOf(TASK_KINDS, it.kind))
         out.push(`${at}.kind: expected one of ${quoted(TASK_KINDS)}`);
-      for (const k of ["program", "feature", "machine"])
+      for (const k of ["program", "feature", "machine", "findings"])
         if (
           it[k] !== undefined &&
           (typeof it[k] !== "string" || it[k] === "" || /[\r\n]/.test(it[k]))
         )
           out.push(`${at}.${k}: expected a non-empty single-line string`);
       if (it.kind === undefined)
-        for (const k of ["program", "feature", "machine"])
+        for (const k of ["program", "feature", "machine", "findings"])
           if (it[k] !== undefined)
             out.push(`${at}.${k}: only a REA task (kind "rea") has this key`);
       if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
@@ -927,6 +933,7 @@ export interface NewItem {
   program?: string;
   feature?: string;
   machine?: string;
+  findings?: string;
 }
 
 /** Titles of the default epic, feature and sprint a task without a parent goes into. */
@@ -1050,6 +1057,7 @@ export async function addItem(
         if (input.program) item.program = input.program;
         if (input.feature) item.feature = input.feature;
         if (input.machine) item.machine = input.machine;
+        if (input.findings) item.findings = input.findings;
       }
     } else if (
       input.kind !== undefined ||
