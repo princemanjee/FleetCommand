@@ -208,8 +208,10 @@ export async function readKept(path) {
 const FH = (globalThis.__fvFleetHome ??= { dir: null, p: null });
 export function defaultFleetHome(platform = (typeof process !== "undefined" ? process.platform : "")) {
   const h = slash(home());
-  if (platform === "win32") return `${h}/AppData/Local/FleetCommand`;
-  if (platform === "darwin") return `${h}/Library/Application Support/FleetCommand`;
+  // The Herdr mod runtime has no `process` global, so derive the OS from the home folder when platform is empty.
+  const p = platform || ({ windows: "win32", macos: "darwin" })[hostOs(h)] || "";
+  if (p === "win32") return `${h}/AppData/Local/FleetCommand`;
+  if (p === "darwin") return `${h}/Library/Application Support/FleetCommand`;
   return `${h}/.local/share/fleetcommand`;
 }
 export const fleetHome = () => FH.dir ?? defaultFleetHome();

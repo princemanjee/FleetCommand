@@ -208,6 +208,10 @@ export class Workspace {
     const t = theme();
     const v = view();
     if (this.key(v) !== this.loadedKey && this.wanted !== this.key(v)) { this.wanted = this.key(v); this.reload(cx); }
+    const ca = shared("mp.clipsAt");
+    if (ca && ca !== this.clipsAt) { this.clipsAt = ca; if (v.kind === "clipboard") this.reload(cx); }
+    const sa = shared("mp.secretsAt");
+    if (sa && sa !== this.secretsAt) { this.secretsAt = sa; if (v.kind === "secrets") this.reload(cx); }
     const dm = shared("mp.devTaskMode"); // design previews only
     if (dm && dm.at !== this.dmAt) { this.dmAt = dm.at; this.taskMode = dm.mode; }
     // Agent pages are views ({ kind: "project", slug, tab: "agent", agent }); old "mp.openAgent" jumps are
