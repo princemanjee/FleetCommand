@@ -277,12 +277,14 @@ describe("FleetView topology rows", () => {
       fleet("local", true, "t1"),
       fleet("macstudio", false, "t9"),
       fleet("spare", false, null),
+      { ...fleet("older", false, null), first_mate: undefined },
     ]) as { kind: string; text: string; fleet?: string; note?: string }[];
     const mates = rows.filter((r) => r.text.startsWith("First Mate"));
     expect(mates.map((r) => [r.kind, r.fleet ?? null, r.note])).toEqual([
       ["agent", "local", "working"],
       ["agent", "macstudio", "working"],
       ["mate", null, "none running"],
+      ["mate", null, "not reported (that fleet's fleetctl is older)"],
     ]);
   });
 });

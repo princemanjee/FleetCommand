@@ -252,6 +252,19 @@ describe("fleetctl topology", () => {
       expect(local.first_mate?.rank).toBe("first-mate");
       expect(t.fleets[1]?.first_mate?.address).toBe("t3");
       expect(t.fleets[2]?.first_mate).toBeNull();
+      // The text form names both First Mates, one under each fleet.
+      const text: string[] = [];
+      await runTopologyCommand([], {
+        out: (l) => text.push(l),
+        err: (l) => text.push(l),
+        connect: async () => session,
+        fleetHome: fh,
+      });
+      const mateLines = text.join("\n").split("\n");
+      expect(mateLines.filter((l) => l.startsWith("  first mate "))).toEqual([
+        "  first mate first-mate  working",
+        "  first mate first-mate  idle",
+      ]);
       // The panel's spacedock count equals `fleetctl spacedock ls --json`.
       process.env.FLEET_HOME = fh;
       const lines: string[] = [];
