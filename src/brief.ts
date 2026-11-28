@@ -44,6 +44,14 @@ export const BRIEF_TEMPLATES = {
     scout:
       "You are to scout this task; answer it and report back, shipping no code.",
   },
+  /**
+   * Plan task P8.SS1.SH1.T67: work never sits uncommitted in a berth. Every Commander
+   * commits at each step, and every report pushes the branch to origin.
+   */
+  commit: [
+    "commit: commit on your branch at each working step (WIP commits are fine), not only at the end",
+    "  every fleetctl report pushes your branch to origin; never leave work uncommitted",
+  ],
   reporting: [
     'fleetctl report working "what you are doing"',
     'fleetctl report needs-decision "the question" --key <slug> --option "<text>" --reason "<why>" --option "<text>" --reason "<why>" --recommend <number> [--multi]',
@@ -209,9 +217,9 @@ export function renderBrief(input: BriefInput): string {
     `  shell: ${charter.ship.default_shell ?? "none"}`,
     `  budget: ${budget}`,
     `  route: ${charter.routes.commander ?? "none"}`,
-    "",
-    "Reporting  (run from the berth)",
   );
+  for (const l of BRIEF_TEMPLATES.commit) lines.push(`  ${l}`);
+  lines.push("", "Reporting  (run from the berth)");
   for (const l of BRIEF_TEMPLATES.reporting) lines.push(`  ${l}`);
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
   for (const l of rea ? reaDone(item.id) : BRIEF_TEMPLATES.done[kind])
