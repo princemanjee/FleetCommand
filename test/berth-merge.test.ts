@@ -1,7 +1,14 @@
 // Plan task P1.SS2.SH1.T5: `fleetctl berth merge <task>` merges a Task's berth branch into the
 // repository's default branch with the same checks as `ship merge` into the default branch.
 // Throwaway repositories and a throwaway FLEET_HOME in a temporary folder.
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -13,6 +20,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { getBerth, returnBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
@@ -24,6 +32,7 @@ import {
   requirePlan,
 } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
+import { resetSharedStore, setExecHandler } from "./herdr-mod-mock.ts";
 
 setDefaultTimeout(120_000);
 const prevFleetHome = process.env.FLEET_HOME;
@@ -282,5 +291,140 @@ describe("fleetctl berth merge", () => {
     expect(r.code).toBe(0);
     expect(r.out[0]).toContain("merged fleet/cmd/t1 into main");
     expect(lf(join(repo, "one.txt"))).toBe("1\n");
+  });
+});
+
+describe("the screen's Merge control", () => {
+  const modDir = join(import.meta.dir, "..", "mods", "fleet-view");
+  const cliPath = join(import.meta.dir, "..", "src", "cli.ts");
+  const verbs = (
+    JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "..", "docs", "verb-map.json"),
+        "utf8",
+      ),
+    ) as { commands: { hp: string; status: string }[] }
+  ).commands;
+  let lib: {
+    engineHas: (...p: string[]) => boolean;
+    formAvailable: (kind: string) => boolean;
+    isReadCall: (p: string[]) => boolean;
+    toFleetctlCalls: (
+      p: unknown[],
+      o: Record<string, unknown>,
+      resolve?: (slug: string) => unknown,
+    ) => { positional: string[]; options: Record<string, unknown> }[];
+    hp: (
+      p: unknown[],
+      o?: Record<string, unknown>,
+    ) => Promise<{ ok: boolean; out: string; err: string }>;
+    listProjects: () => Promise<{ slug: string; name: string; path: string }[]>;
+    clearSpacedockCache: () => void;
+  };
+  beforeAll(async () => {
+    lib = (await import(pathToFileURL(join(modDir, "lib.js")).href)) as never;
+  });
+
+  test("the verb map marks `worktree merge` implemented and the control is shown, while password controls stay hidden", () => {
+    expect(verbs.find((r) => r.hp === "worktree merge")?.status).toBe(
+      "implemented",
+    );
+    expect(lib.engineHas("worktree", "merge")).toBe(true);
+    expect(lib.isReadCall(["berth", "merge", "t1"])).toBe(false);
+    for (const b of ["add", "set", "sudo", "password", "trust"]) {
+      expect(lib.engineHas("vm", b)).toBe(false);
+      expect(verbs.find((r) => r.hp === `vm ${b}`)?.status).toBe("planned");
+    }
+    for (const f of [
+      "vm-add",
+      "vm-import",
+      "vm-edit",
+      "vm-sudo",
+      "vm-password",
+    ])
+      expect(lib.formAvailable(f)).toBe(false);
+  });
+
+  test("toFleetctlCalls translates `worktree merge` to `berth merge --repo`, routing remote fleets with --fleet", () => {
+    const localSd = { name: "app", path: "/work/app", fleet: "local" };
+    expect(
+      lib.toFleetctlCalls(
+        ["worktree", "merge", "t1"],
+        { p: "local:app", as: "ty" },
+        () => localSd,
+      ),
+    ).toEqual([
+      { positional: ["berth", "merge", "t1"], options: { repo: "/work/app" } },
+    ]);
+
+    const remoteSd = { name: "app", path: "W:/work/app", fleet: "pc-main" };
+    expect(
+      lib.toFleetctlCalls(
+        ["worktree", "merge", "t1"],
+        { p: "pc-main:app", as: "ty" },
+        () => remoteSd,
+      ),
+    ).toEqual([
+      {
+        positional: ["--fleet", "pc-main", "berth", "merge", "t1"],
+        options: { repo: "W:/work/app" },
+      },
+    ]);
+  });
+
+  test("the screen's `hp(['worktree', 'merge', id])` enforces acceptance and merges through the real CLI", async () => {
+    const repo = await repoWithTask({ accepted: false });
+    work(repo, "t1", { "screen.txt": "merged from screen\n" });
+    resetSharedStore();
+    lib.clearSpacedockCache();
+    setExecHandler(async (_cmd, args = []) => {
+      if (args[0] === "fleet" && args[1] === "ls")
+        return { code: 1, stdout: "", stderr: "no core" };
+      const r = spawnSync(process.execPath, [cliPath, ...args], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          FLEET_HOME: process.env.FLEET_HOME,
+          FLEET_AGENT: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+        cwd: repo,
+      });
+      return {
+        code: r.status ?? 1,
+        stdout: r.stdout ?? "",
+        stderr: r.stderr ?? "",
+      };
+    });
+    const proj = (await lib.listProjects()).find((x) => x.path === repo);
+    expect(proj).toBeDefined();
+    const slug = proj?.slug as string;
+
+    const refused = await lib.hp(["worktree", "merge", "t1"], {
+      p: slug,
+      as: "ty",
+    });
+    expect(refused.ok).toBe(false);
+    expect(refused.err).toContain("fleetctl task accept t1");
+
+    await acceptItem(repo, "t1", "approved for screen merge");
+    const merged = await lib.hp(["worktree", "merge", "t1"], {
+      p: slug,
+      as: "ty",
+    });
+    expect(merged.ok).toBe(true);
+    expect(merged.out).toContain("merged fleet/cmd/t1 into main");
+    expect(lf(join(repo, "screen.txt"))).toBe("merged from screen\n");
+    expect(findItem(requirePlan(repo), "t1").status).toBe("done");
+  });
+
+  test("taskpanel confirms merge with a second click and actions marks Merge as danger", () => {
+    const tp = readFileSync(join(modDir, "taskpanel.js"), "utf8");
+    expect(tp).toContain("mp-tp-merge");
+    expect(tp).toContain("Confirm merge");
+    expect(tp).not.toMatch(/\balert\(|\bconfirm\(/);
+    const acts = readFileSync(join(modDir, "actions.js"), "utf8");
+    expect(acts).toContain('engineHas("worktree", "merge")');
+    expect(acts).toContain('id: "merge", title: "Merge"');
   });
 });

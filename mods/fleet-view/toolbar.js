@@ -442,6 +442,7 @@ export class Header {
           ? button(t, "mp-h-vrm-sure", "Delete?", (_e, cx) => {
             this.confirmRemove = null;
             cx.spawn(async () => {
+              if (demo()) { toast(`Deleted ${m.name}`, "Demo mode: nothing was changed.", "info"); return; }
               const r = await hp(["vm", "rm", m.name]);
               if (!r.ok) { toast("Could not delete machine", r.err, "error"); return; }
               const rest = (await listProjects()).filter((x) => !x.loose);
