@@ -12,6 +12,10 @@ import {
   SHIP_CLASSES,
 } from "./adapters.ts";
 import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
+import {
+  LOCAL_ROUTE_HARNESS,
+  providerRouteProblem,
+} from "./provider-routes.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
@@ -24,7 +28,7 @@ import {
 
 export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
-       fleetctl agent launch codex --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
+       fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
@@ -151,6 +155,20 @@ export async function runAgentCommand(
   }
   let session: HcSession | undefined;
   try {
+    // The owner's provider routes (P8.SS1.SH1.T57): a local (oMLX) route runs only through
+    // OpenCode, so any other class with a local flag is refused before anything is read or made.
+    if (verb === "launch") {
+      const name = positional[0] as string;
+      const broken = providerRouteProblem(
+        name,
+        [...flags.keys()].some((k) => k === "local" || k.startsWith("local-")),
+        {
+          named: `fleetctl agent launch ${name}`,
+          fix: `fleetctl agent launch ${LOCAL_ROUTE_HARNESS}`,
+        },
+      );
+      if (broken !== null) throw new AdapterError("provider_route", broken);
+    }
     const cls =
       verb === "launch" ? findShipClass(positional[0] as string) : null;
     const route = verb === "launch" ? routeFromFlags(flags) : null;
