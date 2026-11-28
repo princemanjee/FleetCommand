@@ -109,7 +109,22 @@ A restart of `herdr-core` or a machine reboot must be a non-event:
 - Open FleetView (`herdr-app`) and press `Ctrl+Shift+D` for the **Dashboard** or `Ctrl+J` to jump to the next waiting item.
 - Start or focus the First Mate from PowerShell with `fleetctl hq`.
 - The Windows owner warning box script lives inside the repository at `scripts/warn-owner.ps1` (never outside the repos folder).
-- Disable OS blocked-work notifications in PowerShell with `$env:FLEETCTL_NO_ALERTS="1"`.
+- Disable OS blocked-work notifications in PowerShell with `$env:FLEETCTL_NO_ALERTS = '1'`.
+
+Everyday PowerShell commands (environment variables set this way last only for that PowerShell window):
+
+| Task | PowerShell |
+| --- | --- |
+| Try something on a throwaway fleet | `$env:FLEET_HOME = "$env:TEMP\fleet-try"` |
+| Try the screens in a throwaway Herdr home | `$env:HERDR_APP_HOME = "$env:TEMP\herdr-try"` |
+| Turn the insignia icon step off | `$env:FLEETCTL_NO_ICON = '1'` |
+| Restore the original Herdr icon | `fleetctl icon restore` |
+| Save a secret without putting it on the command line | `Get-Content .\value.txt -Raw \| fleetctl secret set <name> -` (then delete `value.txt`) |
+| Open a FleetView screen from a script | `herdr-app do fleet-view.dashboard` or `herdr-app do fleet-view.decisions` |
+| Save the window as a picture | `herdr-app shot "$env:TEMP\shot.png"` |
+| See what the window shows | `herdr-app status` and `herdr-app ls` |
+
+![Dashboard screen showing daily overview across fleets in FleetView on Windows (PC)](../user/img/pc-dashboard.png)
 
 ---
 
@@ -184,6 +199,29 @@ Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `d
 
 - Open **Ship's Log** (`Ctrl+K` → `Ship's Log`) and **Fleet topology** (`Ctrl+K` → `Fleet topology`) in FleetView on Windows the same way.
 - Start the single top Orchestrator on whichever machine you prefer with `fleetctl orchestrator start`; starting a second Orchestrator on the other machine is automatically refused while one is live. Check where it runs with `fleetctl orchestrator status`.
+- **SSH from the PC to the Mac:** Windows reaches the Mac using its built-in OpenSSH client (`C:\Windows\System32\OpenSSH\ssh.exe`) with a host block in `%USERPROFILE%\.ssh\config`:
+
+  ```sshconfig
+  Host macstudios-mac-studio
+    HostName <mac-lan-ip>
+    User <mac-user>
+    HostKeyAlias MacStudios-Mac-Studio.local
+    BatchMode yes
+  ```
+
+  - `Host` matches the Sector name `hc machine ls` reports.
+  - `HostName` uses the Mac's LAN address because `.local` often fails to resolve on Windows; `HostKeyAlias` shares one `known_hosts` entry between the IP and `.local` name.
+  - `BatchMode yes` requires key-based login (default keys such as `%USERPROFILE%\.ssh\id_ed25519` authorized in the Mac's `~/.ssh/authorized_keys`) with no password prompts.
+  - Verify from PowerShell with `ssh macstudios-mac-studio "echo ok"` and `hc machine ls`.
+  - When running a Mac command from PowerShell over `ssh`, wrap the remote command in single quotes (`'...'`) so `$HOME` and `$PATH` reach the Mac shell unexpanded:
+
+    ```powershell
+    ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand && fleetctl --version'
+    ```
+
+![Ship's Log showing chain of command and live orders in FleetView on Windows (PC)](../user/img/pc-ships-log.png)
+
+![Fleet topology showing fleets, First Mates, and Commanders in FleetView on Windows (PC)](../user/img/pc-topology.png)
 
 ---
 
@@ -260,6 +298,8 @@ Every escalation or objection to the owner leads with facts in this exact order:
 - Open the **Decisions** screen (`Ctrl+K` → `Decisions`) in FleetView on Windows, or run `fleetctl hold list` and `fleetctl hold answer` in PowerShell.
 - Use `fleetctl bearings` in PowerShell to inspect open decisions and held Ships across all registered Spacedocks in one view.
 
+![Decisions screen showing held questions waiting on the owner in FleetView on Windows (PC)](../user/img/pc-decisions.png)
+
 ---
 
 ## 4. Safety Rules
@@ -315,8 +355,9 @@ Because FleetCommand will become a public repository (decision D6), every commit
 
 ### On Windows (PC)
 
-- **Secret store:** Windows Credential Manager (service `fleetctl`). Never store raw tokens in PowerShell profiles or repo files.
+- **Secret store:** Windows Credential Manager (service `fleetctl`). Never store raw tokens in PowerShell profiles or repo files. Pipe secrets in via `Get-Clipboard | fleetctl secret set <name> -` or `Get-Content .\value.txt -Raw | fleetctl secret set <name> -` (then delete `value.txt`).
 - **Repos folder:** `W:\Code\Github\` (fleet home at `W:\Code\Github\FleetCommand\.fleet\home`). Do not write new files to `C:\fc-work` or `%LOCALAPPDATA%\FleetCommand`.
+- **Insignia control:** Set `$env:FLEETCTL_NO_ICON = '1'` to disable icon updates in a PowerShell session, or run `fleetctl icon restore` to restore the original Herdr icon.
 - **Line endings:** Keep LF (`\n`) everywhere (`.gitattributes`). Run `bun run check:secrets` and `bun run check` in PowerShell or Git Bash.
 
 ---
