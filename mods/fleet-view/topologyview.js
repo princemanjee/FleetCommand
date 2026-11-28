@@ -59,6 +59,7 @@ export function topologyRows(fleets) {
         kind: "agent", depth, key: `a:${a.address}`, address: a.address, fleet: f.name, color: stateColor(a.state),
         text: `${role} ${a.name ?? a.address}${a.lieutenant ? ` · Lieutenant ${a.lieutenant}` : ""}`, note: a.status ?? a.state,
       });
+      for (const a of arr(d.admirals)) agent(a, 2, `Admiral${a.planet ? ` of ${a.planet}` : ""}`);
       for (const s of arr(d.ships)) {
         const verify = shipVerification(s);
         rows.push({

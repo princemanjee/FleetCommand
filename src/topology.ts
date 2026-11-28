@@ -25,7 +25,12 @@ import {
 
 export const TOPOLOGY_USAGE = "Usage: fleetctl topology [--local] [--json]";
 
-export type TopologyRank = "first-mate" | "captain" | "commander" | "fighter";
+export type TopologyRank =
+  | "first-mate"
+  | "admiral"
+  | "captain"
+  | "commander"
+  | "fighter";
 export type ShipVerificationMark = "pass" | "running" | "failed";
 export type MachineVerificationState = VerificationState | "none";
 
@@ -54,6 +59,8 @@ export interface TopologyAgent {
   lieutenant?: string;
   task?: string;
   target?: string;
+  /** For an Admiral: the Planet it holds. */
+  planet?: string;
   /** Normalised state: starting, idle, working, blocked, error, exited or unknown. */
   state: AgentState;
   /** The program's own status word, when it reported one. */
@@ -77,6 +84,8 @@ export interface TopologySpacedock {
   name: string;
   path: string;
   exists: boolean;
+  /** The Admiral of each Planet that has one running (decision D18). */
+  admirals: TopologyAgent[];
   ships: TopologyShip[];
   /** Agents of this spacedock that belong to no launched Ship. */
   loose: TopologyAgent[];
@@ -118,6 +127,7 @@ const L_TASK = "fleet.task";
 const L_ROLE = "fleet.role";
 const L_TARGET = "fleet.target";
 const L_CLASS = "fleet.class";
+const L_PLANET = "fleet.planet";
 
 export function emptyCounts(): TopologyCounts {
   return { spacedocks: 0, ships: 0, captains: 0, commanders: 0, fighters: 0 };
@@ -158,9 +168,11 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
   const rank: TopologyRank =
     role === "captain"
       ? "captain"
-      : role === "fighter"
-        ? "fighter"
-        : "commander";
+      : role === "admiral"
+        ? "admiral"
+        : role === "fighter"
+          ? "fighter"
+          : "commander";
   return {
     address: t.address,
     name: t.name ?? null,
@@ -168,6 +180,9 @@ export function agentOf(t: RawTerminal): TopologyAgent | null {
     ...(rank === "fighter" && t.name ? { lieutenant: t.name } : {}),
     ...(labels[L_TASK] === undefined ? {} : { task: labels[L_TASK] }),
     ...(labels[L_TARGET] === undefined ? {} : { target: labels[L_TARGET] }),
+    ...(rank === "admiral" && labels[L_PLANET] !== undefined
+      ? { planet: labels[L_PLANET] }
+      : {}),
     state: agentState(t as Parameters<typeof agentState>[0]),
     status: t.status?.state ?? null,
   };
@@ -321,12 +336,24 @@ export function buildFleet(
         ...(v === undefined ? {} : { verification: v }),
       };
     });
+    const admirals: TopologyAgent[] = [];
     const loose = mine.flatMap((t) => {
       if (used.has(t.address)) return [];
       const a = agentOf(t);
+      if (a?.rank === "admiral") {
+        admirals.push(a);
+        return [];
+      }
       return a ? [a] : [];
     });
-    return { name: d.name, path: d.path, exists: d.exists, ships, loose };
+    return {
+      name: d.name,
+      path: d.path,
+      exists: d.exists,
+      admirals,
+      ships,
+      loose,
+    };
   });
   return {
     name,
@@ -451,6 +478,10 @@ function describe(f: TopologyFleet): string[] {
     );
   for (const d of f.spacedocks) {
     lines.push(`  spacedock ${d.name}${d.exists ? "" : " (missing)"}`);
+    for (const a of d.admirals ?? [])
+      lines.push(
+        `    admiral ${a.name ?? a.address}${a.planet ? ` (Planet ${a.planet})` : ""}  ${a.state}`,
+      );
     for (const s of d.ships) {
       const v = s.verification
         ? `  verify:${s.verification.mark} (windows:${s.verification.windows} macos:${s.verification.macos})`
