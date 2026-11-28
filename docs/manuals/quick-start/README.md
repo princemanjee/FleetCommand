@@ -20,7 +20,13 @@ The steps are the same on a Mac and a PC except where a heading says **On a Mac*
 - [Step 6: Add a task](#step-6-add-a-task)
 - [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
 - [Step 8: Watch the work](#step-8-watch-the-work)
+  - [On a Mac](#on-a-mac-2)
+  - [On Windows (PC)](#on-windows-pc-2)
+  - [Task states](#task-states)
 - [Step 9: Answer a decision](#step-9-answer-a-decision)
+  - [On a Mac](#on-a-mac-3)
+  - [On Windows (PC)](#on-windows-pc-3)
+  - [Send an agent a message](#send-an-agent-a-message)
 - [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
 - [What the words mean](#what-the-words-mean)
 - [Where to go next](#where-to-go-next)
@@ -76,6 +82,7 @@ FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application 
 ### On Windows (PC)
 
 1. Install Herdr from [herdr.dev](https://herdr.dev) and open it once.
+   The installer puts `herdr-app.exe` in `%LOCALAPPDATA%\Programs\herdr-app\` and `hc.exe` in `%LOCALAPPDATA%\Programs\herdr-core\`.
 2. Open **PowerShell** with **Run as administrator**, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.
 3. Run the setup script:
 
@@ -109,7 +116,18 @@ fleetctl hc status
 where.exe fleetctl
 fleetctl --version
 fleetctl fleet home
+herdr-app --version
+hc --version
 fleetctl hc status
+```
+
+If the screens are missing from Herdr, run `fleetctl install ui` again. In a release folder, run it from the folder that holds `fleetctl.exe` and its `layouts`, `mods` and `themes` folders: `.\fleetctl.exe install ui`.
+
+To try FleetCommand without touching a real fleet, point it at throwaway folders first, in the same PowerShell window:
+
+```powershell
+$env:FLEET_HOME = "$env:TEMP\fleet-try"
+$env:HERDR_APP_HOME = "$env:TEMP\herdr-try"
 ```
 
 `fleetctl --version` prints a version, a commit and a date, for example `0.1.0 (abc1234 2026-11-24)`. `fleetctl hc status` prints the core's version. If it says `core_not_running`, open Herdr, or run `hc server start`.
@@ -218,7 +236,16 @@ git status --porcelain
 
 Open the **Tasks** page: the top icon of FleetView's activity bar, or `Ctrl+K` then `Tasks`. It lists every running agent with its task and state, then every repository's tasks. It reads them again every few seconds.
 
+### On a Mac
+
 ![The Tasks page on a Mac: running agents at the top, then each repository's tasks with their state](img/mac-tasks-page.png)
+
+### On Windows (PC)
+
+![The Tasks page on a PC: the same list, with each agent's machine named on the right](../user/img/pc-tasks.png)
+
+### Task states
+
 
 A task's state is in plain words:
 
@@ -244,7 +271,16 @@ fleetctl status
 
 When an agent needs your choice, it asks with options and a recommendation. The **Decisions** page lists every open question, grouped by repository. Click **Decide** to answer, or **Open task** to see the task first.
 
+### On a Mac
+
 ![The Decisions page on a Mac: each open question with its Open task and Decide buttons](img/mac-decisions.png)
+
+### On Windows (PC)
+
+![The Decisions page on a PC: the same questions, grouped by repository](../user/img/pc-decisions.png)
+
+### Send an agent a message
+
 
 To send an agent a message yourself:
 
@@ -308,8 +344,8 @@ The full list is in the repository's `GLOSSARY.md`.
 
 - **Accept** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
 - **Agent** — [What FleetCommand does](#what-fleetcommand-does), [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
-- **Berth** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
 - **berth diff** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Berth** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
 - **Charter** — [Step 5: Commission a repository](#step-5-commission-a-repository)
 - **Command palette** — [Step 3: Open FleetView](#step-3-open-fleetview)
 - **Commander** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
@@ -319,16 +355,19 @@ The full list is in the repository's `GLOSSARY.md`.
 - **Dispatch** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
 - **First Mate** — [Step 4: Start the First Mate](#step-4-start-the-first-mate), [What the words mean](#what-the-words-mean)
 - **Fleet home** — [On a Mac](#on-a-mac), [On Windows (PC)](#on-windows-pc)
+- **FLEET_HOME** — [On Windows (PC)](#on-windows-pc-1)
 - **FleetView** — [Step 3: Open FleetView](#step-3-open-fleetview)
 - **Herdr** — [What you need](#what-you-need), [Step 3: Open FleetView](#step-3-open-fleetview)
-- **Inbox** — [Step 9: Answer a decision](#step-9-answer-a-decision)
+- **Inbox** — [Send an agent a message](#send-an-agent-a-message)
 - **Merge** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
 - **new-machine.ps1** — [On Windows (PC)](#on-windows-pc)
 - **new-machine.sh** — [On a Mac](#on-a-mac)
 - **Ready for you** — [Step 8: Watch the work](#step-8-watch-the-work), [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
 - **Spacedock** — [Step 5: Commission a repository](#step-5-commission-a-repository), [What the words mean](#what-the-words-mean)
 - **Status** — [Step 8: Watch the work](#step-8-watch-the-work)
+- **Task states** — [Task states](#task-states)
 - **Task** — [Step 6: Add a task](#step-6-add-a-task)
 - **Tasks page** — [Step 8: Watch the work](#step-8-watch-the-work)
 - **Teardown** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Throwaway fleet** — [On Windows (PC)](#on-windows-pc-1)
 - **Upgrade** — [Step 2: Check the install](#step-2-check-the-install)

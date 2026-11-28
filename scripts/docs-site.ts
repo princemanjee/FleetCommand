@@ -629,9 +629,20 @@ export function mermaidPath(): string {
       stdout: "inherit",
       stderr: "inherit",
     });
-    if (r.exitCode !== 0)
-      throw new Error("bun install failed: run it by hand, then bun run docs:site");
-    return find();
+    // Bun remembers the failed lookup, so look for the file itself.
+    const file = join(
+      import.meta.dir,
+      "..",
+      "node_modules",
+      "mermaid",
+      "dist",
+      "mermaid.min.js",
+    );
+    if (r.exitCode !== 0 || !existsSync(file))
+      throw new Error(
+        "mermaid is still missing: run bun install, then bun run docs:site",
+      );
+    return file;
   }
 }
 
