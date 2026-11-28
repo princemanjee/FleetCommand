@@ -60,4 +60,27 @@ describe("Dashboard chart legends (P1.SS2.SH1.T12)", () => {
       expect(src).toContain(`chartHead(t, "${title}"`);
     expect(src).toMatch(/const chartHead = [^\n]*v_flex\(\)/);
   });
+
+  it("every stat tile opens what it counts on a click", () => {
+    const tiles = src.slice(
+      src.indexOf('label: "Agents working"'),
+      src.indexOf("for (let i = 0; i < T6.length"),
+    );
+    const labels = [...tiles.matchAll(/label: "([^"]+)"/g)].map((m) => m[1]);
+    expect(labels).toEqual([
+      "Agents working",
+      "Needs you",
+      "Blocked · waiting on you",
+      "Tasks done · 7d",
+      "Open tasks",
+      "Machines online",
+      "Spend today",
+      "Tokens today",
+    ]);
+    const parts = tiles
+      .split(/(?=\{ label: "|\[\{ label: ")/)
+      .filter((x) => x.includes("label:"));
+    for (const part of parts) expect(part).toContain("onClick:");
+    expect(tiles).toContain('kind: "tasks-page"');
+  });
 });
