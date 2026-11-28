@@ -18,7 +18,7 @@ const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [-
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
        fleetctl berth ls [--repo <path>] [--json]
        fleetctl berth diff <task> [--scope all|uncommitted] [--file <path>] [--repo <path>] [--json]
-       fleetctl berth merge <task> [--repo <path>] [--json]`;
+       fleetctl berth merge <task> [--skip-check "<the owner's words>"] [--repo <path>] [--json]`;
 
 interface Parsed {
   positional: string[];
@@ -26,6 +26,7 @@ interface Parsed {
   ship?: string;
   scope?: string;
   file?: string;
+  skipCheck?: string;
   json: boolean;
   force: boolean;
   discard: boolean;
@@ -53,6 +54,7 @@ function parse(args: string[], allowed: string[]): Parsed {
       if (a === "--repo") p.repo = v;
       else if (a === "--scope") p.scope = v;
       else if (a === "--file") p.file = v;
+      else if (a === "--skip-check") p.skipCheck = v;
       else p.ship = v;
     }
   }
@@ -81,10 +83,13 @@ async function runBerthMerge(
 ): Promise<number> {
   const json = rest.includes("--json");
   try {
-    const p = parse(rest, ["--repo", "--json"]);
+    const p = parse(rest, ["--repo", "--json", "--skip-check"]);
     if (p.positional.length !== 1) throw new BerthError(USAGE);
+    if (p.skipCheck !== undefined && p.skipCheck.trim() === "")
+      throw new BerthError("--skip-check needs the owner's words");
     const r = await mergeBerth(p.repo, p.positional[0] as string, {
       home: homedir(),
+      skipCheck: p.skipCheck,
     });
     if (!p.json) for (const w of r.warnings) err(`fleetctl berth: ${w}`);
     if (r.outcome === "conflict") {
