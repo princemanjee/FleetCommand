@@ -369,7 +369,11 @@ function showItem(
 }
 
 /** The plan `plan init` makes for repo `name`, and `task add` when there is none yet. */
-function emptyPlan(name: string, title?: string, project?: string): Plan {
+export function emptyPlan(
+  name: string,
+  title?: string,
+  project?: string,
+): Plan {
   return {
     title: title ?? `${name} plan`,
     project: project ?? name,
