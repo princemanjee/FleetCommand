@@ -200,7 +200,7 @@ export function taskPanel(host, t, tp) {
   return shell(v_flex().size_full().child(top(moreDd)).child(head).child(body));
 }
 
-// Merge (task branch → default branch, --no-ff, hp worktree merge) and Archive (prune the worktree, mark done).
+// Merge (task branch → default branch, hp worktree merge → fleetctl berth merge) and Archive (prune the worktree, mark done).
 function headerActions(host, t, p, x, w, ws, key) {
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
   const sure = (k) => host.tpSure === `${key}:${k}`;
@@ -221,19 +221,20 @@ function headerActions(host, t, p, x, w, ws, key) {
   const busy = host.tpBusy === key;
   const el = h_flex().flex_none().gap(4).items_center();
 
-  // Merge: a local worktree whose branch is ready (task in Review/Done, committed, ahead of the default branch).
-  // The human merges here; agents merge themselves only when their risk level allows (hp enforces it).
+  // Merge: a local worktree whose branch is ready (task in Review/Done, accepted, committed, ahead of the default branch).
+  // The human confirms with a second click; fleetctl enforces acceptance, merge.policy, clean trees and conflicts.
   let mergeEl = null;
   if (w?.merged) mergeEl = h_flex().id("mp-tp-merged").h(24).px(6).gap(6).items_center().text_size(T.text.sm).text_color(OK)
     .tooltip(`${w.branch} merged ${fmtDate(w.merged)}${w.merge_sha ? ` (${w.merge_sha})` : ""}`).child(div().size(T.dot).rounded_full().bg(OK)).child("Merged");
   else if (liveWt && !w.machine && engineHas("worktree", "merge")) {
     const why = !(x.status === "review" || x.status === "done") ? "Merge when the task is in Review or Done"
+      : isEngineProject(p) && !demo() && !x.accepted ? `Accept the task first (fleetctl task accept ${x.id} "<words>")`
       : ws && ws.dirty > 0 ? `${ws.dirty} uncommitted change(s) in the worktree: the agent should commit first`
       : ws && !ws.ahead ? "Nothing to merge: the branch has no new commits" : "";
     mergeEl = h_flex().id("mp-tp-merge").h(T.h.btnSm).px(8).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
       .border_1().border_color(why ? t.border : sure("merge") ? OK : t.border).bg(sure("merge") ? `${OK}22` : t.raised)
       .text_size(T.text.sm).font_medium().text_color(why ? t.dim : sure("merge") ? OK : t.foreground).hover((s) => s.bg(t.hover))
-      .tooltip(why || `Merge ${w.branch} into the default branch (--no-ff, local). Refused on conflicts. You merge as the human; agents need their risk level.`)
+      .tooltip(why || `Merge ${w.branch} into the default branch under this repo's merge rule (refused on conflicts or uncommitted changes).`)
       .on_click((_e, cx) => {
         if (busy) return;
         if (why) { toast("Not ready to merge", why, "warning"); return; }

@@ -487,7 +487,6 @@ describe("fleet-view layout and mod", () => {
     for (const c of [
       ["lock", "vm1", "r"],
       ["unlock", "vm1"],
-      ["worktree", "merge", "T1"],
       ["mr", "show", "u"],
       ["limits"],
       ["maintain"],
