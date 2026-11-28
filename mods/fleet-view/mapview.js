@@ -145,7 +145,7 @@ export function packZones(G, shown) {
     const slots = Math.min(n, Z.cap), draw = n > Z.cap ? Z.cap - 1 : n;
     const cols = Math.max(1, Math.min(slots, Z.colsMax)), rows = Math.ceil(slots / cols);
     const cellW = Z.Wd / cols, cellH = z === "blocked" ? Z.chh : Math.max(Z.chh, Z.Hd / rows);
-    const lw = Math.max(40, Math.min(G.lw, Math.floor(cellW) - 6)); // a label never runs into the next slot or zone
+    const lw = Math.max(40, Math.min(Math.max(G.lw, 170), Math.floor(cellW) - 6)); // a label never runs into the next slot or zone
     if (z === "blocked") S.blkTop = rows * Z.chh;
     list.sort(byRank);
     const at = (i) => {
@@ -185,6 +185,13 @@ export function geo(shrink = 1) {
   S.pan.y = ih <= H ? 0 : oy - (H / 2 - FOCUS[1] * ih);
   const g = Math.round(clamp(Math.min(iw / IW, ih / IH) * 40 * shrink, 20, 72));
   return { W, H, iw, ih, ox, oy, g, gh: Math.round(g * 1.225), lw: Math.round(clamp(g * 2.1, 80, 150)) };
+}
+// Compact label for hierarchical Commander names ("cmd-p1.ss2.sh1.t16" -> "cmd-p1…t16") so every ship in a
+// sprint stays distinct on the map; the full name stays in the tooltip and ship card.
+export function mapShipName(name) {
+  const s = String(name ?? "");
+  const m = /^(cmd-[a-z0-9]+)\.(?:ss\d+\.)?(?:sh\d+\.)([a-z0-9]+)$/i.exec(s);
+  return m ? `${m[1]}…${m[2]}` : s;
 }
 const shipNo = (name, n = 4) => [...String(name)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
 // An agent is a Federation ship, a fighter a Klingon one; the same name always gets the same ship.
@@ -340,6 +347,11 @@ export function mapKey(e, cx) {
   if (k === "escape") {
     if (S.confirm) { S.confirm = null; return true; }
     if (S.sel) { S.sel = null; return true; }
+    if (S.assimSel) { S.assimSel = null; return true; }
+    if (S.blList) { S.blList = false; return true; }
+    if (S.pastOpen) { S.pastOpen = false; return true; }
+    if (S.moreOpen) { S.moreOpen = null; return true; }
+    if (S.legend) { S.legend = false; return true; }
     return false;
   }
   if (S.confirm && k === "enter") { const c = S.confirm; S.confirm = null; c.go(cx); return true; }
@@ -413,7 +425,7 @@ function ghostEl(t, G, f, dropOn) {
     .child(h_flex().absolute().top(gh + 2).left(Math.round((g - labelW) / 2)).w(labelW).justify_center()
       .child(h_flex().max_w(labelW).h(16).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(sel ? t.accent : "#0d1410cc")
         .child(div().flex_none().size(T.dot).rounded_full().bg(c))
-        .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(sel ? t.accent_foreground : "#eef3ee").child(f.a.name))
+        .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(sel ? t.accent_foreground : "#eef3ee").child(mapShipName(f.a.name)))
         .child(machineChip(t, f.mach, T.text.micro)))
       .when(!req, (e) => e.child(div().absolute().top(16).left(0).w(labelW).text_center().truncate().text_size(T.text.micro).text_color("#c9d4cc")
         .child([f.tool, f.state === "review" ? `✓ ${String(f.why).replace(/^finished /, "")}` : f.state === "waiting" ? "waiting for orders" : f.state === "stopped" ? "no terminal" : null].filter(Boolean).join(" · ")))));
@@ -456,7 +468,7 @@ function reaSector(t, G) {
           .tooltip(`Assimilation: ${a.title}
 ${a.state}${a.lit ? "" : " (dimmed)"}
 Click to open it`)
-          .on_click((_e, cx) => { S.assimSel = sel ? null : cubeKey(a); cx.notify(); })
+          .on_click((_e, cx) => { S.assimSel = sel ? null : cubeKey(a); if (S.assimSel) { S.pastOpen = false; S.moreOpen = null; } cx.notify(); })
           .child(div().relative().w(s).h(s).opacity(a.lit ? 1 : 0.35)
             .when(a.lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
             .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
@@ -488,12 +500,16 @@ function assimilationScreen(t, G, a) {
     .child(v_flex().id("mp-map-assim-report").overflow_y_scrollbar().max_h(Math.max(100, G.H - 360)).p(T.sp.sm).rounded(T.r.ctrl).bg(t.surface).border_1().border_color(t.border)
       .child(div().whitespace_normal().text_size(T.text.xs).text_color(a.report ? t.foreground : t.muted).child(a.report ?? "no report yet")));
 }
+// A sector sign stays inside its sector's own header strip (above Z.rect[1], the ship grid) at every zoom so
+// zooming in never shoves the sign down onto the ships in Spacedock or Neutral Zone.
+export function signPos(G, Z) {
+  return { x: Math.round(G.ox + Z.sign[0] * G.iw), y: Math.round(G.oy + Z.sign[1] * G.ih) };
+}
 function signs(t, G, counts, dropZone) {
   return Object.entries(ZONES).map(([z, Z]) => {
     const n = z === "blocked" ? (counts.blockedTasks ?? 0) : counts[z] ?? 0;
     const hot = dropZone === z;
-    // never under the chips panel / counts bar at the top when the picture is cropped
-    const x = Math.round(G.ox + Z.sign[0] * G.iw), y = Math.max(Math.round(G.oy + Z.sign[1] * G.ih), T.sp.lg + 70);
+    const { x, y } = signPos(G, Z);
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 90).top(y - 11).w(180).justify_center()
       .child(h_flex().h(22).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(hot ? alpha(Z.color, "ee") : "#0d1410d0")
         .border_1().border_color(hot ? "#ffffff" : alpha(Z.color, "aa"))
@@ -505,17 +521,25 @@ function signs(t, G, counts, dropZone) {
         .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(String(n)))));
   });
 }
+// When the same project exists on both machines (or lives on another machine), name the machine on the filter
+// chip so "FleetCommand · Mac" and "FleetCommand · prince" are never two identical chips.
+export function chipLabel(p, named = []) {
+  const dup = arr(named).filter((q) => q?.name === p?.name).length > 1;
+  if (!dup && p?.local !== false) return p?.name ?? "";
+  const mach = machineShort(p?.local === false ? (p?.fleet ?? p?.fmMachine ?? null) : null);
+  return `${p?.name ?? ""} · ${mach}`;
+}
 function chips(t, all) {
   const projs = [];
   for (const f of all) if (!projs.some((p) => p.slug === f.p.slug)) projs.push(f.p);
   const chip = (id, label, color, n, on, go) => h_flex().id(id).flex_none().h(T.h.btnSm - 2).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
     .bg(on ? t.selected : clear).hover((s) => s.bg(t.hover)).on_mouse_down("left", stopDown).on_click((_e, cx) => { go(); cx.notify(); })
     .when(Boolean(color), (e) => e.child(div().flex_none().size(T.dot).rounded(2).bg(color)))
-    .child(div().max_w(140).truncate().text_size(T.text.xs).font_medium().text_color(on ? t.foreground : t.muted).child(label))
+    .child(div().max_w(190).truncate().text_size(T.text.xs).font_medium().text_color(on ? t.foreground : t.muted).child(label))
     .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
   const named = projs.filter((p) => !p.loose), loose = projs.filter((p) => p.loose);
   const items = [chip("mp-map-f-all", "All", null, all.length, !S.filter, () => { S.filter = null; })]
-    .concat(named.map((p) => chip(`mp-map-f-${p.slug}`, p.name, p.color ?? colorFor(`project:${p.name}`), all.filter((f) => f.p.slug === p.slug).length, S.filter === p.slug, () => { S.filter = S.filter === p.slug ? null : p.slug; })));
+    .concat(named.map((p) => chip(`mp-map-f-${p.slug}`, chipLabel(p, named), p.color ?? colorFor(`project:${p.name}`), all.filter((f) => f.p.slug === p.slug).length, S.filter === p.slug, () => { S.filter = S.filter === p.slug ? null : p.slug; })));
   if (loose.length) items.push(chip("mp-map-f-loose", "Loose", "#5f7f76", all.filter((f) => f.p.loose).length, S.filter === "__loose", () => { S.filter = S.filter === "__loose" ? null : "__loose"; }));
   return panel(t).id("mp-map-chips").absolute().top(T.sp.lg).left(T.sp.lg).max_w(Math.max(240, (S.W || 900) - 420)).p(T.sp.xs).gap(T.sp.xxs).flex_wrap()
     .on_mouse_down("left", stopDown).children(items);
@@ -551,7 +575,7 @@ function syncStrip(t, past) {
       .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(`tasks ${hms(fmDataAt())}`)))
     .child(h_flex().id("mp-map-past").h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg("#0d1410d0").cursor_pointer()
       .tooltip(`Ships whose work is finished and landed and whose terminal is gone leave the map after ${days < 0 ? "never" : `${days} day${days === 1 ? "" : "s"}`}. Click for the list.`)
-      .on_click((_e, cx) => { S.pastOpen = !S.pastOpen; cx.notify(); })
+      .on_click((_e, cx) => { S.pastOpen = !S.pastOpen; if (S.pastOpen) { S.moreOpen = null; S.assimSel = null; } cx.notify(); })
       .child(div().text_size(T.text.micro).text_color("#ffffff").child(`Past ships ${past.length}`)))
     .when(Boolean(S.pastOpen), (e) => e);
 }
@@ -653,7 +677,7 @@ function moreObjects(t, G) {
   return Object.entries(S.more ?? {}).map(([z, m]) => {
     const x = Math.round(G.ox + m.u * G.iw), y = Math.round(G.oy + m.v * G.ih);
     return v_flex().id(`mp-map-more-${z}`).absolute().left(x - Math.round(m.lw / 2)).top(y - G.gh).w(m.lw).h(G.gh + 18).items_center().justify_center().cursor_pointer()
-      .on_mouse_down("left", stopDown).on_click((_e, cx) => { S.moreOpen = S.moreOpen === z ? null : z; cx.notify(); })
+      .on_mouse_down("left", stopDown).on_click((_e, cx) => { S.moreOpen = S.moreOpen === z ? null : z; if (S.moreOpen) { S.pastOpen = false; S.assimSel = null; } cx.notify(); })
       .tooltip(`${m.list.length} more ships in ${ZONES[z].place}: ${m.list.map((f) => f.a.name).join(", ")}\nClick for the list.`)
       .child(h_flex().h(26).px(T.sp.md).items_center().rounded(T.r.ctrl).bg("#0d1410e0").border_1().border_color(alpha(ZONES[z].color, "cc"))
         .child(div().text_size(T.text.sm).font_semibold().text_color("#eef3ee").child(`+${m.list.length} more`)));

@@ -70,6 +70,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   recover: [],
   hold: ["answer", "defer", "list"],
   bearings: [],
+  status: [],
   answer: [],
   watch: ["stop", "status", "supervisor", "manual-stop", "reset-restarts"],
   wake: ["ls", "hook", "deliver"],
@@ -78,6 +79,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   ship: ["launch", "ls", "show", "resume", "merge"],
   fighter: ["launch", "accept", "ls", "reservations"],
   fleet: ["ls", "home", "root", "move-home", "leftovers"],
+  consolidate: [],
   topology: [],
   migrate: [],
   pr: ["create"],
@@ -107,7 +109,6 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   install: ["ui"],
   upgrade: [],
   colors: [],
-  consolidate: [],
   owner: ["wait", "set", "show"],
 };
 

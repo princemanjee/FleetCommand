@@ -489,6 +489,222 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     );
   });
 
+  it("names pages outside a spacedock fully: their tab, machine, plan and the spacedock they are about (P1.SS2.SH1.T6)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const lib = await load("lib.js");
+    mock.sharedStore.delete("mp.taskPanel");
+    expect(
+      lib.screenContext({ kind: "vm", name: "Mac-Studio", tab: "editor" }, {}),
+    ).toBe("[Screen: page vm editor · machine Mac-Studio]");
+    expect(
+      lib.screenContext(
+        { kind: "artifacts", tab: "map", plan: "FleetCommand plan" },
+        {},
+      ),
+    ).toBe("[Screen: page artifacts map · plan FleetCommand plan]");
+    expect(lib.screenContext({ kind: "decisions", slug: "alpha" }, {})).toBe(
+      "[Screen: spacedock alpha · page decisions]",
+    );
+    mock.sharedStore.set("mp.taskPanel", { slug: "alpha", id: "P1.T2" });
+    try {
+      expect(
+        lib.screenContext({ kind: "project", slug: "alpha", tab: "tasks" }, {}),
+      ).toBe("[Screen: spacedock alpha · page tasks · task P1.T2]");
+    } finally {
+      mock.sharedStore.delete("mp.taskPanel");
+    }
+  });
+
+  it("a message carries the screen it is sent from, not the one the button was pressed on (P1.SS2.SH1.T6)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const { Chat } = await load("chat.js");
+    // A First Mate named apart, so what this send logs stays out of the other tests' "fm:first-mate" conversation.
+    mock.setTerminalsList([
+      {
+        address: "t11n",
+        name: "fm-t6",
+        state: "live",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    const sent: string[][] = [];
+    mock.setHcHandler(async (args) => {
+      sent.push(args);
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    mock.sharedStore.set("mp.fleet", "all");
+    mock.sharedStore.set("mp.view", { kind: "dashboard" });
+    try {
+      const fm = {
+        address: "t11n",
+        name: "first-mate",
+        machine: null,
+        label: "First Mate",
+      };
+      (await load("lib.js")).talkToFirstMate(fm);
+      const talk = mock.sharedStore.get("mp.fmTalk") as Record<string, unknown>;
+      expect(talk.context).toBe("[Screen: page dashboard]");
+      // The owner then opens a spacedock's agent page and writes.
+      mock.sharedStore.set("mp.view", {
+        kind: "project",
+        slug: "alpha",
+        tab: "agent",
+        agent: "cmd-x",
+      });
+      let input = "";
+      const self = {
+        fmTo: { ...talk },
+        input: {
+          set_value: (v: string) => {
+            input = v;
+          },
+          value: () => input,
+        },
+        draft: "",
+        scroll: { scroll_to_item: () => {} },
+        visible: () => [],
+      };
+      let done: Promise<unknown> = Promise.resolve();
+      const cx = {
+        spawn: (f: (cx: unknown) => Promise<unknown>) => {
+          done = f({ notify() {} });
+        },
+        notify() {},
+      };
+      Chat.prototype.sendFirstMate.call(self, cx, "what is this one doing?");
+      await done;
+      const send = sent.find((a) => a[0] === "send");
+      expect(send?.[1]).toBe("t11n");
+      expect(send?.[2]).toBe(
+        "[Screen: spacedock alpha · page agent · agent cmd-x]\nwhat is this one doing?",
+      );
+      expect(self.fmTo.context).toBe(
+        "[Screen: spacedock alpha · page agent · agent cmd-x]",
+      );
+    } finally {
+      mock.resetHcHandler();
+      mock.setTerminalsList([]);
+      mock.sharedStore.delete("mp.fmTalk");
+      mock.sharedStore.set("mp.view", { kind: "dashboard" });
+    }
+  });
+
+  it("the conversation reaches the First Mate's terminal too: the pill has a terminal button (P1.SS2.SH1.T6)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const { Chat } = await load("chat.js");
+    mock.setAgentsList([
+      {
+        address: "t11n",
+        name: "first-mate",
+        space: "fleet-hq",
+        tab_name: "first-mate",
+      },
+    ]);
+    mock.runCalls.length = 0;
+    try {
+      const self = {
+        fmTo: {
+          address: "t3",
+          name: "first-mate",
+          machine: null,
+          label: "First Mate",
+        },
+      };
+      // The First Mate was restarted since the press (t3 -> t11n): its terminal as it runs now is shown.
+      expect(Chat.prototype.showFirstMateTerminal.call(self)).toBe("shown");
+      expect(mock.runCalls).toContainEqual({
+        name: "agent.focus",
+        args: { terminal: "t11n" },
+      });
+      mock.setAgentsList([]);
+      expect(Chat.prototype.showFirstMateTerminal.call(self)).toBe("none");
+      const away = {
+        fmTo: {
+          address: "mac/t2",
+          name: "first-mate",
+          machine: "mac",
+          label: "First Mate · mac",
+        },
+      };
+      expect(Chat.prototype.showFirstMateTerminal.call(away)).toBe("none");
+      const { readFileSync } = await import("node:fs");
+      const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+      expect(chat).toContain(
+        '"mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal()',
+      );
+    } finally {
+      mock.setAgentsList([]);
+    }
+  });
+
+  it("first-mate-say:<text> opens the conversation and sends from it, the owner's draft kept (P1.SS2.SH1.T6)", async () => {
+    const mock = await import("./herdr-mod-mock.ts");
+    const palette = await load("palette.js");
+    const { Chat } = await load("chat.js");
+    mock.setTerminalsList([
+      {
+        address: "t11n",
+        name: "fm-t6",
+        state: "live",
+        labels: { "fleet.role": "first-mate" },
+      },
+    ]);
+    const sent: string[][] = [];
+    mock.setHcHandler(async (args) => {
+      sent.push(args);
+      return { code: 0, stdout: "", stderr: "" };
+    });
+    mock.sharedStore.set("mp.fleet", "all");
+    mock.sharedStore.set("mp.view", { kind: "spend" });
+    try {
+      palette.runCommand("first-mate-say:which agents cost most today?");
+      await new Promise((r) => setTimeout(r, 20));
+      expect(
+        (mock.sharedStore.get("mp.fmTalk") as Record<string, unknown>).address,
+      ).toBe("t11n");
+      expect(
+        (mock.sharedStore.get("mp.fmSay") as Record<string, unknown>).text,
+      ).toBe("which agents cost most today?");
+      let input = "half-written line";
+      const self = {
+        fmTo: { ...(mock.sharedStore.get("mp.fmTalk") as object) },
+        input: {
+          set_value: (v: string) => {
+            input = v;
+          },
+          value: () => input,
+        },
+        draft: input,
+        scroll: { scroll_to_item: () => {} },
+        visible: () => [],
+      };
+      let done: Promise<unknown> = Promise.resolve();
+      const cx = {
+        spawn: (f: (cx: unknown) => Promise<unknown>) => {
+          done = f({ notify() {} });
+        },
+        notify() {},
+      };
+      Chat.prototype.sendFirstMate.call(
+        self,
+        cx,
+        "which agents cost most today?",
+        true,
+      );
+      await done;
+      expect(sent.find((a) => a[0] === "send")?.[2]).toBe(
+        "[Screen: page spend]\nwhich agents cost most today?",
+      );
+      expect(input).toBe("half-written line");
+    } finally {
+      mock.resetHcHandler();
+      mock.setTerminalsList([]);
+      mock.sharedStore.delete("mp.fmTalk");
+      mock.sharedStore.delete("mp.fmSay");
+      mock.sharedStore.set("mp.view", { kind: "dashboard" });
+    }
+  });
+
   it("asking to talk puts the First Mate in the chat with the screen attached", async () => {
     const mock = await import("./herdr-mod-mock.ts");
     const lib = await load("lib.js");

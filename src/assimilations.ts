@@ -154,7 +154,12 @@ export async function runScreenAssimilations(
           if (r.code !== 0)
             throw new Error(r.stderr.trim() || "fleetctl failed");
           const j = JSON.parse(r.stdout) as { assimilations?: Assimilation[] };
-          items.push(...(j.assimilations ?? []));
+          items.push(
+            ...(j.assimilations ?? []).map((a) => ({
+              ...a,
+              fleet: !a.fleet || a.fleet === "local" ? name : a.fleet,
+            })),
+          );
         } catch (e) {
           unreachable.push({
             fleet: name,

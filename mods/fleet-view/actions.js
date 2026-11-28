@@ -8,7 +8,7 @@ import {
   hp, toast, demo, loadProject, listProjects, loadMachines, loadSecrets, loadLocks, lockOf, liveAgent, selectProject, openVm, showCenter,
   openDashboard, startAgent, installKey, engineHas, projectSpace, TASK_EN, PRIO, leadOf, agentRemoved,
   say, openPath,
-  isEngineProject, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
+  isEngineProject, isLocalFleet, projectKind, engineRefusal, hcAddress, stopAgentTerminal, showAgentTerminal, fmRefresh,
   askFirstmateStart, reqTime, spaceTermChoices, startFirstMate,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
@@ -282,7 +282,8 @@ async function secretActions({ name }) {
       { id: "edit", title: "Edit", icon: "settings", go: () => openForm("secret-add", { edit: s }) },
       { id: "share", title: "Share with", icon: "users", sub: s.projects.length ? `${s.projects.length} project${s.projects.length === 1 ? "" : "s"}` : "not shared", children: async () => {
         const fresh = (await loadSecrets()).find((x) => x.name === name) ?? s;
-        const projects = await listProjects();
+        // Secrets belong to this machine's fleet; only local spacedocks can share them.
+        const projects = (await listProjects()).filter((p) => isLocalFleet(p?.fleet));
         return {
           title: "Share with",
           items: projects.map((p) => {
