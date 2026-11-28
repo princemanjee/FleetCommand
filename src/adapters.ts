@@ -317,10 +317,20 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     name: "antigravity",
     description: "Antigravity (agy)",
     program: "agy",
-    args: [],
+    // An unattended Commander has no one to answer agy's command approvals: its auto mode
+    // asked before `fleetctl report done` and the worker sat blocked (plan task P8.SS1.SH1.T50).
+    args: ["--dangerously-skip-permissions"],
     modelFlag: "--model",
     cheapModel: "gemini-3.8-flash-medium",
-    trustPrompts: [],
+    // agy 1.5 opens on a folder-trust menu in a folder it has not seen (every new berth); the
+    // core reports it as blocked/permission. The menu starts on "Yes, I trust this folder".
+    trustPrompts: [
+      {
+        text: "Do you trust the contents of this project",
+        keys: ["enter"],
+        select: { choice: "Yes, I trust this folder", key: "up" },
+      },
+    ],
     messageFlag: "-i",
     loginPrompts: [
       "please sign in",
@@ -552,6 +562,15 @@ export async function launchAgent(
       terminal = await client.call("terminal.get", { terminal: address });
       state = agentState(terminal);
       if (state === "idle") break;
+      // A class given its brief in the argument list (`messageFlag`) goes from its prompts
+      // straight to work on it: working is started, and waiting for idle would wait for the
+      // whole brief (plan task P8.SS1.SH1.T50: "still blocked after 60000 ms").
+      if (
+        state === "working" &&
+        cls.messageFlag !== undefined &&
+        opts.message !== undefined
+      )
+        break;
       if (state === "exited" || state === "error")
         throw new AdapterError(
           state,
