@@ -28,6 +28,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  BERTH_PUSH_EVERY_MS,
+  berthPushPass,
+  type DirtyTracker,
+} from "./berth-push.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
@@ -259,6 +264,10 @@ export interface WatchOptions {
   kernelMs?: number | null;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
+  /** How often moved `fleet/cmd/*` branches are pushed to origin and berths checked for uncommitted work (P8.SS1.SH1.T67); `null` never. Default 5 min. */
+  berthPushMs?: number | null;
+  /** How long a berth may hold uncommitted changes before its Commander is told to commit. Default 30 min. */
+  uncommittedWarnMs?: number;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
   supervisorMs?: number | null;
   /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
@@ -524,6 +533,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastVerify = 0;
   let lastMonitor = 0;
   let lastClones = 0;
+  let lastBerthPush = 0;
+  let berthPushing: Promise<void> | undefined;
+  const dirty = new Map<string, DirtyTracker>();
   let lastProviders = 0;
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
@@ -639,6 +651,42 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         } catch (e) {
           o.log?.(`clones: ${e instanceof Error ? e.message : String(e)}`);
         }
+      }
+      // Never lose work (P8.SS1.SH1.T67): every fleet/cmd/* branch that moved goes to origin,
+      // and a berth with uncommitted changes older than 30 minutes gets an inbox line to
+      // commit. Runs in the background so a slow push never stalls the ledger loop.
+      if (
+        o.berthPushMs !== null &&
+        berthPushing === undefined &&
+        Date.now() - lastBerthPush >= (o.berthPushMs ?? BERTH_PUSH_EVERY_MS)
+      ) {
+        lastBerthPush = Date.now();
+        berthPushing = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const tracker = dirty.get(s.path) ?? new Map();
+            dirty.set(s.path, tracker);
+            const r = await berthPushPass(s.path, tracker, {
+              ...(o.uncommittedWarnMs === undefined
+                ? {}
+                : { warnMs: o.uncommittedWarnMs }),
+              log: (l) => o.log?.(`${s.name}: ${l}`),
+            });
+            if (r.pushed.length > 0)
+              o.log?.(`${s.name}: pushed ${r.pushed.join(", ")} to origin`);
+            for (const t of r.warned)
+              o.log?.(`${s.name}: told ${t} to commit its uncommitted work`);
+          }
+        })()
+          .catch((e) =>
+            o.log?.(
+              `berth push: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            lastBerthPush = Date.now();
+            berthPushing = undefined;
+          });
       }
       // A provider that stops answering (the Mac or the server is off) is written down once.
       if (
@@ -764,6 +812,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   } finally {
     stop.abort();
     await core.catch(() => {});
+    await berthPushing?.catch(() => {});
     releaseWatcher(paths, token);
   }
   return { ok: true };

@@ -215,6 +215,8 @@ async function runReport(
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
+    if (r.pushWarning !== undefined)
+      err(`fleetctl report: warning: ${r.pushWarning}`);
     // Keep .fleet/status.md current, so where things are is surfaced without asking. Best
     // effort: a digest that cannot be written never fails the report.
     try {
