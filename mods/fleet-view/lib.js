@@ -2628,14 +2628,20 @@ export function showFirstMate(fm = null) {
 export function screenContext(v = view(), over = null) {
   const o = over ?? {};
   const fleet = o.fleet ?? shared("mp.fleet");
-  const project = o.project ?? (v?.kind === "project" ? v.slug : null);
+  // A page outside a spacedock can still be about one (a spacedock's Decisions: { kind: "decisions", slug }).
+  const project = o.project ?? (v?.slug ?? null);
   const tp = shared("mp.taskPanel");
   const task = o.task ?? (tp && (!v?.slug || tp.slug === v.slug) ? tp.id : null);
-  const page = v?.kind === "project" ? (v.tab ?? "overview") : (v?.kind ?? "dashboard");
+  // A spacedock's page is its tab; any other page is its kind, with its tab when it has one (Artifacts map, a
+  // machine's editor), so the line names the very view (P1.SS2.SH1.T6: every page outside a spacedock said only
+  // its kind).
+  const page = v?.kind === "project" ? (v.tab ?? "overview") : [v?.kind ?? "dashboard", v?.tab].filter(Boolean).join(" ");
   const bits = [];
   if (fleet && fleet !== "all") bits.push(`fleet ${fleet}`);
   if (project) bits.push(`spacedock ${project}`);
   bits.push(`page ${page}`);
+  if (v?.kind === "vm" && v.name) bits.push(`machine ${v.name}`);
+  if (v?.plan) bits.push(`plan ${v.plan}`);
   if (task) bits.push(`task ${task}`);
   if (v?.kind === "project" && v.agent) bits.push(`agent ${v.agent}`);
   return `[Screen: ${bits.join(" · ")}]`;
@@ -2643,9 +2649,9 @@ export function screenContext(v = view(), over = null) {
 // The message the First Mate receives: the screen line, then what the owner typed.
 export const firstMateMessage = (context, text) => `${context}
 ${text}`;
-// The header's First Mate button: open the conversation with that First Mate. The chat panel opens (the terminal is
-// one click away in the same button's tooltip row via showFirstMate) and every message it sends carries the screen
-// the button was pressed on.
+// The header's First Mate button: open the conversation with that First Mate. The chat panel opens (its terminal is
+// one click away: right-click the button, or the terminal button on the chat's pill) and every message carries the
+// screen the owner is on when it is sent; `context` here is the screen of the press, shown until the first send.
 export function talkToFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
   if (!pick) return noFirstMate();
