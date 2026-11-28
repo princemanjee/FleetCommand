@@ -11,8 +11,9 @@
 //
 // Nothing is merged or rebased: when the three mains are not in one line (any of them holds a
 // commit the others lack in both directions) it stops before changing anything and names them.
-// The other Sector is reached through herdr-core (src/sector.ts) for its name, ssh target,
-// system and checkout; git's own ssh carries the fetch. Standard library only.
+// The other Sector is reached through herdr-core (src/sector.ts) for its name, system and
+// checkout; git's own ssh carries the fetch, to the same ssh host fleetctl's other ssh calls
+// use for that Sector (sectorSshHost). Standard library only.
 
 import { spawnSync } from "node:child_process";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
@@ -25,6 +26,7 @@ import {
   execOnSector,
   listSectors,
   type SectorCommandOptions,
+  sectorSshHost,
   withClient,
 } from "./sector.ts";
 import { posixQuote } from "./verify-sectors.ts";
@@ -48,6 +50,8 @@ export interface SyncOptions extends SectorCommandOptions {
   cwd?: string;
   /** The git address of the other Sector's checkout; tests point it at a folder. */
   fetchUrl?: (target: string, path: string) => string;
+  /** The ssh config the other Sector's host is looked up in (default: ~/.ssh/config). */
+  sshConfig?: string;
   /** Runs this machine's upgrade in `root`; tests pass a fake. */
   upgradeHere?: (root: string) => StepResult;
 }
@@ -178,7 +182,10 @@ async function findRemote(
     m = connected[0];
   }
   const name = (m as { name: string }).name;
-  const target = (m as { target: string }).target;
+  const target = sectorSshHost(
+    m as { name: string; target: string },
+    ...(o.sshConfig === undefined ? [] : [o.sshConfig]),
+  );
   const program = remoteProgram(o.env ?? process.env);
   const here = await remoteRun(client, name, [
     program,
@@ -310,7 +317,13 @@ export async function runSyncCommand(
         const url = (o.fetchUrl ?? sshFetchUrl)(remote.target, remote.path);
 
         // 1-2. Fetch the other Sector's main and origin's main.
+        // BatchMode as fleetctl's other ssh calls: a key that is refused fails, never prompts.
+        const sshCommand =
+          (o.env ?? process.env).GIT_SSH_COMMAND === undefined
+            ? ["-c", "core.sshCommand=ssh -o BatchMode=yes"]
+            : [];
         git(root, [
+          ...sshCommand,
           "fetch",
           "--quiet",
           "--no-tags",
