@@ -21,7 +21,7 @@ import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
-import { checkSteps } from "../src/merge-guard.ts";
+import { checkSteps, failureOutput } from "../src/merge-guard.ts";
 import { acceptItem, addItem } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 
@@ -408,5 +408,31 @@ describe("checkSteps", () => {
       'echo "x && y"',
       "bun run b",
     ]);
+  });
+});
+
+describe("failureOutput", () => {
+  test("names the failing tests even when they sit far above the end", () => {
+    const lines = [
+      "(pass) a",
+      "(fail) pre-commit hook > refuses a commit with a type error [12ms]",
+      ...Array.from({ length: 50 }, (_, i) => `filler ${i}`),
+      "  (fail) pre-commit hook > refuses a commit with bad formatting",
+      'error: script "test" exited with code 1',
+    ];
+    const out = failureOutput(lines.join("\r\n"));
+    expect(out.startsWith("failing tests:\n")).toBe(true);
+    expect(out).toContain(
+      "(fail) pre-commit hook > refuses a commit with a type error [12ms]",
+    );
+    expect(out).toContain(
+      "(fail) pre-commit hook > refuses a commit with bad formatting",
+    );
+    expect(out).toContain('script "test" exited with code 1');
+    expect(out).not.toContain("filler 0");
+  });
+
+  test("is the last lines alone when no test failed", () => {
+    expect(failureOutput("one\ntwo\nthree", 2)).toBe("two\nthree");
   });
 });
