@@ -142,6 +142,20 @@ function tail(text: string, n: number): string {
   return lines.slice(-n).join("\n");
 }
 
+/**
+ * What a failed step printed, for the refusal: Bun's `(fail)` lines (the failing tests' names,
+ * which can sit far above the end of a long test run) first, then the last lines of the output.
+ */
+export function failureOutput(text: string, n = 30): string {
+  const fails = text
+    .split(/\r?\n/)
+    .filter((l) => /^\s*\(fail\)/.test(l))
+    .map((l) => l.trim());
+  const end = tail(text, n);
+  if (fails.length === 0) return end;
+  return `failing tests:\n${[...new Set(fails)].join("\n")}\n\n${end}`;
+}
+
 /** The folder a Task's check worktree lives in: under the repository's own `.fleet/`. */
 export function checkDir(root: string, task: string): string {
   return join(root, ".fleet", "merge-check", task);
@@ -233,7 +247,7 @@ export function runRepoCheck(
           ok: false,
           step,
           code: r.status ?? 1,
-          output: tail(`${r.stdout ?? ""}\n${r.stderr ?? ""}`, 30),
+          output: failureOutput(`${r.stdout ?? ""}\n${r.stderr ?? ""}`),
         };
     }
     return { ran: true, ok: true, steps };
