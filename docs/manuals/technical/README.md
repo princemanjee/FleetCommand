@@ -106,7 +106,7 @@ sequenceDiagram
   participant H as hc connect (child process)
   participant C as herdr-core
   F->>H: start child process
-  F->>H: {"method":"hello"} (one JSON line)
+  F->>H: hello, one JSON line
   H->>C: forward
   C-->>H: generation 1
   H-->>F: result
@@ -181,7 +181,7 @@ sequenceDiagram
   participant S as Board tab (boardview.js)
   participant F as fleetctl
   participant P as .fleet/ledger/plan.json
-  S->>F: fleetctl board --json --root <folder>
+  S->>F: fleetctl board --json --root FOLDER
   F->>P: read plan, ledger, reservations
   F-->>S: JSON
   S->>S: draw cards
@@ -478,13 +478,13 @@ sequenceDiagram
   participant A as Admiral
   participant C as Captain
   participant M as Commander
-  O->>F: fleetctl orchestrator order <fleet> <line>
-  F->>M: fleetctl inbox send <task> <line>
+  O->>F: fleetctl orchestrator order FLEET LINE
+  F->>M: fleetctl inbox send TASK LINE
   M->>M: work in berth
-  M->>F: fleetctl report done <line> (ledger, watcher wakes)
-  C->>A: fleetctl captain send <ship> <line> --to admiral
-  A->>F: fleetctl admiral send <planet> <line> --to first-mate
-  F->>O: fleetctl orchestrator report <line>
+  M->>F: fleetctl report done LINE (ledger, watcher wakes)
+  C->>A: fleetctl captain send SHIP LINE --to admiral
+  A->>F: fleetctl admiral send PLANET LINE --to first-mate
+  F->>O: fleetctl orchestrator report LINE
 ```
 
 The Orchestrator runs on whichever machine starts it first. A second start elsewhere is refused while it runs.
