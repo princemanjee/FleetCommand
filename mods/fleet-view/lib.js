@@ -151,7 +151,7 @@ export function execFleetctl(args, options) {
 async function execFleetctlNow(args, options) {
   const read = primeFleetctl();
   const known = Boolean(FB.read);
-  const run1 = () => exec(fleetctlBin(), fleetctlArgv(args), options);
+  const run1 = () => runHere(fleetctlBin(), fleetctlArgv(args), options);
   try {
     let r;
     try { r = await run1(); } catch (e) {
@@ -166,6 +166,41 @@ async function execFleetctlNow(args, options) {
     noteFleetctl(e);
     throw e;
   }
+}
+// P1.SS2.SH1.T10: macOS keeps ~/Documents, ~/Desktop and ~/Downloads from the Herdr window and from every program
+// it starts ("Operation not permitted"), and every Mac spacedock lives under ~/Documents: each local spacedock showed
+// empty (its chat "No messages yet", wipEout 0 tasks). herdr-core may read them, so on a Mac this computer's fleetctl
+// calls run through it (`hc exec`, which passes the output and exit code through) and a file in those folders is read
+// through it (`hc file read`). A call with standard input (a secret) still starts here: the core's exec takes no input
+// from a mod, a secret never goes into a file or an argument, and secrets live in the fleet home, which is not kept.
+export const throughCore = (h = home()) => hostOs(h) === "macos";
+const KEPT = /^\/Users\/[^/]+\/(Documents|Desktop|Downloads)(\/|$)/;
+export const keptFolder = (path, h = home()) => throughCore(h) && KEPT.test(slash(path));
+// hc exec's argument list: its time limit is in whole seconds, at most 600.
+export function coreExecArgs(command, args = [], options = {}) {
+  const secs = Math.min(600, Math.max(1, Math.ceil((Number(options?.timeout) || 60000) / 1000)));
+  return ["exec", "--timeout", String(secs), ...(options?.cwd ? ["--cwd", String(options.cwd)] : []), "--", String(command), ...args.map(String)];
+}
+const coreError = (r) => { try { return JSON.parse(r.stdout || r.stderr || "{}")?.error ?? null; } catch { return null; } };
+// Runs one program through herdr-core. A program that cannot start, or runs past its limit, throws as exec does.
+export async function coreExec(command, args = [], options = {}) {
+  const argv = coreExecArgs(command, args, options);
+  const r = await hc(argv);
+  if (r.code === 124 && /\[hc\] timed out/.test(r.stderr ?? "")) throw new Error(`${command} took longer than ${argv[2]} s and was stopped`);
+  const e = r.code !== 0 ? coreError(r) : null;
+  if (e?.kind === "spawn_failed") throw new Error(e.message || `cannot start ${command}`);
+  return r;
+}
+function runHere(command, args, options) {
+  if (options?.stdin !== undefined || options?.on || !throughCore()) return exec(command, args, options);
+  return coreExec(command, args, options);
+}
+// A file in a kept folder, read through herdr-core: its text, or null when there is no such file.
+export async function readKept(path) {
+  const r = await hc(["file", "read", String(path)]);
+  if (r.code === 0) return r.stdout ?? "";
+  if (coreError(r)?.kind === "not_found") return null;
+  throw new Error(coreError(r)?.message || r.stderr || `could not read ${path}`);
 }
 // The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
 // FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
@@ -939,6 +974,7 @@ const parse = (text, fallback) => {
 // readTextFile reads at most 1 MiB: a bigger file (or one near that size) is read again with fs.
 // The engine keeps the files it writes below that (compact tasks.json, trimmed events.jsonl); this is the safety net.
 export async function readBig(path) {
+  if (keptFolder(path)) return readKept(path).catch(() => null);
   const t = await readTextFile(path).catch(() => undefined);
   if (t === null) return null;
   // Complete when short, or when it ends like a whole file (jsonl ends with "\n", JSON with } or ]).
