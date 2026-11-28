@@ -36,7 +36,7 @@ import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
-import { agentsTab, agentsSummary, agentFacts } from "./agentsview.js";
+import { agentsTab, agentsSummary, agentFacts, agentMachineAccess } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
@@ -467,26 +467,28 @@ export class Workspace {
     const m = this.machines.find((x) => x.name === n);
     const st = stats[n]; const [label, color] = vmHealth(st);
     const W = this.layoutW();
-    const nameW = W > 1100 ? 220 : 170;
+    const cw = this.contentW();
+    const compact = cw < 680;
+    const nameW = W > 1100 ? 220 : compact ? 132 : 170;
     const showSpark = full && W > 1180, showWho = full && W > 1000;
     const who = p.agents.filter((a) => !(a.machines ?? []).length || a.machines.includes(n)).map((a) => a.name);
-    const stat = (lbl, v) => h_flex().flex_1().min_w(0).gap(8).items_center()
-      .child(div().flex_none().w(30).text_size(T.text.xs).text_color(t.dim).child(lbl))
-      .child(div().flex_1().min_w(24).child(meter(t, v, null, 5)))
-      .child(div().flex_none().w(36).text_size(T.text.xs).text_color(t.muted).text_right().child(pct(v)));
+    const stat = (lbl, v) => h_flex().flex_1().min_w(0).gap(compact ? 4 : 8).items_center()
+      .child(div().flex_none().w(compact ? 28 : 30).text_size(T.text.xs).text_color(t.dim).child(lbl))
+      .child(div().flex_1().min_w(compact ? 14 : 24).child(meter(t, v, null, 5)))
+      .child(div().flex_none().w(compact ? 32 : 36).text_size(T.text.xs).text_color(t.muted).text_right().child(pct(v)));
     const rm = `mp-pm-rm-${n}`;
     // The machine a spacedock lives on: this machine for this fleet's spacedocks, the Sector for another fleet's.
     const lives = !p.herdr && !p.fm && (isLocalFleet(p.fleet) ? Boolean(m?.here) : p.fleet === n);
     const attached = p.herdr || p.machines.includes(n);
     const sub = st && !st.ok ? label : [m?.here ? "this machine · you are here" : "", lives ? `${p.name} lives here` : "", st?.os || m?.os || m?.host || ""].filter(Boolean).join(" · ");
-    return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(12).items_center().border_t_1().border_color(t.border).cursor_pointer()
+    return h_flex().id(`mp-vm-row-${n}`).h(T.h.rowTall).px(12).gap(compact ? 8 : 12).items_center().border_t_1().border_color(t.border).cursor_pointer()
       .hover((s) => s.bg(t.hover)).on_click(() => openVm(n))
       .child(div().relative().flex_none().child(tile(n, { kind: "vm", size: 22, radius: 6 }))
         .child(div().absolute().right(-2).bottom(-2).size(8).rounded_full().bg(color).border_2().border_color(t.surface)))
       .child(v_flex().w(nameW).flex_none().min_w(0)
         .child(div().text_size(T.text.sm).font_medium().truncate().child(n))
         .child(div().text_size(T.text.xs).line_height(`${T.lh.xs}px`).text_color(st && !st.ok ? BAD : t.muted).truncate().child(sub)))
-      .child(h_flex().flex_1().min_w(0).gap(16).child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
+      .child(h_flex().flex_1().min_w(0).gap(compact ? 8 : 16).overflow_hidden().child(stat("CPU", st?.cpu)).child(stat("RAM", st?.ram)).child(stat("Disk", st?.disk)))
       .when(showSpark, (el) => el.child(spark(`pm-${n}`, (st?.cpuHistory ?? []).slice(-30), t.accent, 80, 26)))
       .when(showWho, (el) => el.child(h_flex().id(`mp-pm-who-${n}`).w(96).flex_none().gap(6).items_center()
         .tooltip(who.length ? who.join(", ") : "No agents have access")
@@ -537,11 +539,10 @@ export class Workspace {
     const ref = p.loose ? { kind: "loose", slug: p.slug, label: name } : { kind: "agent", slug: p.slug, name };
     // Editable access state (kept while the page is open; saved on every change). Loose agents: every machine
     // is listed; switching one on attaches it to the agent's own project.
-    if (this.accessFor !== `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}`) {
-      this.accessFor = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}`;
-      const all = !(a.machines ?? []).length;
-      const names = p.loose ? this.machines.map((m) => m.name) : p.machines;
-      this.agentAccess = Object.fromEntries(names.map((m) => [m, { on: p.machines.includes(m) && (all || a.machines.includes(m)), sudo: (a.sudo ?? []).includes(m) }]));
+    const accessKey = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}/${this.machines.map((m) => m.name).join(",")}/${live?.machine ?? ""}`;
+    if (this.accessFor !== accessKey) {
+      this.accessFor = accessKey;
+      this.agentAccess = agentMachineAccess(p, a, live, this.machines);
     }
     const saveAccess = (cx) => {
       if (!isEngineProject(p)) { toast("Machine access: not available here", engineRefusal(p, p.name), "info"); return; }

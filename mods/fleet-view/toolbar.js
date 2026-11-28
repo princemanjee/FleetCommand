@@ -195,14 +195,13 @@ export class Lights {
           .on_click((_e, cx) => userToggleLeft(cx)).tooltip("Expand sidebar  Ctrl+Shift+B")
           .child(image(icon("logo")).size(28)));
     }
-    return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.md).items_center().on_size_change(measure("lights"))
+    return h_flex().id("mp-lights").size_full().pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center().overflow_hidden().on_size_change(measure("lights"))
       .on_hover((h, cx) => { this.hover = h; cx.notify(); })
       .when(!isLcarsFrameOn(), (el) => el.child(windowDots(t, this.hover, "mp-l")))
-      .child(h_flex().gap(T.sp.sm).items_center()
-        .child(image(icon("logo")).size(26))
-        .child(div().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Starfleet Command")))
-      .child(div().flex_1())
-      .child(h_flex().id("mp-tutorial").h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
+      .child(h_flex().flex_1().min_w(0).gap(T.sp.sm).items_center().overflow_hidden()
+        .child(image(icon("logo")).flex_none().size(24))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.base).font_semibold().text_color(t.foreground).child("Starfleet Command")))
+      .child(h_flex().id("mp-tutorial").flex_none().h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
         .text_size(T.text.xs).text_color(t.dim).hover((s) => s.text_color(t.foreground).border_color(t.accent))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click(() => import("./tour.js").then((m) => m.startTour())).tooltip("Take a short guided tour (demo data)")
@@ -377,7 +376,7 @@ export class Header {
       .when(Boolean(status), (el) => el.child(div().w(T.sp.xs)).child(status));
     const reveal = (sec) => () => setShared("mp.focus", { to: "sidebar", reveal: sec, at: Date.now() });
     const act = (id, ic, tip, onClick, opts) => iconButton(t, id, ic, onClick, tip, { size: 26, ...(opts ?? {}) });
-    const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines", settings: "Settings" }[v.tab] ?? String(v.tab ?? "Overview"));
+    const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines", settings: "Settings", metrics: "Metrics" }[v.tab] ?? String(v.tab ?? "Overview"));
     const agentPill = (la) => (la ? pill(t, { working: "Working", blocked: "Waiting for you", done: "Finished", idle: "Idle" }[la.status] ?? la.status, la.status === "working" ? OK : la.status === "blocked" ? WARN : "#9aa3ad") : pill(t, "Stopped", "#9aa3ad"));
 
     if (v.kind === "project") {
@@ -439,7 +438,7 @@ export class Header {
       const actions = m ? h_flex().gap(T.sp.xs).items_center()
         .child(act("mp-h-vssh", "terminal", "Open editor + terminal  (Alt+2)", () => pickTab("editor")))
         .when(engineHas("vm", "set"), (el) => el.child(act("mp-h-vedit", "pencil", "Edit machine", () => openForm("vm-edit", { machine: m.name, host: m.host, user: m.user, port: String(m.port ?? 22), desc: m.desc ?? "" }))))
-        .when(engineHas("vm", "rm"), (el) => el.child(sure
+        .when(!m.here && engineHas("vm", "rm"), (el) => el.child(sure
           ? button(t, "mp-h-vrm-sure", "Delete?", (_e, cx) => {
             this.confirmRemove = null;
             cx.spawn(async () => {
