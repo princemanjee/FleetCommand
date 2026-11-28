@@ -93,3 +93,13 @@ OpenCode 2.4.1 on the Mac (driven from the PC's core in a terminal on the Mac, n
 ## Gemini CLI (plan task P8.SS1.SH1.T50)
 
 `FLEET_PROOF_CLASS=gemini bun test --timeout 600000 test/class-dispatch-proof.test.ts` on Windows, Gemini CLI 0.56.0: the first run failed before the program started ("gemini.CMD is a batch file: it can't take an argument with a line break"; fixed by starting the program the npm shim runs). The run after the fix ends in 5 s with kind `blocked`: "gemini is not signed in (its screen asks for a login)". The screen says why: "Failed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products". Not proven: a Gemini Commander taking a brief, which needs a Gemini API key or Vertex AI. The Mac has `/usr/local/bin/gemini`; not run there.
+
+## Perplexity in Chrome (plan task P8.SS1.SH1.T50): not a Ship Class yet
+
+What was looked for: a program that takes a brief and works in a berth (runs commands, edits files, reports).
+
+- On the PC: `%LOCALAPPDATA%\Perplexity` holds Comet's `User Data`, `browser-use.json` (`{"kind":"off"}`) and `NativeMessagingHosts\comet-native-host.exe` with `com.perplexity.comet.json`, the native-messaging host that the Perplexity extensions for Chrome talk to. No Comet program was found. On the Mac: `/Applications/Perplexity.app`. Neither machine has a `perplexity`, `pplx` or `comet` command.
+- Comet and the Perplexity extension for Chrome have no command line and no public API. Their agent clicks and types in the owner's signed-in browser and cannot run a command in a berth.
+- Perplexity's API is OpenAI-compatible (base address `https://api.perplexity.ai/v1`; `/v1/responses` is an alias for its Agent API). It could be a provider behind OpenCode, the way oMLX is (`OPENCODE_CONFIG_CONTENT`). Whether its models can call tools well enough to work as a Commander is unproven. The secret store holds no Perplexity key.
+
+The owner was asked to decide (`perplexity-class`): a Perplexity API key and an OpenCode-on-Perplexity route (recommended), driving perplexity.ai or Comet in Chrome as a research-only helper, or no Perplexity class for now.
