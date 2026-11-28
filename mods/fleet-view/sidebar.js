@@ -68,20 +68,36 @@ const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "A
 // Activity bar: one mode per icon (toolbar.js MODES). Keys: keys.json commands.
 export const ACTIVITY = [
   { id: "tasks-page", icon: "check-square", div: "div-operations", label: "Tasks", cmd: "tasks-page" },
-  { id: "dash", icon: "activity", div: "div-medical", label: "Dashboard", cmd: "dashboard" },
+  { id: "dash", icon: "activity", div: "div-medical", tint: "blue", label: "Dashboard", cmd: "dashboard" },
   { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
-  { id: "vms", icon: "server", div: "div-engineering", label: "Machines", cmd: "explorer-machines" },
-  { id: "agents", icon: "bot", div: "div-command", label: "Agents", cmd: "explorer-agents" },
-  { id: "mailbox", icon: "inbox", div: "div-communications", label: "Mailbox", cmd: "mailbox" },
-  { id: "clipboard", icon: "paperclip", div: "div-science", label: "Clipboard", cmd: "clipboard", g: "G C" },
+  { id: "vms", icon: "server", div: "div-engineering", tint: "yellow", label: "Machines", cmd: "explorer-machines" },
+  { id: "agents", icon: "bot", div: "div-command", tint: "gold", label: "Agents", cmd: "explorer-agents" },
+  { id: "mailbox", icon: "inbox", div: "div-communications", tint: "green", label: "Mailbox", cmd: "mailbox" },
+  { id: "clipboard", icon: "paperclip", div: "div-science", tint: "blue", label: "Clipboard", cmd: "clipboard", g: "G C" },
   { id: "artifacts", icon: "file-text", label: "Artifacts", cmd: "artifacts" },
   { id: "decisions", icon: "alert", label: "Decisions", cmd: "decisions" },
   { id: "shipslog", icon: "messages", img: "ships-log.png", label: "Ship's Log", cmd: "shipslog" },
-  { id: "tokens", icon: "key", div: "div-security", label: "Tokens & Access", cmd: "tokens" },
+  { id: "tokens", icon: "key", div: "div-security", tint: "red", label: "Tokens & Access", cmd: "tokens" },
   { id: "map", icon: "map", img: "map-emblem.png", label: "Agent map", cmd: "map" },
   { id: "topology", icon: "layers", label: "Fleet topology", cmd: "topology" },
   { id: "settings", icon: "settings", label: "Settings", cmd: "settings", bottom: true },
 ];
+// Owner 2026-11-27: some rail icons keep their own colour, lit or not; one shade for a dark bar, one for a light bar.
+export const RAIL_TINTS = {
+  blue: { dark: "#60a5fa", light: "#2563eb" },
+  gold: { dark: "#f0b429", light: "#b7791f" },
+  red: { dark: "#f87171", light: "#dc2626" },
+  green: { dark: "#4ade80", light: "#16a34a" },
+  yellow: { dark: "#facc15", light: "#a68a00" },
+};
+// A bar colour is light when its luminance is over half ("#rrggbb" or "#rrggbbaa"; anything else counts as dark).
+export const lightBar = (c) => {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(c ?? ""));
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 127.5;
+};
+export const railTint = (a, bar) => (a.tint ? RAIL_TINTS[a.tint]?.[lightBar(bar) ? "light" : "dark"] ?? null : null);
 const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", shift: "Shift", alt: "Alt", "`": "`" }[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)))).join("+");
 export function keyOf(cmd) {
   try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
@@ -517,8 +533,8 @@ export class Sidebar {
         .child(div().absolute().left(0).top(T.sp.md).bottom(T.sp.md).w(2).rounded_full().bg(active ? t.accent : clear))
         .child(h_flex().size(a.img || a.div ? 38 : 32).rounded(T.r.ctrl).items_center().justify_center().border_1().border_color(kb ? t.accent : clear)
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
-          // A colour picture keeps its own colours; the division icons and plain icons take the bar's colour.
-          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.div ?? a.icon, alert ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
+          // A colour picture keeps its own colours; a tinted icon its tint; the other division and plain icons the bar's colour.
+          .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.div ?? a.icon, alert ?? railTint(a, t.chrome) ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
         .when(Boolean(alert) && dec.n > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, dec.n)))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
