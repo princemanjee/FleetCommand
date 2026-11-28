@@ -1750,6 +1750,14 @@ export function withTerminals(agentList, fleet, spacedock, own) {
   }
   return out;
 }
+// A spacedock's agents plus the live terminals the fleet-wide listing (the sidebar's) puts in it that its own
+// snapshot does not name. P1.SS2.SH1.T12: the PC's First Mate, listed in the Mac's Agents explorer, opened on
+// "first-mate is not in FleetCommand any more" and "Stopped" for a minute or two, until the PC's snapshot named it.
+export function withListed(agentList, listed) {
+  const out = arr(agentList);
+  const has = (a) => out.some((x) => (x.term && String(x.term.address) === String(a.term.address)) || x.name === a.name);
+  return [...out, ...arr(listed).filter((a) => a?.term && !terminalGone(a.term) && !has(a))];
+}
 export const LOOSE_PREFIX = "loose-";
 export const looseSlugOf = (address) => `${LOOSE_PREFIX}${String(address).replace(/[^A-Za-z0-9]+/g, "-")}`;
 // Every agent terminal in no spacedock, one loose project each (the "Loose agents" group).
@@ -2078,7 +2086,7 @@ export async function loadProject(slug) {
   const { tasks, spaceStations, ships } = view;
   const show = showRes.ok && showRes.json && typeof showRes.json === "object" ? showRes.json : null;
   const roster = agRes.ok && Array.isArray(agRes.json) ? keepAgents(agRes.json.map((a) => normalizeAgent(a, fleet)), fleet, answerAt(S)) : arr(sd.agents).filter((a) => !a.commander && !a.term);
-  const agentList = withTerminals(withCommanders(roster, fleet, sd.name), fleet, sd.name, S?.terminals);
+  const agentList = withListed(withTerminals(withCommanders(roster, fleet, sd.name), fleet, sd.name, S?.terminals), sd.agents);
   const out = {
     ...sd,
     dir: sd.path,
