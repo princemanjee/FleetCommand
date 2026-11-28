@@ -406,16 +406,18 @@ export class Chat {
     if (f.address !== this.fmTo.address) { this.fmTo = f; setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
     if (!scripted) { this.input.set_value(""); this.draft = ""; }
     const key = `fm:${f.name}`;
+    // A scripted line is sent from render (the chat's own frame shows it): cx.notify() is not allowed there.
+    const notify = () => { if (!scripted) cx.notify(); };
     // Shown at once, marked waiting; the composer is free while hc send waits for the First Mate's turn, and a resend
     // of the line still waiting is not sent twice (P1.SS2.SH1.T19).
-    if (waitingLine(key, text)) {
-      toast(`Already waiting for ${f.label}`, "That line is queued for the First Mate's turn; it was not sent again.", "info");
-      cx.notify();
+    const busy = firstMateBusy(f.address);
+    if (waitingLine(key, text, busy)) {
+      cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, "That line is queued for the First Mate's turn; it was not sent again.", "info"); cx.notify(); });
       return;
     }
-    const line = logLocalChat(key, { to: f.name, text, wait: firstMateBusy(f.address) ? "queued" : "sending" });
+    const line = logLocalChat(key, { to: f.name, text, wait: busy ? "queued" : "sending" });
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
-    cx.notify();
+    notify();
     cx.spawn(async (cx) => {
       const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
       line.wait = null;
@@ -429,6 +431,7 @@ export class Chat {
         toast(`Sent to ${f.label}`, f.context, "success");
         // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6).
         watchFirstMateReply(cx, f, f.context, (answer, cx) => {
+          line.queued = false; // it answered, so the line has been read
           logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
           if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
           cx.notify();
@@ -489,6 +492,8 @@ export class Chat {
     const direct = e.to && e.to !== "all";
     const live = mine ? null : liveAgent(p, e.from);
     const hovered = this.hoverMsg === i;
+    // A line to a First Mate: waiting, delivered (still in its queue while it works), or not delivered (P1.SS2.SH1.T19).
+    const sent = mine ? sentLineState(e, Date.now(), Boolean(e.queued) && firstMateBusy(liveFirstMate(this.fmTo)?.address)) : null;
     // A question or approval request to you; a plain statement to you ("received ...") gets no Approve / Reject / Wait (P8.SS1.SH1.T40).
     const askedMe = !mine && !e.fm && e.to === "ty" && asksSomething(e);
     // Answered already (you wrote to the asker after it, or the approval was decided): no quick answers left under it.
@@ -533,7 +538,7 @@ export class Chat {
           .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
         .child(div().text_size(T.text.xs).line_height(`${T.lh.sm}px`).whitespace_normal().text_color(t.foreground).child(e.text))
         // A line to a First Mate: waiting (queued for its turn), then delivered (P1.SS2.SH1.T19).
-        .when(mine && Boolean(sentLineState(e)), (el) => { const st = sentLineState(e); return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
+        .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
         // A question to you: answer with one click.
         .when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
