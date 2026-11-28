@@ -278,6 +278,14 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
   fleetctl captain send <sprint-id> "T1 is done" --to admiral   # the Captain's report
   fleetctl captain stop <sprint-id>
   ```
+- **The Orchestrator (one, at the top, decision D18):** the agent you talk to; it commands each fleet through that fleet's First Mate. It starts on the machine you run this on, in `<fleet home>/orchestrator/`, and is refused while another machine runs one:
+  ```sh
+  fleetctl orchestrator start
+  fleetctl orchestrator status                       # where it runs, and every fleet's First Mate
+  fleetctl orchestrator order <fleet|local> "Land P1 before P2"   # to that fleet's First Mate
+  fleetctl orchestrator report "P1 landed"           # a First Mate's line up to it
+  fleetctl orchestrator stop
+  ```
 - **Admirals (one for each Planet, decision D18):** an Admiral holds one Planet and is given only the epic's brief (its Space Stations and Ships by title and status, no Task detail). It orders its Ships' Captains and reports to the First Mate. Its terminal is `adm-<planet>`, listed under its spacedock in `fleetctl topology`:
   ```sh
   fleetctl admiral brief <planet-id>                 # print the brief it would be given

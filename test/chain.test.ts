@@ -280,6 +280,24 @@ describe("FleetView topology rows", () => {
       { ...fleet("older", false, null), first_mate: undefined },
     ]) as { kind: string; text: string; fleet?: string; note?: string }[];
     const mates = rows.filter((r) => r.text.startsWith("First Mate"));
+    // The Orchestrator heads the fleet it runs in, above that fleet's First Mate.
+    const withTop = topo.topologyRows([
+      {
+        ...fleet("local", true, "t1"),
+        orchestrator: {
+          address: "t2",
+          name: "orchestrator",
+          rank: "orchestrator",
+          state: "idle",
+          status: null,
+        },
+      },
+    ]) as { text: string }[];
+    expect(withTop.map((r) => r.text).slice(0, 3)).toEqual([
+      "local",
+      "Orchestrator orchestrator",
+      "First Mate first-mate",
+    ]);
     expect(mates.map((r) => [r.kind, r.fleet ?? null, r.note])).toEqual([
       ["agent", "local", "working"],
       ["agent", "macstudio", "working"],

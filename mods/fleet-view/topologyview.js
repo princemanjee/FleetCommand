@@ -47,6 +47,11 @@ export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
     rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
+    if (f.reachable && f.orchestrator) {
+      const o = f.orchestrator;
+      rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${o.address}`, address: o.address, fleet: f.name, color: stateColor(o.state), text: `Orchestrator ${o.name ?? o.address}`, note: o.status ?? o.state });
+    }
     // Each fleet's own First Mate (decision D18): with one on each machine, both show, one under each fleet.
     if (f.reachable && f.first_mate) {
       const m = f.first_mate;

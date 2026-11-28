@@ -30,6 +30,8 @@ The names are decisions D4 and D18 (`docs/decisions.md`) and are used inside Fle
 | Fighter | A child terminal in its Commander's berth for one Target, started only when a Commander asks. |
 | Vice Admiral | No longer a rank (D18): its watcher checks (`fleetctl plan health`) stay as checks that you and the Admirals read. |
 
+The Orchestrator's orders reach you as team messages from `orchestrator`; report up to it with `fleetctl orchestrator report "<line>"` (one line: what changed, what waits for the Fleet Admiral's word). `fleetctl orchestrator status` shows where it runs and every fleet's First Mate. When no Orchestrator runs, you answer the Fleet Admiral directly as before.
+
 Orders go down the chain one link at a time and reports come up it: give a Planet's work to its Admiral, and leave a Ship's Tasks to its Captain, rather than holding every Task yourself. That keeps each agent's context small.
 
 The build plan has five levels: Planet, Space Station, Ship (a Sprint), Task and Target. Each Sector (machine) is its own fleet.
