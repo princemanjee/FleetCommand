@@ -2,10 +2,11 @@
 // `fleetctl --fleet <sector>` against a fake core whose Sectors answer for their
 // own fleetctl; the live test asks a private core (never the default session).
 // The same command on macOS and Windows: bun test test/fleets.test.ts
+
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "bun:test";
 import { main } from "../src/cli.ts";
 import {
   extractFleetFlag,
@@ -14,6 +15,7 @@ import {
 } from "../src/fleets.ts";
 import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
+import { hcRemote } from "../src/screen-fleet.ts";
 import { getVersion } from "../src/version.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
 
@@ -298,4 +300,28 @@ process.exit(0);
       expect(Number(r.stdout.toString().trim())).toBe(300000);
     },
   );
+});
+
+describe("the screens' fleet data commands a fleet on the same release (P1.SS2.SH1.T11)", () => {
+  // The Mac was upgraded to another build than the PC; `screen fleet` refused the PC
+  // ("runs fleetctl 0.1.0 (2fc6c4f …), this is 0.1.0 (e8b0c4c …)") while `--fleet` commanded it,
+  // so the window listed none of the PC's spacedocks.
+  test("another build of the same release answers; another release is refused", async () => {
+    const release = V.split(" ")[0] as string;
+    const c = core([
+      { name: "pc", version: `${release} (abc1234 2026-11-20)`, stdout: "[]" },
+      { name: "old", version: "0.0.1", stdout: "[]" },
+    ]);
+    const remote = hcRemote({ connect: c.connect, version: V });
+    try {
+      const ok = await remote.run("pc", ["spacedock", "ls", "--json"]);
+      expect(ok.code).toBe(0);
+      expect(ok.stdout).toBe("[]");
+      const old = await remote.run("old", ["spacedock", "ls", "--json"]);
+      expect(old.code).toBe(1);
+      expect(old.stderr).toContain("refusing to command");
+    } finally {
+      remote.close();
+    }
+  });
 });
