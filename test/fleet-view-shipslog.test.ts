@@ -192,14 +192,28 @@ describe("fleet-view: the Ship's Log fits the window (task P8.SS1.SH1.T36)", () 
     expect(sl).toContain('scrollY("mp-sl-tree"');
     expect(sl).toContain('scrollY("mp-sl-lines"');
     expect(sl).toContain("track_scroll(S.scroll)");
-    // The reply row is after the scrolling lines, not inside them.
-    expect(sl.indexOf('id("mp-sl-in")')).toBeGreaterThan(
+    // The reply row is above the scrolling lines, not inside them (newest first, P1.SS2.SH1.T11).
+    expect(sl.indexOf('id("mp-sl-in")')).toBeLessThan(
       sl.indexOf('scrollY("mp-sl-lines"'),
     );
-    // Scrolled to the newest line from a timer, never during render.
+    // Scrolled to the newest line, the first, from a timer, never during render.
     expect(sl).toMatch(
-      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(last\)/,
+      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(0\)/,
     );
+  });
+});
+
+describe("fleet-view: the Ship's Log shows the newest line first (P1.SS2.SH1.T11)", () => {
+  it("reverses the conversation it draws", () => {
+    const sl = src("shipslog.js");
+    const col = sl.slice(
+      sl.indexOf("function conversationColumn"),
+      sl.indexOf("export function shipslogView"),
+    );
+    expect(col).toContain(
+      "conversation(S.log, S.selected).slice(-SHOW).reverse()",
+    );
+    expect(col).toContain("newest first");
   });
 });
 

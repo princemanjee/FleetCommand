@@ -34,6 +34,18 @@ export const SECTOR_USAGE =
   "Usage: fleetctl sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json]";
 
 /** This machine, the one fleetctl runs on: the core's machine list (`sector ls`) never holds it. */
+/**
+ * Another machine's output, written whole before fleetctl exits. `process.stdout.write` into a pipe is
+ * asynchronous in Bun and `process.exit` dropped what had not gone out: the PC's 172 KB `shipslog --json`
+ * reached the Ship's Log as 131072 bytes of broken JSON (P1.SS2.SH1.T11). `Bun.write` returns once it is written.
+ */
+export async function writeStdout(bytes: Uint8Array): Promise<void> {
+  if (bytes.length > 0) await Bun.write(Bun.stdout, bytes);
+}
+export async function writeStderr(bytes: Uint8Array): Promise<void> {
+  if (bytes.length > 0) await Bun.write(Bun.stderr, bytes);
+}
+
 export interface HereMachine {
   /** This fleet's name for it (the fleet settings' name), else its host name. */
   name: string;
@@ -214,8 +226,8 @@ export interface SectorCommandOptions {
   out: (line: string) => void;
   err: (line: string) => void;
   /** Raw output for `exec`: the program's own bytes. Default: process.stdout. */
-  writeOut?: (bytes: Uint8Array) => void;
-  writeErr?: (bytes: Uint8Array) => void;
+  writeOut?: (bytes: Uint8Array) => unknown;
+  writeErr?: (bytes: Uint8Array) => unknown;
   /** The fleet home `sector here` reads this machine's name from (default: the fleet home). */
   fleetHome?: string;
   /** How to reach the core; tests pass a fake. Default: connectHc. */
@@ -502,8 +514,8 @@ export async function runExecCommand(
       const r = line
         ? await execLineOnSector(client, argv.join(" "), opts)
         : await execOnSector(client, argv, opts);
-      (o.writeOut ?? ((b) => void process.stdout.write(b)))(r.stdout);
-      (o.writeErr ?? ((b) => void process.stderr.write(b)))(r.stderr);
+      await (o.writeOut ?? writeStdout)(r.stdout);
+      await (o.writeErr ?? writeStderr)(r.stderr);
       if (r.timedOut) {
         o.err(`exec on ${on} timed out after ${r.ms} ms`);
         return 124;
