@@ -119,6 +119,12 @@ export interface ShipClass {
    * the message is sent to the terminal once the agent is idle.
    */
   messageFlag?: string;
+  /**
+   * The program works the brief and ends (OpenCode's `run`): it reports no status to the core,
+   * so it counts as launched once it has run RUN_SETTLE_MS without ending, or ended with exit
+   * code 0 (the brief already done). It takes no message after the brief.
+   */
+  runsToEnd?: boolean;
   /** Screen text that means the program is not signed in: the launch is blocked, never retried or moved to another class. */
   loginPrompts?: string[];
   /** Report a program that is not on PATH as a blocker, before anything is started. */
@@ -342,6 +348,26 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "Antigravity",
   },
+  {
+    // OpenCode (plan task P8.SS1.SH1.T50), as `opencode run`: the brief is the last argument,
+    // the program works it and ends. Its interactive screen in 2.4 has no model flag and keeps
+    // the model last picked by hand whatever the settings say; `run` takes `--model`. With
+    // `--standalone` it runs a private server that reads the settings this launch passes (a
+    // local route's provider), not the background service's. `--auto` approves the tools
+    // (fleetctl report, git, bun) an unattended Commander runs. Needs OpenCode 2.x.
+    name: "opencode",
+    description: "OpenCode",
+    program: "opencode",
+    args: ["run", "--standalone", "--auto"],
+    modelFlag: "--model",
+    cheapModel: "opencode/big-pickle",
+    trustPrompts: [],
+    messageFlag: "",
+    runsToEnd: true,
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "OpenCode",
+  },
 ];
 
 export class AdapterError extends HcError {
@@ -384,8 +410,11 @@ export function buildArgv(
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
     ...(opts.extraArgs ?? []),
+    // An empty flag puts the brief in as the last argument by itself (`opencode run <brief>`).
     ...(cls.messageFlag !== undefined && opts.message !== undefined
-      ? [cls.messageFlag, opts.message]
+      ? cls.messageFlag === ""
+        ? [opts.message]
+        : [cls.messageFlag, opts.message]
       : []),
   ];
 }
@@ -444,7 +473,7 @@ export interface Launched {
   /** The terminal as the core reported it when the agent became idle. */
   terminal: Terminal;
   /** Whether the first message was sent, and whether the agent started on it. */
-  message?: { started: boolean | null };
+  message?: { started: boolean | null; resubmitted?: true };
   /** Trust prompts that were answered while starting. */
   answered: string[];
 }
@@ -459,6 +488,9 @@ const KEY_GAP_MS = 400;
  * program (exit code 1).
  */
 export const PROMPT_SETTLE_MS = 400;
+
+/** How long a `runsToEnd` program must run without ending before it counts as launched, in ms. */
+export const RUN_SETTLE_MS = 3000;
 
 /** How many times a prompt's selection is moved and checked before the launch gives up. */
 const SELECT_ATTEMPTS = 8;
@@ -557,11 +589,18 @@ export async function launchAgent(
   const asked = new Set<string>();
   let terminal: Terminal | undefined;
   let state: AgentState = "starting";
+  const started = now();
   try {
     for (;;) {
       terminal = await client.call("terminal.get", { terminal: address });
       state = agentState(terminal);
       if (state === "idle") break;
+      // A program that works the brief and ends reports no status: still running after the
+      // settle time, or ended cleanly, is launched.
+      if (cls.runsToEnd) {
+        if (state === "exited" && terminal.exit_code === 0) break;
+        if (state !== "exited" && now() - started >= RUN_SETTLE_MS) break;
+      }
       // A class given its brief in the argument list (`messageFlag`) goes from its prompts
       // straight to work on it: working is started, and waiting for idle would wait for the
       // whole brief (plan task P8.SS1.SH1.T50: "still blocked after 60000 ms").
@@ -629,10 +668,37 @@ export async function launchAgent(
     launched.message = { started: true };
   else if (opts.message !== undefined) {
     const sent = await ops.send(address, opts.message);
-    launched.message = { started: sent.started ?? null };
+    let started = sent.started ?? null;
+    // Codex 0.172 on Windows shows a long brief as "[Pasted Content N chars]" and the Enter
+    // after the paste did not submit it: the Commander sat idle with its brief unsent (plan
+    // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would.
+    if (started !== true) {
+      const working = async (): Promise<boolean> => {
+        for (let i = 0; i < SUBMIT_CHECKS; i++) {
+          await sleep(SUBMIT_CHECK_MS);
+          const t = await client.call("terminal.get", { terminal: address });
+          if (agentState(t) !== "idle") return true;
+        }
+        return false;
+      };
+      if (await working()) started = true;
+      else {
+        await ops.keys(address, ["enter"]);
+        if (await working()) {
+          started = true;
+          launched.message = { started, resubmitted: true };
+          return launched;
+        }
+      }
+    }
+    launched.message = { started };
   }
   return launched;
 }
+
+/** After a first message that started no turn: how often and how many times to look for one. */
+const SUBMIT_CHECK_MS = 1000;
+const SUBMIT_CHECKS = 5;
 
 /**
  * End the agent's program and remove its terminal, and the tunnel it was given

@@ -28,6 +28,9 @@ import {
   type LocalRoute,
   launchLocalAgent,
   openTunnel,
+  opencodeRouteConfig,
+  LOCAL_ROUTES,
+  type LocalRouteLaunch,
   parseServer,
   readRouteSettings,
   ROUTE_LABEL,
@@ -93,6 +96,8 @@ function fakeCore(
       if (method === "terminal.get")
         return terminals.get(params.terminal) as Terminal;
       if (method === "terminal.read") return { text: "" };
+      if (method === "terminal.list")
+        return { terminals: [...terminals.values()], hidden_finished: 0 };
       if (method === "terminal.send") return { started: true, turn: 0 };
       if (method === "terminal.kill") {
         const t = terminals.get(params.terminal) as Terminal;
@@ -115,6 +120,7 @@ const quick = {
   now: (() => 0) as () => number,
   freePort: async () => 54321,
   accepts: async () => true,
+  sshAlias: () => false,
 };
 
 let dir: string;
@@ -456,6 +462,131 @@ describe("launching with the server on another Sector", () => {
         { ...quick, accepts: async () => false },
       ),
     ).rejects.toThrow(/without a password/);
+  });
+});
+
+describe("Codex on a local route on Windows (plan task P8.SS1.SH1.T50)", () => {
+  test("runs without its sandbox and approvals on Windows only", () => {
+    const pointed = (platform: string) =>
+      (LOCAL_ROUTES.codex as LocalRouteLaunch)({
+        baseUrl: "http://127.0.0.1:8000/v1",
+        model: "m",
+        withKey: false,
+        platform,
+      }).extraArgs;
+    expect(pointed("win32")).toContain(
+      "--dangerously-bypass-approvals-and-sandbox",
+    );
+    expect(pointed("darwin")).not.toContain(
+      "--dangerously-bypass-approvals-and-sandbox",
+    );
+  });
+});
+
+describe("opencode on a local route (plan task P8.SS1.SH1.T50)", () => {
+  test("the server is a provider in this launch's settings, the model is provider/model, the key only in the environment", async () => {
+    const { client, calls } = fakeCore();
+    await launchLocalAgent(
+      client,
+      findShipClass("opencode"),
+      { ...route, program: "/opt/opencode/bin/opencode" },
+      opts({ message: "the brief" }),
+      { ...quick, which: () => "/opt/opencode/bin/opencode" },
+    );
+    const run = calls.find((c) => c.method === "terminal.run") as Call;
+    const argv = run.params.argv as string[];
+    expect(argv).toEqual([
+      "/opt/opencode/bin/opencode",
+      "run",
+      "--standalone",
+      "--auto",
+      "--model",
+      `fleet_local/${route.model}`,
+      "the brief",
+    ]);
+    const env = run.params.env as Record<string, string>;
+    const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT as string);
+    expect(config.model).toBe(`fleet_local/${route.model}`);
+    expect(config.provider.fleet_local.options).toEqual({
+      baseURL: "http://127.0.0.1:8000/v1",
+      apiKey: `{env:${LOCAL_KEY_ENV}}`,
+    });
+    expect(Object.keys(config.provider.fleet_local.models)).toEqual([
+      route.model,
+    ]);
+    expect(env[LOCAL_KEY_ENV]).toBe(KEY);
+    expect(env.OPENCODE_CONFIG_CONTENT).not.toContain(KEY);
+    expect(JSON.stringify(argv)).not.toContain(KEY);
+  });
+
+  test("a route with no key gives the provider no key", () => {
+    const config = JSON.parse(
+      opencodeRouteConfig("http://127.0.0.1:9/v1", "m", false),
+    );
+    expect(config.provider.fleet_local.options).toEqual({
+      baseURL: "http://127.0.0.1:9/v1",
+    });
+  });
+});
+
+describe("the tunnel's ssh destination (plan task P8.SS1.SH1.T50)", () => {
+  const machines = [{ name: "mac", target: "someone@mac.local" }];
+
+  test("the Sector's own name is used when this machine's ssh settings name it", async () => {
+    const { client, calls } = fakeCore({ machines });
+    const asked: string[] = [];
+    await openTunnel(
+      client,
+      { ...route, on: "mac" },
+      {
+        ...quick,
+        sshAlias: (n) => {
+          asked.push(n);
+          return true;
+        },
+      },
+    );
+    const ssh = calls.find((c) => c.method === "terminal.run")?.params
+      .argv as string[];
+    expect(asked).toEqual(["mac"]);
+    expect(ssh.at(-1)).toBe("mac");
+    expect(ssh).toContain("ConnectTimeout=15");
+  });
+
+  test("without such a setting the core's destination is used", async () => {
+    const { client, calls } = fakeCore({ machines });
+    await openTunnel(client, { ...route, on: "mac" }, quick);
+    const ssh = calls.find((c) => c.method === "terminal.run")?.params
+      .argv as string[];
+    expect(ssh.at(-1)).toBe("someone@mac.local");
+  });
+
+  test("a tunnel that ends at once carries ssh's own words", async () => {
+    const { client, terminals } = fakeCore({ machines });
+    const base = client.call as unknown as (
+      m: string,
+      p: unknown,
+    ) => Promise<{ address: string }>;
+    // biome-ignore lint/suspicious/noExplicitAny: a test double
+    (client as any).call = async (m: string, p: any) => {
+      if (m === "terminal.read")
+        return {
+          text: "ssh: Could not resolve hostname mac.local: No such host is known.\n",
+        };
+      const r = await base(m, p);
+      if (m === "terminal.run")
+        (terminals.get(r.address) as { state: string }).state = "finished";
+      return r;
+    };
+    await expect(
+      openTunnel(
+        client,
+        { ...route, on: "mac" },
+        { ...quick, accepts: async () => false },
+      ),
+    ).rejects.toThrow(
+      /\(ssh someone@mac\.local\) ended at once .*Could not resolve hostname mac\.local/,
+    );
   });
 });
 
