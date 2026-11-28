@@ -2199,8 +2199,37 @@ export async function loadEvents(slug) {
 const LOCAL_CHAT = (globalThis.__fvLocalChat ??= {});
 export function logLocalChat(slug, ev) {
   const list = (LOCAL_CHAT[slug] ??= []);
-  list.push({ type: "message", from: "ty", ts: new Date().toISOString(), ...ev });
+  const entry = { type: "message", from: "ty", ts: new Date().toISOString(), ...ev };
+  list.push(entry);
   if (list.length > 200) list.splice(0, list.length - 200);
+  return entry;
+}
+// A line to a First Mate shows in the chat the moment it is sent, marked `wait` until hc send returns
+// (P1.SS2.SH1.T19: hc send to a First Mate in its turn was held until the turn ended, about 20 minutes once, and the
+// chat showed nothing, so the owner sent it again and it arrived twice). The same line still waiting is not sent again.
+export function waitingLine(key, text) {
+  const want = String(text ?? "").trim();
+  return arr(LOCAL_CHAT[key]).find((e) => e.from === "ty" && e.wait && String(e.text ?? "").trim() === want) ?? null;
+}
+// Its terminal is in a turn now (the fleet-wide list, else the core's own list): what is typed waits for that turn.
+export function firstMateBusy(address) {
+  const a = String(address ?? "");
+  if (!a) return false;
+  const same = (x) => x && (String(x.address) === a || (x.machine && `${x.machine}/${x.address}` === a));
+  const st = (t) => String(t?.status?.state ?? t?.status ?? t?.state ?? "");
+  try { const t = (fleetTerminals() ?? []).find(same); if (t) return st(t) === "working"; } catch {}
+  try { const t = (terminals() ?? []).find(same); if (t) return st(t) === "working"; } catch {}
+  return false;
+}
+// The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
+export function sentLineState(e, now = Date.now()) {
+  if (e?.failed) return { kind: "failed", text: `Not delivered: ${e.failed}` };
+  if (e?.wait) {
+    const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
+    return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
+  }
+  if (e?.delivered) return { kind: "delivered", text: e.queued ? "Delivered · in its queue until the step it is on ends" : "Delivered" };
+  return null;
 }
 // What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
 export const localChat = (key) => [...arr(LOCAL_CHAT[key])];
@@ -2429,6 +2458,19 @@ export async function sendToAgent(project, name, live, text) {
     const r = await hc(["send", addr, String(text)]);
     return r.code === 0 ? null : (r.stderr || r.stdout || `hc send exited ${r.code}`).trim();
   } catch (e) { return String(e?.message ?? e); }
+}
+// A line for a First Mate: { err, queued }. queued: hc send typed it while the First Mate was still in its turn, so
+// its harness holds it until the step it is on ends (P1.SS2.SH1.T19).
+export async function sendToFirstMate(f, text) {
+  const addr = hcAddress(null, f.name, { address: f.address, remote: Boolean(f.machine) });
+  if (!addr) return { err: `${f.name} has no live terminal to type into.`, queued: false };
+  try {
+    const r = await hc(["send", "--json", addr, String(text)]);
+    if (r.code !== 0) return { err: (r.stderr || r.stdout || `hc send exited ${r.code}`).trim(), queued: false };
+    let j = {};
+    try { j = JSON.parse(r.stdout || "{}"); } catch {}
+    return { err: null, queued: j?.status === "working" };
+  } catch (e) { return { err: String(e?.message ?? e), queued: false }; }
 }
 export async function stopAgentTerminal(project, name, live) {
   if (!live?.address) return `${name} is not running.`;

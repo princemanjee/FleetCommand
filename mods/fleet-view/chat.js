@@ -12,7 +12,7 @@ import {
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
-  screenContext, showFirstMate, noFirstMate, watchFirstMateReply,
+  screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -405,17 +405,31 @@ export class Chat {
     this.fmTo = { ...this.fmTo, context: f.context };
     if (f.address !== this.fmTo.address) { this.fmTo = f; setShared("mp.fmTalk", { ...shared("mp.fmTalk"), address: f.address, name: f.name }); }
     if (!scripted) { this.input.set_value(""); this.draft = ""; }
+    const key = `fm:${f.name}`;
+    // Shown at once, marked waiting; the composer is free while hc send waits for the First Mate's turn, and a resend
+    // of the line still waiting is not sent twice (P1.SS2.SH1.T19).
+    if (waitingLine(key, text)) {
+      toast(`Already waiting for ${f.label}`, "That line is queued for the First Mate's turn; it was not sent again.", "info");
+      cx.notify();
+      return;
+    }
+    const line = logLocalChat(key, { to: f.name, text, wait: firstMateBusy(f.address) ? "queued" : "sending" });
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    cx.notify();
     cx.spawn(async (cx) => {
-      const err = await sendToAgent(null, f.name, { address: f.address, remote: Boolean(f.machine) }, firstMateMessage(f.context, text));
+      const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
+      line.wait = null;
       if (err) {
+        line.failed = err;
         toast(`Not delivered to ${f.label}`, err, "error");
         if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
       } else {
-        logLocalChat(`fm:${f.name}`, { to: f.name, text });
+        line.delivered = new Date().toISOString();
+        line.queued = queued;
         toast(`Sent to ${f.label}`, f.context, "success");
         // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6).
         watchFirstMateReply(cx, f, f.context, (answer, cx) => {
-          logLocalChat(`fm:${f.name}`, { from: f.name, to: "ty", text: answer, fm: true });
+          logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
           if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
           cx.notify();
         });
@@ -518,6 +532,9 @@ export class Chat {
           .when(Boolean(e.task), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
           .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
         .child(div().text_size(T.text.xs).line_height(`${T.lh.sm}px`).whitespace_normal().text_color(t.foreground).child(e.text))
+        // A line to a First Mate: waiting (queued for its turn), then delivered (P1.SS2.SH1.T19).
+        .when(mine && Boolean(sentLineState(e)), (el) => { const st = sentLineState(e); return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
+          .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
         // A question to you: answer with one click.
         .when(askedMe && !answered, (el) => el.child(h_flex().pt(4).pb(2).gap(6)
           .children(QUICK.map(([key, label, color, text]) => quick(`mp-c-q${key}-${i}`, label, color ?? t.muted, text, key))))))
