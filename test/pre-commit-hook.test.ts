@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const repoRoot = resolve(import.meta.dir, "..");
 const hook = join(repoRoot, ".githooks", "pre-commit");
@@ -36,6 +36,30 @@ function findSh(): string {
   return "sh";
 }
 const sh = findSh();
+
+// The repo's node_modules, found the way the hook and the merge guard find it: walk up from the
+// repo (a berth or a merge-check worktree sits inside the primary checkout), then try the primary
+// checkout named by `git rev-parse --git-common-dir`. A worktree has no node_modules of its own.
+function findNodeModules(): string {
+  let dir = repoRoot;
+  for (;;) {
+    const candidate = join(dir, "node_modules");
+    if (existsSync(candidate)) return candidate;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  const common = spawnSync("git", ["rev-parse", "--git-common-dir"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+  if (common.status === 0) {
+    const primary = dirname(resolve(repoRoot, common.stdout.trim()));
+    const candidate = join(primary, "node_modules");
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error(`no node_modules found from ${repoRoot}`);
+}
 
 function git(args: string[], env: Record<string, string> = {}) {
   const r = spawnSync("git", args, {
@@ -70,11 +94,7 @@ beforeAll(() => {
     cpSync(join(repoRoot, d), join(scratch, d), { recursive: true });
   }
   // Type declarations and tools are shared, not copied.
-  symlinkSync(
-    join(repoRoot, "node_modules"),
-    join(scratch, "node_modules"),
-    "junction",
-  );
+  symlinkSync(findNodeModules(), join(scratch, "node_modules"), "junction");
   git(["init", "-q"]);
   git(["config", "user.email", "t@example.com"]);
   git(["config", "user.name", "t"]);
