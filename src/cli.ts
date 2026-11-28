@@ -58,6 +58,7 @@ import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
+import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -84,7 +85,7 @@ import {
   runWithSecrets,
 } from "./secret-run.ts";
 import { runSecretCommand } from "./secret-store.ts";
-import { runExecCommand, runSectorCommand } from "./sector.ts";
+import { hereMachine, runExecCommand, runSectorCommand } from "./sector.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
 import { runSkillsLint } from "./skills-lint.ts";
@@ -383,6 +384,44 @@ export function main(
         } finally {
           remote.close();
         }
+      },
+    });
+  if (args[0] === "assimilation")
+    return runAssimilationCommand(args.slice(1), {
+      out,
+      err,
+      here: hereMachine().name,
+      sectors: async () => {
+        try {
+          return (await coreMachines({ out: () => {}, err: () => {} })()).map(
+            (m) => m.name,
+          );
+        } catch {
+          return null;
+        }
+      },
+      // A Scan's worker is started by the same dispatch `fleetctl dispatch` runs.
+      dispatch: async (task, root, model) => {
+        const lines: string[] = [];
+        const code = await runDispatchCommand(
+          [
+            task,
+            "--repo",
+            root,
+            ...(model ? ["--model", model] : []),
+            "--json",
+          ],
+          {
+            out: (l) => lines.push(l),
+            err: (l) => lines.push(l),
+            home: homedir(),
+          },
+        );
+        return {
+          ok: code === 0,
+          message:
+            lines.join(" ").trim() || (code === 0 ? "started" : "failed"),
+        };
       },
     });
   if (
