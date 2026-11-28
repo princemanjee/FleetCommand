@@ -2350,6 +2350,14 @@ export function agentMachine(p, a, live) {
   if (!m && p?.herdr && p.space) { try { m = spaces().find((s) => s.id === p.space)?.machine ?? null; } catch {} }
   return m || null;
 }
+// Compact label for hierarchical Commander names ("cmd-p1.ss2.sh1.t18" -> "cmd-p1…t18") in narrow rows where
+// right-truncation makes every Commander in a sprint identical ("cmd-p1.ss2.sh..."). Full name stays in tooltips
+// and wide tables (P1.SS2.SH1.T18).
+export function shortAgentName(name) {
+  const s = String(name ?? "");
+  const m = /^(cmd-[a-z0-9]+)\.(?:ss\d+\.)?(?:sh\d+\.)([a-z0-9]+)$/i.exec(s);
+  return m ? `${m[1]}…${m[2]}` : s;
+}
 // This computer (no machine) is named by its own system: "PC" only on Windows (task 154: a Mac called itself PC).
 export const thisMachineShort = (os = hostOs()) => (os === "windows" ? "PC" : os === "macos" ? "Mac" : "Linux");
 export const machineShort = (m, os = hostOs()) => (!m ? thisMachineShort(os) : /mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);

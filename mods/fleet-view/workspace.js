@@ -36,7 +36,7 @@ import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
-import { agentsTab, agentsSummary, agentFacts } from "./agentsview.js";
+import { agentsTab, agentsSummary, agentFacts, agentMachineAccess } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
@@ -539,11 +539,10 @@ export class Workspace {
     const ref = p.loose ? { kind: "loose", slug: p.slug, label: name } : { kind: "agent", slug: p.slug, name };
     // Editable access state (kept while the page is open; saved on every change). Loose agents: every machine
     // is listed; switching one on attaches it to the agent's own project.
-    if (this.accessFor !== `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}`) {
-      this.accessFor = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}`;
-      const all = !(a.machines ?? []).length;
-      const names = p.loose ? this.machines.map((m) => m.name) : p.machines;
-      this.agentAccess = Object.fromEntries(names.map((m) => [m, { on: p.machines.includes(m) && (all || a.machines.includes(m)), sudo: (a.sudo ?? []).includes(m) }]));
+    const accessKey = `${p.slug}/${name}/${p.machines.join(",")}/${(a.machines ?? []).join(",")}/${this.machines.map((m) => m.name).join(",")}/${live?.machine ?? ""}`;
+    if (this.accessFor !== accessKey) {
+      this.accessFor = accessKey;
+      this.agentAccess = agentMachineAccess(p, a, live, this.machines);
     }
     const saveAccess = (cx) => {
       if (!isEngineProject(p)) { toast("Machine access: not available here", engineRefusal(p, p.name), "info"); return; }
