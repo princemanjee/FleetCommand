@@ -293,6 +293,7 @@ function refreshHistory(cx) {
     H.sel = sel;
     H.hist = mergeHistories(got);
     const bad = got.filter((g) => !g.json);
+    H.missing = bad.map((g) => g.fleet);
     H.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
     cx.notify();
   });
@@ -304,9 +305,15 @@ export function ensureHistory(cx) {
 // all-time figure. { label, value, sub, tone }.
 export function spendSince(h = H) {
   const x = h.hist;
+  // A fleet that gave no history (its fleetctl predates it): no part-total, which would read below this month's
+  // all-fleet number; the fleets that did answer are named in the line under it (the week's rule, fleetsel.js).
+  if (x?.since && h.err) {
+    const who = (h.missing ?? []).map((f) => (isLocalFleet(f) ? "this machine" : f)).join(", ") || "a fleet";
+    return { label: `Since ${fmtDay(x.since)}`, value: "—", sub: `${who}: no history yet (older fleetctl) · the rest ~${usd(x.total.cost_usd)}`, tone: "dim" };
+  }
   if (x?.since) {
     const n = x.sources?.filter((s) => s.counted).length ?? 0;
-    return { label: `Since ${fmtDay(x.since)}`, value: `~${usd(x.total.cost_usd)}`, sub: `estimate · ${n} source${n === 1 ? "" : "s"}${h.err ? " · some fleets not read" : ""}`, tone: "ok" };
+    return { label: `Since ${fmtDay(x.since)}`, value: `~${usd(x.total.cost_usd)}`, sub: `estimate · ${n} source${n === 1 ? "" : "s"}`, tone: "ok" };
   }
   if (x) return { label: "Since the first record", value: "—", sub: "no usage recorded", tone: "dim" };
   if (h.err) return { label: "Since the first record", value: "—", sub: "history not read: that fleet's fleetctl has no history yet", tone: "dim" };
@@ -318,7 +325,7 @@ const sinceShort = (d) => { const s = fmtDay(d).split(" "); return s.length === 
 export function moneyLine(st = S, h = H) {
   const d = spendTile(st), w = spendWeek(st), m = spendMonth(st), x = spendSince(h);
   return `${d.value} TODAY · ${w.value} THIS WEEK · ${m.value} THIS MONTH`
-    + (h.hist?.since ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "");
+    + (h.hist?.since && !h.err ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "");
 }
 // Money spent in dollars, large and plain: today and this week, the Spend page's read (P8.SS1.SH1.T42). Shown on
 // the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
@@ -356,7 +363,7 @@ function historyCard(t) {
         .child(div().flex_none().w(220).truncate().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(r.label))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(sourceDays(r)))
         .child(div().flex_none().w(110).truncate().text_size(T.text.xs).text_color(t.muted).child(METHOD[r.method] ?? r.method))
-        .child(div().flex_none().w(72).text_right().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(r.counted ? `~${usd(r.cost_usd)}` : "—"))))
+        .child(div().flex_none().w(72).text_right().text_size(T.text.sm).text_color(r.counted ? t.foreground : t.dim).child(!r.counted ? "—" : r.cost_usd > 0 ? `~${usd(r.cost_usd)}` : "$0"))))
       .child(div().pt(T.sp.xs).text_size(T.text.xs).text_color(t.dim)
         .child("Text-only chats: characters ÷ 4 for tokens, the person's lines as input and the replies as output, at the service's model list price; context sent again each turn is not in the text, so these are floors. Subscriptions bill a flat fee, not per token. Hover a row for its method."))
       .when(Boolean(x.notes?.length), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`MemPalace: ${x.notes.join("; ")}`))));
