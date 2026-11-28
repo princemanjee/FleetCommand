@@ -40,7 +40,7 @@ describe("fleetctl dev gate usage", () => {
   test("an unknown ship class is reported, not thrown", async () => {
     const err: string[] = [];
     const code = await main(
-      ["dev", "gate", "1", "--class", "gemini"],
+      ["dev", "gate", "1", "--class", "nope"],
       () => {},
       (l) => err.push(l),
     );

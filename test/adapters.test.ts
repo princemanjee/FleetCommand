@@ -18,6 +18,7 @@ import {
   listAgents,
   PROMPT_SETTLE_MS,
   RUN_SETTLE_MS,
+  unwrapNpmShim,
   SHIP_CLASSES,
   type ShipClass,
 } from "../src/adapters.ts";
@@ -78,6 +79,7 @@ describe("the class table", () => {
       "codex",
       "antigravity",
       "opencode",
+      "gemini",
     ]);
     for (const c of SHIP_CLASSES) {
       expect(c.program).toBeTruthy();
@@ -88,8 +90,8 @@ describe("the class table", () => {
   });
 
   test("an unknown class names the known ones", () => {
-    expect(() => findShipClass("gemini")).toThrow(
-      /claude-code, codex, antigravity, opencode/,
+    expect(() => findShipClass("nope")).toThrow(
+      /claude-code, codex, antigravity, opencode, gemini/,
     );
   });
 
@@ -436,7 +438,7 @@ describe("fleetctl agent (fake session)", () => {
     expect((await run([], [term()])).code).toBe(1);
     expect((await run(["ls", "--nope"], [term()])).code).toBe(1);
     expect((await run(["ls", "extra"], [term()])).code).toBe(1);
-    const unknown = await run(["launch", "gemini"], [term()]);
+    const unknown = await run(["launch", "nope"], [term()]);
     expect(unknown.code).toBe(1);
     expect(unknown.err.join("\n")).toContain("unknown_class");
   });
@@ -618,6 +620,7 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
       "codex",
       "antigravity",
       "opencode",
+      "gemini",
     ]);
     expect(agy().program).toBe("agy");
     expect(agy().cheapModel).toBe("gemini-3.8-flash-medium");
@@ -928,5 +931,100 @@ describe("a first message that starts no turn (plan task P8.SS1.SH1.T50)", () =>
       noSleep,
     );
     expect(calls.some((c) => c.method === "terminal.keys")).toBe(false);
+  });
+});
+
+describe("the gemini class (plan task P8.SS1.SH1.T50)", () => {
+  const gem = () => findShipClass("gemini");
+  const present = { which: () => "/bin/gemini" };
+
+  test("the brief goes after -i, with yolo approvals and the berth trusted for the session", async () => {
+    const { client, calls } = scripted([
+      term({ status: { state: "working" } }),
+    ]);
+    const r = await launchAgent(
+      client,
+      gem(),
+      { model: "gemini-2.5-flash", message: "the brief" },
+      { ...noSleep, ...present },
+    );
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.argv).toEqual([
+      "gemini",
+      "--approval-mode",
+      "yolo",
+      "--skip-trust",
+      "--model",
+      "gemini-2.5-flash",
+      "-i",
+      "the brief",
+    ]);
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("the refused Google sign-in is a blocked launch, never retried on another class", async () => {
+    const { client, calls } = scripted(
+      [term(), term()],
+      [
+        "How would you like to authenticate for this project?\nFailed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals.",
+      ],
+    );
+    const e = await launchAgent(
+      client,
+      gem(),
+      { message: "x" },
+      { ...noSleep, ...present },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("blocked");
+    expect(calls.map((c) => c.method)).toContain("terminal.kill");
+  });
+});
+
+describe("a Windows npm shim (plan task P8.SS1.SH1.T50)", () => {
+  const SCRIPT_SHIM = [
+    "@ECHO off",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js" %*',
+  ].join("\r\n");
+  const EXE_SHIM = [
+    "@ECHO off",
+    '"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe"   %*',
+  ].join("\r\n");
+
+  test("a script shim becomes node and the script; an exe shim becomes the exe", () => {
+    expect(
+      unwrapNpmShim(
+        "C:\\npm\\gemini.cmd",
+        () => SCRIPT_SHIM,
+        () => false,
+      ),
+    ).toEqual([
+      "node",
+      "C:\\npm\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js",
+    ]);
+    expect(unwrapNpmShim("C:\\npm\\opencode.CMD", () => EXE_SHIM)).toEqual([
+      "C:\\npm\\node_modules\\opencode-ai\\bin\\opencode.exe",
+    ]);
+    expect(unwrapNpmShim("C:\\bin\\agy.exe", () => EXE_SHIM)).toBeNull();
+  });
+
+  test("on Windows a brief in the argument list goes to the program the shim runs", async () => {
+    const { client, calls } = scripted([
+      term({ status: { state: "working" } }),
+    ]);
+    await launchAgent(
+      client,
+      findShipClass("gemini"),
+      { message: "line one\nline two" },
+      {
+        ...noSleep,
+        which: () => "C:\\npm\\gemini.cmd",
+        platform: "win32",
+        unwrapShim: () => ["node", "C:\\npm\\gemini.js"],
+      },
+    );
+    const argv = calls.find((c) => c.method === "terminal.run")?.params
+      .argv as string[];
+    expect(argv.slice(0, 2)).toEqual(["node", "C:\\npm\\gemini.js"]);
+    expect(argv.at(-1)).toBe("line one\nline two");
   });
 });

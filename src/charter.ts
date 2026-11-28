@@ -24,6 +24,7 @@ export const SHIP_CLASSES = [
   "codex",
   "antigravity",
   "opencode",
+  "gemini",
 ] as const;
 export const SHELLS = ["pwsh", "powershell", "bash", "zsh", "sh"] as const;
 /** What a rank route does when its local (oMLX) model's server does not answer. */
