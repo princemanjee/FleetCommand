@@ -35,6 +35,10 @@ first_mate = "starfleet/first-mate"
 captain = "starfleet/captain"
 commander = "starfleet/commander"
 lieutenant = "starfleet/lieutenant"
+# The owner's provider routes are fixed; these lines restate them and cannot change them:
+omlx = "opencode"          # oMLX (http://127.0.0.1:8000/v1, no real key) runs only through OpenCode, never Codex
+antigravity = "login"      # Antigravity uses its existing login
+perplexity = "chrome"      # Perplexity runs in Chrome, never an API key
 # local_down = "fallback"   # when a route's oMLX model (omlx/<model>) does not answer: "fallback" (next model) or "hold" (hold the Ship)
 
 [owner_orders]
