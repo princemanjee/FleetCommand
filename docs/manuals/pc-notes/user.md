@@ -22,14 +22,14 @@ Each screen opens from the palette (Ctrl+K) or the sidebar. A script can also op
 | Settings (the Herdr dialog) | `img/pc-settings.png` | `fleet-view.settings` (Ctrl+,) |
 | Agents explorer, First Mate open | `img/pc-explorer-agents.png` | `fleet-view.explorer-agents` |
 | Machines explorer | `img/pc-explorer-machines.png` | `fleet-view.explorer-machines` |
-| Spacedock: Overview | `img/pc-project-overview.png` | `fleet-view.go:project:local:FleetCommand@overview` |
-| Spacedock: Agents | `img/pc-project-agents.png` | `…@agents` |
+| Spacedock: Overview (REA, a Mac spacedock with no runs yet) | `img/pc-project-overview.png` | `fleet-view.go:project:macstudios-mac-studio:REA@overview` |
+| Spacedock: Agents | `img/pc-project-agents.png` | `fleet-view.go:project:local:FleetCommand@agents` |
 | Spacedock: Tasks | `img/pc-project-tasks.png` | `…@tasks` |
 | Spacedock: Epics | `img/pc-project-epics.png` | `…@epics` |
 | Spacedock: Plan | `img/pc-project-plan.png` | `…@plan` |
 | Spacedock: Board | `img/pc-project-board.png` | `…@board` |
 | Spacedock: Pull requests | `img/pc-project-prs.png` | `…@prs` |
-| Spacedock: Activity | `img/pc-project-activity.png` | `…@activity` |
+| Spacedock: Activity (REA, no runs yet) | `img/pc-project-activity.png` | `fleet-view.go:project:macstudios-mac-studio:REA@activity` |
 | Spacedock: Machines | `img/pc-project-machines.png` | `…@machines` |
 | Spacedock: Settings | `img/pc-project-settings.png` | `…@settings` |
 | Machine page: this PC | `img/pc-machine-windows.png` | `fleet-view.go:vm:windows` |
