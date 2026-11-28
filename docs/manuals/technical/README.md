@@ -1,0 +1,594 @@
+# FleetCommand Technical Manual
+
+This manual explains how FleetCommand is built: its parts, where each part keeps its data, and how the parts talk to each other.
+It is for people who run FleetCommand and want to know what happens under the screens.
+To change the code, read the [Development Manual](../development/README.md).
+
+Words such as Commander, Berth and Ship are defined in [`GLOSSARY.md`](../../../GLOSSARY.md).
+The owner's recorded choices (D1 to D18) are in [`docs/decisions.md`](../../decisions.md).
+
+This manual gathers the architecture parts of two older documents, which stay in place:
+[`docs/development.md`](../../development.md) has the full detail of every command and check, and
+[`docs/operator-guide.md`](../../operator-guide.md) walks through install and daily use.
+Where the operator guide's fleet home table differs from section 5 here, section 5 is current (the fleet home moved under the fleet root in task P8.SS1.SH1.T43).
+
+## Contents
+
+1. [The parts at a glance](#1-the-parts-at-a-glance)
+2. [herdr-core](#2-herdr-core)
+3. [herdr-app and the FleetView mod](#3-herdr-app-and-the-fleetview-mod)
+4. [fleetctl](#4-fleetctl)
+5. [The fleet home](#5-the-fleet-home)
+6. [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
+7. [The event ledger](#7-the-event-ledger)
+8. [The plan store](#8-the-plan-store)
+9. [Berths](#9-berths)
+10. [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
+11. [The watcher](#11-the-watcher)
+12. [The chain of command (D18)](#12-the-chain-of-command-d18)
+13. [Two machines over ssh](#13-two-machines-over-ssh)
+14. [On a Mac](#14-on-a-mac)
+15. [On Windows (PC)](#15-on-windows-pc)
+16. [Index](#index)
+
+## 1. The parts at a glance
+
+FleetCommand is a set of parts that run on each machine.
+Each machine is its own fleet (decision D17).
+
+- **herdr-core** (`hc`) runs the terminals. Agents live in these terminals.
+- **herdr-app** is the desktop window that shows the terminals.
+- **The FleetView mod** is FleetCommand's screens inside herdr-app.
+- **fleetctl** is FleetCommand's command line tool. Every screen action ends up as a `fleetctl` command.
+- **The fleet home** is one folder per machine that holds the fleet's settings and registry.
+- **The `.fleet/` folder** in each repository (spacedock) holds its plan, ledger and berths.
+- **The watcher** is one background process that follows events and wakes the First Mate.
+
+```mermaid
+flowchart TB
+  owner([Fleet Admiral - the owner])
+  subgraph machine[One machine = one fleet]
+    app[herdr-app window]
+    mod[FleetView mod]
+    cli[fleetctl]
+    core[herdr-core - hc]
+    watcher[watcher process]
+    home[(fleet home)]
+    subgraph repo[A spacedock - git repository]
+      fleetdir[(.fleet/ - plan, ledger, inbox)]
+      berths[berths - git worktrees]
+    end
+    agents[agents in terminals]
+  end
+  owner --> app
+  app --> mod
+  mod -- runs --> cli
+  app -- shows terminals of --> core
+  cli -- JSON-RPC --> core
+  core -- runs --> agents
+  agents -- work in --> berths
+  agents -- fleetctl report --> fleetdir
+  cli -- reads and writes --> fleetdir
+  cli -- reads and writes --> home
+  watcher -- follows --> fleetdir
+  watcher -- subscribes --> core
+  watcher -- wakes --> agents
+```
+
+This is the FleetView window on a Mac, with real data.
+The left rail lists the spacedocks of this fleet and of the second machine, the PC.
+The right side is the chat with the First Mate.
+
+![The FleetView window on a Mac: spend, open tasks, today's activity and the running agents](img/mac-fleetview-overview.png)
+
+## 2. herdr-core
+
+herdr-core is the terminal server. Its command is `hc`.
+It starts programs in terminals, keeps them alive when the window closes, and reports each terminal's state.
+
+FleetCommand never starts or stops herdr-core.
+Open herdr-app (it starts the core), or run `hc server start`.
+`fleetctl hc status` prints the core's version, or exits 1 with `core_not_running`.
+
+### How fleetctl talks to herdr-core
+
+`fleetctl` runs one `hc connect` child process and speaks JSON-RPC 2.0 to it, one message per line.
+The code is the typed client in `src/herdr/`.
+
+- `src/herdr/schema.json` is a saved copy of what `hc schema` prints.
+- `src/herdr/types.ts` is made from that file by `bun run generate:herdr`. Nobody edits it by hand.
+- The client refuses a core that speaks another protocol generation.
+- `fleetctl hc discover` lists every method the client knows.
+
+```mermaid
+sequenceDiagram
+  participant F as fleetctl
+  participant H as hc connect (child process)
+  participant C as herdr-core
+  F->>H: start child process
+  F->>H: {"method":"hello"} (one JSON line)
+  H->>C: forward
+  C-->>H: generation 1
+  H-->>F: result
+  F->>H: terminal.run with argv list
+  C-->>F: terminal id
+  F->>H: events.subscribe (own connection)
+  C-->>F: snapshot, then changes
+```
+
+### Terminals and labels
+
+A program is always started from a list of words (`argv`), never from a shell line.
+Each agent terminal carries labels.
+Labels let any tool find the agent again.
+
+| Label | Value |
+| --- | --- |
+| `fleet.task` | The Task's id |
+| `fleet.ship` | The Task's Ship, when it has one |
+| `fleet.spacedock` | The repository's name |
+| `fleet.role` | `commander`, `captain`, `fighter`, `first-mate` and so on |
+| `fleet.class` | The Ship Class (harness), such as `claude-code` |
+| `herdr.space`, `herdr.tab` | Where the window shows the terminal |
+
+Working and idle come from the harness itself (an OSC 7501 report), not from screen text.
+`fleetctl agent ls` shows `starting`, `idle`, `working`, `blocked`, `error`, `exited` or `unknown`.
+
+### Event subscription
+
+`src/herdr/events.ts` turns `events.subscribe` into a stream.
+The stream starts with a snapshot of all terminals, then sends each change.
+When the connection drops, it connects again and sends only what differs.
+`fleetctl events` prints the stream.
+
+## 3. herdr-app and the FleetView mod
+
+herdr-app is the desktop window. It shows herdr-core's terminals in spaces and tabs.
+It loads mods: small JavaScript programs that draw parts of the window.
+
+FleetView is FleetCommand's mod. It lives in `mods/fleet-view/`.
+Its layout is `layouts/fleet-view.json`.
+
+### How the mod is built
+
+The layout splits the window into blocks.
+Each block names the mod and a role, such as `sidebar`, `header`, `view`, `chat` or `status`.
+`mods/fleet-view/main.js` maps each role to a part.
+
+```mermaid
+flowchart LR
+  layout[layouts/fleet-view.json] -->|block role=sidebar| sidebar[sidebar.js]
+  layout -->|role=header| header[toolbar.js]
+  layout -->|role=view| workspace[workspace.js]
+  layout -->|role=chat| chat[chat.js]
+  layout -->|role=status| status[status.js]
+  layout -->|overlay roles| overlays[form.js, palette.js, tour.js, termpeek.js]
+  workspace -->|tab=board| board[boardview.js]
+  workspace -->|tab=plan| plan[planview.js]
+  workspace -->|tab=prs| prs[prs.js]
+  workspace -->|tab=activity| activity[activityview.js]
+```
+
+### Where the screens get their data
+
+The screens do not keep their own state.
+They run `fleetctl ... --json` and draw the answer.
+For example, the Board tab runs `fleetctl board --json --root <spacedock folder>` every few seconds while it is open.
+For another machine, the screen runs the same command in that fleet (see [Two machines over ssh](#13-two-machines-over-ssh)).
+
+```mermaid
+sequenceDiagram
+  participant S as Board tab (boardview.js)
+  participant F as fleetctl
+  participant P as .fleet/ledger/plan.json
+  S->>F: fleetctl board --json --root <folder>
+  F->>P: read plan, ledger, reservations
+  F-->>S: JSON
+  S->>S: draw cards
+  Note over S: again after ON_SCREEN_EVERY ms, while the tab is open
+```
+
+The mod reaches files through `mods/fleet-view/safefs.js`.
+It turns the app's thrown errors into rejected promises, so a path outside the mod's folders cannot freeze a screen.
+
+### Installing the mod
+
+`fleetctl install ui` copies `layouts/`, `mods/` and `themes/` into the Herdr home (`~/.config/herdr-app` unless `HERDR_APP_HOME` says otherwise).
+It merges each mod's `keys.json`, then runs `herdr-app check` on each mod.
+`fleetctl upgrade` puts a new `fleetctl` in place and runs `install ui`.
+
+## 4. fleetctl
+
+`fleetctl` is TypeScript on Bun (decision D1). The entry point is `src/cli.ts`.
+`fleetctl --help` lists the everyday commands; the other command families are listed as "Frozen".
+
+A release build is one file with no Bun needed on the machine that runs it.
+
+| File | System |
+| --- | --- |
+| `dist/fleetctl-macos-arm64` | macOS on Apple silicon |
+| `dist/fleetctl-windows-x64.exe` | Windows x64 |
+| `dist/fleetctl-linux-x64` | Linux x64 |
+
+`fleetctl --version` prints the version, the commit and the date, for example `0.1.0 (abc1234 2026-11-24)`.
+A run from source prints `0.1.0 (source checkout)`.
+
+```mermaid
+flowchart LR
+  cli[src/cli.ts] --> plan[plan-store.ts]
+  cli --> ledger[ledger.ts]
+  cli --> berth[berth.ts]
+  cli --> dispatch[dispatch.ts]
+  dispatch --> berth
+  dispatch --> brief[brief.ts]
+  dispatch --> adapters[adapters.ts]
+  dispatch --> ledger
+  adapters --> terminal[herdr/terminal.ts]
+  terminal --> client[herdr/client.ts]
+  cli --> watcher[watcher.ts]
+  watcher --> events[herdr/events.ts]
+  events --> client
+  cli --> fleets[fleets.ts - --fleet]
+  fleets --> sector[sector.ts - machine.exec]
+  sector --> client
+```
+
+## 5. The fleet home
+
+The fleet home is one folder per machine. It holds what belongs to the whole fleet, not to one repository.
+
+It lives at `<fleet root>/FleetCommand/.fleet/home`.
+The fleet root is the folder that holds every repository.
+`fleetctl fleet home` prints the path in use.
+The `FLEET_HOME` variable overrides it; tests use this.
+
+An older place is still used while it holds a fleet and the new place does not.
+`fleetctl fleet move-home` moves a fleet to the new place and deletes nothing.
+The paths for each system are under [On a Mac](#14-on-a-mac) and [On Windows (PC)](#15-on-windows-pc).
+
+| File or folder | What it holds |
+| --- | --- |
+| `settings.json` | The fleet's settings, such as `fleet_name`, `starfleet_command` and `memory_alpha_sector` |
+| `fleet.name` | The fleet's name |
+| `spacedocks.json` | The registry: each commissioned repository's name and full path |
+| `secrets.json` | Each secret's name, kind and owner. Never the value, which stays in the system's secret store |
+| `mirror/<spacedock>-<hash>/` | A copy of each repository's charter and ledger (decision D14) |
+| `watcher/` | The watcher's lock, saved positions and records |
+| `first-mate/` | The First Mate's own folder |
+
+```mermaid
+flowchart TB
+  home[(fleet home)]
+  home --> settings[settings.json]
+  home --> reg[spacedocks.json]
+  home --> sec[secrets.json - names only]
+  home --> mirror[mirror/name-hash/]
+  mirror --> m1[ops.toml copy]
+  mirror --> m2[events.jsonl copy]
+  home --> w[watcher/]
+  home --> fm[first-mate/]
+  reg -. lists .-> r1[(spacedock A)]
+  reg -. lists .-> r2[(spacedock B)]
+```
+
+The mirror means a `git clean` that removes `.fleet/` loses nothing.
+`fleetctl doctor --fix` puts the ledger back from the mirror.
+
+## 6. A spacedock's `.fleet/` folder
+
+`fleetctl commission [path]` turns a git repository into a spacedock.
+It makes `.fleet/` at the repository root, adds `/.fleet/` to git's local exclude file, and adds the repository to `spacedocks.json`.
+Running it twice changes nothing.
+
+| Path | What it holds |
+| --- | --- |
+| `.fleet/ops.toml` | The charter: merge policy, default Ship Class, berth location, model routes |
+| `.fleet/ledger/events.jsonl` | The event ledger |
+| `.fleet/ledger/plan.json` | The plan store |
+| `.fleet/ledger/inbox/<task>/` | Messages to one agent |
+| `.fleet/spacedock/cmd-<task>/` | Berths (git worktrees) |
+| `.fleet/ships/` | Each Ship's bridge log, `sprint-<id>.toml` |
+| `.fleet/palace/` | Only a pointer to Memory Alpha |
+| `.fleet/status.md` | The last status digest |
+
+`fleetctl charter check` checks the charter. Unknown keys are errors.
+
+## 7. The event ledger
+
+The ledger is the record of what happened. It is one line of JSON per event in `.fleet/ledger/events.jsonl`.
+Code: `src/ledger.ts`.
+
+Each line has `v` (schema version), `id`, `ts` (time), `kind`, and may have `actor` and `data`.
+Some kinds: `ship.report`, `ship.dispatch`, `ship.dispatch_failed`, `ship.merge`.
+
+- Writes take a lock file, so many processes can write at once. A stale lock is cleared.
+- Every line is also written to the mirror in the fleet home, byte for byte.
+- Nothing rewrites old lines. New facts are new lines.
+
+```mermaid
+sequenceDiagram
+  participant A as agent (fleetctl report)
+  participant L as ledger.ts
+  participant K as lock file
+  participant E as .fleet/ledger/events.jsonl
+  participant M as mirror events.jsonl
+  A->>L: append ship.report
+  L->>K: create lock (exclusive)
+  L->>E: append one line
+  L->>M: append the same line
+  L->>K: remove lock
+```
+
+`fleetctl report <state> <line>` is how an agent writes to it from its berth.
+The states are `working`, `needs-decision`, `blocked`, `paused`, `done` and `failed`.
+A keyed `needs-decision`, `blocked` or `paused` stays open until `fleetctl report resolved ... --key <slug>`.
+
+`fleetctl status` reads the ledger, the plan and the inbox, and answers "where are things?" in one call.
+It starts no core and calls no agent.
+
+## 8. The plan store
+
+`.fleet/ledger/plan.json` holds the build plan. Code: `src/plan-store.ts`.
+
+The plan has five levels.
+
+| Level key | Screen name | Id example |
+| --- | --- | --- |
+| `epic` | Planet | `P1` |
+| `feature` | Space Station | `P1.SS2` |
+| `sprint` | Ship | `P1.SS2.SH1` |
+| `task` | Task | `P1.SS2.SH1.T23` |
+| `item` | Target | `P1.SS2.SH1.T23.TG1` |
+
+Statuses are `backlog`, `todo`, `doing`, `review`, `blocked` and `done`.
+
+- Every write checks the whole plan first. A bad parent or a loop in `after` is refused.
+- Every write takes the ledger's lock and replaces the file in one step (an atomic rename).
+- A Task becomes `done` only with an acceptance from `fleetctl task accept`. This rule lives in the one write path, so screens get the same refusal.
+
+```mermaid
+stateDiagram-v2
+  [*] --> backlog
+  backlog --> todo
+  todo --> doing: dispatch / plan start
+  doing --> review: agent reports done
+  doing --> blocked: plan block
+  blocked --> doing
+  review --> doing: task reject
+  review --> done: task accept
+  done --> doing: reopen (clears acceptance)
+```
+
+Commands: `fleetctl plan init|import|export|add|list|show|set|start|done|block`, and the Task-only `fleetctl task ...` set.
+
+## 9. Berths
+
+A berth is a git worktree where one Commander works.
+Code: `src/berth.ts`. Commands: `fleetctl berth get|return|ls|diff|merge`.
+
+- `berth get <task>` makes `.fleet/spacedock/cmd-<task>/` on the branch `fleet/cmd/<task>`.
+- With `--ship <id>`, the branch starts from `fleet/ship/sprint-<id>`; otherwise from the default branch.
+- `berth return` keeps the branch and frees the folder for reuse. Installed dependencies stay, so the next task starts faster.
+- The charter's `berth.location` can move berths out of the repository.
+- When the repository sits inside another git repository, berths go under `<fleet home>/berths/` so an agent never loads the outer repository's contract.
+
+```mermaid
+flowchart LR
+  main[default branch] -->|berth get| br[fleet/cmd/task branch in .fleet/spacedock/cmd-task/]
+  br -->|agent commits| br
+  br -->|report done| review[owner or First Mate reviews: berth diff]
+  review -->|task accept| merge[ship merge / berth merge by merge.policy]
+  merge --> main
+  review -->|task reject| br
+  br -->|berth return| free[free berth, kept for reuse]
+```
+
+Merging needs the owner's acceptance first. `fleetctl ship merge <task>` and `fleetctl berth merge <task>` follow the charter's `merge.policy`.
+
+## 10. Dispatch: how a Commander starts
+
+`fleetctl dispatch <task>` puts an agent on a Task in one command. Code: `src/dispatch.ts`.
+
+```mermaid
+flowchart TD
+  a[read plan and charter] --> b{live terminal with fleet.task=id?}
+  b -- yes --> x[refuse]
+  b -- no --> c[take berth]
+  c --> d[write the brief]
+  d --> e[start the Ship Class in the berth with labels]
+  e --> f[wait until idle, answer trust prompt]
+  f --> g[send the brief as the first message]
+  g --> h[name the Herdr space and tab]
+  h --> i[append ship.dispatch to ledger]
+  e -. fails .-> u[undo: close terminal, return berth, write ship.dispatch_failed]
+```
+
+A Ship Class is a harness, such as `claude-code`, `codex`, `antigravity` or `gemini`.
+Each class is one plain data entry in `SHIP_CLASSES` in `src/adapters.ts`.
+
+## 11. The watcher
+
+The watcher is one background process per machine. Code: `src/watcher.ts`.
+Its state is in `<fleet home>/watcher/`.
+
+It does three jobs.
+
+1. It reads every registered spacedock's ledger every 500 ms, from a saved position.
+2. It subscribes to herdr-core events and saves them.
+3. It wakes the First Mate when a report needs action (`blocked`, `needs-decision`, `done`, `failed`), and runs health checks.
+
+```mermaid
+flowchart LR
+  subgraph inputs
+    l1[(spacedock A ledger)]
+    l2[(spacedock B ledger)]
+    ev[herdr-core events]
+  end
+  w[watcher]
+  l1 --> w
+  l2 --> w
+  ev --> w
+  w --> rec[(watcher/records.jsonl)]
+  w --> pos[(watcher/position.json)]
+  w --> ce[(watcher/core-events.jsonl)]
+  w --> q[wake queue]
+  q --> fm[First Mate terminal]
+```
+
+- Only one watcher runs. `watch.pid` is the lock; its heartbeat is touched every 2 seconds. A lock older than 30 seconds is free.
+- A stop at any moment loses no record.
+- With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.
+
+Commands: `fleetctl watch --terminal`, `watch --background`, `watch status`, `watch stop`, `watch restart`.
+`fleetctl hq` starts the First Mate and makes sure one watcher runs.
+
+## 12. The chain of command (D18)
+
+Decision D18 sets one chain of command. Each rank reports one link up.
+Each rank is given only its own scope, so context stays small.
+`fleetctl chain` prints the table; `fleetctl chain <item>` prints who commands one item.
+The table is `src/chain.ts`.
+
+```mermaid
+flowchart TB
+  FA[Fleet Admiral - the owner] --> O[Orchestrator - one]
+  O --> FM1[First Mate - Mac fleet]
+  O --> FM2[First Mate - PC fleet]
+  FM1 --> AD[Admiral - one per Planet]
+  AD --> CA[Captain - one per Ship]
+  CA --> CO[Commander - one per Task]
+  CO --> FI[Fighter - one per Target, on request]
+```
+
+| Rank | Holds | Start it |
+| --- | --- | --- |
+| Orchestrator | What the owner says, and one status line per fleet | `fleetctl orchestrator start` |
+| First Mate | Its own fleet | `fleetctl hq` |
+| Admiral | The Planet's brief; Ships by title and status | `fleetctl admiral start <planet>` |
+| Captain | Its Ship and the Ship's Tasks | `fleetctl captain start <ship>` |
+| Commander | One Task and its Targets | `fleetctl dispatch <task>` |
+| Fighter | One Target | `fleetctl fighter launch --target <id>` |
+
+Messages go up and down the chain.
+
+```mermaid
+sequenceDiagram
+  participant O as Orchestrator
+  participant F as First Mate
+  participant A as Admiral
+  participant C as Captain
+  participant M as Commander
+  O->>F: fleetctl orchestrator order <fleet> <line>
+  F->>M: fleetctl inbox send <task> <line>
+  M->>M: work in berth
+  M->>F: fleetctl report done <line> (ledger, watcher wakes)
+  C->>A: fleetctl captain send <ship> <line> --to admiral
+  A->>F: fleetctl admiral send <planet> <line> --to first-mate
+  F->>O: fleetctl orchestrator report <line>
+```
+
+The Orchestrator runs on whichever machine starts it first. A second start elsewhere is refused while it runs.
+The Vice Admiral is no longer a rank. Its watcher checks stay as checks.
+
+## 13. Two machines over ssh
+
+Each machine runs its own fleet: its own fleet home, spacedocks, ledgers, watcher and First Mate.
+One fleet commands another through herdr-core, which reaches the other machine over ssh.
+FleetCommand keeps no machine list of its own. herdr-core's machines are the only list.
+
+```mermaid
+flowchart LR
+  subgraph mac[Mac fleet]
+    fc1[fleetctl --fleet pc ...]
+    core1[herdr-core]
+  end
+  subgraph pc[PC fleet]
+    core2[herdr-core]
+    fc2[fleetctl]
+    led2[(PC spacedocks)]
+  end
+  fc1 --> core1
+  core1 -- ssh, machine.exec --> core2
+  core2 --> fc2
+  fc2 --> led2
+  fc2 -- stdout, stderr, exit code --> core1
+```
+
+1. `fleetctl sector import` reads `~/.ssh/config` and adds each host to herdr-core as a machine. `--dry-run` only lists.
+2. `fleetctl sector ls` lists the machines herdr-core knows.
+3. `fleetctl fleet ls` lists `local` and every machine whose own `fleetctl --version` answers. A machine with another version is shown as incompatible and is not commanded.
+4. `fleetctl --fleet <machine> <command>` runs the command with that machine's own `fleetctl`. Add `--fleet-cwd <path>` when the command needs a folder there. The output and exit code come back unchanged.
+5. `fleetctl exec --on <machine> -- <program>` runs any program there without a terminal.
+
+`fleetctl topology` shows every fleet in one tree, each starting with its own First Mate.
+FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
+A spacedock that both machines hold is marked "also on This fleet".
+
+![The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's](img/mac-two-fleets-rail.png)
+
+## 14. On a Mac
+
+- Fleet home: `~/Documents/GitHub/FleetCommand/.fleet/home`. The old place, still used while it holds the fleet, is `~/Library/Application Support/FleetCommand`.
+- The fleet root is looked for in `$FLEET_ROOT`, then `~/Documents/GitHub`.
+- herdr-app is found at `~/.local/bin/herdr-app`, `~/Applications/Herdr.app/Contents/MacOS/Herdr`, `/Applications/Herdr.app/Contents/MacOS/Herdr` or `/Applications/herdr-app.app/Contents/MacOS/herdr-app`.
+- The release build is `dist/fleetctl-macos-arm64`.
+- herdr-core's socket path must stay under 104 bytes. Tests that start their own core keep its state folder under `/tmp` for this reason.
+- `fleetctl watch stop` sends a signal, and the watcher shuts down cleanly.
+
+## 15. On Windows (PC)
+
+- Fleet home: `W:\Code\Github\FleetCommand\.fleet\home`. The old place, still used while it holds the fleet, is `%LOCALAPPDATA%\FleetCommand`.
+- The fleet root is looked for in `$FLEET_ROOT`, then `W:\Code\Github`.
+- herdr-app is found at `%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe` or `~/.local/bin/herdr-app.exe`.
+- The release build is `dist/fleetctl-windows-x64.exe`.
+- `fleetctl upgrade` renames the old program to `<name>.old` first, because a running program cannot be overwritten.
+- `fleetctl watch stop` ends the watcher outright, because no signal handler runs. The next start sees the dead process and takes the lock.
+- Removing a berth that holds dependencies can fail with "Filename too long". FleetCommand then deletes the folder with long-path names and prunes git's record.
+- A Ship Class that takes its brief as an argument is started through the program its npm shim runs, because a `.cmd` file cannot take an argument with a line break.
+- `fleetctl fleet move-home` also copies `C:\fc-work` into `<FleetCommand>/.fleet/fc-work`.
+
+## Index
+
+- acceptance: [The plan store](#8-the-plan-store)
+- Admiral: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- agent ls: [Terminals and labels](#terminals-and-labels)
+- berth: [Berths](#9-berths)
+- Board tab: [Where the screens get their data](#where-the-screens-get-their-data)
+- Captain: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- chain of command: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- charter (`ops.toml`): [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
+- Commander: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
+- commission: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
+- dispatch: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
+- event subscription: [Event subscription](#event-subscription)
+- Fighter: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- First Mate: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- fleet home: [The fleet home](#5-the-fleet-home)
+- `--fleet`: [Two machines over ssh](#13-two-machines-over-ssh)
+- FleetView mod: [herdr-app and the FleetView mod](#3-herdr-app-and-the-fleetview-mod)
+- `FLEET_HOME`: [The fleet home](#5-the-fleet-home)
+- fleetctl: [fleetctl](#4-fleetctl)
+- herdr-app: [herdr-app and the FleetView mod](#3-herdr-app-and-the-fleetview-mod)
+- herdr-core (`hc`): [herdr-core](#2-herdr-core)
+- install ui: [Installing the mod](#installing-the-mod)
+- JSON-RPC: [How fleetctl talks to herdr-core](#how-fleetctl-talks-to-herdr-core)
+- labels: [Terminals and labels](#terminals-and-labels)
+- ledger: [The event ledger](#7-the-event-ledger)
+- Mac paths: [On a Mac](#14-on-a-mac)
+- merge policy: [Berths](#9-berths)
+- mirror: [The fleet home](#5-the-fleet-home)
+- Orchestrator: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- PC paths: [On Windows (PC)](#15-on-windows-pc)
+- plan store: [The plan store](#8-the-plan-store)
+- report: [The event ledger](#7-the-event-ledger)
+- safefs: [Where the screens get their data](#where-the-screens-get-their-data)
+- sector: [Two machines over ssh](#13-two-machines-over-ssh)
+- Ship Class: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
+- spacedock: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
+- spacedocks.json: [The fleet home](#5-the-fleet-home)
+- ssh: [Two machines over ssh](#13-two-machines-over-ssh)
+- status digest: [The event ledger](#7-the-event-ledger)
+- topology: [Two machines over ssh](#13-two-machines-over-ssh)
+- upgrade: [Installing the mod](#installing-the-mod)
+- watcher: [The watcher](#11-the-watcher)
+- worktree: [Berths](#9-berths)
