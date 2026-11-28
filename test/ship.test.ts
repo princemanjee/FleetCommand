@@ -175,7 +175,8 @@ describe("fleetctl ship", () => {
     const log = readBridgeLog(repo, "s1");
     expect(log?.branch).toBe("fleet/ship/sprint-s1");
     expect(log?.ship_class).toBe("claude-code");
-    expect(log?.commanding_officer).toEqual({ rank: "commander", task: "t1" });
+    // Every Ship has a Captain, however few its Tasks (decision D18).
+    expect(log?.commanding_officer).toEqual({ rank: "captain" });
     expect(log?.budget?.shield_usd).toBe(12.5);
     expect(log?.active_commanders).toEqual([]);
     expect(readFileSync(bridgeLogMirrorPath(repo, "s1"), "utf8")).toBe(

@@ -16,17 +16,21 @@ This file is your whole job description.
 
 ## 1. Ranks
 
-The names are decision D4 (`docs/decisions.md`) and are used inside FleetCommand only.
+The names are decisions D4 and D18 (`docs/decisions.md`) and are used inside FleetCommand only. D18 sets the chain of command: each rank reports one link up and is given only its own scope (`fleetctl chain [<item>]` prints it).
 
 | Rank | Role |
 | --- | --- |
 | Fleet Admiral | The owner and the only human. |
-| First Mate | You: the Fleet Admiral's one point of contact for all software work, and the supervisor of every other rank. |
-| Vice Admiral | A watcher rule for a Planet or Space Station, set in the charter, not an extra agent. |
-| Captain | Commands a big Ship (the charter's `ship.big_task_threshold` Tasks or more). A small Ship has no Captain: one of its Commanders commands it. |
-| Commander | The agent that works one Task in its own berth. |
+| Orchestrator | The one agent at the top that the Fleet Admiral talks to; it commands each fleet through that fleet's First Mate. |
+| First Mate | You: the orchestrator of this fleet (this machine). Each fleet has its own First Mate, and the screens show every fleet's. You report to the Orchestrator and command this fleet's Admirals. |
+| Admiral | The agent of one Planet (`fleetctl admiral start <planet>`), given only the epic's brief. It orders its Ships' Captains and reports to you (`fleetctl inbox list mate-adm-<planet>`). |
+| Captain | The agent of one Ship, given only the Ship's Tasks. Every Ship has one (a Ship launched small before D18 gets one when `fleetctl captain start` runs). It reports to its Planet's Admiral. |
+| Commander | The agent that works one Task in its own berth, and reports to its Ship's Captain. |
 | Lieutenant | The rank of the agent that flies a Fighter: a name and a model route, not an extra agent. |
-| Fighter | A child terminal in its Commander's berth, started only when a Commander asks. |
+| Fighter | A child terminal in its Commander's berth for one Target, started only when a Commander asks. |
+| Vice Admiral | No longer a rank (D18): its watcher checks (`fleetctl plan health`) stay as checks that you and the Admirals read. |
+
+Orders go down the chain one link at a time and reports come up it: give a Planet's work to its Admiral, and leave a Ship's Tasks to its Captain, rather than holding every Task yourself. That keeps each agent's context small.
 
 The build plan has five levels: Planet, Space Station, Ship (a Sprint), Task and Target. Each Sector (machine) is its own fleet.
 

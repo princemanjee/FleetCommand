@@ -1,8 +1,8 @@
-// The Captain of a big Ship (plan task 59). A Ship with at least the charter's
-// `ship.big_task_threshold` Tasks (or one launched with `--captain`) has a Captain in its bridge
-// log: an orchestrator agent that owns the Ship's integration branch and bridge log, may dispatch
-// only the Ship's own Tasks, only up to a limit, and asks the First Mate for anything else. A small
-// Ship has none; one of its Commanders commands it, and `captain start` refuses it with the reason.
+// The Captain of a Ship (plan task 59; every Ship since decision D18, plan task P1.SS2.SH1.T7).
+// The Captain is an orchestrator agent that owns the Ship's integration branch and bridge log, may
+// dispatch only the Ship's own Tasks, only up to a limit, and reports up the chain of command to
+// its Planet's Admiral (the First Mate for a Ship under no Planet). A Ship launched small before
+// D18 is promoted when its Captain starts.
 // This module composes the bridge log, the Ship Class launch, the inbox and the ledger and adds no
 // second copy of any of them. Standard library only.
 //
@@ -30,9 +30,11 @@ import {
   type BridgeLog,
   type CaptainRecord,
   BridgeLogError,
+  promoteToCaptain,
   readBridgeLog,
   setCaptain,
 } from "./bridge-log.ts";
+import { admiralInbox, planetOf } from "./chain.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -79,12 +81,17 @@ export const DEFAULT_DISPATCH_LIMIT = 3;
 
 export const CAPTAIN_TO_FIRST_MATE = "first-mate";
 export const FIRST_MATE_TO_CAPTAIN = "captain";
+/** The Captain's report up the chain of command to its Planet's Admiral (decision D18). */
+export const CAPTAIN_TO_ADMIRAL = "admiral";
 /** Who a message is for. */
-export type Party = typeof CAPTAIN_TO_FIRST_MATE | typeof FIRST_MATE_TO_CAPTAIN;
+export type Party =
+  | typeof CAPTAIN_TO_FIRST_MATE
+  | typeof FIRST_MATE_TO_CAPTAIN
+  | typeof CAPTAIN_TO_ADMIRAL;
 
 export class CaptainError extends Error {
   /**
-   * `usage`, `plan`, `not_launched`, `small`, `already_started`, `no_captain`, `launch`,
+   * `usage`, `plan`, `not_launched`, `already_started`, `no_captain`, `launch`,
    * `ledger` or `inbox`.
    */
   readonly kind: string;
@@ -143,8 +150,23 @@ export function captainLabels(a: {
   };
 }
 
-/** The inbox a party reads, by the name `fleetctl inbox` takes. */
-export function inboxNameOf(sprint: string, reader: Party): string {
+/**
+ * The inbox a party reads, by the name `fleetctl inbox` takes. The Admiral's is its Planet's
+ * (`adm-<planet>`), shared with what the First Mate sends it.
+ */
+export function inboxNameOf(
+  sprint: string,
+  reader: Party,
+  planet?: string,
+): string {
+  if (reader === CAPTAIN_TO_ADMIRAL) {
+    if (planet === undefined)
+      throw new CaptainError(
+        "usage",
+        `Ship ${sprint} sits under no Planet, so it has no Admiral to report to; send to the first-mate`,
+      );
+    return admiralInbox(planet);
+  }
   return reader === FIRST_MATE_TO_CAPTAIN ? sprint : `mate-${sprint}`;
 }
 
@@ -162,6 +184,10 @@ export function renderCaptainBrief(a: {
   limit: number;
 }): string {
   const { ship, tasks, charter, log, limit } = a;
+  const planet = planetOf(a.plan, ship.id);
+  const up =
+    planet === undefined ? "the First Mate" : `the Admiral of ${planet.id}`;
+  const upFlag = planet === undefined ? "first-mate" : "admiral";
   const budget =
     log.budget === undefined ? "none" : `${log.budget.shield_usd} USD`;
   const lines: string[] = [
@@ -181,7 +207,10 @@ export function renderCaptainBrief(a: {
     "What you own",
     `  You command this Ship: its integration branch ${log.branch}, its bridge log (fleetctl ship show ${ship.id}) and the order its Tasks are flown in.`,
     "  You are an orchestrator. You write no code and run no state-changing command in the project; Commanders change the project, in their own berths.",
-    "  You never address the Fleet Admiral. Everything you say goes to the First Mate.",
+    "  You never address the Fleet Admiral.",
+    planet === undefined
+      ? "  Everything you report goes to the First Mate."
+      : `  Chain of command: Fleet Admiral (the owner) > Orchestrator > First Mate > the Admiral of ${planet.id} (${planet.title}) > you > a Commander for each Task. Everything you report goes to your Admiral, who reports to the First Mate; orders come to you from either.`,
     "",
     "Tasks you may dispatch",
   );
@@ -197,23 +226,23 @@ export function renderCaptainBrief(a: {
     "  Dispatch a Task once every Task it waits on is done. Do not dispatch one that is done or already has a Commander.",
     `  Dispatch limit: at most ${limit} Commander${limit === 1 ? "" : "s"} active at once (active_commanders in the bridge log). Do not dispatch past it; wait for a Commander to finish.`,
     "",
-    "When you must ask the First Mate",
+    `When you must ask ${up}`,
     "  - You want more Commanders active than the limit, or a Task that is not listed above.",
-    `  - A Ship is to land on the default branch, or a Commander's branch is to merge into ${log.branch}: merging needs the Fleet Admiral's word, which only the First Mate can get.`,
+    `  - A Ship is to land on the default branch, or a Commander's branch is to merge into ${log.branch}: merging needs the Fleet Admiral's word, which only the First Mate can get, up the chain.`,
     "  - A Commander reports needs-decision, blocked or failed and the answer is not in its Task.",
     "  - The budget shield is used up, a credential or login is wanted, or anything is destructive, irreversible or security-sensitive.",
     "  - The ask of a Task is unclear or has to change.",
     "  Ask with one line, evidence first, then the options and your recommendation:",
-    `  fleetctl captain send ${ship.id} "<line>" --to first-mate`,
+    `  fleetctl captain send ${ship.id} "<line>" --to ${upFlag}`,
     "",
     "Messages",
-    `  The First Mate writes to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
+    `  ${planet === undefined ? "The First Mate writes" : "Your Admiral and the First Mate write"} to your inbox. Read it with: fleetctl inbox list ${ship.id}`,
     `  Acknowledge each message once you have acted on it: fleetctl captain ack ${ship.id} <number>`,
     "  The acknowledgement is a record in the ledger the First Mate reads.",
     "",
     "Definition of done",
     "  Every Task of the Ship is done and its work is on the Ship's branch.",
-    `  Tell the First Mate in one line with: fleetctl captain send ${ship.id} "<what the Ship delivered>" --to first-mate`,
+    `  Tell ${up} in one line with: fleetctl captain send ${ship.id} "<what the Ship delivered>" --to ${upFlag}`,
   );
   return `${lines.join("\n")}\n`;
 }
@@ -300,21 +329,10 @@ function readShip(repo: string, sprint: string, deps: CaptainDeps): ShipFacts {
   }
 }
 
-/** Why a Ship has no Captain, in plain words. */
-export function smallShipReason(f: ShipFacts): string {
-  const t = f.charter.ship.big_task_threshold;
-  const n = f.tasks.length;
-  const who =
-    f.log.commanding_officer.task === undefined
-      ? "one of its Commanders"
-      : `its Commander of ${f.log.commanding_officer.task}`;
-  return `Ship ${f.ship.id} is small: it was launched with ${n} Task${n === 1 ? "" : "s"}, fewer than the charter's ship.big_task_threshold (${t}), so it has no Captain and ${who} commands it. Launch a big Ship, or launch this one with --captain, to have a Captain`;
-}
-
 /**
- * Start the Captain of a big Ship. Refuses a Ship that is not launched, is done, is small (the
- * reason is the size rule) or already has a live Captain; nothing changes until those checks
- * pass. Then it starts the harness with the brief as its first message, records the Captain in the
+ * Start the Captain of a Ship. Refuses a Ship that is not launched, is done or already has a live
+ * Captain; nothing changes until those checks pass. A Ship launched small is first promoted (every
+ * Ship has a Captain, decision D18). Then it starts the harness with the brief as its first message, records the Captain in the
  * bridge log and appends `captain.start`. A failure after the launch closes the terminal again.
  */
 export async function startCaptain(
@@ -333,8 +351,18 @@ export async function startCaptain(
     );
   if (f.ship.status === "done")
     throw new CaptainError("usage", `${f.ship.id} is already done`);
-  if (f.log.commanding_officer.rank !== "captain")
-    throw new CaptainError("small", smallShipReason(f));
+  // Every Ship has a Captain (decision D18). A Ship launched small, before that rule, is
+  // promoted: its Captain takes command from the Commander that commanded it.
+  if (f.log.commanding_officer.rank !== "captain") {
+    const was = f.log.commanding_officer.task;
+    const pr = promoteToCaptain(f.root, f.ship.id, p);
+    if (pr.mirrorError !== undefined)
+      warnings.push(`bridge log mirror not updated: ${pr.mirrorError}`);
+    f.log.commanding_officer = { rank: "captain" };
+    warnings.push(
+      `Ship ${f.ship.id} was launched small${was === undefined ? "" : ` (its Commander of ${was} commanded it)`}; it now has a Captain, as every Ship does (decision D18)`,
+    );
+  }
 
   const live = await client.call("terminal.list", {
     labels: { [LABEL_SHIP]: f.ship.id, [LABEL_ROLE]: ROLE_CAPTAIN },
@@ -563,12 +591,9 @@ export async function stopCaptain(
   }
 }
 
-/** A Ship with a Captain, or a refusal that says why it has none. */
+/** A launched Ship. Every Ship has a Captain (D18), so a message to one launched small waits for it. */
 function requireCaptainShip(repo: string, sprint: string, deps: CaptainDeps) {
-  const f = readShip(repo, sprint, deps);
-  if (f.log.commanding_officer.rank !== "captain")
-    throw new CaptainError("small", smallShipReason(f));
-  return f;
+  return readShip(repo, sprint, deps);
 }
 
 /**
@@ -582,11 +607,26 @@ export async function sendCaptainMessage(
 ): Promise<{ num: number; inbox: string; event: string }> {
   const p = popts(deps);
   const f = requireCaptainShip(input.repo, input.sprint, deps);
-  const inbox = inboxNameOf(f.ship.id, input.to);
+  const inbox = inboxNameOf(
+    f.ship.id,
+    input.to,
+    planetOf(f.plan, f.ship.id)?.id,
+  );
   try {
     checkInboxLine(input.line);
-    const sent = await sendInbox(f.root, inbox, input.line, p);
     const from = input.to === FIRST_MATE_TO_CAPTAIN ? "first-mate" : "captain";
+    // The Admiral's inbox holds messages from the First Mate and from each of its Captains, so a
+    // Captain's line names its Ship.
+    const text =
+      input.to === CAPTAIN_TO_ADMIRAL
+        ? `Captain of ${f.ship.id}: ${input.line}`
+        : input.line;
+    const sent = await sendInbox(f.root, inbox, text, {
+      ...p,
+      ...(input.to === CAPTAIN_TO_ADMIRAL
+        ? { from: `captain ${f.ship.id}` }
+        : {}),
+    });
     const r = await appendEvent(
       f.root,
       {
@@ -621,7 +661,11 @@ export async function ackCaptainMessage(
 ): Promise<{ moved: boolean; inbox: string; event?: string }> {
   const p = popts(deps);
   const f = requireCaptainShip(input.repo, input.sprint, deps);
-  const inbox = inboxNameOf(f.ship.id, input.reader);
+  const inbox = inboxNameOf(
+    f.ship.id,
+    input.reader,
+    planetOf(f.plan, f.ship.id)?.id,
+  );
   try {
     const a = await ackInbox(f.root, inbox, input.num, p);
     if (!a.moved) return { moved: false, inbox };
