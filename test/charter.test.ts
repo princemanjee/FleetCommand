@@ -53,6 +53,11 @@ describe("schema", () => {
     expect(c.vice_admiral.default).toBe(true);
     expect(c.berth.location).toBe(".fleet/spacedock");
     expect(c.routes).toEqual({});
+    expect(c.provider_routes).toEqual({
+      omlx: "opencode",
+      antigravity: "login",
+      perplexity: "chrome",
+    });
   });
 
   test("the sample charter is valid and every key is read", () => {
@@ -184,6 +189,21 @@ describe("errors name the bad key and what was expected", () => {
       "a non-string route",
       "schema_version = 1\n[routes]\ncommander = 7\n",
       "routes.commander: expected a non-empty string, got 7",
+    ],
+    [
+      "oMLX routed through Codex (P8.SS1.SH1.T57)",
+      'schema_version = 1\n[routes]\nomlx = "codex"\n',
+      'routes.omlx: expected "opencode" (oMLX (the OpenAI-style API at http://127.0.0.1:8000/v1, no real key) runs only through OpenCode, never Codex), got "codex"',
+    ],
+    [
+      "Perplexity given an API route",
+      'schema_version = 1\n[routes]\nperplexity = "api"\n',
+      'routes.perplexity: expected "chrome"',
+    ],
+    [
+      "Antigravity given a key",
+      'schema_version = 1\n[routes]\nantigravity = "key"\n',
+      'routes.antigravity: expected "login"',
     ],
   ];
   for (const [label, text, expected] of cases) {

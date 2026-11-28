@@ -1,6 +1,8 @@
-// P9.SS1.SH2.T13: `fleetctl dispatch --local` puts a Codex worker on a local model (oMLX)
-// with a berth, a brief and a plan update like any dispatch. A route needs no key when the
-// server asks for none, and a machine without Codex is refused plainly before anything is made.
+// P9.SS1.SH2.T13: `fleetctl dispatch --local` puts a worker on a local model (oMLX) with a
+// berth, a brief and a plan update like any dispatch. A route needs no key when the server
+// asks for none, and a machine without the harness is refused plainly before anything is made.
+// P8.SS1.SH1.T57: the owner's route runs oMLX only through OpenCode, never Codex; dispatch
+// refuses any other class on a local route.
 // The same command on macOS and Windows: bun test --timeout 120000 test/dispatch-local.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
@@ -47,9 +49,10 @@ const PLAN = JSON.parse(
 ) as Plan;
 const TASK = "P1.SS1.SH2.T1";
 const codex = findShipClass("codex");
+const opencode = findShipClass("opencode");
 const MODEL = "Qwen3.8-27B-Uncensored-oQ4e-mtp";
 const route: LocalRoute = { server: "http://127.0.0.1:8000/v1", model: MODEL };
-const here = () => "/usr/local/bin/codex";
+const here = () => "/usr/local/bin/opencode";
 const away = () => null;
 const noSleep = { sleep: async () => {}, now: (() => 0) as () => number };
 
@@ -153,12 +156,18 @@ describe("Codex on a fresh machine", () => {
 });
 
 describe("dispatchTask with a local route", () => {
-  test("makes the berth, sends the brief and starts Codex on the local model with no key", async () => {
+  test("makes the berth, gives the brief and starts OpenCode on the local model with no key", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
     const r = await dispatchTask(
       core.client,
-      { task: TASK, repo, kind: "build", shipClass: codex, localRoute: route },
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: opencode,
+        localRoute: route,
+      },
       {
         home: base,
         ledger: { home: base, mirrorDir: null },
@@ -171,20 +180,21 @@ describe("dispatchTask with a local route", () => {
       unknown
     >;
     const argv = run.argv as string[];
-    expect(argv[0]).toBe("codex");
+    expect(argv[0]).toMatch(/opencode(.exe)?$/);
     expect(argv).toContain("--model");
-    expect(argv).toContain(MODEL);
-    expect(argv.join(" ")).toContain("http://127.0.0.1:8000/v1");
-    // no key is set, so none is sent and the provider names no key variable
-    expect(argv.join(" ")).not.toContain("env_key");
-    expect(run.env ?? {}).not.toHaveProperty(LOCAL_KEY_ENV);
+    expect(argv).toContain(`fleet_local/${MODEL}`);
+    const env = (run.env ?? {}) as Record<string, string>;
+    expect(env.OPENCODE_CONFIG_CONTENT).toContain("http://127.0.0.1:8000/v1");
+    // no key is set, so none is sent and the provider names no key
+    expect(env.OPENCODE_CONFIG_CONTENT).not.toContain("apiKey");
+    expect(env).not.toHaveProperty(LOCAL_KEY_ENV);
     expect(run.cwd).toBe(r.berth.path);
     expect(r.labels).toMatchObject({
       "fleet.task": TASK,
       "fleet.route": "local",
-      "fleet.class": "codex",
+      "fleet.class": "opencode",
     });
-    expect(core.method("terminal.send")[0]?.params.text).toContain(TASK);
+    expect(argv.at(-1)).toContain(TASK);
     expect(listBerths(repo)).toHaveLength(1);
     expect(findItem(requirePlan(repo, { home: base }), TASK).status).toBe(
       "doing",
@@ -217,7 +227,7 @@ describe("dispatchTask with a local route", () => {
         task: TASK,
         repo,
         kind: "build",
-        shipClass: codex,
+        shipClass: opencode,
         localRoute: { ...route, keyName: "mykey" },
       },
       {
@@ -238,12 +248,18 @@ describe("dispatchTask with a local route", () => {
     expect(JSON.stringify(run.labels)).not.toContain("secret-value-123");
   });
 
-  test("Codex missing on the machine is refused plainly before a berth is made", async () => {
+  test("OpenCode missing on the machine is refused plainly before a berth is made", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
     const err = await dispatchTask(
       core.client,
-      { task: TASK, repo, kind: "build", shipClass: codex, localRoute: route },
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: opencode,
+        localRoute: route,
+      },
       {
         home: base,
         ledger: { home: base, mirrorDir: null },
@@ -252,13 +268,15 @@ describe("dispatchTask with a local route", () => {
       },
     ).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(String(err.message)).toMatch(/codex program was not found on PATH/);
+    expect(String(err.message)).toMatch(
+      /opencode program was not found on PATH/,
+    );
     expect(listBerths(repo)).toEqual([]);
     expect(core.method("terminal.run")).toEqual([]);
     expect(kinds(repo)).toEqual([]);
   });
 
-  test("a harness that is not Codex is refused", async () => {
+  test("a harness that is not OpenCode is refused by the owner's route", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
     const err = await dispatchTask(
@@ -277,8 +295,31 @@ describe("dispatchTask with a local route", () => {
         ...noSleep,
       },
     ).catch((e) => e);
-    expect(String(err.message)).toMatch(/OpenAI API/);
+    expect(err).toBeInstanceOf(DispatchError);
+    expect(err.kind).toBe("provider_route");
+    expect(String(err.message)).toMatch(/only through OpenCode/);
     expect(listBerths(repo)).toEqual([]);
+  });
+
+  test("Codex on a local route is refused: oMLX runs only through OpenCode (P8.SS1.SH1.T57)", async () => {
+    const repo = await sampleRepo();
+    const core = fakeCore();
+    const err = await dispatchTask(
+      core.client,
+      { task: TASK, repo, kind: "build", shipClass: codex, localRoute: route },
+      {
+        home: base,
+        ledger: { home: base, mirrorDir: null },
+        local: { which: () => "/usr/local/bin/codex" },
+        ...noSleep,
+      },
+    ).catch((e) => e);
+    expect(err).toBeInstanceOf(DispatchError);
+    expect(err.kind).toBe("provider_route");
+    expect(String(err.message)).toMatch(/never Codex/);
+    expect(listBerths(repo)).toEqual([]);
+    expect(core.method("terminal.run")).toEqual([]);
+    expect(kinds(repo)).toEqual([]);
   });
 
   test("a launch that fails undoes the berth like any dispatch", async () => {
@@ -294,7 +335,13 @@ describe("dispatchTask with a local route", () => {
     };
     const err = await dispatchTask(
       failing as never,
-      { task: TASK, repo, kind: "build", shipClass: codex, localRoute: route },
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: opencode,
+        localRoute: route,
+      },
       {
         home: base,
         ledger: { home: base, mirrorDir: null },
@@ -362,7 +409,7 @@ describe("fleetctl dispatch --local", () => {
         "--repo",
         repo,
         "--class",
-        "codex",
+        "opencode",
         "--local",
         "--local-model",
         "GLM-4.7-Flash",
@@ -372,26 +419,64 @@ describe("fleetctl dispatch --local", () => {
     expect(r.err).toEqual([]);
     expect(r.code).toBe(0);
     const argv = r.core.method("terminal.run")[0]?.params.argv as string[];
-    expect(argv).toContain("GLM-4.7-Flash");
-    expect(argv).not.toContain("other");
+    expect(argv).toContain("fleet_local/GLM-4.7-Flash");
+    expect(argv).not.toContain("fleet_local/other");
     expect(r.out.join("\n")).toContain("local model GLM-4.7-Flash");
   });
 
   test("--local with no server anywhere says what is missing", async () => {
     const repo = await sampleRepo();
-    const r = await run([TASK, "--repo", repo, "--class", "codex", "--local"]);
+    const r = await run([TASK, "--repo", repo, "--local"]);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toMatch(/server/);
     expect(listBerths(repo)).toEqual([]);
   });
 
-  test("--local with no class named uses Codex", async () => {
+  test("--local with no class named uses OpenCode", async () => {
     const repo = await sampleRepo();
     const r = await run([TASK, "--repo", repo, "--local"], {
       server: "http://127.0.0.1:8000/v1",
       model: MODEL,
     });
     expect(r.code).toBe(0);
-    expect(r.core.method("terminal.run")[0]?.params.argv).toContain(MODEL);
+    const argv = r.core.method("terminal.run")[0]?.params.argv as string[];
+    expect(argv[0]).toMatch(/opencode(.exe)?$/);
+    expect(argv).toContain(`fleet_local/${MODEL}`);
+  });
+
+  test("--class codex with --local-server is refused with the owner's route, nothing made (P8.SS1.SH1.T57)", async () => {
+    const repo = await sampleRepo();
+    const r = await run([
+      TASK,
+      "--repo",
+      repo,
+      "--class",
+      "codex",
+      "--local-server",
+      "http://127.0.0.1:8000/v1",
+      "--local-model",
+      MODEL,
+    ]);
+    expect(r.code).toBe(1);
+    const msg = r.err.join("\n");
+    expect(msg).toContain("fleetctl dispatch: provider_route:");
+    expect(msg).toContain("--class codex");
+    expect(msg).toContain("only through OpenCode, never Codex");
+    expect(msg).toContain("--class opencode");
+    expect(r.core.calls).toEqual([]);
+    expect(listBerths(repo)).toEqual([]);
+  });
+
+  test("every other class on a local route is refused the same way", async () => {
+    for (const cls of ["claude-code", "antigravity", "perplexity", "gemini"]) {
+      const repo = await sampleRepo();
+      const r = await run([TASK, "--repo", repo, "--class", cls, "--local"], {
+        server: "http://127.0.0.1:8000/v1",
+        model: MODEL,
+      });
+      expect(r.code).toBe(1);
+      expect(r.err.join("\n")).toContain(`provider_route: --class ${cls}`);
+      expect(listBerths(repo)).toEqual([]);
+    }
   });
 });
