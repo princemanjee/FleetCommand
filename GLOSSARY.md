@@ -23,4 +23,6 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | sprint | Ship | Level 3 of the build plan. |
 | task | Task | Level 4 of the build plan: a discrete unit of work assigned to an agent. |
 | work item | Target | Level 5 of the build plan: an item or checklist step within a task. |
-| REA task | Assimilation | A task whose worker gets the REA (Reverse Engineer Anything) tools to study a program and write a findings report on how a feature works. |
+| assimilation | Assimilation | The whole flow of analysis, grilling, spec and tickets for one Desired outcome, held as a Planet in the target project's plan: Ship 1 holds one Scan per Species, Ship 2 the grilling, spec and tickets, Ship 3 the build, which waits for the owner's Build (`fleetctl assimilation`). With no Desired outcome it stops after the findings. |
+| program studied | Species | One program at one path on one Sector that an Assimilation studies (`--species <path>@<sector>`). |
+| REA task | Scan | The REA Task that studies one Species with the REA (Reverse Engineer Anything) tools and writes a findings report, changing nothing (`fleetctl task add --kind rea`). An Assimilation's Scan writes it at `docs/assimilations/<assimilation>/findings-<species>.md`. |
