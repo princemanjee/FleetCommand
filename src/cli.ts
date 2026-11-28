@@ -5,10 +5,12 @@ import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
+import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
+import { runBugCommand } from "./bugs-cli.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { runChainCommand } from "./chain-cli.ts";
 import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
@@ -58,7 +60,6 @@ import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
-import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -91,6 +92,7 @@ import { runShipsLogCommand } from "./ships-log.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
+import { runWasteCommand } from "./waste.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
@@ -125,7 +127,7 @@ export const HELP_LINES: readonly string[] = [
   "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
   "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator, owner,",
   "  plan, pr, recall, reject, remember, route, run, say, screen, search, secret, sector, source,",
-  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, watch",
+  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -215,6 +217,8 @@ async function runReport(
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
+    if (r.pushWarning !== undefined)
+      err(`fleetctl report: warning: ${r.pushWarning}`);
     // Keep .fleet/status.md current, so where things are is surfaced without asking. Best
     // effort: a digest that cannot be written never fails the report.
     try {
@@ -386,6 +390,8 @@ export function main(
         }
       },
     });
+  if (args[0] === "bug" || args[0] === "bugs")
+    return runBugCommand(args.slice(1), { out, err, here: hereMachine().name });
   if (args[0] === "assimilation")
     return runAssimilationCommand(args.slice(1), {
       out,
@@ -626,6 +632,8 @@ export function main(
       err,
       home: homedir(),
     });
+  if (args[0] === "waste")
+    return runWasteCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "spend")
     return runSpendCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
