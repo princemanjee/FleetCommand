@@ -232,7 +232,11 @@ The watcher follows herdr-core events and every registered spacedock's ledger, d
 
 ### Checking bearings and fleet status
 
+Every `fleetctl report` rewrites `.fleet/status.md` in its repo with the same digest `fleetctl status` prints, so where things stand can be read in one file without asking.
+
 ```sh
+fleetctl status              # where every task is: last report, open decisions, last order, decided, finished
+fleetctl status --task <id>  # one task's reports and orders in order
 fleetctl bearings            # open decisions, held Ships, and work across spacedocks
 fleetctl board               # tactical board: Planets, Space Stations, Ships, velocity, Targets
 fleetctl topology            # every reachable fleet, spacedock, Ship, and agent

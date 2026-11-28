@@ -135,6 +135,14 @@ The check runs against throwaway repositories in a temporary directory, the same
 
 The check runs it against throwaway repositories with isolated copies in a temporary directory, the same command in PowerShell and zsh: `bun test test/report.test.ts`.
 
+## Status digest (task P1.SS2.SH1.T8)
+
+`fleetctl status [--root <repo>] [--task <id>] [--since <hours>] [--full] [--write] [--json]` (`src/status.ts`) answers "where are things?" in one call from files already written: the plan, the ledger (`ship.report`, `ship.merge`) and the steering inbox. It starts no core and calls no agent; on the owner's fleet it runs in about 50 ms and its text is a few thousand characters. For every registered spacedock (or the one `--root` names) it prints each Task in flight (doing, review, blocked) with its last report and age, the plan's block reason, its keyed decisions, blockers and waits still open (a `resolved` report with the same key closes one), and the last order from the inbox when it is newer than the last report; then the holds waiting on the Fleet Admiral, what was decided in the window (answered holds and `resolved` reports) and what finished (the newest `done` report and merge per Task). The window is `--since` hours (24). Text lines are cut at 160 characters and the decided and finished lists at 10; `--full` and `--json` cut nothing. `--task <id>` prints one Task's reports and orders in time order (the last 20, or all with `--full`).
+
+Every `fleetctl report` rewrites `.fleet/status.md` in the repo with the same digest, best effort (a write that fails never fails the report), and `--write` rewrites it for each spacedock read. The supervisor contract tells the First Mate to answer a status question from `fleetctl status`, not by opening berths.
+
+The check is `bun test test/status.test.ts`, the same in PowerShell, Git Bash and zsh.
+
 ## Plan store
 
 `.fleet/ledger/plan.json` holds the build plan's five levels in the file shape HyperView's screens read: top-level `title`, `project`, `labels` and `items`. Each item has `id`, `level`, `parent`, `title`, `status` and `desc`; a task also has `ref`, `after` and `priority`. The level keys are `epic`, `feature`, `sprint`, `task` and `item` (Epic, Feature, Sprint, Task, Work item); the statuses are `backlog`, `todo`, `doing`, `review`, `blocked` and `done`; the priorities are `urgent`, `high`, `normal` and `low`. A plan with an unknown key, a parent on the wrong level, a missing `after` work item or a cycle in `after` is refused, and every write checks the whole plan first. The repository must be commissioned. Every write takes the ledger's lock and replaces the file by an atomic rename, so processes can write at once.
