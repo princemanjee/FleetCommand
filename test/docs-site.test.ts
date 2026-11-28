@@ -15,6 +15,7 @@ import {
   buildSite,
   checkManual,
   findManuals,
+  githubSlug,
   headingsOf,
   loadManual,
   markUnbuilt,
@@ -53,6 +54,40 @@ describe("pieces", () => {
     );
     expect(html).toContain('<span class="soon">User');
     expect(html).toContain('<a href="../quick-start/index.html">QS</a>');
+  });
+
+  test("heading ids match GitHub's, so links written for GitHub work", () => {
+    expect(githubSlug("15. Tokens & Access")).toBe("15-tokens--access");
+    expect(githubSlug("5. Tests with a throwaway FLEET_HOME")).toBe(
+      "5-tests-with-a-throwaway-fleet_home",
+    );
+    expect(githubSlug("On Windows (PC)")).toBe("on-windows-pc");
+    const h = headingsOf(
+      renderMarkdown(
+        "## 15. Tokens & Access\n\n## Use `FLEET_HOME`\n\n## On a Mac\n\n## On a Mac\n",
+      ),
+    );
+    expect(h.map((x) => x.id)).toEqual([
+      "15-tokens--access",
+      "use-fleet_home",
+      "on-a-mac",
+      "on-a-mac-1",
+    ]);
+  });
+
+  test("an index of terms may be a table, under Index of Terms", () => {
+    const terms = parseIndex(
+      "# M\n\n## Index of Terms\n\n| Term | Role | Covered in |\n| --- | --- | --- |\n| Admiral | Epic lead | [Plan](#plan), [Steer](#steer) |\n| Loose | no link | none |\n",
+    );
+    expect(terms).toEqual([
+      {
+        term: "Admiral",
+        links: [
+          { label: "Plan", anchor: "#plan" },
+          { label: "Steer", anchor: "#steer" },
+        ],
+      },
+    ]);
   });
 
   test("a mermaid block becomes a pre.mermaid with its text", () => {
