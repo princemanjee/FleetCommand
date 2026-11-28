@@ -131,3 +131,24 @@ describe("Agents table Machines column (P8.SS1.SH1.T48)", () => {
     ).toEqual({ machines: ["mac"], allMachines: false });
   });
 });
+
+describe("Mailbox list by command (P8.SS1.SH1.T48)", () => {
+  let mb: Mod;
+  beforeAll(async () => {
+    mb = await import(pathToFileURL(joinPath(p, dir, "mailbox.js")).href);
+  });
+  it("go:mailbox@done opens Done once; a click after it is kept", () => {
+    const st = { filter: "open" } as Record<string, unknown>;
+    expect(mb.takeTab({ kind: "mailbox", tab: "done", at: 1 }, st)).toBe(
+      "done",
+    );
+    st.filter = "open"; // the person clicks Open
+    expect(mb.takeTab({ kind: "mailbox", tab: "done", at: 1 }, st)).toBe(
+      "open",
+    );
+    expect(mb.takeTab({ kind: "mailbox", tab: "snoozed", at: 2 }, st)).toBe(
+      "snoozed",
+    );
+    expect(mb.takeTab({ kind: "mailbox", at: 3 }, st)).toBe("snoozed");
+  });
+});
