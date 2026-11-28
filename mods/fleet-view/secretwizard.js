@@ -1,10 +1,11 @@
 // Add Secret wizard: 1) service tile grid, 2) token type cards, 3) only the fields that type needs.
 // Values go to `fleetctl secret` (the fleet secret store); the screen keeps no secret itself.
+import * as fs from "fs/promises";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { theme, closeOverlay, exec, appHome, writeTextFile } from "herdr";
-import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, openPath } from "./lib.js";
+import { theme, closeOverlay, exec, appHome, writeTextFile, setShared } from "herdr";
+import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, isLocalFleet, openPath } from "./lib.js";
 import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import { kbd } from "./ide.js";
 
@@ -37,6 +38,12 @@ function rowsN(id, items, n = 5) {
 }
 export function openDocs(url) {
   openPath(url).catch(() => toast("Could not open the link", url, "error"));
+}
+
+// Secrets are per-fleet (stored in this machine's OS store), so sharing only offers spacedocks on this fleet.
+export function localShareProjects(projects) {
+  const local = (projects ?? []).filter((q) => isLocalFleet(q?.fleet));
+  return [...local.filter((q) => !q.loose), ...local.filter((q) => q.loose)];
 }
 
 export class SecretWizard {
@@ -161,7 +168,12 @@ export class SecretWizard {
     if (!(this.p.edit && !value)) {
       const file = `${appHome()}/secret-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`;
       try { await writeTextFile(file, value, null); } catch (e) { return `Could not hand the value to fleetctl: ${e?.message ?? e}`; }
-      const r = await hp(["secret", "set", name], { "value-file": file, kind: this.prov.id }, 60000);
+      let r;
+      try {
+        r = await hp(["secret", "set", name], { "value-file": file, kind: this.prov.id }, 60000);
+      } finally {
+        await fs.unlink(file).catch(() => {});
+      }
       if (!r.ok) return r.err;
       // fleetctl answers "set <name>"
       real = r.out.split(/\r?\n/).pop().trim().replace(/^set /, "") || name;
@@ -173,6 +185,7 @@ export class SecretWizard {
     if (failed.length) toast(`Secret ${real} saved, sharing incomplete`, failed.join("\n"), "error");
     const n = this.share.size;
     if (!failed.length) toast(`Secret ${real} saved`, n ? `Shared with ${n} project${n > 1 ? "s" : ""}` : "Not shared with any project yet", "success");
+    setShared("mp.secretsAt", Date.now());
     return null;
   }
 
@@ -272,7 +285,7 @@ export class SecretWizard {
           .child(quick("never", "Never", ""))));
     }
     rows.push(v_flex().child(this.label(t, "Notes (optional)")).child(this.box(t, "desc")));
-    const projs = [...this.projects.filter((q) => !q.loose), ...this.projects.filter((q) => q.loose)];
+    const projs = localShareProjects(this.projects);
     rows.push(v_flex().child(this.label(t, "Shared with"))
       .child(projs.length
         ? h_flex().flex_wrap().gap(6).children(projs.map((q) => this.chip(t, `mp-sw-sh-${q.slug}`, q.loose ? `${q.agents[0]?.name ?? q.name} (agent)` : q.name, this.share.has(q.slug), () => {

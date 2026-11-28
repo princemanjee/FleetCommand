@@ -90,3 +90,112 @@ describe("Mac fleetHome, Mailbox and Clipboard fixes (P1.SS2.SH1.T15 batch 1)", 
     expect(ws).toContain('if (v.kind === "clipboard") this.reload(cx);');
   });
 });
+
+describe("Artifacts and Tokens & Access fixes (P1.SS2.SH1.T15 batch 2)", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: mod files are plain JavaScript
+  let artifacts: any;
+  // biome-ignore lint/suspicious/noExplicitAny: mod files are plain JavaScript
+  let wizard: any;
+
+  beforeAll(async () => {
+    resetSharedStore();
+    artifacts = await load("artifacts.js");
+    wizard = await load("secretwizard.js");
+  });
+
+  it("Artifacts preserves the selected plan when switching to Breakdown or Map without naming another plan", () => {
+    const list = [
+      {
+        key: "sd|local:FleetCommand",
+        planOf: "FleetCommand",
+        hasTree: true,
+        h: { machine: null },
+      },
+      {
+        key: "sd|prince-desktop:FleetCommand",
+        planOf: "FleetCommand",
+        hasTree: true,
+        h: { machine: "prince-desktop" },
+      },
+      {
+        key: "rep|no-tree",
+        planOf: null,
+        hasTree: false,
+        hasTasks: false,
+        h: { machine: null },
+      },
+    ];
+    // Tab switch with PC plan selected keeps the PC plan instead of jumping back to list[0].
+    expect(
+      artifacts.pickArtifactSelection(
+        list,
+        true,
+        "sd|prince-desktop:FleetCommand",
+      ),
+    ).toBe("sd|prince-desktop:FleetCommand");
+    // Explicit plan@machine still jumps to the named machine's plan.
+    expect(
+      artifacts.pickArtifactSelection(
+        list,
+        "FleetCommand@prince-desktop",
+        "sd|local:FleetCommand",
+      ),
+    ).toBe("sd|prince-desktop:FleetCommand");
+    // Switching to Map from an item with no breakdown picks a plan with a breakdown.
+    expect(artifacts.pickArtifactSelection(list, true, "rep|no-tree")).toBe(
+      "sd|local:FleetCommand",
+    );
+  });
+
+  it("Artifacts captions spacedock plans as fleetctl plans instead of a report's breakdown file", () => {
+    expect(
+      artifacts.artifactSourceLabel(
+        { id: "FleetCommand", spacedock: true },
+        "FleetCommand",
+        null,
+      ),
+    ).toBe("FleetCommand's plan (fleetctl)");
+    expect(
+      artifacts.artifactSourceLabel(
+        { id: "rep-1", spacedock: false },
+        "wipEout",
+        null,
+      ),
+    ).toBe("this report's breakdown file");
+    expect(
+      artifacts.artifactSourceLabel(
+        { id: "rep-1", spacedock: false },
+        "wipEout",
+        { tree: [1] },
+      ),
+    ).toBe("wipEout's plan, as the dashboard counts it");
+  });
+
+  it("Tokens & Access sharing only offers spacedocks on this fleet, cleans up value-file on failure, and reloads on mp.secretsAt", () => {
+    const projs = [
+      { slug: "local:FleetCommand", name: "FleetCommand", fleet: "local" },
+      {
+        slug: "prince-desktop:FleetCommand",
+        name: "FleetCommand",
+        fleet: "prince-desktop",
+      },
+      { slug: "agent-helper", name: "helper", fleet: "local", loose: true },
+      {
+        slug: "prince-desktop:wipEout",
+        name: "wipEout",
+        fleet: "prince-desktop",
+      },
+    ];
+    expect(
+      wizard.localShareProjects(projs).map((x: { slug: string }) => x.slug),
+    ).toEqual(["local:FleetCommand", "agent-helper"]);
+
+    const wiz = src("secretwizard.js");
+    expect(wiz).toContain("await fs.unlink(file).catch(() => {});");
+    expect(wiz).toContain('setShared("mp.secretsAt", Date.now());');
+    expect(src("workspace.js")).toContain('const sa = shared("mp.secretsAt");');
+    expect(src("actions.js")).toContain(
+      "const projects = (await listProjects()).filter((p) => isLocalFleet(p?.fleet));",
+    );
+  });
+});
