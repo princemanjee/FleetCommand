@@ -58,6 +58,17 @@ describe("schema", () => {
       antigravity: "login",
       perplexity: "chrome",
     });
+    expect(c.owner_orders).toEqual([]);
+  });
+
+  test("the owner's standing orders are read one line each, in order and trimmed", () => {
+    const c = parseCharter(
+      'schema_version = 1\n[owner_orders]\norders = ["  keep going ", "push merged work when ready"]\n',
+    );
+    expect(c.owner_orders).toEqual([
+      "keep going",
+      "push merged work when ready",
+    ]);
   });
 
   test("the sample charter is valid and every key is read", () => {
@@ -80,6 +91,7 @@ describe("schema", () => {
       "commander",
       "lieutenant",
     ]);
+    expect(c.owner_orders.length).toBeGreaterThan(0);
   });
 });
 
@@ -204,6 +216,26 @@ describe("errors name the bad key and what was expected", () => {
       "Antigravity given a key",
       'schema_version = 1\n[routes]\nantigravity = "key"\n',
       'routes.antigravity: expected "login"',
+    ],
+    [
+      "owner orders that are not an array",
+      'schema_version = 1\n[owner_orders]\norders = "keep going"\n',
+      'owner_orders.orders: expected an array of strings, got "keep going"',
+    ],
+    [
+      "an empty owner order",
+      'schema_version = 1\n[owner_orders]\norders = ["keep going", " "]\n',
+      "owner_orders.orders[1]: expected one non-empty line of text",
+    ],
+    [
+      "an owner order over two lines",
+      'schema_version = 1\n[owner_orders]\norders = ["keep\\ngoing"]\n',
+      "owner_orders.orders[0]: expected one non-empty line of text",
+    ],
+    [
+      "an unknown owner_orders key",
+      'schema_version = 1\n[owner_orders]\nlist = ["x"]\n',
+      "owner_orders.list: unknown key",
     ],
   ];
   for (const [label, text, expected] of cases) {
