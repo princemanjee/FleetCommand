@@ -8,6 +8,7 @@
 // core reports for the terminal (`status`, from the program's own OSC 7501
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
+import { existsSync, readFileSync } from "node:fs";
 import { HcError, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -368,6 +369,32 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "OpenCode",
   },
+  {
+    // Google's Gemini CLI (plan task P8.SS1.SH1.T50). The brief is the first message, given
+    // with `-i` (run it, then stay interactive); `--approval-mode yolo` lets it run its tools
+    // (fleetctl report, git, bun) without a person at the keyboard, as a Commander must, and
+    // `--skip-trust` trusts the berth for this session only. A missing program or a sign-in
+    // screen blocks the launch; at most 5 live workers. Gemini CLI 0.56 refuses the Google
+    // sign-in for individuals ("This client is no longer supported for Gemini Code Assist for
+    // individuals ... migrate to the Antigravity suite"): it works only with a Gemini API key
+    // (GEMINI_API_KEY in its environment) or Vertex AI.
+    name: "gemini",
+    description: "Gemini CLI",
+    program: "gemini",
+    args: ["--approval-mode", "yolo", "--skip-trust"],
+    modelFlag: "--model",
+    cheapModel: "gemini-2.5-flash",
+    trustPrompts: [],
+    messageFlag: "-i",
+    loginPrompts: [
+      "how would you like to authenticate",
+      "waiting for auth",
+      "no longer supported for gemini code assist",
+    ],
+    requireProgram: true,
+    maxLive: 5,
+    workerName: "Gemini",
+  },
 ];
 
 export class AdapterError extends HcError {
@@ -419,6 +446,41 @@ export function buildArgv(
   ];
 }
 
+/**
+ * The program an npm command shim on Windows (`gemini.cmd`, `opencode.cmd`) starts, as the
+ * start of an argument list: `[node, <script>]` or `[<program>.exe]`; null for anything else.
+ * A batch file cannot take an argument with a line break, so a brief given in the argument
+ * list must go to the program the shim runs (plan task P8.SS1.SH1.T50: "gemini.CMD is a batch
+ * file: it can't take an argument with a line break").
+ */
+export function unwrapNpmShim(
+  shimPath: string,
+  read: (path: string) => string | null = (p) => {
+    try {
+      return readFileSync(p, "utf8");
+    } catch {
+      return null;
+    }
+  },
+  exists: (path: string) => boolean = existsSync,
+): string[] | null {
+  if (!/\.cmd$/i.test(shimPath)) return null;
+  const text = read(shimPath);
+  if (text === null) return null;
+  const dir = shimPath.replace(/[\\/][^\\/]*$/, "");
+  const inDir = (rel: string) => `${dir}\\${rel.replace(/^[\\/]+/, "")}`;
+  // `"%_prog%"  "%dp0%\node_modules\...\cli.js" %*`: a script run by node.
+  const script = /"%_prog%"\s+"%dp0%([^"]+)"\s+%\*/.exec(text);
+  if (script?.[1] !== undefined) {
+    const node = inDir("node.exe");
+    return [exists(node) ? node : "node", inDir(script[1])];
+  }
+  // `"%dp0%\node_modules\...\program.exe"   %*`: a program of its own.
+  const exe = /"%dp0%([^"]+\.exe)"\s+%\*/i.exec(text);
+  if (exe?.[1] !== undefined) return [inDir(exe[1])];
+  return null;
+}
+
 const STATE_WORDS: Record<string, AgentState> = {
   idle: "idle",
   done: "idle",
@@ -465,6 +527,10 @@ export interface LaunchDeps {
   now?: () => number;
   /** Finds a program on PATH (null when absent). Default: Bun.which. */
   which?: (program: string) => string | null;
+  /** The platform the agent starts on. Default: this process's. */
+  platform?: string;
+  /** Turns a Windows npm shim into the program it runs. Default: unwrapNpmShim. */
+  unwrapShim?: (path: string) => string[] | null;
 }
 
 export interface Launched {
@@ -570,7 +636,19 @@ export async function launchAgent(
         `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
       );
   }
-  const run = await ops.run(buildArgv(cls, opts), {
+  const argv = buildArgv(cls, opts);
+  // A brief in the argument list cannot pass through a Windows batch file (an npm shim).
+  if (
+    (deps.platform ?? process.platform) === "win32" &&
+    cls.messageFlag !== undefined &&
+    opts.message !== undefined
+  ) {
+    const found = (deps.which ?? ((p) => Bun.which(p)))(argv[0] as string);
+    const real =
+      found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
+    if (real !== null) argv.splice(0, 1, ...real);
+  }
+  const run = await ops.run(argv, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
     ...(cls.env === undefined && opts.env === undefined
