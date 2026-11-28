@@ -4,7 +4,7 @@
 // terminal, F1 palette), WAI-ARIA APG tree view and tabs (arrows, Home/End, type-ahead), Linear (G then a
 // letter, J/K lists, Ctrl+K), Raycast (→ shows an item's actions).
 import { shared, setShared, run, spaces, panes } from "herdr";
-import { view, openTab, listProjects, selectProject, openProjectSpace, showCenter, currentSlug, centerShown, terminalButton } from "./lib.js";
+import { view, openTab, listProjects, selectProject, openProjectSpace, showCenter, currentSlug, centerShown, terminalButton, loadProject } from "./lib.js";
 
 export const SHORTCUTS = [
   ["Anywhere", [
@@ -150,7 +150,16 @@ export function runNav(c) {
     return true;
   }
   // Task 163: Ctrl+` is the terminal button: the lead agent's terminal of the space on screen; again: back to the page.
-  if (c === "toggle-terminals") { if (terminalButton() === "shown") focusTerminal(); return true; }
+  // On an agent's page it is the header button there: that agent's terminal (another machine's opens look-only).
+  if (c === "toggle-terminals") {
+    const v = view();
+    if (v?.kind === "project" && v.tab === "agent" && v.agent && centerShown() !== "mp-terms") {
+      loadProject(v.slug).catch(() => null).then((p) => { if (terminalButton(p, v) === "shown" && centerShown() === "mp-terms") focusTerminal(); }).catch(() => {});
+      return true;
+    }
+    if (terminalButton() === "shown") focusTerminal();
+    return true;
+  }
   if (c === "focus-view") { focusTo("view"); return true; }
   if (c === "find") { focusTo("find"); return true; }
   if (c === "close-panel") { if (shared("mp.taskPanel")) setShared("mp.taskPanel", null); return true; }
