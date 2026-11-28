@@ -17,6 +17,7 @@ import { commission } from "../src/commission.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import type { Plan } from "../src/plan-store.ts";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { launchShip } from "../src/ship.ts";
 import { shipReport } from "../src/ship-report.ts";
 import "./herdr-mod-mock.ts";
@@ -419,6 +420,15 @@ describe("sign off and merge from the panel (plan task 98)", () => {
     const run = makeRunner(gh.program);
 
     await launchShip(work, "P1.SS1.SH1");
+    // A Ship launched before decision D18, when a small Ship had no Captain: a Commander commands it.
+    {
+      const old = readBridgeLog(work, "P1.SS1.SH1");
+      if (old === undefined) throw new Error("no log");
+      writeBridgeLog(work, {
+        ...old,
+        commanding_officer: { rank: "commander" },
+      });
+    }
     const berth = getBerth(work, "P1.SS1.SH1.T1", { ship: "P1.SS1.SH1" }).berth
       .path;
     const head = git(work, "rev-parse", "refs/heads/fleet/cmd/P1.SS1.SH1.T1");

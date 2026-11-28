@@ -31,6 +31,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "start",
     "done",
     "block",
+    "health",
   ],
   task: [
     "add",
@@ -80,6 +81,9 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   fighter: ["launch", "accept", "ls", "reservations"],
   fleet: ["ls", "home", "root", "move-home", "leftovers"],
   consolidate: [],
+  chain: [],
+  admiral: ["start", "stop", "send", "ack", "brief"],
+  orchestrator: ["start", "stop", "status", "order", "report", "deliver"],
   topology: [],
   migrate: [],
   pr: ["create"],

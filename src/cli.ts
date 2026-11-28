@@ -85,6 +85,9 @@ import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
+import { runChainCommand } from "./chain-cli.ts";
+import { runAdmiralCommand } from "./admiral-cli.ts";
+import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
@@ -111,11 +114,11 @@ export const HELP_LINES: readonly string[] = [
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen:",
-  "  answer, api, approve, ask, bearings, berth, board, brief, captain, charter, colors,",
-  "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc,",
-  "  hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, owner, plan, pr, recall,",
-  "  reject, remember, route, run, say, screen, search, secret, sector, source, spend, stats,",
-  "  thread, topology, upgrade, usage, wait-approval, wake, watch",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
+  "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
+  "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator,",
+  "  owner, plan, pr, recall, reject, remember, route, run, say, screen, search, secret,",
+  "  sector, source, spend, stats, thread, topology, upgrade, usage, wait-approval, wake, watch",
 ];
 
 const REPORT_USAGE = [
@@ -590,6 +593,16 @@ export function main(
   if (args[0] === "fleet") return runFleetCommand(args.slice(1), { out, err });
   if (args[0] === "consolidate")
     return runConsolidateCommand(args.slice(1), { out, err });
+  if (args[0] === "orchestrator")
+    return runOrchestratorCommand(args.slice(1), {
+      out,
+      err,
+      home: homedir(),
+    });
+  if (args[0] === "admiral")
+    return runAdmiralCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "chain")
+    return runChainCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "topology")
     return runTopologyCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "dev") return runDevCommand(args.slice(1), { out, err });

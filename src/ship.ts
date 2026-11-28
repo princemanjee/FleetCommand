@@ -45,7 +45,10 @@ export interface LaunchOptions extends PlanOptions {
   shipClass?: string;
   /** Budget shield in dollars; default is the charter's `ship.default_budget_usd`, if any. */
   budgetUsd?: number;
-  /** Give the Ship a Captain although it has fewer Tasks than the charter's big-Ship size. */
+  /**
+   * Kept for old callers: every Ship now has a Captain (decision D18), so this changes nothing but
+   * the `captain_flag` in the launch record.
+   */
   captain?: boolean;
 }
 
@@ -114,10 +117,8 @@ export async function launchShip(
   // --- Read: nothing changes until all of this has succeeded.
   let root: string;
   let ship: PlanItem;
-  let tasks: PlanItem[];
   let charterClass: ShipClass;
   let charterBudget: number | undefined;
-  let threshold: number;
   try {
     root = findRepoRoot(repo, popts);
     if (!existsSync(joinPath(popts, root, SILO_DIR)))
@@ -126,11 +127,9 @@ export async function launchShip(
       );
     const plan = requirePlan(root, popts);
     ship = findItem(plan, sprint);
-    tasks = childrenOf(plan, sprint).filter((i) => i.level === "task");
     const { charter } = loadCharter(root, popts);
     charterClass = charter.ship.default_class;
     charterBudget = charter.ship.default_budget_usd;
-    threshold = charter.ship.big_task_threshold;
   } catch (e) {
     if (e instanceof CharterError) throw new ShipError(e.problems.join("; "));
     if (e instanceof PlanError) throw new ShipError(e.message);
@@ -178,8 +177,8 @@ export async function launchShip(
   if (!made.ok) throw new ShipError(`cannot make ${branch}: ${made.out}`);
   const undoBranch = () => git(root, ["branch", "-D", branch]);
 
-  const small = tasks.length < threshold && o.captain !== true;
-  const first = [...tasks].sort((a, b) => (a.ref ?? 0) - (b.ref ?? 0))[0];
+  // Every Ship has a Captain (decision D18, plan task P1.SS2.SH1.T7): the charter's
+  // ship.big_task_threshold no longer decides it.
   const log: BridgeLog = {
     schema_version: 1,
     sprint,
@@ -187,12 +186,7 @@ export async function launchShip(
     base: at,
     ship_class: shipClass as ShipClass,
     launched_at: new Date().toISOString(),
-    commanding_officer: small
-      ? {
-          rank: "commander",
-          ...(first === undefined ? {} : { task: first.id }),
-        }
-      : { rank: "captain" },
+    commanding_officer: { rank: "captain" },
     active_commanders: [],
     ...((budget ?? charterBudget) === undefined
       ? {}
