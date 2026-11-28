@@ -1,5 +1,7 @@
 # FleetCommand Operator Guide
 
+How the parts behind these steps work (herdr-core, the FleetView mod, the fleet home, ledger, berths, watcher, the chain of command and two machines over ssh) is in the [Technical Manual](manuals/technical/README.md).
+
 This guide covers installing FleetCommand on Windows and macOS, commissioning a repository, daily operations, commanding another Sector's fleet, moving shared services (StarFleet Command and Memory Alpha) between Sectors, and recovering from crashes or deleted state. A fresh user account can follow only this guide to reach a dispatched Commander.
 
 ---
