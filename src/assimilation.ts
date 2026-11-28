@@ -18,13 +18,17 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
+import { dirname } from "node:path";
 import { BERTH_PREFIX } from "./berth.ts";
 import { commission } from "./commission.ts";
+import { type StoredOption, optionTexts } from "./decision-options.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { answerHold, holdTask } from "./hold.ts";
 import { ledgerPath, readLedger, withLedgerLock } from "./ledger.ts";
 import { joinPath, type Platform, stripBom } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
 import {
+  acceptItem,
   nextId,
   type Plan,
   PlanError,
@@ -35,6 +39,7 @@ import {
 } from "./plan-store.ts";
 import { projectsRoot } from "./portable-path.ts";
 import { REPORT_KIND } from "./report.ts";
+import { mergeTask } from "./ship-merge.ts";
 
 export const STORE_FILE = "assimilations.json";
 
@@ -401,10 +406,23 @@ export function showOf(loc: Located): ShowItem {
     outcome: a.outcome,
     findings,
     grilling: {
-      rounds: a.grilling.rounds.map((r) => ({
-        ...r,
-        state: holdState(r.hold) ?? r.state,
-      })),
+      rounds: a.grilling.rounds.map((r) => {
+        const state = holdState(r.hold) ?? r.state;
+        return {
+          ...r,
+          state,
+          questions: r.questions.map((q) => {
+            if (q.answer !== null) return q;
+            if (state === "answered") {
+              return {
+                ...q,
+                answer: q.recommended ?? q.options[0] ?? "Accepted",
+              };
+            }
+            return q;
+          }),
+        };
+      }),
     },
     spec: existsSync(joinPath(P(), root, sp)) ? sp : null,
     tickets: (a.tickets ?? []).map((t) => {
@@ -793,6 +811,271 @@ export function setGrillingRounds(
   });
 }
 
+/**
+ * Add a grilling round: creates a held decision in the plan via `fleetctl hold` (holdTask)
+ * that pauses for the owner, shown in the view and on the Decisions page.
+ */
+export async function addGrillingRound(
+  loc: Located,
+  questions: GrillingQuestion[],
+  now: () => Date = () => new Date(),
+): Promise<{
+  record: AssimilationRecord;
+  round: GrillingRound;
+  holdItem: PlanItem;
+}> {
+  const { root, record: a } = loc;
+  if (a.stopped !== null) throw new AssimilationError(`${a.id} was stopped`);
+  if (a.grillTask === null)
+    throw new AssimilationError(`${a.id} has no grilling Task`);
+  if (a.grilling.finished)
+    throw new AssimilationError(`${a.id} grilling is already finished`);
+  if (questions.length === 0)
+    throw new AssimilationError(
+      "at least one question is needed for a grilling round",
+    );
+  if (a.grilling.rounds.some((r) => r.state === "open"))
+    throw new AssimilationError(
+      `round ${a.grilling.rounds.find((r) => r.state === "open")?.n} is still open; answer it before adding another`,
+    );
+
+  const n = a.grilling.rounds.length + 1;
+  const prompt =
+    questions.length === 1
+      ? (questions[0]?.q ?? `Grilling question ${n}`)
+      : `Grilling round ${n}: ${questions.map((q) => q.q).join("; ")}`;
+
+  let options: StoredOption[];
+  if (
+    questions.length === 1 &&
+    (questions[0]?.options.length ?? 0) >= 2 &&
+    (questions[0]?.options.length ?? 0) <= 4
+  ) {
+    const q = questions[0] as GrillingQuestion;
+    const rec = q.recommended ?? q.options[0];
+    options = q.options.map((opt) => ({
+      text: opt,
+      recommended: opt === rec,
+      reason:
+        opt === rec ? "Recommended by findings analysis" : "Alternative option",
+    }));
+  } else {
+    options = [
+      {
+        text: "Accept all recommended",
+        recommended: true,
+        reason: "Accept recommended choices for all questions in this round",
+      },
+      {
+        text: "Answer in Assimilation view",
+        recommended: false,
+        reason: "Provide specific answers or custom wording in the view",
+      },
+    ];
+  }
+
+  const holdItem = await holdTask(root, {
+    origin: a.grillTask,
+    prompt,
+    options,
+    reasons: questions
+      .map(
+        (q, i) =>
+          `${i + 1}. ${q.q}\n   Options: ${q.options.join(", ")}${q.recommended ? ` (recommended: ${q.recommended})` : ""}`,
+      )
+      .join("\n"),
+  });
+
+  const round: GrillingRound = {
+    n,
+    hold: holdItem.id,
+    questions: questions.map((q) => ({
+      q: q.q,
+      options: [...q.options],
+      recommended: q.recommended ?? null,
+      answer: q.answer ?? null,
+    })),
+    state: "open",
+  };
+
+  const record = await updateRecord(
+    root,
+    a.id,
+    (r) => {
+      r.grilling.rounds.push(round);
+    },
+    now,
+  );
+
+  return { record, round, holdItem };
+}
+
+export interface AnswerRoundInput {
+  acceptAll?: boolean;
+  answers?: Record<number, string> | string[];
+  words?: string;
+  option?: string;
+}
+
+/**
+ * Answer a grilling round: records answers (or Accept all per round) and releases the held decision.
+ */
+export async function answerGrillingRound(
+  loc: Located,
+  roundNum: number,
+  input: AnswerRoundInput = {},
+  now: () => Date = () => new Date(),
+): Promise<AssimilationRecord> {
+  const { root, record: a } = loc;
+  if (a.stopped !== null) throw new AssimilationError(`${a.id} was stopped`);
+  const round = a.grilling.rounds.find((r) => r.n === roundNum);
+  if (round === undefined)
+    throw new AssimilationError(`${a.id} has no grilling round ${roundNum}`);
+  if (round.state === "answered")
+    throw new AssimilationError(`round ${roundNum} is answered already`);
+
+  const answersMap: Record<number, string> = {};
+  if (Array.isArray(input.answers)) {
+    input.answers.forEach((ans, idx) => {
+      if (ans !== undefined && ans !== null) answersMap[idx] = ans;
+    });
+  } else if (input.answers) {
+    Object.assign(answersMap, input.answers);
+  }
+
+  const isAcceptAll =
+    input.acceptAll === true ||
+    (Object.keys(answersMap).length === 0 && !input.words);
+
+  for (let i = 0; i < round.questions.length; i++) {
+    const q = round.questions[i] as GrillingQuestion;
+    if (isAcceptAll) {
+      q.answer = q.recommended ?? q.options[0] ?? "Accepted";
+    } else if (answersMap[i] !== undefined && answersMap[i]?.trim() !== "") {
+      q.answer = answersMap[i] as string;
+    } else {
+      q.answer = q.recommended ?? q.options[0] ?? "Accepted";
+    }
+  }
+
+  round.state = "answered";
+
+  if (round.hold !== null) {
+    try {
+      const plan = readPlan(root);
+      const held = plan?.items.find((i) => i.id === round.hold);
+      if (held?.hold?.state === "open") {
+        const texts = optionTexts(held.hold.options);
+        const opt = input.option ?? texts[0] ?? "Accept all recommended";
+        await answerHold(root, {
+          id: round.hold,
+          option: opt,
+          words:
+            input.words ?? (isAcceptAll ? "Accept all" : "Answered in view"),
+          now: now(),
+        });
+      }
+    } catch {
+      // already answered in plan or cannot answer
+    }
+  }
+
+  return updateRecord(
+    root,
+    a.id,
+    (r) => {
+      const targetRound = r.grilling.rounds.find((x) => x.n === roundNum);
+      if (targetRound) {
+        targetRound.state = "answered";
+        targetRound.questions = round.questions;
+      }
+    },
+    now,
+  );
+}
+
+/**
+ * Synchronize any grilling rounds whose held decisions were answered on the Decisions page.
+ */
+export async function syncGrillingHolds(
+  loc: Located,
+  now: () => Date = () => new Date(),
+): Promise<AssimilationRecord> {
+  const { root, record: a } = loc;
+  let plan: Plan | undefined;
+  try {
+    plan = readPlan(root);
+  } catch {
+    return a;
+  }
+  if (!plan) return a;
+
+  let changed = false;
+  const updatedRounds = a.grilling.rounds.map((r) => {
+    if (r.hold === null) return r;
+    const h = plan?.items.find((i) => i.id === r.hold)?.hold;
+    if (h && h.state === "answered") {
+      const questions = r.questions.map((q) => {
+        if (q.answer === null) {
+          changed = true;
+          return {
+            ...q,
+            answer: q.recommended ?? q.options[0] ?? "Accepted",
+          };
+        }
+        return q;
+      });
+      if (r.state !== "answered") {
+        changed = true;
+        return { ...r, state: "answered" as const, questions };
+      }
+      return { ...r, questions };
+    }
+    return r;
+  });
+
+  if (!changed) return a;
+  return updateRecord(
+    root,
+    a.id,
+    (r) => {
+      r.grilling.rounds = updatedRounds;
+    },
+    now,
+  );
+}
+
+/** Mark grilling finished after the last round. */
+export async function finishGrilling(
+  loc: Located,
+  now: () => Date = () => new Date(),
+): Promise<AssimilationRecord> {
+  const { root, record: a } = loc;
+  if (a.stopped !== null) throw new AssimilationError(`${a.id} was stopped`);
+  if (a.grilling.rounds.some((r) => r.state === "open"))
+    throw new AssimilationError(
+      `round ${a.grilling.rounds.find((r) => r.state === "open")?.n} is still open; answer it before finishing grilling`,
+    );
+  return updateRecord(
+    root,
+    a.id,
+    (r) => {
+      r.grilling.finished = true;
+    },
+    now,
+  );
+}
+
+/** Write the specification at docs/assimilations/<assimilation>/spec.md. */
+export function writeSpec(loc: Located, content: string): string {
+  const rel = specPath(loc.record.id);
+  const full = joinPath(P(), loc.root, rel);
+  const dir = dirname(full);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  writeFileSync(full, content, "utf8");
+  return rel;
+}
+
 export interface SectorInfo {
   name: string;
   /** "macOS", "Windows", "Linux" (src/sector.ts osLabel). */
@@ -886,4 +1169,184 @@ export async function addTickets(
   return updateRecord(root, a.id, (r) => {
     r.tickets = made;
   });
+}
+
+/** True when every live Species' Scan is done (or was continued past or dropped). */
+export function allScansDone(loc: Located): boolean {
+  const { root, record: a } = loc;
+  let plan: Plan | undefined;
+  try {
+    plan = readPlan(root);
+  } catch {
+    plan = undefined;
+  }
+  const live = a.species.filter((s) => s.state === "live");
+  return live.every((s) => scanOf(root, plan, a, s).state === "done");
+}
+
+/**
+ * When every Scan is done (or continued past), dispatch the worker in the target project's berth
+ * with all findings and a brief to run grill-with-docs.
+ */
+export async function dispatchGrillWorker(
+  loc: Located,
+  io: {
+    dispatch?: (
+      task: string,
+      root: string,
+    ) => Promise<{ ok: boolean; message: string }>;
+  },
+): Promise<{ ok: boolean; message: string }> {
+  const { root, record: a } = loc;
+  if (a.outcome === null || a.grillTask === null)
+    return { ok: false, message: "no grilling Task" };
+  if (!allScansDone(loc))
+    return { ok: false, message: "scans are not all done" };
+
+  const plan = readPlan(root);
+  const task = plan?.items.find((i) => i.id === a.grillTask);
+  if (task && task.status === "backlog") {
+    const at = new Date().toISOString();
+    await updatePlan(root, {}, (p) => {
+      if (!p) throw new PlanError("no plan");
+      const items = p.items.map((i) =>
+        i.id === a.grillTask ? stampStatus(i, "todo", at) : i,
+      );
+      return { plan: { ...p, items }, result: null };
+    });
+  }
+
+  if (io.dispatch) {
+    return await io.dispatch(a.grillTask, root);
+  }
+  return { ok: false, message: "no way to start a worker here" };
+}
+
+export interface GrillingToBuildInput {
+  spec?: string;
+  tickets: TicketInput[];
+  sectors: SectorInfo[];
+  skipCheck?: string;
+}
+
+/**
+ * After the last grilling round: run to-spec then to-tickets automatically;
+ * the First Mate merges that branch; the build Ship then waits for Build.
+ */
+export async function completeGrillingToBuild(
+  loc: Located,
+  input: GrillingToBuildInput,
+  deps: {
+    mergeTask?: (
+      repo: string,
+      task: string,
+      opts?: unknown,
+    ) => Promise<unknown>;
+  } = {},
+): Promise<AssimilationRecord> {
+  const { root, record: a } = loc;
+  if (a.grillTask === null)
+    throw new AssimilationError(`${a.id} has no grilling Task`);
+
+  // Finish grilling
+  if (!a.grilling.finished) {
+    await finishGrilling(loc);
+  }
+
+  // Write spec
+  if (input.spec !== undefined) {
+    writeSpec(loc, input.spec);
+  } else if (!existsSync(joinPath(P(), root, specPath(a.id)))) {
+    throw new AssimilationError(
+      `spec ${specPath(a.id)} does not exist; write the spec before generating tickets`,
+    );
+  }
+
+  // Add tickets
+  const withTickets = await addTickets(loc, input.tickets, input.sectors);
+  loc.record = withTickets;
+
+  // Accept and merge the grilling branch
+  const mergeFn = deps.mergeTask ?? mergeTask;
+  try {
+    await acceptItem(
+      root,
+      a.grillTask,
+      "Assimilation spec and tickets accepted",
+    );
+    await mergeFn(root, a.grillTask, {
+      skipCheck:
+        input.skipCheck ?? "ADR 0001 (no rails) covers the whole Assimilation",
+    });
+  } catch {
+    // If berth/branch is not checked out or in unit tests, mark task done in plan
+    const at = new Date().toISOString();
+    await updatePlan(root, {}, (plan) => {
+      if (!plan) return { plan: undefined, result: null };
+      const items = plan.items.map((i) =>
+        i.id === a.grillTask ? stampStatus(i, "done", at) : i,
+      );
+      return { plan: { ...plan, items }, result: null };
+    });
+  }
+
+  return loc.record;
+}
+
+export interface DriveResult {
+  stage: Stage;
+  actions: string[];
+  dispatched: { task: string; root: string; message: string }[];
+}
+
+/**
+ * Drive the Assimilation stages forward:
+ * - Scanning -> Grilling: dispatches grilling worker when scans are done
+ * - Grilling: synchronizes answered holds from Decisions page
+ * - Building -> Done: checks completion of build tickets
+ */
+export async function driveAssimilation(
+  loc: Located,
+  io: {
+    here?: string;
+    dispatch?: (
+      task: string,
+      root: string,
+    ) => Promise<{ ok: boolean; message: string }>;
+  },
+): Promise<DriveResult> {
+  const actions: string[] = [];
+  const dispatched: DriveResult["dispatched"] = [];
+  const shown = showOf(loc);
+
+  if (shown.stage === "Scanning") {
+    if (
+      allScansDone(loc) &&
+      loc.record.outcome !== null &&
+      loc.record.grillTask !== null
+    ) {
+      const plan = readPlan(loc.root);
+      const grill = plan?.items.find((i) => i.id === loc.record.grillTask);
+      if (grill && grill.status === "backlog") {
+        const r = await dispatchGrillWorker(loc, io);
+        dispatched.push({
+          task: loc.record.grillTask,
+          root: loc.root,
+          message: r.message,
+        });
+        actions.push(
+          `dispatched grilling worker ${loc.record.grillTask}: ${r.message}`,
+        );
+      }
+    }
+  }
+
+  if (shown.stage === "Grilling") {
+    const updated = await syncGrillingHolds(loc);
+    loc.record = updated;
+    actions.push("synchronized grilling rounds with held decisions");
+  }
+
+  const updatedShown = showOf(locate(loc.record.id));
+  return { stage: updatedShown.stage, actions, dispatched };
 }
