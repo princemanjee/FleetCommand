@@ -646,6 +646,17 @@ The fleetctl program on the other machine is `fleetctl` on its PATH; set `FLEETC
 
 The check is `bun test test/fleets.test.ts`, the same in PowerShell and zsh: a fake core with Machines that answer for their own fleetctl, and a private core that lists only the local fleet. The live check across both machines needs a machine added with `hc machine`: `bun run fleetctl fleet ls --json` lists both fleets, and `bun run fleetctl --fleet <sector> --fleet-cwd <repo> dispatch <task>` starts an agent in a repo of the other fleet.
 
+## Wait and sync across two machines
+
+Task P8.SS1.SH1.T59. Two commands replace the hand-made ssh loops and the five manual merge steps of supervising two machines.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl wait [--sector all\|<name>] [--timeout <s>] [--interval <s>] [--json]` | Takes a first look, then looks again every interval (default 10 s) until something differs, prints one line per change and exits 0. It watches, for every repository registered in the fleet home: each agent's newest report (a `ship.report` from a `cmd-<task>` actor), each task's state in the plan, and how many `fleet/cmd/*` branches hold commits the default branch does not. With `--sector` it watches this machine plus every connected machine (`all`) or the one named; each machine's look comes from its own fleetctl (`fleetctl wait --snapshot`, run through herdr-core's `machine.exec`, as `--fleet` does). A machine that does not answer is said once and tried again each look. With `--timeout` and nothing changed it prints `no change in <s> s` and exits 124; Ctrl-C exits 130. `--json` prints `{changes, timed_out}`. It changes nothing. Code: `src/fleet-wait.ts`. |
+| `fleetctl sync [--on <machine>] [--remote-path <dir>] [--branch <name>] [--no-upgrade]` | Run from the repository (an isolated copy of it works: its main checkout is used, which must have `main` checked out and no uncommitted changes). It fetches the other machine's `main` over ssh (`git fetch <its ssh host>:<its checkout>`; the checkout is the other fleet's registered repository of the same name, or `--remote-path`), fetches origin's `main`, fast-forwards this `main` to whichever of the three holds the other two, pushes origin, fast-forwards the other machine's `main` from origin (it must be on `main`), then runs `bun run upgrade` here and on the other machine. When the three are not in one line it stops before changing anything and names the pair that moved apart. Any failing step stops it with what was and was not done. With one connected machine `--on` is not needed. Code: `src/fleet-sync.ts`. |
+
+The check is `bun test test/wait-sync.test.ts`, the same in PowerShell and zsh: a fake core stands in for the other machine (no ssh, no real core), its checkout is a throwaway git repository fetched by folder, origin is a throwaway bare repository, and the upgrade here is a recording stand-in. Every repository and fleet home is in a temporary folder.
+
 ## Forge and pull requests
 
 `fleetctl pr create (--task <id> | --ship <id>) [--base <branch>] [--remote <name>] [--root <path>]` (code in `src/forge.ts`) opens a pull request for a task's branch (`fleet/cmd/<task>`) or a sprint's integration branch (`fleet/ship/sprint-<ship>`) and prints the pull request's full URL.
