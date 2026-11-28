@@ -42,6 +42,10 @@ let currentSpacesList: Array<Record<string, unknown>> = [];
 let currentPanesList: Array<Record<string, unknown>> = [];
 let currentLayoutTree: unknown = {};
 let currentZoom = 1;
+let currentProps: Record<string, unknown> = {};
+export function setProps(next: Record<string, unknown>): void {
+  currentProps = next;
+}
 let currentHome: string | null = null;
 let currentNextCommand: () => Promise<string | null> = async () => null;
 let currentAppHome: string | null = null;
@@ -59,6 +63,7 @@ let currentWindowState: {
 export const sharedStore = new Map<string, unknown>();
 export const notifyCalls: Array<Record<string, unknown>> = [];
 export const runCalls: Array<{ name: string; args: unknown }> = [];
+export const openOverlayCalls: Array<Record<string, unknown>> = [];
 export const writeTextFileCalls: Array<{
   path: string;
   text: string;
@@ -414,9 +419,12 @@ mock.module("herdr", () => ({
     chrome: "#181818",
     canvas: "#141414",
   }),
-  props: () => ({}),
+  props: () => currentProps,
   setWindowTitle: () => null,
-  openOverlay: () => {},
+  openOverlay: (spec: Record<string, unknown>) => {
+    openOverlayCalls.push(spec);
+    return `overlay-${openOverlayCalls.length}`;
+  },
   closeOverlay: () => {},
   settings: () => ({ zoom: currentZoom }),
   keys: () => [],
