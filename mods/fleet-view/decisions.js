@@ -15,8 +15,8 @@ import {
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
-import { normalizeOptions, optionLabel, optionReason, decisionFormSpec } from "./decisionspec.js";
-export { normalizeOptions, optionLabel, optionReason, decisionFormSpec };
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE } from "./decisionspec.js";
+export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
 import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
@@ -36,7 +36,8 @@ export function decisionGroups(bearings) {
         recommendation: h.recommendation ?? optTexts(h.options)[0] ?? "",
         reasons: h.reasons ?? "",
         options: optTexts(h.options),
-        details: normalizeOptions(h.options, h.reasons ?? ""),
+        // Each option with its own reason (bearings `choices`); `options` alone is plain text.
+        details: normalizeOptions(Array.isArray(h.choices) && h.choices.length ? h.choices : h.options, h.reasons ?? ""),
         multi: Boolean(h.multi),
         state: h.state,
         until: h.until ?? null,
@@ -73,9 +74,12 @@ export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }
 export const PLAN_OPTION = "Decide in my own words";
 export function planDecision(g, it, sug) {
   const { x, p } = it;
-  const options = sug?.options ? sug.options.map(optionDetail) : [];
+  // Plan task P8.SS1.SH1.T52: the suggested options, else the fixed blocked-task fallback; never none.
+  const model = sug?.options?.length >= 2;
+  const fixed = !model || Boolean(sug?.fallback);
+  const options = model ? sug.options.map(optionDetail) : fallbackOptions("task", x.title);
   const own = [x.blocked_reason, x.desc].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n\n");
-  const why = sug && !sug.options ? [own, NO_MODEL].filter(Boolean).join("\n\n") : own;
+  const why = fixed ? [own, FALLBACK_NOTE].filter(Boolean).join("\n\n") : own;
   return {
     project: g?.project ?? p?.name ?? "",
     path: p?.path ?? g?.path ?? "",
@@ -183,8 +187,9 @@ const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filt
 // from `fleetctl hold suggest`, which asks the cheap model once and keeps the answer on disk.
 G.sug ??= {};
 const sugKey = (fleet, path, id) => `${fleet ?? "local"}|${normPath(path)}|${id}`;
-const NO_MODEL = "No model answered with options for this decision, so there are none to choose from; write your own.";
-const NO_ANSWER_MS = 10 * 60 * 1000;
+// A model that did not answer (or only the fixed fallback came back) is never final: asked again after this long.
+// The fallback drop-down shows meanwhile (P8.SS1.SH1.T52; it was 10 minutes of a text box only).
+export const RETRY_MS = 60 * 1000;
 const optionDetail = (o) => ({ text: String(o.text ?? ""), recommended: Boolean(o.recommended), reason: String(o.reason ?? "") });
 const EVERY = 15000;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
@@ -253,16 +258,30 @@ export function build(projects) {
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
   }
+  // Plan task P8.SS1.SH1.T52: a decision with fewer than two options on record shows the suggested ones, else
+  // the fixed fallback (its question as Yes, go ahead / No / Not now), so every row and dialog has a drop-down.
   for (const g of groups.values()) for (const m of g.items) {
+    if (!m.answer && m.options.length >= 2 && (m.details ?? []).some((o) => o.fallback)) {
+      // Only the fixed fallback on record: a model's answer (asked again later) replaces it on the screen too.
+      const sg = G.sug[sugKey(g.fleet, m.path ?? g.path, m.key)];
+      if (sg?.options?.length >= 2 && !sg.fallback) {
+        m.details = sg.options.map(optionDetail);
+        m.options = m.details.map((o) => o.text);
+        m.recommendation = m.details.find((o) => o.recommended)?.text ?? m.options[0];
+        m.filled = true;
+      } else m.fallback = true;
+      continue;
+    }
     if (m.answer || m.options.length >= 2) continue;
     const sg = G.sug[sugKey(g.fleet, m.path ?? g.path, m.key)];
-    if (!sg) continue;
-    if (sg.options) {
-      m.details = sg.options.map(optionDetail);
-      m.options = m.details.map((o) => o.text);
-      m.recommended = m.details.some((o) => o.recommended);
-      m.recommendation = m.details.find((o) => o.recommended)?.text ?? m.options[0];
-    } else m.noModel = true;
+    const model = sg?.options?.length >= 2 ? sg.options.map(optionDetail) : null;
+    m.details = model ?? withFallback(m.details ?? m.options, "hold", m.title);
+    m.options = m.details.map((o) => o.text);
+    m.recommended = true;
+    m.recommendation = m.details.find((o) => o.recommended)?.text ?? m.options[0];
+    m.fallback = !model || Boolean(sg?.fallback);
+    // These options are not on the hold's record (it is rewritten by `hold suggest`), so the answer goes as words.
+    m.filled = true;
   }
   const rank = (x) => (x.answer ? 2 : x.state === "deferred" ? 1 : 0);
   for (const g of groups.values()) g.items.sort((a, b) => rank(a) - rank(b) || Number(Boolean(a.held)) - Number(Boolean(b.held)));
@@ -344,37 +363,48 @@ export async function loadDecisions(force = false) {
   return G.raw;
 }
 
-// Suggested options for every open decision with fewer than two options and every blocked plan task shown, each
-// asked once (`fleetctl hold suggest` keeps the answer). Runs after the page is drawn; returns true when it learned
-// something, so the page redraws.
+// Suggested options for every open decision that has fewer than two options or only the fixed fallback, and every
+// blocked plan task shown. A model's answer is final (`fleetctl hold suggest` keeps it); no answer is not, and is
+// asked again after RETRY_MS. The asks run side by side (one can take most of a minute) after the page is drawn,
+// which shows the fallback drop-down meanwhile; returns true when it learned something, so the page redraws.
+export function suggestionWanted(had, now = Date.now()) {
+  if (!had) return true;
+  if (had.pending) return false;
+  if (had.options && !had.fallback) return false;
+  return now - had.at >= RETRY_MS;
+}
 export async function ensureSuggestions(projects = G.projects) {
   if (demo()) return false;
   const want = [];
   const seen = new Set();
   const add = (g, id, path) => {
     const k = sugKey(g.fleet, path, id);
-    const had = G.sug[k];
-    if (seen.has(k) || (had && (had.options || Date.now() - had.at < NO_ANSWER_MS))) return;
+    if (seen.has(k) || !suggestionWanted(G.sug[k])) return;
     seen.add(k);
     want.push({ k, fleet: g.fleet, id, path });
   };
   for (const g of build(projects)) {
-    for (const m of g.items) if (!m.answer && m.options.length < 2 && m.state !== "deferred") add(g, m.key, m.path ?? g.path);
+    for (const m of g.items) if (!m.answer && m.fallback && m.state !== "deferred") add(g, m.key, m.path ?? g.path);
     for (const it of g.plan) add(g, String(it.x.id), it.p?.path ?? g.path);
   }
-  let learned = false;
-  for (const w of want) {
+  for (const w of want) G.sug[w.k] = { ...(G.sug[w.k] ?? { options: null, at: 0 }), pending: true };
+  const learned = await Promise.all(want.map(async (w) => {
     const r = await fleetctlFor(w.fleet, ["hold", "suggest", w.id, ...(w.path ? ["--root", w.path] : []), "--json"]).catch(() => null);
-    let options = null;
-    try { options = JSON.parse(String(r?.out ?? r?.stdout ?? "null"))?.options ?? null; } catch {}
-    G.sug[w.k] = { options: Array.isArray(options) && options.length >= 2 ? options : null, at: Date.now() };
-    learned = true;
-  }
+    let got = null;
+    try { got = JSON.parse(String(r?.out ?? r?.stdout ?? "null")); } catch {}
+    const options = got?.options ?? null;
+    const ok = Array.isArray(options) && options.length >= 2;
+    G.sug[w.k] = { options: ok ? options : null, fallback: !ok || Boolean(got?.fallback) || options.every((o) => o?.fallback), at: Date.now() };
+    return true;
+  }));
+  G.sugAt = Date.now();
+  return learned.length > 0;
   return learned;
 }
 
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
-export async function saveDecision(d, choice, text) {
+export async function saveDecision(given, choice, text) {
+  const d = filledDecision(given ?? {});
   if (d?.task) return savePlanDecision(d, text, Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : []);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
@@ -389,6 +419,9 @@ export async function saveDecision(d, choice, text) {
   let args;
   if (custom) {
     args = answerArgs({ path }, { id, options: texts }, { mode: "custom", words });
+  } else if (d.filled) {
+    // The options shown are not on the hold's record: the chosen option goes as the answer's words.
+    args = answerArgs({ path }, { id, options: texts }, { mode: "custom", words: [picked.join("; "), words.trim()].filter(Boolean).join(". ") });
   } else {
     const idxs = picked.map((c) => texts.indexOf(c));
     if (idxs.every((i) => i >= 0)) {
@@ -430,6 +463,40 @@ async function savePlanDecision(d, text, picked = []) {
   return r.ok ? null : r.err || "Could not record the decision.";
 }
 
+// The decision a row's Decide button opens in the dialog.
+export function rowDecision(g, d) {
+  return {
+    project: d.project,
+    path: d.path ?? g.path,
+    id: d.key,
+    key: d.key,
+    title: d.title,
+    options: d.details ?? d.options,
+    multi: Boolean(d.multi),
+    recommended: d.recommended,
+    blocking: d.blocking,
+    note: d.note,
+    why: d.fallback ? [d.why, FALLBACK_NOTE].filter(Boolean).join("\n\n") : d.why,
+    ...(d.fallback ? { whyLabel: "About this decision" } : {}),
+    filled: Boolean(d.filled),
+    answer: d.answer,
+    fleet: g.fleet,
+  };
+}
+
+// "decide:<id>" (palette.js): the dialog of an open decision or a blocked plan task, as its Decide button opens it,
+// so a check can show it without the pointer. Returns the decision, or null when nothing open has that id.
+export async function decisionById(id) {
+  if (!G.at) await loadDecisions(true);
+  for (const g of build(filterByFleet(G.projects, selectedFleet()))) {
+    const d = g.items.find((x) => x.key === id && !x.answer);
+    if (d) return rowDecision(g, d);
+    const it = g.plan.find((x) => String(x.x.id) === id);
+    if (it) return planDecision(g, it, G.sug[sugKey(g.fleet, it.p?.path ?? g.path, it.x.id)]);
+  }
+  return null;
+}
+
 // ------------------------------------------------------------ view
 const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN] };
 const openTask = ({ x, p }) => (_e, cx) => {
@@ -447,6 +514,12 @@ const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text =
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
+  // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
+  else if (Date.now() - (G.sugAt ?? 0) >= RETRY_MS && !G.sugRun) {
+    G.sugRun = true;
+    G.sugAt = Date.now();
+    cx.spawn(async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
+  }
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const projects = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], sel);
   const groups = build(projects);
@@ -485,23 +558,7 @@ export function decisionsView(ws, t, cx, openForm) {
     const a = d.answer;
     const said = a ? ([a.choice, a.text].filter(Boolean).join(" · ") || a.words || "") : null;
     const open = (_e, cx) => {
-      openForm("decision", {
-        decision: {
-          project: d.project,
-          path: d.path ?? g.path,
-          id: d.key,
-          key: d.key,
-          title: d.title,
-          options: d.details ?? d.options,
-          multi: Boolean(d.multi),
-          recommended: d.recommended,
-          blocking: d.blocking,
-          note: d.note,
-          why: d.noModel ? [d.why, NO_MODEL].filter(Boolean).join("\n\n") : d.why,
-          answer: d.answer,
-          fleet: g.fleet,
-        },
-      });
+      openForm("decision", { decision: rowDecision(g, d) });
       cx.stop_propagation();
     };
     return h_flex().id(`mp-dec-${safe(g.key)}-${safe(d.key)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
@@ -517,7 +574,7 @@ export function decisionsView(ws, t, cx, openForm) {
         .when(Boolean(d.why), (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Why"))
           .child(div().flex_1().min_w(0).text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.why))))
-        .when(Boolean(d.noModel) && !a, (el) => el.child(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(NO_MODEL)))
+        .when(Boolean(d.fallback) && !a, (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(FALLBACK_NOTE)))
         .when(Boolean(d.note), (el) => el.child(div().text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.note)))
         .when(d.options.length > 1, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child(d.recommended ? "Other options" : "Options"))
@@ -534,6 +591,9 @@ export function decisionsView(ws, t, cx, openForm) {
   const planRow = (g, it, review = false) => {
     const { x, p } = it;
     const sg = G.sug[sugKey(g.fleet, p?.path ?? g.path, x.id)];
+    // The suggested options, else the fixed blocked-task fallback (plan task P8.SS1.SH1.T52).
+    const opts = sg?.options?.length >= 2 ? sg.options : fallbackOptions("task", x.title);
+    const fixed = !(sg?.options?.length >= 2) || Boolean(sg?.fallback);
     const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(String(x.id).length <= 6 ? String(x.id) : ""))
@@ -542,11 +602,11 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
         .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
-        .when(!review && Boolean(sg?.options), (el) => el.child(h_flex().gap(T.sp.md).items_start()
+        .when(!review, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
-          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(sg.options.filter((o) => o.recommended).map((o) => o.text).join(" · ") || sg.options[0].text))))
-        .when(!review && Boolean(sg?.options), (el) => el.child(v_flex().gap(T.sp.xxs).children(sg.options.map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o.text}${o.reason ? `: ${o.reason}` : ""}`)))))
-        .when(!review && Boolean(sg) && !sg.options, (el) => el.child(div().text_size(T.text.sm).text_color(WARN).whitespace_normal().child(NO_MODEL)))
+          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(opts.filter((o) => o.recommended).map((o) => o.text).join(" · ") || opts[0].text))))
+        .when(!review, (el) => el.child(v_flex().gap(T.sp.xxs).children(opts.map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o.text}${o.reason ? `: ${o.reason}` : ""}`)))))
+        .when(!review && fixed && Boolean(sg), (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(FALLBACK_NOTE)))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
           .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
       .child(h_flex().flex_none().gap(T.sp.sm).items_center()

@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
+import { holdTask } from "../src/hold.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
 import { resetSharedStore, setExecHandler } from "./herdr-mod-mock.ts";
@@ -23,7 +24,7 @@ interface Mod {
   planDecision: (
     g: unknown,
     it: unknown,
-    sug?: { options: Opt[] | null },
+    sug?: { options: Opt[] | null; fallback?: boolean },
   ) => Record<string, unknown>;
   saveDecision: (
     d: Record<string, unknown>,
@@ -34,7 +35,12 @@ interface Mod {
   loadDecisions: (force?: boolean) => Promise<unknown[]>;
   build: (projects: unknown[]) => {
     plan: { x: { id: string } }[];
-    items: { key: string; options: string[]; noModel?: boolean }[];
+    items: {
+      key: string;
+      options: string[];
+      fallback?: boolean;
+      filled?: boolean;
+    }[];
   }[];
 }
 const p = { platform: process.platform as Platform };
@@ -133,10 +139,19 @@ describe("a blocked plan task: options in the dialog, answered once", () => {
       const d = mod.planDecision(g, item, { options: OPTS });
       expect(d.options).toEqual(OPTS);
       expect(d.recommended).toBe(true);
-      // No model answered: no options, and the dialog says so.
-      const none = mod.planDecision(g, item, { options: null });
-      expect(none.options).toEqual([]);
-      expect(String(none.why)).toContain("No model answered");
+      // No model answered (or not asked yet): the fixed blocked-task fallback, never none (P8.SS1.SH1.T52).
+      for (const sug of [{ options: null }, undefined]) {
+        const none = mod.planDecision(g, item, sug);
+        expect((none.options as Opt[]).map((o) => o.text)).toEqual([
+          "Unblock it: carry on with the recommended next step",
+          "Keep it blocked for now",
+          "Drop this task",
+        ]);
+        expect(
+          (none.options as Opt[]).filter((o) => o.recommended),
+        ).toHaveLength(1);
+        expect(String(none.why)).toContain("fixed options");
+      }
 
       // Pick the recommended option: hold with both options and reasons, then answer by number.
       expect(await mod.saveDecision(d, "Files", "")).toBeNull();
@@ -168,29 +183,27 @@ describe("a blocked plan task: options in the dialog, answered once", () => {
 });
 
 describe("a decision with one option on record gets suggested ones on the screen", () => {
-  const thin = async () => {
-    const r = await run(
-      "hold",
-      "P1.SS1.SH1.T1",
-      "--root",
-      repo,
-      "--prompt",
-      "Thin question?",
-      "--option",
-      "Only",
-      "--reasons",
-      "r",
-    );
-    expect(r.code).toBe(0);
-    return r.out.split(" ")[1]?.replace(":", "") as string;
-  };
+  // An old hold recorded with one option (fleetctl hold now tops a thin hold up at once).
+  const thin = async () =>
+    (
+      await holdTask(
+        repo,
+        {
+          origin: "P1.SS1.SH1.T1",
+          prompt: "Thin question?",
+          options: ["Only"],
+          reasons: "r",
+        },
+        {},
+      )
+    ).id;
   const itemOf = (mod: Mod, id: string) =>
     mod
       .build([])
       .flatMap((g) => g.items)
       .find((i) => i.key === id);
 
-  test("with a model: two options with a recommendation; with none: the screen says so", async () => {
+  test("before any answer: the fixed fallback; with a model: its options; with none: the fallback, marked", async () => {
     const id = await thin();
     resetSharedStore();
     let model = true;
@@ -209,7 +222,14 @@ describe("a decision with one option on record gets suggested ones on the screen
     try {
       const mod = (await import(modUrl)) as Mod;
       await mod.loadDecisions(true);
-      expect(itemOf(mod, id)?.options).toEqual(["Only"]);
+      // Not asked yet: the one recorded option topped up with the hold fallback, a drop-down at once.
+      expect(itemOf(mod, id)?.options).toEqual([
+        "Only",
+        "Yes, go ahead",
+        "No",
+        "Not now",
+      ]);
+      expect(itemOf(mod, id)?.fallback).toBe(true);
       expect(await mod.ensureSuggestions([])).toBe(true);
       expect(itemOf(mod, id)?.options).toEqual(["Files", "Database"]);
       // Asked once: a second pass over the same decisions asks nothing.
@@ -217,13 +237,16 @@ describe("a decision with one option on record gets suggested ones on the screen
       expect(await mod.ensureSuggestions([])).toBe(false);
       expect(calls.filter((c) => c[1] === "suggest").length).toBe(n);
 
-      // No model (the real command, with no provider configured): the decision says so.
+      // No model (the real command, with no provider configured): the fixed fallback, marked as such.
       const g = (globalThis as unknown as { __fvDec3: { sug: object } })
         .__fvDec3;
       g.sug = {};
       model = false;
       await mod.ensureSuggestions([]);
-      expect(itemOf(mod, id)?.noModel).toBe(true);
+      const it = itemOf(mod, id);
+      expect(it?.fallback).toBe(true);
+      expect(it?.options.length).toBeGreaterThanOrEqual(2);
+      expect(it?.options).toContain("Yes, go ahead");
     } finally {
       setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
       resetSharedStore();
