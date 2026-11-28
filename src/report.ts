@@ -6,6 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { BERTH_PREFIX } from "./berth.ts";
+import { pushBerthOnReport } from "./berth-push.ts";
 import { REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -63,6 +64,8 @@ export interface ReportInput {
 export interface ReportOptions extends LedgerOptions {
   /** Folder to resolve the spacedock from. Default: the current folder. */
   cwd?: string;
+  /** Push the berth's branch to origin after the record lands (P8.SS1.SH1.T67). Default true. */
+  push?: boolean;
 }
 
 export interface ReportResult extends AppendResult {
@@ -71,6 +74,10 @@ export interface ReportResult extends AppendResult {
   ready?: string;
   /** Why the plan could not show the finished task as ready, when it could not. */
   planError?: string;
+  /** The berth's branch pushed to origin by this report. */
+  pushed?: string;
+  /** Why the push to origin failed; the report itself still landed. */
+  pushWarning?: string;
 }
 
 /** Check the input; throws {@link ReportError} naming what is wrong. */
@@ -224,24 +231,45 @@ export async function report(
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
-  // A finished report from a task's berth leaves the task ready for the owner's review. It
-  // never sets done: only the owner's acceptance leads there.
-  const task =
-    input.state === "done" &&
+  const berthTask =
     berth !== undefined &&
     berth.startsWith(BERTH_PREFIX) &&
     berth.length > BERTH_PREFIX.length
       ? berth.slice(BERTH_PREFIX.length)
       : undefined;
-  if (task === undefined) return { ...res, root };
+  // Every report from a berth pushes its branch to origin, so no work lives only on this
+  // machine (P8.SS1.SH1.T67). A failed push is a warning; the record has already landed.
+  const pushed: Pick<ReportResult, "pushed" | "pushWarning"> = {};
+  if (berthTask !== undefined && o.push !== false) {
+    try {
+      const top = git(
+        normalizePath(o.cwd ?? ".", {
+          platform: o.platform ?? (process.platform as Platform),
+          home: o.home,
+        }),
+        ["rev-parse", "--show-toplevel"],
+      );
+      if (top !== undefined) {
+        const p = pushBerthOnReport(top, berthTask);
+        if (p.pushed !== undefined) pushed.pushed = p.pushed;
+        if (p.warning !== undefined) pushed.pushWarning = p.warning;
+      }
+    } catch (e) {
+      pushed.pushWarning = `could not push to origin: ${(e as Error).message}`;
+    }
+  }
+  // A finished report from a task's berth leaves the task ready for the owner's review. It
+  // never sets done: only the owner's acceptance leads there.
+  const task = input.state === "done" ? berthTask : undefined;
+  if (task === undefined) return { ...res, root, ...pushed };
   const popts = { platform: o.platform, home: o.home };
   try {
-    if (readPlan(root, popts) === undefined) return { ...res, root };
+    if (readPlan(root, popts) === undefined) return { ...res, root, ...pushed };
     const marked = await markReady(root, task, popts);
     return marked.item.status === "review"
-      ? { ...res, root, ready: task }
-      : { ...res, root };
+      ? { ...res, root, ...pushed, ready: task }
+      : { ...res, root, ...pushed };
   } catch (e) {
-    return { ...res, root, planError: (e as Error).message };
+    return { ...res, root, ...pushed, planError: (e as Error).message };
   }
 }
