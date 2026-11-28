@@ -163,3 +163,12 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
   const ag = await readJson(run, ["agent", "ls", "--json"], { bin });
   return { error: null, repos, agents: ag.ok ? agentRows(ag.json, repos) : [], agentsError: ag.ok ? null : ag.message };
 }
+
+/** Finished tasks (done or accepted) fold into one line per repo; the rest show as rows. A repo's open work
+ * read under dozens of done rows, and the other machine's repos sat below the page's end (task P1.SS2.SH1.T13). */
+export const isFinished = (state) => state === "done" || state === "accepted";
+export function splitFinished(rows) {
+  const open = [], finished = [];
+  for (const x of arr(rows)) (isFinished(x.state) ? finished : open).push(x);
+  return { open, finished };
+}

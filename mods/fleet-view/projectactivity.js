@@ -38,8 +38,11 @@ export function openProjectActivity(ws, slug, { agent = null, run = null } = {})
 }
 // Runs of the project (newest first); agent: only that agent's.
 export function projectRuns(ws, p, agent) {
-  const runs = buildRuns(projectItems(ws, p), p, (n) => liveAgent(p, n)).map((r) => ({ ...r, mach: agentMachine(p, (p.agents ?? []).find((x) => x.name === r.a), liveAgent(p, r.a)), machOn: r.a && r.a !== "ty" && ((p.agents ?? []).some((x) => x.name === r.a) || Boolean(liveAgent(p, r.a))) }));
-  return agent ? runs.filter((r) => r.a === agent) : runs;
+  const names = (r) => r.names ?? [r.a];
+  const agentOf = (r) => (p.agents ?? []).find((x) => names(r).includes(x.name));
+  const liveOf = (r) => names(r).reduce((f, n) => f ?? liveAgent(p, n) ?? null, null);
+  const runs = buildRuns(projectItems(ws, p), p, (n) => liveAgent(p, n)).map((r) => ({ ...r, mach: agentMachine(p, agentOf(r), liveOf(r)), machOn: r.a && r.a !== "ty" && (Boolean(agentOf(r)) || Boolean(liveOf(r))) }));
+  return agent ? runs.filter((r) => names(r).some((n) => n.toLowerCase() === String(agent).toLowerCase())) : runs;
 }
 // Expanded runs (ids) live on the Workspace.
 const openSet = (ws) => (ws.runOpen ??= new Set());
@@ -139,8 +142,9 @@ export function activityView(ws, t, p) {
   const { f, agent, limit, mode, run } = state(ws, p);
   if (mode === "runs") return runsView(ws, t, p, agent);
   const all = projectItems(ws, p);
-  const inRun = (x) => !run || (x.a === run.a && x.t >= run.from - 1000 && x.t <= run.to + 1000);
-  const mine = all.filter((x) => (!agent || x.a === agent) && inRun(x));
+  const same = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
+  const inRun = (x) => !run || (same(x.a, run.a) && x.t >= run.from - 1000 && x.t <= run.to + 1000);
+  const mine = all.filter((x) => (!agent || same(x.a, agent)) && inRun(x));
   const list = mine.filter((x) => matches(f, x));
   const shown = list.slice(0, limit);
   // Flat rows for the virtual list: day headers + items (+ "Load more").
@@ -228,7 +232,7 @@ function toolbar(ws, t, p, mode, count, all, agent) {
 // Runs grouped by the day they ended (newest first), "Show more" pages of 40.
 function runsView(ws, t, p, agent) {
   const all = projectRuns(ws, p, null);
-  const runs = agent ? all.filter((r) => r.a === agent) : all;
+  const runs = agent ? all.filter((r) => (r.names ?? [r.a]).some((n) => String(n).toLowerCase() === String(agent).toLowerCase())) : all;
   const shown = runs.slice(0, ws.paRunsN ?? RUNS_PAGE);
   const groups = [];
   for (const r of shown) { const d = dayOf(r.last); if (groups[groups.length - 1]?.day !== d) groups.push({ day: d, runs: [] }); groups[groups.length - 1].runs.push(r); }

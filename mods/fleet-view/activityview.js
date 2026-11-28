@@ -77,11 +77,15 @@ export function buildRuns(items, p, liveOf) {
     // Your own messages belong to the run of the agent they went to (team messages: no run of their own).
     const a = x.a === "ty" ? (x.to && x.to !== "all" && x.to !== "ty" ? x.to : null) : x.a ?? "unknown";
     if (!a) continue;
-    let r = open.get(a);
+    // One agent's reports name it as typed ("cmd-P1.SS2.SH1.T13") and its terminal by its lower-case name
+    // ("cmd-p1.ss2.sh1.t13"): one run, not two, and its live state is found under either (task P1.SS2.SH1.T13).
+    const ak = String(a).toLowerCase();
+    let r = open.get(ak);
+    if (r && !r.names.includes(a)) r.names.push(a);
     const sid = x.s && x.s !== "hp" ? x.s : null;
     const tid = taskIdOf(x);
     const fresh = !r || x.t - r.last > GAP || (sid && r.sid && sid !== r.sid) || (x.k === "task" && tid && r.task && tid !== r.task);
-    if (fresh) { r = { id: `${a}:${x.t}`, a, sid, first: x.t, last: x.t, task: null, steps: [] }; runs.push(r); open.set(a, r); }
+    if (fresh) { r = { id: `${a}:${x.t}`, a, names: [a], sid, first: x.t, last: x.t, task: null, steps: [] }; runs.push(r); open.set(ak, r); }
     if (sid && !r.sid) r.sid = sid;
     if (tid && !r.task) r.task = tid;
     r.steps.push(x);
@@ -89,7 +93,7 @@ export function buildRuns(items, p, liveOf) {
   }
   const tasks = new Map((p.tasks ?? []).map((x) => [String(x.id), x]));
   const lastOf = new Map();
-  for (const r of runs) lastOf.set(r.a, r);
+  for (const r of runs) lastOf.set(String(r.a).toLowerCase(), r);
   for (const r of runs) {
     let edits = 0, cmds = 0, errors = 0, test = null, commits = 0, running = false, lastMsg = null, prompt = null, ask = null;
     const files = new Map();
@@ -108,7 +112,7 @@ export function buildRuns(items, p, liveOf) {
     const tk = r.task ? tasks.get(String(r.task)) : null;
     r.title = tk ? `#${tk.id} ${tk.title}` : r.task ? `#${r.task}` : prompt ?? ask ?? (((m) => m?.txt ?? m?.l)(r.steps.find((x) => x.k === "message"))) ?? r.steps[0]?.l ?? "Run";
     r.taskObj = tk ?? null;
-    const live = lastOf.get(r.a) === r ? liveOf?.(r.a) : null;
+    const live = lastOf.get(String(r.a).toLowerCase()) === r ? r.names.reduce((f, n) => f ?? liveOf?.(n) ?? null, null) : null;
     if (live?.status === "working" && Date.now() - r.last < 10 * 60 * 1000) running = true;
     const lastStep = r.steps[r.steps.length - 1];
     Object.assign(r, { edits, cmds, errors, commits, test, files: [...files].sort((x, y) => y[1] - x[1]).slice(0, 5), live: running,
