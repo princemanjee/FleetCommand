@@ -651,11 +651,11 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
 export const READ_TTL = 4000;
 const RC = (globalThis.__fvReads ??= { cache: new Map(), flight: new Map(), last: new Map(), started: 0, changed: 0 });
 const READ_ONLY = [
-  ["screen", "snapshot"], ["screen", "fleet"], ["screen", "assimilations"], ["screen", "new-assimilation"], ["shipslog", "--json"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
+  ["screen", "snapshot"], ["screen", "fleet"], ["screen", "assimilations"], ["screen", "new-assimilation"], ["bug", "list"], ["bug", "show"], ["shipslog", "--json"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
   ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
-  ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["limits"], ["watch", "supervisor"],
+  ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"],
 ];
 export function isReadCall(positional) {
