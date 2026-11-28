@@ -20,7 +20,7 @@ import {
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst,
   agentMachine, machineChip, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, } from "./lib.js";
-import { projectCopies, inFlightCount, copyNote } from "./copies.js";
+import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
@@ -349,16 +349,12 @@ export class Sidebar {
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
           const openP = (tb) => () => { selectProject(p.slug, tb); if (p.local !== false) openProjectSpace(p); showCenter("mp-view"); };
           const copy = copyNote(p.slug, this.copyGroups);
-          const strayN = (p.strays ?? []).length;
-          const tip = [p.name, p.fleetLabel, copy?.tip, strayN ? `${strayN} stray clone${strayN === 1 ? "" : "s"} on this machine: ${p.strays.join(", ")}` : null, p.portable || p.path, p.missing ? "missing folder" : null, offline ? "a machine is offline" : null, working ? `${working} working` : null].filter(Boolean).join(" · ");
           rows.push({
             key, parent: flKey, level: 2, label: p.name, sec, fleet: p.fleet, local: p.local, path: p.path, writable: p.writable !== false,
             icon: () => tile(p.name, { kind: "project", size: 14, color: p.color, radius: 3 }), exp: open,
             sel: here && !open, open: openP(here && tab !== "agent" ? tab : "overview"), toggle: (cx) => this.toggleProject(p.slug, cx),
             ref: { kind: "project", slug: p.slug, label: p.name, fleet: p.fleet },
-            right: needN
-              ? { badge: needN, tip: `${needN} waiting for you · Ctrl+J` }
-              : { dot: p.missing ? WARN : offline ? BAD : working ? OK : strayN ? WARN : null, text: p.missing ? "missing" : copy?.text ?? (strayN ? "stray clones" : null), tip },
+            right: sidebarProjectRight(p, copy, { needN, offline, working, colors: { WARN, BAD, OK } }),
           });
           if (!open) continue;
           const d = this.detail?.[p.slug];
