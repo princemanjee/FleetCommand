@@ -1,0 +1,884 @@
+# FleetCommand How-To Manual
+
+Step-by-step recipes for everyday FleetCommand tasks. Each recipe uses only real `fleetctl` commands and real FleetView screens. Every recipe ends with a quick check so you can confirm it worked.
+
+Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.md`). For example, a commissioned git repository is a **Spacedock**, a sprint is a **Ship**, an agent's isolated copy is a **Berth**, and a machine is a **Sector**.
+
+## Table of Contents
+
+- [End-to-End Task Flow](#end-to-end-task-flow)
+- [1. Commission a Project](#1-commission-a-project)
+- [2. Plan a Ship](#2-plan-a-ship)
+- [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class)
+  - [Ship Class Overview](#ship-class-overview)
+  - [Claude Code (`claude-code`)](#claude-code-claude-code)
+  - [OpenAI Codex (`codex`)](#openai-codex-codex)
+  - [Antigravity (`antigravity`)](#antigravity-antigravity)
+  - [OpenCode (`opencode`) and oMLX via OpenCode](#opencode-opencode-and-omlx-via-opencode)
+  - [Perplexity in Chrome (`perplexity`)](#perplexity-in-chrome-perplexity)
+  - [Gemini CLI (`gemini`)](#gemini-cli-gemini)
+- [4. Steer with the Inbox](#4-steer-with-the-inbox)
+- [5. Review and Merge](#5-review-and-merge)
+- [6. Tear Down](#6-tear-down)
+- [7. Add a Machine](#7-add-a-machine)
+- [8. Move the Fleet Home](#8-move-the-fleet-home)
+- [9. Read Status and Spend](#9-read-status-and-spend)
+- [Index of Terms](#index-of-terms)
+
+---
+
+## End-to-End Task Flow
+
+Most recipes in this manual follow one lifecycle from commissioning a repository to cleaning up a finished agent's isolated copy.
+
+```mermaid
+flowchart LR
+    A["1. Commission repo"] --> B["2. Plan Ship and Tasks"]
+    B --> C["3. Launch Ship and Dispatch Commander"]
+    C --> D["4. Steer via Inbox"]
+    D --> E{"Check passes?"}
+    E -- "No" --> D
+    E -- "Yes" --> F["5. Accept and Merge"]
+    F --> G["6. Tear Down Berth"]
+```
+
+---
+
+## 1. Commission a Project
+
+Commissioning registers a git repository as a **Spacedock** in your machine's fleet home and sets up its `.fleet/` folder.
+
+### Prerequisites
+
+- Git 2.20 or newer installed (`git --version`).
+- A git repository with at least one commit.
+- `fleetctl` installed and on `PATH` (`fleetctl --version`).
+
+### Steps
+
+1. Open a shell inside the repository (or pass its path to `fleetctl commission`).
+2. Run:
+
+   ```sh
+   fleetctl commission
+   ```
+
+   This creates `.fleet/` at the repository root (`ops.toml`, `ships/`, `spacedock/`, `ledger/`, and `palace/`), adds `/.fleet/` to git's local exclude file so `git status` stays clean, registers the Spacedock in the fleet home, and mirrors the charter. Running it twice changes nothing.
+3. Review `.fleet/ops.toml` and check that it is valid:
+
+   ```sh
+   fleetctl charter check
+   ```
+
+   Key settings in `.fleet/ops.toml`:
+   - `name`, `sector`: repository name and hosting machine.
+   - `[ship]`: `default_class`, `default_shell`, `default_budget_usd`.
+   - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
+   - `[berth]`: `location` (defaults to `.fleet/spacedock`).
+   - `[verify]`: `check` (optional one-line verification command joined by `&&`).
+   - `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`).
+4. Run the health check and confirm the Spacedock appears in the registry:
+
+   ```sh
+   fleetctl doctor
+   fleetctl spacedock ls
+   ```
+
+### On a Mac
+
+- Keep commissioned repositories under `~/Documents/GitHub/<repo>` so they sit under the default fleet root.
+- Run commands in `zsh` (or bash). Verify `fleetctl` resolves cleanly with `which -a fleetctl`.
+
+![FleetCommand Spacedock overview in FleetView on macOS](img/mac-spacedock-overview.png)
+
+### On Windows (PC)
+
+- Keep commissioned repositories under `W:\Code\Github\<repo>` so they sit under the default fleet root.
+- Run commands in PowerShell or Git Bash. Verify `fleetctl` resolves cleanly with `where.exe fleetctl`.
+- `fleetctl commission` sets `core.longpaths` in the repository's local git config (decision D14) so long paths inside agent Berths do not break git operations.
+
+### How to verify
+
+- `fleetctl charter check` prints `charter ok: ...` and exits `0`.
+- `fleetctl doctor` prints `doctor ok: ...` and exits `0`.
+- `fleetctl spacedock ls` lists the repository name and path with no `(missing)` flag.
+- `git status --porcelain` is empty.
+
+---
+
+## 2. Plan a Ship
+
+The build plan has five levels: **Planet** (`epic`), **Space Station** (`feature`), **Ship** (`sprint`), **Task** (`task`), and **Target** (`item`). Every Task sits under a Ship.
+
+### Quick path (one command)
+
+If you just need a Task right away, run:
+
+```sh
+fleetctl task add --title "Fix login timeout" --desc "Increase timeout to 10s and add a regression test."
+```
+
+When no plan exists yet, `fleetctl task add` creates one and puts the Task into `Default sprint` under `Default feature` and `Default epic`.
+
+### Full structured path
+
+1. Initialize an empty plan store:
+
+   ```sh
+   fleetctl plan init
+   ```
+
+2. Add a Planet (`epic`), Space Station (`feature`), and Ship (`sprint`):
+
+   ```sh
+   fleetctl plan add --level epic --title "Checkout v2"
+   fleetctl plan add --level feature --parent P1 --title "Cart API"
+   fleetctl plan add --level sprint --parent P1.SS1 --title "Core Endpoints"
+   ```
+
+3. Add Tasks to the Ship. Use `--priority` (`urgent`, `high`, `normal`, `low`) and `--after` for real dependencies:
+
+   ```sh
+   fleetctl task add --parent P1.SS1.SH1 --title "Add cart schema" --priority high --desc "Define schema and unit tests."
+   fleetctl task add --parent P1.SS1.SH1 --title "Add cart routes" --after P1.SS1.SH1.T1 --desc "Expose POST and GET routes."
+   ```
+
+4. Launch the Ship to create its integration branch (`fleet/ship/sprint-P1.SS1.SH1`) and bridge log (`.fleet/ships/sprint-P1.SS1.SH1.toml`):
+
+   ```sh
+   fleetctl ship launch P1.SS1.SH1 --class claude-code --budget 25
+   ```
+
+   Launch does not check out any branch; your main working tree stays untouched.
+5. Start the Ship's **Captain** (every Ship has a Captain under decision D18). Optionally start the Planet's **Admiral** when coordinating multiple Ships:
+
+   ```sh
+   fleetctl captain start P1.SS1.SH1
+   fleetctl admiral start P1
+   ```
+
+6. Inspect the plan and chain of command:
+
+   ```sh
+   fleetctl plan list
+   fleetctl ship ls
+   fleetctl chain P1.SS1.SH1.T1
+   ```
+
+### On a Mac
+
+- Open **Plan breakdown** in FleetView via the command palette (`Ctrl+K` → `Plan breakdown`) or from the command line:
+
+  ```sh
+  herdr-app do fleet-view.plan-tree
+  ```
+
+![Plan breakdown showing Epics, Features, Sprints, and Tasks in FleetView on macOS](img/mac-plan-tree.png)
+
+### On Windows (PC)
+
+- In PowerShell, wrap multi-word `--title` and `--desc` strings in double quotes (`"..."`) so PowerShell passes each flag value as one argument.
+- Open **Plan breakdown** in FleetView with `Ctrl+K` → `Plan breakdown`, or run `herdr-app do fleet-view.plan-tree`.
+
+### How to verify
+
+- `fleetctl ship ls` shows `P1.SS1.SH1` with its branch `fleet/ship/sprint-P1.SS1.SH1`, class, and commanding officer (`captain`).
+- `fleetctl task list` lists your new Tasks in `backlog` or `todo` state.
+- `git status --porcelain` is empty.
+
+---
+
+## 3. Dispatch a Worker with Each Ship Class
+
+`fleetctl dispatch <task>` creates the Task's isolated copy (**Berth** at `.fleet/spacedock/cmd-<task>/` on branch `fleet/cmd/<task>`), renders the Task brief with `fleetctl brief render`, starts the chosen **Ship Class** in `herdr-core`, and sends the brief as its first message. If any step fails, dispatch rolls back earlier steps.
+
+```mermaid
+flowchart TD
+    Start["Choose Ship Class"] --> Local{"Local model on oMLX?"}
+    Local -- "Yes" --> LocalClass{"Which harness?"}
+    LocalClass -- "OpenCode 2.x" --> OC["--local --class opencode"]
+    LocalClass -- "Codex CLI" --> CX["--local --class codex"]
+    Local -- "No (hosted / browser)" --> Hosted{"Which task type?"}
+    Hosted -- "General coding" --> CC["--class claude-code"]
+    Hosted -- "OpenAI coding" --> CXH["--class codex"]
+    Hosted -- "Antigravity agent" --> AGY["--class antigravity"]
+    Hosted -- "Web research via Perplexity" --> PPLX["--class perplexity"]
+```
+
+### Ship Class Overview
+
+Every class below is defined in `src/adapters.ts`:
+
+| Class name | Program | Default cheap model | Local oMLX (`--local`) | Concurrency limit | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `claude-code` | `claude` | `haiku` | No | None | Supports StarFleet Command routing and MCP; auto-answers folder-trust prompts. |
+| `codex` | `codex` | `gpt-5.1-codex-mini` | Yes | None | Supports StarFleet Command routing, local oMLX, and MCP. |
+| `antigravity` | `agy` | `gemini-3.8-flash-medium` | No | 5 live | Starts with `--dangerously-skip-permissions` and `-i <brief>`. |
+| `opencode` | `opencode` | `opencode/big-pickle` | Yes | 5 live | Runs `opencode run --standalone --auto <brief>` to completion. Needs OpenCode 2.x. |
+| `perplexity` | `claude --chrome` | `haiku` | No | 5 live | Drives signed-in `perplexity.ai` in Chrome via Claude in Chrome. No API key. |
+| `gemini` | `gemini` | `gemini-2.5-flash` | No | 5 live | Set aside: Gemini CLI 0.56 blocks individual Google sign-in. |
+
+Common dispatch flags:
+
+- `--kind build|scout`: `build` (default) changes code; `scout` investigates and reports findings only.
+- `--class <name>`: override `.fleet/ops.toml`'s `ship.default_class`.
+- `--model <id>`: choose a model for hosted classes.
+- `--repo <dir>`: target another repository path.
+- `--ready-timeout <seconds>`: wait longer for slow startup (default 60 seconds).
+- `--no-window`: skip naming the Herdr space and tab.
+- `--json`: print machine-readable output.
+
+### Claude Code (`claude-code`)
+
+1. Ensure `claude` is installed and signed in (`claude --version`).
+2. Dispatch a build or scout Commander:
+
+   ```sh
+   fleetctl dispatch P1.SS1.SH1.T1 --class claude-code
+   fleetctl dispatch P1.SS1.SH1.T2 --class claude-code --kind scout --model haiku
+   ```
+
+The adapter automatically answers Claude Code's folder-trust prompt and external `CLAUDE.md` import prompt so the worker starts cleanly.
+
+### OpenAI Codex (`codex`)
+
+1. Ensure `codex` is installed (`codex --version`).
+2. For a hosted Codex worker:
+
+   ```sh
+   fleetctl dispatch P1.SS1.SH1.T1 --class codex --model gpt-5.1-codex-mini
+   ```
+
+3. For a Codex worker running on a local oMLX model:
+
+   ```sh
+   fleetctl dispatch P1.SS1.SH1.T1 --local --class codex \
+     --local-server http://127.0.0.1:8000/v1 \
+     --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp
+   ```
+
+   When `--local` is passed without `--class`, `fleetctl dispatch` defaults to `codex`.
+
+### Antigravity (`antigravity`)
+
+1. Ensure `agy` is installed on `PATH` and signed in (`agy --version`).
+2. Dispatch a Commander (at most 5 Antigravity workers may run at once):
+
+   ```sh
+   fleetctl dispatch P1.SS1.SH1.T1 --class antigravity
+   fleetctl dispatch P1.SS1.SH1.T1 --class antigravity --model gemini-3.8-flash-medium
+   ```
+
+The adapter passes `--dangerously-skip-permissions`, answers the folder-trust menu in the new Berth, and passes the brief via `-i`.
+
+### OpenCode (`opencode`) and oMLX via OpenCode
+
+OpenCode runs as `opencode run --standalone --auto <brief>`. It works through the brief and exits when finished. OpenCode 2.x is required, and at most 5 OpenCode workers may run at once.
+
+#### Hosted or default OpenCode worker
+
+```sh
+fleetctl dispatch P1.SS1.SH1.T1 --class opencode
+```
+
+#### Local oMLX worker via OpenCode
+
+oMLX serves an OpenAI-compatible API on loopback (`http://127.0.0.1:8000/v1`) and needs no API key. `fleetctl dispatch` passes a per-launch `OPENCODE_CONFIG_CONTENT` JSON config defining the `fleet_local` provider so machine-wide OpenCode settings are never modified.
+
+1. Confirm oMLX is reachable (or set up the provider entry once):
+
+   ```sh
+   fleetctl route provider setup
+   fleetctl route provider ls
+   ```
+
+2. Dispatch an OpenCode Commander directly against oMLX on the machine hosting oMLX:
+
+   ```sh
+   fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode \
+     --local-server http://127.0.0.1:8000/v1 \
+     --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp
+   ```
+
+3. To avoid repeating flags on every dispatch, save defaults in `<fleet home>/local-route.json`:
+
+   ```json
+   {
+     "server": "http://127.0.0.1:8000/v1",
+     "model": "Qwen3.8-27B-Uncensored-oQ4e-mtp",
+     "on": "macstudios-mac-studio"
+   }
+   ```
+
+   Omit `"on"` on the machine that runs oMLX itself. Omit `"key"` for oMLX (if another OpenAI-compatible server needs a key, set `"key"` to the secret name stored via `fleetctl secret set`, never the raw key value). Then dispatch with:
+
+   ```sh
+   fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode
+   ```
+
+### Perplexity in Chrome (`perplexity`)
+
+The `perplexity` Ship Class runs Claude Code with `--chrome` (`claude --chrome`) so it drives your signed-in `perplexity.ai` session in Chrome. No Perplexity API key is used or needed.
+
+1. Open Chrome and confirm you are signed in to `https://www.perplexity.ai`.
+2. Ensure Claude Code (`claude`) and the Claude in Chrome extension are active.
+3. Put the question clearly in the Task's description, then dispatch:
+
+   ```sh
+   fleetctl task add --parent P1.SS1.SH1 --title "Check latest Bun release" \
+     --desc "Ask Perplexity: what is the latest stable version of Bun? Report its answer."
+   fleetctl dispatch P1.SS1.SH1.T3 --class perplexity
+   ```
+
+4. The adapter wraps the brief with `perplexityBrief`: the worker opens a new Chrome tab at `https://www.perplexity.ai/search?q=<question>`, waits for `Finished`, reads the text, closes the tab, and runs `fleetctl report done "<answer>"`. If Perplexity cannot be reached, it runs `fleetctl report blocked "<why>"`.
+
+Limit: at most 5 `perplexity` workers may be live at once, and driving one Chrome window from several workers at once is not yet proven.
+
+### Gemini CLI (`gemini`)
+
+The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief>`, max 5 live workers), but **Gemini CLI is currently set aside**. Gemini CLI 0.56 refuses individual Google sign-in ("This client is no longer supported for Gemini Code Assist for individuals... migrate to the Antigravity suite"), so launches stop as `blocked`. Use `--class antigravity` instead; never use a Gemini API key to bypass it.
+
+### On a Mac
+
+- oMLX runs locally on loopback (`http://127.0.0.1:8000/v1`), so `--local` connects directly with no SSH tunnel (`--local-on` is not needed).
+- Open the **Tasks** view in FleetView (`Ctrl+K` → `Tasks`, or `herdr-app do fleet-view.tasks-page`) to watch dispatched Commanders live.
+
+![Tasks and running agents screen in FleetView on macOS](img/mac-tasks.png)
+
+### On Windows (PC)
+
+- To reach oMLX running on the Mac Studio from Windows, pass `--local-on <mac-sector-name>` (matching your SSH host alias or `fleetctl sector ls` name):
+
+  ```powershell
+  fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode `
+    --local-server http://127.0.0.1:8000/v1 `
+    --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp `
+    --local-on macstudios-mac-studio
+  ```
+
+  FleetCommand opens a private `ssh -N -L` tunnel terminal to the Mac's loopback port and closes the tunnel automatically when the agent exits.
+- For npm `.cmd` shims (`opencode.cmd`, `gemini.cmd`), FleetCommand automatically unwraps the batch shim to call the underlying executable or `node` script directly so multi-line briefs are never broken by Windows batch parsing.
+- For Codex on a local route on Windows, FleetCommand passes `--dangerously-bypass-approvals-and-sandbox` because Codex's Windows unelevated sandbox blocks child commands such as `fleetctl report`.
+
+### How to verify
+
+- `fleetctl agent ls` lists the Commander terminal as `working` or `idle`.
+- `fleetctl berth ls` lists the Task's Berth as `in-use` on branch `fleet/cmd/<task>`.
+- `git status --porcelain` in the main repository checkout stays empty.
+
+---
+
+## 4. Steer with the Inbox
+
+Never type directly into a Commander's terminal to steer it. Always use the **steering inbox** (`.fleet/ledger/inbox/<task>/`), which writes numbered message files (`0001.msg`, `0002.msg`, ...) that survive restarts and automatically notifies a running Commander.
+
+### Steps
+
+1. Send a single-line steering message to a Commander:
+
+   ```sh
+   fleetctl inbox send P1.SS1.SH1.T1 "Keep changes inside src/cart.ts; leave auth untouched."
+   ```
+
+   If the Commander is running, FleetCommand types the message into its terminal with the exact `fleetctl inbox ack` command. If it is offline, the file waits until it starts.
+2. Check unread messages for a Task:
+
+   ```sh
+   fleetctl inbox list P1.SS1.SH1.T1
+   ```
+
+3. Inside the Berth, the Commander acknowledges a message once handled (moving it to `handled/`):
+
+   ```sh
+   fleetctl inbox ack P1.SS1.SH1.T1 1
+   ```
+
+4. Steer higher ranks in the chain of command the same way:
+   - **Captain (one Ship):**
+     ```sh
+     fleetctl captain send P1.SS1.SH1 "Run T1 before T2."
+     fleetctl captain ack P1.SS1.SH1 1 --as captain
+     ```
+   - **Admiral (one Planet):**
+     ```sh
+     fleetctl admiral send P1 "Launch SH2 after SH1 lands."
+     fleetctl admiral ack P1 1 --as admiral
+     ```
+   - **Orchestrator to a fleet's First Mate:**
+     ```sh
+     fleetctl orchestrator order local "Pause new work until P1 lands."
+     ```
+
+5. If a Commander seems stuck or after a `herdr-core` restart, check live terminals and run recovery before sending new orders:
+
+   ```sh
+   fleetctl agent ls
+   fleetctl recover
+   ```
+
+### On a Mac
+
+- View tasks and open the First Mate chat column side by side in FleetView (`Ctrl+K` → select your Spacedock → **Tasks** tab).
+
+![Spacedock Tasks board and First Mate chat panel in FleetView on macOS](img/mac-spacedock-tasks.png)
+
+### On Windows (PC)
+
+- In PowerShell, wrap the message line in double quotes (`"..."`) and keep it on one line (multi-line messages are rejected by `fleetctl inbox send`).
+- If a message contains literal double quotes, escape them with backticks (`` `" ``) in PowerShell or wrap the message in single quotes (`'...'`).
+
+### How to verify
+
+- `fleetctl inbox send` prints `sent 0001; ...` and exits `0`.
+- `fleetctl inbox list <task>` lists pending messages, or prints `no messages` after the Commander runs `fleetctl inbox ack`.
+- `fleetctl status --task <task>` shows every order and report in chronological order.
+
+---
+
+## 5. Review and Merge
+
+An agent never accepts its own work. Only the **owner (Fleet Admiral)** or the **First Mate** may accept or reject a Task, and `fleetctl task accept` / `fleetctl task reject` refuse to run from inside a Berth or an agent terminal.
+
+```mermaid
+flowchart TD
+    Done["Commander reports done"] --> Diff["fleetctl berth diff <task>"]
+    Diff --> OK{"Diff in scope and check passes?"}
+    OK -- "No" --> Rej["fleetctl task reject <task> <reason>"]
+    Rej --> Loop["Commander fixes and reports done again"]
+    OK -- "Yes" --> Acc["fleetctl task accept <task> <what was checked>"]
+    Acc --> ShipQ{"Launched Ship?"}
+    ShipQ -- "Yes (Ship branch)" --> SM["fleetctl ship merge <task>"]
+    SM --> Ready{"All Ship Tasks merged?"}
+    Ready -- "Local landing" --> Sign["Owner: fleetctl ship signoff <ship> <words>"]
+    Sign --> Land["fleetctl ship land <ship>"]
+    Ready -- "PR workflow" --> PR["fleetctl pr create -> verify -> approve -> merge"]
+    ShipQ -- "No (default branch)" --> DM["fleetctl ship merge <task> or berth merge <task>"]
+```
+
+### Steps
+
+1. Inspect the Commander's commits and diff against the default branch without changing any files:
+
+   ```sh
+   fleetctl berth diff P1.SS1.SH1.T1
+   ```
+
+   Optional filters: `--scope uncommitted` (uncommitted edits only), `--file <path>`, or `--json`.
+2. Confirm the repository's checks passed and try-it steps were run.
+3. Accept or reject the work from the main repository checkout (never from inside the Berth):
+   - **To accept:**
+     ```sh
+     fleetctl task accept P1.SS1.SH1.T1 "Checked diff and ran bun run check; all tests pass."
+     ```
+   - **To reject** (sends feedback to the Commander's inbox, returns the Task to `doing`, and clears any prior acceptance):
+     ```sh
+     fleetctl task reject P1.SS1.SH1.T1 "Missing edge-case test for empty cart."
+     ```
+
+4. Merge the Task branch (`fleet/cmd/<task>`):
+   - **Into a launched Ship branch** (or into the default branch when the Ship was not launched, following `.fleet/ops.toml`'s `merge.policy`):
+     ```sh
+     fleetctl ship merge P1.SS1.SH1.T1
+     ```
+   - **Directly into the default branch** (with the same acceptance, clean-tree, and conflict checks):
+     ```sh
+     fleetctl berth merge P1.SS1.SH1.T1
+     ```
+
+   Both commands build the merge in git's object database first, so a conflict leaves every branch untouched and names the conflicting files.
+5. Mark the Task done (requires acceptance):
+
+   ```sh
+   fleetctl task done P1.SS1.SH1.T1
+   ```
+
+6. **Land a finished Ship** (requires the owner's explicit word):
+   - **Local landing** (`fast-forward`, `squash`, or `merge-commit` policy):
+     ```sh
+     fleetctl ship signoff P1.SS1.SH1 "Approved to land after checking all tests"
+     fleetctl ship land P1.SS1.SH1
+     ```
+   - **Pull-request workflow** (`pull-request` policy, using GitHub via `gh`):
+     ```sh
+     fleetctl pr create --ship P1.SS1.SH1
+     fleetctl pr verify --ship P1.SS1.SH1
+     fleetctl pr list
+     fleetctl pr approve --ship P1.SS1.SH1
+     fleetctl pr merge --ship P1.SS1.SH1
+     ```
+
+### On a Mac
+
+- Run verification checks from your `zsh` shell (`bun run check` for FleetCommand, or the repository's `[verify].check` command).
+- Remember `fleetctl task accept` and `fleetctl ship merge` must be run from the main repository checkout (for example `~/Documents/GitHub/<repo>`), never from `.fleet/spacedock/cmd-<task>/`.
+
+### On Windows (PC)
+
+- Run the same commands from PowerShell or Git Bash inside the main repository checkout (for example `W:\Code\Github\<repo>`).
+- If the default branch is checked out in your main working tree, make sure it has no uncommitted tracked edits before running `fleetctl ship merge` or `fleetctl ship land`; git refuses to overwrite uncommitted files and leaves branches unchanged.
+
+### How to verify
+
+- `fleetctl task show P1.SS1.SH1.T1` prints the `accepted` record and status `done`.
+- `fleetctl ship merge` prints `merged P1.SS1.SH1.T1 into ...` and exits `0`.
+- `fleetctl ship land` prints `landed fleet/ship/sprint-... on ...` and moves the Ship status to `done`.
+
+---
+
+## 6. Tear Down
+
+Tearing down a finished Commander closes its terminal, archives its report in `.fleet/reports/<task>.json` (and files it to Memory Alpha if configured), and removes its Berth worktree while keeping its git branch (`fleet/cmd/<task>`).
+
+### Tear down one Commander
+
+1. Ensure the Task's commits are merged and the Commander reported `done`.
+2. Run:
+
+   ```sh
+   fleetctl teardown P1.SS1.SH1.T1
+   ```
+
+   Running `fleetctl teardown` a second time is safe and changes nothing.
+3. If the owner explicitly tells you to discard uncommitted or unmerged work for a Task, pass `--force`:
+
+   ```sh
+   fleetctl teardown P1.SS1.SH1.T1 --force
+   ```
+
+   Never use `--force` without the owner's explicit instruction for that Task.
+
+### Return or discard a Berth by hand
+
+If no terminal is running and you only need to free or remove a worktree:
+
+```sh
+fleetctl berth return P1.SS1.SH1.T1           # cleans and keeps Berth for reuse (preserves installed dependencies)
+fleetctl berth return P1.SS1.SH1.T1 --discard # removes worktree; keeps git branch
+```
+
+### Retire a whole Spacedock
+
+To remove `.fleet/`, all Berths, the exclude entry, and the fleet-home registry entry (while leaving the git repository and all branches intact):
+
+```sh
+fleetctl decommission
+```
+
+`fleetctl decommission` refuses if any Berth has uncommitted or unmerged work (use `--force` only to discard). If a repository folder was already deleted or moved from disk, remove its stale registry entry with:
+
+```sh
+fleetctl spacedock rm <name-or-path>
+```
+
+### On a Mac
+
+- Standard `git worktree remove` removes the Berth folder under `.fleet/spacedock/cmd-<task>/` cleanly.
+
+### On Windows (PC)
+
+- When a Berth contains deep `node_modules` paths, `git worktree remove` can fail with "Filename too long". FleetCommand automatically falls back to deleting the folder with Windows long-path names and pruning git's worktree metadata.
+
+### How to verify
+
+- `fleetctl agent ls` no longer lists the Commander terminal.
+- `fleetctl berth ls` no longer lists the Berth as `in-use`.
+- `.fleet/reports/<task>.json` exists for a torn-down Task.
+- `git branch --list "fleet/cmd/<task>"` still shows the preserved branch.
+
+---
+
+## 7. Add a Machine
+
+Each machine (**Sector**) runs its own independent fleet with its own fleet home, watcher, and First Mate (decision D17). Connecting machines through `herdr-core` lets you inspect and command every fleet from one place.
+
+### Prerequisites
+
+- Passwordless SSH works from this machine to the remote machine (`ssh <host> true`).
+- `herdr-core` (`hc`), Git, and the **same release version** of `fleetctl` are installed on the remote machine.
+
+### Steps
+
+1. Add the remote machine as a `Host` entry in `~/.ssh/config` (with `HostName`, `User`, and key if needed).
+2. Preview what `fleetctl sector import` will add from `~/.ssh/config`:
+
+   ```sh
+   fleetctl sector import --dry-run
+   ```
+
+3. Import the hosts into `herdr-core`:
+
+   ```sh
+   fleetctl sector import
+   ```
+
+   (You can also add a single machine directly with `hc machine add <name> <target>`.)
+4. Check connected Sectors and reachable fleets:
+
+   ```sh
+   fleetctl sector here
+   fleetctl sector ls
+   fleetctl fleet ls
+   ```
+
+   `fleetctl fleet ls` marks a Sector with a different `fleetctl` release version as incompatible and refuses to command it until both machines match.
+5. Run any `fleetctl` command on the remote fleet with `--fleet <sector>` (add `--fleet-cwd <dir>` when targeting a specific remote repository):
+
+   ```sh
+   fleetctl --fleet <sector> spacedock ls
+   fleetctl --fleet <sector> status
+   fleetctl --fleet <sector> --fleet-cwd <remote-repo> agent ls
+   ```
+
+6. Run a plain non-`fleetctl` command on a Sector without opening a terminal:
+
+   ```sh
+   fleetctl exec --on <sector> -- git --version
+   ```
+
+7. View every connected fleet, First Mate, Spacedock, and running agent in one tree:
+
+   ```sh
+   fleetctl topology
+   ```
+
+8. To forget a remote machine from this fleet's machine list later (its files, fleet home, and secrets are left untouched):
+
+   ```sh
+   fleetctl sector rm <machine>
+   ```
+
+> [!NOTE]
+> The UI form for adding a machine with SSH or `sudo` passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and `fleetctl sector import` or `hc machine add`.
+
+### On a Mac
+
+- `~/.ssh/config` holds your SSH host entries. Use short, lowercase host aliases (for example `Host prince-desktop`) that match your Sector name.
+- View all connected machines and fleets in FleetView via `Ctrl+K` → `Fleet topology` (`herdr-app do fleet-view.topology`).
+
+![Fleet topology across two connected machines in FleetView on macOS](img/mac-topology.png)
+
+### On Windows (PC)
+
+- Your SSH config lives at `~\.ssh\config` (`%USERPROFILE%\.ssh\config`).
+- mDNS `.local` hostnames can fail to resolve on Windows (`ssh` exit code 255). Define an explicit `Host <sector>` block with the target IP address in `~\.ssh\config` so `ssh` and local-model tunnels resolve reliably.
+- Run `fleetctl sector import --dry-run` and `fleetctl sector import` from PowerShell or Git Bash.
+
+### How to verify
+
+- `fleetctl sector ls` lists the new Sector as `connected`.
+- `fleetctl fleet ls` lists the Sector as `reachable` with a matching `fleetctl` version.
+- `fleetctl topology` displays both `local` and the remote Sector.
+
+---
+
+## 8. Move the Fleet Home
+
+FleetCommand keeps all state inside the repos folder at `<fleet root>/FleetCommand/.fleet/home` (ignored by git) rather than inside your OS user profile. Use `fleetctl fleet move-home` to migrate an older profile-based fleet home into the repository safely.
+
+```mermaid
+flowchart LR
+    Check["Check no Commanders running"] --> StopW["Stop old watcher"]
+    StopW --> Copy["Copy files and verify SHA-256"]
+    Copy --> Last["Copy settings.json last"]
+    Last --> StartW["Start watcher in new home"]
+    StartW --> Restart["Restart First Mate via fleetctl hq"]
+    Restart --> Left["Owner reviews fleetctl fleet leftovers"]
+```
+
+### Steps
+
+1. Confirm where your fleet home currently lives:
+
+   ```sh
+   fleetctl fleet home
+   ```
+
+2. Make sure no Commanders are running (`fleetctl agent ls`). `move-home` refuses to run while any Commander is active.
+3. Unset `FLEET_HOME` if it is set in your shell, because `FLEET_HOME` overrides the repository fleet home.
+4. Preview the move without writing anything:
+
+   ```sh
+   fleetctl fleet move-home --dry-run
+   ```
+
+5. Run the move:
+
+   ```sh
+   fleetctl fleet move-home
+   ```
+
+   `move-home` stops the old watcher, copies every file (skipping old `berths/`, `tmp/`, and `watcher/watch.pid`), verifies every copy with SHA-256, copies `settings.json` last so the switch is atomic, restarts the watcher in the new home, and deletes nothing.
+6. Restart the First Mate in its new `first-mate/` folder: close its old terminal, then run:
+
+   ```sh
+   fleetctl hq
+   ```
+
+7. Review what remains outside the repos folder before deleting anything by hand:
+
+   ```sh
+   fleetctl fleet leftovers
+   ```
+
+   Never delete leftovers until the owner approves the list.
+
+### On a Mac
+
+| Location | Path |
+| --- | --- |
+| Default fleet root | `~/Documents/GitHub` (override with `$FLEET_ROOT`) |
+| Old fleet home | `~/Library/Application Support/FleetCommand` |
+| New fleet home | `~/Documents/GitHub/FleetCommand/.fleet/home` |
+
+If `FLEET_HOME` was exported in `zsh`, clear it first with `unset FLEET_HOME`.
+
+### On Windows (PC)
+
+| Location | Path |
+| --- | --- |
+| Default fleet root | `W:\Code\Github` (override with `$env:FLEET_ROOT`) |
+| Old fleet home | `%LOCALAPPDATA%\FleetCommand` |
+| New fleet home | `W:\Code\Github\FleetCommand\.fleet\home` |
+| Old scratch folder | `C:\fc-work` (copied automatically into `W:\Code\Github\FleetCommand\.fleet\fc-work`) |
+
+If `FLEET_HOME` was set in PowerShell, clear it first with `Remove-Item Env:FLEET_HOME`.
+
+### How to verify
+
+- `fleetctl fleet home` prints `<fleet root>/FleetCommand/.fleet/home`.
+- `fleetctl spacedock ls` lists all previously registered Spacedocks.
+- `fleetctl watch status` reports the watcher running in the new home.
+- `fleetctl fleet leftovers` lists the untouched old copies and their sizes.
+
+---
+
+## 9. Read Status and Spend
+
+FleetCommand surfaces live status and spend from local files and StarFleet Command so you never have to inspect individual Berths or terminals to see where work stands.
+
+### Read status
+
+1. Get a fast fleet-wide digest from local plan, ledger, and inbox files (no core or agent calls):
+
+   ```sh
+   fleetctl status
+   ```
+
+   Every `fleetctl report` also updates `.fleet/status.md` in the repository with this same digest.
+2. Inspect one Task's full timeline of reports and steering orders:
+
+   ```sh
+   fleetctl status --task P1.SS1.SH1.T1
+   ```
+
+   Useful flags: `--root <repo>`, `--since <hours>` (default `24`), `--full` (no line truncation), `--write` (refresh `.fleet/status.md`), and `--json`.
+3. Check complementary operational views:
+
+   ```sh
+   fleetctl bearings            # open decisions waiting on the owner and held Ships
+   fleetctl board               # tactical board across Planets, Space Stations, Ships, Targets
+   fleetctl agent ls            # live Commander, Captain, and Fighter states
+   fleetctl report daily        # daily summary of tasks, reports, ledger, and session usage
+   ```
+
+### Authorise and read spend
+
+`fleetctl spend` reads request cost and token usage from StarFleet Command's management API using the `starfleet-admin` secret.
+
+1. If `fleetctl spend` or the Spend screen says FleetCommand is not authorised to read usage:
+   - Create an admin API key in StarFleet Command's dashboard with read access to usage.
+   - Save it into your OS secret store from standard input (never pass a secret as a command-line argument):
+     ```sh
+     fleetctl secret set starfleet-admin -
+     ```
+   - Confirm access:
+     ```sh
+     fleetctl route status
+     ```
+     Look for `usage: readable with the admin key`.
+2. Read spend grouped by Spacedock, Ship, rank, or Task, or for a time window:
+
+   ```sh
+   fleetctl spend --by ship
+   fleetctl spend --by spacedock --period 7d
+   fleetctl spend --by task --since 2026-11-20 --until 2026-11-28
+   fleetctl spend --reconcile
+   ```
+
+   Supported `--period` values: `24h`, `7d`, `30d`, `today`, `month`, `history`, `all`, or `<N>h` / `<N>d`.
+3. Read local session-log estimates even when StarFleet Command is offline or not yet authorised:
+
+   ```sh
+   fleetctl spend --period month
+   fleetctl spend --period history
+   fleetctl usage --repo .
+   ```
+
+   Local models (such as oMLX) track request and token counts with zero dollar cost and never count against Ship budget shields.
+
+### On a Mac
+
+- Secrets are stored in **macOS Keychain** under service `fleetctl`. Pipe a token into `secret set` without leaving it in shell history:
+
+  ```sh
+  pbpaste | fleetctl secret set starfleet-admin -
+  ```
+
+- Open the **Spend and usage** screen in FleetView with `Ctrl+K` → `Spend and usage` (`herdr-app do fleet-view.spend`).
+
+![Spend and usage screen in FleetView on macOS](img/mac-spend.png)
+
+### On Windows (PC)
+
+- Secrets are stored in **Windows Credential Manager** under service `fleetctl`. Pipe a copied token into `secret set` in PowerShell without exposing it on the command line:
+
+  ```powershell
+  Get-Clipboard | fleetctl secret set starfleet-admin -
+  ```
+
+- Open the **Spend and usage** screen in FleetView with `Ctrl+K` → `Spend and usage` (`herdr-app do fleet-view.spend`).
+
+### How to verify
+
+- `fleetctl status` prints in-flight Tasks, open decisions, and recent finishes in under a second.
+- `fleetctl route status` prints `usage: readable with the admin key` once `starfleet-admin` is saved.
+- `fleetctl spend --by ship` prints hosted dollar totals, local token counts, and Ship shields (or `--period month` prints the session-log estimate when StarFleet Command is unreachable).
+
+---
+
+## Index of Terms
+
+| Term | Plain word / role | Covered in |
+| --- | --- | --- |
+| Admiral | Epic orchestrator (holds one Planet) | [2. Plan a Ship](#2-plan-a-ship), [4. Steer with the Inbox](#4-steer-with-the-inbox) |
+| Antigravity (`antigravity`) | Ship Class using `agy` | [3. Dispatch a Worker with Each Ship Class](#antigravity-antigravity) |
+| Berth | Agent isolated copy (git worktree) | [1. Commission a Project](#1-commission-a-project), [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class), [5. Review and Merge](#5-review-and-merge), [6. Tear Down](#6-tear-down) |
+| Bridge log | Per-Ship TOML record in `.fleet/ships/` | [2. Plan a Ship](#2-plan-a-ship) |
+| Budget shield | Dollar spending cap on a Ship | [2. Plan a Ship](#2-plan-a-ship), [9. Read Status and Spend](#9-read-status-and-spend) |
+| Captain | Sprint orchestrator (holds one Ship) | [2. Plan a Ship](#2-plan-a-ship), [4. Steer with the Inbox](#4-steer-with-the-inbox) |
+| Charter (`ops.toml`) | Per-Spacedock configuration in `.fleet/ops.toml` | [1. Commission a Project](#1-commission-a-project), [5. Review and Merge](#5-review-and-merge) |
+| Claude Code (`claude-code`) | Ship Class using `claude` | [3. Dispatch a Worker with Each Ship Class](#claude-code-claude-code) |
+| Codex (`codex`) | Ship Class using `codex` (hosted or oMLX) | [3. Dispatch a Worker with Each Ship Class](#openai-codex-codex) |
+| Commander | Worker agent for one Task | [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class), [4. Steer with the Inbox](#4-steer-with-the-inbox), [6. Tear Down](#6-tear-down) |
+| Decommission | Retire a Spacedock cleanly | [6. Tear Down](#retire-a-whole-spacedock) |
+| First Mate | Supervisor agent of one fleet (machine) | [4. Steer with the Inbox](#4-steer-with-the-inbox), [5. Review and Merge](#5-review-and-merge), [8. Move the Fleet Home](#8-move-the-fleet-home) |
+| Fleet Admiral | The human owner | [5. Review and Merge](#5-review-and-merge), [8. Move the Fleet Home](#8-move-the-fleet-home), [9. Read Status and Spend](#9-read-status-and-spend) |
+| Fleet home | Per-machine state folder (`FleetCommand/.fleet/home`) | [1. Commission a Project](#1-commission-a-project), [8. Move the Fleet Home](#8-move-the-fleet-home) |
+| Gemini CLI (`gemini`) | Ship Class using `gemini` (currently set aside) | [3. Dispatch a Worker with Each Ship Class](#gemini-cli-gemini) |
+| Inbox (steering inbox) | Durable numbered messages in `.fleet/ledger/inbox/` | [4. Steer with the Inbox](#4-steer-with-the-inbox) |
+| Leftovers | Old FleetCommand files outside the repos folder | [8. Move the Fleet Home](#8-move-the-fleet-home) |
+| Local route (`--local`) | Direct OpenAI-compatible local model route | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
+| oMLX | Local OpenAI-compatible model server on loopback | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode), [9. Read Status and Spend](#9-read-status-and-spend) |
+| OpenCode (`opencode`) | Ship Class using `opencode run --standalone --auto` | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
+| Orchestrator | Top orchestrator above all First Mates | [4. Steer with the Inbox](#4-steer-with-the-inbox) |
+| Perplexity (`perplexity`) | Ship Class driving `perplexity.ai` via Claude in Chrome | [3. Dispatch a Worker with Each Ship Class](#perplexity-in-chrome-perplexity) |
+| Planet | Epic (Level 1 of build plan) | [2. Plan a Ship](#2-plan-a-ship) |
+| Sector | Host machine running a fleet and `herdr-core` | [7. Add a Machine](#7-add-a-machine) |
+| Ship | Sprint (Level 3 of build plan) | [2. Plan a Ship](#2-plan-a-ship), [5. Review and Merge](#5-review-and-merge) |
+| Ship Class | Agent harness adapter (`claude-code`, `codex`, etc.) | [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class) |
+| Space Station | Feature (Level 2 of build plan) | [2. Plan a Ship](#2-plan-a-ship) |
+| Spacedock | Commissioned git repository | [1. Commission a Project](#1-commission-a-project), [6. Tear Down](#retire-a-whole-spacedock) |
+| StarFleet Command | Model gateway (OmniRoute) tracking hosted spend | [9. Read Status and Spend](#authorise-and-read-spend) |
+| Target | Work item (Level 5 of build plan) | [2. Plan a Ship](#2-plan-a-ship) |
+| Task | Discrete unit of work (Level 4 of build plan) | [2. Plan a Ship](#2-plan-a-ship), [5. Review and Merge](#5-review-and-merge) |
+| Teardown | Close terminal, archive report, remove Berth | [6. Tear Down](#6-tear-down) |
