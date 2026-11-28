@@ -52,6 +52,7 @@ export function topologyRows(fleets) {
       const m = f.first_mate;
       rows.push({ kind: "agent", depth: 1, key: `a:${f.name}:${m.address}`, address: m.address, fleet: f.name, color: stateColor(m.state), text: `First Mate ${m.name ?? m.address}`, note: m.status ?? m.state });
     } else if (f.reachable && f.first_mate === null) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "none running" });
+    else if (f.reachable && f.local === false && f.first_mate === undefined) rows.push({ kind: "mate", depth: 1, key: `m:${f.name}`, text: "First Mate", note: "not reported (that fleet's fleetctl is older)" });
     for (const d of arr(f.spacedocks)) {
       rows.push({ kind: "spacedock", depth: 1, key: `d:${f.name}:${d.name}`, text: d.name, note: d.exists ? "" : "missing" });
       const agent = (a, depth, role) => rows.push({

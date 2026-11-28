@@ -100,9 +100,10 @@ export interface TopologyFleet {
   /**
    * The fleet's First Mate (decision D18, plan task P1.SS2.SH1.T7): each fleet has its own, and the
    * topology shows every fleet's, so a First Mate on both machines shows twice, once in each fleet.
-   * Null when none is running there (or the fleet's fleetctl is older than this field).
+   * Null when none is running there; absent when that fleet's fleetctl is older than this field and
+   * does not report it.
    */
-  first_mate: TopologyAgent | null;
+  first_mate?: TopologyAgent | null;
   spacedocks: TopologySpacedock[];
   counts: TopologyCounts;
 }
@@ -421,7 +422,6 @@ export async function gatherTopology(
       const one = JSON.parse(text) as TopologyFleet;
       fleets.push({
         ...one,
-        first_mate: one.first_mate ?? null,
         name: f.name,
         local: false,
         reachable: true,
@@ -445,7 +445,9 @@ function describe(f: TopologyFleet): string[] {
     lines.push(
       f.first_mate
         ? `  first mate ${f.first_mate.name ?? f.first_mate.address}  ${f.first_mate.state}`
-        : "  first mate: none running",
+        : f.first_mate === null
+          ? "  first mate: none running"
+          : "  first mate: not reported (that fleet's fleetctl is older)",
     );
   for (const d of f.spacedocks) {
     lines.push(`  spacedock ${d.name}${d.exists ? "" : " (missing)"}`);
