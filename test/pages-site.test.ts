@@ -198,7 +198,32 @@ describe("a stand-in site with mistakes in it", () => {
       "FleetCommand version **",
     ),
   );
+  writeFileSync(
+    join(tmp, "docs", "manuals", "installation", "README.md"),
+    readFileSync(join(docs, "manuals", "installation", "README.md"), "utf8")
+      .replace('A["Step 1: ', 'A["1. ')
+      .replace(
+        'UI -. "runs fleetctl.json" .->',
+        "UI -. runs fleetctl.json .->",
+      ),
+  );
   const problems = checkPagesSite(tmp);
+
+  test("finds a Mermaid label Mermaid would draw as 'Unsupported markdown: list' (bug B5)", () => {
+    expect(
+      problems.filter((p) => p.includes('"Unsupported markdown"')),
+    ).toEqual([
+      'docs/manuals/installation/README.md: mermaid diagram 1 label "1. Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)" is read as Markdown list, which Mermaid draws as "Unsupported markdown"',
+    ]);
+  });
+
+  test("finds a Mermaid block Mermaid cannot parse, drawn as 'Syntax error in text' (bug B5)", () => {
+    const bad = problems.filter((p) => p.includes('"Syntax error in text"'));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toStartWith(
+      "docs/manuals/installation/README.md: mermaid diagram 2 does not parse",
+    );
+  });
 
   test("finds a folder index that misses a page, and an About page that does not name the version", () => {
     expect(
