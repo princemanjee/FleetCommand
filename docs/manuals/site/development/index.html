@@ -395,6 +395,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li><code>fleetctl upgrade</code> replaces the <code>fleetctl</code> the installed mod runs and the one on <code>PATH</code>, then runs <code>fleetctl install ui</code>, then reads the new <code>--version</code>. From a source checkout it upgrades the UI only.</li>
 <li><code>fleetctl install ui</code> never overwrites something it did not install. Use <code>--force</code> only when you mean it.</li>
 <li>Nothing is built or tested on GitHub. All checks run on the owner's machines.</li>
+<li><code>bun run pages:publish</code> builds the Pages site here (the github-pages Jekyll in Docker, under <code>.fleet/pages/</code>) and pushes the built files to the <code>gh-pages</code> branch. <code>--dry-run</code> builds, lists the files and pushes nothing. Docker Desktop must be running.</li>
 <li><code>bun run verify:sectors</code> runs <code>bun install &amp;&amp; bun run check</code> here and on the paired machine (through <code>hc exec --on</code>), and prints one pass or fail line for each.</li>
 <li><code>bun run smoke:linux</code> runs a Linux smoke test through WSL on Windows. It is not part of <code>bun run check</code>.</li>
 </ul>
