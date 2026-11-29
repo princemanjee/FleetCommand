@@ -60,8 +60,9 @@ if (built.status !== 0) {
   process.exit(built.status ?? 1);
 }
 // On a Mac, sign the build with the local identity so the keychain's "Always Allow" survives
-// upgrades (an ad-hoc build is a new program to the keychain each time). A failed signing
-// leaves the ad-hoc build and says why; it never stops the upgrade.
+// upgrades (an ad-hoc build is a new program to the keychain each time). It works from Terminal
+// and over SSH (the identity lives in its own keychain). A failed signing says why and never
+// stops the upgrade; `fleetctl upgrade` then keeps an installed fleetctl that is signed.
 if (process.platform === "darwin") {
   const program = join("dist", target.file);
   const signed = signFleetctl(program);
@@ -71,7 +72,7 @@ if (process.platform === "darwin") {
     );
   else
     console.error(
-      `could not sign ${program} as ${FLEETCTL_IDENTIFIER}: ${signed.reason}. The keychain will ask for your password again for this build; run bun run upgrade from Terminal on this Mac (the login keychain must be unlocked)`,
+      `could not sign ${program} as ${FLEETCTL_IDENTIFIER}: ${signed.reason}. An installed fleetctl signed as ${FLEETCTL_IDENTIFIER} is kept; an ad-hoc one is replaced and the keychain will ask for your password again`,
     );
 }
 mkdirSync("dist", { recursive: true });
