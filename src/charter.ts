@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { topLevelQuick } from "./git-disk.ts";
+import { isBranchName } from "./git-refs.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -78,6 +79,12 @@ export interface Charter {
     space_stations: Record<string, boolean>;
   };
   berth: { location: string };
+  /**
+   * `[spacedock] base_branch`: the branch berths start from and Ship merge lands on, instead of
+   * the one `origin/HEAD` names (P10.SS1.SH1.T8). Absent means the repository's default branch.
+   * A Ship's own Tasks still start from and land on its `fleet/ship/...` branch.
+   */
+  spacedock: { base_branch?: string };
   /** The repository's check command for pull request verification; absent means none. */
   verify: { check?: string };
   /** Model route for each rank; a rank with no route uses the Ship Class's own. */
@@ -223,6 +230,7 @@ export function validateCharter(data: TomlTable): Charter {
       "merge",
       "vice_admiral",
       "berth",
+      "spacedock",
       "routes",
       "verify",
       "owner_orders",
@@ -330,6 +338,23 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [spacedock]
+  let baseBranch: string | undefined;
+  const sd = c.table(data, "spacedock", "spacedock");
+  if (sd) {
+    c.unknownKeys(sd, ["base_branch"], "spacedock.");
+    const b = c.str(sd, "base_branch", "spacedock.base_branch");
+    if (b !== undefined) {
+      if (!isBranchName(b.trim()))
+        c.bad(
+          "spacedock.base_branch",
+          'a branch name such as "main" (no spaces, no refs/ prefix)',
+          b,
+        );
+      else baseBranch = b.trim();
+    }
+  }
+
   // [verify]
   let check: string | undefined;
   const verify = c.table(data, "verify", "verify");
@@ -404,6 +429,7 @@ export function validateCharter(data: TomlTable): Charter {
     merge: { policy },
     vice_admiral: { default: viceDefault, planets, space_stations: stations },
     berth: { location },
+    spacedock: baseBranch === undefined ? {} : { base_branch: baseBranch },
     verify: check === undefined ? {} : { check },
     routes,
     provider_routes: PROVIDER_ROUTES,
@@ -544,4 +570,29 @@ export function charterWarnings(
   }
 
   return warnings;
+}
+
+/**
+ * Problems a valid charter has against its repository: a `[spacedock] base_branch` that names no
+ * local branch and no `origin/` branch (P10.SS1.SH1.T8). Fatal for `fleetctl charter check`,
+ * because dispatch and Ship merge would refuse. A charter file outside a git repository is not
+ * checked against one.
+ */
+export function charterRepoProblems(file: string, charter: Charter): string[] {
+  const branch = charter.spacedock.base_branch;
+  if (branch === undefined) return [];
+  const platform = process.platform as Platform;
+  const f = platform === "win32" ? win32 : posix;
+  const dir = f.dirname(file);
+  const repo =
+    f.basename(dir).toLowerCase() === ".fleet" ? f.dirname(dir) : dir;
+  const git = (args: string[]) =>
+    spawnSync("git", args, { cwd: repo, encoding: "utf8", windowsHide: true });
+  const inside = git(["rev-parse", "--is-inside-work-tree"]);
+  if (inside.error !== undefined || inside.status !== 0) return [];
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`])
+    if (git(["show-ref", "--verify", "--quiet", ref]).status === 0) return [];
+  return [
+    `spacedock.base_branch: unknown branch ${JSON.stringify(branch)} (no local branch and no origin/${branch} in ${repo})`,
+  ];
 }
