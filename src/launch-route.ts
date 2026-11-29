@@ -36,6 +36,7 @@ import {
   type SecretOptions,
   storeSecret,
 } from "./secret-store.ts";
+import { caLaunchEnv } from "./starfleet-tls.ts";
 
 /** Where StarFleet Command lists the requests it served; `session` or `key` narrows them. */
 export const USAGE_PATH = "/api/usage/requests";
@@ -199,7 +200,8 @@ export async function routeLaunch(
     o.platform,
   );
   return {
-    env: r.env,
+    // The fleet's CA, when StarFleet Command's certificate is signed by one (task P8.SS1.SH1.T80).
+    env: { ...caLaunchEnv(o), ...r.env },
     extraArgs: r.extraArgs,
     labels: {
       [LABEL_ROUTE]: "starfleet",
