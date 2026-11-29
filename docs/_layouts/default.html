@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+{% include head.html %}
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="{{ '/' | relative_url }}">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">{{ page.title | default: site.title | escape }}</span>
+    <a class="pill" href="{{ '/manuals/site/index.html' | relative_url }}">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/{{ site.repository }}">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  {% include nav.html %}
+  <main id="content" class="page">
+{{ content }}
+  </main>
+</div>
+{% include footer.html %}
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="{{ '/manuals/site/assets/mermaid.min.js' | relative_url }}";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>
