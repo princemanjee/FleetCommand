@@ -234,6 +234,7 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/fonts/Antonio-Bold.ttf
   - mods/fleet-view/fonts/Antonio-Regular.ttf
   - mods/fleet-view/fonts/OFL.txt
+  - docs/assets/fonts/Antonio-Bold.ttf, docs/assets/fonts/Antonio-Regular.ttf and docs/assets/fonts/OFL.txt (the same files, for the GitHub Pages docs site)
 
 ### Mermaid
 
