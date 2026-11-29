@@ -16,7 +16,11 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
+import {
+  type FleetHomeOptions,
+  getFleetHome,
+  readFleetSettings,
+} from "./fleet-home.ts";
 import {
   defaultAccepts,
   defaultFreePort,
@@ -24,7 +28,12 @@ import {
   sectorTarget,
 } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { readSecret, type SecretOptions } from "./secret-store.ts";
+import {
+  listSecrets,
+  readSecret,
+  type SecretOptions,
+  storeSecret,
+} from "./secret-store.ts";
 import {
   execOnSector,
   type SectorCommandOptions,
@@ -37,7 +46,7 @@ export const PROVIDER_HEALTH_FILE = "provider-health.jsonl";
 export const DEFAULT_PROVIDER_NAME = "omlx";
 
 export const PROVIDER_USAGE =
-  "Usage: fleetctl route provider add <name> --server <address> [--key <secret-name>] [--on <sector>] [--host <machine>] | route provider ls [--json] | route provider rm <name> | route provider setup [--json] | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json]";
+  "Usage: fleetctl route provider add <name> --server <address> [--key <secret-name>] [--on <sector>] [--host <machine>] | route provider add <name> --through starfleet [--key <secret-name>] | route provider ls [--json] | route provider rm <name> | route provider setup [--json] | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json]";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
@@ -54,6 +63,76 @@ export interface Provider {
   on?: string;
   /** The machine's name for ssh (the Mac's name); else the Sector's herdr-core destination. */
   host?: string;
+  /**
+   * `starfleet`: reached through the fleet's StarFleet Command (its `/v1` at the address the
+   * settings name), whose models for it are `<name>/<model>` (task P8.SS1.SH1.T80). `server`
+   * is then not called.
+   */
+  through?: "starfleet";
+}
+
+/** The address a provider that goes through StarFleet Command is reached at, from the fleet's settings. */
+export function starfleetProviderBase(o: FleetHomeOptions = {}): string {
+  const s = readFleetSettings(getFleetHome(o));
+  const url = s?.starfleet_command ?? "";
+  if (url === "")
+    throw new ProviderError(
+      "this fleet names no StarFleet Command; see: fleetctl route use",
+    );
+  return `${url.replace(/\/$/, "")}/v1`;
+}
+
+/** The admin key's name in the secret store (as `route sync`'s ADMIN_SECRET; not imported, to keep this module free of a cycle). */
+const STARFLEET_ADMIN_SECRET = "starfleet-admin";
+
+/** The secret store name of the key a provider uses through StarFleet Command. */
+export function providerKeySecretName(name: string): string {
+  return `starfleet-provider-${name}`.replace(/[^A-Za-z0-9_.-]/g, "-");
+}
+
+/**
+ * Make a StarFleet Command key allowed only `<name>/*` models, with the fleet's admin key, and
+ * keep its value in the secret store under `secret`. The value is never printed or written elsewhere.
+ */
+export async function createProviderKey(
+  name: string,
+  secret: string,
+  base: string,
+  o: SecretOptions & { fetch?: typeof fetch },
+): Promise<void> {
+  if (!listSecrets(o).some((x) => x.name === STARFLEET_ADMIN_SECRET))
+    throw new ProviderError(
+      `no ${STARFLEET_ADMIN_SECRET} key in the secret store; create one in StarFleet Command's dashboard (Management Access) and save it with fleetctl secret set ${STARFLEET_ADMIN_SECRET} -`,
+    );
+  const admin = await readSecret(STARFLEET_ADMIN_SECRET, o);
+  const sector = sectorOf(process.platform) ?? "fleet";
+  const res = await (o.fetch ?? fetch)(new URL("/api/keys", base), {
+    method: "POST",
+    headers: { "content-type": "application/json", ...bearer(admin) },
+    body: JSON.stringify({
+      name: `fleet-provider-${name}-${sector}`,
+      modelAccessMode: "restricted",
+      allowedModels: [`${name}/*`],
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const text = await res.text().catch(() => "");
+  if (!res.ok)
+    throw new ProviderError(`creating the key answered ${res.status}`);
+  let made: { key?: unknown } = {};
+  try {
+    made = JSON.parse(text) as { key?: unknown };
+  } catch {
+    throw new ProviderError("creating the key did not answer JSON");
+  }
+  if (typeof made.key !== "string" || made.key === "")
+    throw new ProviderError("creating the key returned no key");
+  await storeSecret(secret, made.key, { ...o, kind: "key", agent: "fleet" });
+}
+
+/** The model id a request to the provider names: `<name>/<model>` through StarFleet Command. */
+export function providerModelId(p: Provider, model: string): string {
+  return p.through === "starfleet" ? `${p.name}/${model}` : model;
 }
 
 export class ProviderError extends Error {}
@@ -110,6 +189,7 @@ export function addProvider(
     ...(p.key !== undefined ? { key: p.key } : {}),
     ...(p.on ? { on: p.on } : {}),
     ...(p.host ? { host: p.host } : {}),
+    ...(p.through === "starfleet" ? { through: "starfleet" as const } : {}),
   };
   const all = readProviders(o).filter((x) => x.name !== p.name);
   all.push(entry);
@@ -245,6 +325,8 @@ export async function reachProvider(
 ): Promise<{ base: string; close: () => void; fetch?: typeof fetch }> {
   const local =
     d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
+  if (p.through === "starfleet")
+    return { base: starfleetProviderBase(d.secrets ?? {}), close: () => {} };
   if (p.on === undefined || p.on === local)
     return { base: p.server, close: () => {} };
   const url = parseServer(p.server);
@@ -397,9 +479,16 @@ export async function probeProvider(
     const body = (await res.json().catch(() => null)) as {
       data?: { id?: unknown }[];
     } | null;
-    const models = (body?.data ?? [])
+    const all = (body?.data ?? [])
       .map((m) => m.id)
       .filter((i): i is string => typeof i === "string");
+    // Through StarFleet Command only this provider's models count, by their own names.
+    const models =
+      p.through === "starfleet"
+        ? all
+            .filter((i) => i.startsWith(`${p.name}/`))
+            .map((i) => i.slice(p.name.length + 1))
+        : all;
     return out(
       models.length > 0,
       models.length > 0
@@ -609,6 +698,42 @@ export async function runProviderCommand(
       return r.ok ? 0 : 1;
     }
     const sub = pos[0];
+    if (sub === "add" && pos.length === 2 && flags.has("through")) {
+      if (flags.get("through") !== "starfleet") {
+        o.err('--through is "starfleet"');
+        return 1;
+      }
+      const name = pos[1] as string;
+      let base: string;
+      try {
+        base = starfleetProviderBase(fh);
+      } catch (e) {
+        o.err((e as Error).message);
+        return 1;
+      }
+      let key = flags.get("key");
+      let made = false;
+      if (key === undefined) {
+        key = providerKeySecretName(name);
+        if (!listSecrets(fh).some((x) => x.name === key)) {
+          await createProviderKey(name, key, base, {
+            ...fh,
+            fetch: o.fetch,
+          });
+          made = true;
+        }
+      }
+      const entry = addProvider(
+        { name, server: base, key, through: "starfleet" },
+        fh,
+      );
+      o.out(
+        json
+          ? JSON.stringify({ ...entry, key_created: made })
+          : `${name} goes through StarFleet Command at ${base} with the key ${key}${made ? " (made now, allowed only " + name + "/* models)" : ""}`,
+      );
+      return 0;
+    }
     if (sub === "add" && pos.length === 2) {
       const server = flags.get("server");
       const key = flags.get("key");
