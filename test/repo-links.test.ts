@@ -54,6 +54,16 @@ describe("pieces", () => {
     );
   });
 
+  test("a site page may link to a page Jekyll builds from Markdown, a Markdown page may not", () => {
+    const site = join(root, "docs", "manuals", "site", "index.html");
+    expect(checkLink(root, site, "../../about.html")).toBe("");
+    expect(checkLink(root, site, "../../index.html")).toBe("");
+    expect(checkLink(root, site, "../../adr/index.html")).toBe("");
+    expect(checkLink(root, site, "../../gone.html")).toContain("missing file");
+    const md = join(root, "docs", "index.md");
+    expect(checkLink(root, md, "about.html")).toContain("missing file");
+  });
+
   test("a site link that leaves docs/manuals goes one folder up, or is named when outside docs/", () => {
     const html =
       '<a href="../../../GLOSSARY.md">g</a> <a href="../../development.md#x">d</a> <a href="../faq/index.html">f</a> <img src="img/a.png">';

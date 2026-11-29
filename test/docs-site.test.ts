@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildSite,
+  VERSION,
   checkManual,
   findManuals,
   githubSlug,
@@ -260,6 +261,8 @@ describe("a build from a stand-in manuals folder", () => {
     expect(html).toContain('<section class="platform" data-platform="mac">');
     expect(html).toContain('src="../assets/mermaid.min.js"');
     expect(html).not.toMatch(/(src|href)="https?:/);
+    expect(html).toContain('href="../../../index.html">Docs home</a>');
+    expect(html).toContain(`FleetCommand ${VERSION}`);
   });
 
   test("the search index covers every manual, with platform tags", () => {

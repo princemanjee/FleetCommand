@@ -4,7 +4,7 @@
 // manuals site under docs/manuals/site must have no broken relative link. Prints one PROBLEM line each and exits 1 when there is any.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { renderMarkdown } from "./docs-site.ts";
 
 /** The diagram kinds GitHub's mermaid draws that these docs use or may use. */
@@ -73,6 +73,21 @@ function renderedFile(file: string): string {
   return html;
 }
 
+/**
+ * The Markdown file GitHub Pages' Jekyll builds a missing `.html` page under docs/ from
+ * (P8.SS1.SH1.T74): `a/b.html` from `a/b.md`, and `a/index.html` from `a/index.md` or
+ * `a/README.md`. Only an HTML page of the site (the manuals site) links to these.
+ */
+export function jekyllSource(root: string, target: string): string | undefined {
+  const r = relative(join(root, "docs"), target);
+  if (!r || r.startsWith("..") || !target.endsWith(".html")) return undefined;
+  const base = target.slice(0, -".html".length);
+  const candidates = [`${base}.md`];
+  if (target.endsWith(`${sep}index.html`) || target.endsWith("/index.html"))
+    candidates.push(join(dirname(target), "README.md"));
+  return candidates.find((c) => existsSync(c));
+}
+
 /** Check one link from `from` (a file); "" when it is sound, else the problem. */
 export function checkLink(root: string, from: string, link: string): string {
   if (!link || EXTERNAL.test(link)) return "";
@@ -84,9 +99,11 @@ export function checkLink(root: string, from: string, link: string): string {
   if (pathPart.startsWith("/"))
     return `link ${link} starts at the site root; GitHub and GitHub Pages need a relative path`;
   let target = pathPart ? resolve(dirname(from), pathPart) : from;
+  if (!existsSync(target) && from.endsWith(".html"))
+    target = jekyllSource(root, target) ?? target;
   if (!existsSync(target)) return `link to missing file ${link}`;
   if (statSync(target).isDirectory()) {
-    const index = ["README.md", "index.html"].find((n) =>
+    const index = ["README.md", "index.html", "index.md"].find((n) =>
       existsSync(join(target, n)),
     );
     if (!index) return `link to folder ${link} with no README.md or index.html`;

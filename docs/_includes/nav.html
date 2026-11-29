@@ -1,0 +1,11 @@
+<nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+{% for group in site.data.nav %}
+  <h2>{{ group.title }}</h2>
+  <ul>
+  {% for link in group.links %}
+    {% assign href = link.url | relative_url %}
+    <li><a href="{{ href }}"{% if page.url == link.url %} aria-current="page"{% endif %}>{{ link.title }}</a></li>
+  {% endfor %}
+  </ul>
+{% endfor %}
+</nav>
