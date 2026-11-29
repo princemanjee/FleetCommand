@@ -79,6 +79,7 @@ Commissioning registers a git repository as a **Spacedock** in your machine's fl
    - `[ship]`: `default_class`, `default_shell`, `default_budget_usd`.
    - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
    - `[berth]`: `location` (defaults to `.fleet/spacedock`).
+   - `[spacedock]`: `base_branch` (the branch isolated copies start from and `ship merge` lands on; defaults to the branch `origin/HEAD` names).
    - `[verify]`: `check` (optional one-line verification command joined by `&&`).
    - `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`).
 4. Run the health check and confirm the Spacedock appears in the registry:

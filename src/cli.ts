@@ -14,7 +14,12 @@ import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
 import { runCaptainCommand } from "./captain-cli.ts";
 import { runChainCommand } from "./chain-cli.ts";
-import { CharterError, charterWarnings, loadCharter } from "./charter.ts";
+import {
+  CharterError,
+  charterRepoProblems,
+  charterWarnings,
+  loadCharter,
+} from "./charter.ts";
 import {
   cachedStraysFor,
   findStrayClones,
@@ -316,6 +321,8 @@ export function main(
       });
       for (const warning of charterWarnings(file, charter, { home: homedir() }))
         err(`fleetctl charter check: warning: ${warning}`);
+      const repoProblems = charterRepoProblems(file, charter);
+      if (repoProblems.length > 0) throw new CharterError(repoProblems);
       out(`charter ok: ${file}`);
       return 0;
     } catch (e) {
