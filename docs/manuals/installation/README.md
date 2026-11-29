@@ -30,7 +30,7 @@ Mac-only and PC-only steps live under **On a Mac** and **On Windows (PC)** headi
   - [On a Mac](#on-a-mac-5)
   - [On Windows (PC)](#on-windows-pc-5)
 - [Troubleshooting](#troubleshooting)
-  - [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
+- [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
 - [Next Steps](#next-steps)
 - [Index](#index)
 
