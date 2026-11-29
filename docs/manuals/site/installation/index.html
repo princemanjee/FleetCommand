@@ -20,7 +20,7 @@
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
 <h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html" class="here">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
-<h2>On this page</h2><ul><li><a href="#table-of-contents">Table of Contents</a></li><li><a href="#overview-of-an-install">Overview of an Install</a></li><li><a href="#prerequisites">Prerequisites</a><ul><li><a href="#required-programs">Required Programs</a></li><li><a href="#optional-programs">Optional Programs</a></li><li><a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></li></ul></li><li><a href="#installing-fleetcommand">Installing FleetCommand</a><ul><li><a href="#choosing-an-install-method">Choosing an Install Method</a></li><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#adding-the-second-machine">Adding the Second Machine</a><ul><li><a href="#step-1-turn-on-ssh-on-the-second-machine">Step 1: Turn On SSH on the Second Machine</a></li><li><a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in herdr-core</a></li><li><a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li><li><a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li><li><a href="#removing-a-paired-machine">Removing a Paired Machine</a></li></ul></li><li><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand ( bun run upgrade )</a><ul><li data-platform="mac"><a href="#on-a-mac-3">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li><li><a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li><li><a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></li></ul></li><li><a href="#checking-the-install-fleetctl-doctor">Checking the Install ( fleetctl doctor )</a><ul><li><a href="#quick-health-checklist">Quick Health Checklist</a></li><li><a href="#what-fleetctl-doctor-checks-and-fixes">What fleetctl doctor Checks and Fixes</a></li><li data-platform="mac"><a href="#on-a-mac-4">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-4">On Windows (PC)</a></li></ul></li><li><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a><ul><li><a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></li><li><a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li><li><a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr's Original Icon, Name, and Shortcuts</a></li><li><a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li><li><a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li><li><a href="#step-6-remove-fleetctl-fleet-home-and-leftovers">Step 6: Remove fleetctl , Fleet Home, and Leftovers</a></li></ul></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#next-steps">Next Steps</a></li><li><a href="#index">Index</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#table-of-contents">Table of Contents</a></li><li><a href="#overview-of-an-install">Overview of an Install</a></li><li><a href="#prerequisites">Prerequisites</a><ul><li><a href="#required-programs">Required Programs</a></li><li><a href="#optional-programs">Optional Programs</a></li><li><a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></li></ul></li><li><a href="#installing-fleetcommand">Installing FleetCommand</a><ul><li><a href="#choosing-an-install-method">Choosing an Install Method</a></li><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#adding-the-second-machine">Adding the Second Machine</a><ul><li><a href="#step-1-turn-on-ssh-on-the-second-machine">Step 1: Turn On SSH on the Second Machine</a></li><li><a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in herdr-core</a></li><li><a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li><li><a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li><li><a href="#removing-a-paired-machine">Removing a Paired Machine</a></li></ul></li><li><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand ( bun run upgrade )</a><ul><li data-platform="mac"><a href="#on-a-mac-3">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li><li><a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li><li><a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></li></ul></li><li><a href="#checking-the-install-fleetctl-doctor">Checking the Install ( fleetctl doctor )</a><ul><li><a href="#quick-health-checklist">Quick Health Checklist</a></li><li><a href="#what-fleetctl-doctor-checks-and-fixes">What fleetctl doctor Checks and Fixes</a></li><li data-platform="mac"><a href="#on-a-mac-4">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-4">On Windows (PC)</a></li></ul></li><li><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a><ul><li><a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></li><li><a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li><li><a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr's Original Icon, Name, and Shortcuts</a></li><li><a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li><li><a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li><li><a href="#step-6-remove-fleetctl-fleet-home-and-leftovers">Step 6: Remove fleetctl , Fleet Home, and Leftovers</a></li></ul></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a><ul><li data-platform="mac"><a href="#on-a-mac-6">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-6">On Windows (PC)</a></li></ul></li><li><a href="#next-steps">Next Steps</a></li><li><a href="#index">Index</a></li></ul>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>
@@ -71,6 +71,7 @@
 </ul>
 </li>
 <li><a href="#troubleshooting">Troubleshooting</a></li>
+<li><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
 <li><a href="#next-steps">Next Steps</a></li>
 <li><a href="#index">Index</a></li>
 </ul>
@@ -428,7 +429,7 @@ fleetctl install ui
 </code></pre>
 </li>
 </ol>
-<p><img src="../../installation/../user/img/pc-dashboard.png" alt="FleetView Dashboard running on Windows with active agents and two connected machines" /></p>
+<p><img src="../../user/img/pc-dashboard.png" alt="FleetView Dashboard running on Windows with active agents and two connected machines" /></p>
 <p><em>FleetView Dashboard on Windows after installing FleetView and switching to the <code>fleet-view</code> layout.</em></p>
 <ol start="5">
 <li>
@@ -530,9 +531,9 @@ fleetctl exec --on &lt;sector&gt; -- git --version
 </section>
 <section class="platform" data-platform="pc">
 <h4 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h4>
-<p><img src="../../installation/../user/img/pc-topology.png" alt="Fleet topology on Windows showing both the local Windows PC fleet and the connected Mac fleet" /></p>
+<p><img src="../../user/img/pc-topology.png" alt="Fleet topology on Windows showing both the local Windows PC fleet and the connected Mac fleet" /></p>
 <p><em>Fleet topology (<code>Ctrl+K</code> -&gt; <code>Fleet topology</code>) on Windows showing both fleets, their First Mates, Spacedocks, and active Commanders.</em></p>
-<p><img src="../../installation/../user/img/pc-machine-windows.png" alt="Machines view on Windows showing the local Windows Sector and the connected Mac Sector" /></p>
+<p><img src="../../user/img/pc-machine-windows.png" alt="Machines view on Windows showing the local Windows Sector and the connected Mac Sector" /></p>
 <p><em>Machines view (<code>Ctrl+Shift+H</code>) on Windows listing both Sectors with live CPU, memory, disk, projects, and agents.</em></p>
 </section>
 <h3 id="step-4-set-a-portable-projects-folder-and-test-both-machines-optional"><a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></h3>
@@ -637,10 +638,13 @@ bun run upgrade
 <h3 id="keeping-both-machines-in-sync"><a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></h3>
 <ul>
 <li>
-<p>Run <code>git pull</code> and <code>bun run upgrade</code> on <strong>each</strong> machine (Mac and PC) so both Sectors run the same <code>fleetctl</code> release.</p>
+<p>From either machine, run <code>fleetctl sync</code> in the FleetCommand checkout (with <code>main</code> checked out and nothing uncommitted). It fetches the other machine's <code>main</code> over ssh and origin's <code>main</code>, fast-forwards all three to whichever holds the other two, pushes origin, and runs <code>bun run upgrade</code> on both machines. When they have moved apart it stops before changing anything and names the pair. <code>--no-upgrade</code> skips the upgrade; <code>--on &lt;machine&gt;</code> picks the machine when several are connected.</p>
 </li>
 <li>
-<p>Check both sides with <code>fleetctl fleet ls</code>.</p>
+<p>Or run <code>git pull</code> and <code>bun run upgrade</code> on <strong>each</strong> machine (Mac and PC) by hand, so both Sectors run the same <code>fleetctl</code> release.</p>
+</li>
+<li>
+<p>Check both sides with <code>fleetctl fleet ls</code>. A machine on an older build shows a banner in the Assimilations and Bugs views (&quot;no <code>assimilation</code> command yet&quot;).</p>
 </li>
 <li>
 <p>When you update Herdr (<code>hc</code>), push the same <code>hc</code> version to a connected remote machine with:</p>
@@ -693,6 +697,7 @@ fleetctl doctor --json
 <tr><td><strong>Git exclude (<code>/.fleet/</code>)</strong></td><td><code>missing exclude entry /.fleet/ (git clean can remove .fleet/)</code></td><td>Yes (re-adds <code>/.fleet/</code> to git's local <code>info/exclude</code>)</td></tr>
 <tr><td><strong>Event ledger</strong></td><td><code>missing ledger .fleet/ledger/events.jsonl (the fleet home mirror holds N records)</code></td><td>Yes (restores byte-identical copy from Fleet Home mirror)</td></tr>
 <tr><td><strong>Orphan Berths</strong></td><td><code>orphan berths: &lt;tasks&gt; (worktree folders gone)</code></td><td>Yes (runs <code>git worktree prune</code>; git branches stay)</td></tr>
+<tr><td><strong>Git hooks (<code>core.hooksPath</code>)</strong></td><td><code>unset core.hooksPath (.githooks/pre-commit never runs)</code> or <code>core.hooksPath is &quot;&lt;x&gt;&quot; (not .githooks; ...)</code>, for a repository that has <code>.githooks/</code></td><td>Yes (sets <code>core.hooksPath</code> to <code>.githooks</code>, so the secrets check runs on every commit)</td></tr>
 <tr><td><strong>Not the registered copy</strong></td><td><code>this checkout is a stray clone of &lt;name&gt;</code> or <code>this checkout is the home of &lt;name&gt;</code></td><td>No (run <code>fleetctl consolidate</code> or work from the registered copy)</td></tr>
 <tr><td><strong>Stray clones</strong></td><td>Lists duplicate clones of the registered repository found on disk</td><td>No (removing a clone always requires your own action)</td></tr>
 </tbody>
@@ -742,7 +747,7 @@ fleetctl doctor W:\Code\Github\FleetCommand
 fleetctl secret list
 </code></pre>
 <p>Two <code>WARN</code> lines during <code>herdr-app check</code> (about running <code>fleetctl</code> and unsettled reload timers) are normal on Windows. Open FleetView and switch to the <strong>Tasks</strong> screen (<code>Ctrl+K</code> -&gt; <code>Tasks</code>) to confirm FleetView reads <code>fleetctl</code> and lists live agents across both Sectors.</p>
-<p><img src="../../installation/../user/img/pc-tasks.png" alt="Tasks and agents screen on Windows confirming FleetView reads fleetctl" /></p>
+<p><img src="../../user/img/pc-tasks.png" alt="Tasks and agents screen on Windows confirming FleetView reads fleetctl" /></p>
 <p><em>Tasks screen (<code>Ctrl+K</code> -&gt; <code>Tasks</code>) on Windows confirming FleetView reads <code>fleetctl</code> and lists live agents across connected Sectors.</em></p>
 </section>
 <h2 id="uninstalling-fleetcommand"><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a></h2>
@@ -887,26 +892,48 @@ Remove-Item -Recurse -Force `
 <tr><td>REA lines warn about Node version or missing tools in <code>fleetctl doctor</code></td><td>Node is missing or not <code>22.19+</code>, <code>24.11+</code>, or <code>26+</code>, or a free tool is absent</td><td>Upgrade Node (e.g. <code>brew upgrade node</code> on Mac or <code>winget upgrade OpenJS.NodeJS</code> on Windows) and re-run <code>fleetctl upgrade</code>. REA warnings do not fail <code>fleetctl doctor</code></td></tr>
 </tbody>
 </table>
+<h2 id="after-installing-new-screens-and-settings"><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></h2>
+<p>The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; <code>bun run upgrade</code> installs them with the rest of FleetView:</p>
+<ul>
+<li><strong>Assimilations</strong> (green cube): study programs with REA, then grilling, spec, tickets and an owner-started build. It needs the REA tools listed under <a href="#optional-programs">Optional Programs</a> on the machine whose program is studied.</li>
+<li><strong>Bugs</strong> (small craft): report a bug; its fix Task is made at once.</li>
+<li><strong>Dollars wasted</strong> (Dashboard tile): reads the owner's failure log. Set the fleet setting <code>failure_log</code> in the fleet home's <code>settings.json</code> to its path.</li>
+</ul>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-6"><a href="#on-a-mac-6">On a Mac</a></h3>
+<ul>
+<li><code>failure_log</code> has no default on a Mac; until it is set, the tile says there is no failure log on this machine.</li>
+</ul>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-6"><a href="#on-windows-pc-6">On Windows (PC)</a></h3>
+<ul>
+<li><code>failure_log</code> defaults to <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+</ul>
+</section>
 <h2 id="next-steps"><a href="#next-steps">Next Steps</a></h2>
 <ul>
 <li>Start your first repository and dispatch a Commander: <a href="../quick-start/index.html">Quick Start Guide</a></li>
 <li>Tour every screen in FleetView: <a href="../user/index.html">User Manual</a></li>
 <li>Step-by-step daily workflows: <a href="../how-to/index.html">How-To Manual</a></li>
 <li>Common questions and fixes: <a href="../faq/index.html">FAQ</a> and <a href="../support/index.html">Support Manual</a></li>
-<li>Full operator reference: <a href="../../operator-guide.md">Operator Guide</a></li>
+<li>Full operator reference: <a href="../../../operator-guide.md">Operator Guide</a></li>
 </ul>
 <h2 id="index"><a href="#index">Index</a></h2>
 <ul>
 <li><strong>Agent harness</strong> (<code>claude</code>, <code>codex</code>, <code>agy</code>, <code>opencode</code>) — <a href="#required-programs">Required Programs</a></li>
-<li><strong>Assimilation (REA)</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong>Assimilation (REA)</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a>, <a href="#optional-programs">Optional Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong>Bugs view</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
 <li><strong>Berth</strong> (isolated git worktree) — <a href="#required-programs">Required Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
 <li><strong>Bun</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#on-a-mac">On a Mac</a>, <a href="#on-windows-pc">On Windows (PC)</a>, <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a></li>
 <li><strong><code>bun run release</code> / <code>bun run release:verify</code></strong> — <a href="#option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</a>, <a href="#option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</a></li>
 <li><strong><code>bun run upgrade</code></strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#on-a-mac-3">On a Mac</a>, <a href="#on-windows-pc-3">On Windows (PC)</a></li>
 <li><strong><code>bun run verify:sectors</code></strong> — <a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li>
 <li><strong>Charter (<code>.fleet/ops.toml</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong><code>core.hooksPath</code></strong> — <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
 <li><strong><code>core_not_running</code></strong> — <a href="#troubleshooting">Troubleshooting</a></li>
 <li><strong>First Mate</strong> (fleet supervisor) — <a href="#required-programs">Required Programs</a>, <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></li>
+<li><strong><code>failure_log</code></strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
 <li><strong><code>FLEET_HOME</code> / <code>FLEET_ROOT</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></li>
 <li><strong>Fleet Home</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a>, <a href="#step-6-remove-fleetctl-fleet-home-and-leftovers">Step 6: Remove <code>fleetctl</code>, Fleet Home, and Leftovers</a></li>
 <li><strong><code>fleetctl charter check</code></strong> — <a href="#quick-health-checklist">Quick Health Checklist</a></li>
@@ -926,6 +953,7 @@ Remove-Item -Recurse -Force `
 <li><strong><code>fleetctl install ui</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a></li>
 <li><strong><code>fleetctl secret list</code> / <code>fleetctl secret remove</code></strong> — <a href="#on-a-mac-4">On a Mac</a>, <a href="#on-windows-pc-4">On Windows (PC)</a>, <a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li>
 <li><strong><code>fleetctl sector here</code> / <code>ls</code> / <code>import</code> / <code>rm</code></strong> — <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code>herdr-core</code></a>, <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a>, <a href="#removing-a-paired-machine">Removing a Paired Machine</a></li>
+<li><strong><code>fleetctl sync</code></strong> — <a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li>
 <li><strong><code>fleetctl spacedock ls</code> / <code>rm</code></strong> — <a href="#quick-health-checklist">Quick Health Checklist</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
 <li><strong><code>fleetctl topology</code></strong> — <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li>
 <li><strong><code>fleetctl upgrade</code></strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#on-a-mac-3">On a Mac</a>, <a href="#on-windows-pc-3">On Windows (PC)</a></li>

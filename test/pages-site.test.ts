@@ -14,6 +14,8 @@ import {
   type Config,
   checkLiquid,
   checkPagesSite,
+  FOLDER_INDEXES,
+  folderIndex,
   frontMatter,
   glossaryPage,
   type NavGroup,
@@ -175,7 +177,29 @@ describe("a stand-in docs folder with mistakes in it", () => {
     "---\ntitle: x\n---\nMail me at someone@example.com or 555-123-4567.\n",
   );
   writeFileSync(join(tmp, "GLOSSARY.md"), "# Glossary\n\nchanged\n");
+  writeFileSync(join(tmp, "docs", "adr", "0002-new.md"), "# 2. A new record\n");
+  writeFileSync(
+    join(tmp, "docs", "about.md"),
+    readFileSync(join(docs, "about.md"), "utf8").replace(
+      "FleetCommand **",
+      "FleetCommand version **",
+    ),
+  );
   const problems = checkPagesSite(tmp);
+
+  test("finds a folder index that misses a page, and an About page that does not name the version", () => {
+    expect(
+      problems.some((p) => p.startsWith("docs/adr/index.md does not list")),
+    ).toBe(true);
+    expect(problems.some((p) => p.startsWith("about.md: does not name"))).toBe(
+      true,
+    );
+    const adr = FOLDER_INDEXES.find((f) => f.dir === "adr");
+    if (!adr) throw new Error("no adr folder index");
+    expect(folderIndex(join(tmp, "docs"), adr)).toContain(
+      "- [2. A new record](0002-new.md)",
+    );
+  });
 
   test("finds a dead nav link", () => {
     expect(problems).toContain(

@@ -34,7 +34,7 @@ Words such as berth, spacedock and Ship Class are defined in [`GLOSSARY.md`](../
 
 1. Install Bun.
 2. In the repository, run `bun install` once.
-3. Turn on the git hooks: `git config core.hooksPath .githooks`.
+3. Turn on the git hooks: `git config core.hooksPath .githooks`. `fleetctl doctor` reports a repo whose `core.hooksPath` is unset or wrong, and `fleetctl doctor --fix` sets it.
 4. Run `bun run check`. It should pass before you change anything.
 
 | Task | Command |
@@ -116,6 +116,14 @@ If a Bun process crashes, it splits that group in half and runs each half again,
 A file that still crashes on its own is named. Nothing is skipped.
 Each test has a 120 second limit by default.
 
+**CI.** GitHub Actions (`.github/workflows/ci.yml`) runs `bun install` and `bun run check` on every push to `main` and every pull request into it, on `macos-latest` and `windows-latest`, with Bun 1.4.2. One system failing does not cancel the other.
+
+**Tests never open a window.** Tests that launch the real `herdr-app` (install ui, colours, LCARS frame, dev gates 3 and 5, the FleetView window test) run only when `FLEET_UI_TESTS=1` is set. `bun run check`, the merge guard and a berth never set it, so a check never opens a window on the owner's desktop. A test that does open one closes every window it opened, even when it fails or times out (`test/ui-app.ts`).
+
+```sh
+FLEET_UI_TESTS=1 bun test test/install-ui.test.ts
+```
+
 ## 4. How work flows from a Task to main
 
 Each Task is built in its own berth (a git worktree) on the branch `fleet/cmd/<task>`.
@@ -128,15 +136,24 @@ sequenceDiagram
   participant G as git
   FM->>C: fleetctl dispatch TASK (brief)
   C->>C: read brief, code, docs
-  C->>G: commit in batches on fleet/cmd/TASK
-  C->>FM: fleetctl report working "batch N committed"
+  C->>G: commit at each working step on fleet/cmd/TASK
+  C->>FM: fleetctl report working (pushes the branch to origin)
   C->>C: bun run check
   C->>FM: fleetctl report done "what was delivered"
   FM->>G: fleetctl berth diff TASK
   FM->>FM: run the try-it steps
   FM->>G: fleetctl task accept TASK WORDS
-  FM->>G: fleetctl ship merge TASK (by merge.policy)
+  FM->>G: fleetctl ship merge TASK (merge guard, then merge.policy)
 ```
+
+**Never lose work.** A Commander commits at each working step (WIP commits are fine), not only at the end. Every `fleetctl report`, in any state, pushes the berth's `fleet/cmd/<task>` branch to `origin` when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every `fleet/cmd/*` branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit.
+
+**The merge guard.** Before `fleetctl ship merge` or `fleetctl berth merge` moves a branch:
+
+1. **Checking rules.** A branch that adds, deletes or changes a `biome.json`, `biome.jsonc` or `tsconfig.json` at any depth, or changes the `scripts` of a `package.json`, is refused unless the Task's title or description names that file.
+2. **The repository's check on the merged tree.** The charter's `[verify] check` when set, else the merged tree's `check` script, runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>` (never the system temp folder), one `&&` step at a time. A failing step refuses the merge with the step, its exit code and the last 30 lines of output.
+
+A refusal moves nothing, prints `nothing was merged` and writes `ship.merge-refused` to the ledger. `--skip-check "<the owner's words>"` skips both, only on the owner's explicit word; the words are stored on the merge record.
 
 Rules from `AGENTS.md`:
 
@@ -144,6 +161,8 @@ Rules from `AGENTS.md`:
 - Read the supervisor's messages with `fleetctl inbox list <task>` and acknowledge each with `fleetctl inbox ack <task> <number>`.
 - Report sparsely, with `fleetctl report <state> <line>`.
 - An idea for more work goes in a report, not into your branch.
+- Commit at each step; every report pushes your branch.
+- Never change a checking-rules file (`biome.json`, `tsconfig.json`, `package.json` scripts) unless your Task names it; the merge guard refuses it.
 
 ![Commanders at work in their berths, one per Task, on the Mac's FleetView Overview](img/mac-agents-in-berths.png)
 
@@ -243,6 +262,7 @@ Some proofs cost model tokens and run only when asked:
 | Dispatch to real Claude Code | `FLEET_PROOF_LAUNCH=claude-code bun test --timeout 300000 test/dispatch-proof.test.ts` |
 | One Ship Class does a whole Task | `FLEET_PROOF_CLASS=<class> bun test --timeout 600000 test/class-dispatch-proof.test.ts` |
 | Event subscription works on this machine | `bun run verify:events` |
+| The real herdr-app window tests | `FLEET_UI_TESTS=1 bun test test/<name>.test.ts` |
 
 ## 9. Adding a Ship Class
 
@@ -408,6 +428,8 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
+- zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
+- CI runs the same `bun run check` on `macos-latest`.
 
 ## 16. On Windows (PC)
 
@@ -438,9 +460,12 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` before it places the new one, because a running program cannot be overwritten. If the `.old` file is still in use, the old copy gets a dated name.
 - A test that checks "no PowerShell process started" counts only processes that come from its own process, not every PowerShell on the machine.
 - `bun run smoke:linux` needs WSL with git, sh and node. Without WSL it prints `linux smoke: SKIPPED` and exits 0.
+- CI runs the same `bun run check` on `windows-latest`.
+- `test/pre-commit-hook.test.ts` links the repository's `node_modules` into a scratch repo. In a berth without its own `node_modules` it finds them by walking up the folders; if it still fails with "command not found" for Biome or tsc, run `bun install` in the berth.
 
 ## Index
 
+- CI: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - `afterAll`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
 - `agents-lint`: [Adding a fleetctl command](#11-adding-a-fleetctl-command)
 - berth: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
@@ -450,8 +475,10 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `bun run test`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - commit hooks: [What never to commit](#14-what-never-to-commit)
 - contract generation: [The supervisor contract](#the-supervisor-contract)
+- `.fleet/merge-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - `FLEET_GATE_SLACK`: [The test preload rules](#6-the-test-preload-rules)
 - `FLEET_HOME`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
+- `FLEET_UI_TESTS`: [The one check: `bun run check`](#3-the-one-check-bun-run-check), [Tests that need herdr-core](#8-tests-that-need-herdr-core)
 - `FLEETCTL_COMMANDS`: [Adding a fleetctl command](#11-adding-a-fleetctl-command)
 - `fleetctlFor`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
 - `FLEETCTL_NO_ICON`, `FLEETCTL_NO_PALACE`: [The test preload rules](#6-the-test-preload-rules)
@@ -463,9 +490,12 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `holdForOwner`: [Tests on the PC](#tests-on-the-pc)
 - `herdr-app check`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
 - `herdr-app shot`: [On a Mac](#15-on-a-mac)
+- `core.hooksPath`: [Set up](#1-set-up)
 - `install ui`: [Release and upgrade](#13-release-and-upgrade)
 - `installStubs`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
+- merge guard: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - Mac notes: [On a Mac](#15-on-a-mac)
+- never lose work: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - `onPass`: [Tests that must not depend on machine speed](#7-tests-that-must-not-depend-on-machine-speed)
 - PC notes: [On Windows (PC)](#16-on-windows-pc)
 - preload: [The test preload rules](#6-the-test-preload-rules)
@@ -478,6 +508,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - scratch folders: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
 - secrets: [What never to commit](#14-what-never-to-commit)
 - `setSystemTime`: [The test preload rules](#6-the-test-preload-rules)
+- `--skip-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - Ship Class: [Adding a Ship Class](#9-adding-a-ship-class)
 - `SHIP_CLASSES`: [Adding a Ship Class](#9-adding-a-ship-class)
 - supervisor contract: [The supervisor contract](#the-supervisor-contract)

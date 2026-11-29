@@ -172,6 +172,57 @@ export function glossaryPage(glossary: string): string {
   return `---\ntitle: Glossary\ndescription: Every FleetCommand word, defined.\n---\n\n<!-- Copied from GLOSSARY.md by bun run docs:pages. Change GLOSSARY.md, not this file. -->\n\n${glossary}`;
 }
 
+/** The folders under docs/ whose page is an index of their Markdown files, with its title and lead. */
+export const FOLDER_INDEXES: { dir: string; title: string; lead: string }[] = [
+  {
+    dir: "adr",
+    title: "Architecture decision records",
+    lead: "Each record gives a decision about how FleetCommand is built, the reasons and what it rules out.",
+  },
+  {
+    dir: "spikes",
+    title: "Spikes",
+    lead: "Each spike is a short experiment and what it proved.",
+  },
+  {
+    dir: "agents",
+    title: "Agent docs",
+    lead: "How agents working on FleetCommand find issues, use triage labels and read the domain docs.",
+  },
+];
+
+/**
+ * A folder's index page: a plain Markdown list of its pages by their first heading, so it reads
+ * the same on GitHub and on the site, and holds no Liquid.
+ */
+export function folderIndex(
+  docs: string,
+  f: { dir: string; title: string; lead: string },
+): string {
+  const files = readdirSync(join(docs, f.dir))
+    .filter((n) => n.endsWith(".md") && n !== "index.md")
+    .sort();
+  const items = files.map((n) => {
+    const h1 =
+      /^# (.+)$/m.exec(readFileSync(join(docs, f.dir, n), "utf8"))?.[1] ?? n;
+    return `- [${h1.trim()}](${n})`;
+  });
+  return [
+    "---",
+    `title: ${f.title}`,
+    "---",
+    "",
+    "<!-- Written by bun run docs:pages from the files in this folder. -->",
+    "",
+    `# ${f.title}`,
+    "",
+    f.lead,
+    "",
+    ...items,
+    "",
+  ].join("\n");
+}
+
 /** Problems that would break the GitHub Pages build or leave a dead link; empty when sound. */
 export function checkPagesSite(repo: string): string[] {
   const docs = join(repo, "docs");
@@ -200,6 +251,24 @@ export function checkPagesSite(repo: string): string[] {
     problems.push(
       `_config.yml: fleet_version ${config.fleet_version} is not package.json's ${pkg.version}`,
     );
+  // The home and About pages name the version in plain text (Markdown pages hold no Liquid).
+  for (const page of ["index.md", "about.md"]) {
+    const f = join(docs, page);
+    if (
+      existsSync(f) &&
+      !readFileSync(f, "utf8").includes(`FleetCommand **${pkg.version}**`)
+    )
+      problems.push(
+        `${page}: does not name FleetCommand **${pkg.version}**, package.json's version`,
+      );
+  }
+  for (const f of FOLDER_INDEXES) {
+    const p = join(docs, f.dir, "index.md");
+    if (!existsSync(p) || readFileSync(p, "utf8") !== folderIndex(docs, f))
+      problems.push(
+        `docs/${f.dir}/index.md does not list the folder as it is now: run bun run docs:pages`,
+      );
+  }
 
   const layouts = new Set(
     existsSync(join(docs, "_layouts"))
@@ -343,6 +412,11 @@ if (import.meta.main) {
   const repo = join(import.meta.dir, "..");
   const glossary = readFileSync(join(repo, "GLOSSARY.md"), "utf8");
   writeFileSync(join(repo, "docs", "glossary.md"), glossaryPage(glossary));
+  for (const f of FOLDER_INDEXES)
+    writeFileSync(
+      join(repo, "docs", f.dir, "index.md"),
+      folderIndex(join(repo, "docs"), f),
+    );
   const problems = checkPagesSite(repo);
   for (const p of problems) console.error(`PROBLEM: ${p}`);
   const config = Bun.YAML.parse(
