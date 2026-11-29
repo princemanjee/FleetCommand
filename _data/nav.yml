@@ -1,0 +1,42 @@
+# The site's navigation: the site's own pages, then every doc library in docs/, in reading order.
+# Each url is relative to the site root. A test checks that every url is a page this site builds.
+- title: Start
+  links:
+    - { title: Home, url: / }
+    - { title: About FleetCommand, url: /about.html }
+    - { title: The creator, url: /creator.html }
+    - { title: Docs Library, url: /docs/ }
+- title: Manuals
+  links:
+    - { title: Search the manuals, url: /docs/manuals/site/index.html }
+    - { title: All manuals, url: /docs/manuals/ }
+    - { title: Quick Start, url: /docs/manuals/quick-start/ }
+    - { title: Installation, url: /docs/manuals/installation/ }
+    - { title: User Manual, url: /docs/manuals/user/ }
+    - { title: How-to, url: /docs/manuals/how-to/ }
+    - { title: Instructions, url: /docs/manuals/instructions/ }
+    - { title: Technical Manual, url: /docs/manuals/technical/ }
+    - { title: Development Manual, url: /docs/manuals/development/ }
+    - { title: FAQ, url: /docs/manuals/faq/ }
+    - { title: Support, url: /docs/manuals/support/ }
+- title: Operating
+  links:
+    - { title: Operator Guide, url: /docs/operator-guide.html }
+    - { title: Supervisor contract, url: /docs/supervisor-contract.html }
+    - { title: Verb map, url: /docs/verb-map.html }
+    - { title: Ship classes, url: /docs/ship-classes.html }
+- title: Building
+  links:
+    - { title: Development, url: /docs/development.html }
+    - { title: What not to commit, url: /docs/what-not-to-commit.html }
+    - { title: Agent docs, url: /docs/agents/ }
+    - { title: Spikes, url: /docs/spikes/ }
+    - { title: Design, url: /docs/design/chain-of-command.html }
+- title: Records
+  links:
+    - { title: Decisions, url: /docs/decisions.html }
+    - { title: ADRs, url: /docs/adr/ }
+    - { title: Glossary, url: /docs/glossary.html }
+    - { title: LCARS base, url: /docs/lcars-base.html }
+    - { title: HyperView base, url: /docs/hyperview-base.html }
+    - { title: Fleet View carry-over, url: /docs/fleet-view-carry-over.html }

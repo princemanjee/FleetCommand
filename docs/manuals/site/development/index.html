@@ -9,7 +9,7 @@
 <body data-root="../">
 <header>
 <a class="home" href="../index.html">FleetCommand manuals</a>
-<a class="docs" href="../../../index.html">Docs home</a>
+<a class="docs" href="../../../index.html">Docs library</a>
 <input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
 <div class="filter" role="group" aria-label="Show steps for">
 <button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
@@ -29,9 +29,9 @@
 <p>This manual is for anyone who changes FleetCommand's code: people and agents.
 It says where the code is, how to check it, how to write tests that are safe, and how to add the common things.
 For how the parts fit together, read the <a href="../technical/index.html">Technical Manual</a> first.</p>
-<p>This manual gathers the working rules from <a href="../../../development.md"><code>docs/development.md</code></a>, which stays in place.
+<p>This manual gathers the working rules from <a href="../../../development.html"><code>docs/development.md</code></a>, which stays in place.
 That file has one section per feature with its exact check command. Look there for a feature's full detail.
-Words such as berth, spacedock and Ship Class are defined in <span class="soon"><code>GLOSSARY.md</code> <small>(GLOSSARY.md in the repository)</small></span>.</p>
+Words such as berth, spacedock and Ship Class are defined in <a href="../../../glossary.html">the Glossary</a>.</p>
 <h2 id="contents"><a href="#contents">Contents</a></h2>
 <ol>
 <li><a href="#1-set-up">Set up</a></li>
@@ -399,7 +399,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li><code>bun run smoke:linux</code> runs a Linux smoke test through WSL on Windows. It is not part of <code>bun run check</code>.</li>
 </ul>
 <h2 id="14-what-never-to-commit"><a href="#14-what-never-to-commit">14. What never to commit</a></h2>
-<p>The repository will be public later (decision D6). The full rules are in <a href="../../../what-not-to-commit.md"><code>docs/what-not-to-commit.md</code></a>.</p>
+<p>The repository will be public later (decision D6). The full rules are in <a href="../../../what-not-to-commit.html"><code>docs/what-not-to-commit.md</code></a>.</p>
 <ul>
 <li>No secrets, keys or tokens. Reach a secret with <code>fleetctl secret</code>. Build sample keys at run time in tests.</li>
 <li>No absolute home paths such as <code>/Users/&lt;name&gt;/</code> or <code>C:\Users\&lt;name&gt;\</code>. Use <code>~</code> or <code>&lt;home&gt;</code>.</li>
@@ -510,7 +510,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.1.0 · <a href="../../../index.html">Docs home</a> · <a href="../../../about.html">About</a></footer>
+<footer>FleetCommand 0.1.0 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>

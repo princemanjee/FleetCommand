@@ -149,3 +149,8 @@ hr{border:0;border-top:3px solid var(--slate);margin:32px 0}
   .page{padding:12px 4px 48px}
   h1{font-size:30px}
 }
+
+/* The link from the home page to the separate docs library at /docs/ (P8.SS1.SH1.T76). */
+.docs-cta{margin:18px 0 0}
+.docs-cta-link{display:inline-block;font:400 17px/1 Antonio,"Arial Narrow",sans-serif;letter-spacing:.08em;text-transform:uppercase;background:var(--gold);color:#000 !important;border-radius:20px;padding:11px 22px;margin-right:8px;text-decoration:none}
+.docs-cta-link:hover{background:var(--peach);color:#000}

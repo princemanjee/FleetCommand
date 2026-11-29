@@ -1,4 +1,4 @@
-// The GitHub Pages docs site in docs/ (P8.SS1.SH1.T74): with no Ruby here, these check what
+// The GitHub Pages site at the repo root, with the docs library in docs/ (P8.SS1.SH1.T74, T76): with no Ruby here, these check what
 // Jekyll on GitHub Pages would trip on, and that every navigation link is a page the site builds.
 import { afterAll, describe, expect, test } from "bun:test";
 import {
@@ -26,42 +26,43 @@ import {
 const repo = join(import.meta.dir, "..");
 const docs = join(repo, "docs");
 
-describe("the docs site in this repository", () => {
+describe("the site in this repository", () => {
   test("has no problem that would break the GitHub Pages build or leave a dead nav link", () => {
     expect(checkPagesSite(repo)).toEqual([]);
   });
 
   test("links every doc library from its navigation", () => {
     const nav = Bun.YAML.parse(
-      readFileSync(join(docs, "_data", "nav.yml"), "utf8"),
+      readFileSync(join(repo, "_data", "nav.yml"), "utf8"),
     ) as NavGroup[];
     const urls = nav.flatMap((g) => g.links.map((l) => l.url));
     for (const u of [
       "/",
       "/about.html",
       "/creator.html",
-      "/manuals/site/index.html",
-      "/manuals/quick-start/",
-      "/manuals/installation/",
-      "/manuals/user/",
-      "/manuals/how-to/",
-      "/manuals/instructions/",
-      "/manuals/technical/",
-      "/manuals/development/",
-      "/manuals/faq/",
-      "/manuals/support/",
-      "/operator-guide.html",
-      "/development.html",
-      "/decisions.html",
-      "/adr/",
-      "/glossary.html",
+      "/docs/",
+      "/docs/manuals/site/index.html",
+      "/docs/manuals/quick-start/",
+      "/docs/manuals/installation/",
+      "/docs/manuals/user/",
+      "/docs/manuals/how-to/",
+      "/docs/manuals/instructions/",
+      "/docs/manuals/technical/",
+      "/docs/manuals/development/",
+      "/docs/manuals/faq/",
+      "/docs/manuals/support/",
+      "/docs/operator-guide.html",
+      "/docs/development.html",
+      "/docs/decisions.html",
+      "/docs/adr/",
+      "/docs/glossary.html",
     ])
       expect(urls).toContain(u);
   });
 
   test("uses only what GitHub Pages builds by itself", () => {
     const config = Bun.YAML.parse(
-      readFileSync(join(docs, "_config.yml"), "utf8"),
+      readFileSync(join(repo, "_config.yml"), "utf8"),
     ) as Config;
     expect(config.theme).toBeUndefined();
     expect(config.remote_theme).toBeUndefined();
@@ -72,23 +73,23 @@ describe("the docs site in this repository", () => {
   });
 
   test("marks the creator page as a draft for the owner to review", () => {
-    const fm = frontMatter(readFileSync(join(docs, "creator.md"), "utf8"));
+    const fm = frontMatter(readFileSync(join(repo, "creator.md"), "utf8"));
     expect(fm.data?.status).toBe("draft for owner review");
   });
 
   test("serves the searchable manuals site and its pictures from their committed folders", () => {
     const config = Bun.YAML.parse(
-      readFileSync(join(docs, "_config.yml"), "utf8"),
+      readFileSync(join(repo, "_config.yml"), "utf8"),
     ) as Config;
-    const urls = siteUrls(docs, config);
-    expect(urls.has("/manuals/site/")).toBe(true);
-    expect(urls.has("/manuals/site/assets/mermaid.min.js")).toBe(true);
+    const urls = siteUrls(repo, config);
+    expect(urls.has("/docs/manuals/site/")).toBe(true);
+    expect(urls.has("/docs/manuals/site/assets/mermaid.min.js")).toBe(true);
     const html = readFileSync(
       join(docs, "manuals", "site", "user", "index.html"),
       "utf8",
     );
     for (const m of html.matchAll(/<img src="\.\.\/\.\.\/([^"]+)"/g))
-      expect(urls.has(`/manuals/${m[1]}`)).toBe(true);
+      expect(urls.has(`/docs/manuals/${m[1]}`)).toBe(true);
   });
 });
 
@@ -151,36 +152,48 @@ describe("how Jekyll reads a file", () => {
   });
 });
 
-describe("a stand-in docs folder with mistakes in it", () => {
+describe("a stand-in site with mistakes in it", () => {
   const tmp = mkdtempSync(join(tmpdir(), "pages-site-"));
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
   cpSync(docs, join(tmp, "docs"), {
     recursive: true,
     filter: (s) => !s.includes(join("manuals", "site")) && !s.endsWith(".png"),
   });
+  for (const e of [
+    "_config.yml",
+    "_data",
+    "_includes",
+    "_layouts",
+    "assets",
+    "index.md",
+    "about.md",
+    "creator.md",
+  ])
+    cpSync(join(repo, e), join(tmp, e), { recursive: true });
+  writeFileSync(join(tmp, "stray.md"), "# Not site content\n");
   cpSync(join(repo, "package.json"), join(tmp, "package.json"));
   cpSync(join(repo, "GLOSSARY.md"), join(tmp, "GLOSSARY.md"));
   writeFileSync(
-    join(tmp, "docs", "_data", "nav.yml"),
+    join(tmp, "_data", "nav.yml"),
     "- title: Start\n  links:\n    - { title: Home, url: / }\n    - { title: Gone, url: /gone.html }\n",
   );
-  const cfg = readFileSync(join(tmp, "docs", "_config.yml"), "utf8");
+  const cfg = readFileSync(join(tmp, "_config.yml"), "utf8");
   writeFileSync(
-    join(tmp, "docs", "_config.yml"),
+    join(tmp, "_config.yml"),
     cfg.replace(
       "  - jekyll-default-layout\n",
       "  - jekyll-default-layout\n  - jekyll-custom-gem\n",
     ),
   );
   writeFileSync(
-    join(tmp, "docs", "creator.md"),
+    join(tmp, "creator.md"),
     "---\ntitle: x\n---\nMail me at someone@example.com or 555-123-4567.\n",
   );
   writeFileSync(join(tmp, "GLOSSARY.md"), "# Glossary\n\nchanged\n");
   writeFileSync(join(tmp, "docs", "adr", "0002-new.md"), "# 2. A new record\n");
   writeFileSync(
-    join(tmp, "docs", "about.md"),
-    readFileSync(join(docs, "about.md"), "utf8").replace(
+    join(tmp, "about.md"),
+    readFileSync(join(repo, "about.md"), "utf8").replace(
       "FleetCommand **",
       "FleetCommand version **",
     ),
@@ -198,6 +211,12 @@ describe("a stand-in docs folder with mistakes in it", () => {
     if (!adr) throw new Error("no adr folder index");
     expect(folderIndex(join(tmp, "docs"), adr)).toContain(
       "- [2. A new record](0002-new.md)",
+    );
+  });
+
+  test("finds a root file that is neither site content nor excluded", () => {
+    expect(problems).toContain(
+      "stray.md: at the repo root but neither site content nor in _config.yml's exclude",
     );
   });
 

@@ -192,7 +192,11 @@ export function linksOutOfManuals(
       if (path.startsWith("/")) return m;
       const t = where(path);
       if (!leaves(t)) return m;
-      const to = repoUrl ? `${repoUrl}/blob/main/${t}` : `../${path}`;
+      // A page under docs/ is served as the .html Jekyll builds from it (P8.SS1.SH1.T76).
+      const page = path
+        .replace(/(^|\/)README\.md$/, "$1index.html")
+        .replace(/\.md$/, ".html");
+      const to = repoUrl ? `${repoUrl}/blob/main/${t}` : `../${page}`;
       return `${pre}${to}${hash ?? ""}"`;
     },
   );
@@ -519,7 +523,7 @@ function page(o: {
 <body data-root="${o.root}">
 <header>
 <a class="home" href="${o.root}index.html">FleetCommand manuals</a>
-<a class="docs" href="${o.root}../../index.html">Docs home</a>
+<a class="docs" href="${o.root}../../index.html">Docs library</a>
 <input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
 <div class="filter" role="group" aria-label="Show steps for">
 <button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
@@ -539,7 +543,7 @@ ${o.body}
 </div>
 </main>
 </div>
-<footer>FleetCommand ${escapeHtml(VERSION)} · <a href="${o.root}../../index.html">Docs home</a> · <a href="${o.root}../../about.html">About</a></footer>
+<footer>FleetCommand ${escapeHtml(VERSION)} · <a href="${o.root}../../../index.html">FleetCommand home</a> · <a href="${o.root}../../index.html">Docs library</a> · <a href="${o.root}../../../about.html">About</a></footer>
 <script src="${o.root}search-index.js"></script>
 <script src="${o.root}assets/mermaid.min.js"></script>
 <script src="${o.root}assets/site.js"></script>
