@@ -1,0 +1,99 @@
+// Bug B4: a parent's status follows its Tasks. All done is done, none started is not started
+// (backlog), some started is in progress (doing). Both the store (`fleetctl plan list`) and
+// FleetView's plan model (Breakdown, Map, Plan, Epics) use the same rule.
+import { describe, expect, test } from "bun:test";
+import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "../src/paths.ts";
+import {
+  listItems,
+  type Plan,
+  type PlanItem,
+  rolledStatus,
+} from "../src/plan-store.ts";
+
+const p = { platform: process.platform as Platform };
+const modelFile = joinPath(
+  p,
+  import.meta.dir,
+  "..",
+  "mods",
+  "fleet-view",
+  "planmodel.js",
+);
+
+const it = (
+  id: string,
+  level: PlanItem["level"],
+  parent: string | null,
+  status: PlanItem["status"],
+): PlanItem => ({ id, level, parent, title: id, status, desc: "" });
+
+// The Mac's FleetCommand plan as the bug saw it: every Task done, every parent backlog.
+const items: PlanItem[] = [
+  it("P1", "epic", null, "backlog"),
+  it("P1.SS1", "feature", "P1", "backlog"),
+  it("P1.SS1.SH1", "sprint", "P1.SS1", "backlog"),
+  it("P1.SS1.SH1.T1", "task", "P1.SS1.SH1", "done"),
+  it("P1.SS1.SH1.T2", "task", "P1.SS1.SH1", "done"),
+  it("P1.SS1.SH1.T2.TG1", "item", "P1.SS1.SH1.T2", "backlog"),
+  it("P2", "epic", null, "backlog"),
+  it("P2.SS1", "feature", "P2", "backlog"),
+  it("P2.SS1.SH1", "sprint", "P2.SS1", "done"),
+  it("P2.SS1.SH1.T1", "task", "P2.SS1.SH1", "done"),
+  it("P2.SS1.SH1.T2", "task", "P2.SS1.SH1", "todo"),
+  it("P3", "epic", null, "doing"),
+  it("P3.SS1", "feature", "P3", "doing"),
+  it("P3.SS1.SH1", "sprint", "P3.SS1", "done"),
+  it("P3.SS1.SH1.T1", "task", "P3.SS1.SH1", "backlog"),
+  it("P3.SS1.SH1.T2", "task", "P3.SS1.SH1", "todo"),
+  it("P4", "epic", null, "blocked"), // no tasks: keeps its own status
+];
+const plan = { items } as unknown as Plan;
+const want: Record<string, string> = {
+  P1: "done",
+  "P1.SS1": "done",
+  "P1.SS1.SH1": "done",
+  P2: "doing",
+  "P2.SS1": "doing",
+  "P2.SS1.SH1": "doing",
+  P3: "backlog",
+  "P3.SS1": "backlog",
+  "P3.SS1.SH1": "backlog",
+  P4: "blocked",
+  "P1.SS1.SH1.T2.TG1": "backlog",
+  "P2.SS1.SH1.T2": "todo",
+};
+
+describe("bug B4: parent status rolls up from its tasks", () => {
+  test("plan store: rolledStatus and listItems", () => {
+    for (const [id, s] of Object.entries(want)) {
+      const item = items.find((i) => i.id === id) as PlanItem;
+      expect([id, rolledStatus(plan, item)]).toEqual([id, s]);
+    }
+    const rows = listItems(plan);
+    for (const [id, s] of Object.entries(want))
+      expect([id, rows.find((i) => i.id === id)?.status]).toEqual([id, s]);
+    // --status filters on the status shown.
+    expect(
+      listItems(plan, { level: "epic", status: "done" }).map((i) => i.id),
+    ).toEqual(["P1"]);
+    // The stored plan is not changed.
+    expect(items[0]?.status).toBe("backlog");
+  });
+
+  test("FleetView plan model: rollUpStatuses and buildPlanModel", async () => {
+    const m = (await import(pathToFileURL(modelFile).href)) as {
+      rollUpStatuses: (x: unknown) => PlanItem[];
+      buildPlanModel: (
+        x: unknown,
+        l: unknown,
+      ) => { byId: Map<string, PlanItem> };
+    };
+    const rolled = m.rollUpStatuses(items);
+    for (const [id, s] of Object.entries(want))
+      expect([id, rolled.find((i) => i.id === id)?.status]).toEqual([id, s]);
+    const model = m.buildPlanModel(items, null);
+    expect(model.byId.get("P1")?.status).toBe("done");
+    expect(model.byId.get("P2.SS1")?.status).toBe("doing");
+  });
+});

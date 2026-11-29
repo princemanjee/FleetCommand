@@ -329,7 +329,9 @@ export function epicPlanLabel(p, e) {
   if (!kids.length) return ["Not planned", null];
   if (e.plan === "pending") return ["Awaits approval", WARN];
   if (e.plan === "revise") return ["Revise plan", BAD];
-  return [TASK_EN[e.status] ?? e.status, TASK_COLOR[e.status]];
+  // The epic's status follows its tasks (bug B4): all done, done; none started, not started; else in progress.
+  const s = kids.every((k) => k.status === "done") ? "done" : kids.every((k) => k.status === "backlog" || k.status === "todo") ? "backlog" : "doing";
+  return [s === "doing" ? "In progress" : s === "backlog" ? "Not started" : TASK_EN[s], TASK_COLOR[s]];
 }
 function epicSection(t, p, x, section) {
   const kids = epicKids(p, x);
