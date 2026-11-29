@@ -9,6 +9,7 @@ import {
   type Provider,
   probeProvider,
   providerAuth,
+  providerModelId,
   reachProvider,
   readProviders,
 } from "./providers.ts";
@@ -179,7 +180,7 @@ async function ask(
         method: "POST",
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify({
-          model,
+          model: providerModelId(p, model),
           messages: [
             { role: "system", content: SYSTEM },
             { role: "user", content: prompt },
