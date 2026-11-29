@@ -18,7 +18,9 @@ To install the pre-commit hook that verifies no secrets or home paths are commit
 ```sh
 git config core.hooksPath .githooks
 ```
-See `docs/what-not-to-commit.md` for contributor rules on what must not be committed.
+See `docs/what-not-to-commit.md` for contributor rules on what must not be committed. `fleetctl doctor` reports a repo with `.githooks/` whose `core.hooksPath` is unset or points elsewhere, and `fleetctl doctor --fix` sets it (task P8.SS1.SH1.T55).
+
+**CI** (task P8.SS1.SH1.T55, `.github/workflows/ci.yml`): GitHub Actions runs `bun install` and `bun run check` with Bun 1.4.2 on `macos-latest` and `windows-latest`, for every push to `main` and every pull request into it, `fail-fast: false` so one system's failure does not cancel the other. Tests that open the real `herdr-app` stay off there as everywhere (`FLEET_UI_TESTS`, below).
 
 Standard APIs are used wherever one exists, so Node stays a drop-in fallback; keep any Bun-only API behind one small module.
 
@@ -244,6 +246,7 @@ The check pins the full text of both templates in a snapshot and renders through
 | A missing or invalid charter `.fleet/ops.toml` | `missing charter .fleet/ops.toml` / `invalid charter .fleet/ops.toml: <first problem>` | restores the file from the fleet home mirror, and re-creates the missing silo folders when a `git clean` took the whole `.fleet/` |
 | A missing ledger `.fleet/ledger/events.jsonl` while the fleet home mirror holds records | `missing ledger .fleet/ledger/events.jsonl (the fleet home mirror holds N records)` | copies the mirror back, byte-identical |
 | An unsupported git version (git 2.20 or newer is required) | `unsupported git version <v>` | none |
+| The repo has `.githooks/` but `core.hooksPath` is unset or not `.githooks`, so the pre-commit secrets check never runs | `unset core.hooksPath (.githooks/pre-commit never runs)` / `core.hooksPath is "<x>" (not .githooks; ...)` | `git config core.hooksPath .githooks` |
 
 A repository right after commission has no ledger records yet, so an empty mirror is not a finding. `git clean -fdx` takes the silo while skipping a live isolated copy (a nested repository); doctor then reports the missing charter and ledger and spares the isolated copy. The repair is only as good as the mirror: `commission` writes the charter mirror, so with no mirror in the fleet home a missing charter is reported, not guessed.
 
@@ -1209,6 +1212,10 @@ Task P8.SS1.SH1.T68 (`src/waste.ts`, `mods/fleet-view/waste.js`). The owner's fa
 - **Dashboard.** The "Dollars wasted" tile shows the total, the failure count and the newest failure's date and amount. While the Dashboard is drawn it checks the log's size and modified time every 3 s (a file stat, which starts no program) and runs `fleetctl waste --json` again as soon as they change, else every 5 minutes; where the app cannot stat the file it runs it every 30 s. A failed read is tried again after 5 s once, then after 30 s doubling up to 5 minutes, so the Dashboard stays within plan task 157's limit on program starts. A click opens the Failures dialog: every failure, newest first, with a search box (every word must match the date, project, title, part or text). A click on a failure opens its detail dialog. The palette has "Failures and dollars wasted" (`fleet-view.failures`), and `fleet-view.failure:<id>` opens one failure.
 - **Check.** `bun test test/waste.test.ts`, the same in PowerShell and zsh: a sample log in a temporary folder (both cost line forms, a code block, a grouping heading, another part), the command's text and JSON, a new entry changing the total, `show`, the unset setting on Windows and macOS, and the tile and dialog helpers. Live screenshots of the tile, the list and a detail dialog, taken in a Herdr window of its own on a copy of the real log, are in `.fleet/shots/P8.SS1.SH1.T68/` of the task's copy.
 
+## Dashboard Activity: one project
+
+Task P8.SS1.SH1.T69 (`mods/fleet-view/dashboard.js`, `charts.js`). On the Dashboard's Activity chart a click on a project's name in the legend shows that project alone, on its own scale; a second click on it, or **All projects**, shows every project again. The palette command `fleet-view.dash-act:<project>` opens the Dashboard showing that project alone, and `fleet-view.dash-act:` all projects. The check is `bun test test/fleet-view-t69-activity-filter.test.ts`.
+
 ## Installer for the layout and mods
 
 Plan task 100 (`src/install.ts`). `fleetctl install ui [--ui-dir <dir>] [--home <dir>] [--force] [--json]` copies the packaged `layouts/`, `mods/` and `themes/` into the Herdr home (`--home`, else `HERDR_APP_HOME`, else `~/.config/herdr-app`), merges each installed mod's `keys.json` into the home's `keys.json`, and runs `herdr-app check` on each installed mod.
@@ -1222,6 +1229,20 @@ The check is `bun test --timeout 120000 test/install-ui.test.ts` (the same in Po
 ### One-command upgrade
 
 Plan task 153 (`src/upgrade.ts`, `scripts/upgrade.ts`). `fleetctl upgrade [--to <path>] [--home <dir>] [--ui-dir <dir>]`, run from a new compiled build, places that binary over the `fleetctl` the installed mod runs (its `fleetctl.json`) and the `fleetctl` on `PATH` (each once, never itself; `--to` names the place instead). On Windows the old binary is renamed to `<name>.old` first, because a running program cannot be overwritten. It then runs `install ui` from the package beside the build with the installed path recorded for the screens, and reads the installed program's `--version`. From a source checkout it upgrades the UI only and the screens run that checkout. `bun run upgrade` compiles this system's release build into `dist/`, copies the UI package beside it and runs its `upgrade`. The check is `bun test --timeout 120000 test/upgrade.test.ts`.
+
+## Assimilations (the flow)
+
+Tasks P8.SS1.SH1.T63 (model, plan shape, commands) and P8.SS1.SH1.T64 (the flow from Scans to grilling, spec, tickets and build dispatch); `src/assimilation.ts`, `src/assimilation-cli.ts`. An Assimilation is one Planet in the target project's plan with three Ships: Ship 1 holds one Scan per Species (a REA Task, `--kind rea`, whose findings path is `docs/assimilations/<assimilation>/findings-<species>.md`), Ship 2 the grilling, spec and tickets, Ship 3 the build, which waits for the owner's `build`. With no Desired outcome it stops after the findings. `--new-project <name>` makes the project and commissions it first.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl assimilation new --species <path>@<sector> [--species ...] --understand <text> [--outcome <text>] (--project <name> \| --new-project <name>) [--json]` | Make the Planet, its Ships and one Scan per Species, and dispatch the Scans. The owner's words go into the briefs as written (ADR 0001: no filter, warning or confirmation step). |
+| `fleetctl assimilation list [--json]`, `show <id> [--json]` | Each Assimilation's stage (Scanning, Grilling, Spec, Tickets, Awaiting build, Building, Done, Stopped), Species, Scans, rounds, spec and tickets: the contract the Assimilations view reads. |
+| `fleetctl assimilation scan-choice <id> <species> continue\|retry\|drop [--model <model>]` | Decide a paused Scan (declined or failed, the model's words as the reason): continue without it, retry on another model, or drop the Species. |
+| `fleetctl assimilation build <id>` | Start the build Ship. Its branches merge through the normal merge guard. |
+| `fleetctl assimilation stop <id>` | Stop the Assimilation (stage Stopped). |
+
+Each grilling round is a held decision on the project's plan, answered with `fleetctl answer <hold> --words "<one numbered line per question>"`. The check is `bun test test/assimilation.test.ts`.
 
 ## Assimilations view
 
@@ -1258,6 +1279,10 @@ Plan task 111. The Decisions icon in the activity bar shows the alert: yellow wh
 | `fleetctl answer <id> [--option <text\|number>] [--words <words>] [--root <path>]` | Close a decision. An option alone records its text as the words; words alone are a custom decision (option `custom`); both are kept as given. Same rules as `hold answer` (an answered decision cannot be answered again), and the answer is filed in Memory Alpha the same way. |
 
 `fleetctl bearings --json` also prints `answered`: by repo, the last 20 answered decisions (`id`, `prompt`, `option`, `words`, `at`), so a closed decision shows the words it was closed with.
+
+**Fixed on 2026-11-28 (task P8.SS1.SH1.T70).** Deciding a Review row, or a blocked row the screen had not refreshed yet, made a new hold per click that released nothing, so the row stayed and each click added a duplicate. An answered decision now names its task (the bearings `origin`, else its id less `.D<n>`) and covers only that task's row; it no longer hides other blocked tasks by shared words. A plan task with an open decision answers that one instead of holding a second (`src/hold.ts`). The decision dialog's note field (a decision's Why) grows to 220 px and then scrolls in its own box, so the drop-down, the text box and Record decision stay in view (`form.js`). Check: `bun test test/decision-no-duplicate.test.ts`.
+
+**Three cases (task P8.SS1.SH1.T58).** `test/decision-three-cases.test.ts` renders the decision form with no options (the fixed fallback), recorded options and model-suggested options, and fails unless each shows the drop-down and the write-my-own text box and each submit reaches `fleetctl hold answer`. `CODING_STANDARDS.md` makes it a review rule: a change touching decisions in `mods/fleet-view` includes live screenshots of all three cases under `.fleet/shots/<task>/`.
 
 The check is `bun test test/decisions.test.ts`, the same in PowerShell and zsh: a decision with three options shows its recommendation, reasons and the three options (recommended first) under its repo in the screen's data, `loadDecisions` and `saveDecision` drive the view's waiting counts, alert state and answers through `fleetctl bearings --json` and `fleetctl answer` without touching any firstmate home or `~/.herdr` file, and choosing an option or sending a custom answer closes it in `fleetctl bearings --json` with those words. The window itself is not driven by the test; open Decisions in `herdr-app` on Windows and on macOS to see the same.
 ## Moving Memory Alpha to another machine
