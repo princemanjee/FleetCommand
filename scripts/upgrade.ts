@@ -8,6 +8,7 @@ import {
   sameFolder,
 } from "../src/clones.ts";
 import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
+import { FLEETCTL_IDENTIFIER, signFleetctl } from "../src/mac-signing.ts";
 import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
 // `bun run upgrade [-- <fleetctl upgrade flags>]`: the one command that updates an installed
@@ -57,6 +58,21 @@ const built = spawnSync(
 if (built.status !== 0) {
   console.error(`build failed for ${target.target}`);
   process.exit(built.status ?? 1);
+}
+// On a Mac, sign the build with the local identity so the keychain's "Always Allow" survives
+// upgrades (an ad-hoc build is a new program to the keychain each time). A failed signing
+// leaves the ad-hoc build and says why; it never stops the upgrade.
+if (process.platform === "darwin") {
+  const program = join("dist", target.file);
+  const signed = signFleetctl(program);
+  if (signed.kind === "signed")
+    console.log(
+      `signed ${program} as ${FLEETCTL_IDENTIFIER}${signed.created ? " (made the local signing certificate in your login keychain)" : ""}`,
+    );
+  else
+    console.error(
+      `could not sign ${program} as ${FLEETCTL_IDENTIFIER}: ${signed.reason}. The keychain will ask for your password again for this build; run bun run upgrade from Terminal on this Mac (the login keychain must be unlocked)`,
+    );
 }
 mkdirSync("dist", { recursive: true });
 for (const category of ["layouts", "mods", "themes", "assets"]) {
