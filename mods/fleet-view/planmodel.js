@@ -20,12 +20,40 @@ export function levelNames(labels) {
 // "Space Station" -> "Space Stations" (a name that ends in s, x or h gets "es").
 export const plural = (name, n) => (n === 1 ? name : /(s|x|ch|sh)$/i.test(name) ? `${name}es` : `${name}s`);
 
+// The status a parent's Tasks give it (bug B4), the same rule as `fleetctl plan list`: every Task under it
+// done is done; none started (all backlog or todo) is not started (backlog); otherwise in progress (doing).
+// Only Tasks count, at any depth; an item with no Task under it, and a Task or Target, keeps its own status.
+export function rollUpStatuses(items) {
+  const list = arr(items);
+  const kids = new Map();
+  for (const i of list) if (i?.parent != null) (kids.get(String(i.parent)) ?? kids.set(String(i.parent), []).get(String(i.parent))).push(i);
+  const rolled = (item) => {
+    const tasks = [], seen = new Set();
+    const walk = (x) => {
+      if (seen.has(String(x.id))) return;
+      seen.add(String(x.id));
+      if (x.level === "task") tasks.push(x);
+      else if (x.level !== "item") for (const k of kids.get(String(x.id)) ?? []) walk(k);
+    };
+    for (const k of kids.get(String(item.id)) ?? []) walk(k);
+    if (!tasks.length) return item.status;
+    if (tasks.every((t) => t.status === "done")) return "done";
+    if (tasks.every((t) => t.status === "backlog" || t.status === "todo" || t.status == null)) return "backlog";
+    return "doing";
+  };
+  return list.map((i) => {
+    if (!i || i.level === "task" || i.level === "item") return i;
+    const status = rolled(i);
+    return status === i.status ? i : { ...i, status };
+  });
+}
+
 const emptyCounts = () => ({ total: 0, done: 0, byStatus: Object.fromEntries(STATUSES.map((s) => [s, 0])) });
 
 // The model: items by id, children by parent, and for every item the counts of the tasks below it
 // (a task counts itself). `percent` is whole tasks done; an item with no tasks has 0 of 0.
 export function buildPlanModel(items, labels) {
-  const list = arr(items);
+  const list = rollUpStatuses(items);
   const byId = new Map(list.map((i) => [i.id, i]));
   const children = new Map();
   const order = new Map(list.map((i, n) => [i.id, n]));

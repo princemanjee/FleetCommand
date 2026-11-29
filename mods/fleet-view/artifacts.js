@@ -10,7 +10,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS } from "./planmodel.js";
+import { DEFAULT_LABELS, LEVELS, rollUpStatuses } from "./planmodel.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 const EVERY = 60000;
@@ -61,8 +61,8 @@ async function listHome(h) {
 // Each commissioned spacedock's own plan (`fleetctl plan list --json`), listed first: its tree and map
 // need no report or conversion. Its body is built here, so loadBody never reads a file for it.
 export function spacedockPlanEntry(sd, items) {
-  const tree = arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
-    .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" }));
+  const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
+    .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
   const counts = LEVELS.map((l) => [l, tree.filter((x) => x.level === l).length]).filter(([, n]) => n > 0)
     .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
   const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
@@ -144,6 +144,7 @@ export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
 // open/closed rows apart. Epics and features start open; click a row to open or close its branch.
 export function planTree(t, items, ns, labels = null) {
+  items = rollUpStatuses(items);
   const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
   const plural = (l) => (labels?.[l] ? `${labels[l].toLowerCase()}s` : PLURAL[l]);
   const counted = (n, l) => countedLabel(n, (labels?.[l] || LEVEL[l]?.[0] || l).toLowerCase(), plural(l));
@@ -182,7 +183,9 @@ export function planTree(t, items, ns, labels = null) {
   const row = ({ x, lead }) => {
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level]?.[1] ?? t.dim, label = name(x.level);
-    const [stLabel, stColor] = STATE[x.status] ?? STATE.backlog;
+    // A parent's status is its Tasks' (rollUpStatuses): some started reads "In progress", not "Working".
+    const parentLevel = x.level !== "task" && x.level !== "item";
+    const [stLabel, stColor] = parentLevel && x.status === "doing" ? ["In progress", OK] : STATE[x.status] ?? STATE.backlog;
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
     return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
@@ -225,6 +228,7 @@ const pick = (key, n) => [...String(key)].reduce((h, c) => (h * 31 + c.charCodeA
 const taskPic = (id) => `task-${pick(id, 3)}`;
 const itemPic = (id) => `item-${pick(id, 5)}`;
 export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
+  items = rollUpStatuses(items);
   const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
   const kids = new Map();
   const ids = new Set(items.map((x) => x.id));
