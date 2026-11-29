@@ -1,0 +1,227 @@
+// `bun run pages:publish`: build the GitHub Pages site on this machine and push the built files to
+// the gh-pages branch (P8.SS1.SH1.T78). GitHub Actions is never used; GitHub only serves files
+// that were built here. The pattern is princerehman.com's `npm run deploy`
+// (scripts/deploy-pages.mjs there).
+//
+// The build is the same real github-pages Jekyll build T75 and T76 ran: the `ruby:3.3` Docker image
+// with the `github-pages` gem (kept in the `fc-pages-gems` Docker volume so it installs once),
+// running `jekyll build` over a `git archive HEAD` copy of the repository. It builds the root site
+// (home, About, Creator, the LCARS theme) and the docs library under docs/. Every folder it uses is
+// under this repository's .fleet/pages/, never the system temp folder on C:.
+//
+//   bun run pages:publish                  check, build and push to gh-pages
+//   bun run pages:publish -- --dry-run     check, build and stage the commit; list the files; no push
+//   bun run pages:publish -- --no-build    publish the last build in .fleet/pages/site as it is
+//   bun run pages:publish -- --allow-dirty run with uncommitted changes (only HEAD is built)
+//
+// It refuses a dirty working tree by default, so every publish maps to a commit (the gh-pages
+// commit message records it).
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { checkPagesSite } from "./pages-site.ts";
+
+export const BRANCH = "gh-pages";
+export const IMAGE = "ruby:3.3";
+export const GEM_VOLUME = "fc-pages-gems";
+
+export type Options = {
+  dryRun: boolean;
+  noBuild: boolean;
+  allowDirty: boolean;
+};
+
+export function parseArgs(argv: string[]): Options {
+  const known = new Set(["--dry-run", "--no-build", "--allow-dirty"]);
+  for (const a of argv)
+    if (!known.has(a)) throw new Error(`pages:publish: unknown option ${a}`);
+  return {
+    dryRun: argv.includes("--dry-run"),
+    noBuild: argv.includes("--no-build"),
+    allowDirty: argv.includes("--allow-dirty"),
+  };
+}
+
+/** The folders the publish uses, all under the repository's own .fleet/pages/. */
+export function pagesDirs(repo: string) {
+  const work = join(resolve(repo), ".fleet", "pages");
+  return {
+    work,
+    src: join(work, "src"),
+    site: join(work, "site"),
+    publish: join(work, "publish"),
+  };
+}
+
+/** Every file under a folder, as sorted forward-slash paths relative to it (.git left out). */
+export function listFiles(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d)) {
+      if (name === ".git") continue;
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else out.push(relative(dir, p).split(sep).join("/"));
+    }
+  };
+  walk(dir);
+  return out.sort();
+}
+
+/** The `docker run` arguments for the github-pages Jekyll build of `work/src` into `work/site`. */
+export function dockerArgs(work: string): string[] {
+  return [
+    "run",
+    "--rm",
+    "--mount",
+    `type=bind,source=${work},target=/work`,
+    "-v",
+    `${GEM_VOLUME}:/usr/local/bundle`,
+    "-e",
+    "JEKYLL_ENV=production",
+    IMAGE,
+    "bash",
+    "-c",
+    "set -e; gem list -i github-pages >/dev/null || gem install -N github-pages >/dev/null; " +
+      "jekyll build -s /work/src -d /work/site",
+  ];
+}
+
+function log(line: string) {
+  console.log(`[pages] ${line}`);
+}
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
+  if (r.status !== 0)
+    throw new Error(
+      `git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`,
+    );
+  return r.stdout.trim();
+}
+
+function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
+  const problems = checkPagesSite(repo);
+  if (problems.length) {
+    for (const p of problems) console.error(`PROBLEM: ${p}`);
+    throw new Error(
+      "the site check found problems; fix them (bun run docs:pages)",
+    );
+  }
+  rmSync(dirs.src, { recursive: true, force: true });
+  rmSync(dirs.site, { recursive: true, force: true });
+  mkdirSync(dirs.src, { recursive: true });
+  // The committed tree only, so the build matches HEAD exactly.
+  const archive = join(dirs.work, "src.tar");
+  git(repo, "archive", "--format=tar", "-o", archive, "HEAD");
+  const tar = spawnSync("tar", ["-xf", "src.tar", "-C", "src"], {
+    cwd: dirs.work,
+    encoding: "utf8",
+  });
+  rmSync(archive, { force: true });
+  if (tar.status !== 0)
+    throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+  log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
+  const r = spawnSync("docker", dockerArgs(dirs.work), {
+    stdio: "inherit",
+    env: { ...process.env, MSYS_NO_PATHCONV: "1" },
+  });
+  // The source copy holds a second biome.json, which would stop `bun run lint` in this repository.
+  rmSync(dirs.src, { recursive: true, force: true });
+  if (r.error)
+    throw new Error(
+      `docker could not start (${r.error.message}); start Docker Desktop`,
+    );
+  if (r.status !== 0)
+    throw new Error(`the Jekyll build failed (exit ${r.status})`);
+}
+
+export function main(argv: string[]): number {
+  const opts = parseArgs(argv);
+  const repo = resolve(import.meta.dir, "..");
+  const dirs = pagesDirs(repo);
+  mkdirSync(dirs.work, { recursive: true });
+
+  const dirty = git(repo, "status", "--porcelain");
+  if (dirty && !opts.allowDirty) {
+    console.error(
+      "[pages] The working tree has uncommitted changes. Commit first, or pass --allow-dirty (only HEAD is built).",
+    );
+    console.error(dirty);
+    return 1;
+  }
+  const sha = git(repo, "rev-parse", "--short", "HEAD");
+  const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+
+  if (!opts.noBuild) build(repo, dirs);
+  if (!existsSync(join(dirs.site, "index.html")))
+    throw new Error(
+      `${join(dirs.site, "index.html")} is missing; the build did not produce a site`,
+    );
+  // The files are already built; GitHub Pages must serve them as they are, not run Jekyll again.
+  writeFileSync(join(dirs.site, ".nojekyll"), "");
+
+  // Stage the built files on top of the current gh-pages branch in a scratch repository.
+  rmSync(dirs.publish, { recursive: true, force: true });
+  mkdirSync(dirs.publish, { recursive: true });
+  const remote = git(repo, "remote", "get-url", "origin");
+  git(dirs.publish, "init", "--quiet");
+  git(dirs.publish, "config", "core.autocrlf", "false");
+  git(dirs.publish, "remote", "add", "origin", remote);
+  if (git(dirs.publish, "ls-remote", "--heads", "origin", BRANCH) !== "") {
+    git(dirs.publish, "fetch", "--quiet", "--depth", "1", "origin", BRANCH);
+    git(dirs.publish, "checkout", "--quiet", "-b", BRANCH, "FETCH_HEAD");
+  } else {
+    log(`origin has no ${BRANCH} branch yet; it starts as a new branch`);
+    git(dirs.publish, "checkout", "--quiet", "--orphan", BRANCH);
+  }
+  for (const entry of readdirSync(dirs.publish))
+    if (entry !== ".git")
+      rmSync(join(dirs.publish, entry), { recursive: true, force: true });
+  cpSync(dirs.site, dirs.publish, { recursive: true });
+
+  const files = listFiles(dirs.publish);
+  git(dirs.publish, "add", "--all");
+  if (git(dirs.publish, "status", "--porcelain") === "") {
+    log(`No changes: ${BRANCH} already matches this build.`);
+    return 0;
+  }
+  git(
+    dirs.publish,
+    "commit",
+    "--quiet",
+    "-m",
+    `Publish ${branch}@${sha}${dirty ? " (dirty tree, HEAD built)" : ""}`,
+  );
+
+  if (opts.dryRun) {
+    for (const f of files) console.log(f);
+    log(
+      `Dry run: ${files.length} built files staged as a ${BRANCH} commit in ${dirs.publish}; nothing pushed.`,
+    );
+    return 0;
+  }
+  git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
+  log(`Published ${branch}@${sha} to ${BRANCH} (${files.length} files).`);
+  return 0;
+}
+
+if (import.meta.main) {
+  try {
+    process.exit(main(process.argv.slice(2)));
+  } catch (e) {
+    console.error(`[pages] ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
