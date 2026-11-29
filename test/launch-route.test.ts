@@ -492,7 +492,7 @@ describe("a Commander launched by dispatch", () => {
     const core = fakeCore();
     const dispatched = await dispatchTask(
       core.client,
-      { task: TASK, repo, kind: "build", shipClass: CLAUDE },
+      { task: TASK, repo, kind: "build", shipClass: CODEX },
       {
         home,
         ledger: { home, mirrorDir: null },
@@ -512,12 +512,14 @@ describe("a Commander launched by dispatch", () => {
       argv: string[];
       labels: Record<string, string>;
     };
-    expect(run.env.ANTHROPIC_BASE_URL).toBe(fake.url);
+    expect(run.argv.join(" ")).toContain(fake.url);
     expect(run.labels["fleet.task"]).toBe(TASK);
     expect(dispatched.labels["fleet.route"]).toBe("starfleet");
     expect(run.argv.join(" ")).not.toContain("sk-ship");
     const before = (await taskUsage(fake.url, { task: TASK })).length;
-    expect(await harnessTurn(CLAUDE, run as never)).toBe(200);
+    expect(
+      await harnessTurn(CODEX, { env: run.env, extraArgs: run.argv }),
+    ).toBe(200);
     expect((await taskUsage(fake.url, { task: TASK })).length).toBe(before + 1);
 
     // The command that reads it back.
@@ -532,6 +534,27 @@ describe("a Commander launched by dispatch", () => {
     });
     expect(code).toBe(0);
     expect(out.join("\n")).toContain(`task ${TASK}`);
+  });
+
+  test("a Claude Code or Antigravity Commander keeps its own login: no route, address or key", async () => {
+    const routing = makeRouting({
+      client: fakeCore().client as never,
+      home,
+      backend,
+      fetch,
+      env: {},
+    });
+    expect(routing).toBeDefined();
+    for (const name of ["claude-code", "antigravity"]) {
+      const cls = SHIP_CLASSES.find((c) => c.name === name) as ShipClass;
+      const r = await (routing as NonNullable<typeof routing>)({
+        cls,
+        rank: "commander",
+        ship: null,
+        task: `own-${name}`,
+      });
+      expect(r).toEqual({ env: {}, extraArgs: [], labels: {} });
+    }
   });
 
   test("route usage exits 1 when the task has no request, and wants one of --task or --key", async () => {
