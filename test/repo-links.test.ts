@@ -56,11 +56,16 @@ describe("pieces", () => {
 
   test("a site page may link to a page Jekyll builds from Markdown, a Markdown page may not", () => {
     const site = join(root, "docs", "manuals", "site", "index.html");
-    expect(checkLink(root, site, "../../about.html")).toBe("");
+    expect(checkLink(root, site, "../../../about.html")).toBe("");
+    expect(checkLink(root, site, "../../../index.html")).toBe("");
     expect(checkLink(root, site, "../../index.html")).toBe("");
     expect(checkLink(root, site, "../../adr/index.html")).toBe("");
     expect(checkLink(root, site, "../../gone.html")).toContain("missing file");
-    const md = join(root, "docs", "index.md");
+    expect(checkLink(root, site, "../../about.html")).toContain("missing file");
+    expect(checkLink(root, site, "../../../README.html")).toContain(
+      "missing file",
+    );
+    const md = join(root, "index.md");
     expect(checkLink(root, md, "about.html")).toContain("missing file");
   });
 
@@ -68,7 +73,7 @@ describe("pieces", () => {
     const html =
       '<a href="../../../GLOSSARY.md">g</a> <a href="../../development.md#x">d</a> <a href="../faq/index.html">f</a> <img src="img/a.png">';
     expect(linksOutOfManuals(html, "user")).toBe(
-      '<span class="soon">g <small>(GLOSSARY.md in the repository)</small></span> <a href="../../../development.md#x">d</a> <a href="../faq/index.html">f</a> <img src="img/a.png">',
+      '<span class="soon">g <small>(GLOSSARY.md in the repository)</small></span> <a href="../../../development.html#x">d</a> <a href="../faq/index.html">f</a> <img src="img/a.png">',
     );
     expect(
       linksOutOfManuals(
