@@ -6,7 +6,9 @@
 //    real fleet home's top-level files (settings.json, the spacedock registry and the rest) are
 //    read before the run and again after it; if one changed, appeared or went, the run fails and
 //    names the file (task P8.SS1.SH1.T53: a test once rewrote the real settings.json). The caches
-//    the running fleet rewrites by itself during a run (LIVE_FILES) are not compared.
+//    the running fleet rewrites by itself during a run (LIVE_FILES) are not compared. A change in
+//    contents with no trace of the run in it is the running fleet's own (bug B2) and is reported
+//    as a warning, not a failure (classifyRealHomeChanges).
 // 2. Test files point FLEET_HOME at a folder inside their own temporary folder and remove that
 //    temporary folder when they end, but the variable keeps naming the removed folder. Code that a
 //    later file runs without its own setting then re-creates the fleet home there, and an empty
@@ -35,6 +37,15 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// 6. No test reaches the real herdr-core (bug B2). A run started from a Commander's or the
+//    supervisor's terminal inherits HC_TERMINAL_SOCKET (and on this account the default session
+//    is the real core), so fleetctl run in-process by a test read the real fleet's live
+//    terminals: decisions.test.ts then saw a real agent "working" and failed now and then in the
+//    merge guard's check. Every run gets its own unused session; a test that wants a core starts
+//    a private one and names it itself (test/private-core.ts).
+delete process.env.HC_SOCKET;
+delete process.env.HC_TERMINAL_SOCKET;
+process.env.HC_SESSION = `fc-test-none-${process.pid}`;
 import {
   mkdtempSync,
   readdirSync,
@@ -102,6 +113,63 @@ export function changedFiles(
     .filter((n) => before.get(n) !== after.get(n))
     .sort()
     .map((n) => join(folder, n));
+}
+
+/** The ways a path can be spelled inside a file: as is, with forward slashes, JSON-escaped. */
+function spellings(path: string): string[] {
+  const p = path.toLowerCase();
+  return [...new Set([p, p.replaceAll("\\", "/"), p.replaceAll("\\", "\\\\")])];
+}
+
+/** The top-level keys of two JSON texts that differ; empty when either does not parse. */
+function changedKeys(a: string | undefined, b: string | undefined): string[] {
+  try {
+    const x = JSON.parse(a ?? "") as Record<string, unknown>;
+    const y = JSON.parse(b ?? "") as Record<string, unknown>;
+    if (typeof x !== "object" || typeof y !== "object" || !x || !y) return [];
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])]
+      .filter((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Sort the real fleet home's changes into those the run made (`fail`) and those the running
+ * fleet most likely made itself (`warn`). Bug B2: a merge check takes many minutes, and the live
+ * fleet rewrote its own settings.json meanwhile (a route or CA change in another terminal), so
+ * the run failed as Bun's bare "(fail) (unnamed)" with no test at fault. A file that appears or
+ * goes, any change to the spacedock registry, and a change whose contents carry a trace of this
+ * run (its temporary folder or a fleet home it set) still fail the run; any other change in
+ * contents is reported, naming the file and its changed keys, but does not fail it.
+ */
+export function classifyRealHomeChanges(
+  folder: string,
+  before: Map<string, string>,
+  traces: Iterable<string>,
+): { fail: string[]; warn: string[] } {
+  const after = snapshotFiles(folder);
+  const marks = [...traces].filter((t) => t !== "").flatMap(spellings);
+  const fail: string[] = [];
+  const warn: string[] = [];
+  for (const path of changedFiles(folder, before)) {
+    const name = relative(folder, path);
+    const was = before.get(name);
+    const now = after.get(name);
+    const ours =
+      was === undefined ||
+      now === undefined ||
+      name === "spacedocks.json" ||
+      marks.some((m) => now.toLowerCase().includes(m));
+    if (ours) {
+      fail.push(path);
+      continue;
+    }
+    const keys = changedKeys(was, now);
+    warn.push(keys.length > 0 ? `${path} (${keys.join(", ")})` : path);
+  }
+  return { fail, warn };
 }
 
 const realBefore = snapshotFiles(realHome);
@@ -263,10 +331,20 @@ process.env[FLEET_HOME_ENV] = join(
 afterAll(() => {
   closeAllHerdrApps();
   cleanUpNotedHomes(notedHomes, { inherited: inheritedHome, tempRoots });
-  const changed = changedFiles(realHome, realBefore);
-  if (changed.length > 0) {
+  const { fail, warn } = classifyRealHomeChanges(realHome, realBefore, [
+    ...tempRoots,
+    ...[...notedHomes].filter(
+      (h) => inheritedHome === undefined || key(h) !== key(inheritedHome),
+    ),
+  ]);
+  for (const w of warn) {
+    console.warn(
+      `WARNING: the real fleet home changed during the test run with no trace of the run in it (the running fleet, most likely): ${w}`,
+    );
+  }
+  if (fail.length > 0) {
     throw new Error(
-      `the test run changed the real fleet home (${changed.join(", ")}): a test or gate ran without a temporary FLEET_HOME`,
+      `the test run changed the real fleet home (${fail.join(", ")}): a test or gate ran without a temporary FLEET_HOME`,
     );
   }
   failIfBackgroundAlive();
