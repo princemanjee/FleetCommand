@@ -13,7 +13,12 @@ import {
   getFleetHome,
   writeFleetSettings,
 } from "../src/fleet-home.ts";
-import { changedFiles, LIVE_FILES, snapshotFiles } from "./preload.ts";
+import {
+  changedFiles,
+  classifyRealHomeChanges,
+  LIVE_FILES,
+  snapshotFiles,
+} from "./preload.ts";
 
 const base = mkdtempSync(join(tmpdir(), "fleetctl-t53-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -87,5 +92,59 @@ describe("the preload's real-fleet-home guard", () => {
     const before = snapshotFiles(real.home);
     for (const live of LIVE_FILES) writeFileSync(join(real.home, live), "x");
     expect(changedFiles(real.home, before)).toEqual([]);
+  });
+});
+
+// Bug B2: the live fleet rewrote its own settings.json while a merge check ran, and the run
+// failed as a bare "(fail) (unnamed)". Only a change that bears a trace of the run fails it now.
+describe("which real-fleet-home changes fail the run", () => {
+  test("the running fleet's own settings change is a warning naming the changed keys", () => {
+    const real = realFleet("fleet-e");
+    const before = snapshotFiles(real.home);
+    writeFileSync(
+      join(real.home, "settings.json"),
+      JSON.stringify({
+        schema_version: 1,
+        fleet_name: "owner-fleet",
+        starfleet_command: "https://10.0.0.9:20128",
+      }),
+    );
+    const r = classifyRealHomeChanges(real.home, before, [join(base, "run")]);
+    expect(r.fail).toEqual([]);
+    expect(r.warn).toEqual([
+      `${join(real.home, "settings.json")} (starfleet_command)`,
+    ]);
+  });
+
+  test("a change that names the run's temporary folders fails, in any spelling", () => {
+    const real = realFleet("fleet-f");
+    const run = join(base, "run-temp");
+    const before = snapshotFiles(real.home);
+    writeFileSync(
+      join(real.home, "settings.json"),
+      JSON.stringify({ schema_version: 1, projects_root: join(run, "repos") }),
+    );
+    expect(classifyRealHomeChanges(real.home, before, [run]).fail).toEqual([
+      join(real.home, "settings.json"),
+    ]);
+    const before2 = snapshotFiles(real.home);
+    writeFileSync(
+      join(real.home, "settings.json"),
+      `{"projects_root": "${run.replaceAll("\\", "/")}/x"}`,
+    );
+    expect(classifyRealHomeChanges(real.home, before2, [run]).fail).toEqual([
+      join(real.home, "settings.json"),
+    ]);
+  });
+
+  test("the spacedock registry changing, or a file appearing or going, always fails", () => {
+    const real = realFleet("fleet-g");
+    const before = snapshotFiles(real.home);
+    writeFileSync(join(real.home, "spacedocks.json"), '[{"name":"x"}]');
+    writeFileSync(join(real.home, "mailbox.json"), "[]");
+    expect(classifyRealHomeChanges(real.home, before, []).fail).toEqual([
+      join(real.home, "mailbox.json"),
+      join(real.home, "spacedocks.json"),
+    ]);
   });
 });

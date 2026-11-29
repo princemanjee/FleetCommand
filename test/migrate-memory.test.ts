@@ -69,9 +69,35 @@ const HUB_TOKEN = "mig-test-tok";
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-mgm-")));
 const kids: ChildProcess[] = [];
 
-afterAll(() => {
-  for (const k of kids) k.kill();
-  rmSync(base, { recursive: true, force: true });
+// Bug B2: killing the fake hubs and deleting at once failed now and then on Windows with
+// EBUSY, because a hub that had not yet exited still held its SQLite archive open. Wait for
+// every hub to exit, then delete with retries while Windows lets go of the files.
+afterAll(async () => {
+  await Promise.all(
+    kids.map(
+      (k) =>
+        new Promise<void>((resolve) => {
+          if (k.exitCode !== null || k.signalCode !== null) return resolve();
+          const timer = setTimeout(resolve, 10_000);
+          k.once("exit", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          k.kill();
+        }),
+    ),
+  );
+  for (let attempt = 1; ; attempt++) {
+    try {
+      rmSync(base, { recursive: true, force: true });
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      const busy = code === "EBUSY" || code === "EPERM" || code === "ENOTEMPTY";
+      if (!busy || attempt >= 40) throw e;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
 });
 
 function freePort(): Promise<number> {
