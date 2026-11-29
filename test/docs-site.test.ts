@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildSite,
+  VERSION,
   checkManual,
   findManuals,
   githubSlug,
@@ -232,7 +233,7 @@ describe("a build from a stand-in manuals folder", () => {
     expect(r.problems).toEqual([]);
   });
 
-  test("it writes every page, the search index, the assets and the pictures", () => {
+  test("it writes every page, the search index and the assets, and points at the pictures in place", () => {
     for (const f of [
       "index.html",
       "terms.html",
@@ -241,11 +242,16 @@ describe("a build from a stand-in manuals folder", () => {
       "assets/site.js",
       "assets/mermaid.min.js",
       "quick-start/index.html",
-      "quick-start/img/tasks.png",
       "faq/index.html",
     ])
       expect(existsSync(join(out, f))).toBe(true);
     expect(existsSync(join(out, "pc-notes"))).toBe(false);
+    expect(existsSync(join(out, "quick-start", "img"))).toBe(false);
+    const html = readFileSync(join(out, "quick-start", "index.html"), "utf8");
+    expect(html).toContain('<img src="../../quick-start/img/tasks.png"');
+    expect(
+      existsSync(join(out, "quick-start", "../../quick-start/img/tasks.png")),
+    ).toBe(true);
   });
 
   test("a manual page has its own contents, the filter, the search box and nothing from the network", () => {
@@ -260,6 +266,8 @@ describe("a build from a stand-in manuals folder", () => {
     expect(html).toContain('<section class="platform" data-platform="mac">');
     expect(html).toContain('src="../assets/mermaid.min.js"');
     expect(html).not.toMatch(/(src|href)="https?:/);
+    expect(html).toContain('href="../../../index.html">Docs home</a>');
+    expect(html).toContain(`FleetCommand ${VERSION}`);
   });
 
   test("the search index covers every manual, with platform tags", () => {
