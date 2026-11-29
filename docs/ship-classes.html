@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ship Class adapters: what was proven · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/ship-classes.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Ship Class adapters: what was proven</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html" aria-current="page">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="ship-class-adapters-what-was-proven">Ship Class adapters: what was proven</h1>
+
+<p>Plan task 44. A launched agent must reach the working state and then the idle state as reported by <code class="language-plaintext highlighter-rouge">fleetctl agent ls --json</code>, for both harnesses on Windows and on macOS. How the adapters work is in <code class="language-plaintext highlighter-rouge">docs/development.md</code> (Ship Class adapters).</p>
+
+<h2 id="the-four-combinations">The four combinations</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Harness</th>
+      <th>Windows 11</th>
+      <th>macOS (Apple silicon)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Claude Code (<code class="language-plaintext highlighter-rouge">claude-code</code>)</td>
+      <td><strong>Proven.</strong> Launched with <code class="language-plaintext highlighter-rouge">--model haiku</code>; <code class="language-plaintext highlighter-rouge">agent ls</code> went <code class="language-plaintext highlighter-rouge">working -&gt; idle</code>.</td>
+      <td><strong>Proven.</strong> Same run; the harness first asked “Is this a project you created or one you trust?” in the fresh clone and the adapter answered it.</td>
+    </tr>
+    <tr>
+      <td>Codex (<code class="language-plaintext highlighter-rouge">codex</code>)</td>
+      <td><strong>Not proven.</strong> <code class="language-plaintext highlighter-rouge">codex</code> is not installed on this machine.</td>
+      <td><strong>Not proven.</strong> <code class="language-plaintext highlighter-rouge">codex</code> is on <code class="language-plaintext highlighter-rouge">PATH</code>, but its native binary is missing, so even <code class="language-plaintext highlighter-rouge">codex --version</code> fails (<code class="language-plaintext highlighter-rouge">spawn .../codex ENOENT</code>) and a launch ends at once with exit code 1.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Nothing was installed or signed in to for this task. The Codex entry (its program, <code class="language-plaintext highlighter-rouge">--model</code> flag, cheapest model <code class="language-plaintext highlighter-rouge">gpt-5.1-codex-mini</code> and trust prompt text) is written from the harness’s documented behaviour and is untested against a running Codex; so is whether Codex reports its status to herdr-core the way Claude Code does. The adapter does not depend on the answer to the first: the launch waits for the core to report the terminal idle, and fails with <code class="language-plaintext highlighter-rouge">not_ready</code> after the timeout if it never does.</p>
+
+<h2 id="how-the-proof-was-run">How the proof was run</h2>
+
+<p>One command, the same in PowerShell and zsh, from the repository root after <code class="language-plaintext highlighter-rouge">bun install</code>:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nv">FLEET_PROOF_LAUNCH</span><span class="o">=</span>1 bun <span class="nb">test</span> <span class="nt">--timeout</span> 300000 <span class="nb">test</span>/ship-proof.test.ts
+</code></pre></div></div>
+
+<p>(In PowerShell: <code class="language-plaintext highlighter-rouge">$env:FLEET_PROOF_LAUNCH=1; bun test --timeout 300000 test/ship-proof.test.ts</code>.) It starts a private herdr-core under its own session name and state folder, launches each installed harness with its cheapest model and the single message “reply with the single word ready”, polls <code class="language-plaintext highlighter-rouge">agent ls</code> until it has seen <code class="language-plaintext highlighter-rouge">working</code> and then <code class="language-plaintext highlighter-rouge">idle</code>, closes the agent and stops the private core. Test output on each machine:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>proof claude-code win32: working -&gt; idle
+proof claude-code darwin: working -&gt; idle
+</code></pre></div></div>
+
+<p>The default session of the cores in use was never touched. The test is skipped unless <code class="language-plaintext highlighter-rouge">FLEET_PROOF_LAUNCH</code> is set (a real launch costs model tokens), and a harness that is not on <code class="language-plaintext highlighter-rouge">PATH</code> is skipped.</p>
+
+<h2 id="things-found-while-building-it">Things found while building it</h2>
+
+<ul>
+  <li>herdr-core recognises <code class="language-plaintext highlighter-rouge">claude</code> as an agent by itself and reports its status (<code class="language-plaintext highlighter-rouge">idle</code>, <code class="language-plaintext highlighter-rouge">working</code>, <code class="language-plaintext highlighter-rouge">done</code>, and <code class="language-plaintext highlighter-rouge">blocked</code> with kind <code class="language-plaintext highlighter-rouge">permission</code> while a trust prompt is open) with no configuration. After a turn Claude Code reports <code class="language-plaintext highlighter-rouge">done</code>; <code class="language-plaintext highlighter-rouge">agent ls</code> shows that as <code class="language-plaintext highlighter-rouge">idle</code> and keeps the raw word in <code class="language-plaintext highlighter-rouge">--json</code> as <code class="language-plaintext highlighter-rouge">status</code>.</li>
+  <li>Claude Code’s folder-trust prompt starts on “No, exit”. Enter alone ends the program (exit code 1), so the adapter answers it with <code class="language-plaintext highlighter-rouge">down</code> and then <code class="language-plaintext highlighter-rouge">enter</code>, one key per call with a pause between them; sent together on macOS the Enter arrived first and the program exited.</li>
+  <li>Answering that prompt records the folder as trusted in the harness’s own settings, so a launch in a fresh folder leaves that record behind.</li>
+</ul>
+
+<h2 id="dispatch-with-claude-code">Dispatch with Claude Code</h2>
+
+<p>Plan task 45 (<code class="language-plaintext highlighter-rouge">fleetctl dispatch</code>, see <code class="language-plaintext highlighter-rouge">docs/development.md</code>, Dispatch). A Commander dispatched to a trivial Task must appear under the labels the Herdr window reads and <code class="language-plaintext highlighter-rouge">hc get &lt;terminal&gt; --json</code> must show them, on Windows and on macOS. Proven with Claude Code only; Codex is not proven, for the reasons in the table above.</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nv">FLEET_PROOF_LAUNCH</span><span class="o">=</span>claude-code bun <span class="nb">test</span> <span class="nt">--timeout</span> 300000 <span class="nb">test</span>/dispatch-proof.test.ts
+</code></pre></div></div>
+
+<p>Output on each machine (the labels are those <code class="language-plaintext highlighter-rouge">hc get --json</code> printed; the dispatch ran in a private core, never the default session):</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>proof dispatch claude-code win32: working -&gt; idle; labels {"fleet.class":"claude-code","fleet.kind":"build","fleet.role":"commander","fleet.ship":"E1.F1.S1","fleet.spacedock":"dock","fleet.task":"E1.F1.S1.T1","herdr.space":"dock","herdr.tab":"E1.F1.S1.T1"}
+proof dispatch claude-code darwin: working -&gt; idle; labels {"fleet.class":"claude-code","fleet.kind":"build","fleet.role":"commander","fleet.ship":"E1.F1.S1","fleet.spacedock":"dock","fleet.task":"E1.F1.S1.T1","herdr.space":"dock","herdr.tab":"E1.F1.S1.T1"}
+</code></pre></div></div>
+
+<p>Not proven here: the Commander showing in the Fleet Admiral’s own Herdr window under a space named for the spacedock. A private core is not the one the window shows, and a test never creates a terminal in the default session. That placement rests on the window’s documented rule (a terminal with a <code class="language-plaintext highlighter-rouge">herdr.space</code> label is shown in that space) and on the Firstmate backend, which places terminals by the same two labels. The rename of the new space and tab is covered by tests against a fake <code class="language-plaintext highlighter-rouge">herdr-app</code> only.</p>
+
+<p>Seen on Windows while proving it: launches in a row sometimes alternated, one reaching idle and the next ending at once with exit code 1 before the harness was ready, always at the folder-trust prompt. A dispatch that fails this way did what it should: no terminal, no berth, a <code class="language-plaintext highlighter-rouge">ship.dispatch_failed</code> record. The cause was in the adapter’s answer to the prompt, and it is fixed (plan task 46). Claude Code draws the folder-trust prompt, then draws it again about 130 ms later with the selection back on “No, exit”; a <code class="language-plaintext highlighter-rouge">down</code> that landed in that window was lost and the <code class="language-plaintext highlighter-rouge">enter</code> after it chose “No, exit”, which ends the program with exit code 1. Whether a launch hit the window depended on when the adapter’s poll happened to see the prompt, so it alternated. On Windows, 3 of 12 back-to-back launches of real Claude Code ended this way before the fix, and 0 of 25 after it. The adapter now lets the prompt stay on screen for 400 ms before its first key, presses <code class="language-plaintext highlighter-rouge">down</code> only while the screen shows the selection off “Yes, I trust this folder”, and presses <code class="language-plaintext highlighter-rouge">enter</code> only after it has seen that entry selected twice, 400 ms apart; if the menu will not hold the entry after 8 tries the launch fails with <code class="language-plaintext highlighter-rouge">not_ready</code> and no Enter is sent. The fake harness has a <code class="language-plaintext highlighter-rouge">--menu</code> mode that redraws the same way, and <code class="language-plaintext highlighter-rouge">test/adapters.test.ts</code> covers it.</p>
+
+<h2 id="codex-on-a-local-model-plan-task-123">Codex on a local model (plan task 123)</h2>
+
+<p>Codex 0.170 launched through its adapter on the local route (<code class="language-plaintext highlighter-rouge">docs/development.md</code>, Local models) against the oMLX server on the Mac Studio, serving <code class="language-plaintext highlighter-rouge">Qwen3.8-27B-Uncensored-oQ4e-mtp</code> through its OpenAI-compatible API. The task is a one-line bug (<code class="language-plaintext highlighter-rouge">add</code> subtracts) with a check script that fails; the agent was given one message to fix it.</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>proof local darwin: states=working -&gt; idle check=check ok
+proof local win32 via macstudios-mac-studio: states=working -&gt; idle check=check ok
+</code></pre></div></div>
+
+<p>On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the Mac Studio’s destination (a private copy of Codex, installed in a temporary folder only). Those runs (plan task 123) passed a throwaway key from the operating system’s secret store, deleted afterwards. The owner’s rule since (2026-11-28): oMLX workers use its OpenAI-style API (<code class="language-plaintext highlighter-rouge">http://127.0.0.1:8000/v1</code>) with no real key (none, or any dummy one); the Codex on oMLX run below used none. The ledger held one <code class="language-plaintext highlighter-rouge">agent.local_model</code> record per run.</p>
+
+<p>Found while proving it: Codex 0.170 writes a snapshot of its shell environment into <code class="language-plaintext highlighter-rouge">shell_snapshots/</code> in its home folder on macOS while it runs, and that file held the key; <code class="language-plaintext highlighter-rouge">features.shell_snapshot=false</code> stops it. On Windows Codex stops at a sandbox menu unless <code class="language-plaintext highlighter-rouge">windows.sandbox</code> is set. The folder-trust prompt text changed (the adapter answers both). <code class="language-plaintext highlighter-rouge">herdr-core</code> recognises Codex and reports its status (<code class="language-plaintext highlighter-rouge">app: codex</code>, <code class="language-plaintext highlighter-rouge">idle</code>/<code class="language-plaintext highlighter-rouge">working</code>) with no configuration, so the launch wait works as for Claude Code. In one earlier Windows run the check passed but the agent had still not gone back to idle ten minutes later (the run was cut off there); the repeat went working -&gt; idle as above. The cause was not found, so the proof waits for both.</p>
+
+<h2 id="antigravity-dispatch-plan-task-p8ss1sh1t50">Antigravity dispatch (plan task P8.SS1.SH1.T50)</h2>
+
+<p>A scratch Task dispatched to a real Antigravity Commander (agy 1.5.18, <code class="language-plaintext highlighter-rouge">gemini-3.8-flash-medium</code>) in a private core on Windows. The Commander answered the brief by running <code class="language-plaintext highlighter-rouge">fleetctl report done "proof ready"</code> from its berth:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch antigravity win32: launched in 2.6s; working; report done "proof ready" after 6.6s
+</code></pre></div></div>
+
+<p>Found while proving it: agy opens on a folder-trust menu in every new berth (the core reports <code class="language-plaintext highlighter-rouge">blocked</code>, kind <code class="language-plaintext highlighter-rouge">permission</code>, message “Trust this folder?”), and nothing answered it, so every launch timed out as “still blocked after 60000 ms”. With the trust menu answered, agy went straight to <code class="language-plaintext highlighter-rouge">working</code> on its <code class="language-plaintext highlighter-rouge">-i</code> brief, and the launch still waited for <code class="language-plaintext highlighter-rouge">idle</code>, that is for the whole brief. Then agy’s auto mode stopped to ask a person before <code class="language-plaintext highlighter-rouge">fleetctl report done</code>. The fixes: the class answers the trust menu, a <code class="language-plaintext highlighter-rouge">messageFlag</code> class counts as launched once it reports <code class="language-plaintext highlighter-rouge">working</code>, and agy starts with <code class="language-plaintext highlighter-rouge">--dangerously-skip-permissions</code>. Not proven here: the Mac (same agy flags; not run from this PC).</p>
+
+<h2 id="codex-and-opencode-on-omlx-plan-task-p8ss1sh1t50">Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)</h2>
+
+<p>Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio’s oMLX (<code class="language-plaintext highlighter-rouge">Qwen3.8-27B-Uncensored-oQ4e-mtp</code>), took its brief and ran <code class="language-plaintext highlighter-rouge">fleetctl report done</code> itself:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>FLEET_PROOF_CLASS=codex FLEET_PROOF_LOCAL_MODEL=Qwen3.8-27B-Uncensored-oQ4e-mtp FLEET_PROOF_LOCAL_ON=macstudios-mac-studio bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch codex win32: launched in 14.0s; working; report done "proof ready" after 34.0s
+</code></pre></div></div>
+
+<p>Before the fixes the same run failed twice: the brief sat unsent as “[Pasted Content 1436 chars]” (idle for 5 minutes), then Codex’s Windows sandbox could not start a process and it asked to approve <code class="language-plaintext highlighter-rouge">fleetctl report</code>. The tunnel came up 3 of 3 times from this PC’s own herdr-core, on the Sector’s ssh name and on the old <code class="language-plaintext highlighter-rouge">.local</code> destination alike: the 255 exit was not reproduced, so the change (the ssh name the owner’s settings give, and ssh’s words in the error) is the fix for a name that does not resolve, not a proven cause.</p>
+
+<p>OpenCode 2.4.1 on the Mac (driven from the PC’s core in a terminal on the Mac, not through this branch’s dispatch, which the Mac does not have): <code class="language-plaintext highlighter-rouge">opencode run --standalone --auto --model fleet_local/Qwen3.8-27B-Uncensored-oQ4e-mtp &lt;brief&gt;</code> with the provider in <code class="language-plaintext highlighter-rouge">OPENCODE_CONFIG_CONTENT</code> ran the brief’s shell command on oMLX and ended with exit code 0 in 37 s. Not proven: an OpenCode dispatch end to end (the Mac needs this branch; the PC needs OpenCode 2.x), and Codex on the local route from the Mac with this branch.</p>
+
+<h2 id="gemini-cli-plan-task-p8ss1sh1t50">Gemini CLI (plan task P8.SS1.SH1.T50)</h2>
+
+<p><code class="language-plaintext highlighter-rouge">FLEET_PROOF_CLASS=gemini bun test --timeout 600000 test/class-dispatch-proof.test.ts</code> on Windows, Gemini CLI 0.56.0: the first run failed before the program started (“gemini.CMD is a batch file: it can’t take an argument with a line break”; fixed by starting the program the npm shim runs). The run after the fix ends in 5 s with kind <code class="language-plaintext highlighter-rouge">blocked</code>: “gemini is not signed in (its screen asks for a login)”. The screen says why: “Failed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products”. Not proven: a Gemini Commander taking a brief. The owner set Gemini aside for now (2026-11-28); no API key is used for it. The Mac has <code class="language-plaintext highlighter-rouge">/usr/local/bin/gemini</code>; not run there.</p>
+
+<h2 id="perplexity-in-chrome-plan-task-p8ss1sh1t50">Perplexity in Chrome (plan task P8.SS1.SH1.T50)</h2>
+
+<p>Perplexity runs in the owner’s Chrome, signed in at perplexity.ai; there is no API key and no Perplexity program that works in a berth (Comet and the Perplexity extension have no command line). The <code class="language-plaintext highlighter-rouge">perplexity</code> class is Claude Code with Claude in Chrome on (<code class="language-plaintext highlighter-rouge">claude --chrome</code>), its brief wrapped by <code class="language-plaintext highlighter-rouge">perplexityBrief</code>: open <code class="language-plaintext highlighter-rouge">https://www.perplexity.ai/search?q=&lt;question&gt;</code> in a new tab, wait for Finished, read the answer, close the tab, <code class="language-plaintext highlighter-rouge">fleetctl report done "&lt;answer&gt;"</code>.</p>
+
+<p>By hand first: <code class="language-plaintext highlighter-rouge">perplexity.ai/search?q=What is the latest stable version of Bun ...</code> asked at once in the signed-in session and answered in 1 s (“The latest stable version of Bun is v1.4.5, released on November 19, 2026 …”); shot <code class="language-plaintext highlighter-rouge">.fleet/shots/P8.SS1.SH1.T50/perplexity-chrome-query.jpg</code>.</p>
+
+<p>A real dispatch on Windows (<code class="language-plaintext highlighter-rouge">FLEET_PROOF_CLASS=perplexity FLEET_PROOF_DESC="Ask Perplexity: what is the capital city of Australia? Report its answer." FLEET_PROOF_EXPECT=canberra</code>):</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>proof class dispatch perplexity win32: launched in 6.1s; working; report done "Perplexity answer for 'what is the capital city of Australia?': Canberra (Finished; Australian Capital Territory, the largest population centre there)." after 21.1s
+</code></pre></div></div>
+
+<p>Not proven: the Mac (not run there); several Perplexity workers driving one Chrome at once.</p>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand Technical Manual · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/manuals/technical/">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">FleetCommand Technical Manual</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/" aria-current="page">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="fleetcommand-technical-manual">FleetCommand Technical Manual</h1>
+
+<p>This manual explains how FleetCommand is built: its parts, where each part keeps its data, and how the parts talk to each other.
+It is for people who run FleetCommand and want to know what happens under the screens.
+To change the code, read the <a href="../development/README.md">Development Manual</a>.</p>
+
+<p>Words such as Commander, Berth and Ship are defined in <a href="../../glossary.md">the Glossary</a>.
+The owner’s recorded choices (D1 to D18) are in <a href="../../decisions.md"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
+
+<p>This manual gathers the architecture parts of two older documents, which stay in place:
+<a href="../../development.md"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a> has the full detail of every command and check, and
+<a href="../../operator-guide.md"><code class="language-plaintext highlighter-rouge">docs/operator-guide.md</code></a> walks through install and daily use.
+Where the operator guide’s fleet home table differs from section 5 here, section 5 is current (the fleet home moved under the fleet root in task P8.SS1.SH1.T43).</p>
+
+<h2 id="contents">Contents</h2>
+
+<ol>
+  <li><a href="#1-the-parts-at-a-glance">The parts at a glance</a></li>
+  <li><a href="#2-herdr-core">herdr-core</a></li>
+  <li><a href="#3-herdr-app-and-the-fleetview-mod">herdr-app and the FleetView mod</a></li>
+  <li><a href="#4-fleetctl">fleetctl</a></li>
+  <li><a href="#5-the-fleet-home">The fleet home</a></li>
+  <li><a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li><a href="#7-the-event-ledger">The event ledger</a></li>
+  <li><a href="#8-the-plan-store">The plan store</a></li>
+  <li><a href="#9-berths">Berths</a></li>
+  <li><a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
+  <li><a href="#11-the-watcher">The watcher</a></li>
+  <li><a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li><a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li><a href="#14-on-a-mac">On a Mac</a></li>
+  <li><a href="#15-on-windows-pc">On Windows (PC)</a></li>
+  <li><a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
+  <li><a href="#index">Index</a></li>
+</ol>
+
+<h2 id="1-the-parts-at-a-glance">1. The parts at a glance</h2>
+
+<p>FleetCommand is a set of parts that run on each machine.
+Each machine is its own fleet (decision D17).</p>
+
+<ul>
+  <li><strong>herdr-core</strong> (<code class="language-plaintext highlighter-rouge">hc</code>) runs the terminals. Agents live in these terminals.</li>
+  <li><strong>herdr-app</strong> is the desktop window that shows the terminals.</li>
+  <li><strong>The FleetView mod</strong> is FleetCommand’s screens inside herdr-app.</li>
+  <li><strong>fleetctl</strong> is FleetCommand’s command line tool. Every screen action ends up as a <code class="language-plaintext highlighter-rouge">fleetctl</code> command.</li>
+  <li><strong>The fleet home</strong> is one folder per machine that holds the fleet’s settings and registry.</li>
+  <li><strong>The <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</strong> in each repository (spacedock) holds its plan, ledger and berths.</li>
+  <li><strong>The watcher</strong> is one background process that follows events and wakes the First Mate.</li>
+</ul>
+
+<pre><code class="language-mermaid">flowchart TB
+  owner([Fleet Admiral - the owner])
+  subgraph machine[One machine = one fleet]
+    app[herdr-app window]
+    mod[FleetView mod]
+    cli[fleetctl]
+    core[herdr-core - hc]
+    watcher[watcher process]
+    home[(fleet home)]
+    subgraph repo[A spacedock - git repository]
+      fleetdir[(.fleet/ - plan, ledger, inbox)]
+      berths[berths - git worktrees]
+    end
+    agents[agents in terminals]
+  end
+  owner --&gt; app
+  app --&gt; mod
+  mod -- runs --&gt; cli
+  app -- shows terminals of --&gt; core
+  cli -- JSON-RPC --&gt; core
+  core -- runs --&gt; agents
+  agents -- work in --&gt; berths
+  agents -- fleetctl report --&gt; fleetdir
+  cli -- reads and writes --&gt; fleetdir
+  cli -- reads and writes --&gt; home
+  watcher -- follows --&gt; fleetdir
+  watcher -- subscribes --&gt; core
+  watcher -- wakes --&gt; agents
+</code></pre>
+
+<p>This is the FleetView window on a Mac, with real data.
+The left rail lists the spacedocks of this fleet and of the second machine, the PC.
+The right side is the chat with the First Mate.</p>
+
+<p><img src="img/mac-fleetview-overview.png" alt="The FleetView window on a Mac: spend, open tasks, today's activity and the running agents" /></p>
+
+<h2 id="2-herdr-core">2. herdr-core</h2>
+
+<p>herdr-core is the terminal server. Its command is <code class="language-plaintext highlighter-rouge">hc</code>.
+It starts programs in terminals, keeps them alive when the window closes, and reports each terminal’s state.</p>
+
+<p>FleetCommand never starts or stops herdr-core.
+Open herdr-app (it starts the core), or run <code class="language-plaintext highlighter-rouge">hc server start</code>.
+<code class="language-plaintext highlighter-rouge">fleetctl hc status</code> prints the core’s version, or exits 1 with <code class="language-plaintext highlighter-rouge">core_not_running</code>.</p>
+
+<h3 id="how-fleetctl-talks-to-herdr-core">How fleetctl talks to herdr-core</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl</code> runs one <code class="language-plaintext highlighter-rouge">hc connect</code> child process and speaks JSON-RPC 2.0 to it, one message per line.
+The code is the typed client in <code class="language-plaintext highlighter-rouge">src/herdr/</code>.</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">src/herdr/schema.json</code> is a saved copy of what <code class="language-plaintext highlighter-rouge">hc schema</code> prints.</li>
+  <li><code class="language-plaintext highlighter-rouge">src/herdr/types.ts</code> is made from that file by <code class="language-plaintext highlighter-rouge">bun run generate:herdr</code>. Nobody edits it by hand.</li>
+  <li>The client refuses a core that speaks another protocol generation.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl hc discover</code> lists every method the client knows.</li>
+</ul>
+
+<pre><code class="language-mermaid">sequenceDiagram
+  participant F as fleetctl
+  participant H as hc connect (child process)
+  participant C as herdr-core
+  F-&gt;&gt;H: start child process
+  F-&gt;&gt;H: hello, one JSON line
+  H-&gt;&gt;C: forward
+  C--&gt;&gt;H: generation 1
+  H--&gt;&gt;F: result
+  F-&gt;&gt;H: terminal.run with argv list
+  C--&gt;&gt;F: terminal id
+  F-&gt;&gt;H: events.subscribe (own connection)
+  C--&gt;&gt;F: snapshot, then changes
+</code></pre>
+
+<h3 id="terminals-and-labels">Terminals and labels</h3>
+
+<p>A program is always started from a list of words (<code class="language-plaintext highlighter-rouge">argv</code>), never from a shell line.
+Each agent terminal carries labels.
+Labels let any tool find the agent again.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Label</th>
+      <th>Value</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet.task</code></td>
+      <td>The Task’s id</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet.ship</code></td>
+      <td>The Task’s Ship, when it has one</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet.spacedock</code></td>
+      <td>The repository’s name</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet.role</code></td>
+      <td><code class="language-plaintext highlighter-rouge">commander</code>, <code class="language-plaintext highlighter-rouge">captain</code>, <code class="language-plaintext highlighter-rouge">fighter</code>, <code class="language-plaintext highlighter-rouge">first-mate</code> and so on</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet.class</code></td>
+      <td>The Ship Class (harness), such as <code class="language-plaintext highlighter-rouge">claude-code</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">herdr.space</code>, <code class="language-plaintext highlighter-rouge">herdr.tab</code></td>
+      <td>Where the window shows the terminal</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Working and idle come from the harness itself (an OSC 7501 report), not from screen text.
+<code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> shows <code class="language-plaintext highlighter-rouge">starting</code>, <code class="language-plaintext highlighter-rouge">idle</code>, <code class="language-plaintext highlighter-rouge">working</code>, <code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">error</code>, <code class="language-plaintext highlighter-rouge">exited</code> or <code class="language-plaintext highlighter-rouge">unknown</code>.</p>
+
+<h3 id="event-subscription">Event subscription</h3>
+
+<p><code class="language-plaintext highlighter-rouge">src/herdr/events.ts</code> turns <code class="language-plaintext highlighter-rouge">events.subscribe</code> into a stream.
+The stream starts with a snapshot of all terminals, then sends each change.
+When the connection drops, it connects again and sends only what differs.
+<code class="language-plaintext highlighter-rouge">fleetctl events</code> prints the stream.</p>
+
+<h2 id="3-herdr-app-and-the-fleetview-mod">3. herdr-app and the FleetView mod</h2>
+
+<p>herdr-app is the desktop window. It shows herdr-core’s terminals in spaces and tabs.
+It loads mods: small JavaScript programs that draw parts of the window.</p>
+
+<p>FleetView is FleetCommand’s mod. It lives in <code class="language-plaintext highlighter-rouge">mods/fleet-view/</code>.
+Its layout is <code class="language-plaintext highlighter-rouge">layouts/fleet-view.json</code>.</p>
+
+<h3 id="how-the-mod-is-built">How the mod is built</h3>
+
+<p>The layout splits the window into blocks.
+Each block names the mod and a role, such as <code class="language-plaintext highlighter-rouge">sidebar</code>, <code class="language-plaintext highlighter-rouge">header</code>, <code class="language-plaintext highlighter-rouge">view</code>, <code class="language-plaintext highlighter-rouge">chat</code> or <code class="language-plaintext highlighter-rouge">status</code>.
+<code class="language-plaintext highlighter-rouge">mods/fleet-view/main.js</code> maps each role to a part.</p>
+
+<pre><code class="language-mermaid">flowchart LR
+  layout[layouts/fleet-view.json] --&gt;|block role=sidebar| sidebar[sidebar.js]
+  layout --&gt;|role=header| header[toolbar.js]
+  layout --&gt;|role=view| workspace[workspace.js]
+  layout --&gt;|role=chat| chat[chat.js]
+  layout --&gt;|role=status| status[status.js]
+  layout --&gt;|overlay roles| overlays[form.js, palette.js, tour.js, termpeek.js]
+  workspace --&gt;|tab=board| board[boardview.js]
+  workspace --&gt;|tab=plan| plan[planview.js]
+  workspace --&gt;|tab=prs| prs[prs.js]
+  workspace --&gt;|tab=activity| activity[activityview.js]
+</code></pre>
+
+<h3 id="where-the-screens-get-their-data">Where the screens get their data</h3>
+
+<p>The screens do not keep their own state.
+They run <code class="language-plaintext highlighter-rouge">fleetctl ... --json</code> and draw the answer.
+For example, the Board tab runs <code class="language-plaintext highlighter-rouge">fleetctl board --json --root &lt;spacedock folder&gt;</code> every few seconds while it is open.
+For another machine, the screen runs the same command in that fleet (see <a href="#13-two-machines-over-ssh">Two machines over ssh</a>).</p>
+
+<pre><code class="language-mermaid">sequenceDiagram
+  participant S as Board tab (boardview.js)
+  participant F as fleetctl
+  participant P as .fleet/ledger/plan.json
+  S-&gt;&gt;F: fleetctl board --json --root FOLDER
+  F-&gt;&gt;P: read plan, ledger, reservations
+  F--&gt;&gt;S: JSON
+  S-&gt;&gt;S: draw cards
+  Note over S: again after ON_SCREEN_EVERY ms, while the tab is open
+</code></pre>
+
+<p>The mod reaches files through <code class="language-plaintext highlighter-rouge">mods/fleet-view/safefs.js</code>.
+It turns the app’s thrown errors into rejected promises, so a path outside the mod’s folders cannot freeze a screen.</p>
+
+<h3 id="installing-the-mod">Installing the mod</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl install ui</code> copies <code class="language-plaintext highlighter-rouge">layouts/</code>, <code class="language-plaintext highlighter-rouge">mods/</code> and <code class="language-plaintext highlighter-rouge">themes/</code> into the Herdr home (<code class="language-plaintext highlighter-rouge">~/.config/herdr-app</code> unless <code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code> says otherwise).
+It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.json</code>, then runs <code class="language-plaintext highlighter-rouge">herdr-app check</code> on each mod.
+<code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> puts a new <code class="language-plaintext highlighter-rouge">fleetctl</code> in place and runs <code class="language-plaintext highlighter-rouge">install ui</code>.</p>
+
+<h2 id="4-fleetctl">4. fleetctl</h2>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl</code> is TypeScript on Bun (decision D1). The entry point is <code class="language-plaintext highlighter-rouge">src/cli.ts</code>.
+<code class="language-plaintext highlighter-rouge">fleetctl --help</code> lists the everyday commands; the other command families are listed as “Frozen”.</p>
+
+<p>A release build is one file with no Bun needed on the machine that runs it.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>File</th>
+      <th>System</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code></td>
+      <td>macOS on Apple silicon</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-x64.exe</code></td>
+      <td>Windows x64</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-linux-x64</code></td>
+      <td>Linux x64</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-24)</code>.
+A run from source prints <code class="language-plaintext highlighter-rouge">0.1.0 (source checkout)</code>.</p>
+
+<pre><code class="language-mermaid">flowchart LR
+  cli[src/cli.ts] --&gt; plan[plan-store.ts]
+  cli --&gt; ledger[ledger.ts]
+  cli --&gt; berth[berth.ts]
+  cli --&gt; dispatch[dispatch.ts]
+  dispatch --&gt; berth
+  dispatch --&gt; brief[brief.ts]
+  dispatch --&gt; adapters[adapters.ts]
+  dispatch --&gt; ledger
+  adapters --&gt; terminal[herdr/terminal.ts]
+  terminal --&gt; client[herdr/client.ts]
+  cli --&gt; watcher[watcher.ts]
+  watcher --&gt; events[herdr/events.ts]
+  events --&gt; client
+  cli --&gt; fleets[fleets.ts - --fleet]
+  fleets --&gt; sector[sector.ts - machine.exec]
+  sector --&gt; client
+</code></pre>
+
+<h2 id="5-the-fleet-home">5. The fleet home</h2>
+
+<p>The fleet home is one folder per machine. It holds what belongs to the whole fleet, not to one repository.</p>
+
+<p>It lives at <code class="language-plaintext highlighter-rouge">&lt;fleet root&gt;/FleetCommand/.fleet/home</code>.
+The fleet root is the folder that holds every repository.
+<code class="language-plaintext highlighter-rouge">fleetctl fleet home</code> prints the path in use.
+The <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> variable overrides it; tests use this.</p>
+
+<p>An older place is still used while it holds a fleet and the new place does not.
+<code class="language-plaintext highlighter-rouge">fleetctl fleet move-home</code> moves a fleet to the new place and deletes nothing.
+The paths for each system are under <a href="#14-on-a-mac">On a Mac</a> and <a href="#15-on-windows-pc">On Windows (PC)</a>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>File or folder</th>
+      <th>What it holds</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">settings.json</code></td>
+      <td>The fleet’s settings, such as <code class="language-plaintext highlighter-rouge">fleet_name</code>, <code class="language-plaintext highlighter-rouge">starfleet_command</code> and <code class="language-plaintext highlighter-rouge">memory_alpha_sector</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleet.name</code></td>
+      <td>The fleet’s name</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">spacedocks.json</code></td>
+      <td>The registry: each commissioned repository’s name and full path</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">secrets.json</code></td>
+      <td>Each secret’s name, kind and owner. Never the value, which stays in the system’s secret store</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mirror/&lt;spacedock&gt;-&lt;hash&gt;/</code></td>
+      <td>A copy of each repository’s charter and ledger (decision D14)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">watcher/</code></td>
+      <td>The watcher’s lock, saved positions and records</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">first-mate/</code></td>
+      <td>The First Mate’s own folder</td>
+    </tr>
+  </tbody>
+</table>
+
+<pre><code class="language-mermaid">flowchart TB
+  home[(fleet home)]
+  home --&gt; settings[settings.json]
+  home --&gt; reg[spacedocks.json]
+  home --&gt; sec[secrets.json - names only]
+  home --&gt; mirror[mirror/name-hash/]
+  mirror --&gt; m1[ops.toml copy]
+  mirror --&gt; m2[events.jsonl copy]
+  home --&gt; w[watcher/]
+  home --&gt; fm[first-mate/]
+  reg -. lists .-&gt; r1[(spacedock A)]
+  reg -. lists .-&gt; r2[(spacedock B)]
+</code></pre>
+
+<p>The mirror means a <code class="language-plaintext highlighter-rouge">git clean</code> that removes <code class="language-plaintext highlighter-rouge">.fleet/</code> loses nothing.
+<code class="language-plaintext highlighter-rouge">fleetctl doctor --fix</code> puts the ledger back from the mirror.</p>
+
+<h2 id="6-a-spacedocks-fleet-folder">6. A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</h2>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl commission [path]</code> turns a git repository into a spacedock.
+It makes <code class="language-plaintext highlighter-rouge">.fleet/</code> at the repository root, adds <code class="language-plaintext highlighter-rouge">/.fleet/</code> to git’s local exclude file, and adds the repository to <code class="language-plaintext highlighter-rouge">spacedocks.json</code>.
+Running it twice changes nothing.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Path</th>
+      <th>What it holds</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code></td>
+      <td>The charter: merge policy, default Ship Class, berth location, model routes</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/ledger/events.jsonl</code></td>
+      <td>The event ledger</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/ledger/plan.json</code></td>
+      <td>The plan store</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/ledger/inbox/&lt;task&gt;/</code></td>
+      <td>Messages to one agent</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/ledger/bugs.json</code></td>
+      <td>The project’s bugs (<code class="language-plaintext highlighter-rouge">fleetctl bug</code>), each linked to its fix Task</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/merge-check/&lt;task&gt;/</code></td>
+      <td>A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code></td>
+      <td>Berths (git worktrees)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/ships/</code></td>
+      <td>Each Ship’s bridge log, <code class="language-plaintext highlighter-rouge">sprint-&lt;id&gt;.toml</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/palace/</code></td>
+      <td>Only a pointer to Memory Alpha</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/status.md</code></td>
+      <td>The last status digest</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl charter check</code> checks the charter. Unknown keys are errors.</p>
+
+<p>Charter keys added on 2026-11-28:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Key</th>
+      <th>What it does</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">[owner_orders] orders</code></td>
+      <td>The owner’s standing orders, one line each. <code class="language-plaintext highlighter-rouge">fleetctl hq</code> writes them as the last section of the First Mate’s <code class="language-plaintext highlighter-rouge">AGENTS.md</code>; a charter that fails the check stops <code class="language-plaintext highlighter-rouge">fleetctl hq</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">[routes] omlx</code>, <code class="language-plaintext highlighter-rouge">antigravity</code>, <code class="language-plaintext highlighter-rouge">perplexity</code></td>
+      <td>May restate the owner’s fixed provider routes: <code class="language-plaintext highlighter-rouge">"opencode"</code>, <code class="language-plaintext highlighter-rouge">"login"</code>, <code class="language-plaintext highlighter-rouge">"chrome"</code>. Any other value is a charter error.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">[verify] check</code></td>
+      <td>Also the check the merge guard runs on the merged tree, when set.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">[merge] policy</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fast-forward</code>, <code class="language-plaintext highlighter-rouge">merge-commit</code>, <code class="language-plaintext highlighter-rouge">squash</code> or <code class="language-plaintext highlighter-rouge">pull-request</code> (refused by <code class="language-plaintext highlighter-rouge">ship merge</code> and <code class="language-plaintext highlighter-rouge">berth merge</code>).</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="7-the-event-ledger">7. The event ledger</h2>
+
+<p>The ledger is the record of what happened. It is one line of JSON per event in <code class="language-plaintext highlighter-rouge">.fleet/ledger/events.jsonl</code>.
+Code: <code class="language-plaintext highlighter-rouge">src/ledger.ts</code>.</p>
+
+<p>Each line has <code class="language-plaintext highlighter-rouge">v</code> (schema version), <code class="language-plaintext highlighter-rouge">id</code>, <code class="language-plaintext highlighter-rouge">ts</code> (time), <code class="language-plaintext highlighter-rouge">kind</code>, and may have <code class="language-plaintext highlighter-rouge">actor</code> and <code class="language-plaintext highlighter-rouge">data</code>.
+Some kinds: <code class="language-plaintext highlighter-rouge">ship.report</code>, <code class="language-plaintext highlighter-rouge">ship.dispatch</code>, <code class="language-plaintext highlighter-rouge">ship.dispatch_failed</code>, <code class="language-plaintext highlighter-rouge">ship.merge</code>.</p>
+
+<ul>
+  <li>Writes take a lock file, so many processes can write at once. A stale lock is cleared.</li>
+  <li>Every line is also written to the mirror in the fleet home, byte for byte.</li>
+  <li>Nothing rewrites old lines. New facts are new lines.</li>
+</ul>
+
+<pre><code class="language-mermaid">sequenceDiagram
+  participant A as agent (fleetctl report)
+  participant L as ledger.ts
+  participant K as lock file
+  participant E as .fleet/ledger/events.jsonl
+  participant M as mirror events.jsonl
+  A-&gt;&gt;L: append ship.report
+  L-&gt;&gt;K: create lock (exclusive)
+  L-&gt;&gt;E: append one line
+  L-&gt;&gt;M: append the same line
+  L-&gt;&gt;K: remove lock
+</code></pre>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl report &lt;state&gt; &lt;line&gt;</code> is how an agent writes to it from its berth.
+The states are <code class="language-plaintext highlighter-rouge">working</code>, <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">paused</code>, <code class="language-plaintext highlighter-rouge">done</code> and <code class="language-plaintext highlighter-rouge">failed</code>.
+A keyed <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">blocked</code> or <code class="language-plaintext highlighter-rouge">paused</code> stays open until <code class="language-plaintext highlighter-rouge">fleetctl report resolved ... --key &lt;slug&gt;</code>.</p>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl status</code> reads the ledger, the plan and the inbox, and answers “where are things?” in one call.
+It starts no core and calls no agent.</p>
+
+<h2 id="8-the-plan-store">8. The plan store</h2>
+
+<p><code class="language-plaintext highlighter-rouge">.fleet/ledger/plan.json</code> holds the build plan. Code: <code class="language-plaintext highlighter-rouge">src/plan-store.ts</code>.</p>
+
+<p>The plan has five levels.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Level key</th>
+      <th>Screen name</th>
+      <th>Id example</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">epic</code></td>
+      <td>Planet</td>
+      <td><code class="language-plaintext highlighter-rouge">P1</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">feature</code></td>
+      <td>Space Station</td>
+      <td><code class="language-plaintext highlighter-rouge">P1.SS2</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">sprint</code></td>
+      <td>Ship</td>
+      <td><code class="language-plaintext highlighter-rouge">P1.SS2.SH1</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">task</code></td>
+      <td>Task</td>
+      <td><code class="language-plaintext highlighter-rouge">P1.SS2.SH1.T23</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">item</code></td>
+      <td>Target</td>
+      <td><code class="language-plaintext highlighter-rouge">P1.SS2.SH1.T23.TG1</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Statuses are <code class="language-plaintext highlighter-rouge">backlog</code>, <code class="language-plaintext highlighter-rouge">todo</code>, <code class="language-plaintext highlighter-rouge">doing</code>, <code class="language-plaintext highlighter-rouge">review</code>, <code class="language-plaintext highlighter-rouge">blocked</code> and <code class="language-plaintext highlighter-rouge">done</code>.</p>
+
+<ul>
+  <li>Every write checks the whole plan first. A bad parent or a loop in <code class="language-plaintext highlighter-rouge">after</code> is refused.</li>
+  <li>Every write takes the ledger’s lock and replaces the file in one step (an atomic rename).</li>
+  <li>A Task becomes <code class="language-plaintext highlighter-rouge">done</code> only with an acceptance from <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>. This rule lives in the one write path, so screens get the same refusal.</li>
+</ul>
+
+<pre><code class="language-mermaid">stateDiagram-v2
+  [*] --&gt; backlog
+  backlog --&gt; todo
+  todo --&gt; doing: dispatch / plan start
+  doing --&gt; review: agent reports done
+  doing --&gt; blocked: plan block
+  blocked --&gt; doing
+  review --&gt; doing: task reject
+  review --&gt; done: task accept
+  done --&gt; doing: reopen (clears acceptance)
+</code></pre>
+
+<p>Commands: <code class="language-plaintext highlighter-rouge">fleetctl plan init|import|export|add|list|show|set|start|done|block</code>, and the Task-only <code class="language-plaintext highlighter-rouge">fleetctl task ...</code> set.</p>
+
+<h2 id="9-berths">9. Berths</h2>
+
+<p>A berth is a git worktree where one Commander works.
+Code: <code class="language-plaintext highlighter-rouge">src/berth.ts</code>. Commands: <code class="language-plaintext highlighter-rouge">fleetctl berth get|return|ls|diff|merge</code>.</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">berth get &lt;task&gt;</code> makes <code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code> on the branch <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code>.</li>
+  <li>With <code class="language-plaintext highlighter-rouge">--ship &lt;id&gt;</code>, the branch starts from <code class="language-plaintext highlighter-rouge">fleet/ship/sprint-&lt;id&gt;</code>; otherwise from the default branch.</li>
+  <li><code class="language-plaintext highlighter-rouge">berth return</code> keeps the branch and frees the folder for reuse. Installed dependencies stay, so the next task starts faster.</li>
+  <li>The charter’s <code class="language-plaintext highlighter-rouge">berth.location</code> can move berths out of the repository.</li>
+  <li>When the repository sits inside another git repository, berths go under <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/berths/</code> so an agent never loads the outer repository’s contract.</li>
+</ul>
+
+<pre><code class="language-mermaid">flowchart LR
+  main[default branch] --&gt;|berth get| br[fleet/cmd/task branch in .fleet/spacedock/cmd-task/]
+  br --&gt;|agent commits| br
+  br --&gt;|report done| review[owner or First Mate reviews: berth diff]
+  review --&gt;|task accept| merge[ship merge / berth merge by merge.policy]
+  merge --&gt; main
+  review --&gt;|task reject| br
+  br --&gt;|berth return| free[free berth, kept for reuse]
+</code></pre>
+
+<p>Merging needs the owner’s acceptance first. <code class="language-plaintext highlighter-rouge">fleetctl ship merge &lt;task&gt;</code> and <code class="language-plaintext highlighter-rouge">fleetctl berth merge &lt;task&gt;</code> follow the charter’s <code class="language-plaintext highlighter-rouge">merge.policy</code>.</p>
+
+<p>Both run the <strong>merge guard</strong> first (<code class="language-plaintext highlighter-rouge">src/merge-guard.ts</code>):</p>
+
+<pre><code class="language-mermaid">flowchart LR
+  a[accepted task] --&gt; b{changes biome.json, tsconfig.json&lt;br/&gt;or package.json scripts&lt;br/&gt;not named by the Task?}
+  b -- yes --&gt; no[refused: nothing was merged]
+  b -- no --&gt; c[build the merge commit in the object database]
+  c --&gt; d[check out that commit in .fleet/merge-check/task]
+  d --&gt; e{verify.check, else the check script, passes?}
+  e -- no --&gt; no
+  e -- yes --&gt; f[move the branch by merge.policy]
+</code></pre>
+
+<p>A refusal writes <code class="language-plaintext highlighter-rouge">ship.merge-refused</code> with the reason. <code class="language-plaintext highlighter-rouge">--skip-check "&lt;the owner's words&gt;"</code> skips both checks, only on the owner’s explicit word, and stores the words as <code class="language-plaintext highlighter-rouge">skip_check</code> on the <code class="language-plaintext highlighter-rouge">ship.merge</code> record.</p>
+
+<p><strong>Never lose work.</strong> Every <code class="language-plaintext highlighter-rouge">fleetctl report</code> from a berth pushes its <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch to <code class="language-plaintext highlighter-rouge">origin</code> (quiet, never prompts, 60-second limit; a failure is a warning, the report still lands). The brief tells every Commander to commit at each working step.</p>
+
+<h2 id="10-dispatch-how-a-commander-starts">10. Dispatch: how a Commander starts</h2>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt;</code> puts an agent on a Task in one command. Code: <code class="language-plaintext highlighter-rouge">src/dispatch.ts</code>.</p>
+
+<pre><code class="language-mermaid">flowchart TD
+  a[read plan and charter] --&gt; b{live terminal with fleet.task=id?}
+  b -- yes --&gt; x[refuse]
+  b -- no --&gt; c[take berth]
+  c --&gt; d[write the brief]
+  d --&gt; e[start the Ship Class in the berth with labels]
+  e --&gt; f[wait until idle, answer trust prompt]
+  f --&gt; g[send the brief as the first message]
+  g --&gt; h[name the Herdr space and tab]
+  h --&gt; i[append ship.dispatch to ledger]
+  e -. fails .-&gt; u[undo: close terminal, return berth, write ship.dispatch_failed]
+</code></pre>
+
+<p>A Ship Class is a harness, such as <code class="language-plaintext highlighter-rouge">claude-code</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">antigravity</code> or <code class="language-plaintext highlighter-rouge">gemini</code>.
+Each class is one plain data entry in <code class="language-plaintext highlighter-rouge">SHIP_CLASSES</code> in <code class="language-plaintext highlighter-rouge">src/adapters.ts</code>.</p>
+
+<p><strong>Provider routes are enforced, not remembered</strong> (<code class="language-plaintext highlighter-rouge">src/provider-routes.ts</code>). oMLX runs only through OpenCode, at its OpenAI-style API <code class="language-plaintext highlighter-rouge">http://127.0.0.1:8000/v1</code> with no real key; Antigravity uses its existing login; Perplexity runs in Chrome; no route offers an API key. <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent launch</code> refuse any class other than <code class="language-plaintext highlighter-rouge">opencode</code> with a local flag (<code class="language-plaintext highlighter-rouge">--local</code>, <code class="language-plaintext highlighter-rouge">--local-server</code>, …) before anything is made, with the error kind <code class="language-plaintext highlighter-rouge">provider_route</code>. <code class="language-plaintext highlighter-rouge">--local</code> alone picks OpenCode.</p>
+
+<h2 id="11-the-watcher">11. The watcher</h2>
+
+<p>The watcher is one background process per machine. Code: <code class="language-plaintext highlighter-rouge">src/watcher.ts</code>.
+Its state is in <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/</code>.</p>
+
+<p>It does four jobs.</p>
+
+<ol>
+  <li>It reads every registered spacedock’s ledger every 500 ms, from a saved position.</li>
+  <li>It subscribes to herdr-core events and saves them.</li>
+  <li>It wakes the First Mate when a report needs action (<code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">done</code>, <code class="language-plaintext highlighter-rouge">failed</code>), and runs health checks.</li>
+  <li>Every 5 minutes it pushes each local <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from <code class="language-plaintext highlighter-rouge">origin</code>, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git’s remote-tracking refs say what origin has.</li>
+</ol>
+
+<pre><code class="language-mermaid">flowchart LR
+  subgraph inputs
+    l1[(spacedock A ledger)]
+    l2[(spacedock B ledger)]
+    ev[herdr-core events]
+  end
+  w[watcher]
+  l1 --&gt; w
+  l2 --&gt; w
+  ev --&gt; w
+  w --&gt; rec[(watcher/records.jsonl)]
+  w --&gt; pos[(watcher/position.json)]
+  w --&gt; ce[(watcher/core-events.jsonl)]
+  w --&gt; q[wake queue]
+  q --&gt; fm[First Mate terminal]
+</code></pre>
+
+<ul>
+  <li>Only one watcher runs. <code class="language-plaintext highlighter-rouge">watch.pid</code> is the lock; its heartbeat is touched every 2 seconds. A lock older than 30 seconds is free.</li>
+  <li>A stop at any moment loses no record.</li>
+  <li>With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.</li>
+</ul>
+
+<p>Commands: <code class="language-plaintext highlighter-rouge">fleetctl watch --terminal</code>, <code class="language-plaintext highlighter-rouge">watch --background</code>, <code class="language-plaintext highlighter-rouge">watch status</code>, <code class="language-plaintext highlighter-rouge">watch stop</code>, <code class="language-plaintext highlighter-rouge">watch restart</code>.
+<code class="language-plaintext highlighter-rouge">fleetctl hq</code> starts the First Mate and makes sure one watcher runs.</p>
+
+<h2 id="12-the-chain-of-command-d18">12. The chain of command (D18)</h2>
+
+<p>Decision D18 sets one chain of command. Each rank reports one link up.
+Each rank is given only its own scope, so context stays small.
+<code class="language-plaintext highlighter-rouge">fleetctl chain</code> prints the table; <code class="language-plaintext highlighter-rouge">fleetctl chain &lt;item&gt;</code> prints who commands one item.
+The table is <code class="language-plaintext highlighter-rouge">src/chain.ts</code>.</p>
+
+<pre><code class="language-mermaid">flowchart TB
+  FA[Fleet Admiral - the owner] --&gt; O[Orchestrator - one]
+  O --&gt; FM1[First Mate - Mac fleet]
+  O --&gt; FM2[First Mate - PC fleet]
+  FM1 --&gt; AD[Admiral - one per Planet]
+  AD --&gt; CA[Captain - one per Ship]
+  CA --&gt; CO[Commander - one per Task]
+  CO --&gt; FI[Fighter - one per Target, on request]
+</code></pre>
+
+<table>
+  <thead>
+    <tr>
+      <th>Rank</th>
+      <th>Holds</th>
+      <th>Start it</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Orchestrator</td>
+      <td>What the owner says, and one status line per fleet</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl orchestrator start</code></td>
+    </tr>
+    <tr>
+      <td>First Mate</td>
+      <td>Its own fleet</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl hq</code></td>
+    </tr>
+    <tr>
+      <td>Admiral</td>
+      <td>The Planet’s brief; Ships by title and status</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl admiral start &lt;planet&gt;</code></td>
+    </tr>
+    <tr>
+      <td>Captain</td>
+      <td>Its Ship and the Ship’s Tasks</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl captain start &lt;ship&gt;</code></td>
+    </tr>
+    <tr>
+      <td>Commander</td>
+      <td>One Task and its Targets</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt;</code></td>
+    </tr>
+    <tr>
+      <td>Fighter</td>
+      <td>One Target</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl fighter launch --target &lt;id&gt;</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Messages go up and down the chain.</p>
+
+<pre><code class="language-mermaid">sequenceDiagram
+  participant O as Orchestrator
+  participant F as First Mate
+  participant A as Admiral
+  participant C as Captain
+  participant M as Commander
+  O-&gt;&gt;F: fleetctl orchestrator order FLEET LINE
+  F-&gt;&gt;M: fleetctl inbox send TASK LINE
+  M-&gt;&gt;M: work in berth
+  M-&gt;&gt;F: fleetctl report done LINE (ledger, watcher wakes)
+  C-&gt;&gt;A: fleetctl captain send SHIP LINE --to admiral
+  A-&gt;&gt;F: fleetctl admiral send PLANET LINE --to first-mate
+  F-&gt;&gt;O: fleetctl orchestrator report LINE
+</code></pre>
+
+<p>The Orchestrator runs on whichever machine starts it first. A second start elsewhere is refused while it runs.
+The Vice Admiral is no longer a rank. Its watcher checks stay as checks.</p>
+
+<h2 id="13-two-machines-over-ssh">13. Two machines over ssh</h2>
+
+<p>Each machine runs its own fleet: its own fleet home, spacedocks, ledgers, watcher and First Mate.
+One fleet commands another through herdr-core, which reaches the other machine over ssh.
+FleetCommand keeps no machine list of its own. herdr-core’s machines are the only list.</p>
+
+<pre><code class="language-mermaid">flowchart LR
+  subgraph mac[Mac fleet]
+    fc1[fleetctl --fleet pc ...]
+    core1[herdr-core]
+  end
+  subgraph pc[PC fleet]
+    core2[herdr-core]
+    fc2[fleetctl]
+    led2[(PC spacedocks)]
+  end
+  fc1 --&gt; core1
+  core1 -- ssh, machine.exec --&gt; core2
+  core2 --&gt; fc2
+  fc2 --&gt; led2
+  fc2 -- stdout, stderr, exit code --&gt; core1
+</code></pre>
+
+<ol>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sector import</code> reads <code class="language-plaintext highlighter-rouge">~/.ssh/config</code> and adds each host to herdr-core as a machine. <code class="language-plaintext highlighter-rouge">--dry-run</code> only lists.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> lists the machines herdr-core knows.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and every machine whose own <code class="language-plaintext highlighter-rouge">fleetctl --version</code> answers. A machine with another version is shown as incompatible and is not commanded.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> runs the command with that machine’s own <code class="language-plaintext highlighter-rouge">fleetctl</code>. Add <code class="language-plaintext highlighter-rouge">--fleet-cwd &lt;path&gt;</code> when the command needs a folder there. The output and exit code come back unchanged.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl exec --on &lt;machine&gt; -- &lt;program&gt;</code> runs any program there without a terminal.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl wait [--sector all|&lt;name&gt;]</code> waits until a report, a Task’s state or the count of unmerged branches changes on this machine or the others. Each machine’s look comes from its own <code class="language-plaintext highlighter-rouge">fleetctl wait --snapshot</code> over <code class="language-plaintext highlighter-rouge">machine.exec</code>. It changes nothing; <code class="language-plaintext highlighter-rouge">--timeout</code> with no change exits 124.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sync [--on &lt;machine&gt;]</code> fetches the other machine’s <code class="language-plaintext highlighter-rouge">main</code> over ssh (through the Sector’s ssh config <code class="language-plaintext highlighter-rouge">Host</code>, batch mode) and origin’s, fast-forwards this <code class="language-plaintext highlighter-rouge">main</code> to whichever holds the other two, pushes origin, fast-forwards the other machine, then runs <code class="language-plaintext highlighter-rouge">bun run upgrade</code> on both. It stops before changing anything when the three have moved apart.</li>
+</ol>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl topology</code> shows every fleet in one tree, each starting with its own First Mate.
+FleetView’s left rail shows both fleets the same way: “This fleet” is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
+A spacedock that both machines hold is marked “also on This fleet”.</p>
+
+<p><img src="img/mac-two-fleets-rail.png" alt="The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's" /></p>
+
+<h2 id="14-on-a-mac">14. On a Mac</h2>
+
+<ul>
+  <li>Fleet home: <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/FleetCommand/.fleet/home</code>. The old place, still used while it holds the fleet, is <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand</code>.</li>
+  <li>The fleet root is looked for in <code class="language-plaintext highlighter-rouge">$FLEET_ROOT</code>, then <code class="language-plaintext highlighter-rouge">~/Documents/GitHub</code>.</li>
+  <li>herdr-app is found at <code class="language-plaintext highlighter-rouge">~/.local/bin/herdr-app</code>, <code class="language-plaintext highlighter-rouge">~/Applications/Herdr.app/Contents/MacOS/Herdr</code>, <code class="language-plaintext highlighter-rouge">/Applications/Herdr.app/Contents/MacOS/Herdr</code> or <code class="language-plaintext highlighter-rouge">/Applications/herdr-app.app/Contents/MacOS/herdr-app</code>.</li>
+  <li>The release build is <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code>.</li>
+  <li>herdr-core’s socket path must stay under 104 bytes. Tests that start their own core keep its state folder under <code class="language-plaintext highlighter-rouge">/tmp</code> for this reason.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl watch stop</code> sends a signal, and the watcher shuts down cleanly.</li>
+</ul>
+
+<h2 id="15-on-windows-pc">15. On Windows (PC)</h2>
+
+<p>This is the Fleet topology panel on the PC, with real data.
+“This fleet” is the PC, with its own First Mate; the Mac’s fleet is listed under it with its own First Mate and Commanders (decision D18).</p>
+
+<p><img src="img/pc-topology.png" alt="The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders" /></p>
+
+<h3 id="paths-on-the-pc">Paths on the PC</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>What</th>
+      <th>Windows path</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Fleet root</td>
+      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github</code></td>
+    </tr>
+    <tr>
+      <td>Fleet home</td>
+      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\home</code></td>
+    </tr>
+    <tr>
+      <td>First Mate folder</td>
+      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\home\first-mate</code></td>
+    </tr>
+    <tr>
+      <td>Berths</td>
+      <td><code class="language-plaintext highlighter-rouge">W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code></td>
+    </tr>
+    <tr>
+      <td>Old fleet home (before task P8.SS1.SH1.T43)</td>
+      <td><code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\FleetCommand</code>, still used while it holds the fleet</td>
+    </tr>
+    <tr>
+      <td>Old work folder</td>
+      <td><code class="language-plaintext highlighter-rouge">C:\fc-work</code>, copied by <code class="language-plaintext highlighter-rouge">fleetctl fleet move-home</code> to <code class="language-plaintext highlighter-rouge">&lt;FleetCommand&gt;\.fleet\fc-work</code></td>
+    </tr>
+    <tr>
+      <td>Herdr home</td>
+      <td><code class="language-plaintext highlighter-rouge">%USERPROFILE%\.config\herdr-app</code> (<code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code> overrides)</td>
+    </tr>
+    <tr>
+      <td>herdr-app</td>
+      <td><code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code>, else <code class="language-plaintext highlighter-rouge">~\.local\bin\herdr-app.exe</code> (<code class="language-plaintext highlighter-rouge">HERDR_APP_PATH</code> overrides)</td>
+    </tr>
+    <tr>
+      <td>herdr-core</td>
+      <td><code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\herdr-core\hc.exe</code></td>
+    </tr>
+    <tr>
+      <td>Installed <code class="language-plaintext highlighter-rouge">fleetctl</code></td>
+      <td>Where the upgrade placed it; on the owner’s PC, <code class="language-plaintext highlighter-rouge">%USERPROFILE%\bin\fleetctl.exe</code></td>
+    </tr>
+    <tr>
+      <td>Insignia backups</td>
+      <td><code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;\insignia\backups\</code></td>
+    </tr>
+    <tr>
+      <td>askpass helper for <code class="language-plaintext highlighter-rouge">fleetctl git</code> and <code class="language-plaintext highlighter-rouge">run</code></td>
+      <td><code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;\tmp\</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The fleet root is looked for in <code class="language-plaintext highlighter-rouge">$FLEET_ROOT</code>, then <code class="language-plaintext highlighter-rouge">W:\Code\Github</code>.
+The release build is <code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-x64.exe</code>.</p>
+
+<h3 id="the-secret-store-on-the-pc">The secret store on the PC</h3>
+
+<p>Secret values are kept in Windows Credential Manager. One value can be at most 2560 bytes, Credential Manager’s limit.
+<code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;\secrets.json</code> records only each secret’s name, kind, owner and sharing, never the value.
+<code class="language-plaintext highlighter-rouge">fleetctl secret set &lt;name&gt; -</code> reads the value from standard input, so it never appears on a command line.</p>
+
+<h3 id="processes-on-the-pc">Processes on the PC</h3>
+
+<ul>
+  <li>Programs start from argument lists, never a shell string. Helper windows start hidden, so no console window flashes up.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> renames the running <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> to <code class="language-plaintext highlighter-rouge">fleetctl.exe.old</code> first, because a running program cannot be overwritten. If that <code class="language-plaintext highlighter-rouge">.old</code> file is still in use, the old copy gets a dated name (<code class="language-plaintext highlighter-rouge">.old-&lt;time&gt;</code>).</li>
+  <li>Only <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> changes the user <code class="language-plaintext highlighter-rouge">PATH</code>, and only when the installed folder is missing from it.</li>
+  <li>Before a step opens a window or takes a screenshot, FleetCommand waits for the owner to be idle. On Windows it reads <code class="language-plaintext highlighter-rouge">GetLastInputInfo</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl watch stop</code> ends the watcher outright, because no signal handler runs. The next start sees the dead process and takes the lock.</li>
+  <li>Removing a berth that holds dependencies can fail with “Filename too long”. FleetCommand then deletes the folder with long-path names and prunes git’s record.</li>
+  <li>A Ship Class that takes its brief as an argument is started through the program its npm shim runs, because a <code class="language-plaintext highlighter-rouge">.cmd</code> file cannot take an argument with a line break.
+    <h3 id="codex-on-the-pc">Codex on the PC</h3>
+  </li>
+</ul>
+
+<p>Codex no longer runs on the local route: dispatch refuses <code class="language-plaintext highlighter-rouge">--class codex</code> with a local flag (see <a href="#10-dispatch-how-a-commander-starts">Dispatch</a>). These notes hold for the Codex local route as it was built, and for hosted Codex on the PC.</p>
+
+<ul>
+  <li>The local route passed <code class="language-plaintext highlighter-rouge">-c windows.sandbox="unelevated"</code> to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.</li>
+  <li>Codex 0.172’s unelevated sandbox still could not start any process on the PC (“CreateProcessAsUserW failed: 5”), and it asked a person to approve every command. So the route also passes <code class="language-plaintext highlighter-rouge">--dangerously-bypass-approvals-and-sandbox</code>. The berth, not Codex’s sandbox, is the boundary.</li>
+  <li>Codex showed a long first brief as “[Pasted Content N chars]” and left it unsent. When a first message starts no turn, the adapter sends one more Enter.</li>
+  <li>The route passes <code class="language-plaintext highlighter-rouge">features.shell_snapshot=false</code>, so Codex does not write its environment into <code class="language-plaintext highlighter-rouge">shell_snapshots/</code>.</li>
+</ul>
+
+<h3 id="reaching-the-mac-from-the-pc">Reaching the Mac from the PC</h3>
+
+<p>herdr-core reaches the Mac by its <code class="language-plaintext highlighter-rouge">.local</code> network name. That name often fails to resolve from Windows, and ssh exits with code 255.
+So, for its tunnel, the local route uses the Mac’s own host name when the PC’s ssh config names a host for it.
+The ssh settings are in the <a href="../instructions/README.md">Instructions manual</a>.</p>
+
+<h2 id="16-assimilations-bugs-and-the-failure-log">16. Assimilations, Bugs and the failure log</h2>
+
+<h3 id="assimilations">Assimilations</h3>
+
+<p>An Assimilation is held in the target project’s plan as a Planet with three Ships (<code class="language-plaintext highlighter-rouge">src/assimilation.ts</code>, <code class="language-plaintext highlighter-rouge">src/assimilation-cli.ts</code>):</p>
+
+<pre><code class="language-mermaid">flowchart TD
+  P[Planet: the Assimilation] --&gt; S1[Ship 1: one Scan per Species]
+  P --&gt; S2[Ship 2: grilling, spec, tickets]
+  P --&gt; S3[Ship 3: the build]
+  S1 --&gt;|findings-species.md| S2
+  S2 --&gt;|tickets| S3
+  S3 -. waits for the owner's Build .-&gt; S3
+</code></pre>
+
+<ul>
+  <li>A Scan is a REA Task (<code class="language-plaintext highlighter-rouge">--kind rea</code>) that studies one Species and writes <code class="language-plaintext highlighter-rouge">docs/assimilations/&lt;assimilation&gt;/findings-&lt;species&gt;.md</code>, changing nothing.</li>
+  <li>Each grilling round is a held decision, answered with <code class="language-plaintext highlighter-rouge">fleetctl answer &lt;hold&gt; --words "&lt;one numbered line per question&gt;"</code>. The Decisions page and the Assimilation’s Grilling tab show the same holds.</li>
+  <li>A Scan the model declines or fails pauses only itself; <code class="language-plaintext highlighter-rouge">fleetctl assimilation scan-choice &lt;id&gt; &lt;species&gt; continue|retry|drop</code> decides it.</li>
+  <li>FleetCommand adds no filter, warning or confirmation step anywhere on this path (ADR <code class="language-plaintext highlighter-rouge">docs/adr/0001-no-rails-on-rea-tasks.md</code>). The build Ship’s branches go through the normal merge guard.</li>
+  <li>FleetView’s Assimilations view reads <code class="language-plaintext highlighter-rouge">fleetctl assimilation list|show --json</code> on each machine (<code class="language-plaintext highlighter-rouge">mods/fleet-view/assimilationmodel.js</code> holds the contract). On the Agent map’s REA area each Assimilation is a Borg cube and each Species a Borg sphere.</li>
+</ul>
+
+<table>
+  <thead>
+    <tr>
+      <th>Command</th>
+      <th>What it does</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation new --species &lt;path&gt;@&lt;sector&gt; [...] --understand &lt;text&gt; [--outcome &lt;text&gt;] (--project &lt;name&gt; \| --new-project &lt;name&gt;)</code></td>
+      <td>Start one</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation list</code>, <code class="language-plaintext highlighter-rouge">show &lt;id&gt;</code></td>
+      <td>Read them (<code class="language-plaintext highlighter-rouge">--json</code> for the screens)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation scan-choice &lt;id&gt; &lt;species&gt; continue\|retry\|drop [--model &lt;m&gt;]</code></td>
+      <td>Decide a paused Scan</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation build &lt;id&gt;</code>, <code class="language-plaintext highlighter-rouge">stop &lt;id&gt;</code></td>
+      <td>Start the build Ship, or stop</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="bugs">Bugs</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl bug add</code> (<code class="language-plaintext highlighter-rouge">src/bugs.ts</code>) records a bug (<code class="language-plaintext highlighter-rouge">B1</code>, <code class="language-plaintext highlighter-rouge">B2</code>, …) in <code class="language-plaintext highlighter-rouge">&lt;project&gt;/.fleet/ledger/bugs.json</code> and, in the same plan write, adds its fix Task (<code class="language-plaintext highlighter-rouge">Fix bug &lt;id&gt;: &lt;title&gt;</code>) to the project’s standing Bugs Ship, under an epic and feature named Bugs made on first use. The severity sets the Task’s priority (critical is urgent). A bug’s state is read from its Task every time: open while it waits, fixing while worked or in review, closed once done. <code class="language-plaintext highlighter-rouge">fleetctl bug list|show</code> read them; the Bugs view runs them on each machine.</p>
+
+<h3 id="the-failure-log">The failure log</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl waste</code> (<code class="language-plaintext highlighter-rouge">src/waste.ts</code>) sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log, outside code blocks, and lists each failure (a heading inside a <code class="language-plaintext highlighter-rouge"># Part</code> of the log). The file is the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code>; unset, Windows uses <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code> and other systems have none. The Dashboard’s Dollars wasted tile checks the file’s size and time every 3 seconds (a file stat, no program start) and runs <code class="language-plaintext highlighter-rouge">fleetctl waste --json</code> again only when they change, else every 5 minutes.</p>
+
+<h3 id="on-a-mac">On a Mac</h3>
+
+<ul>
+  <li>With no <code class="language-plaintext highlighter-rouge">failure_log</code> setting, <code class="language-plaintext highlighter-rouge">fleetctl waste</code> says <code class="language-plaintext highlighter-rouge">no failure log on this machine</code> and exits 0.</li>
+</ul>
+
+<h3 id="on-windows-pc">On Windows (PC)</h3>
+
+<ul>
+  <li>With no <code class="language-plaintext highlighter-rouge">failure_log</code> setting, the log is <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+</ul>
+
+<h2 id="index">Index</h2>
+
+<ul>
+  <li>acceptance: <a href="#8-the-plan-store">The plan store</a></li>
+  <li>Admiral: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li>agent ls: <a href="#terminals-and-labels">Terminals and labels</a></li>
+  <li>berth: <a href="#9-berths">Berths</a></li>
+  <li>Board tab: <a href="#where-the-screens-get-their-data">Where the screens get their data</a></li>
+  <li>Codex on Windows: <a href="#codex-on-the-pc">Codex on the PC</a></li>
+  <li>Assimilation: <a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
+  <li>Bug: <a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
+  <li>Credential Manager: <a href="#the-secret-store-on-the-pc">The secret store on the PC</a></li>
+  <li>Captain: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li>chain of command: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li>charter (<code class="language-plaintext highlighter-rouge">ops.toml</code>): <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li>Commander: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
+  <li>commission: <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li>dispatch: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
+  <li>event subscription: <a href="#event-subscription">Event subscription</a></li>
+  <li>failure log, <code class="language-plaintext highlighter-rouge">fleetctl waste</code>: <a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
+  <li>Fighter: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li>First Mate: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li>fleet home: <a href="#5-the-fleet-home">The fleet home</a></li>
+  <li><code class="language-plaintext highlighter-rouge">--fleet</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li>FleetView mod: <a href="#3-herdr-app-and-the-fleetview-mod">herdr-app and the FleetView mod</a></li>
+  <li><code class="language-plaintext highlighter-rouge">FLEET_HOME</code>: <a href="#5-the-fleet-home">The fleet home</a></li>
+  <li>fleetctl: <a href="#4-fleetctl">fleetctl</a></li>
+  <li>herdr-app: <a href="#3-herdr-app-and-the-fleetview-mod">herdr-app and the FleetView mod</a></li>
+  <li>herdr-core (<code class="language-plaintext highlighter-rouge">hc</code>): <a href="#2-herdr-core">herdr-core</a></li>
+  <li>install ui: <a href="#installing-the-mod">Installing the mod</a></li>
+  <li>JSON-RPC: <a href="#how-fleetctl-talks-to-herdr-core">How fleetctl talks to herdr-core</a></li>
+  <li>labels: <a href="#terminals-and-labels">Terminals and labels</a></li>
+  <li>ledger: <a href="#7-the-event-ledger">The event ledger</a></li>
+  <li>Mac paths: <a href="#14-on-a-mac">On a Mac</a></li>
+  <li>merge guard: <a href="#9-berths">Berths</a></li>
+  <li>merge policy: <a href="#9-berths">Berths</a></li>
+  <li>never lose work: <a href="#9-berths">Berths</a>, <a href="#11-the-watcher">The watcher</a></li>
+  <li>mirror: <a href="#5-the-fleet-home">The fleet home</a></li>
+  <li>owner_orders: <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li>Orchestrator: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li>PC paths: <a href="#15-on-windows-pc">On Windows (PC)</a></li>
+  <li><code class="language-plaintext highlighter-rouge">.local</code> name: <a href="#reaching-the-mac-from-the-pc">Reaching the Mac from the PC</a></li>
+  <li>provider routes: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
+  <li>plan store: <a href="#8-the-plan-store">The plan store</a></li>
+  <li>report: <a href="#7-the-event-ledger">The event ledger</a></li>
+  <li>safefs: <a href="#where-the-screens-get-their-data">Where the screens get their data</a></li>
+  <li>sector: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li>Ship Class: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
+  <li>spacedock: <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li>spacedocks.json: <a href="#5-the-fleet-home">The fleet home</a></li>
+  <li>ssh: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sync</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li>status digest: <a href="#7-the-event-ledger">The event ledger</a></li>
+  <li>topology: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li>upgrade: <a href="#installing-the-mod">Installing the mod</a></li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl wait</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li>watcher: <a href="#11-the-watcher">The watcher</a></li>
+  <li>worktree: <a href="#9-berths">Berths</a></li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

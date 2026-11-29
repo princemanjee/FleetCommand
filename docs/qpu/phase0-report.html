@@ -1,0 +1,746 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QPU Phase 0 report · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/qpu/phase0-report.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">QPU Phase 0 report</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="qpu-phase-0-report">QPU Phase 0 report</h1>
+
+<p>Task P8.SS1.SH1.T79, written 2026-11-29. Scope: discovery only, no code changed in any repo. Handoff: <a href="FleetCommand%20Handoff%20QPU-Derived%20Improvements.md">FleetCommand Handoff QPU-Derived Improvements.md</a>.</p>
+
+<p>Sample window for every traffic number below: 2026-11-22 00:00 to 2026-11-29 (local time, the day of writing included). Every number was measured on this run unless it is labelled an estimate.</p>
+
+<p>Owner decisions this report follows (2026-11-29): Workstream A is OmniRoute, not a layer inside FleetCommand. MemPalace work (B and C) happens in the owner’s fork on local branches, never pushed upstream.</p>
+
+<h2 id="summary">Summary</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Item</th>
+      <th>Finding</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>P0.1</td>
+      <td>FleetCommand (TypeScript on Bun, plain <code class="language-plaintext highlighter-rouge">fetch</code>, no SDK) makes one kind of production model call, the decision-option suggester. It goes straight to a provider (oMLX first), not through OmniRoute.</td>
+    </tr>
+    <tr>
+      <td>P0.2</td>
+      <td>OmniRoute served 0 real requests in the window (320 rows, all its own health probes, 0 tokens). The fleet’s real spend is Claude Code sessions whose calls never reached OmniRoute: 11,347 requests, 2.33 billion tokens, 98.2% of them cache reads. FleetCommand’s own suggester made 4 calls.</td>
+    </tr>
+    <tr>
+      <td>P0.3</td>
+      <td>Not measurable at OmniRoute (no prompt bodies stored, no traffic). On Claude Code user turns: 26.1% exact repeats, but 152 of the 190 repeats are one automated nudge; human-typed repeats are 38 of 575 (6.6%).</td>
+    </tr>
+    <tr>
+      <td>P0.4</td>
+      <td>14 of 727 user turns (1.9%) are trivial by the rule below.</td>
+    </tr>
+    <tr>
+      <td>P0.5</td>
+      <td>OmniRoute v3.8.54 already has an exact cache (on), a semantic cache (off), prompt compression (off), in-flight dedup and 20+ routing strategies (no combos configured).</td>
+    </tr>
+    <tr>
+      <td>P0.6</td>
+      <td>MemPalace 3.12.0, editable install from the fork, chroma backend, <code class="language-plaintext highlighter-rouge">all-MiniLM-L6-v2</code> on CPU. Normal search is vector plus BM25 hybrid (0.6 / 0.4). “Hybrid v4” and LLM rerank exist only in the benchmark scripts.</td>
+    </tr>
+    <tr>
+      <td>P0.7</td>
+      <td>The knowledge graph holds 0 triples and 0 entities. No automatic extraction runs; one unused plugin point exists for it.</td>
+    </tr>
+    <tr>
+      <td>P0.8</td>
+      <td>Short of the 50 asked for: 2,506 transcripts hold only 6 real palace searches (all issued by agents, 3 at the owner’s request). Draft set of 8 rows with content-confirmed drawer IDs: <a href="p0.8-test-set.md">p0.8-test-set.md</a>. How to reach 50 is with the First Mate. Baseline not run, by instruction.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="p01-fleetcommand-call-map">P0.1 FleetCommand call map</h2>
+
+<p>Language: TypeScript, run by Bun. Client: the built-in <code class="language-plaintext highlighter-rouge">fetch</code>, OpenAI-compatible <code class="language-plaintext highlighter-rouge">/chat/completions</code> bodies. No model SDK is used anywhere in <code class="language-plaintext highlighter-rouge">src/</code>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Call site</th>
+      <th>What it is</th>
+      <th>Model</th>
+      <th>Through OmniRoute?</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">src/decision-options.ts</code> <code class="language-plaintext highlighter-rouge">ask()</code> (called by <code class="language-plaintext highlighter-rouge">suggestOptions</code>, <code class="language-plaintext highlighter-rouge">ensureOptions</code>, wrapped by <code class="language-plaintext highlighter-rouge">src/decision-suggest-cache.ts</code>)</td>
+      <td>Suggests 2 to 4 options for a decision that has fewer than two. <code class="language-plaintext highlighter-rouge">max_tokens</code> 4000.</td>
+      <td>The first model the provider lists at call time. Providers are tried in order: the free oMLX route first, then each other configured provider.</td>
+      <td>No. It calls each provider’s own base URL (<code class="language-plaintext highlighter-rouge">reachProvider</code>), with an SSH tunnel when the provider is on another Sector.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">src/providers.ts</code> <code class="language-plaintext highlighter-rouge">completeThroughGateway()</code> (from <code class="language-plaintext highlighter-rouge">fleetctl route provider complete</code>)</td>
+      <td>Operator test call: “Reply with the single word: ready”, <code class="language-plaintext highlighter-rouge">max_tokens</code> 32.</td>
+      <td><code class="language-plaintext highlighter-rouge">&lt;provider&gt;/&lt;model&gt;</code> given or first listed.</td>
+      <td>Yes, by design: it posts to the gateway URL. Manual only.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">src/dev-gate4.ts</code></td>
+      <td>Test harness for dev gate 4 (stand-in harness posts to <code class="language-plaintext highlighter-rouge">ANTHROPIC_BASE_URL/v1/messages</code>; a fake provider).</td>
+      <td>Test fixtures.</td>
+      <td>Test only, not production traffic.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Everything else that spends tokens is the agents themselves (Claude Code, Codex) that FleetCommand launches. Their model traffic is made by the agent harness, not by FleetCommand code. FleetCommand can route a launched agent through OmniRoute (<code class="language-plaintext highlighter-rouge">src/route.ts</code>, default gateway <code class="language-plaintext highlighter-rouge">http://127.0.0.1:20128</code>), but in the window no worker was routed (P0.2).</p>
+
+<p>The suggester already has a cache: <code class="language-plaintext highlighter-rouge">src/decision-suggest-cache.ts</code> keeps answers in <code class="language-plaintext highlighter-rouge">decision-suggestions.json</code> in the fleet home, so a screen refresh never asks again.</p>
+
+<h2 id="p02-spend-profile">P0.2 Spend profile</h2>
+
+<h3 id="omniroute-mac-port-20128">OmniRoute (Mac, port 20128)</h3>
+
+<p>Read from a copy of <code class="language-plaintext highlighter-rouge">~/.omniroute/storage.sqlite</code> (table <code class="language-plaintext highlighter-rouge">call_logs</code>) taken to <code class="language-plaintext highlighter-rouge">/tmp</code> on the Mac; SELECT only; the copy was deleted afterwards.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Group</th>
+      <th>Requests</th>
+      <th>Tokens</th>
+      <th>Cost</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Health probes to ollama-local (200)</td>
+      <td>164</td>
+      <td>0</td>
+      <td>none recorded</td>
+    </tr>
+    <tr>
+      <td>Health probes to oMLX (200)</td>
+      <td>145</td>
+      <td>0</td>
+      <td>none recorded</td>
+    </tr>
+    <tr>
+      <td>Health probes to oMLX (401)</td>
+      <td>11</td>
+      <td>0</td>
+      <td>none recorded</td>
+    </tr>
+    <tr>
+      <td>Total</td>
+      <td>320</td>
+      <td>0</td>
+      <td>0</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>All 320 rows are OmniRoute’s own <code class="language-plaintext highlighter-rouge">/api/providers/test</code> probes (model <code class="language-plaintext highlighter-rouge">connection-test</code>), about two per hour, with no key name, session tag or combo. The only real requests ever logged are 4 smoke tests on 2026-11-13, outside the window. The one current API key (<code class="language-plaintext highlighter-rouge">lan-clients</code>) has never been used. So there is no per-worker or per-route spend at OmniRoute to rank.</p>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl spend --period 7d</code> could not read the gateway either: the local gateway on this PC is not running, and the Mac’s answers 401 because no <code class="language-plaintext highlighter-rouge">starfleet-admin</code> secret is saved. Nothing was changed to get past that.</p>
+
+<p>Request logging at OmniRoute:</p>
+
+<ul>
+  <li>On, metadata only: every request writes a <code class="language-plaintext highlighter-rouge">call_logs</code> row (model, provider, tokens, key, combo, session tag), plus <code class="language-plaintext highlighter-rouge">usage_history</code> and <code class="language-plaintext highlighter-rouge">~/.omniroute/logs/application/app.log</code>. Retention 7 days (default in <code class="language-plaintext highlighter-rouge">src/lib/logEnv.ts</code>).</li>
+  <li>Off, prompt and response bodies: <code class="language-plaintext highlighter-rouge">request_detail_logs</code> has 0 rows and <code class="language-plaintext highlighter-rouge">has_request_body</code> is 0 on every row. The stored setting <code class="language-plaintext highlighter-rouge">call_log_pipeline_enabled</code> (namespace <code class="language-plaintext highlighter-rouge">settings</code>, table <code class="language-plaintext highlighter-rouge">key_value</code>) is <code class="language-plaintext highlighter-rouge">0</code>.</li>
+  <li>To enable (not done): set <code class="language-plaintext highlighter-rouge">ENABLE_REQUEST_LOGS=true</code> in OmniRoute’s environment, which overrides the stored value (<code class="language-plaintext highlighter-rouge">src/lib/logEnv.ts</code>, <code class="language-plaintext highlighter-rouge">resolveCallLogPipelineEnabled</code>), or use the detailed-logs toggle in the dashboard. Without bodies, P0.3 and P0.4 cannot be measured at the gateway.</li>
+</ul>
+
+<h3 id="the-fleets-real-spend-agent-session-logs">The fleet’s real spend: agent session logs</h3>
+
+<p>Source: the Claude Code and Codex session logs, read the way <code class="language-plaintext highlighter-rouge">fleetctl usage</code> reads them, plus a per-project tally of the Claude Code logs (176 log files, assistant messages deduped by message and request ID).</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Measure</th>
+      <th>Value</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Requests (assistant messages)</td>
+      <td>11,347</td>
+    </tr>
+    <tr>
+      <td>Tokens, all kinds</td>
+      <td>2,328,238,905 (per-project tally); <code class="language-plaintext highlighter-rouge">fleetctl usage</code> gives 2,349,012,857 for the same days</td>
+    </tr>
+    <tr>
+      <td>Cache reads</td>
+      <td>2,287,328,205 (98.2% of the tally, the same share as <code class="language-plaintext highlighter-rouge">fleetctl usage</code>)</td>
+    </tr>
+    <tr>
+      <td>Cache writes</td>
+      <td>34,659,269</td>
+    </tr>
+    <tr>
+      <td>Output</td>
+      <td>6,227,972</td>
+    </tr>
+    <tr>
+      <td>Uncached input</td>
+      <td>23,459</td>
+    </tr>
+    <tr>
+      <td>Cost</td>
+      <td>$4,053.57, an estimate from <code class="language-plaintext highlighter-rouge">fleetctl usage</code>’s list-price table, not a bill</td>
+    </tr>
+    <tr>
+      <td>Codex</td>
+      <td>29,494 tokens on one day (2026-11-27), local model, $0</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>By model (Claude Code):</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Model</th>
+      <th>Requests</th>
+      <th>Tokens</th>
+      <th>Share</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>claude-opus-5-5</td>
+      <td>9,240</td>
+      <td>2,028,897,254</td>
+      <td>87.1%</td>
+    </tr>
+    <tr>
+      <td>claude-sonnet-5-5</td>
+      <td>1,789</td>
+      <td>235,792,550</td>
+      <td>10.1%</td>
+    </tr>
+    <tr>
+      <td>claude-fable-5-2</td>
+      <td>256</td>
+      <td>58,951,104</td>
+      <td>2.5%</td>
+    </tr>
+    <tr>
+      <td>claude-haiku-5-5</td>
+      <td>56</td>
+      <td>4,597,997</td>
+      <td>0.2%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>By worker (project folder, top 10 of 111):</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Worker</th>
+      <th>Requests</th>
+      <th>Tokens</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>firstmate <code class="language-plaintext highlighter-rouge">projects/FleetCommand</code></td>
+      <td>1,811</td>
+      <td>434,721,292</td>
+    </tr>
+    <tr>
+      <td>FleetCommand <code class="language-plaintext highlighter-rouge">.fleet/home/first-mate</code> (First Mate)</td>
+      <td>1,147</td>
+      <td>308,681,210</td>
+    </tr>
+    <tr>
+      <td>berth <code class="language-plaintext highlighter-rouge">cmd-P8.SS1.SH1.T10</code></td>
+      <td>713</td>
+      <td>295,855,583</td>
+    </tr>
+    <tr>
+      <td>fleet home <code class="language-plaintext highlighter-rouge">first-mate</code> (AppData)</td>
+      <td>1,207</td>
+      <td>212,830,757</td>
+    </tr>
+    <tr>
+      <td>berth <code class="language-plaintext highlighter-rouge">cmd-P8.SS1.SH1.T65</code></td>
+      <td>220</td>
+      <td>62,954,166</td>
+    </tr>
+    <tr>
+      <td>firstmate (root)</td>
+      <td>282</td>
+      <td>60,024,672</td>
+    </tr>
+    <tr>
+      <td>berth <code class="language-plaintext highlighter-rouge">cmd-P8.SS1.SH1.T48</code></td>
+      <td>218</td>
+      <td>46,850,773</td>
+    </tr>
+    <tr>
+      <td>berth <code class="language-plaintext highlighter-rouge">cmd-P8.SS1.SH1.T50</code></td>
+      <td>215</td>
+      <td>40,543,714</td>
+    </tr>
+    <tr>
+      <td>berth <code class="language-plaintext highlighter-rouge">cmd-P8.SS1.SH1.T73</code></td>
+      <td>144</td>
+      <td>37,012,850</td>
+    </tr>
+    <tr>
+      <td>berth <code class="language-plaintext highlighter-rouge">cmd-P8.SS1.SH1.T52</code></td>
+      <td>161</td>
+      <td>34,195,297</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The four First Mate folders in this table (firstmate projects/FleetCommand, firstmate root, and the two first-mate homes) together are 43.6% of all tokens. Spend is driven by long agent contexts re-read on every turn, which the provider’s prompt cache already discounts.</p>
+
+<h3 id="fleetcommands-own-call-site">FleetCommand’s own call site</h3>
+
+<p><code class="language-plaintext highlighter-rouge">decision-suggestions.json</code> holds 4 entries, all answered, all on 2026-11-26 (07:43 to 11:08 UTC). Token counts for them are not recorded anywhere (no logging on that path, and the providers it reached are local). By request count the suggester is 4 against 11,347 agent requests.</p>
+
+<h2 id="p03-repeat-rate">P0.3 Repeat rate</h2>
+
+<p>At OmniRoute: not measurable. No prompt bodies are stored and no real requests arrived in the window.</p>
+
+<p>On the agent traffic, where the spend is, a whole request can never repeat exactly: each one carries the full conversation so far. The closest measurable thing is the user turn that starts each agent step. Measured on all 727 user-typed turns in the window (tool results, slash commands, system reminders and task notifications left out), normalized by collapsing whitespace and lowercasing:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Measure</th>
+      <th>Value</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>User turns</td>
+      <td>727</td>
+    </tr>
+    <tr>
+      <td>Distinct after normalization</td>
+      <td>537</td>
+    </tr>
+    <tr>
+      <td>Turns that repeat an earlier one</td>
+      <td>190 (26.1%)</td>
+    </tr>
+    <tr>
+      <td>Of those, the automated “you have gone 45 minutes without a result” nudge</td>
+      <td>152</td>
+    </tr>
+    <tr>
+      <td>Human-typed repeats</td>
+      <td>38 of 575 (6.6%)</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The top human repeats are short instructions (“commit push and merge work” 8, “yes” 6, “status?”, “go”, “accepted”, “merge and push” 3 each). None of these can be answered from a cache, because the right answer depends on the session’s state, not the words.</p>
+
+<h2 id="p04-trivial-share">P0.4 Trivial share</h2>
+
+<p>Rule (normalized text, 40 characters or fewer, first match wins):</p>
+
+<ul>
+  <li>greeting: <code class="language-plaintext highlighter-rouge">^(hi|hello|hey|yo|good (morning|afternoon|evening)|thanks|thank you|thx|ty)[.!]*$</code></li>
+  <li>confirmation or yes/no: <code class="language-plaintext highlighter-rouge">^(yes|y|yep|yeah|ok|okay|k|sure|go|go ahead|do it|continue|proceed|approved?|lgtm|done|no|n|nope|stop|keep going|carry on)[.!]*$</code></li>
+  <li>arithmetic: <code class="language-plaintext highlighter-rouge">^[\d\s+\-*/().^%=?]+$</code> or <code class="language-plaintext highlighter-rouge">^what is [\d\s+\-*/().^%]+\??$</code></li>
+  <li>fixed lookup: no rule; no fixed lookup table exists to match against.</li>
+</ul>
+
+<p>Result: 14 of 727 user turns (1.9%): 13 confirmations, 1 arithmetic, 0 greetings. In an agent session a confirmation is not a request to answer locally: “yes” tells the agent to carry out the step it proposed, so a short-circuit reply would be wrong.</p>
+
+<p>At OmniRoute: not measurable (no bodies, no traffic).</p>
+
+<h2 id="p05-omniroute-overlap">P0.5 OmniRoute overlap</h2>
+
+<p>Runtime: <code class="language-plaintext highlighter-rouge">~/OmniRoute-runtime</code> on the Mac, <code class="language-plaintext highlighter-rouge">node bin/omniroute.mjs serve</code>, port 20128. Installed version v3.8.54 (<code class="language-plaintext highlighter-rouge">package.json</code>, <code class="language-plaintext highlighter-rouge">.omniroute-release-tag</code>, git HEAD <code class="language-plaintext highlighter-rouge">1c880c5c Release v3.8.54</code>). The source checkout <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/OmniRoute</code> is on branch <code class="language-plaintext highlighter-rouge">release/v3.8.52</code> at <code class="language-plaintext highlighter-rouge">c754707d0e</code>, so the runtime is two patch releases ahead of the source. <code class="language-plaintext highlighter-rouge">/api/version</code> needs a login (401) and was not used.</p>
+
+<p>Settings live in the <code class="language-plaintext highlighter-rouge">key_value</code> table of <code class="language-plaintext highlighter-rouge">~/.omniroute/storage.sqlite</code>; defaults in <code class="language-plaintext highlighter-rouge">src/types/databaseSettings.ts</code>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Feature</th>
+      <th>Present</th>
+      <th>Enabled now</th>
+      <th>Values and notes</th>
+      <th>Source (runtime tree)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Exact response cache (semantic cache layer 1)</td>
+      <td>Yes</td>
+      <td>Yes</td>
+      <td>Max 100 entries (default 1000), TTL 30 min. Caches only requests that set <code class="language-plaintext highlighter-rouge">temperature: 0</code>. Table <code class="language-plaintext highlighter-rouge">semantic_cache</code> has 0 rows; lifetime 0 hits, 4 misses.</td>
+      <td><code class="language-plaintext highlighter-rouge">src/lib/semanticCache.ts</code>, <code class="language-plaintext highlighter-rouge">open-sse/handlers/chatCore/semanticCache.ts</code></td>
+    </tr>
+    <tr>
+      <td>Vector semantic cache (layer 2, memory or Redis)</td>
+      <td>Yes</td>
+      <td>No</td>
+      <td>Backend memory, threshold 0.8, embedding provider <code class="language-plaintext highlighter-rouge">lemonade</code> (not set up), Redis URL empty; no Redis on the Mac.</td>
+      <td><code class="language-plaintext highlighter-rouge">open-sse/services/cache/semanticCacheManager.ts</code>, <code class="language-plaintext highlighter-rouge">redisVectorStore.ts</code></td>
+    </tr>
+    <tr>
+      <td>Provider prompt caching</td>
+      <td>Yes</td>
+      <td>Yes</td>
+      <td>Strategy <code class="language-plaintext highlighter-rouge">auto</code>; client cache markers kept (<code class="language-plaintext highlighter-rouge">auto</code>).</td>
+      <td><code class="language-plaintext highlighter-rouge">open-sse/services/compression/cachingAware.ts</code></td>
+    </tr>
+    <tr>
+      <td>Idempotency window</td>
+      <td>Yes</td>
+      <td>Always on</td>
+      <td>5 seconds.</td>
+      <td><code class="language-plaintext highlighter-rouge">src/lib/idempotencyLayer.ts</code></td>
+    </tr>
+    <tr>
+      <td>In-flight duplicate merging</td>
+      <td>Yes</td>
+      <td>Yes</td>
+      <td>In memory, one process.</td>
+      <td><code class="language-plaintext highlighter-rouge">open-sse/services/requestDedup.ts</code></td>
+    </tr>
+    <tr>
+      <td>Prompt compression</td>
+      <td>Yes</td>
+      <td>No</td>
+      <td>Master switch off, default mode off; a “Standard Savings” compression combo exists.</td>
+      <td><code class="language-plaintext highlighter-rouge">open-sse/services/compression/</code></td>
+    </tr>
+    <tr>
+      <td>Routing strategies</td>
+      <td>Yes</td>
+      <td>None configured</td>
+      <td>20+ strategies (priority, weighted, round-robin, cost-optimized, auto with rules, cost and latency modes, intent and complexity routing). Combo and routing-rule tables are empty.</td>
+      <td><code class="language-plaintext highlighter-rouge">src/shared/constants/routingStrategies.ts</code>, <code class="language-plaintext highlighter-rouge">open-sse/services/combo/</code>, <code class="language-plaintext highlighter-rouge">intentClassifier.ts</code>, <code class="language-plaintext highlighter-rouge">autoCombo/complexityRouter.ts</code></td>
+    </tr>
+    <tr>
+      <td>Greeting or arithmetic short-circuit</td>
+      <td>Partial</td>
+      <td>n/a</td>
+      <td>The intent classifier tags greetings as simple and can route them to a cheaper model. Nothing answers them locally.</td>
+      <td><code class="language-plaintext highlighter-rouge">intentClassifier.ts</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Against the handoff’s Workstream A: A3 (exact cache), A4 (semantic cache, including the Redis option the third-party listing described), A5 (rule router) and A6 (in-flight dedup) already exist in OmniRoute. A2 (deterministic short-circuits) does not. Provider connections are all local (ollama-local and oMLX active, lm-studio inactive).</p>
+
+<h2 id="p06-mempalace-build">P0.6 MemPalace build</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Item</th>
+      <th>Finding</th>
+      <th>Evidence</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Version</td>
+      <td>3.12.0</td>
+      <td><code class="language-plaintext highlighter-rouge">pyproject.toml</code>; <code class="language-plaintext highlighter-rouge">mempalace.__version__</code></td>
+    </tr>
+    <tr>
+      <td>Upstream or fork</td>
+      <td>The owner’s clone at <code class="language-plaintext highlighter-rouge">W:\Code\Github\mempalace</code>, editable install into the <code class="language-plaintext highlighter-rouge">mempalace</code> venv. Branch <code class="language-plaintext highlighter-rouge">fix/extract-mode-honors-project-config</code>, HEAD <code class="language-plaintext highlighter-rouge">027b0754</code> (“Miner changes in progress … saved locally 2026-11-29”) on top of upstream merge <code class="language-plaintext highlighter-rouge">84582fb0</code>. Its only remote is upstream <code class="language-plaintext highlighter-rouge">MemPalace/mempalace</code>.</td>
+      <td><code class="language-plaintext highlighter-rouge">git log</code>, <code class="language-plaintext highlighter-rouge">git remote -v</code>, <code class="language-plaintext highlighter-rouge">mempalace.__file__</code></td>
+    </tr>
+    <tr>
+      <td>MCP server</td>
+      <td><code class="language-plaintext highlighter-rouge">mempalace-mcp.exe</code> from that venv (stdio)</td>
+      <td>Claude Code MCP config</td>
+    </tr>
+    <tr>
+      <td>Palace</td>
+      <td><code class="language-plaintext highlighter-rouge">W:\Mempalace\palace</code>; <code class="language-plaintext highlighter-rouge">chroma.sqlite3</code> is 27,777,875,968 bytes (25.9 GiB, the “26 GB”); 33 GB on disk with segment folders</td>
+      <td><code class="language-plaintext highlighter-rouge">config.json</code> <code class="language-plaintext highlighter-rouge">palace_path</code>, <code class="language-plaintext highlighter-rouge">ls</code>, <code class="language-plaintext highlighter-rouge">du</code></td>
+    </tr>
+    <tr>
+      <td>Backend</td>
+      <td>chroma (chromadb 1.5.9)</td>
+      <td>palace layout, <code class="language-plaintext highlighter-rouge">pip list</code></td>
+    </tr>
+    <tr>
+      <td>Embedding model</td>
+      <td><code class="language-plaintext highlighter-rouge">minilm</code> = <code class="language-plaintext highlighter-rouge">all-MiniLM-L6-v2</code>, 384 dimensions, for drawers and closets</td>
+      <td><code class="language-plaintext highlighter-rouge">palace/mempalace_embedder.json</code>, <code class="language-plaintext highlighter-rouge">mempalace/embedding.py</code></td>
+    </tr>
+    <tr>
+      <td>Device</td>
+      <td>CPU: plain <code class="language-plaintext highlighter-rouge">onnxruntime</code> 1.31.1 is installed, not <code class="language-plaintext highlighter-rouge">onnxruntime-gpu</code></td>
+      <td><code class="language-plaintext highlighter-rouge">pip list</code></td>
+    </tr>
+    <tr>
+      <td>Normal <code class="language-plaintext highlighter-rouge">mempalace search</code></td>
+      <td>Vector candidates (top <code class="language-plaintext highlighter-rouge">n_results x 4</code>, strategy <code class="language-plaintext highlighter-rouge">vector</code>), then hybrid rerank with BM25, weights 0.6 vector / 0.4 BM25 (defaults; no <code class="language-plaintext highlighter-rouge">MEMPALACE_HYBRID_*</code> override set)</td>
+      <td><code class="language-plaintext highlighter-rouge">searcher/query.py</code>, <code class="language-plaintext highlighter-rouge">searcher/ranking.py</code>, <code class="language-plaintext highlighter-rouge">config.py</code></td>
+    </tr>
+    <tr>
+      <td>“Hybrid v4”</td>
+      <td>Not in normal search. It is <code class="language-plaintext highlighter-rouge">build_palace_and_retrieve_hybrid_v4</code> in <code class="language-plaintext highlighter-rouge">benchmarks/longmemeval_bench.py</code> only.</td>
+      <td>grep over <code class="language-plaintext highlighter-rouge">mempalace/</code> and <code class="language-plaintext highlighter-rouge">benchmarks/</code></td>
+    </tr>
+    <tr>
+      <td>LLM rerank</td>
+      <td>Not in normal search. <code class="language-plaintext highlighter-rouge">llm_rerank</code> exists in the benchmark scripts, off by default (<code class="language-plaintext highlighter-rouge">llm_rerank_enabled=False</code>).</td>
+      <td><code class="language-plaintext highlighter-rouge">benchmarks/longmemeval_bench.py</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Palace size from <code class="language-plaintext highlighter-rouge">mempalace_status</code> (took over 120 seconds while the mine runs): 3,942,317 drawers in 22 wings, the largest <code class="language-plaintext highlighter-rouge">firstmate</code> (2,055,155) and <code class="language-plaintext highlighter-rouge">pc_code</code> (1,494,904); it reports backend chroma, embedding device cpu, serving mempalace 3.12.0 with chromadb 1.5.9. It also reported that the shared MemPalace hub was not running, so the calling session loaded the palace index itself; anyone running B or C should check the hub is up first.</p>
+
+<p>Already in the source and relevant to Workstream B3: <code class="language-plaintext highlighter-rouge">mempalace/fact_checker.py</code> checks text against the knowledge graph for <code class="language-plaintext highlighter-rouge">relationship_mismatch</code> and <code class="language-plaintext highlighter-rouge">stale_fact</code> (a fact the graph marks closed). That is the triple signal B3 describes; it needs triples to exist (P0.7).</p>
+
+<h2 id="p07-knowledge-graph-state">P0.7 Knowledge graph state</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Measure</th>
+      <th>Value</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Entities</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Triples</td>
+      <td>0</td>
+    </tr>
+    <tr>
+      <td>Current / expired facts</td>
+      <td>0 / 0</td>
+    </tr>
+    <tr>
+      <td>Relationship types</td>
+      <td>none</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Evidence: <code class="language-plaintext highlighter-rouge">mempalace_kg_stats</code> (read-only path, <code class="language-plaintext highlighter-rouge">read=True</code>), and no <code class="language-plaintext highlighter-rouge">knowledge_graph.sqlite3</code> file exists in the palace folder, beside it, or at the legacy <code class="language-plaintext highlighter-rouge">~/.mempalace</code> path. So no triple was ever added, by hand, by an agent or automatically.</p>
+
+<p>Existing extraction in the installed source:</p>
+
+<ul>
+  <li>Mining writes no triples. <code class="language-plaintext highlighter-rouge">mempalace mine</code> passes the graph to source adapters, and an adapter that declares <code class="language-plaintext highlighter-rouge">supports_kg_triples</code> may call <code class="language-plaintext highlighter-rouge">add_triple</code> (<code class="language-plaintext highlighter-rouge">mempalace/sources/context.py</code>, RFC 002). No adapter in the tree declares it. This is the plugin point Workstream C can use without changing MemPalace.</li>
+  <li><code class="language-plaintext highlighter-rouge">kg_extract</code> / <code class="language-plaintext highlighter-rouge">kg-extract</code> is referenced in <code class="language-plaintext highlighter-rouge">mempalace/cli/_hub.py</code> and one test, but no command line parser defines it. It is a leftover, not a feature.</li>
+  <li><code class="language-plaintext highlighter-rouge">KnowledgeGraph.seed_from_entity_facts</code> bootstraps people from <code class="language-plaintext highlighter-rouge">fact_checker.ENTITY_FACTS</code>; only tests call it.</li>
+  <li>The Hermes integration (<code class="language-plaintext highlighter-rouge">mempalace/integrations/hermes/__init__.py</code>) mirrors that agent’s memory writes as <code class="language-plaintext highlighter-rouge">user asserted &lt;text&gt;</code> triples. It is not used here (graph is empty).</li>
+  <li><code class="language-plaintext highlighter-rouge">general_extractor.py</code> classifies text into decisions, preferences, milestones, problems and emotional notes by pattern; it produces drawers, not triples.</li>
+  <li>The schema already has <code class="language-plaintext highlighter-rouge">source_drawer_id</code>, <code class="language-plaintext highlighter-rouge">adapter_name</code>, <code class="language-plaintext highlighter-rouge">confidence</code> and the validity window, so C5’s provenance needs no schema change.</li>
+</ul>
+
+<p>Confirmed: no automatic triple extraction runs today.</p>
+
+<h2 id="p08-retrieval-baseline">P0.8 Retrieval baseline</h2>
+
+<p>Draft test set: <a href="p0.8-test-set.md">p0.8-test-set.md</a>. It is short of the 50 the handoff asks for, and that is a measured limit, not a skipped step:</p>
+
+<ul>
+  <li>2,506 session transcripts were scanned (2,350 under <code class="language-plaintext highlighter-rouge">~/.claude/projects</code>, 156 under <code class="language-plaintext highlighter-rouge">W:\TRANSCRIPTS</code>), plus the non-JSONL exports there and <code class="language-plaintext highlighter-rouge">~/.codex/sessions</code>.</li>
+  <li>They hold 6 real palace searches: 5 CLI calls in one session on 2026-11-18 and 1 MCP call on 2026-11-28. Agents issued all 6, 3 of them because the owner asked in his own words. The owner never ran a search himself. A second, independent grep over the same folders found the same handful of queries.</li>
+  <li>The set has 8 rows: the 6 real queries plus 2 of the owner’s own phrasings of the same requests (marked as never sent). 20 drawer IDs, each read back and confirmed by content: 4 rows high confidence, 3 medium, 1 low.</li>
+  <li>Two owner requests for phone numbers from his Discord chats were left out on purpose (personal contact details).</li>
+</ul>
+
+<p>Seen while building it, not measured: the default search (strategy <code class="language-plaintext highlighter-rouge">vector</code>) returned unrelated pages for some of these intents while the mine runs, where <code class="language-plaintext highlighter-rouge">candidate_strategy: union</code> found the right drawers; and the same content is mined many times (one episode page twice, one prompt more than 10 times), so the owner must say whether a hit on any copy counts. Drawer IDs should be re-checked just before the baseline, in case the mine re-chunks these sources.</p>
+
+<p>Recall at 5 and at 10 were not measured: the baseline runs only after the owner’s review, by instruction. How to reach 50 queries (accept a small real set, add queries written from his own recall requests and labelled as such, or log real searches from now on) has gone to the First Mate.</p>
+
+<h2 id="go-or-no-go-per-workstream">Go or no-go per workstream</h2>
+
+<p><strong>Workstream A (cost layer in OmniRoute): no-go now.</strong>
+The traffic it would save on does not pass through OmniRoute: in the window OmniRoute carried 0 real requests, FleetCommand’s own suggester made 4, and the 2.33 billion tokens are Claude Code sessions whose calls never reached OmniRoute, already 98% served from the provider’s prompt cache. Agent turns cannot be answered from an exact or semantic cache (each carries a new context), repeats among human-typed turns are 6.6% and trivial turns 1.9%, and those few are commands whose right answer depends on session state. OmniRoute already has A3, A4, A5 and A6; only A2 is missing, and P0.4 gives it almost nothing to catch. Revisit only if the owner decides to route workers through OmniRoute: then turn on body logging for a week (<code class="language-plaintext highlighter-rouge">ENABLE_REQUEST_LOGS=true</code>) and measure P0.3 and P0.4 again before configuring anything.</p>
+
+<p><strong>Workstream B (MemPalace retrieval): conditional go, for B1, B2, B4 and B5 only, after the P0.8 set reaches an agreed size, the owner reviews it and the baseline is measured.</strong>
+Nothing like sense-filtered expansion or MMR exists in normal search, and the baseline is what each stage must beat. B3 is no-go until Workstream C has written triples: the graph is empty, so the triple signals have nothing to compare. When it lands, it should call the existing <code class="language-plaintext highlighter-rouge">fact_checker.py</code> rather than rebuild it.</p>
+
+<p><strong>Workstream C (MemPalace mining): go.</strong>
+P0.7 confirms the graph is empty and nothing fills it. A source adapter that declares <code class="language-plaintext highlighter-rouge">supports_kg_triples</code> is an existing plugin point, and the schema already carries <code class="language-plaintext highlighter-rouge">source_drawer_id</code>, so C can be built in the fork without changing MemPalace’s core. Wait for the running mine to finish before any write to the palace, and pick the 100 labelled drawers with the owner first, as the handoff says.</p>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout: the First Mate’s terminal is not shown in the Herdr window · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/spikes/first-mate-not-in-window.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Scout: the First Mate’s terminal is not shown in the Herdr window</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="scout-the-first-mates-terminal-is-not-shown-in-the-herdr-window">Scout: the First Mate’s terminal is not shown in the Herdr window</h1>
+
+<p>Task P1.SS1.SH1.T1, 21 November 2026. Findings only; no code was changed, <code class="language-plaintext highlighter-rouge">herdr-app</code> was not run and the default core was only read.</p>
+
+<h2 id="cause">Cause</h2>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl hq</code> starts the First Mate with one label of its own, <code class="language-plaintext highlighter-rouge">fleet.role=first-mate</code> (<code class="language-plaintext highlighter-rouge">src/hq.ts</code>, the <code class="language-plaintext highlighter-rouge">launchAgent</code> call). It does not set <code class="language-plaintext highlighter-rouge">herdr.space</code> or <code class="language-plaintext highlighter-rouge">herdr.tab</code>.</p>
+
+<p>The Herdr window places a terminal only by those two labels. Its own guide (<code class="language-plaintext highlighter-rouge">AGENTS.md</code> in the window’s config folder) says: “A terminal with those labels shows up there” and “Terminals without the labels (another app’s) stay out of Herdr’s screens”. <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> sets both (<code class="language-plaintext highlighter-rouge">src/dispatch.ts</code>, <code class="language-plaintext highlighter-rouge">herdr.space</code> = the spacedock’s name, <code class="language-plaintext highlighter-rouge">herdr.tab</code> = the Task’s id), which is why a Commander gets a tab and the First Mate does not.</p>
+
+<p>So the terminal exists and runs in the default core, but the window has no space, tab or pane for it. It is not filtered or mislabelled by FleetView; it was never placed.</p>
+
+<h2 id="evidence">Evidence</h2>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl agent ls</code>: <code class="language-plaintext highlighter-rouge">t11n first-mate claude-code idle</code>, next to <code class="language-plaintext highlighter-rouge">t11p cmd-p1.ss1.sh1.t1</code>.</li>
+  <li>Raw core records (<code class="language-plaintext highlighter-rouge">terminal.list</code>, read only):
+    <ul>
+      <li><code class="language-plaintext highlighter-rouge">t11n</code>: labels <code class="language-plaintext highlighter-rouge">{"fleet.class":"claude-code","fleet.role":"first-mate"}</code>, <code class="language-plaintext highlighter-rouge">keep: false</code>, state <code class="language-plaintext highlighter-rouge">live</code>.</li>
+      <li><code class="language-plaintext highlighter-rouge">t11p</code>: labels include <code class="language-plaintext highlighter-rouge">"herdr.space":"FleetCommand"</code>, <code class="language-plaintext highlighter-rouge">"herdr.tab":"P1.SS1.SH1.T1"</code>, <code class="language-plaintext highlighter-rouge">keep: true</code>.</li>
+    </ul>
+  </li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl screen fleet</code> (what FleetView reads): <code class="language-plaintext highlighter-rouge">t11n</code> has <code class="language-plaintext highlighter-rouge">role: first-mate</code>, <code class="language-plaintext highlighter-rouge">launched: fleetcommand</code>, <code class="language-plaintext highlighter-rouge">spacedock: FleetCommand</code> (matched by folder), <code class="language-plaintext highlighter-rouge">space: null</code>. <code class="language-plaintext highlighter-rouge">t11p</code> has <code class="language-plaintext highlighter-rouge">space: FleetCommand</code>.</li>
+  <li>The window’s saved state (<code class="language-plaintext highlighter-rouge">view.json</code> in its config folder) holds two spaces: <code class="language-plaintext highlighter-rouge">FleetCommand</code> with the one tab <code class="language-plaintext highlighter-rouge">P1.SS1.SH1.T1</code> (the Commander), and one older space. No tab or pane refers to <code class="language-plaintext highlighter-rouge">t11n</code>; it appears only in the attention list (<code class="language-plaintext highlighter-rouge">done</code>, not seen).</li>
+  <li><code class="language-plaintext highlighter-rouge">hq</code> then asks the window to focus the terminal (<code class="language-plaintext highlighter-rouge">herdr-app do pane.focus --terminal &lt;address&gt;</code>). With no pane to focus this can only fail, and <code class="language-plaintext highlighter-rouge">hq</code> reports that as a warning and still exits 0. Not re-run here, because the brief forbids running <code class="language-plaintext highlighter-rouge">herdr-app</code>.</li>
+</ul>
+
+<h2 id="what-fleetview-itself-shows">What FleetView itself shows</h2>
+
+<p>FleetView’s lists come from <code class="language-plaintext highlighter-rouge">fleetctl screen fleet</code>, not from panes, so by the code (<code class="language-plaintext highlighter-rouge">terminalsIn</code>, <code class="language-plaintext highlighter-rouge">withTerminals</code>, <code class="language-plaintext highlighter-rouge">terminalAgent</code> in <code class="language-plaintext highlighter-rouge">mods/fleet-view/lib.js</code>) the First Mate is listed as an agent row named <code class="language-plaintext highlighter-rouge">first-mate</code> under the FleetCommand project in the sidebar’s Agents tree and on the Agents tab. Three things make it easy to miss or misread there:</p>
+
+<ul>
+  <li>Opening its terminal from that row cannot focus a pane: <code class="language-plaintext highlighter-rouge">showAgentTerminal</code> uses <code class="language-plaintext highlighter-rouge">agent.focus</code> only when the window has the terminal in a space, and otherwise falls back to a peek.</li>
+  <li><code class="language-plaintext highlighter-rouge">terminalAgent</code> marks every FleetCommand-launched terminal with a role as <code class="language-plaintext highlighter-rouge">commander: true</code>, so the First Mate is drawn as a Commander with no Task rather than as the First Mate.</li>
+  <li>The installed UI differs slightly from this branch (<code class="language-plaintext highlighter-rouge">lib.js</code>, <code class="language-plaintext highlighter-rouge">agentsview.js</code>, <code class="language-plaintext highlighter-rouge">mapview.js</code>), so what the Agents tab and map draw today was not confirmed by eye.</li>
+</ul>
+
+<p>The “terminal named 1” in the report could not be identified without running <code class="language-plaintext highlighter-rouge">herdr-app</code>: no space or tab of that name is in the window’s saved state.</p>
+
+<h2 id="proposed-fix">Proposed fix</h2>
+
+<ol>
+  <li>In <code class="language-plaintext highlighter-rouge">src/hq.ts</code>, launch the First Mate with <code class="language-plaintext highlighter-rouge">herdr.space</code> and <code class="language-plaintext highlighter-rouge">herdr.tab</code> labels and ask the core to keep it, the same way dispatch places a Commander. Suggested ids: space <code class="language-plaintext highlighter-rouge">fleet-hq</code> (or the spacedock’s name, to sit beside its Commanders) and tab <code class="language-plaintext highlighter-rouge">first-mate</code>, then the same best-effort rename dispatch does so the space and tab read “First Mate”. The later <code class="language-plaintext highlighter-rouge">pane.focus</code> then has a pane to focus.</li>
+  <li>For a First Mate that is already running without the labels, have <code class="language-plaintext highlighter-rouge">hq</code> add the labels on attach. The core offers <code class="language-plaintext highlighter-rouge">terminal.label</code> and <code class="language-plaintext highlighter-rouge">terminal.keep</code> (both listed in <code class="language-plaintext highlighter-rouge">src/herdr/schema.json</code>), so the running First Mate should not need a restart; that the window adopts a terminal labelled after it started was not tried here, since it would change a terminal in the default core.</li>
+  <li>In FleetView, give <code class="language-plaintext highlighter-rouge">fleet.role=first-mate</code> its own treatment in <code class="language-plaintext highlighter-rouge">terminalAgent</code> (not <code class="language-plaintext highlighter-rouge">commander: true</code>) and pin it at the top of the Agents tree and the map.</li>
+  <li>Extend <code class="language-plaintext highlighter-rouge">test/hq.test.ts</code> to assert the two labels, and note the rule in the “First Mate launcher” section of <code class="language-plaintext highlighter-rouge">docs/development.md</code>.</li>
+</ol>
+
+<p>Related: a Captain’s terminal (<code class="language-plaintext highlighter-rouge">src/captain.ts</code>) carries no <code class="language-plaintext highlighter-rouge">herdr.space</code> or <code class="language-plaintext highlighter-rouge">herdr.tab</code> either, so it will be missing from the window the same way.</p>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

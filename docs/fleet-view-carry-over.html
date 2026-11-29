@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HyperView 19–20 Nov Repair Carry-Over into fleet-view · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/fleet-view-carry-over.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">HyperView 19–20 Nov Repair Carry-Over into fleet-view</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html" aria-current="page">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="hyperview-1920-nov-repair-carry-over-into-fleet-view">HyperView 19–20 Nov Repair Carry-Over into <code class="language-plaintext highlighter-rouge">fleet-view</code></h1>
+
+<p>This document records every repair from the 19 and 20 Nov HyperView repair record (<code class="language-plaintext highlighter-rouge">patches/INDEX.md</code>, <code class="language-plaintext highlighter-rouge">patches.md</code>, <code class="language-plaintext highlighter-rouge">report.md</code>, and <code class="language-plaintext highlighter-rouge">audit.md</code>, rounds 1–4) carried into <code class="language-plaintext highlighter-rouge">mods/fleet-view</code> and <code class="language-plaintext highlighter-rouge">layouts/fleet-view.json</code> under <code class="language-plaintext highlighter-rouge">fleet-view</code>’s names (<code class="language-plaintext highlighter-rouge">"fleet-view"</code>, <code class="language-plaintext highlighter-rouge">"Fleet-View"</code>, <code class="language-plaintext highlighter-rouge">globalThis.__fv*</code>) while keeping <code class="language-plaintext highlighter-rouge">fleet-view</code>’s <code class="language-plaintext highlighter-rouge">fleetctl</code> calls (<code class="language-plaintext highlighter-rouge">hp()</code> -&gt; <code class="language-plaintext highlighter-rouge">fleetctl</code>, <code class="language-plaintext highlighter-rouge">fleetctl screen activity</code>, <code class="language-plaintext highlighter-rouge">fleetctl screen write-tree</code>, <code class="language-plaintext highlighter-rouge">fleetctl screen sleep</code>, <code class="language-plaintext highlighter-rouge">fleetctl stats --json</code>, and cross-platform <code class="language-plaintext highlighter-rouge">herdr</code> / <code class="language-plaintext highlighter-rouge">fs/promises</code> helpers).</p>
+
+<h2 id="1-repairs-by-changed-file-one-line-per-file">1. Repairs by Changed File (One Line per File)</h2>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">layouts/fleet-view.json</code> — Registers <code class="language-plaintext highlighter-rouge">"toast": "fleet-view"</code> at the layout root so <code class="language-plaintext highlighter-rouge">HvToast</code> renders clickable toast notifications for <code class="language-plaintext highlighter-rouge">fleet-view</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/actions.js</code> — Branches project, agent, and task action menus by <code class="language-plaintext highlighter-rouge">projectKind</code> (<code class="language-plaintext highlighter-rouge">"real"</code>, <code class="language-plaintext highlighter-rouge">"fm-local"</code>, <code class="language-plaintext highlighter-rouge">"fm-remote"</code>, <code class="language-plaintext highlighter-rouge">"herdr"</code>), routes non-engine terminal stop/show through <code class="language-plaintext highlighter-rouge">stopAgentTerminal</code>/<code class="language-plaintext highlighter-rouge">showAgentTerminal</code>, wires <code class="language-plaintext highlighter-rouge">"Ask firstmate to start it"</code> via <code class="language-plaintext highlighter-rouge">askFirstmateStart</code>, orders engine remove/delete before killing terminals, marks manual stops on loose agents, and reports real error/refusal reasons in toasts.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/activity.js</code> — Bumps the activity cache to <code class="language-plaintext highlighter-rouge">VER = 2</code>, attributes firstmate worker logs from <code class="language-plaintext highlighter-rouge">fm/&lt;worker&gt;</code> branches (<code class="language-plaintext highlighter-rouge">FM_BRANCH</code>, <code class="language-plaintext highlighter-rouge">branchAgent</code>), skips single-worker attribution on firstmate projects, moves every project’s cache to <code class="language-plaintext highlighter-rouge">.gen/activity-cache-&lt;slug&gt;.json</code>, scans local firstmate project/worktree folders (<code class="language-plaintext highlighter-rouge">reqProjects</code>, <code class="language-plaintext highlighter-rouge">wtAgent</code>), and keeps <code class="language-plaintext highlighter-rouge">fleetctl screen activity</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/activityview.js</code> — Renders <code class="language-plaintext highlighter-rouge">machineChip(t, r.mach)</code> on activity run rows when <code class="language-plaintext highlighter-rouge">r.machOn</code> is set and colors usage bars for all four engines (<code class="language-plaintext highlighter-rouge">claude</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">gemini</code>, <code class="language-plaintext highlighter-rouge">antigravity</code>).</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/agentsview.js</code> — Guards bulk agent actions by <code class="language-plaintext highlighter-rouge">isEngineProject</code>, sends one start request per stopped worker on firstmate projects (<code class="language-plaintext highlighter-rouge">sendStartRequest</code>), stops non-engine terminals via <code class="language-plaintext highlighter-rouge">stopAgentTerminal</code>, and renders <code class="language-plaintext highlighter-rouge">machineChip</code> (<code class="language-plaintext highlighter-rouge">agentMachine</code>) on table rows and cards.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/artifacts.js</code> — Adds the Artifacts view with the 5-level branching <code class="language-plaintext highlighter-rouge">planTree</code> and Starfleet tactical <code class="language-plaintext highlighter-rouge">planMap</code>, drawing <code class="language-plaintext highlighter-rouge">"Blocked: waiting on you"</code> magenta targets, a held-items strip under the sky, 2-level epic+task targets, read times and source labels, <code class="language-plaintext highlighter-rouge">"no breakdown"</code> messages, always-present Map tab, <code class="language-plaintext highlighter-rouge">plan-map:&lt;Project&gt;</code> selection, and zoom-adjusted probe widths.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/attention.js</code> — Scans <code class="language-plaintext highlighter-rouge">listAllProjects()</code> so blocked firstmate workers and Herdr-space agents appear in the waiting list, records <code class="language-plaintext highlighter-rouge">remote</code>, and opens remote/non-tab terminals via <code class="language-plaintext highlighter-rouge">showAgentTerminal</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/charts.js</code> — Sets <code class="language-plaintext highlighter-rouge">made = true</code> only after <code class="language-plaintext highlighter-rouge">fs.mkdir</code> succeeds and removes failed chart filenames from <code class="language-plaintext highlighter-rouge">written</code> so failed SVG writes retry on the next render.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/chat.js</code> — Types messages for non-engine projects directly into the agent’s terminal via <code class="language-plaintext highlighter-rouge">sendToAgent</code>, logs sent messages for the session via <code class="language-plaintext highlighter-rouge">logLocalChat</code>, opens the agent’s terminal on click, and shows non-engine guidance in the empty state.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/clipboard.js</code> — Checks the return value of <code class="language-plaintext highlighter-rouge">copyText(c.text, cx)</code> and toasts <code class="language-plaintext highlighter-rouge">"Copy failed"</code> with level <code class="language-plaintext highlighter-rouge">"error"</code> when copying fails.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/dashboard.js</code> — Uses one counting model across screens (<code class="language-plaintext highlighter-rouge">taskSets</code>, <code class="language-plaintext highlighter-rouge">projectBase</code>, <code class="language-plaintext highlighter-rouge">taskKey</code>, <code class="language-plaintext highlighter-rouge">isEpic</code>, <code class="language-plaintext highlighter-rouge">shipCounts</code>, <code class="language-plaintext highlighter-rouge">machineOnline</code>, <code class="language-plaintext highlighter-rouge">openDecisionCount</code>), adds the <code class="language-plaintext highlighter-rouge">"Blocked · waiting on you"</code> tile (<code class="language-plaintext highlighter-rouge">mp-dk-t2</code>) that opens the map focused on the Ion Nebula (<code class="language-plaintext highlighter-rouge">mp.mapFocus</code>), renders <code class="language-plaintext highlighter-rouge">machineChip</code> on worker rows, shows read times (<code class="language-plaintext highlighter-rouge">hms(fmDataAt())</code>, <code class="language-plaintext highlighter-rouge">liveSync()</code>), refreshes on <code class="language-plaintext highlighter-rouge">extAt()</code>, and peaks remote terminals via <code class="language-plaintext highlighter-rouge">showAgentTerminal</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/decisions.js</code> — Adds the Decisions view reading <code class="language-plaintext highlighter-rouge">data/project-decisions/*.json</code>, <code class="language-plaintext highlighter-rouge">*.answers.jsonl</code>, and <code class="language-plaintext highlighter-rouge">data/backlog.md</code> across firstmate homes, merging projects by <code class="language-plaintext highlighter-rouge">projectBase</code>, matching and listing uncovered blocked plan tasks (<code class="language-plaintext highlighter-rouge">coveringDecision</code>, <code class="language-plaintext highlighter-rouge">"From the plan"</code>), publishing <code class="language-plaintext highlighter-rouge">mp.decisions</code> red/yellow alerts, and exporting <code class="language-plaintext highlighter-rouge">openDecisionCount</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/editor.js</code> — Checks <code class="language-plaintext highlighter-rouge">loadMachines()</code> in <code class="language-plaintext highlighter-rouge">openEditor</code> and refuses Herdr-only or local machines (<code class="language-plaintext highlighter-rouge">m?.herdr</code>) with a clear explanation instead of attempting an engine SSH connection.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/extusage.js</code> — Adds local Gemini CLI and Antigravity CLI usage readers (<code class="language-plaintext highlighter-rouge">extDays</code>, <code class="language-plaintext highlighter-rouge">extAt</code>) for the dashboard token and prompt charts.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/form.js</code> — Gates engine-only dialogs on non-engine projects via <code class="language-plaintext highlighter-rouge">formRefusal</code>, supports 4-engine <code class="language-plaintext highlighter-rouge">ENGINE_CHOICES</code>, adds the <code class="language-plaintext highlighter-rouge">decision</code> dialog and dropdown combo box, wraps <code class="language-plaintext highlighter-rouge">this.save()</code> in <code class="language-plaintext highlighter-rouge">try/catch</code> in <code class="language-plaintext highlighter-rouge">submit()</code>, filters Herdr-only machines in <code class="language-plaintext highlighter-rouge">vm-attach</code>, uses <code class="language-plaintext highlighter-rouge">setLocalAttach</code> for non-engine projects in <code class="language-plaintext highlighter-rouge">vm-add</code>/<code class="language-plaintext highlighter-rouge">vm-import</code>/<code class="language-plaintext highlighter-rouge">vm-attach</code>, and implements save branches for <code class="language-plaintext highlighter-rouge">loose-agent</code>, <code class="language-plaintext highlighter-rouge">project-secrets</code>, and <code class="language-plaintext highlighter-rouge">snippet</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/lib.js</code> — Adds <code class="language-plaintext highlighter-rouge">ENGINES</code>/<code class="language-plaintext highlighter-rouge">engineOf</code>/<code class="language-plaintext highlighter-rouge">ENGINE_CHOICES</code> (4 engines), <code class="language-plaintext highlighter-rouge">projectKind</code>/<code class="language-plaintext highlighter-rouge">isEngineProject</code>/<code class="language-plaintext highlighter-rouge">isHerdrSlug</code>/<code class="language-plaintext highlighter-rouge">engineRefusal</code> and the <code class="language-plaintext highlighter-rouge">hp()</code> refusal guard, <code class="language-plaintext highlighter-rouge">writeHerdrFile</code> and <code class="language-plaintext highlighter-rouge">setLocalAttach</code> via <code class="language-plaintext highlighter-rouge">writeTextFile</code>, <code class="language-plaintext highlighter-rouge">logLocalChat</code>, <code class="language-plaintext highlighter-rouge">watchData</code> retry, <code class="language-plaintext highlighter-rouge">hcStatus</code> shell-job working detection, 3-second <code class="language-plaintext highlighter-rouge">fmLiveSync</code> with per-machine read times (<code class="language-plaintext highlighter-rouge">liveSync</code>, <code class="language-plaintext highlighter-rouge">hms</code>, <code class="language-plaintext highlighter-rouge">fmDataAt</code>), unlisted live-worker discovery and name fallback in <code class="language-plaintext highlighter-rouge">liveAgent</code>, <code class="language-plaintext highlighter-rouge">toolName</code>, <code class="language-plaintext highlighter-rouge">shipState</code>/<code class="language-plaintext highlighter-rouge">shipCounts</code>/<code class="language-plaintext highlighter-rouge">pastShipsDays</code>/<code class="language-plaintext highlighter-rouge">stripPast</code>, <code class="language-plaintext highlighter-rouge">taskSets</code>/<code class="language-plaintext highlighter-rouge">projectBase</code>/<code class="language-plaintext highlighter-rouge">taskKey</code>/<code class="language-plaintext highlighter-rouge">isEpic</code>/<code class="language-plaintext highlighter-rouge">workingAgents</code>, <code class="language-plaintext highlighter-rouge">machineOnline</code>, <code class="language-plaintext highlighter-rouge">fmRequests</code>/<code class="language-plaintext highlighter-rouge">reqTime</code>/<code class="language-plaintext highlighter-rouge">sendStartRequest</code>/<code class="language-plaintext highlighter-rouge">askFirstmateStart</code> appending to <code class="language-plaintext highlighter-rouge">data/hyperview-requests.jsonl</code>, <code class="language-plaintext highlighter-rouge">agentMachine</code>/<code class="language-plaintext highlighter-rouge">machineShort</code>/<code class="language-plaintext highlighter-rouge">machineChip</code>, <code class="language-plaintext highlighter-rouge">sendToAgent</code>/<code class="language-plaintext highlighter-rouge">stopAgentTerminal</code>/<code class="language-plaintext highlighter-rouge">showAgentTerminal</code>/<code class="language-plaintext highlighter-rouge">showTerminalsFor</code>, and <code class="language-plaintext highlighter-rouge">toast()</code>/<code class="language-plaintext highlighter-rouge">termAction()</code> click actions.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/mailbox.js</code> — Reverts <code class="language-plaintext highlighter-rouge">setDone(cx, it, false)</code> when <code class="language-plaintext highlighter-rouge">hp(["say", ...])</code> or decision delivery fails so undelivered items return to Open.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/main.js</code> — Registers <code class="language-plaintext highlighter-rouge">HvToast</code> (<code class="language-plaintext highlighter-rouge">isToastProps</code>) from <code class="language-plaintext highlighter-rouge">./toast.js</code> for toast overlays without a role.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/mapview.js</code> — Replaces the ghost village map with the Starfleet Sector Command map (<code class="language-plaintext highlighter-rouge">ZONES</code>, <code class="language-plaintext highlighter-rouge">STATE_EN</code>, <code class="language-plaintext highlighter-rouge">packZones</code>, <code class="language-plaintext highlighter-rouge">geo</code>, <code class="language-plaintext highlighter-rouge">appZoom</code>, <code class="language-plaintext highlighter-rouge">toMap</code>, <code class="language-plaintext highlighter-rouge">blockedObjects</code>, <code class="language-plaintext highlighter-rouge">mapView</code>) featuring slotted non-overlapping zones, smaller ships with whole-quadrant zones and 60%–260% zoom, <code class="language-plaintext highlighter-rouge">shipState</code> zone assignment with tool and deciding-fact subtitles, Ion Nebula disabled-ship blocked objects with pulsing red rings and <code class="language-plaintext highlighter-rouge">"!"</code> plus on-demand list, <code class="language-plaintext highlighter-rouge">mp.mapFocus</code> nebula jump, pointer and card-height zoom conversion, inline confirm result bar, <code class="language-plaintext highlighter-rouge">syncStrip</code> read times, <code class="language-plaintext highlighter-rouge">"Past ships"</code> panel and retention setting, <code class="language-plaintext highlighter-rouge">machineChip</code>, and <code class="language-plaintext highlighter-rouge">askFirstmateStart</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/notifier.js</code> — Routes single-item notifications to the agent’s open terminal via <code class="language-plaintext highlighter-rouge">termAction(liveAgent(one.proj, one.from))</code>, falling back to <code class="language-plaintext highlighter-rouge">{ name: "fleet-view.mailbox" }</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/palette.js</code> — Picks only real non-loose projects in <code class="language-plaintext highlighter-rouge">firstProject</code>, adds <code class="language-plaintext highlighter-rouge">artifacts</code>/<code class="language-plaintext highlighter-rouge">decisions</code> and <code class="language-plaintext highlighter-rouge">plan-map:&lt;Project&gt;[@machine]</code> commands, loads <code class="language-plaintext highlighter-rouge">listAllProjects()</code> with per-kind Stop and <code class="language-plaintext highlighter-rouge">"Ask firstmate to start"</code> entries, and fixes breadcrumb stack popping.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/projectactivity.js</code> — Adds <code class="language-plaintext highlighter-rouge">mach</code>/<code class="language-plaintext highlighter-rouge">machOn</code> (<code class="language-plaintext highlighter-rouge">agentMachine</code>) to project run rows, appends <code class="language-plaintext highlighter-rouge">machineShort</code> in the agent filter picker, and uses optional chaining <code class="language-plaintext highlighter-rouge">ws.navPush?.(...)</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/search.js</code> — Searches across <code class="language-plaintext highlighter-rouge">listAllProjects()</code> so firstmate projects, tasks, and workers appear in global search.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/secrets.js</code> — Updates the Settings <code class="language-plaintext highlighter-rouge">"System"</code> theme button to call <code class="language-plaintext highlighter-rouge">app.theme</code> instead of <code class="language-plaintext highlighter-rouge">layout.reset</code> so panel sizes and the current view are preserved.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/secretwizard.js</code> — Checks the result of every <code class="language-plaintext highlighter-rouge">secret share</code> / <code class="language-plaintext highlighter-rouge">secret unshare</code> call and reports partial or failed shares in the toast.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/shortcuts.js</code> — Routes <code class="language-plaintext highlighter-rouge">toggle-terminals</code> (<code class="language-plaintext highlighter-rouge">Ctrl+\</code><code class="language-plaintext highlighter-rouge">) through </code>showTerminalsFor()` so an agent’s page opens that agent’s own terminal.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/sidebar.js</code> — Adds <code class="language-plaintext highlighter-rouge">artifacts</code> and <code class="language-plaintext highlighter-rouge">decisions</code> (with red/yellow alert dot from <code class="language-plaintext highlighter-rouge">mp.decisions</code>) to the activity bar, claims live Herdr agents by terminal address via <code class="language-plaintext highlighter-rouge">liveAgent</code> to avoid duplicate rows, refreshes decisions on reload, and renders <code class="language-plaintext highlighter-rouge">machineChip</code> on agent rows.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/status.js</code> — Uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code>, <code class="language-plaintext highlighter-rouge">projectSpace</code>, <code class="language-plaintext highlighter-rouge">shipCounts</code> (<code class="language-plaintext highlighter-rouge">"N waiting for orders"</code>), and <code class="language-plaintext highlighter-rouge">machineOnline</code>, and adds <code class="language-plaintext highlighter-rouge">MAC_PROBE</code> / <code class="language-plaintext highlighter-rouge">ANY_PROBE</code> plus local-machine stat reuse while keeping <code class="language-plaintext highlighter-rouge">hp(["stats"], { json: true })</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/supervisor.js</code> — Isolates per-project passes in <code class="language-plaintext highlighter-rouge">runAll()</code> and flush loops so one project failure cannot halt others, skips usage limits for unsupported engines, and writes handoff tails and <code class="language-plaintext highlighter-rouge">status.json</code> via <code class="language-plaintext highlighter-rouge">writeHerdrFile</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/taskpanel.js</code> — Guards status, priority, delete, archive, and description edits on non-engine tasks with <code class="language-plaintext highlighter-rouge">isEngineProject</code> (<code class="language-plaintext highlighter-rouge">notHere</code>), sends chat on non-engine tasks via <code class="language-plaintext highlighter-rouge">sendToAgent</code>, wires <code class="language-plaintext highlighter-rouge">showAgentTerminal</code> and <code class="language-plaintext highlighter-rouge">askFirstmateStart</code> in the Terminal tab, scopes the confirm timer to the clicked task key, and improves error/refusal toasts.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/toast.js</code> — Adds <code class="language-plaintext highlighter-rouge">HvToast</code>, <code class="language-plaintext highlighter-rouge">isToastProps</code>, and <code class="language-plaintext highlighter-rouge">toastClick</code> so clicking a terminal toast runs its action, switches the center stack to <code class="language-plaintext highlighter-rouge">mp-terms</code>, focuses in-window terminals or peeks live remote terminals, and refuses unreachable terminals without opening another.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/toolbar.js</code> — Adds <code class="language-plaintext highlighter-rouge">artifacts</code> and <code class="language-plaintext highlighter-rouge">decisions</code> modes/breadcrumbs, routes the header Terminals switch through <code class="language-plaintext highlighter-rouge">showTerminalsFor()</code>, tailors header actions for non-engine projects (<code class="language-plaintext highlighter-rouge">Message</code>, <code class="language-plaintext highlighter-rouge">Show its terminals</code>, <code class="language-plaintext highlighter-rouge">Decisions</code>), guards Pause in demo mode and on engine failure, and skips loose agents when picking the next project after deletion.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/vmview.js</code> — Adds <code class="language-plaintext highlighter-rouge">attachState</code> and <code class="language-plaintext highlighter-rouge">toggleAttach</code> (with read-back check and fixed-chip labels <code class="language-plaintext highlighter-rouge">"lives here"</code> and <code class="language-plaintext highlighter-rouge">"not in SSH list"</code>), hides SSH/sudo actions for Herdr-connected/local machines behind a Connection card, renders <code class="language-plaintext highlighter-rouge">machineChip</code> on agent rows, and uses <code class="language-plaintext highlighter-rouge">machineOnline</code> for Online/Offline counts and filters.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/workspace.js</code> — Loads <code class="language-plaintext highlighter-rouge">listAllProjects()</code>, <code class="language-plaintext highlighter-rouge">loadArtifacts()</code>, and <code class="language-plaintext highlighter-rouge">loadDecisions()</code>, skips <code class="language-plaintext highlighter-rouge">hp(["usage"])</code> on non-engine projects, handles <code class="language-plaintext highlighter-rouge">r.refused</code> in <code class="language-plaintext highlighter-rouge">act()</code>, renders <code class="language-plaintext highlighter-rouge">artifactsView</code>, <code class="language-plaintext highlighter-rouge">decisionsView</code>, and <code class="language-plaintext highlighter-rouge">planTree</code>, divides <code class="language-plaintext highlighter-rouge">contentW()</code> by <code class="language-plaintext highlighter-rouge">settings()?.zoom</code>, uses <code class="language-plaintext highlighter-rouge">showAgentTerminal</code> in <code class="language-plaintext highlighter-rouge">todayCard</code>, guards non-engine detach in <code class="language-plaintext highlighter-rouge">machineRow</code>, and adapts <code class="language-plaintext highlighter-rouge">agentPage</code> and <code class="language-plaintext highlighter-rouge">settingsTab</code> for non-engine projects with <code class="language-plaintext highlighter-rouge">machineChip</code>, <code class="language-plaintext highlighter-rouge">stopAgentTerminal</code>, <code class="language-plaintext highlighter-rouge">showAgentTerminal</code>, and <code class="language-plaintext highlighter-rouge">askFirstmateStart</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">mods/fleet-view/icons/{starfleet-map.jpg,ships/*.png,plan/*.png}</code> — Carries the Starfleet Sector Command map background (<code class="language-plaintext highlighter-rouge">starfleet-map.jpg</code>), 8 ship sprites (<code class="language-plaintext highlighter-rouge">ship-0..3-awake/sleep.png</code>), and 8 tactical plan sprites (<code class="language-plaintext highlighter-rouge">planet.png</code>, <code class="language-plaintext highlighter-rouge">station.png</code>, <code class="language-plaintext highlighter-rouge">dogfight.png</code>, <code class="language-plaintext highlighter-rouge">debris.png</code>, <code class="language-plaintext highlighter-rouge">enemy-0..3.png</code>), all recorded in <code class="language-plaintext highlighter-rouge">NOTICE</code>.</li>
+</ul>
+
+<h2 id="2-changes-in-the-repair-record-that-do-not-apply-to-fleet-view">2. Changes in the Repair Record That Do Not Apply to <code class="language-plaintext highlighter-rouge">fleet-view</code></h2>
+
+<p>Where <code class="language-plaintext highlighter-rouge">fleet-view</code> had already moved on in Tasks 75, 76, and 77 (re-pointing the engine at <code class="language-plaintext highlighter-rouge">fleetctl</code> and replacing Windows-only PowerShell helpers with cross-platform <code class="language-plaintext highlighter-rouge">fleetctl screen</code> and <code class="language-plaintext highlighter-rouge">herdr</code> APIs), the Windows/PowerShell-specific hunks in the repair record do not apply:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Repair-record file / hunk</th>
+      <th>Why it does not apply to <code class="language-plaintext highlighter-rouge">fleet-view</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mods/hyper-view/hp.ps1</code> (<code class="language-plaintext highlighter-rouge">stats</code> summing all <code class="language-plaintext highlighter-rouge">FileSystem</code> drives)</td>
+      <td><code class="language-plaintext highlighter-rouge">fleet-view</code> does not execute <code class="language-plaintext highlighter-rouge">hp.ps1</code>; <code class="language-plaintext highlighter-rouge">status.js</code> calls <code class="language-plaintext highlighter-rouge">fleetctl stats --json</code> (<code class="language-plaintext highlighter-rouge">src/stats.ts</code>), which already reports cross-platform CPU, memory, and disk usage on macOS, Linux, and Windows.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mods/hyper-view/lib.js</code> (<code class="language-plaintext highlighter-rouge">b64:</code> argument packing in <code class="language-plaintext highlighter-rouge">hp()</code> for <code class="language-plaintext highlighter-rouge">powershell.exe -File hp.ps1</code>)</td>
+      <td>Task 76 re-pointed <code class="language-plaintext highlighter-rouge">hp()</code> at <code class="language-plaintext highlighter-rouge">fleetctl</code> using direct argv arrays (<code class="language-plaintext highlighter-rouge">buildEngineArgs</code> and <code class="language-plaintext highlighter-rouge">parseEngineResult</code>), which need no <code class="language-plaintext highlighter-rouge">b64:</code> prefix packing. (<code class="language-plaintext highlighter-rouge">b64</code> is kept as a pure-JS helper for remote <code class="language-plaintext highlighter-rouge">sh</code> payloads in <code class="language-plaintext highlighter-rouge">lib.js</code> and <code class="language-plaintext highlighter-rouge">decisions.js</code>, never for <code class="language-plaintext highlighter-rouge">hp()</code>.)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mods/hyper-view/activity.ps1</code> and <code class="language-plaintext highlighter-rouge">REMOTE_PY</code> / <code class="language-plaintext highlighter-rouge">remotes</code> remote-log mirroring in <code class="language-plaintext highlighter-rouge">mods/hyper-view/activity.js</code></td>
+      <td>Task 77 replaced <code class="language-plaintext highlighter-rouge">activity.ps1</code> with <code class="language-plaintext highlighter-rouge">fleetctl screen activity &lt;req&gt; &lt;resp&gt;</code> (<code class="language-plaintext highlighter-rouge">src/screen-helpers.ts</code>) and removed all <code class="language-plaintext highlighter-rouge">powershell.exe</code> calls from <code class="language-plaintext highlighter-rouge">mods/fleet-view/*.js</code> (<code class="language-plaintext highlighter-rouge">test/screen-helpers.test.ts</code>). <code class="language-plaintext highlighter-rouge">fleetctl screen activity</code> reads local Claude/Codex logs directly and does not run the Windows <code class="language-plaintext highlighter-rouge">activity.ps1</code> <code class="language-plaintext highlighter-rouge">Sync-Remote</code> / <code class="language-plaintext highlighter-rouge">REMOTE_PY</code> / <code class="language-plaintext highlighter-rouge">@@P</code> / <code class="language-plaintext highlighter-rouge">sync-error.txt</code> pipeline. All other <code class="language-plaintext highlighter-rouge">activity.js</code> repairs (<code class="language-plaintext highlighter-rouge">VER = 2</code>, <code class="language-plaintext highlighter-rouge">FM_BRANCH</code>, <code class="language-plaintext highlighter-rouge">branchAgent</code>, firstmate single-worker skip, <code class="language-plaintext highlighter-rouge">.gen/activity-cache-&lt;slug&gt;.json</code>, <code class="language-plaintext highlighter-rouge">wtAgent</code>, <code class="language-plaintext highlighter-rouge">reqProjects</code>) are carried on top of <code class="language-plaintext highlighter-rouge">fleetctl screen activity</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mods/hyper-view/clipboard.js</code> (<code class="language-plaintext highlighter-rouge">powershell.exe Set-Clipboard</code>)</td>
+      <td>Task 77 replaced the Windows-only PowerShell clipboard command with GPUI’s cross-platform <code class="language-plaintext highlighter-rouge">cx.write_to_clipboard(s)</code> (<code class="language-plaintext highlighter-rouge">rememberCx</code>). The repair record’s <code class="language-plaintext highlighter-rouge">copyText</code> result check and <code class="language-plaintext highlighter-rouge">"Copy failed"</code> error toast are carried on top of <code class="language-plaintext highlighter-rouge">cx.write_to_clipboard</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mods/hyper-view/editor.js</code> (<code class="language-plaintext highlighter-rouge">powershell.exe</code> local <code class="language-plaintext highlighter-rouge">writeTree</code> and PowerShell <code class="language-plaintext highlighter-rouge">winget</code> install)</td>
+      <td>Task 77 replaced the inline PowerShell tree writer with <code class="language-plaintext highlighter-rouge">fleetctl screen write-tree &lt;bundle&gt; &lt;root&gt;</code> and removed PowerShell calls. The repair record’s <code class="language-plaintext highlighter-rouge">loadMachines()</code> lookup and <code class="language-plaintext highlighter-rouge">m?.herdr</code> refusal guard in <code class="language-plaintext highlighter-rouge">openEditor</code> are carried.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mods/hyper-view/status.js</code> (<code class="language-plaintext highlighter-rouge">powershell.exe -File hp.ps1 stats</code> local probe)</td>
+      <td>Task 76 replaced the direct PowerShell <code class="language-plaintext highlighter-rouge">hp.ps1 stats</code> call with <code class="language-plaintext highlighter-rouge">hp(["stats"], { json: true }, 15000)</code>. The repair record’s <code class="language-plaintext highlighter-rouge">MAC_PROBE</code>, <code class="language-plaintext highlighter-rouge">ANY_PROBE</code>, <code class="language-plaintext highlighter-rouge">m.local</code> / <code class="language-plaintext highlighter-rouge">m.herdr</code> handling, <code class="language-plaintext highlighter-rouge">projectSpace</code>, <code class="language-plaintext highlighter-rouge">machineOnline</code>, and <code class="language-plaintext highlighter-rouge">shipCounts</code> are carried.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">powershell.exe</code> local firstmate readers/writers in <code class="language-plaintext highlighter-rouge">lib.js</code> (<code class="language-plaintext highlighter-rouge">fmLoad</code>, <code class="language-plaintext highlighter-rouge">fmExec</code>, <code class="language-plaintext highlighter-rouge">sendStartRequest</code>), <code class="language-plaintext highlighter-rouge">artifacts.js</code> (<code class="language-plaintext highlighter-rouge">listHome</code>, <code class="language-plaintext highlighter-rouge">loadBody</code>, <code class="language-plaintext highlighter-rouge">convert</code>), and <code class="language-plaintext highlighter-rouge">decisions.js</code> (<code class="language-plaintext highlighter-rouge">loadHome</code>, <code class="language-plaintext highlighter-rouge">saveDecision</code>)</td>
+      <td><code class="language-plaintext highlighter-rouge">fleet-view</code> runs on both macOS and Windows and forbids <code class="language-plaintext highlighter-rouge">/powershell/i</code> in <code class="language-plaintext highlighter-rouge">mods/fleet-view/*.js</code>. Local firstmate home reads and writes use <code class="language-plaintext highlighter-rouge">fs/promises</code> methods declared in <code class="language-plaintext highlighter-rouge">gpui-kit.d.ts</code> (<code class="language-plaintext highlighter-rouge">readdir</code>, <code class="language-plaintext highlighter-rouge">readFile</code>, <code class="language-plaintext highlighter-rouge">writeFile</code>, <code class="language-plaintext highlighter-rouge">mkdir</code>) with a POSIX <code class="language-plaintext highlighter-rouge">sh -c</code> fallback for remote machines.</td>
+    </tr>
+    <tr>
+      <td>Owner PC paths, machine names, and personal names in comments and examples (<code class="language-plaintext highlighter-rouge">lib.js</code>, <code class="language-plaintext highlighter-rouge">decisions.js</code>, <code class="language-plaintext highlighter-rouge">mapview.js</code>, <code class="language-plaintext highlighter-rouge">vmview.js</code>)</td>
+      <td>Repository hygiene rules forbid committing any owner PC name, personal name, or home-folder path. Homes are configured at runtime via <code class="language-plaintext highlighter-rouge">~/.herdr/firstmate-homes.json</code>, and comments use generic examples.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="3-verification-notes">3. Verification Notes</h2>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">bun run check</code> (lint, format check, typecheck, full test suite including <code class="language-plaintext highlighter-rouge">test/fleet-view.test.ts</code> and <code class="language-plaintext highlighter-rouge">test/screen-helpers.test.ts</code>, and <code class="language-plaintext highlighter-rouge">fleetctl --version</code>) and <code class="language-plaintext highlighter-rouge">bun run check:secrets</code> pass on macOS.</li>
+  <li><code class="language-plaintext highlighter-rouge">herdr-app check mods/fleet-view</code> was not executed when this was carried over, because the task’s instructions said <code class="language-plaintext highlighter-rouge">herdr-app check</code> hangs on this macOS machine. It was run here on 21 Nov (herdr-app 0.1.16) and does not hang: it prints <code class="language-plaintext highlighter-rouge">check passed</code> in under a second, 20 times out of 20, with a Herdr home of its own, with a copy of the machine’s own Herdr home, with and without a core running, with <code class="language-plaintext highlighter-rouge">fleetctl</code> off the PATH, over SSH, and on the mod as it was at the carry-over commit and the one before it. No cause was found in this repository or in <code class="language-plaintext highlighter-rouge">herdr-app</code>, and no run that hung was ever recorded, so the hang stays unexplained rather than fixed. What was wrong here: the check in <code class="language-plaintext highlighter-rouge">test/fleet-view.test.ts</code> looked for the program only at <code class="language-plaintext highlighter-rouge">HERDR_APP_PATH</code>, the Windows install folder and <code class="language-plaintext highlighter-rouge">/Applications/herdr-app.app</code>, so on this machine (where it is <code class="language-plaintext highlighter-rouge">~/.local/bin/herdr-app</code>) it passed without running anything. It now uses the finder <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> uses, runs the check in a Herdr home of its own (<code class="language-plaintext highlighter-rouge">checkMod</code> takes an <code class="language-plaintext highlighter-rouge">env</code>), and says so when it skips. The static module-loading tests in the same file still import every <code class="language-plaintext highlighter-rouge">mods/fleet-view/*.js</code> module under <code class="language-plaintext highlighter-rouge">herdr</code>/<code class="language-plaintext highlighter-rouge">gpui-kit</code>/<code class="language-plaintext highlighter-rouge">gpui-base</code> stubs and verify that only <code class="language-plaintext highlighter-rouge">gpui-kit.d.ts</code>-supported <code class="language-plaintext highlighter-rouge">fs/promises</code> APIs and no global <code class="language-plaintext highlighter-rouge">Buffer</code> are used. Running <code class="language-plaintext highlighter-rouge">herdr-app check mods/fleet-view</code> on Windows remains for sector verification.</li>
+</ul>
+
+<h2 id="4-repair-rounds-6-and-7-20-nov-carried-by-hand">4. Repair Rounds 6 and 7 (20 Nov), carried by hand</h2>
+
+<p>The first carry-over took the repair record through round 4. Two later HyperView rounds fixed the agent map; they are carried here under <code class="language-plaintext highlighter-rouge">fleet-view</code>’s names, keeping its <code class="language-plaintext highlighter-rouge">fleetctl</code> calls. No HyperView file was copied.</p>
+
+<h3 id="carried">Carried</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Round</th>
+      <th>Repair</th>
+      <th>Where in <code class="language-plaintext highlighter-rouge">fleet-view</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>6</td>
+      <td>One index per data refresh, Map lookups only: a worker’s tasks by name, queue id and the plan number in its name (<code class="language-plaintext highlighter-rouge">fc-t109-fix</code> belongs to <code class="language-plaintext highlighter-rouge">t109</code>), built once per tasks list with one precompiled expression, never an expression per task or worker inside a render</td>
+      <td><code class="language-plaintext highlighter-rouge">lib.js</code>: <code class="language-plaintext highlighter-rouge">taskIndexOf</code> (a WeakMap per tasks array; a refresh brings new arrays), <code class="language-plaintext highlighter-rouge">workerTasksOf</code>, <code class="language-plaintext highlighter-rouge">nameRef</code>, <code class="language-plaintext highlighter-rouge">refKey</code>; <code class="language-plaintext highlighter-rouge">shipState</code> and <code class="language-plaintext highlighter-rouge">currentTask</code> use it; <code class="language-plaintext highlighter-rouge">mapview.js</code> <code class="language-plaintext highlighter-rouge">factsOf</code> uses it instead of a scan per ship</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>Answers unchanged by the index</td>
+      <td><code class="language-plaintext highlighter-rouge">test/fleet-view-map-stable.test.ts</code>: index against a plain scan over 1,500 tasks</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Ships drawn at their slot on every draw; the animated <code class="language-plaintext highlighter-rouge">left</code>/<code class="language-plaintext highlighter-rouge">top</code> removed</td>
+      <td><code class="language-plaintext highlighter-rouge">mapview.js</code> <code class="language-plaintext highlighter-rouge">ghostEl</code></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Slots with room above the ship for its “!”, capacity per zone, “+N more” object and its list (each row opens the ship’s page)</td>
+      <td><code class="language-plaintext highlighter-rouge">mapview.js</code> <code class="language-plaintext highlighter-rouge">packZones</code>, <code class="language-plaintext highlighter-rouge">moreObjects</code>, <code class="language-plaintext highlighter-rouge">morePanel</code></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>A ship size that settles instead of stepping up and down</td>
+      <td><code class="language-plaintext highlighter-rouge">mapview.js</code> <code class="language-plaintext highlighter-rouge">fitShips</code>: carried as a stateless choice (see “What else moved” below) rather than round 7’s hysteresis</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Label width can narrow to 80 (was 92)</td>
+      <td><code class="language-plaintext highlighter-rouge">mapview.js</code> <code class="language-plaintext highlighter-rouge">geo</code></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Zone edges at 0.035 / 0.965; Spacedock the whole centre column, its sign beside the others; signs never under the chips panel; Ion Nebula objects step left of the legend and never past the map’s edge</td>
+      <td><code class="language-plaintext highlighter-rouge">mapview.js</code> <code class="language-plaintext highlighter-rouge">ZONES</code>, <code class="language-plaintext highlighter-rouge">signs</code>, <code class="language-plaintext highlighter-rouge">blockedObjects</code></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Finished build workers dock in Spacedock naming their task; a firstmate worker live but not working with its task in progress is working; only a question, prompt or approval is “waiting for your orders”</td>
+      <td><code class="language-plaintext highlighter-rouge">lib.js</code> <code class="language-plaintext highlighter-rouge">shipState</code></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>One “working” count: the map header and the dashboard’s “Agents working” tile count the Neutral Zone’s ships</td>
+      <td><code class="language-plaintext highlighter-rouge">lib.js</code> <code class="language-plaintext highlighter-rouge">workingAgents</code>; <code class="language-plaintext highlighter-rouge">mapview.js</code> header; <code class="language-plaintext highlighter-rouge">dashboard.js</code> tile</td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td><code class="language-plaintext highlighter-rouge">map-zoom:&lt;percent&gt;</code> command (60-260 %)</td>
+      <td><code class="language-plaintext highlighter-rouge">palette.js</code> (<code class="language-plaintext highlighter-rouge">fleet-view.map-zoom:&lt;percent&gt;</code>); <code class="language-plaintext highlighter-rouge">mapview.js</code> reads <code class="language-plaintext highlighter-rouge">mp.mapZoomReq</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="not-carried-with-the-reason">Not carried, with the reason</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th>Repair-record item</th>
+      <th>Why</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Round 6 <code class="language-plaintext highlighter-rouge">taskLine</code>, <code class="language-plaintext highlighter-rouge">safeTaskLine</code>, the “Task counts unavailable” fallback, <code class="language-plaintext highlighter-rouge">lineText</code>/<code class="language-plaintext highlighter-rouge">taskLineEl</code> and the kept task line per refresh; round 7 <code class="language-plaintext highlighter-rouge">faultBy</code> and the “marked in progress, no terminal” label</td>
+      <td>They belong to round 5’s task line, which <code class="language-plaintext highlighter-rouge">fleet-view</code> never took: its map header, dashboard and plan map count with <code class="language-plaintext highlighter-rouge">taskSets</code> (linear, one pass, no worker lookups). There is no task line to keep or to fail.</td>
+    </tr>
+    <tr>
+      <td>Round 6 <code class="language-plaintext highlighter-rouge">agentTask</code> (the task each ship is on, by index)</td>
+      <td><code class="language-plaintext highlighter-rouge">fleet-view</code>’s ships name their task through <code class="language-plaintext highlighter-rouge">shipState</code>’s reason and <code class="language-plaintext highlighter-rouge">currentTask</code>, both now on the index.</td>
+    </tr>
+    <tr>
+      <td>Round 6 <code class="language-plaintext highlighter-rouge">taskIndex</code> cache keyed on the window’s live agents, 4 kept indexes, 2 s rebuild</td>
+      <td>The index here is keyed on the tasks array itself (WeakMap), which is new exactly when the data is read again; task status is read from the task objects at lookup time, so an in-place status change (task panel) is never stale.</td>
+    </tr>
+    <tr>
+      <td>Round 6/7 changes to <code class="language-plaintext highlighter-rouge">artifacts.js</code> (plan map fallback)</td>
+      <td>Depend on <code class="language-plaintext highlighter-rouge">taskLine</code>/<code class="language-plaintext highlighter-rouge">safeTaskLine</code> (round 5), not in <code class="language-plaintext highlighter-rouge">fleet-view</code>.</td>
+    </tr>
+    <tr>
+      <td>Round 7 hysteresis (<code class="language-plaintext highlighter-rouge">fit &gt; 1.15</code> to grow)</td>
+      <td>Replaced by <code class="language-plaintext highlighter-rouge">fitShips</code>, which picks the largest size that fits from the input alone, so it cannot oscillate at all.</td>
+    </tr>
+    <tr>
+      <td>Firstmate data-layout reads, <code class="language-plaintext highlighter-rouge">~/.herdr</code> reads, owner names and machine names in comments</td>
+      <td>Repository rules.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="what-else-moved-beyond-rounds-6-and-7">What else moved (beyond rounds 6 and 7)</h3>
+
+<p>The live map was jittering for reasons the HyperView rounds did not cover, because <code class="language-plaintext highlighter-rouge">fleet-view</code> kept more of the older motion code:</p>
+
+<ul>
+  <li><strong>Bob.</strong> Every awake ship moved its picture up and down without pause (<code class="language-plaintext highlighter-rouge">loop("top")</code>, 2-2.7 s), and a waiting ship’s “!” bounced (<code class="language-plaintext highlighter-rouge">loop("top")</code>, 0.9 s). On the owner’s screen the ship moved 6 device pixels between screenshots. Both are removed. The ring under a ship and the blocked objects’ rings still pulse in brightness, but nothing changes position.</li>
+  <li><strong>Ship size feedback loop.</strong> <code class="language-plaintext highlighter-rouge">packZones</code> changed <code class="language-plaintext highlighter-rouge">S.shrink</code> from the last draw’s result (shrink if a zone overflowed, otherwise grow 2 %), and every change asked for another draw 1 ms later. On the old zones it never settled in 2,753 of 20,358 window/fleet combinations (e.g. 3 finished ships in a 700 px map: 0.93 ↔ 0.96 forever). That was an endless redraw loop, with every draw restarting a 900 ms glide of every ship. Now <code class="language-plaintext highlighter-rouge">fitShips</code> picks the size from the input alone, and nothing redraws on its own.</li>
+  <li><strong>Wandering.</strong> <code class="language-plaintext highlighter-rouge">stroll</code> / <code class="language-plaintext highlighter-rouge">placeIn</code> moved a ship to a random spot every few seconds after it was dragged (<code class="language-plaintext highlighter-rouge">Math.random</code>), and <code class="language-plaintext highlighter-rouge">packZones</code> pulled it back. Removed: a dropped ship returns to its slot.</li>
+  <li><strong>Read times.</strong> The read-time chips at the top right (every 3 s) are set in a fixed-width face, so the right-anchored strip keeps its width.</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

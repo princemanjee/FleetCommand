@@ -1,0 +1,109 @@
+# Ship Class adapters: what was proven
+
+Plan task 44. A launched agent must reach the working state and then the idle state as reported by `fleetctl agent ls --json`, for both harnesses on Windows and on macOS. How the adapters work is in `docs/development.md` (Ship Class adapters).
+
+## The four combinations
+
+| Harness | Windows 11 | macOS (Apple silicon) |
+| --- | --- | --- |
+| Claude Code (`claude-code`) | **Proven.** Launched with `--model haiku`; `agent ls` went `working -> idle`. | **Proven.** Same run; the harness first asked "Is this a project you created or one you trust?" in the fresh clone and the adapter answered it. |
+| Codex (`codex`) | **Not proven.** `codex` is not installed on this machine. | **Not proven.** `codex` is on `PATH`, but its native binary is missing, so even `codex --version` fails (`spawn .../codex ENOENT`) and a launch ends at once with exit code 1. |
+
+Nothing was installed or signed in to for this task. The Codex entry (its program, `--model` flag, cheapest model `gpt-5.1-codex-mini` and trust prompt text) is written from the harness's documented behaviour and is untested against a running Codex; so is whether Codex reports its status to herdr-core the way Claude Code does. The adapter does not depend on the answer to the first: the launch waits for the core to report the terminal idle, and fails with `not_ready` after the timeout if it never does.
+
+## How the proof was run
+
+One command, the same in PowerShell and zsh, from the repository root after `bun install`:
+
+```sh
+FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts
+```
+
+(In PowerShell: `$env:FLEET_PROOF_LAUNCH=1; bun test --timeout 300000 test/ship-proof.test.ts`.) It starts a private herdr-core under its own session name and state folder, launches each installed harness with its cheapest model and the single message "reply with the single word ready", polls `agent ls` until it has seen `working` and then `idle`, closes the agent and stops the private core. Test output on each machine:
+
+```
+proof claude-code win32: working -> idle
+proof claude-code darwin: working -> idle
+```
+
+The default session of the cores in use was never touched. The test is skipped unless `FLEET_PROOF_LAUNCH` is set (a real launch costs model tokens), and a harness that is not on `PATH` is skipped.
+
+## Things found while building it
+
+- herdr-core recognises `claude` as an agent by itself and reports its status (`idle`, `working`, `done`, and `blocked` with kind `permission` while a trust prompt is open) with no configuration. After a turn Claude Code reports `done`; `agent ls` shows that as `idle` and keeps the raw word in `--json` as `status`.
+- Claude Code's folder-trust prompt starts on "No, exit". Enter alone ends the program (exit code 1), so the adapter answers it with `down` and then `enter`, one key per call with a pause between them; sent together on macOS the Enter arrived first and the program exited.
+- Answering that prompt records the folder as trusted in the harness's own settings, so a launch in a fresh folder leaves that record behind.
+
+## Dispatch with Claude Code
+
+Plan task 45 (`fleetctl dispatch`, see `docs/development.md`, Dispatch). A Commander dispatched to a trivial Task must appear under the labels the Herdr window reads and `hc get <terminal> --json` must show them, on Windows and on macOS. Proven with Claude Code only; Codex is not proven, for the reasons in the table above.
+
+```sh
+FLEET_PROOF_LAUNCH=claude-code bun test --timeout 300000 test/dispatch-proof.test.ts
+```
+
+Output on each machine (the labels are those `hc get --json` printed; the dispatch ran in a private core, never the default session):
+
+```
+proof dispatch claude-code win32: working -> idle; labels {"fleet.class":"claude-code","fleet.kind":"build","fleet.role":"commander","fleet.ship":"E1.F1.S1","fleet.spacedock":"dock","fleet.task":"E1.F1.S1.T1","herdr.space":"dock","herdr.tab":"E1.F1.S1.T1"}
+proof dispatch claude-code darwin: working -> idle; labels {"fleet.class":"claude-code","fleet.kind":"build","fleet.role":"commander","fleet.ship":"E1.F1.S1","fleet.spacedock":"dock","fleet.task":"E1.F1.S1.T1","herdr.space":"dock","herdr.tab":"E1.F1.S1.T1"}
+```
+
+Not proven here: the Commander showing in the Fleet Admiral's own Herdr window under a space named for the spacedock. A private core is not the one the window shows, and a test never creates a terminal in the default session. That placement rests on the window's documented rule (a terminal with a `herdr.space` label is shown in that space) and on the Firstmate backend, which places terminals by the same two labels. The rename of the new space and tab is covered by tests against a fake `herdr-app` only.
+
+Seen on Windows while proving it: launches in a row sometimes alternated, one reaching idle and the next ending at once with exit code 1 before the harness was ready, always at the folder-trust prompt. A dispatch that fails this way did what it should: no terminal, no berth, a `ship.dispatch_failed` record. The cause was in the adapter's answer to the prompt, and it is fixed (plan task 46). Claude Code draws the folder-trust prompt, then draws it again about 130 ms later with the selection back on "No, exit"; a `down` that landed in that window was lost and the `enter` after it chose "No, exit", which ends the program with exit code 1. Whether a launch hit the window depended on when the adapter's poll happened to see the prompt, so it alternated. On Windows, 3 of 12 back-to-back launches of real Claude Code ended this way before the fix, and 0 of 25 after it. The adapter now lets the prompt stay on screen for 400 ms before its first key, presses `down` only while the screen shows the selection off "Yes, I trust this folder", and presses `enter` only after it has seen that entry selected twice, 400 ms apart; if the menu will not hold the entry after 8 tries the launch fails with `not_ready` and no Enter is sent. The fake harness has a `--menu` mode that redraws the same way, and `test/adapters.test.ts` covers it.
+
+## Codex on a local model (plan task 123)
+
+Codex 0.170 launched through its adapter on the local route (`docs/development.md`, Local models) against the oMLX server on the Mac Studio, serving `Qwen3.8-27B-Uncensored-oQ4e-mtp` through its OpenAI-compatible API. The task is a one-line bug (`add` subtracts) with a check script that fails; the agent was given one message to fix it.
+
+```
+proof local darwin: states=working -> idle check=check ok
+proof local win32 via macstudios-mac-studio: states=working -> idle check=check ok
+```
+
+On macOS Codex reached the server on its loopback address. On Windows it reached the same server through an ssh tunnel to the Mac Studio's destination (a private copy of Codex, installed in a temporary folder only). Those runs (plan task 123) passed a throwaway key from the operating system's secret store, deleted afterwards. The owner's rule since (2026-11-28): oMLX workers use its OpenAI-style API (`http://127.0.0.1:8000/v1`) with no real key (none, or any dummy one); the Codex on oMLX run below used none. The ledger held one `agent.local_model` record per run.
+
+Found while proving it: Codex 0.170 writes a snapshot of its shell environment into `shell_snapshots/` in its home folder on macOS while it runs, and that file held the key; `features.shell_snapshot=false` stops it. On Windows Codex stops at a sandbox menu unless `windows.sandbox` is set. The folder-trust prompt text changed (the adapter answers both). `herdr-core` recognises Codex and reports its status (`app: codex`, `idle`/`working`) with no configuration, so the launch wait works as for Claude Code. In one earlier Windows run the check passed but the agent had still not gone back to idle ten minutes later (the run was cut off there); the repeat went working -> idle as above. The cause was not found, so the proof waits for both.
+
+## Antigravity dispatch (plan task P8.SS1.SH1.T50)
+
+A scratch Task dispatched to a real Antigravity Commander (agy 1.5.18, `gemini-3.8-flash-medium`) in a private core on Windows. The Commander answered the brief by running `fleetctl report done "proof ready"` from its berth:
+
+```
+FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch antigravity win32: launched in 2.6s; working; report done "proof ready" after 6.6s
+```
+
+Found while proving it: agy opens on a folder-trust menu in every new berth (the core reports `blocked`, kind `permission`, message "Trust this folder?"), and nothing answered it, so every launch timed out as "still blocked after 60000 ms". With the trust menu answered, agy went straight to `working` on its `-i` brief, and the launch still waited for `idle`, that is for the whole brief. Then agy's auto mode stopped to ask a person before `fleetctl report done`. The fixes: the class answers the trust menu, a `messageFlag` class counts as launched once it reports `working`, and agy starts with `--dangerously-skip-permissions`. Not proven here: the Mac (same agy flags; not run from this PC).
+
+## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
+
+Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
+
+```
+FLEET_PROOF_CLASS=codex FLEET_PROOF_LOCAL_MODEL=Qwen3.8-27B-Uncensored-oQ4e-mtp FLEET_PROOF_LOCAL_ON=macstudios-mac-studio bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch codex win32: launched in 14.0s; working; report done "proof ready" after 34.0s
+```
+
+Before the fixes the same run failed twice: the brief sat unsent as "[Pasted Content 1436 chars]" (idle for 5 minutes), then Codex's Windows sandbox could not start a process and it asked to approve `fleetctl report`. The tunnel came up 3 of 3 times from this PC's own herdr-core, on the Sector's ssh name and on the old `.local` destination alike: the 255 exit was not reproduced, so the change (the ssh name the owner's settings give, and ssh's words in the error) is the fix for a name that does not resolve, not a proven cause.
+
+OpenCode 2.4.1 on the Mac (driven from the PC's core in a terminal on the Mac, not through this branch's dispatch, which the Mac does not have): `opencode run --standalone --auto --model fleet_local/Qwen3.8-27B-Uncensored-oQ4e-mtp <brief>` with the provider in `OPENCODE_CONFIG_CONTENT` ran the brief's shell command on oMLX and ended with exit code 0 in 37 s. Not proven: an OpenCode dispatch end to end (the Mac needs this branch; the PC needs OpenCode 2.x), and Codex on the local route from the Mac with this branch.
+
+## Gemini CLI (plan task P8.SS1.SH1.T50)
+
+`FLEET_PROOF_CLASS=gemini bun test --timeout 600000 test/class-dispatch-proof.test.ts` on Windows, Gemini CLI 0.56.0: the first run failed before the program started ("gemini.CMD is a batch file: it can't take an argument with a line break"; fixed by starting the program the npm shim runs). The run after the fix ends in 5 s with kind `blocked`: "gemini is not signed in (its screen asks for a login)". The screen says why: "Failed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products". Not proven: a Gemini Commander taking a brief. The owner set Gemini aside for now (2026-11-28); no API key is used for it. The Mac has `/usr/local/bin/gemini`; not run there.
+
+## Perplexity in Chrome (plan task P8.SS1.SH1.T50)
+
+Perplexity runs in the owner's Chrome, signed in at perplexity.ai; there is no API key and no Perplexity program that works in a berth (Comet and the Perplexity extension have no command line). The `perplexity` class is Claude Code with Claude in Chrome on (`claude --chrome`), its brief wrapped by `perplexityBrief`: open `https://www.perplexity.ai/search?q=<question>` in a new tab, wait for Finished, read the answer, close the tab, `fleetctl report done "<answer>"`.
+
+By hand first: `perplexity.ai/search?q=What is the latest stable version of Bun ...` asked at once in the signed-in session and answered in 1 s ("The latest stable version of Bun is v1.4.5, released on November 19, 2026 ..."); shot `.fleet/shots/P8.SS1.SH1.T50/perplexity-chrome-query.jpg`.
+
+A real dispatch on Windows (`FLEET_PROOF_CLASS=perplexity FLEET_PROOF_DESC="Ask Perplexity: what is the capital city of Australia? Report its answer." FLEET_PROOF_EXPECT=canberra`):
+
+```
+proof class dispatch perplexity win32: launched in 6.1s; working; report done "Perplexity answer for 'what is the capital city of Australia?': Canberra (Finished; Australian Capital Territory, the largest population centre there)." after 21.1s
+```
+
+Not proven: the Mac (not run there); several Perplexity workers driving one Chrome at once.

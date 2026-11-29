@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Decisions · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/decisions.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Decisions</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html" aria-current="page">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="decisions">Decisions</h1>
+
+<p>This file records the eighteen decisions (D1 to D18) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral’s own words quoted exactly as recorded, typos included, where he wrote any. Lines marked “Plan’s reading” are not his words: they come from section 6 of the build plan and say how an answer was read or what it changed.</p>
+
+<p>Where a decision was answered more than once, the newest answer is the one recorded here.</p>
+
+<h2 id="d1-language-and-runtime-of-fleetctl">D1. Language and runtime of fleetctl</h2>
+
+<ul>
+  <li>Choice: TypeScript on Bun.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. Node stays as a drop-in fallback, and a small Rust helper as the fallback for secrets only.</li>
+</ul>
+
+<h2 id="d2-hyperview">D2. HyperView</h2>
+
+<ul>
+  <li>Choice: Fork into FleetCommand as a new fleet-view layout.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. The installed copy keeps changing, so the first fork task fixes a base version first.</li>
+</ul>
+
+<h2 id="d3-where-commander-berths-live">D3. Where Commander berths live</h2>
+
+<ul>
+  <li>Choice: Inside the repository at <code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code> with an override for each spacedock.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. Wording only; the plan builds both the default and the override.</li>
+</ul>
+
+<h2 id="d4-rank-names">D4. Rank names</h2>
+
+<ul>
+  <li>Choice: The Starfleet blueprint’s (the owner is Fleet Admiral, with Vice Admiral, Captain, Commander and Fighter below the First Mate).</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option, used inside FleetCommand only. firstmate keeps its own words.</li>
+  <li>Changed by D18 (2026-11-28, plan task P1.SS2.SH1.T7): the rank set is now Orchestrator, First Mate, Admiral, Captain, Commander and Fighter. The Vice Admiral is no longer a rank: an Admiral agent holds each Planet.</li>
+</ul>
+
+<h2 id="d5-which-ranks-stand-as-agents-at-first">D5. Which ranks stand as agents at first</h2>
+
+<ul>
+  <li>Choice: First Mate and Commanders as agents, Vice Admirals as watcher rules, a Captain for a Ship as a switch in the charter, Fighters only when a Commander asks.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: “Small ships have commanders\nfighters  have luetenents\nbig ships have captains\nships report status to orchastrators” (the <code class="language-plaintext highlighter-rouge">\n</code> marks are line breaks in the recorded text).</li>
+  <li>Plan’s reading: Recommended option, with an instruction. The Captain switch became a size rule in the charter, and a small Ship has no Captain: one of its Commanders commands it and reports for it. Lieutenant is the rank of the agent that flies a Fighter; it is a name and a model route, not an extra agent. Each Ship’s commanding officer reports its status to the First Mate. The instruction does not say where small ends and big begins; the plan makes it a charter setting starting at three Tasks, and that number is the plan’s, not the Fleet Admiral’s.</li>
+  <li>Changed by D18 (2026-11-28, plan task P1.SS2.SH1.T7): a Vice Admiral was a watcher rule, not an agent; now each Planet has an Admiral agent, every Ship (small or big) has a Captain, and the Orchestrator and each fleet’s First Mate stand above them. The Vice Admiral’s watcher checks stay as checks the Admiral and First Mate read; they are not a rank.</li>
+</ul>
+
+<h2 id="d6-repository-hosting">D6. Repository hosting</h2>
+
+<ul>
+  <li>Choice: A private GitHub repository.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: “It will eventually be opensourced but for now private github repo”</li>
+  <li>Plan’s reading: Recommended option, with an instruction. Because what is committed now becomes public later, a licence, a notices file and a secrets check are needed from the first commit.</li>
+</ul>
+
+<h2 id="d7-licence-for-fleetcommand">D7. Licence for FleetCommand</h2>
+
+<ul>
+  <li>Choice: MIT.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. A notices file covers any carried Apache-2.0 and MIT code.</li>
+</ul>
+
+<h2 id="d8-relationship-to-firstmate">D8. Relationship to firstmate</h2>
+
+<ul>
+  <li>Choice: Coexist and import, then move one repository at a time.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. firstmate keeps running until the phase 2 gate passes, the import is read-only and repeatable, and upstream firstmate is never modified.</li>
+</ul>
+
+<h2 id="d9-where-omniroute-runs">D9. Where OmniRoute runs</h2>
+
+<ul>
+  <li>Choice: One shared instance on the network.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: “Omni ROute is StarFleet Command”</li>
+  <li>Plan’s reading: Not the recommended option (the plan had recommended one instance in each Sector on loopback). OmniRoute’s role is named StarFleet Command throughout. A shared instance needs its access checks turned on and a plan for when it is unreachable. D17 later allowed it to run in every Sector as well, so a shared instance is no longer the only arrangement.</li>
+</ul>
+
+<h2 id="d10-mempalace-scope">D10. MemPalace scope</h2>
+
+<ul>
+  <li>Choice: One global palace.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: “MemPalace is now MemoryAlpha\nChange the naming convention accordingly from this document\n” followed by a link to a Google document (the link is omitted here because it points to a private document; the <code class="language-plaintext highlighter-rouge">\n</code> marks are line breaks in the recorded text).</li>
+  <li>Plan’s reading: Not the recommended option (the plan had recommended a palace in each spacedock). MemPalace’s role is named Memory Alpha throughout, with the linked document’s names for its parts. There is one archive and one hub, in the machine D17 designates, and <code class="language-plaintext highlighter-rouge">.fleet/palace/</code> holds only a pointer to it.</li>
+</ul>
+
+<h2 id="d11-the-look-of-the-tactical-bridge">D11. The look of the tactical bridge</h2>
+
+<ul>
+  <li>Choice: None of the listed options; the Fleet Admiral wrote his own.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: “LCARS FRAME and Colors from both as a setting/option”</li>
+  <li>Plan’s reading: The LCARS frame becomes a setting, and the Nightdrive and LCARS colours become a setting. The frame’s origin and licence are not yet known, and a task settles that before anything is copied.</li>
+</ul>
+
+<h2 id="d12-linux">D12. Linux</h2>
+
+<ul>
+  <li>Choice: After phase 5, with smoke tests through WSL.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. A Linux task is added after the phase 5 gate.</li>
+</ul>
+
+<h2 id="d13-the-commands-name">D13. The command’s name</h2>
+
+<ul>
+  <li>Choice: Keep fleetctl.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. The build also confirms that no other <code class="language-plaintext highlighter-rouge">fleetctl</code> is found first on the PATH.</li>
+</ul>
+
+<h2 id="d14-what-fleetcommand-may-change-outside-fleet">D14. What FleetCommand may change outside .fleet/</h2>
+
+<ul>
+  <li>Choice: Allow a mirror of the ledger, charter and Ship bridge logs in the fleet home, core.longpaths in each commissioned repository’s local git config, and branches named <code class="language-plaintext highlighter-rouge">fleet/ship/...</code> and <code class="language-plaintext highlighter-rouge">fleet/cmd/...</code> in the repository.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option (allow all three). Wording only in the plan’s safeguards.</li>
+</ul>
+
+<h2 id="d15-how-fighters-run">D15. How Fighters run</h2>
+
+<ul>
+  <li>Choice: Child herdr-core terminals in their Commander’s berth, with file reservations and git left to the Commander.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. The Fighters task no longer waits on this choice.</li>
+</ul>
+
+<h2 id="d16-what-happens-when-a-ships-shield-is-used-up">D16. What happens when a Ship’s shield is used up</h2>
+
+<ul>
+  <li>Choice: Refuse further requests and wake the First Mate.</li>
+  <li>Answered: 2026-11-18.</li>
+  <li>The Fleet Admiral’s words: none recorded.</li>
+  <li>Plan’s reading: Recommended option. The task that was the degrade option becomes “hold the Ship and resume it”.</li>
+</ul>
+
+<h2 id="d17-which-sector-hosts-starfleet-command-and-memory-alpha">D17. Which Sector hosts StarFleet Command and Memory Alpha</h2>
+
+<ul>
+  <li>Choice: None of the listed options (the plan had recommended the Mac Studio for both); the Fleet Admiral wrote his own.</li>
+  <li>Answered: 2026-11-19.</li>
+  <li>The Fleet Admiral’s words: “Starfleet command should be abl to run on any machine or all machines  each machine si its own fleet but like herdr i can control other fleets from my local interface.  right now mempalace is running on PC bubt it should work on what ever device i designate. for now it will be PC but include a migration tool incase i want to move the system components.”</li>
+  <li>Plan’s reading: Each machine is its own fleet, commanding only the repositories on that machine; another fleet is commanded from here through its own <code class="language-plaintext highlighter-rouge">fleetctl</code> over herdr-core. StarFleet Command can run in any Sector, either each fleet’s own or one shared. Memory Alpha is the existing archive on the Windows PC, adopted in place, with the hosting machine a setting. <code class="language-plaintext highlighter-rouge">fleetctl migrate</code> moves either service, and a fleet selector is added to the screens. The plan fixes no machine for StarFleet Command; the first route setup decides.</li>
+</ul>
+
+<h2 id="d18-chain-of-command-and-one-orchestrator">D18. Chain of command and one orchestrator</h2>
+
+<ul>
+  <li>Choice: The Fleet Admiral’s own design, replacing the rank set of D4 and D5 where they differ.</li>
+  <li>Answered: 2026-11-23; restated in plan task P1.SS2.SH1.T7 on 2026-11-28.</li>
+  <li>The Fleet Admiral’s words (2026-11-23): “I want one orchestrator at the top that i talk to and then that orchestrator has an agent in each fleet that orchestrates each fleet each planet has an admiral each ship has a captain and all work follows a chain fo command. The admiral has the brief context of the epic the the ships captain has the context of the task and the worker agent or sub agetn has the context of the single work item. this keeps context windows small and token usae small and minimizes on halucinations or drift or other shit work. I want one button one every screen that i can push and talk to the top orchastator and it will know what screen i am and have that context. the agents should talk to each other and they should have chat logs ship logs etc so i can see where things are at what decisions are made and everything should surface so i can see where thing are withut asking for status updates all the time but if i do, i t should not take 20 min to answer that cause its already surfaced somewhere and the agen should be able to recall it quickly without spending minutes or a million tokens.”</li>
+  <li>The Fleet Admiral’s words in plan task P1.SS2.SH1.T7 (2026-11-28): “I want one orchestrator at the top that I talk to and then that orchestrator has an agent in each fleet that orchestrates each fleet. Each planet has an admiral, each ship has a captain and all work follows a chain of command. The admiral has the brief context of the epic, the ship’s captain has the context of the task, and the worker agent or sub agent has the context of the single work item. This keeps context windows small and token use small and minimizes hallucinations or drift. If there is a First Mate on both machines I need to see both. This changes decisions D4 and D5 (a Vice Admiral was a watcher rule, not an agent); record the new course in docs/decisions.md.”</li>
+  <li>Plan’s reading: One top orchestrator is the Fleet Admiral’s single point of contact; under it each fleet (machine) has its own First Mate; each Planet has an Admiral agent holding only the epic’s brief; each Ship has a Captain holding only its Tasks; each worker holds only its one item. Orders go down and reports go up the chain, and every exchange, decision and Ship log is kept where the screens show it, so a status answer is read from the record rather than rebuilt. Plan tasks P1.SS2.SH1.T6 (the button with screen context), T7 (the chain of command) and T8 (surfaced logs and fast status).</li>
+  <li>The new course (plan task P1.SS2.SH1.T7):
+    <ul>
+      <li>Ranks, top to bottom, each reporting one link up: Fleet Admiral (the owner) &gt; Orchestrator (one) &gt; First Mate (one in each fleet) &gt; Admiral (one for each Planet) &gt; Captain (one for each Ship) &gt; Commander (one for each Task) &gt; Fighter (one for a Target, when its Commander asks). A Space Station adds no rank; its Planet’s Admiral holds it. The table is <code class="language-plaintext highlighter-rouge">src/chain.ts</code>, and <code class="language-plaintext highlighter-rouge">fleetctl chain [&lt;item&gt;]</code> prints it, or the chain above one item and the context its holder is given.</li>
+      <li>Each rank is given only its own scope: the Admiral the Planet’s brief with its Space Stations and Ships by title and status and no Task detail; the Captain its Ship and the Ship’s Tasks; the Commander its one Task and its Targets; the Fighter its one Target.</li>
+      <li>Every Ship has a Captain, small or big; D5’s size rule no longer decides whether a Ship has one.</li>
+      <li>Each fleet’s First Mate is shown in that fleet’s tree (<code class="language-plaintext highlighter-rouge">fleetctl topology</code> and the FleetView Fleet topology panel), so with a First Mate on both machines both are seen, one under each fleet, and a fleet with none running says so.</li>
+      <li>The Vice Admiral’s watcher checks stay as checks; they are not an agent and not a rank.</li>
+      <li>The Orchestrator is one agent (<code class="language-plaintext highlighter-rouge">fleetctl orchestrator start</code>) in its own folder of the fleet home, on whichever machine starts it first; a start anywhere else is refused while it runs. Its orders reach a First Mate, and a First Mate’s reports reach it, through the team chat each machine’s watcher already delivers (<code class="language-plaintext highlighter-rouge">fleetctl orchestrator order &lt;fleet&gt; &lt;line&gt;</code>, <code class="language-plaintext highlighter-rouge">fleetctl orchestrator report &lt;line&gt;</code>). The plan does not fix which machine hosts it.</li>
+      <li>Each Captain reports to its Planet’s Admiral (<code class="language-plaintext highlighter-rouge">fleetctl captain send &lt;ship&gt; &lt;line&gt; --to admiral</code>), and each Admiral to its fleet’s First Mate (<code class="language-plaintext highlighter-rouge">fleetctl admiral send &lt;planet&gt; &lt;line&gt; --to first-mate</code>).</li>
+    </ul>
+  </li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,995 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Installing and Managing FleetCommand on Mac and Windows</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body data-root="../">
+<header>
+<a class="home" href="../index.html">FleetCommand manuals</a>
+<a class="docs" href="../../../index.html">Docs library</a>
+<input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
+<div class="filter" role="group" aria-label="Show steps for">
+<button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
+<button type="button" data-only="mac" aria-pressed="false">Mac only</button>
+<button type="button" data-only="pc" aria-pressed="false">PC only</button>
+</div>
+</header>
+<div class="wrap">
+<nav class="side" aria-label="Manuals">
+<h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html" class="here">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#table-of-contents">Table of Contents</a></li><li><a href="#overview-of-an-install">Overview of an Install</a></li><li><a href="#prerequisites">Prerequisites</a><ul><li><a href="#required-programs">Required Programs</a></li><li><a href="#optional-programs">Optional Programs</a></li><li><a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></li></ul></li><li><a href="#installing-fleetcommand">Installing FleetCommand</a><ul><li><a href="#choosing-an-install-method">Choosing an Install Method</a></li><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#adding-the-second-machine">Adding the Second Machine</a><ul><li><a href="#step-1-turn-on-ssh-on-the-second-machine">Step 1: Turn On SSH on the Second Machine</a></li><li><a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in herdr-core</a></li><li><a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li><li><a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li><li><a href="#removing-a-paired-machine">Removing a Paired Machine</a></li></ul></li><li><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand ( bun run upgrade )</a><ul><li data-platform="mac"><a href="#on-a-mac-3">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li><li><a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li><li><a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></li></ul></li><li><a href="#checking-the-install-fleetctl-doctor">Checking the Install ( fleetctl doctor )</a><ul><li><a href="#quick-health-checklist">Quick Health Checklist</a></li><li><a href="#what-fleetctl-doctor-checks-and-fixes">What fleetctl doctor Checks and Fixes</a></li><li data-platform="mac"><a href="#on-a-mac-4">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-4">On Windows (PC)</a></li></ul></li><li><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a><ul><li><a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></li><li><a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li><li><a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr's Original Icon, Name, and Shortcuts</a></li><li><a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li><li><a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li><li><a href="#step-6-remove-fleetctl-fleet-home-and-leftovers">Step 6: Remove fleetctl , Fleet Home, and Leftovers</a></li></ul></li><li><a href="#troubleshooting">Troubleshooting</a></li><li><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a><ul><li data-platform="mac"><a href="#on-a-mac-6">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-6">On Windows (PC)</a></li></ul></li><li><a href="#next-steps">Next Steps</a></li><li><a href="#index">Index</a></li></ul>
+</nav>
+<main>
+<div id="results" aria-live="polite"></div>
+<div id="page">
+<h1 id="installing-and-managing-fleetcommand-on-mac-and-windows"><a href="#installing-and-managing-fleetcommand-on-mac-and-windows">Installing and Managing FleetCommand on Mac and Windows</a></h1>
+<p>This manual shows you how to install FleetCommand on a Mac and on a Windows PC. It also covers linking a second machine, upgrading with one command, checking your install with <code>fleetctl doctor</code>, and uninstalling cleanly.</p>
+<p>In FleetCommand, each computer is a <strong>Sector</strong> that runs its own independent fleet. Each fleet has its own <code>fleetctl</code> program, its own Fleet Home folder, its own commissioned repositories (<strong>Spacedocks</strong>), and its own supervisor agent (<strong>First Mate</strong>). You can run FleetCommand on one machine, or connect a Mac and a PC to command both fleets from one window.</p>
+<p>Mac-only and PC-only steps live under <strong>On a Mac</strong> and <strong>On Windows (PC)</strong> headings throughout this manual.</p>
+<h2 id="table-of-contents"><a href="#table-of-contents">Table of Contents</a></h2>
+<ul>
+<li><a href="#overview-of-an-install">Overview of an Install</a></li>
+<li><a href="#prerequisites">Prerequisites</a>
+<ul>
+<li><a href="#required-programs">Required Programs</a></li>
+<li><a href="#optional-programs">Optional Programs</a></li>
+<li><a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></li>
+</ul>
+</li>
+<li><a href="#installing-fleetcommand">Installing FleetCommand</a>
+<ul>
+<li><a href="#choosing-an-install-method">Choosing an Install Method</a></li>
+<li><a href="#on-a-mac">On a Mac</a></li>
+<li><a href="#on-windows-pc">On Windows (PC)</a></li>
+</ul>
+</li>
+<li><a href="#adding-the-second-machine">Adding the Second Machine</a>
+<ul>
+<li><a href="#on-a-mac-1">On a Mac</a></li>
+<li><a href="#on-windows-pc-1">On Windows (PC)</a></li>
+</ul>
+</li>
+<li><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>
+<ul>
+<li><a href="#on-a-mac-3">On a Mac</a></li>
+<li><a href="#on-windows-pc-3">On Windows (PC)</a></li>
+</ul>
+</li>
+<li><a href="#checking-the-install-fleetctl-doctor">Checking the Install (<code>fleetctl doctor</code>)</a>
+<ul>
+<li><a href="#on-a-mac-4">On a Mac</a></li>
+<li><a href="#on-windows-pc-4">On Windows (PC)</a></li>
+</ul>
+</li>
+<li><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a>
+<ul>
+<li><a href="#on-a-mac-5">On a Mac</a></li>
+<li><a href="#on-windows-pc-5">On Windows (PC)</a></li>
+</ul>
+</li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+<li><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
+<li><a href="#next-steps">Next Steps</a></li>
+<li><a href="#index">Index</a></li>
+</ul>
+<h2 id="overview-of-an-install"><a href="#overview-of-an-install">Overview of an Install</a></h2>
+<p>Setting up a machine follows five steps: install the required tools, put <code>fleetctl</code> on your <code>PATH</code>, start Herdr and check <code>herdr-core</code>, install the FleetView screens, and verify the install with <code>fleetctl doctor</code>.</p>
+<pre class="mermaid">flowchart TD
+    A[&quot;Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)&quot;] --&gt; B[&quot;Step 2: Install fleetctl (build from source or copy release binary)&quot;]
+    B --&gt; C[&quot;Step 3: Start Herdr and check herdr-core (fleetctl hc status)&quot;]
+    C --&gt; D[&quot;Step 4: Install FleetView UI (fleetctl install ui)&quot;]
+    D --&gt; E[&quot;Step 5: Commission a repository and check health (fleetctl doctor)&quot;]
+    E --&gt; F{&quot;Add a second machine?&quot;}
+    F -- Yes --&gt; G[&quot;Enable SSH and link Sectors (hc machine add / fleetctl sector import)&quot;]
+    F -- No --&gt; H[&quot;Ready to launch a First Mate (fleetctl hq)&quot;]
+    G --&gt; H
+</pre>
+<h2 id="prerequisites"><a href="#prerequisites">Prerequisites</a></h2>
+<p>Install these programs on every machine (Sector) that will run a fleet. Check each one before you install FleetCommand so you catch missing tools early.</p>
+<h3 id="required-programs"><a href="#required-programs">Required Programs</a></h3>
+<table>
+<thead>
+<tr><th>Program</th><th>What it is for</th><th>Requirement</th><th>Check command</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Git</strong></td><td>Manages repositories and isolated agent worktrees (<strong>Berths</strong>)</td><td>Git 2.20 or newer</td><td><code>git --version</code></td></tr>
+<tr><td><strong>Herdr</strong> (<code>herdr-app</code> and <code>hc</code>)</td><td>Desktop window (<code>herdr-app</code>) and terminal server (<code>herdr-core</code>, controlled with <code>hc</code>)</td><td>Installed from <code>https://herdr.dev</code> with <code>hc</code> on <code>PATH</code></td><td><code>hc --version</code> and <code>herdr-app --version</code></td></tr>
+<tr><td><strong>Agent harness</strong></td><td>Runs your AI agents (<strong>Orchestrator</strong>, <strong>First Mate</strong>, <strong>Admiral</strong>, <strong>Captain</strong>, <strong>Commander</strong>, <strong>Fighter</strong>)</td><td>At least one supported harness, installed and signed in: Claude Code (<code>claude</code>, default), OpenAI Codex CLI (<code>codex</code>), Antigravity (<code>agy</code>), or OpenCode 2.x (<code>opencode</code>)</td><td><code>claude --version</code> (or <code>codex --version</code>, <code>agy --version</code>, <code>opencode --version</code>)</td></tr>
+<tr><td><strong><code>fleetctl</code></strong></td><td>FleetCommand command-line tool</td><td>Built from source with <strong>Bun</strong>, or copied as a prebuilt release binary</td><td><code>fleetctl --version</code></td></tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Why Git 2.20 or newer?</strong> <code>fleetctl</code> creates isolated <code>git worktree</code> folders (<strong>Berths</strong>) for each agent and checks the Git version during <code>fleetctl doctor</code>. Older versions of Git are rejected.</p>
+</blockquote>
+<h3 id="optional-programs"><a href="#optional-programs">Optional Programs</a></h3>
+<p>You do not need these for a basic single-machine install, but several workflows use them:</p>
+<table>
+<thead>
+<tr><th>Program</th><th>When you need it</th><th>Requirement</th><th>Check command</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Bun</strong></td><td>Building from source, running <code>bun run upgrade</code>, or running tests</td><td>Current Bun release (<code>https://bun.sh</code>)</td><td><code>bun --version</code></td></tr>
+<tr><td><strong>GitHub CLI (<code>gh</code>)</strong></td><td>Cloning the private FleetCommand repository and running <code>fleetctl pr</code> commands</td><td>Signed in to GitHub (<code>gh auth login</code>)</td><td><code>gh --version</code></td></tr>
+<tr><td><strong>Node.js and npm</strong></td><td>Running REA (<strong>Assimilation</strong>) tasks (<code>rea-agents</code>, pinned at <code>6.5.0</code>)</td><td>Node <code>22.19+</code>, <code>24.11+</code>, or <code>26+</code> (Node 25 is not supported)</td><td><code>node --version</code> and <code>npm --version</code></td></tr>
+<tr><td><strong>Free REA tools</strong></td><td>Reverse-engineering analysis during Assimilation tasks</td><td>JDK (Temurin), Ghidra, Frida (<code>frida-tools</code>), and JADX; <code>fleetctl install ui</code> and <code>fleetctl upgrade</code> try to install missing free ones via Homebrew, <code>winget</code>, or <code>pip</code></td><td><code>fleetctl doctor</code></td></tr>
+<tr><td><strong>SSH server</strong></td><td>Connecting a second machine (Sector) to your fleet</td><td>Remote Login on macOS or OpenSSH Server (<code>sshd</code>) on Windows</td><td>See <a href="#adding-the-second-machine">Adding the Second Machine</a></td></tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Note on REA failures:</strong> If Node.js, npm, or a free REA tool is missing, <code>fleetctl install ui</code> and <code>fleetctl upgrade</code> print a plain message and finish the rest of the install. Missing REA tools never block normal FleetCommand use.</p>
+</blockquote>
+<h3 id="where-fleetcommand-stores-its-files"><a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></h3>
+<p>FleetCommand keeps its files in three places. Knowing these paths helps when you check, move, or remove an install.</p>
+<pre class="mermaid">flowchart LR
+    subgraph Root[&quot;Fleet Root (your repositories folder)&quot;]
+        FC[&quot;FleetCommand/.fleet/home&lt;br/&gt;Fleet Home: settings.json, spacedocks.json,&lt;br/&gt;secrets.json (metadata only), mirror/, first-mate/&quot;]
+        Repo[&quot;&amp;lt;Any Spacedock&amp;gt;/.fleet/&lt;br/&gt;Charter (ops.toml), plan, ledger,&lt;br/&gt;inbox, reports, spacedock/ Berths&quot;]
+    end
+    subgraph Herdr[&quot;Herdr Home (~/.config/herdr-app)&quot;]
+        UI[&quot;layouts/fleet-view*.json&lt;br/&gt;mods/fleet-view/&lt;br/&gt;themes/&lt;br/&gt;keys.json, fleetcommand-ui.json&quot;]
+    end
+    subgraph OS[&quot;Operating System Secret Store&quot;]
+        Sec[&quot;macOS Keychain / Windows Credential Manager&lt;br/&gt;Actual secret values (service: fleetctl)&quot;]
+    end
+    FC -. mirrors charter and ledger .-&gt; Repo
+    UI -. &quot;runs fleetctl.json&quot; .-&gt; FC
+    FC -. reads secret values at run time .-&gt; OS
+</pre>
+<ul>
+<li><strong>Fleet Home:</strong> By default, <code>&lt;fleet root&gt;/FleetCommand/.fleet/home</code> (ignored by Git). On a Mac, the default fleet root is <code>~/Documents/GitHub</code>. On Windows, it is <code>W:\Code\Github</code> if a <code>FleetCommand</code> checkout lives there, or <code>~/Documents/GitHub</code>, or whatever folder <code>FLEET_ROOT</code> names.</li>
+<li><strong>Older Fleet Home locations (legacy fallback):</strong> If a Fleet Home already exists at <code>~/Library/Application Support/FleetCommand</code> (Mac) or <code>%LOCALAPPDATA%\FleetCommand</code> (Windows) and no Fleet Home exists inside the repository yet, <code>fleetctl</code> keeps reading the old folder until you run <code>fleetctl fleet move-home</code>.</li>
+<li><strong>Override for isolated testing:</strong> Set the <code>FLEET_HOME</code> environment variable to point <code>fleetctl</code> at any temporary folder. Run <code>fleetctl fleet home</code> at any time to see the active path.</li>
+<li><strong>Herdr Home:</strong> <code>~/.config/herdr-app</code> on a Mac and <code>%USERPROFILE%\.config\herdr-app</code> on Windows. Override it with <code>HERDR_APP_HOME</code> or <code>--home &lt;dir&gt;</code>.</li>
+<li><strong>OS Secret Store:</strong> Secret values stay in macOS Keychain or Windows Credential Manager under the service <code>fleetctl</code>. <code>secrets.json</code> in the Fleet Home holds metadata only, never secret values.</li>
+</ul>
+<h2 id="installing-fleetcommand"><a href="#installing-fleetcommand">Installing FleetCommand</a></h2>
+<h3 id="choosing-an-install-method"><a href="#choosing-an-install-method">Choosing an Install Method</a></h3>
+<p>Pick the method that fits your setup:</p>
+<ol>
+<li><strong>Setup script (fastest for a new machine):</strong> Run <code>scripts/new-machine.sh</code> on a Mac or <code>scripts/new-machine.ps1</code> on Windows. Each script installs missing tools, clones FleetCommand, builds the binary, and installs the FleetView UI. It is safe to run more than once because each step skips tools that are already installed.</li>
+<li><strong>Manual build from source (recommended if you pull updates with Git):</strong> Clone the repository, run <code>bun install</code>, build with <code>bun run release</code>, place the binary on your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
+<li><strong>Prebuilt release folder (no Bun required on the target machine):</strong> Copy the release binary for your operating system together with the <code>layouts/</code>, <code>mods/</code>, <code>themes/</code>, and <code>assets/</code> folders from <code>dist/</code>, add the binary to your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
+</ol>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
+<p>These steps target Apple Silicon Macs (<code>macos-arm64</code>) using <code>zsh</code> in Terminal.</p>
+<h4 id="option-1-automated-setup-script-mac"><a href="#option-1-automated-setup-script-mac">Option 1: Automated Setup Script (Mac)</a></h4>
+<ol>
+<li>
+<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>herdr-app</code> and <code>hc</code> are registered on your Mac.</p>
+</li>
+<li>
+<p>Open <strong>Terminal</strong> as the user who will run your agents.</p>
+</li>
+<li>
+<p>Run the Mac setup script from your copy of the repository (or a copy of <code>scripts/new-machine.sh</code>):</p>
+<pre><code class="language-zsh">zsh scripts/new-machine.sh
+</code></pre>
+<p><strong>What the script does, in order:</strong></p>
+<ul>
+<li>Checks for Xcode Command Line Tools (<code>xcode-select -p</code>) and Homebrew (<code>brew</code>). If Command Line Tools are not installed yet, macOS opens the installer dialog; finish it and run the script again.</li>
+<li>Installs <code>git</code>, <code>gh</code>, and <code>node</code> (Node 26 via Homebrew), plus <code>bun</code> (<code>https://bun.sh/install</code>) and Claude Code (<code>https://claude.ai/install.sh</code>).</li>
+<li>Checks that Herdr is installed (<code>/Applications/Herdr.app</code>, <code>/Applications/FleetCommand.app</code>, or <code>herdr-app</code> on <code>PATH</code>).</li>
+<li>Turns on <strong>Remote Login (SSH)</strong> so your other machines can connect (<code>sudo systemsetup -setremotelogin on</code>; asks for your Mac password once).</li>
+<li>Signs you in to GitHub with <code>gh auth login --web --git-protocol https</code> and runs <code>gh auth setup-git</code>.</li>
+<li>Clones or updates FleetCommand in <code>~/Documents/GitHub/FleetCommand</code>, runs <code>bun install</code>, runs <code>bun run upgrade</code>, and prints <code>fleetctl --version</code>.</li>
+</ul>
+</li>
+<li>
+<p>When the script finishes, run <code>claude</code> once in Terminal and complete sign-in.</p>
+</li>
+</ol>
+<h4 id="option-2-manual-install-from-source-mac"><a href="#option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</a></h4>
+<ol>
+<li>
+<p>Install Homebrew if you do not have it, then install the required tools:</p>
+<pre><code class="language-zsh">brew install git gh node
+curl -fsSL https://bun.sh/install | bash
+curl -fsSL https://claude.ai/install.sh | bash
+</code></pre>
+<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once.</p>
+</li>
+<li>
+<p>Open a new Terminal window so <code>~/.bun/bin</code> and <code>~/.local/bin</code> are on your <code>PATH</code>.</p>
+</li>
+<li>
+<p>Sign in to GitHub and clone FleetCommand into your repositories folder:</p>
+<pre><code class="language-zsh">gh auth login --web --git-protocol https
+gh auth setup-git
+mkdir -p ~/Documents/GitHub
+git clone &lt;fleetcommand-repo-url&gt; ~/Documents/GitHub/FleetCommand
+cd ~/Documents/GitHub/FleetCommand
+</code></pre>
+</li>
+<li>
+<p>Install dependencies, compile the release binary, and verify it:</p>
+<pre><code class="language-zsh">bun install
+bun run release &amp;&amp; bun run release:verify
+</code></pre>
+<p>You should see <code>dist/fleetctl-macos-arm64</code> built alongside <code>dist/layouts/</code>, <code>dist/mods/</code>, <code>dist/themes/</code>, and <code>dist/assets/</code>.</p>
+</li>
+<li>
+<p>Copy the binary to a folder on your <code>PATH</code> (for example <code>~/.local/bin</code>) and make it executable:</p>
+<pre><code class="language-zsh">mkdir -p ~/.local/bin
+cp dist/fleetctl-macos-arm64 ~/.local/bin/fleetctl
+chmod +x ~/.local/bin/fleetctl
+</code></pre>
+<p>Add <code>~/.local/bin</code> to your <code>~/.zshrc</code> if it is not already on <code>PATH</code>:</p>
+<pre><code class="language-zsh">export PATH=&quot;$HOME/.local/bin:$PATH&quot;
+</code></pre>
+</li>
+</ol>
+<h4 id="option-3-install-from-a-prebuilt-release-folder-mac"><a href="#option-3-install-from-a-prebuilt-release-folder-mac">Option 3: Install from a Prebuilt Release Folder (Mac)</a></h4>
+<p>If another machine already ran <code>bun run release</code>, you do not need Bun on this Mac:</p>
+<ol>
+<li>
+<p>Copy <code>dist/fleetctl-macos-arm64</code> together with <code>dist/layouts/</code>, <code>dist/mods/</code>, <code>dist/themes/</code>, and <code>dist/assets/</code> into one folder on the Mac (for example <code>~/fleetctl-release/</code>).</p>
+</li>
+<li>
+<p>Place the binary on your <code>PATH</code> and mark it executable:</p>
+<pre><code class="language-zsh">mkdir -p ~/.local/bin
+cp ~/fleetctl-release/fleetctl-macos-arm64 ~/.local/bin/fleetctl
+chmod +x ~/.local/bin/fleetctl
+</code></pre>
+</li>
+<li>
+<p>Run <code>fleetctl install ui --ui-dir ~/fleetctl-release</code> in step 3 of the next section so <code>fleetctl</code> finds the UI folders.</p>
+</li>
+</ol>
+<h4 id="verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac"><a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a></h4>
+<ol>
+<li>
+<p>Check that <code>fleetctl</code> resolves to FleetCommand and that no unrelated <code>fleetctl</code> sits ahead of it on <code>PATH</code>:</p>
+<pre><code class="language-zsh">which -a fleetctl
+fleetctl --version
+</code></pre>
+<p>You should see one version line such as <code>0.1.0 (abc1234 2026-11-28)</code>.</p>
+</li>
+<li>
+<p>Open <strong>Herdr</strong> (which starts <code>herdr-core</code> automatically) or start the core from Terminal, then confirm <code>fleetctl</code> can reach it:</p>
+<pre><code class="language-zsh">hc server start
+fleetctl hc status
+</code></pre>
+<p><code>fleetctl hc status</code> prints a line like <code>herdr-core 0.1.22 (&lt;host&gt;): &lt;N&gt; live, &lt;N&gt; finished</code> and exits <code>0</code>.</p>
+</li>
+<li>
+<p>Install the FleetView layout, mod, themes, keybindings, Starfleet insignia, and pinned REA package:</p>
+<pre><code class="language-zsh">cd ~/Documents/GitHub/FleetCommand
+fleetctl install ui
+</code></pre>
+<p><strong>What you should see:</strong></p>
+<ul>
+<li>Layouts (<code>fleet-view</code>, <code>fleet-view-lcars</code>), the <code>fleet-view</code> mod, and themes (<code>fleet-view-nightdrive</code>, <code>hyper-view-dark</code>, <code>hyper-view-light</code>, <code>lcars-colours</code>) are installed into <code>~/.config/herdr-app/</code>. Existing files you edited or that belong to HyperView are kept untouched unless you pass <code>--force</code>.</li>
+<li>Missing keybindings are merged into <code>~/.config/herdr-app/keys.json</code>. If a key conflicts with a binding you already set, <code>fleetctl</code> asks before replacing it.</li>
+<li><code>herdr-app check</code> runs automatically on the installed <code>fleet-view</code> mod.</li>
+<li>On macOS, <code>fleetctl</code> updates the Herdr app bundle's <code>.icns</code> icon and display name to <strong>FleetCommand</strong>. It backs up the originals in <code>&lt;fleet home&gt;/insignia/backups/</code> and re-signs the bundle ad hoc. If Herdr is open, <code>fleetctl</code> does not close it; a small background helper waits until you quit Herdr and applies the change for the next launch.</li>
+<li><code>fleetctl</code> installs or checks REA (<code>rea-agents@6.5.0</code>) and any missing free analysis tools, and checks whether a local oMLX provider answers.</li>
+</ul>
+</li>
+<li>
+<p>Switch the Herdr window to the <strong>fleet-view</strong> layout by pressing <code>Ctrl+Shift+L</code> and choosing <code>fleet-view</code>, or by running:</p>
+<pre><code class="language-zsh">herdr-app do layout.switch --name fleet-view
+</code></pre>
+<p>You should now see the FleetCommand sidebar, activity bar, and main workspace inside the Herdr window.</p>
+</li>
+</ol>
+<p><img src="../../installation/img/mac-fleetview-dashboard.png" alt="FleetView Dashboard running on macOS with active agents and two connected machines" /></p>
+<p><em>FleetView Dashboard on a Mac after running <code>fleetctl install ui</code> and switching to the <code>fleet-view</code> layout.</em></p>
+<ol start="5">
+<li>
+<p><strong>(Optional) Install <code>hp</code> compatibility shims:</strong> If you have scripts or agents that still call HyperView's <code>hp</code> command, install the shims beside <code>fleetctl</code>:</p>
+<pre><code class="language-zsh">fleetctl hp install
+</code></pre>
+<p>This writes <code>hp</code> (for <code>zsh</code> and Bash) and <code>hp.cmd</code> into <code>fleetctl</code>'s folder (pass <code>--dir &lt;folder&gt;</code> to pick another folder on <code>PATH</code>).</p>
+</li>
+</ol>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
+<p>These steps target 64-bit Windows (<code>windows-x64</code>) using <strong>PowerShell 7</strong> (<code>pwsh</code>) or <strong>Git Bash</strong>. Every <code>bun run</code> and <code>fleetctl</code> command in this manual runs the same in both shells.</p>
+<h4 id="windows-paths-and-shell-conventions"><a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></h4>
+<table>
+<thead>
+<tr><th>Program or folder</th><th>Typical Windows location</th></tr>
+</thead>
+<tbody>
+<tr><td>Herdr window (<code>herdr-app.exe</code>)</td><td><code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code></td></tr>
+<tr><td><code>herdr-core</code> (<code>hc.exe</code>)</td><td><code>%LOCALAPPDATA%\Programs\herdr-core\hc.exe</code></td></tr>
+<tr><td>Git for Windows</td><td><code>C:\Program Files\Git\cmd\git.exe</code></td></tr>
+<tr><td>PowerShell 7 (<code>pwsh</code>)</td><td>On <code>PATH</code></td></tr>
+<tr><td>Bun (only to build from source)</td><td><code>%USERPROFILE%\.bun\bin\bun.exe</code></td></tr>
+<tr><td>OpenSSH client (to reach a Mac)</td><td><code>C:\Windows\System32\OpenSSH\ssh.exe</code> (Windows built-in)</td></tr>
+<tr><td>Installed <code>fleetctl.exe</code></td><td><code>%USERPROFILE%\bin\fleetctl.exe</code> or <code>%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe</code></td></tr>
+<tr><td>Fleet root (repositories folder)</td><td><code>W:\Code\Github</code> (checked before <code>~/Documents/GitHub</code>; override with <code>$env:FLEET_ROOT</code>)</td></tr>
+<tr><td>Fleet Home</td><td><code>W:\Code\Github\FleetCommand\.fleet\home</code> (First Mate folder: <code>...\home\first-mate</code>; override with <code>$env:FLEET_HOME</code>)</td></tr>
+<tr><td>Herdr Home</td><td><code>%USERPROFILE%\.config\herdr-app</code> (override with <code>$env:HERDR_APP_HOME</code> or <code>--home &lt;dir&gt;</code>)</td></tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>PowerShell environment variable syntax:</strong> In PowerShell, set environment variables with <code>$env:FLEET_HOME = 'D:\scratch\fleet'</code> on its own line rather than prefixing a command (<code>FLEET_HOME=... fleetctl ...</code>). For contributors, installing the repository pre-commit hook uses the same command as on a Mac: <code>git config core.hooksPath .githooks</code>.</p>
+</blockquote>
+<h4 id="option-1-automated-setup-script-windows"><a href="#option-1-automated-setup-script-windows">Option 1: Automated Setup Script (Windows)</a></h4>
+<ol>
+<li>
+<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> and <code>hc</code> are installed.</p>
+</li>
+<li>
+<p>Open <strong>PowerShell as Administrator</strong> (right-click PowerShell and choose <strong>Run as administrator</strong>) as the user who will run your agents. Administrator rights are needed so the script can install and start the Windows OpenSSH Server (<code>sshd</code>).</p>
+</li>
+<li>
+<p>Run the Windows setup script:</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\new-machine.ps1
+</code></pre>
+<p><strong>What the script does, in order:</strong></p>
+<ul>
+<li>Uses <code>winget</code> to install Git (<code>Git.Git</code>), GitHub CLI (<code>GitHub.cli</code>), Node.js (<code>OpenJS.NodeJS</code>), and Bun (<code>Oven-sh.Bun</code>), refreshing your <code>Path</code> after each install.</li>
+<li>Installs Claude Code via <code>https://claude.ai/install.ps1</code>.</li>
+<li>Checks that Herdr is installed (<code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> or <code>herdr-app</code> on <code>PATH</code>).</li>
+<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically (skipped with a warning if PowerShell is not elevated).</li>
+<li>Signs you in to GitHub (<code>gh auth login --web --git-protocol https</code>) and runs <code>gh auth setup-git</code>.</li>
+<li>Clones or updates FleetCommand into <code>$HOME\Code\FleetCommand</code>, runs <code>bun install</code>, runs <code>bun run upgrade</code>, and prints <code>fleetctl --version</code>.</li>
+</ul>
+</li>
+<li>
+<p>When the script finishes, run <code>claude</code> once in PowerShell and complete sign-in.</p>
+</li>
+</ol>
+<h4 id="option-2-manual-install-from-source-windows"><a href="#option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</a></h4>
+<ol>
+<li>
+<p>Install Git, GitHub CLI, Node.js, Bun, and Claude Code in PowerShell:</p>
+<pre><code class="language-powershell">winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
+winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
+winget install --id OpenJS.NodeJS -e --accept-source-agreements --accept-package-agreements
+winget install --id Oven-sh.Bun -e --accept-source-agreements --accept-package-agreements
+Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+</code></pre>
+<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once.</p>
+</li>
+<li>
+<p>Open a new PowerShell window so your updated <code>PATH</code> takes effect.</p>
+</li>
+<li>
+<p>Sign in to GitHub and clone FleetCommand into your repositories folder (for example <code>W:\Code\Github\FleetCommand</code> or <code>$HOME\Documents\GitHub\FleetCommand</code>):</p>
+<pre><code class="language-powershell">gh auth login --web --git-protocol https
+gh auth setup-git
+git clone &lt;fleetcommand-repo-url&gt; W:\Code\Github\FleetCommand
+Set-Location W:\Code\Github\FleetCommand
+</code></pre>
+</li>
+<li>
+<p>Install dependencies, compile the Windows binary, and verify it:</p>
+<pre><code class="language-powershell">bun install
+bun run release; bun run release:verify
+</code></pre>
+<p>You should see <code>dist\fleetctl-windows-x64.exe</code> (already carrying the Starfleet insignia icon) alongside <code>dist\layouts\</code>, <code>dist\mods\</code>, <code>dist\themes\</code>, and <code>dist\assets\</code>.</p>
+</li>
+<li>
+<p>Copy the binary to a folder on your user <code>PATH</code>, such as <code>%LOCALAPPDATA%\Programs\fleetctl\</code>:</p>
+<pre><code class="language-powershell">$binDir = &quot;$env:LOCALAPPDATA\Programs\fleetctl&quot;
+New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+Copy-Item dist\fleetctl-windows-x64.exe &quot;$binDir\fleetctl.exe&quot;
+</code></pre>
+<p>Then add <code>$binDir</code> to your User <code>PATH</code> in Windows Settings (or run <code>.\dist\fleetctl-windows-x64.exe upgrade --to &quot;$binDir\fleetctl.exe&quot;</code>, which adds the folder to your Windows User <code>PATH</code> automatically).</p>
+</li>
+</ol>
+<h4 id="option-3-install-from-a-prebuilt-release-folder-windows"><a href="#option-3-install-from-a-prebuilt-release-folder-windows">Option 3: Install from a Prebuilt Release Folder (Windows)</a></h4>
+<p>If another machine already built <code>dist/</code>, you do not need Bun on the Windows PC:</p>
+<ol>
+<li>
+<p>Copy <code>dist\fleetctl-windows-x64.exe</code> together with <code>dist\layouts\</code>, <code>dist\mods\</code>, <code>dist\themes\</code>, and <code>dist\assets\</code> into one folder on the PC (for example <code>W:\fleetctl-release\</code>).</p>
+</li>
+<li>
+<p>Run the binary's own upgrade command to place <code>fleetctl.exe</code> on your User <code>PATH</code> and install the UI in one step:</p>
+<pre><code class="language-powershell">Set-Location W:\fleetctl-release
+.\fleetctl-windows-x64.exe upgrade --to &quot;$env:LOCALAPPDATA\Programs\fleetctl\fleetctl.exe&quot;
+</code></pre>
+<p>Open a new PowerShell window so it picks up the updated User <code>PATH</code>.</p>
+</li>
+</ol>
+<h4 id="verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows"><a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a></h4>
+<ol>
+<li>
+<p>Confirm <code>fleetctl</code> resolves to FleetCommand and no other <code>fleetctl</code> comes first on <code>PATH</code>:</p>
+<pre><code class="language-powershell">where.exe fleetctl
+fleetctl --version
+</code></pre>
+<p>You should see one path ending in <code>fleetctl.exe</code> and a version line such as <code>0.1.0 (abc1234 2026-11-28)</code>.</p>
+</li>
+<li>
+<p>Open <strong>Herdr</strong> (which starts <code>herdr-core</code> automatically) or start the core from PowerShell, then confirm <code>fleetctl</code> can reach it:</p>
+<pre><code class="language-powershell">hc server start
+fleetctl hc status
+</code></pre>
+</li>
+<li>
+<p>If you did not run <code>upgrade</code> already, install the FleetView UI from your FleetCommand folder:</p>
+<pre><code class="language-powershell">Set-Location W:\Code\Github\FleetCommand
+fleetctl install ui
+</code></pre>
+<p><strong>What you should see on Windows:</strong></p>
+<ul>
+<li>Layouts (<code>fleet-view</code>, <code>fleet-view-lcars</code>), the <code>fleet-view</code> mod, themes, and keybindings are installed into <code>%USERPROFILE%\.config\herdr-app\</code>, and <code>herdr-app check</code> passes. Two <code>WARN</code> lines from <code>herdr-app check</code> (noting that the mod runs <code>fleetctl</code> for real and leaves a few timers unsettled) are normal.</li>
+<li><code>fleetctl: the screens run &lt;path&gt;\fleetctl.exe</code> confirms which binary FleetView calls.</li>
+<li><code>fleetctl</code> replaces the icon inside <code>herdr-app.exe</code> (window, taskbar, Alt-Tab) with the Starfleet insignia and backs up the original once in <code>&lt;fleet home&gt;\insignia\backups\</code>. It also renames Start-menu and desktop shortcuts to <strong>FleetCommand</strong> and sets their icon to the insignia. If Herdr is open, shortcuts update right away while a detached helper waits to swap the <code>herdr-app.exe</code> icon once you close Herdr. Set <code>$env:FLEETCTL_NO_ICON = '1'</code> to skip the icon step.</li>
+<li><code>fleetctl</code> installs or checks REA (<code>rea-agents@6.5.0</code>) and free analysis tools (JDK and JADX via <code>winget</code>, Frida via <code>pip</code>). <code>winget</code> has no Ghidra package (download Ghidra from <code>https://ghidra-sre.org</code> and put <code>ghidraRun</code> on <code>PATH</code> if you need it), and if a <code>winget</code> install such as <code>Skylot.jadx</code> fails, the rest of the FleetCommand install still completes.</li>
+<li>If a free oMLX provider answers on a connected Mac through <code>herdr-core</code>, <code>fleetctl</code> sets it up and prints <code>omlx provider: omlx answers on &lt;host&gt;</code>.</li>
+</ul>
+</li>
+</ol>
+<p><img src="../../installation/img/pc-install-ui.png" alt="Running fleetctl install ui and herdr-app check on Windows in PowerShell" /></p>
+<p><em>Installing the FleetView UI and running <code>herdr-app check</code> in PowerShell on Windows.</em></p>
+<ol start="4">
+<li>
+<p>Switch the Herdr window to <strong>fleet-view</strong> with <code>Ctrl+Shift+L</code> -&gt; <code>fleet-view</code>, or run:</p>
+<pre><code class="language-powershell">herdr-app do layout.switch --name fleet-view
+</code></pre>
+</li>
+</ol>
+<p><img src="../../user/img/pc-dashboard.png" alt="FleetView Dashboard running on Windows with active agents and two connected machines" /></p>
+<p><em>FleetView Dashboard on Windows after installing FleetView and switching to the <code>fleet-view</code> layout.</em></p>
+<ol start="5">
+<li>
+<p><strong>(Optional) Install <code>hp</code> compatibility shims:</strong></p>
+<pre><code class="language-powershell">fleetctl hp install
+</code></pre>
+<p>This writes <code>hp.cmd</code> (for PowerShell and <code>cmd.exe</code>) and <code>hp</code> (for Git Bash) beside <code>fleetctl.exe</code>.</p>
+</li>
+</ol>
+</section>
+<h2 id="adding-the-second-machine"><a href="#adding-the-second-machine">Adding the Second Machine</a></h2>
+<p>Each machine (Sector) runs its own fleet so it stays usable when the other machine is asleep or offline. Connecting a second machine over SSH through <code>herdr-core</code> lets you view both fleets in one FleetView window and run commands on the paired machine with <code>fleetctl --fleet &lt;sector&gt;</code>.</p>
+<pre class="mermaid">flowchart LR
+    M1[&quot;Primary Machine (Sector A)&lt;br/&gt;Herdr App + herdr-core + fleetctl&quot;] -- &quot;SSH (hc machine add / sector import)&quot; --&gt; M2[&quot;Second Machine (Sector B)&lt;br/&gt;SSH server + herdr-core (hc) + fleetctl&quot;]
+    M2 -- &quot;fleetctl --fleet &amp;lt;sector&amp;gt; runs Sector B's own fleetctl&quot; --&gt; R2[&quot;Sector B Fleet Home &amp;amp; Spacedocks&quot;]
+    M1 --&gt; R1[&quot;Sector A Fleet Home &amp;amp; Spacedocks&quot;]
+</pre>
+<h3 id="step-1-turn-on-ssh-on-the-second-machine"><a href="#step-1-turn-on-ssh-on-the-second-machine">Step 1: Turn On SSH on the Second Machine</a></h3>
+<p>Install FleetCommand on the second machine first using <a href="#installing-fleetcommand">Installing FleetCommand</a>, then make sure it accepts SSH connections.</p>
+<section class="platform" data-platform="mac">
+<h4 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h4>
+<ol>
+<li>
+<p>Turn on <strong>Remote Login</strong> from Terminal (or open <strong>System Settings -&gt; General -&gt; Sharing -&gt; Remote Login</strong> and switch it on):</p>
+<pre><code class="language-zsh">sudo systemsetup -setremotelogin on
+</code></pre>
+</li>
+<li>
+<p>Find the Mac's local hostname so the other machine can reach it:</p>
+<pre><code class="language-zsh">scutil --get LocalHostName
+</code></pre>
+<p>Use <code>&lt;user&gt;@&lt;LocalHostName&gt;.local</code> as the SSH target (or a static IP or Tailscale address).</p>
+</li>
+<li>
+<p>Copy your primary machine's SSH public key into <code>~/.ssh/authorized_keys</code> on the Mac so SSH signs in without a password prompt.</p>
+</li>
+</ol>
+</section>
+<section class="platform" data-platform="pc">
+<h4 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h4>
+<ol>
+<li>
+<p>Open <strong>PowerShell as Administrator</strong> and install, enable, and start the Windows OpenSSH Server (<code>sshd</code>):</p>
+<pre><code class="language-powershell">$cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*'
+if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name }
+Set-Service sshd -StartupType Automatic
+Start-Service sshd
+</code></pre>
+</li>
+<li>
+<p>Add your other machine's SSH public key:</p>
+<ul>
+<li><strong>Standard Windows account:</strong> put the public key in <code>%USERPROFILE%\.ssh\authorized_keys</code>.</li>
+<li><strong>Administrator Windows account:</strong> Windows OpenSSH ignores <code>%USERPROFILE%\.ssh\authorized_keys</code> by default and reads <code>C:\ProgramData\ssh\administrators_authorized_keys</code> instead. Put your Mac's public key there and keep permissions restricted to <code>SYSTEM</code> and <code>Administrators</code>.</li>
+</ul>
+</li>
+<li>
+<p>Confirm the PC's computer name with <code>$env:COMPUTERNAME</code> (target <code>&lt;user&gt;@&lt;COMPUTERNAME&gt;.local</code> or its IP address).</p>
+</li>
+</ol>
+</section>
+<h3 id="step-2-connect-the-second-machine-in-herdr-core"><a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code>herdr-core</code></a></h3>
+<p>You have two ways to add the second machine from your primary machine.</p>
+<p><strong>Method A — Add one machine directly (also installs <code>hc</code> on the other machine if needed):</strong></p>
+<pre><code class="language-sh">hc machine add &lt;user&gt;@&lt;host&gt; --install
+</code></pre>
+<p>For example, from your PC to a Mac: <code>hc machine add &lt;user&gt;@&lt;mac-host&gt;.local --install</code>.</p>
+<p><strong>Method B — Import hosts already defined in <code>~/.ssh/config</code>:</strong></p>
+<p>Preview what <code>fleetctl</code> will import first, then import:</p>
+<pre><code class="language-sh">fleetctl sector import --dry-run
+fleetctl sector import
+</code></pre>
+<blockquote>
+<p><strong>Tip:</strong> Both machines can add each other so you can command either fleet from whichever keyboard you are sitting at.</p>
+</blockquote>
+<h3 id="step-3-verify-both-machines-can-talk"><a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></h3>
+<p>Run these checks on your primary machine:</p>
+<pre><code class="language-sh">fleetctl sector here          # shows this machine's fleet name, host, and OS
+fleetctl sector ls            # lists connected remote Sectors
+fleetctl fleet ls             # checks fleetctl --version on every reachable Sector
+fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ships, and agents
+</code></pre>
+<p><strong>What you should see:</strong></p>
+<ul>
+<li><code>fleetctl sector ls</code> lists the remote Sector with state <code>connected</code>.</li>
+<li><code>fleetctl fleet ls</code> lists <code>local</code> and the remote Sector as <code>reachable</code>. Both machines must run the same <code>fleetctl</code> release number (for example <code>0.1.0</code>); if one side is on a different release, <code>fleetctl fleet ls</code> prints <code>(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
+</ul>
+<p>Test a read-only command against the remote fleet:</p>
+<pre><code class="language-sh">fleetctl --fleet &lt;sector&gt; spacedock ls
+fleetctl exec --on &lt;sector&gt; -- git --version
+</code></pre>
+<p>Pass <code>--fleet-cwd &lt;remote-repo-path&gt;</code> whenever a remote <code>fleetctl</code> command acts on a repository folder.</p>
+<section class="platform" data-platform="mac">
+<h4 id="on-a-mac-2"><a href="#on-a-mac-2">On a Mac</a></h4>
+<p><img src="../../installation/img/mac-fleet-topology.png" alt="Fleet topology on macOS showing both the local Mac fleet and the connected Windows PC fleet" /></p>
+<p><em>Fleet topology (<code>Ctrl+K</code> -&gt; <code>Fleet topology</code>) on a Mac showing both fleets, their First Mates, Spacedocks, and active Commanders.</em></p>
+<p><img src="../../installation/img/mac-machines-view.png" alt="Machines view on macOS showing the local Mac Sector and the connected Windows PC Sector" /></p>
+<p><em>Machines view (<code>Ctrl+Shift+H</code>) on a Mac listing both Sectors with live CPU, memory, disk, projects, and agents.</em></p>
+</section>
+<section class="platform" data-platform="pc">
+<h4 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h4>
+<p><img src="../../user/img/pc-topology.png" alt="Fleet topology on Windows showing both the local Windows PC fleet and the connected Mac fleet" /></p>
+<p><em>Fleet topology (<code>Ctrl+K</code> -&gt; <code>Fleet topology</code>) on Windows showing both fleets, their First Mates, Spacedocks, and active Commanders.</em></p>
+<p><img src="../../user/img/pc-machine-windows.png" alt="Machines view on Windows showing the local Windows Sector and the connected Mac Sector" /></p>
+<p><em>Machines view (<code>Ctrl+Shift+H</code>) on Windows listing both Sectors with live CPU, memory, disk, projects, and agents.</em></p>
+</section>
+<h3 id="step-4-set-a-portable-projects-folder-and-test-both-machines-optional"><a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></h3>
+<ol>
+<li>
+<p>If your repositories live in different paths on Mac and Windows (for example <code>~/Documents/GitHub</code> on a Mac and <code>W:\Code\Github</code> on Windows), set each machine's projects folder so <code>fleetctl</code> displays paths in the same <code>~/&lt;repo&gt;</code> form everywhere:</p>
+<pre><code class="language-sh">fleetctl fleet root ~/Documents/GitHub    # on a Mac
+fleetctl fleet root W:\Code\Github        # on Windows (PC)
+</code></pre>
+<p>Run <code>fleetctl fleet root</code> with no arguments to inspect the current setting, or <code>fleetctl fleet root --clear</code> to clear it.</p>
+</li>
+<li>
+<p>To run <code>bun install &amp;&amp; bun run check</code> on both machines in one command from a FleetCommand checkout, copy <code>verify-sectors.example.json</code> to <code>.verify-sectors.json</code> (untracked) or pass <code>--machine</code> and <code>--remote-path</code>:</p>
+<pre><code class="language-sh">bun run verify:sectors --machine &lt;sector&gt; --remote-path &lt;remote-fleetcommand-path&gt;
+</code></pre>
+<p>It prints <code>windows: pass|fail</code> and <code>macos: pass|fail</code> and exits non-zero if either machine fails.</p>
+</li>
+</ol>
+<h3 id="removing-a-paired-machine"><a href="#removing-a-paired-machine">Removing a Paired Machine</a></h3>
+<p>To remove a remote Sector from this machine's list without touching any files or terminals on the remote machine:</p>
+<pre><code class="language-sh">fleetctl sector rm &lt;machine&gt;
+</code></pre>
+<p>It asks for confirmation unless you pass <code>--yes</code>. It refuses to remove the local machine.</p>
+<h2 id="upgrading-fleetcommand-bun-run-upgrade"><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a></h2>
+<p>Use one command from your registered FleetCommand checkout to upgrade <code>fleetctl</code>, the FleetView screens, the Starfleet insignia, pinned REA tools, and any stale background watcher together.</p>
+<pre class="mermaid">flowchart TD
+    A[&quot;git pull in registered FleetCommand checkout&quot;] --&gt; B[&quot;bun run upgrade&quot;]
+    B --&gt; C[&quot;Verify checkout is the registered copy (refuse stray clones)&quot;]
+    C --&gt; D[&quot;Compile platform binary into dist/ and copy layouts, mods, themes, assets&quot;]
+    D --&gt; E[&quot;Run dist/fleetctl upgrade&quot;]
+    E --&gt; F[&quot;Replace installed fleetctl binary (Windows: rename old to .old, verify User PATH)&quot;]
+    F --&gt; G[&quot;Run fleetctl install ui (live-reloads FleetView mod in open Herdr)&quot;]
+    G --&gt; H[&quot;Apply Starfleet insignia, check REA 6.5.0 pin, check oMLX provider&quot;]
+    H --&gt; I[&quot;Restart stale fleet-watcher and verify fleetctl --version&quot;]
+</pre>
+<p><strong>Why <code>bun run upgrade</code> refuses stray clones:</strong> <code>bun run upgrade</code> checks whether another copy of <code>FleetCommand</code> is the registered Spacedock. If you run it inside a duplicate clone, it stops without changing anything and names the registered path (or tells you to run <code>fleetctl consolidate</code>).</p>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-3"><a href="#on-a-mac-3">On a Mac</a></h3>
+<ol>
+<li>
+<p>Open Terminal in your registered FleetCommand checkout (by default <code>~/Documents/GitHub/FleetCommand</code>).</p>
+</li>
+<li>
+<p>Pull the latest changes and run the upgrade:</p>
+<pre><code class="language-zsh">cd ~/Documents/GitHub/FleetCommand
+git pull
+bun run upgrade
+</code></pre>
+</li>
+<li>
+<p><strong>What happens during the upgrade:</strong></p>
+<ul>
+<li>Builds <code>dist/fleetctl-macos-arm64</code> and copies <code>layouts/</code>, <code>mods/</code>, <code>themes/</code>, and <code>assets/</code> into <code>dist/</code>.</li>
+<li>Replaces the installed <code>fleetctl</code> binary (the one recorded in FleetView's <code>fleetctl.json</code> and the one on <code>PATH</code>). Pass <code>-- --to &lt;path&gt;</code> if no installed binary exists yet (for example <code>bun run upgrade -- --to ~/.local/bin/fleetctl</code>).</li>
+<li>Runs <code>fleetctl install ui</code> so FleetView updates in place; Herdr reloads changed mod files automatically without restarting the window.</li>
+<li>Checks the macOS app bundle icon and name (<strong>FleetCommand</strong>). If Herdr is open, a background waiter applies any needed icon swap once you quit Herdr.</li>
+<li>Checks REA (<code>6.5.0</code>), checks the local oMLX provider, restarts <code>fleet-watcher</code> in its existing terminal if it was running an older build, and verifies <code>fleetctl --version</code>.</li>
+</ul>
+</li>
+<li>
+<p><strong>Upgrading from a release folder (without Bun):</strong> Run the new binary directly from the unpacked release folder:</p>
+<pre><code class="language-zsh">./fleetctl-macos-arm64 upgrade
+</code></pre>
+</li>
+</ol>
+<p>Running <code>bun run upgrade</code> a second time on the same commit reports everything as up to date and writes nothing.</p>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-3"><a href="#on-windows-pc-3">On Windows (PC)</a></h3>
+<ol>
+<li>
+<p>Open PowerShell in your registered FleetCommand checkout (for example <code>W:\Code\Github\FleetCommand</code>).</p>
+</li>
+<li>
+<p>Pull the latest changes and run the upgrade:</p>
+<pre><code class="language-powershell">Set-Location W:\Code\Github\FleetCommand
+git pull
+bun run upgrade
+</code></pre>
+</li>
+<li>
+<p><strong>What happens on Windows:</strong></p>
+<ul>
+<li>Builds <code>dist\fleetctl-windows-x64.exe</code> with the Starfleet insignia icon embedded and copies <code>layouts\</code>, <code>mods\</code>, <code>themes\</code>, and <code>assets\</code> into <code>dist\</code>. (Running <code>bun run fleetctl upgrade</code> directly from source skips building a binary and upgrades only the FleetView screens so they run that checkout.)</li>
+<li>Places the new binary over both the <code>fleetctl.exe</code> that the installed screens run and the <code>fleetctl.exe</code> on <code>PATH</code> (commonly <code>%USERPROFILE%\bin\fleetctl.exe</code> or <code>%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe</code>). Pass <code>--to &lt;path&gt;</code> to target one path instead.</li>
+<li>Because Windows cannot overwrite a running <code>.exe</code>, <code>fleetctl upgrade</code> renames the previous <code>fleetctl.exe</code> to <code>fleetctl.exe.old</code> (or <code>fleetctl.exe.old-&lt;timestamp&gt;</code> if <code>.old</code> is locked) before moving the new binary into place.</li>
+<li>Checks whether the installed folder is on your Windows User or Machine <code>PATH</code>. If it is missing, <code>fleetctl</code> adds it and prints <code>added &lt;folder&gt; to your Windows user path; new PowerShell windows will find fleetctl</code>. PowerShell windows that are already open do not see the change until you open a new window.</li>
+<li>Runs <code>fleetctl install ui</code>, updates Start-menu and desktop shortcuts, queues the <code>herdr-app.exe</code> icon swap if Herdr is open (<code>$env:FLEETCTL_NO_ICON = '1'</code> disables it), checks REA (<code>6.5.0</code>), checks the oMLX provider, restarts any stale <code>fleet-watcher</code>, and prints <code>fleetctl --version</code>.</li>
+<li>Running the upgrade again on the same build prints <code>is already this build</code>, reports the screens as <code>up to date</code> and <code>keys: no changes</code>, and writes nothing.</li>
+</ul>
+</li>
+<li>
+<p><strong>Upgrading from a release folder (without Bun):</strong></p>
+<pre><code class="language-powershell">.\fleetctl-windows-x64.exe upgrade
+</code></pre>
+<p>Pass <code>--to &lt;path&gt;</code> if you are installing to a new folder for the first time.</p>
+</li>
+</ol>
+<p><img src="../../installation/img/pc-upgrade.png" alt="Running fleetctl upgrade on Windows in PowerShell" /></p>
+<p><em>Upgrading <code>fleetctl</code> and FleetView in PowerShell on Windows, showing User <code>PATH</code> registration, screen checks, and <code>--version</code> verification.</em></p>
+</section>
+<h3 id="keeping-both-machines-in-sync"><a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></h3>
+<ul>
+<li>
+<p>From either machine, run <code>fleetctl sync</code> in the FleetCommand checkout (with <code>main</code> checked out and nothing uncommitted). It fetches the other machine's <code>main</code> over ssh and origin's <code>main</code>, fast-forwards all three to whichever holds the other two, pushes origin, and runs <code>bun run upgrade</code> on both machines. When they have moved apart it stops before changing anything and names the pair. <code>--no-upgrade</code> skips the upgrade; <code>--on &lt;machine&gt;</code> picks the machine when several are connected.</p>
+</li>
+<li>
+<p>Or run <code>git pull</code> and <code>bun run upgrade</code> on <strong>each</strong> machine (Mac and PC) by hand, so both Sectors run the same <code>fleetctl</code> release.</p>
+</li>
+<li>
+<p>Check both sides with <code>fleetctl fleet ls</code>. A machine on an older build shows a banner in the Assimilations and Bugs views (&quot;no <code>assimilation</code> command yet&quot;).</p>
+</li>
+<li>
+<p>When you update Herdr (<code>hc</code>), push the same <code>hc</code> version to a connected remote machine with:</p>
+<pre><code class="language-sh">hc machine update &lt;sector&gt;
+</code></pre>
+<p>Existing terminals on that machine keep running while <code>hc</code> restarts.</p>
+</li>
+</ul>
+<h3 id="migrating-an-older-fleet-home-or-consolidating-duplicate-clones"><a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></h3>
+<p>If you installed FleetCommand earlier and your Fleet Home still sits in the legacy user-profile folder (<code>~/Library/Application Support/FleetCommand</code> on a Mac or <code>%LOCALAPPDATA%\FleetCommand</code> on Windows), move it into <code>&lt;fleet root&gt;/FleetCommand/.fleet/home</code> when no Commanders are running:</p>
+<pre><code class="language-sh">fleetctl fleet move-home --dry-run
+fleetctl fleet move-home
+fleetctl fleet leftovers
+</code></pre>
+<p><code>fleetctl fleet move-home</code> stops the old watcher, copies every file with SHA-256 verification, and copies <code>settings.json</code> last so the switch is atomic. On Windows, it also copies <code>C:\fc-work</code> into <code>W:\Code\Github\FleetCommand\.fleet\fc-work</code> when present. It then restarts the watcher in the new folder and deletes nothing. Inspect <code>fleetctl fleet leftovers</code> before deleting old folders yourself, and restart the First Mate by closing its terminal and running <code>fleetctl hq</code>.</p>
+<p>If <code>fleetctl doctor</code> or <code>bun run upgrade</code> reports a repository is registered outside your projects folder, preview and move the registration with:</p>
+<pre><code class="language-sh">fleetctl consolidate          # dry run: shows what would move
+fleetctl consolidate --apply  # copies .fleet/ and points registry at your projects folder
+</code></pre>
+<h2 id="checking-the-install-fleetctl-doctor"><a href="#checking-the-install-fleetctl-doctor">Checking the Install (<code>fleetctl doctor</code>)</a></h2>
+<p>Run a quick verification sequence after installing or upgrading to confirm every layer of FleetCommand is healthy.</p>
+<h3 id="quick-health-checklist"><a href="#quick-health-checklist">Quick Health Checklist</a></h3>
+<table>
+<thead>
+<tr><th>Check</th><th>Command</th><th>Healthy result</th></tr>
+</thead>
+<tbody>
+<tr><td>CLI binary and build</td><td><code>fleetctl --version</code></td><td>Prints version and build commit/date, exits <code>0</code></td></tr>
+<tr><td>Terminal server</td><td><code>fleetctl hc status</code></td><td>Prints <code>herdr-core &lt;version&gt; (...)</code>, exits <code>0</code></td></tr>
+<tr><td>Active Fleet Home</td><td><code>fleetctl fleet home</code></td><td>Prints your Fleet Home path</td></tr>
+<tr><td>Registered Spacedocks</td><td><code>fleetctl spacedock ls</code></td><td>Lists commissioned repos (no unexpected <code>(missing)</code> or stray clones)</td></tr>
+<tr><td>Charter file</td><td><code>fleetctl charter check</code></td><td>Prints <code>charter ok: ...</code>, exits <code>0</code></td></tr>
+<tr><td>Spacedock &amp; REA health</td><td><code>fleetctl doctor</code></td><td>Prints <code>doctor ok: &lt;repo&gt;</code> and REA summary, exits <code>0</code></td></tr>
+<tr><td>Background watcher</td><td><code>fleetctl watch status</code></td><td>Prints <code>running pid &lt;pid&gt; since ...</code> (if started with <code>fleetctl hq</code> or <code>fleetctl watch --terminal</code>)</td></tr>
+</tbody>
+</table>
+<h3 id="what-fleetctl-doctor-checks-and-fixes"><a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></h3>
+<p>Run <code>fleetctl doctor [path]</code> inside any commissioned repository (or pass its path). Add <code>--fix</code> to repair everything the Fleet Home mirror can restore, or <code>--json</code> for machine-readable output.</p>
+<pre><code class="language-sh">fleetctl doctor
+fleetctl doctor --fix
+fleetctl doctor --json
+</code></pre>
+<table>
+<thead>
+<tr><th>Check</th><th>Reported problem</th><th>Repaired by <code>--fix</code>?</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Git version</strong></td><td><code>cannot find git on the PATH</code> or <code>unsupported git version &lt;v&gt; (fleetctl needs git 2.20 or newer)</code></td><td>No (install or upgrade Git)</td></tr>
+<tr><td><strong>Charter (<code>.fleet/ops.toml</code>)</strong></td><td><code>missing charter .fleet/ops.toml</code> or <code>invalid charter .fleet/ops.toml: &lt;first problem&gt;</code></td><td>Yes, when a mirror exists in Fleet Home (also recreates <code>.fleet/</code> folders)</td></tr>
+<tr><td><strong>Git exclude (<code>/.fleet/</code>)</strong></td><td><code>missing exclude entry /.fleet/ (git clean can remove .fleet/)</code></td><td>Yes (re-adds <code>/.fleet/</code> to git's local <code>info/exclude</code>)</td></tr>
+<tr><td><strong>Event ledger</strong></td><td><code>missing ledger .fleet/ledger/events.jsonl (the fleet home mirror holds N records)</code></td><td>Yes (restores byte-identical copy from Fleet Home mirror)</td></tr>
+<tr><td><strong>Orphan Berths</strong></td><td><code>orphan berths: &lt;tasks&gt; (worktree folders gone)</code></td><td>Yes (runs <code>git worktree prune</code>; git branches stay)</td></tr>
+<tr><td><strong>Git hooks (<code>core.hooksPath</code>)</strong></td><td><code>unset core.hooksPath (.githooks/pre-commit never runs)</code> or <code>core.hooksPath is &quot;&lt;x&gt;&quot; (not .githooks; ...)</code>, for a repository that has <code>.githooks/</code></td><td>Yes (sets <code>core.hooksPath</code> to <code>.githooks</code>, so the secrets check runs on every commit)</td></tr>
+<tr><td><strong>Not the registered copy</strong></td><td><code>this checkout is a stray clone of &lt;name&gt;</code> or <code>this checkout is the home of &lt;name&gt;</code></td><td>No (run <code>fleetctl consolidate</code> or work from the registered copy)</td></tr>
+<tr><td><strong>Stray clones</strong></td><td>Lists duplicate clones of the registered repository found on disk</td><td>No (removing a clone always requires your own action)</td></tr>
+</tbody>
+</table>
+<p>After the repository checks, <code>fleetctl doctor</code> also prints an <strong>informational REA section</strong>:</p>
+<ul>
+<li>Pinned REA version (<code>6.5.0</code>) beside the installed <code>rea --version</code>.</li>
+<li>Whether <code>rea mcp doctor</code> answers (<code>answers</code>, <code>does not answer</code>, or <code>not installed</code>).</li>
+<li>Whether the <code>mattpocock-skills</code> Claude plugin has all five REA stage skills (<code>grill-with-docs</code>, <code>to-spec</code>, <code>to-tickets</code>, <code>implement</code>, <code>retro</code>).</li>
+<li>Presence of each free and paid analysis program (<code>Ghidra</code>, <code>JDK</code>, <code>Frida</code>, <code>JADX</code>, <code>Hopper</code>, <code>IDA</code>, <code>JEB</code>).</li>
+</ul>
+<blockquote>
+<p><strong>Exit code rule:</strong> <code>fleetctl doctor</code> exits <code>0</code> when all repository checks pass and <code>1</code> when any repository finding remains. Informational REA lines never change the exit code.</p>
+</blockquote>
+<p>Example healthy output:</p>
+<pre><code class="language-text">doctor ok: &lt;path-to-repo&gt;
+REA: pinned 6.5.0, installed 6.5.0
+REA MCP server: answers
+REA program Ghidra: missing (free)
+REA program JDK (for Ghidra and JADX): missing (free)
+REA program Frida: missing (free)
+REA program JADX: present (free)
+REA program Hopper: missing (paid)
+REA program IDA: missing (paid)
+REA program JEB: missing (paid)
+</code></pre>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-4"><a href="#on-a-mac-4">On a Mac</a></h3>
+<p>Run these Mac-specific checks to confirm your <code>PATH</code>, Herdr mod, and Keychain integration:</p>
+<pre><code class="language-zsh">which -a fleetctl
+fleetctl hc status
+herdr-app check ~/.config/herdr-app/mods/fleet-view
+fleetctl doctor ~/Documents/GitHub/FleetCommand
+fleetctl secret list
+</code></pre>
+<p>Open FleetView and switch to the <strong>Tasks</strong> screen (top icon on the left activity bar, or <code>Ctrl+K</code> -&gt; <code>Tasks</code>). If FleetView finds <code>fleetctl</code>, you will see your running agents and registered Spacedock tasks listed cleanly.</p>
+<p><img src="../../installation/img/mac-tasks-screen.png" alt="Tasks and agents screen on macOS confirming FleetView reads fleetctl" /></p>
+<p><em>Tasks screen (<code>Ctrl+K</code> -&gt; <code>Tasks</code>) on a Mac confirming FleetView reads <code>fleetctl</code> and lists live agents across connected Sectors.</em></p>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-4"><a href="#on-windows-pc-4">On Windows (PC)</a></h3>
+<p>Run these Windows-specific checks in PowerShell to confirm <code>PATH</code>, Herdr mod, and Windows Credential Manager integration:</p>
+<pre><code class="language-powershell">where.exe fleetctl
+fleetctl hc status
+herdr-app check &quot;$env:USERPROFILE\.config\herdr-app\mods\fleet-view&quot;
+fleetctl doctor W:\Code\Github\FleetCommand
+fleetctl secret list
+</code></pre>
+<p>Two <code>WARN</code> lines during <code>herdr-app check</code> (about running <code>fleetctl</code> and unsettled reload timers) are normal on Windows. Open FleetView and switch to the <strong>Tasks</strong> screen (<code>Ctrl+K</code> -&gt; <code>Tasks</code>) to confirm FleetView reads <code>fleetctl</code> and lists live agents across both Sectors.</p>
+<p><img src="../../user/img/pc-tasks.png" alt="Tasks and agents screen on Windows confirming FleetView reads fleetctl" /></p>
+<p><em>Tasks screen (<code>Ctrl+K</code> -&gt; <code>Tasks</code>) on Windows confirming FleetView reads <code>fleetctl</code> and lists live agents across connected Sectors.</em></p>
+</section>
+<h2 id="uninstalling-fleetcommand"><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a></h2>
+<p>Uninstalling FleetCommand removes the CLI, FleetView UI files, watcher, <code>.fleet/</code> silos, and Fleet Home without touching your source code or Git branches. Follow this order so backups and secrets are cleaned up while <code>fleetctl</code> is still available.</p>
+<pre class="mermaid">flowchart TD
+    A[&quot;Step 1: Stop watcher and tear down live agents (fleetctl watch stop, fleetctl teardown)&quot;] --&gt; B[&quot;Step 2: Decommission every Spacedock (fleetctl decommission)&quot;]
+    B --&gt; C[&quot;Step 3: Close Herdr and restore original icon/name (fleetctl icon restore)&quot;]
+    C --&gt; D[&quot;Step 4: Remove stored secrets if desired (fleetctl secret remove)&quot;]
+    D --&gt; E[&quot;Step 5: Remove FleetView files from ~/.config/herdr-app&quot;]
+    E --&gt; F[&quot;Step 6: Delete fleetctl binary, Fleet Home, and leftovers&quot;]
+</pre>
+<h3 id="step-1-stop-running-agents-and-the-watcher"><a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></h3>
+<ol>
+<li>
+<p>Check for running agents and tear down any finished tasks:</p>
+<pre><code class="language-sh">fleetctl agent ls
+fleetctl teardown &lt;task-id&gt;
+</code></pre>
+<p>If you have a running First Mate, Orchestrator, Admiral, or Captain, close or stop it (<code>fleetctl orchestrator stop</code>, <code>fleetctl admiral stop &lt;planet&gt;</code>, <code>fleetctl captain stop &lt;sprint&gt;</code>).</p>
+</li>
+<li>
+<p>Stop the background watcher:</p>
+<pre><code class="language-sh">fleetctl watch stop
+</code></pre>
+</li>
+</ol>
+<h3 id="step-2-decommission-each-spacedock"><a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></h3>
+<p>List every registered repository and decommission it:</p>
+<pre><code class="language-sh">fleetctl spacedock ls
+fleetctl decommission &lt;path-to-repo&gt;
+</code></pre>
+<p><code>fleetctl decommission</code> removes each repo's Berths, <code>.fleet/</code> folder, <code>/.fleet/</code> entry in git's local exclude file, registry entry, and Fleet Home mirror. It leaves all repository files and <code>fleet/cmd/*</code> branches intact. It refuses if any Berth has uncommitted changes or unmerged commits unless you pass <code>--force</code>.</p>
+<p>For any listed Spacedock whose folder was already deleted or moved, remove its stale entry with:</p>
+<pre><code class="language-sh">fleetctl spacedock rm &lt;name-or-path&gt;
+</code></pre>
+<h3 id="step-3-restore-herdrs-original-icon-name-and-shortcuts"><a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr's Original Icon, Name, and Shortcuts</a></h3>
+<ol>
+<li>
+<p>Close <strong>Herdr</strong> (<code>herdr-app</code>) completely so its executable or app bundle is not locked.</p>
+</li>
+<li>
+<p>Restore the backed-up vendor icon, app name, and shortcuts:</p>
+<pre><code class="language-sh">fleetctl icon restore
+</code></pre>
+<p>You should see confirmation lines saying the original icon, name, and shortcuts were put back.</p>
+</li>
+</ol>
+<h3 id="step-4-remove-stored-secrets-optional"><a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></h3>
+<p>Before deleting <code>fleetctl</code>, list any secrets stored under the <code>fleetctl</code> OS secret-store service and remove the ones you no longer want:</p>
+<pre><code class="language-sh">fleetctl secret list
+fleetctl secret remove &lt;secret-name&gt;
+</code></pre>
+<h3 id="step-5-remove-fleetview-files-from-herdr-home"><a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></h3>
+<p>Delete only the FleetCommand entries inside <code>~/.config/herdr-app</code> (leave Herdr's own settings intact if you plan to keep using Herdr):</p>
+<ul>
+<li><code>layouts/fleet-view.json</code> and <code>layouts/fleet-view-lcars.json</code></li>
+<li><code>mods/fleet-view/</code></li>
+<li><code>themes/fleet-view-nightdrive.json</code> and <code>themes/lcars-colours.json</code> (plus <code>themes/hyper-view-dark.json</code> and <code>themes/hyper-view-light.json</code> only if you do not use HyperView)</li>
+<li><code>fleetcommand-ui.json</code></li>
+<li>Optionally edit <code>~/.config/herdr-app/keys.json</code> to remove the <code>layout:fleet-view</code> and <code>layout:fleet-view-lcars</code> sections.</li>
+</ul>
+<h3 id="step-6-remove-fleetctl-fleet-home-and-leftovers"><a href="#step-6-remove-fleetctl-fleet-home-and-leftovers">Step 6: Remove <code>fleetctl</code>, Fleet Home, and Leftovers</a></h3>
+<p>Run <code>fleetctl fleet home</code> and <code>fleetctl fleet leftovers</code> first so you know every path to delete, then follow your operating system's steps below.</p>
+<section class="platform" data-platform="mac">
+<h4 id="on-a-mac-5"><a href="#on-a-mac-5">On a Mac</a></h4>
+<ol>
+<li>
+<p>Remove the <code>fleetctl</code> binary and any <code>hp</code> shims you installed:</p>
+<pre><code class="language-zsh">rm -f ~/.local/bin/fleetctl ~/.local/bin/hp ~/.local/bin/hp.cmd
+</code></pre>
+</li>
+<li>
+<p>Remove FleetView files from Herdr home:</p>
+<pre><code class="language-zsh">rm -rf ~/.config/herdr-app/mods/fleet-view \
+  ~/.config/herdr-app/layouts/fleet-view.json \
+  ~/.config/herdr-app/layouts/fleet-view-lcars.json \
+  ~/.config/herdr-app/themes/fleet-view-nightdrive.json \
+  ~/.config/herdr-app/themes/lcars-colours.json \
+  ~/.config/herdr-app/fleetcommand-ui.json
+</code></pre>
+</li>
+<li>
+<p>Remove the Fleet Home (and legacy Fleet Home if present):</p>
+<pre><code class="language-zsh">rm -rf ~/Documents/GitHub/FleetCommand/.fleet/home
+rm -rf ~/Library/Application\ Support/FleetCommand
+</code></pre>
+</li>
+<li>
+<p><em>(Optional)</em> Remove the FleetCommand source checkout (<code>rm -rf ~/Documents/GitHub/FleetCommand</code>) and uninstall the global REA package (<code>npm uninstall -g rea-agents</code>).</p>
+</li>
+</ol>
+</section>
+<section class="platform" data-platform="pc">
+<h4 id="on-windows-pc-5"><a href="#on-windows-pc-5">On Windows (PC)</a></h4>
+<ol>
+<li>
+<p>Inspect any remaining folders outside your repositories folder before removing <code>fleetctl.exe</code>:</p>
+<pre><code class="language-powershell">fleetctl fleet home
+fleetctl fleet leftovers
+</code></pre>
+</li>
+<li>
+<p>Remove the <code>fleetctl</code> binary (in <code>%USERPROFILE%\bin\</code> or <code>%LOCALAPPDATA%\Programs\fleetctl\</code>), any <code>fleetctl.exe.old</code> backups, and any <code>hp</code> shims:</p>
+<pre><code class="language-powershell">Remove-Item -Recurse -Force &quot;$env:LOCALAPPDATA\Programs\fleetctl&quot; -ErrorAction SilentlyContinue
+Remove-Item -Force &quot;$env:USERPROFILE\bin\fleetctl.exe*&quot;, &quot;$env:USERPROFILE\bin\hp&quot;, &quot;$env:USERPROFILE\bin\hp.cmd&quot; -ErrorAction SilentlyContinue
+</code></pre>
+<p>Remove the <code>fleetctl</code> folder from your Windows User <code>PATH</code> under <strong>System Properties -&gt; Environment Variables</strong> (or Windows Settings -&gt; search for <strong>Environment Variables</strong>).</p>
+</li>
+<li>
+<p>Remove FleetView files from <code>%USERPROFILE%\.config\herdr-app\</code>:</p>
+<pre><code class="language-powershell">$herdr = &quot;$env:USERPROFILE\.config\herdr-app&quot;
+Remove-Item -Recurse -Force `
+  &quot;$herdr\mods\fleet-view&quot;, `
+  &quot;$herdr\layouts\fleet-view.json&quot;, `
+  &quot;$herdr\layouts\fleet-view-lcars.json&quot;, `
+  &quot;$herdr\themes\fleet-view-nightdrive.json&quot;, `
+  &quot;$herdr\themes\lcars-colours.json&quot;, `
+  &quot;$herdr\fleetcommand-ui.json&quot; -ErrorAction SilentlyContinue
+</code></pre>
+</li>
+<li>
+<p>Remove the Fleet Home and any legacy folders listed by <code>fleetctl fleet leftovers</code> (for example <code>W:\Code\Github\FleetCommand\.fleet\home</code>, <code>%LOCALAPPDATA%\FleetCommand</code>, and <code>C:\fc-work</code> if present).</p>
+</li>
+<li>
+<p><em>(Optional)</em> Delete the FleetCommand repository folder and run <code>npm uninstall -g rea-agents</code>.</p>
+</li>
+</ol>
+</section>
+<h2 id="troubleshooting"><a href="#troubleshooting">Troubleshooting</a></h2>
+<table>
+<thead>
+<tr><th>Symptom or message</th><th>Cause</th><th>Fix</th></tr>
+</thead>
+<tbody>
+<tr><td><code>core_not_running</code></td><td><code>herdr-core</code> is not running (<code>fleetctl</code> never starts it automatically)</td><td>Open <strong>Herdr</strong> (<code>herdr-app</code>) or run <code>hc server start</code>, then check <code>fleetctl hc status</code></td></tr>
+<tr><td>Wrong <code>fleetctl</code> runs or command not found</td><td>Another <code>fleetctl</code> sits ahead on <code>PATH</code>, or the install folder is not on <code>PATH</code></td><td>Run <code>which -a fleetctl</code> (Mac) or <code>where.exe fleetctl</code> (Windows); place FleetCommand's binary earlier on <code>PATH</code> or run <code>fleetctl upgrade --to &lt;path&gt;</code></td></tr>
+<tr><td><code>fleetctl install ui: no herdr-app program</code></td><td><code>herdr-app</code> is not on <code>PATH</code> or in a standard install location</td><td>Install Herdr from <code>https://herdr.dev</code>, or set <code>HERDR_APP_PATH</code> to the <code>herdr-app</code> executable</td></tr>
+<tr><td><code>fleetctl upgrade: ... is a stray clone</code></td><td>You ran <code>bun run upgrade</code> in a duplicate clone rather than the registered Spacedock</td><td>Run <code>bun run upgrade</code> from the registered path printed in the error, or run <code>fleetctl consolidate --apply</code></td></tr>
+<tr><td><code>version differs: not commanded</code> in <code>fleetctl fleet ls</code></td><td>Mac and Windows run different <code>fleetctl</code> release versions</td><td>Run <code>git pull &amp;&amp; bun run upgrade</code> on the older machine, then re-run <code>fleetctl fleet ls</code></td></tr>
+<tr><td>Starfleet insignia or <strong>FleetCommand</strong> app name did not appear</td><td>Herdr was open during <code>install ui</code> or <code>upgrade</code>, so the swap waited</td><td>Quit Herdr completely and reopen it (or run <code>fleetctl icon apply</code> after closing Herdr). Set <code>FLEETCTL_NO_ICON=1</code> to disable icon swaps</td></tr>
+<tr><td>Windows SSH rejects key login for an admin user</td><td>Windows OpenSSH reads admin keys from <code>ProgramData</code>, not <code>%USERPROFILE%\.ssh</code></td><td>Place the Mac's public key in <code>C:\ProgramData\ssh\administrators_authorized_keys</code> and restart <code>sshd</code></td></tr>
+<tr><td>REA lines warn about Node version or missing tools in <code>fleetctl doctor</code></td><td>Node is missing or not <code>22.19+</code>, <code>24.11+</code>, or <code>26+</code>, or a free tool is absent</td><td>Upgrade Node (e.g. <code>brew upgrade node</code> on Mac or <code>winget upgrade OpenJS.NodeJS</code> on Windows) and re-run <code>fleetctl upgrade</code>. REA warnings do not fail <code>fleetctl doctor</code></td></tr>
+</tbody>
+</table>
+<h2 id="after-installing-new-screens-and-settings"><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></h2>
+<p>The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; <code>bun run upgrade</code> installs them with the rest of FleetView:</p>
+<ul>
+<li><strong>Assimilations</strong> (green cube): study programs with REA, then grilling, spec, tickets and an owner-started build. It needs the REA tools listed under <a href="#optional-programs">Optional Programs</a> on the machine whose program is studied.</li>
+<li><strong>Bugs</strong> (small craft): report a bug; its fix Task is made at once.</li>
+<li><strong>Dollars wasted</strong> (Dashboard tile): reads the owner's failure log. Set the fleet setting <code>failure_log</code> in the fleet home's <code>settings.json</code> to its path.</li>
+</ul>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-6"><a href="#on-a-mac-6">On a Mac</a></h3>
+<ul>
+<li><code>failure_log</code> has no default on a Mac; until it is set, the tile says there is no failure log on this machine.</li>
+</ul>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-6"><a href="#on-windows-pc-6">On Windows (PC)</a></h3>
+<ul>
+<li><code>failure_log</code> defaults to <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+</ul>
+</section>
+<h2 id="next-steps"><a href="#next-steps">Next Steps</a></h2>
+<ul>
+<li>Start your first repository and dispatch a Commander: <a href="../quick-start/index.html">Quick Start Guide</a></li>
+<li>Tour every screen in FleetView: <a href="../user/index.html">User Manual</a></li>
+<li>Step-by-step daily workflows: <a href="../how-to/index.html">How-To Manual</a></li>
+<li>Common questions and fixes: <a href="../faq/index.html">FAQ</a> and <a href="../support/index.html">Support Manual</a></li>
+<li>Full operator reference: <a href="../../../operator-guide.html">Operator Guide</a></li>
+</ul>
+<h2 id="index"><a href="#index">Index</a></h2>
+<ul>
+<li><strong>Agent harness</strong> (<code>claude</code>, <code>codex</code>, <code>agy</code>, <code>opencode</code>) — <a href="#required-programs">Required Programs</a></li>
+<li><strong>Assimilation (REA)</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a>, <a href="#optional-programs">Optional Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong>Bugs view</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
+<li><strong>Berth</strong> (isolated git worktree) — <a href="#required-programs">Required Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
+<li><strong>Bun</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#on-a-mac">On a Mac</a>, <a href="#on-windows-pc">On Windows (PC)</a>, <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a></li>
+<li><strong><code>bun run release</code> / <code>bun run release:verify</code></strong> — <a href="#option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</a>, <a href="#option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</a></li>
+<li><strong><code>bun run upgrade</code></strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#on-a-mac-3">On a Mac</a>, <a href="#on-windows-pc-3">On Windows (PC)</a></li>
+<li><strong><code>bun run verify:sectors</code></strong> — <a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li>
+<li><strong>Charter (<code>.fleet/ops.toml</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong><code>core.hooksPath</code></strong> — <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong><code>core_not_running</code></strong> — <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong>First Mate</strong> (fleet supervisor) — <a href="#required-programs">Required Programs</a>, <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></li>
+<li><strong><code>failure_log</code></strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
+<li><strong><code>FLEET_HOME</code> / <code>FLEET_ROOT</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a></li>
+<li><strong>Fleet Home</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a>, <a href="#step-6-remove-fleetctl-fleet-home-and-leftovers">Step 6: Remove <code>fleetctl</code>, Fleet Home, and Leftovers</a></li>
+<li><strong><code>fleetctl charter check</code></strong> — <a href="#quick-health-checklist">Quick Health Checklist</a></li>
+<li><strong><code>fleetctl consolidate</code></strong> — <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong><code>fleetctl decommission</code></strong> — <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
+<li><strong><code>fleetctl doctor</code></strong> — <a href="#checking-the-install-fleetctl-doctor">Checking the Install (<code>fleetctl doctor</code>)</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong><code>fleetctl exec --on</code></strong> — <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li>
+<li><strong><code>fleetctl --fleet</code></strong> — <a href="#adding-the-second-machine">Adding the Second Machine</a>, <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li>
+<li><strong><code>fleetctl fleet home</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#quick-health-checklist">Quick Health Checklist</a></li>
+<li><strong><code>fleetctl fleet leftovers</code></strong> — <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a>, <a href="#on-windows-pc-5">On Windows (PC)</a></li>
+<li><strong><code>fleetctl fleet ls</code></strong> — <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a>, <a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li>
+<li><strong><code>fleetctl fleet move-home</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#migrating-an-older-fleet-home-or-consolidating-duplicate-clones">Migrating an Older Fleet Home or Consolidating Duplicate Clones</a></li>
+<li><strong><code>fleetctl fleet root</code></strong> — <a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li>
+<li><strong><code>fleetctl hc status</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a>, <a href="#quick-health-checklist">Quick Health Checklist</a></li>
+<li><strong><code>fleetctl hp install</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a></li>
+<li><strong><code>fleetctl icon apply</code> / <code>fleetctl icon restore</code></strong> — <a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr's Original Icon, Name, and Shortcuts</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong><code>fleetctl install ui</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a></li>
+<li><strong><code>fleetctl secret list</code> / <code>fleetctl secret remove</code></strong> — <a href="#on-a-mac-4">On a Mac</a>, <a href="#on-windows-pc-4">On Windows (PC)</a>, <a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li>
+<li><strong><code>fleetctl sector here</code> / <code>ls</code> / <code>import</code> / <code>rm</code></strong> — <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code>herdr-core</code></a>, <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a>, <a href="#removing-a-paired-machine">Removing a Paired Machine</a></li>
+<li><strong><code>fleetctl sync</code></strong> — <a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li>
+<li><strong><code>fleetctl spacedock ls</code> / <code>rm</code></strong> — <a href="#quick-health-checklist">Quick Health Checklist</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
+<li><strong><code>fleetctl topology</code></strong> — <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></li>
+<li><strong><code>fleetctl upgrade</code></strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#on-a-mac-3">On a Mac</a>, <a href="#on-windows-pc-3">On Windows (PC)</a></li>
+<li><strong><code>fleetctl watch stop</code> / <code>status</code></strong> — <a href="#quick-health-checklist">Quick Health Checklist</a>, <a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></li>
+<li><strong><code>FLEETCTL_NO_ICON</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong>FleetView UI</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li>
+<li><strong>Git (2.20+)</strong> — <a href="#required-programs">Required Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong>GitHub CLI (<code>gh</code>)</strong> — <a href="#optional-programs">Optional Programs</a></li>
+<li><strong><code>hc</code> (<code>herdr-core</code>)</strong> — <a href="#required-programs">Required Programs</a>, <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code>herdr-core</code></a>, <a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li>
+<li><strong><code>herdr-app</code></strong> — <a href="#required-programs">Required Programs</a>, <a href="#on-a-mac-4">On a Mac</a>, <a href="#on-windows-pc-4">On Windows (PC)</a></li>
+<li><strong><code>HERDR_APP_HOME</code> / <code>HERDR_APP_PATH</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong>Herdr Home (<code>~/.config/herdr-app</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li>
+<li><strong>Keychain (macOS)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#on-a-mac-4">On a Mac</a></li>
+<li><strong>Mac setup (<code>scripts/new-machine.sh</code>)</strong> — <a href="#option-1-automated-setup-script-mac">Option 1: Automated Setup Script (Mac)</a></li>
+<li><strong>Node.js (22.19+, 24.11+, 26+)</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong>oMLX local provider</strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a>, <a href="#on-a-mac-3">On a Mac</a></li>
+<li><strong>OpenSSH Server (<code>sshd</code>)</strong> — <a href="#on-windows-pc-1">On Windows (PC)</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong>Orchestrator</strong> — <a href="#required-programs">Required Programs</a>, <a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></li>
+<li><strong>PowerShell 7 (<code>pwsh</code>)</strong> — <a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></li>
+<li><strong>REA (<code>rea-agents@6.5.0</code>)</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
+<li><strong>Remote Login (macOS SSH)</strong> — <a href="#on-a-mac-1">On a Mac</a></li>
+<li><strong>Sector</strong> (machine) — <a href="#adding-the-second-machine">Adding the Second Machine</a></li>
+<li><strong>Spacedock</strong> (commissioned repository) — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
+<li><strong>Starfleet insignia</strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a>, <a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr's Original Icon, Name, and Shortcuts</a></li>
+<li><strong>Stray clones</strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a>, <a href="#troubleshooting">Troubleshooting</a></li>
+<li><strong>Windows Credential Manager</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#on-windows-pc-4">On Windows (PC)</a></li>
+<li><strong>Windows paths and PowerShell syntax</strong> — <a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></li>
+<li><strong>Windows setup (<code>scripts/new-machine.ps1</code>)</strong> — <a href="#option-1-automated-setup-script-windows">Option 1: Automated Setup Script (Windows)</a></li>
+</ul>
+
+</div>
+</main>
+</div>
+<footer>FleetCommand 0.1.0 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<script src="../search-index.js"></script>
+<script src="../assets/mermaid.min.js"></script>
+<script src="../assets/site.js"></script>
+</body>
+</html>

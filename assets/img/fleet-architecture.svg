@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 460" width="720" height="460" role="img" aria-labelledby="t d">
+<title id="t">FleetCommand across two machines</title>
+<desc id="d">Tier 1: the Fleet Admiral, the Orchestrator and the FleetView window. Tier 2: one First Mate per Sector, a Mac and a PC, joined over ssh. Tier 3: Admirals, Captains, Commanders in Berths and Fighters. Tier 4: the ledger in .fleet, git and origin, and the model and memory services.</desc>
+<style>
+.mono{font-family:"Google Sans Code",ui-monospace,Consolas,Menlo,monospace}
+.sans{font-family:"IBM Plex Sans","Segoe UI",Helvetica,Arial,sans-serif}
+.head{font-family:"Space Grotesk","Segoe UI",Helvetica,Arial,sans-serif}
+</style>
+<rect width="720" height="460" fill="#0F1216"/>
+<g stroke="#262E3B" stroke-dasharray="4 4"><line x1="20" y1="98" x2="700" y2="98"/><line x1="20" y1="214" x2="700" y2="214"/><line x1="20" y1="340" x2="700" y2="340"/></g>
+<g class="sans" font-size="13.5" font-weight="600" text-anchor="middle">
+<rect x="24" y="44" width="200" height="40" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="124" y="69" fill="#F3F6FA">Fleet Admiral (you)</text>
+<rect x="256" y="44" width="208" height="40" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="360" y="69" fill="#7DD3FC">Orchestrator</text>
+<rect x="496" y="44" width="200" height="40" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
+<text x="596" y="69" fill="#C8D1DC">FleetView in Herdr</text>
+</g>
+<g stroke="#38BDF8" stroke-width="1.5"><line x1="224" y1="64" x2="256" y2="64"/><line x1="464" y1="64" x2="496" y2="64"/><line x1="300" y1="84" x2="180" y2="136"/><line x1="420" y1="84" x2="540" y2="136"/></g>
+<rect x="24" y="136" width="312" height="62" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/>
+<text x="180" y="160" fill="#FDE68A" class="head" font-size="14.5" font-weight="700" text-anchor="middle">Sector: Mac · First Mate</text>
+<text x="180" y="182" fill="#C8D1DC" class="mono" font-size="12" text-anchor="middle">macOS · zsh · fleetctl</text>
+<rect x="384" y="136" width="312" height="62" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/>
+<text x="540" y="160" fill="#FDE68A" class="head" font-size="14.5" font-weight="700" text-anchor="middle">Sector: PC · First Mate</text>
+<text x="540" y="182" fill="#C8D1DC" class="mono" font-size="12" text-anchor="middle">Windows · PowerShell · fleetctl.exe</text>
+<line x1="336" y1="167" x2="384" y2="167" stroke="#FBBF24" stroke-width="1.5" stroke-dasharray="5 3"/>
+<text x="360" y="160" fill="#8D99AE" class="mono" font-size="11" text-anchor="middle">ssh</text>
+<g class="sans" text-anchor="middle">
+<rect x="24" y="252" width="210" height="72" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="129" y="273" fill="#F3F6FA" font-size="13.5" font-weight="600">Admiral · Planet (epic)</text>
+<text x="129" y="292" fill="#7DD3FC" class="mono" font-size="12">Space Stations (features)</text>
+<text x="129" y="310" fill="#8D99AE" class="mono" font-size="12">the epic's brief only</text>
+<rect x="255" y="252" width="210" height="72" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="360" y="273" fill="#F3F6FA" font-size="13.5" font-weight="600">Captain · Ship (sprint)</text>
+<text x="360" y="292" fill="#7DD3FC" class="mono" font-size="12">incl. the Bugs Ship</text>
+<text x="360" y="310" fill="#8D99AE" class="mono" font-size="12">fleet/ship/sprint-&lt;id&gt;</text>
+<rect x="486" y="252" width="210" height="72" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="591" y="273" fill="#F3F6FA" font-size="13.5" font-weight="600">Commander · Task</text>
+<text x="591" y="292" fill="#7DD3FC" class="mono" font-size="12">Fighters → Targets</text>
+<text x="591" y="310" fill="#FDE68A" class="mono" font-size="12">its own Berth and branch</text>
+</g>
+<g stroke="#38BDF8" stroke-width="1.5"><line x1="129" y1="198" x2="129" y2="252"/><line x1="360" y1="198" x2="360" y2="252"/><line x1="591" y1="198" x2="591" y2="252"/></g>
+<g class="sans" text-anchor="middle">
+<rect x="24" y="378" width="210" height="60" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
+<text x="129" y="402" fill="#FDE68A" font-size="13.5" font-weight="600">Ledger · plan · inboxes</text>
+<text x="129" y="422" fill="#8D99AE" class="mono" font-size="12">.fleet/ledger/</text>
+<rect x="255" y="378" width="210" height="60" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
+<text x="360" y="402" fill="#7DD3FC" font-size="13.5" font-weight="600">git · origin</text>
+<text x="360" y="422" fill="#8D99AE" class="mono" font-size="12">every report pushes</text>
+<rect x="486" y="378" width="210" height="60" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
+<text x="591" y="402" fill="#7DD3FC" font-size="13.5" font-weight="600">Models and memory</text>
+<text x="591" y="422" fill="#8D99AE" class="mono" font-size="12">StarFleet Cmd · Memory Alpha</text>
+</g>
+<g stroke="#8D99AE" stroke-width="1.2"><line x1="129" y1="324" x2="129" y2="378"/><line x1="360" y1="324" x2="360" y2="378"/><line x1="591" y1="324" x2="591" y2="378"/></g>
+<g class="mono" stroke="#0F1216" stroke-width="7" paint-order="stroke" fill="#8D99AE" font-size="12">
+<text x="24" y="30">TIER 1 · COMMAND: FLEET ADMIRAL · ORCHESTRATOR · FLEETVIEW</text>
+<text x="24" y="122">TIER 2 · ONE FLEET PER SECTOR (MACHINE), EACH WITH ITS FIRST MATE</text>
+<text x="24" y="238">TIER 3 · ADMIRALS · CAPTAINS · COMMANDERS IN BERTHS · FIGHTERS</text>
+<text x="24" y="364">TIER 4 · STATE: LEDGER IN .fleet/ · GIT AND ORIGIN · MODELS AND MEMORY</text>
+</g>
+</svg>
