@@ -131,7 +131,7 @@ function logCard(t, r) {
 }
 
 function refresh(cx) {
-  S.loading = true;
+  S.loading = Date.now();
   const sel = selectedFleet();
   cx.spawn(async (cx) => {
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
@@ -140,7 +140,7 @@ function refresh(cx) {
       const r = await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
     }));
-    S.loading = false;
+    S.loading = 0;
     S.at = Date.now();
     if (sel !== selectedFleet()) { S.at = 0; cx.notify(); return; }
     S.sel = sel;
@@ -237,10 +237,16 @@ function usageCard(t, agents) {
     .child(v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(agents.map(row)));
 }
 
+// A read in flight, as the time it started. A reload of the mod strands the read's task (it never settles), and
+// the state lives on globalThis across the reload, so a flag that only the task clears stayed set and the spend was
+// never read again (P10.SS1.SH1.T7, bug B6: still $0 after the fix was installed). A read older than READ_STALE ms
+// counts as gone.
+export const READ_STALE = 180000;
+export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - Number(st.loading) < READ_STALE;
 // Reads the panel when it is older than 30 s or the fleet selector changed; the Spend page and the
 // Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
 export function ensureSpend(cx) {
-  if (!S.loading && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
+  if (!readBusy(S) && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
 }
 // The Dashboard tile: the same number the Spend page shows. Through StarFleet Command when it can be read,
 // else the session-log estimate, else why there is none. { value, sub, tone: "ok" | "dim" | "bad" | "wait" }.
@@ -332,7 +338,7 @@ export function mergeHistories(got) {
   };
 }
 function refreshHistory(cx) {
-  H.loading = true;
+  H.loading = Date.now();
   const sel = selectedFleet();
   cx.spawn(async (cx) => {
     const names = targetFleets(sel, await loadFleetChoices());
@@ -341,7 +347,7 @@ function refreshHistory(cx) {
       const r = await hp(["spend"], isLocalFleet(fleet) ? { period: "history", json: true } : { fleet, period: "history", json: true }, 300000);
       return { fleet, json: r.ok ? r.json : null, err: r.ok ? "" : r.err || "no answer" };
     }));
-    H.loading = false;
+    H.loading = 0;
     H.at = Date.now();
     if (sel !== selectedFleet()) { H.at = 0; cx.notify(); return; }
     H.sel = sel;
@@ -356,7 +362,7 @@ function refreshHistory(cx) {
 export function ensureHistory(cx) {
   // Read again at once when the month counted a fleet this history did not read (P8.SS1.SH1.T48).
   const behind = H.fleets && S.fleets && S.sel === H.sel && S.fleets.some((f) => !H.fleets.includes(f));
-  if (!H.loading && (Date.now() - H.at > HISTORY_TTL || H.sel !== selectedFleet() || (behind && Date.now() - H.at > 30000))) refreshHistory(cx);
+  if (!readBusy(H) && (Date.now() - H.at > HISTORY_TTL || H.sel !== selectedFleet() || (behind && Date.now() - H.at > 30000))) refreshHistory(cx);
 }
 // Since the first record (P8.SS1.SH1.T47): always an estimate, and it says from when, so it never passes for an
 // all-time figure. { label, value, sub, tone }.
