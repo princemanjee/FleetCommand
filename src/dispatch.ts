@@ -482,6 +482,7 @@ export async function dispatchTask(
             rank: "commander",
             ship,
             task: item.id,
+            ...(model === undefined ? {} : { model }),
           });
     launched = await launchAgent(
       client,
@@ -489,7 +490,10 @@ export async function dispatchTask(
       {
         cwd: berth.path,
         name,
-        ...(model === undefined ? {} : { model }),
+        // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
+        ...((routed?.model ?? model) === undefined
+          ? {}
+          : { model: routed?.model ?? model }),
         message,
         ...(routed === undefined && reaArgs.length === 0
           ? {}
