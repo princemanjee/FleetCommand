@@ -154,9 +154,10 @@ export function markUnbuilt(html: string, built: string[]): string {
 
 /**
  * A link that leaves docs/manuals (to `GLOSSARY.md` at the root, or `docs/development.md`) is
- * written for the Markdown file one folder up from the site page, and GitHub Pages serves only
- * docs/. Such a link points at the file on GitHub when `repoUrl` is known
- * (`<repoUrl>/blob/main/<path>`), else it gets the one extra `../` the site folder adds.
+ * written for the Markdown file one folder up from the site page. A link to a file inside docs/
+ * gets the one extra `../` the site folder adds. GitHub Pages serves only docs/, so a link to a
+ * file outside it becomes plain text naming the file, unless `repoUrl` (the repository's web
+ * address, given on purpose: FLEET_DOCS_REPO_URL) is known, when it opens `<repoUrl>/blob/main/<path>`.
  * `fromDir` is the page's folder inside docs/manuals ("" for the home, the slug for a manual).
  */
 export function linksOutOfManuals(
@@ -164,25 +165,32 @@ export function linksOutOfManuals(
   fromDir: string,
   repoUrl?: string,
 ): string {
-  return html.replace(
+  const where = (path: string) =>
+    posix.normalize(posix.join("docs/manuals", fromDir, path));
+  const leaves = (t: string) =>
+    !(t.startsWith("docs/manuals/") || t === "docs/manuals");
+  const outsideDocs = (t: string) => !t.startsWith("docs/");
+  const withoutUrl = repoUrl
+    ? html
+    : html.replace(
+        /<a href="([^"#:/][^"#:]*)(#[^"]*)?">([\s\S]*?)<\/a>/g,
+        (m, path: string, _hash: string | undefined, text: string) => {
+          const t = where(path);
+          return leaves(t) && outsideDocs(t)
+            ? `<span class="soon">${text} <small>(${t} in the repository)</small></span>`
+            : m;
+        },
+      );
+  return withoutUrl.replace(
     /(\s(?:href|src)=")([^"#:]+)(#[^"]*)?"/g,
     (m, pre: string, path: string, hash: string | undefined) => {
       if (path.startsWith("/")) return m;
-      const target = posix.normalize(posix.join("docs/manuals", fromDir, path));
-      if (target.startsWith("docs/manuals/") || target === "docs/manuals")
-        return m;
-      const to = repoUrl ? `${repoUrl}/blob/main/${target}` : `../${path}`;
+      const t = where(path);
+      if (!leaves(t)) return m;
+      const to = repoUrl ? `${repoUrl}/blob/main/${t}` : `../${path}`;
       return `${pre}${to}${hash ?? ""}"`;
     },
   );
-}
-
-/** `https://github.com/<owner>/<repo>` from a GitHub remote URL, else undefined. */
-export function githubRepoUrl(remote: string): string | undefined {
-  const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(
-    remote.trim(),
-  );
-  return m ? `https://github.com/${m[1]}/${m[2]}` : undefined;
 }
 
 /** A ```mermaid block becomes the <pre class="mermaid"> that mermaid draws. */
@@ -583,7 +591,7 @@ export function buildSite(o: {
   src: string;
   out: string;
   mermaidJs: string;
-  /** The repository on GitHub, for links that leave docs/manuals (see linksOutOfManuals). */
+  /** The repository's web address, for links that leave docs/ (see linksOutOfManuals). */
   repoUrl?: string;
   /**
    * false: pages show each manual's own `img/` pictures by a relative path instead of a copy, so
@@ -704,11 +712,7 @@ if (import.meta.main) {
   const repo = join(import.meta.dir, "..");
   const src = join(repo, "docs", "manuals");
   const out = join(src, "site");
-  const remote = Bun.spawnSync(["git", "remote", "get-url", "origin"], {
-    cwd: repo,
-  });
-  const repoUrl =
-    remote.exitCode === 0 ? githubRepoUrl(remote.stdout.toString()) : undefined;
+  const repoUrl = process.env.FLEET_DOCS_REPO_URL || undefined;
   const r = buildSite({
     src,
     out,

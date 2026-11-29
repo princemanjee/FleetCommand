@@ -12,7 +12,6 @@ import {
 } from "../scripts/check-links.ts";
 import {
   findManuals,
-  githubRepoUrl,
   linksOutOfManuals,
   renderMarkdown,
 } from "../scripts/docs-site.ts";
@@ -55,29 +54,19 @@ describe("pieces", () => {
     );
   });
 
-  test("a site link that leaves docs/manuals goes to GitHub, or one folder further up", () => {
+  test("a site link that leaves docs/manuals goes one folder up, or is named when outside docs/", () => {
     const html =
-      '<a href="../../../GLOSSARY.md">g</a> <a href="../faq/index.html">f</a> <img src="img/a.png">';
-    const url = "https://github.com/o/r";
-    expect(linksOutOfManuals(html, "user", url)).toBe(
-      '<a href="https://github.com/o/r/blob/main/GLOSSARY.md">g</a> <a href="../faq/index.html">f</a> <img src="img/a.png">',
+      '<a href="../../../GLOSSARY.md">g</a> <a href="../../development.md#x">d</a> <a href="../faq/index.html">f</a> <img src="img/a.png">';
+    expect(linksOutOfManuals(html, "user")).toBe(
+      '<span class="soon">g <small>(GLOSSARY.md in the repository)</small></span> <a href="../../../development.md#x">d</a> <a href="../faq/index.html">f</a> <img src="img/a.png">',
     );
-    expect(linksOutOfManuals('<a href="../../dev.md#x">d</a>', "user")).toBe(
-      '<a href="../../../dev.md#x">d</a>',
-    );
-    expect(linksOutOfManuals('<a href="../GLOSSARY.md">g</a>', "", url)).toBe(
-      '<a href="https://github.com/o/r/blob/main/docs/GLOSSARY.md">g</a>',
-    );
-  });
-
-  test("the GitHub address comes from the remote, https or ssh", () => {
-    expect(githubRepoUrl("https://github.com/o/r.git\n")).toBe(
-      "https://github.com/o/r",
-    );
-    expect(githubRepoUrl("git@github.com:o/r.git")).toBe(
-      "https://github.com/o/r",
-    );
-    expect(githubRepoUrl("https://example.org/o/r.git")).toBeUndefined();
+    expect(
+      linksOutOfManuals(
+        '<a href="../GLOSSARY.md">g</a>',
+        "",
+        "https://e.org/r",
+      ),
+    ).toBe('<a href="https://e.org/r/blob/main/docs/GLOSSARY.md">g</a>');
   });
 });
 
