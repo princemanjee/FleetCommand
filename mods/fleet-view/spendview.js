@@ -176,10 +176,19 @@ function refresh(cx) {
     S.logsMonth = bad.length ? logSpend(logs.filter(Boolean), day, mo) : null;
     // P10.SS1.SH1.T7 (bug B6): and the fleets whose panel was read, for what bypassed their gateway; without it
     // the Dashboard said $0 today, this week and this month while the logs held ~$788 of Claude Code that day.
-    const outs = (await Promise.all(ok.map(async (g) => {
-      const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
-      return r.ok && r.json ? outsideUsage(r.json, g.json.agents) : null;
-    }))).filter(Boolean);
+    // Read at most every OUTSIDE_EVERY ms (the Dashboard's own usage read keeps 5 minutes too): every 30 s it
+    // took the Dashboard over its 12 fleetctl starts a minute (plan task 157).
+    const key = ok.map((g) => g.fleet).join(",");
+    if (S.outsideKey !== key || Date.now() - (S.outsideAt ?? 0) > OUTSIDE_EVERY) {
+      S.outsideRaw = await Promise.all(ok.map(async (g) => {
+        const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
+        return r.ok && r.json ? { fleet: g.fleet, usage: r.json } : null;
+      }));
+      S.outsideKey = key;
+      S.outsideAt = Date.now();
+    }
+    const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
+    const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
     S.outside = outs.length ? logSpend(outs, day) : null;
     S.outsideWeek = outs.length ? logSpend(outs, day, wk) : null;
     S.outsideMonth = outs.length ? logSpend(outs, day, mo) : null;
@@ -242,6 +251,7 @@ function usageCard(t, agents) {
 // never read again (P10.SS1.SH1.T7, bug B6: still $0 after the fix was installed). A read older than READ_STALE ms
 // counts as gone.
 export const READ_STALE = 180000;
+export const OUTSIDE_EVERY = 5 * 60000;
 export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - Number(st.loading) < READ_STALE;
 // Reads the panel when it is older than 30 s or the fleet selector changed; the Spend page and the
 // Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
