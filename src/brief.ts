@@ -191,6 +191,33 @@ function scanDone(findings: string): string[] {
   ];
 }
 
+/** Whether a task is the Ship 2 grilling task of an Assimilation (src/assimilation.ts). */
+export function isGrillTask(plan: Plan, item: PlanItem): boolean {
+  if (item.level !== "task") return false;
+  if (item.title.startsWith("Grill, spec and tickets:")) return true;
+  const parent = plan.items.find((i) => i.id === item.parent);
+  if (parent?.title === "Grilling, spec and tickets") return true;
+  return item.desc.includes("Grill the owner in rounds");
+}
+
+function grillStages(): string[] {
+  return [
+    "Stages (run in order)",
+    "  1. Grill: run grill-with-docs using all findings and the desired outcome. Ask questions in grilling rounds; each round becomes a held decision (fleetctl hold) that pauses until the owner answers in the view or on the Decisions page.",
+    "  2. Spec: after the last round, run to-spec automatically to write the specification at docs/assimilations/<assimilation>/spec.md.",
+    "  3. Tickets: run to-tickets automatically to generate the implementation tickets with acceptance steps.",
+    "  The tickets are added as build-Ship Tasks, the First Mate merges this branch, and the build Ship then waits for Build.",
+  ];
+}
+
+function grillDone(): string[] {
+  return [
+    "Grilling is complete, the specification is written and committed on the berth's branch, and the tickets are generated.",
+    "The First Mate merges this branch into the default branch.",
+    "Report done with a line that says what you delivered.",
+  ];
+}
+
 function reaDone(id: string): string[] {
   return [
     `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
@@ -228,7 +255,9 @@ export function renderBrief(input: BriefInput): string {
   }
   if (item.desc !== "") lines.push(`  ${item.desc}`);
   const scan = rea ? item.findings : undefined;
+  const grill = isGrillTask(plan, item);
   if (scan !== undefined) lines.push("", ...scanStages(scan));
+  else if (grill) lines.push("", ...grillStages());
   else if (rea) lines.push("", ...reaStages(item.id));
   lines.push(
     "",
@@ -246,9 +275,11 @@ export function renderBrief(input: BriefInput): string {
   lines.push(`  fleetctl inbox list ${item.id}`, "", "Definition of done");
   for (const l of scan !== undefined
     ? scanDone(scan)
-    : rea
-      ? reaDone(item.id)
-      : BRIEF_TEMPLATES.done[kind])
+    : grill
+      ? grillDone()
+      : rea
+        ? reaDone(item.id)
+        : BRIEF_TEMPLATES.done[kind])
     lines.push(`  ${l}`);
   const text = `${lines.join("\n")}\n`;
   return input.sitrep === undefined ? text : insertSitrep(text, input.sitrep);
