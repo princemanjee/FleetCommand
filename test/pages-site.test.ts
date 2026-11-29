@@ -198,7 +198,22 @@ describe("a stand-in site with mistakes in it", () => {
       "FleetCommand version **",
     ),
   );
+  writeFileSync(
+    join(tmp, "docs", "manuals", "installation", "README.md"),
+    readFileSync(
+      join(docs, "manuals", "installation", "README.md"),
+      "utf8",
+    ).replace('A["Step 1: ', 'A["1. '),
+  );
   const problems = checkPagesSite(tmp);
+
+  test("finds a Mermaid label Mermaid would draw as 'Unsupported markdown: list' (bug B5)", () => {
+    expect(
+      problems.filter((p) => p.includes('"Unsupported markdown"')),
+    ).toEqual([
+      'docs/manuals/installation/README.md: mermaid diagram 1 label "1. Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)" is read as Markdown list, which Mermaid draws as "Unsupported markdown"',
+    ]);
+  });
 
   test("finds a folder index that misses a page, and an About page that does not name the version", () => {
     expect(

@@ -37,13 +37,13 @@ Most recipes in this manual follow one lifecycle from commissioning a repository
 
 ```mermaid
 flowchart LR
-    A["1. Commission repo"] --> B["2. Plan Ship and Tasks"]
-    B --> C["3. Launch Ship and Dispatch Commander"]
-    C --> D["4. Steer via Inbox"]
+    A["Step 1: Commission repo"] --> B["Step 2: Plan Ship and Tasks"]
+    B --> C["Step 3: Launch Ship and Dispatch Commander"]
+    C --> D["Step 4: Steer via Inbox"]
     D --> E{"Check passes?"}
     E -- "No" --> D
-    E -- "Yes" --> F["5. Accept and Merge"]
-    F --> G["6. Tear Down Berth"]
+    E -- "Yes" --> F["Step 5: Accept and Merge"]
+    F --> G["Step 6: Tear Down Berth"]
 ```
 
 ---

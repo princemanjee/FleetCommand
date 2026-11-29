@@ -41,12 +41,12 @@ Both the owner and the First Mate follow a steady, low-noise daily loop. Status 
 
 ```mermaid
 flowchart LR
-    Start["1. Start HQ and Watcher"] --> Check["2. Read Status and Bearings"]
-    Check --> Decide["3. Clear Owner Decisions"]
-    Decide --> Order["4. Intake and Dispatch via Chain"]
-    Order --> Supervise["5. Steer Blockers and Review Done"]
-    Supervise --> Land["6. Accept, Merge, and Tear Down"]
-    Land --> EndDay["7. Review Daily Report and Spend"]
+    Start["Step 1: Start HQ and Watcher"] --> Check["Step 2: Read Status and Bearings"]
+    Check --> Decide["Step 3: Clear Owner Decisions"]
+    Decide --> Order["Step 4: Intake and Dispatch via Chain"]
+    Order --> Supervise["Step 5: Steer Blockers and Review Done"]
+    Supervise --> Land["Step 6: Accept, Merge, and Tear Down"]
+    Land --> EndDay["Step 7: Review Daily Report and Spend"]
 ```
 
 ### Owner (Fleet Admiral) Daily Loop
