@@ -13,6 +13,7 @@ Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything
   - [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
   - [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
   - [How do I upgrade?](#how-do-i-upgrade)
+  - [What is the Dollars wasted tile?](#what-is-the-dollars-wasted-tile)
 - [Tasks and agents](#tasks-and-agents)
   - [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
   - [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
@@ -23,15 +24,25 @@ Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything
   - [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
   - [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
   - [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
+  - [Why can Codex not run on oMLX?](#why-can-codex-not-run-on-omlx)
+  - [Why was a merge refused?](#why-was-a-merge-refused)
+  - [Can an agent's work be lost if it stops?](#can-an-agents-work-be-lost-if-it-stops)
+  - [Do tests open windows on my desktop?](#do-tests-open-windows-on-my-desktop)
+  - [What is an Assimilation?](#what-is-an-assimilation)
+  - [How do I report a bug?](#how-do-i-report-a-bug)
 - [Decisions and approvals](#decisions-and-approvals)
   - [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
   - [Why do some messages have no Approve button?](#why-do-some-messages-have-no-approve-button)
   - [What is the small pop-up with Hold and Run now?](#what-is-the-small-pop-up-with-hold-and-run-now)
+  - [Why does the First Mate not ask me before each choice?](#why-does-the-first-mate-not-ask-me-before-each-choice)
+  - [I decided a row twice. Did that make two decisions?](#i-decided-a-row-twice-did-that-make-two-decisions)
 - [Two machines](#two-machines)
   - [Is each machine its own fleet?](#is-each-machine-its-own-fleet)
   - [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
   - [Why is the other machine listed as incompatible?](#why-is-the-other-machine-listed-as-incompatible)
   - [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)
+  - [How do I wait until something changes on either machine?](#how-do-i-wait-until-something-changes-on-either-machine)
+  - [How do I bring both machines' main into line?](#how-do-i-bring-both-machines-main-into-line)
 - [Secrets](#secrets)
   - [Where are secrets stored?](#where-are-secrets-stored)
   - [How do I give a secret to a command?](#how-do-i-give-a-secret-to-a-command)
@@ -41,6 +52,7 @@ Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything
   - [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
   - [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac)
   - [Why does the Dock still show the old Herdr icon?](#why-does-the-dock-still-show-the-old-herdr-icon)
+  - [Why does Dollars wasted say there is no failure log on the Mac?](#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac)
 - [On Windows (PC)](#on-windows-pc)
   - [Where is fleetctl installed on a PC?](#where-is-fleetctl-installed-on-a-pc)
   - [Why does fleetctl not run in a PowerShell window that was open before the upgrade?](#why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade)
@@ -100,7 +112,11 @@ Set `FLEET_HOME` to use another fleet home. Tests do this so they never touch th
 
 ### Is anything built or tested on GitHub?
 
-No. GitHub only holds the repository. All builds and checks run on your own machines. `bun run check` checks one machine; `bun run verify:sectors` checks both (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+Yes, the check. GitHub Actions runs `bun run check` on macOS and on Windows for every push to `main` and every pull request into it (`.github/workflows/ci.yml`). Release builds still run on your own machines. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+
+### What is the Dollars wasted tile?
+
+A Dashboard tile that adds up every `Est. cost` line in the owner's failure log and counts the failures. Click it for the list, and click a failure for its detail. `fleetctl waste` prints the same. The fleet setting `failure_log` names the file.
 
 ### How do I upgrade?
 
@@ -194,6 +210,30 @@ A task's terminal name stays taken after a restart, even when its program has st
 
 The charter's `ship.default_class` picks the default. `fleetctl dispatch <task> --class <class>` picks another. The classes in the code are `claude-code`, `codex`, `antigravity`, `opencode`, `gemini` and `perplexity` (Claude Code driving Perplexity in Chrome). `docs/ship-classes.md` records which ones have been proven on which machine.
 
+### Why can Codex not run on oMLX?
+
+The owner's provider routes are fixed: oMLX runs only through OpenCode, Antigravity through its login and Perplexity in Chrome, and no route uses an API key. `fleetctl dispatch` and `fleetctl agent launch` enforce this: `--class codex` with any local flag is refused with a `provider_route` error before anything is made. Use `--local --class opencode` (or `--local` alone).
+
+### Why was a merge refused?
+
+`fleetctl ship merge` and `fleetctl berth merge` run the merge guard first. It refuses a branch that changes `biome.json`, `tsconfig.json` or `package.json` scripts when the Task does not name that file, and it refuses when the repository's check fails on the merged tree. The message names the file, or the failing step with the last 30 lines of its output, and says `nothing was merged`. Fix the branch, or, only on the owner's explicit word, pass `--skip-check "<the owner's words>"`.
+
+### Can an agent's work be lost if it stops?
+
+Much less often now. Agents commit at each step, every `fleetctl report` pushes the agent's branch to `origin`, and the watcher pushes any branch that differs from origin every 5 minutes. An agent whose copy has held uncommitted changes for 30 minutes is told to commit.
+
+### Do tests open windows on my desktop?
+
+No. Tests that start the real `herdr-app` run only when `FLEET_UI_TESTS=1` is set, and `bun run check`, the merge guard and agents never set it. When you do run them, each closes every window it opened, even on failure.
+
+### What is an Assimilation?
+
+A way to learn from other programs. You name the programs (each a Species), what to understand and, if you want one, a Desired outcome for a project. Each program gets a Scan that writes findings; then you answer rounds of questions (grilling), a spec and tickets are written, and nothing is built until you press **Build**. Open it from the green cube in FleetView, or run `fleetctl assimilation new`. See the [How-To Manual](../how-to/README.md#10-run-an-assimilation).
+
+### How do I report a bug?
+
+Click **Report a bug** in the Bugs view, or run `fleetctl bug add --project <name> --title <text> --happens <text> --should <text>`. A fix Task is made at once in the project's Bugs Ship, and the bug closes when that Task is done.
+
 ## Decisions and approvals
 
 ### Where do the questions for me show up?
@@ -220,6 +260,14 @@ Some steps open a real window, take a screenshot or move the mouse. If you used 
 - Press **Hold** and it waits until you press Run now, or until you have been idle for 180 seconds.
 
 `fleetctl owner show` prints the setting. `fleetctl owner set off` turns it off on a machine nobody sits at.
+
+### Why does the First Mate not ask me before each choice?
+
+By the supervisor contract it decides and acts on anything that is not destructive, irreversible, security-sensitive, a credential or spending money, and says what it decided in its next report. It asks you a held decision once and never restates it. Your standing orders live in the charter's `[owner_orders]`, and `fleetctl hq` writes them into its contract.
+
+### I decided a row twice. Did that make two decisions?
+
+No. Deciding a row that already has a decision answers that one instead of making a second, and a decided row clears from the list. A decision covers only its own task's row.
 
 ## Two machines
 
@@ -267,6 +315,14 @@ bun run verify:sectors
 ```
 
 It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+
+### How do I wait until something changes on either machine?
+
+`fleetctl wait --sector all` looks every 10 seconds and returns as soon as an agent reports, a task changes state or a branch is ready to merge, on this machine or the other. `--timeout <s>` stops it after that long (exit code 124). It changes nothing.
+
+### How do I bring both machines' main into line?
+
+Run `fleetctl sync` from the repository, with `main` checked out and nothing uncommitted. It fetches the other machine's `main` and origin's, moves all three to whichever holds the other two, and upgrades both machines. If they have moved apart it stops before changing anything and names the pair.
 
 ## Secrets
 
@@ -316,6 +372,10 @@ Turn on **System Settings > General > Sharing > Remote Login**. The setup script
 ### Why does the Dock still show the old Herdr icon?
 
 The upgrade swaps in the Starfleet insignia, but it never closes Herdr. It waits until Herdr is closed, then swaps. The Dock shows the new icon after you reopen Herdr. `fleetctl icon restore` puts the old one back.
+
+### Why does Dollars wasted say there is no failure log on the Mac?
+
+Only the PC has a default failure log. On the Mac, set the fleet setting `failure_log` in the fleet home's `settings.json` to the log's path.
 
 ## On Windows (PC)
 
@@ -382,18 +442,24 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 
 - **accept** — [Can an agent accept its own work?](#can-an-agent-accept-its-own-work), [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
 - **agent ls** — [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
+- **Assimilation** — [What is an Assimilation?](#what-is-an-assimilation)
 - **alerts** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
 - **Approve / Reject** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up), [Why do some messages have no Approve button?](#why-do-some-messages-have-no-approve-button)
 - **berth (isolated copy)** — [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout), [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
 - **berth diff** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+- **bug** — [How do I report a bug?](#how-do-i-report-a-bug)
+- **CI** — [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
 - **chain of command** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
 - **Codex sandbox (PC)** — [Why does Codex on Windows run without its sandbox?](#why-does-codex-on-windows-run-without-its-sandbox)
 - **class (agent program)** — [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
+- **decide and act** — [Why does the First Mate not ask me before each choice?](#why-does-the-first-mate-not-ask-me-before-each-choice)
 - **Decisions page** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
 - **dispatch** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged), [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
+- **Dollars wasted** — [What is the Dollars wasted tile?](#what-is-the-dollars-wasted-tile), [Why does Dollars wasted say there is no failure log on the Mac?](#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac)
 - **Documents folder (Mac)** — [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
 - **fleet home** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files), [Where is the fleet home on a Mac?](#where-is-the-fleet-home-on-a-mac), [Where is the fleet home on a PC?](#where-is-the-fleet-home-on-a-pc)
 - **--fleet** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
+- **FLEET_UI_TESTS** — [Do tests open windows on my desktop?](#do-tests-open-windows-on-my-desktop)
 - **FLEET_HOME** — [Where does FleetCommand keep its files?](#where-does-fleetcommand-keep-its-files)
 - **fleetctl.exe.old** — [What is fleetctl.exe.old?](#what-is-fleetctlexeold)
 - **Filename too long** — [Why did removing an isolated copy say "Filename too long"?](#why-did-removing-an-isolated-copy-say-filename-too-long)
@@ -408,16 +474,22 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **install location** — [Where is fleetctl installed on a Mac?](#where-is-fleetctl-installed-on-a-mac), [Where is fleetctl installed on a PC?](#where-is-fleetctl-installed-on-a-pc)
 - **Machines page** — [How do I run a command on the other machine?](#how-do-i-run-a-command-on-the-other-machine)
 - **Mailbox** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
+- **merge guard** — [Why was a merge refused?](#why-was-a-merge-refused)
 - **merge** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
+- **oMLX** — [Why can Codex not run on oMLX?](#why-can-codex-not-run-on-omlx)
 - **PATH (PC)** — [Why does fleetctl not run in a PowerShell window that was open before the upgrade?](#why-does-fleetctl-not-run-in-a-powershell-window-that-was-open-before-the-upgrade)
+- **push (never lose work)** — [Can an agent's work be lost if it stops?](#can-an-agents-work-be-lost-if-it-stops)
 - **ready for you** — [What does "ready for you" mean?](#what-does-ready-for-you-mean)
 - **recover** — [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
 - **Remote Login (Mac)** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac)
 - **secrets** — [Where are secrets stored?](#where-are-secrets-stored), [How do I give a secret to a command?](#how-do-i-give-a-secret-to-a-command)
 - **ssh** — [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac), [How do I let the Mac reach my PC?](#how-do-i-let-the-mac-reach-my-pc), [ssh to the Mac fails with exit code 255](#ssh-to-the-mac-fails-with-exit-code-255-what-now)
+- **standing orders** — [Why does the First Mate not ask me before each choice?](#why-does-the-first-mate-not-ask-me-before-each-choice)
 - **status** — [How do I see where everything stands?](#how-do-i-see-where-everything-stands)
+- **sync** — [How do I bring both machines' main into line?](#how-do-i-bring-both-machines-main-into-line)
 - **teardown** — [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
 - **tests in four groups** — [Why are the tests run in four groups?](#why-are-the-tests-run-in-four-groups)
 - **upgrade** — [How do I upgrade?](#how-do-i-upgrade)
 - **verify:sectors** — [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)
+- **wait** — [How do I wait until something changes on either machine?](#how-do-i-wait-until-something-changes-on-either-machine)
 - **version** — [Which version am I running?](#which-version-am-i-running)
