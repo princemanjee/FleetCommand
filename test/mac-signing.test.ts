@@ -1,6 +1,7 @@
 // P10.SS1.SH1.T5: the Mac fleetctl is signed with one local identity and identifier, so the
 // keychain's "Always Allow" survives upgrades; doctor names an ad-hoc signed fleetctl.
 import { describe, expect, it } from "bun:test";
+import { sep } from "node:path";
 import { runDoctorCommand } from "../src/doctor.ts";
 import {
   adhocLine,
@@ -65,6 +66,7 @@ function fakeMac(opts: {
       return ok();
     }
     if (cmd === "security" && args[0] === "set-keychain-settings") return ok();
+    if (cmd === "mkdir" || cmd === "chmod") return ok();
     if (cmd === "codesign" && args[0] === "--force" && opts.keychainLocked)
       return {
         status: 1,
@@ -142,7 +144,15 @@ describe("signing fleetctl", () => {
     expect(imp).toBeDefined();
     expect(imp?.[imp.indexOf("-k") + 1]).toBe(signingKeychain());
     expect(imp).not.toContain("login.keychain");
-    // The signing keychain was made with the empty password, so SSH can unlock it.
+    // The signing keychain was made with the empty password, so SSH can unlock it, outside
+    // ~/Library/Keychains (locked to SSH there), and readable by the owner only.
+    expect(signingKeychain("/u")).toBe(
+      "/u/Library/Application Support/FleetCommand/signing.keychain-db".replaceAll(
+        "/",
+        sep,
+      ),
+    );
+    expect(mac.calls).toContainEqual(["chmod", "600", signingKeychain()]);
     expect(mac.calls).toContainEqual([
       "security",
       "create-keychain",
@@ -200,7 +210,7 @@ describe("signing fleetctl", () => {
       expect(r.reason).toContain(unlockCommand(signingKeychain()));
     }
     expect(unlockCommand("/k/s.keychain-db")).toBe(
-      'security unlock-keychain -p "" /k/s.keychain-db',
+      'security unlock-keychain -p "" "/k/s.keychain-db"',
     );
   });
 
