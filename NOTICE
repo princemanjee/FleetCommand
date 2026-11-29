@@ -234,6 +234,7 @@ For each component, the upstream location, verified license (by SPDX identifier)
   - mods/fleet-view/fonts/Antonio-Bold.ttf
   - mods/fleet-view/fonts/Antonio-Regular.ttf
   - mods/fleet-view/fonts/OFL.txt
+  - docs/assets/fonts/Antonio-Bold.ttf, docs/assets/fonts/Antonio-Regular.ttf and docs/assets/fonts/OFL.txt (the same files, for the GitHub Pages docs site)
 
 ### Mermaid
 
@@ -242,7 +243,7 @@ For each component, the upstream location, verified license (by SPDX identifier)
 - License: MIT
 - Copyright: (c) 2014 - 2022 Knut Sveidqvist
 - Files Carried:
-  - None in the repository. `bun run docs:site` copies `node_modules/mermaid/dist/mermaid.min.js` into the built manuals site (`docs/manuals/site/assets/`, not committed) so diagrams draw offline.
+  - docs/manuals/site/assets/mermaid.min.js. `bun run docs:site` copies it from `node_modules/mermaid/dist/mermaid.min.js` into the built manuals site, which is committed so GitHub Pages serves it; diagrams draw offline and on the docs site.
 
 ### Other Evaluated Mods
 
