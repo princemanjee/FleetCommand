@@ -137,6 +137,8 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
     stdio: "inherit",
     env: { ...process.env, MSYS_NO_PATHCONV: "1" },
   });
+  // The source copy holds a second biome.json, which would stop `bun run lint` in this repository.
+  rmSync(dirs.src, { recursive: true, force: true });
   if (r.error)
     throw new Error(
       `docker could not start (${r.error.message}); start Docker Desktop`,
