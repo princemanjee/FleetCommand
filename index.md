@@ -139,7 +139,7 @@ Each Commander works in its **Berth**, a git worktree at `.fleet/spacedock/cmd-<
 
 ## Nothing Reaches Main Unchecked, and Nothing Is Lost
 
-Agents never accept their own work. Only you, or the First Mate on your behalf, accept it, and the merge guard and CI stand between a branch and `main`.
+Agents never accept their own work. Only you, or the First Mate on your behalf, accept it, and the merge guard and the local check stand between a branch and `main`.
 
 </div>
 <div class="asym-right">
@@ -153,8 +153,8 @@ Agents never accept their own work. Only you, or the First Mate on your behalf, 
 <p>Before any merge, the merge guard runs the repository's check on the merged tree, and refuses a branch that quietly changes the checking rules (<code>biome.json</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts). Then the charter's merge policy applies.</p>
 </div>
 <div class="strip-item">
-<h3>CI on macOS and Windows</h3>
-<p><code>bun run check</code> runs lint, the format check, the type check, every test and <code>fleetctl --version</code>. GitHub Actions runs the same check on macOS and Windows for every push to <code>main</code> and every pull request.</p>
+<h3>Checked on your machines</h3>
+<p><code>bun run check</code> runs lint, the format check, the type check, every test and <code>fleetctl --version</code>. It runs on your own machines, never on GitHub; <code>bun run verify:sectors</code> runs it on both.</p>
 </div>
 </div>
 </div>

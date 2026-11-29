@@ -146,7 +146,7 @@
 </ul>
 <p>Set <code>FLEET_HOME</code> to use another fleet home. Tests do this so they never touch the real one.</p>
 <h3 id="is-anything-built-or-tested-on-github"><a href="#is-anything-built-or-tested-on-github">Is anything built or tested on GitHub?</a></h3>
-<p>Yes, the check. GitHub Actions runs <code>bun run check</code> on macOS and on Windows for every push to <code>main</code> and every pull request into it (<code>.github/workflows/ci.yml</code>). Release builds still run on your own machines. <code>bun run check</code> checks one machine; <code>bun run verify:sectors</code> checks both of yours (see <a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a>).</p>
+<p>No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with <code>bun run pages:publish</code>, which uploads the built files. <code>bun run check</code> checks one machine; <code>bun run verify:sectors</code> checks both of yours (see <a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a>).</p>
 <h3 id="what-is-the-dollars-wasted-tile"><a href="#what-is-the-dollars-wasted-tile">What is the Dollars wasted tile?</a></h3>
 <p>A Dashboard tile that adds up every <code>Est. cost</code> line in the owner's failure log and counts the failures. Click it for the list, and click a failure for its detail. <code>fleetctl waste</code> prints the same. The fleet setting <code>failure_log</code> names the file.</p>
 <h3 id="how-do-i-upgrade"><a href="#how-do-i-upgrade">How do I upgrade?</a></h3>
@@ -359,7 +359,7 @@ fleetctl --version
 <li><strong>berth (isolated copy)</strong> — <a href="#does-an-agent-ever-touch-my-main-checkout">Does an agent ever touch my main checkout?</a>, <a href="#what-do-the-starfleet-words-mean">What do the Starfleet words mean?</a></li>
 <li><strong>berth diff</strong> — <a href="#how-does-a-task-go-from-idea-to-merged">How does a task go from idea to merged?</a></li>
 <li><strong>bug</strong> — <a href="#how-do-i-report-a-bug">How do I report a bug?</a></li>
-<li><strong>CI</strong> — <a href="#is-anything-built-or-tested-on-github">Is anything built or tested on GitHub?</a></li>
+<li><strong>GitHub Actions</strong> — <a href="#is-anything-built-or-tested-on-github">Is anything built or tested on GitHub?</a></li>
 <li><strong>chain of command</strong> — <a href="#what-do-the-starfleet-words-mean">What do the Starfleet words mean?</a></li>
 <li><strong>Codex sandbox (PC)</strong> — <a href="#why-does-codex-on-windows-run-without-its-sandbox">Why does Codex on Windows run without its sandbox?</a></li>
 <li><strong>class (agent program)</strong> — <a href="#which-agent-programs-can-work-a-task">Which agent programs can work a task?</a></li>

@@ -176,7 +176,7 @@ git config core.hooksPath .githooks
 bun run check
 ```
 
-`bun run check` runs lint, the format check, the type check, every test and `fleetctl --version`. GitHub Actions runs the same check on macOS and Windows for every push to `main` and every pull request. Tests that open a real window run only with `FLEET_UI_TESTS=1`. Start with [`docs/development.md`](docs/development.md), [`AGENTS.md`](AGENTS.md) and [`docs/what-not-to-commit.md`](docs/what-not-to-commit.md).
+`bun run check` runs lint, the format check, the type check, every test and `fleetctl --version`. Nothing runs on GitHub: the check runs on your own machines, and `bun run verify:sectors` runs it on both. Tests that open a real window run only with `FLEET_UI_TESTS=1`. Start with [`docs/development.md`](docs/development.md), [`AGENTS.md`](AGENTS.md) and [`docs/what-not-to-commit.md`](docs/what-not-to-commit.md).
 
 ## Sources and open-source parts
 

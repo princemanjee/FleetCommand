@@ -112,7 +112,7 @@ Set `FLEET_HOME` to use another fleet home. Tests do this so they never touch th
 
 ### Is anything built or tested on GitHub?
 
-Yes, the check. GitHub Actions runs `bun run check` on macOS and on Windows for every push to `main` and every pull request into it (`.github/workflows/ci.yml`). Release builds still run on your own machines. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
 
 ### What is the Dollars wasted tile?
 
@@ -448,7 +448,7 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **berth (isolated copy)** — [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout), [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
 - **berth diff** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
 - **bug** — [How do I report a bug?](#how-do-i-report-a-bug)
-- **CI** — [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
+- **GitHub Actions** — [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
 - **chain of command** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
 - **Codex sandbox (PC)** — [Why does Codex on Windows run without its sandbox?](#why-does-codex-on-windows-run-without-its-sandbox)
 - **class (agent program)** — [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
