@@ -137,6 +137,15 @@ export function createSigningIdentity(
       SIGNING_IDENTITY,
       "-passout",
       `pass:${pass}`,
+      // macOS security imports only the legacy SHA1/3DES form; OpenSSL 3+ (Homebrew) defaults
+      // to AES-256 with a SHA-256 MAC and the import fails "MAC verification failed". These
+      // flags work on both LibreSSL (/usr/bin/openssl) and OpenSSL 3+.
+      "-keypbe",
+      "PBE-SHA1-3DES",
+      "-certpbe",
+      "PBE-SHA1-3DES",
+      "-macalg",
+      "sha1",
     ]);
     if (packed.status !== 0)
       throw new Error(`openssl pkcs12 failed: ${packed.stderr.trim()}`);
