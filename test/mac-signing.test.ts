@@ -118,6 +118,18 @@ describe("signing fleetctl", () => {
     expect(again).toEqual({ kind: "signed", created: false, identity: HASH });
   });
 
+  it("packs the identity in a form macOS security can import, whichever openssl is on PATH", () => {
+    // Homebrew OpenSSL 3+ defaults to AES-256 and a SHA-256 MAC, which SecKeychainItemImport
+    // rejects as "MAC verification failed"; the legacy SHA1/3DES form imports on both.
+    const mac = fakeMac({ hasIdentity: false });
+    signFleetctl("/d/fleetctl", mac.run);
+    const pack = mac.calls.find((c) => c[0] === "openssl" && c[1] === "pkcs12");
+    expect(pack).toBeDefined();
+    expect(pack?.[pack.indexOf("-keypbe") + 1]).toBe("PBE-SHA1-3DES");
+    expect(pack?.[pack.indexOf("-certpbe") + 1]).toBe("PBE-SHA1-3DES");
+    expect(pack?.[pack.indexOf("-macalg") + 1]).toBe("sha1");
+  });
+
   it("reports a locked keychain instead of failing silently", () => {
     const mac = fakeMac({ hasIdentity: false, importFails: true });
     const r = signFleetctl("/d/fleetctl", mac.run);
