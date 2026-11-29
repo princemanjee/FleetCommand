@@ -13,6 +13,7 @@
 // builds. A github-pages Jekyll build of the repo root is the full check where Ruby is installed.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { badMermaidLabels } from "./mermaid-labels.ts";
 
 /** The plugins GitHub Pages runs, from its list of supported plugins. */
 export const PAGES_PLUGINS = new Set([
@@ -370,6 +371,20 @@ export function checkPagesSite(repo: string): string[] {
     const liquid = inTheme || rel.endsWith(".md") || fm.data !== undefined;
     if (!liquid) continue;
     problems.push(...checkLiquid(rel, fm.body, includes));
+  }
+
+  // Mermaid draws a label it reads as a list, heading, link or code as "Unsupported markdown"
+  // (bug B5). Every page the site builds is checked, and the repo README, which GitHub draws.
+  const withDiagrams = [
+    ...all.filter((rel) => rel.endsWith(".md")),
+    ...(existsSync(join(site, "README.md")) ? ["README.md"] : []),
+  ];
+  for (const rel of new Set(withDiagrams)) {
+    const text = readFileSync(join(site, rel), "utf8");
+    for (const p of badMermaidLabels(text))
+      problems.push(
+        `${rel}: mermaid diagram ${p.block} label "${p.label}" is read as Markdown ${p.kinds.join(", ")}, which Mermaid draws as "Unsupported markdown"`,
+      );
   }
 
   const nav = existsSync(join(site, "_data", "nav.yml"))

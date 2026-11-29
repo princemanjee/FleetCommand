@@ -40,10 +40,10 @@ Setting up a machine follows five steps: install the required tools, put `fleetc
 
 ```mermaid
 flowchart TD
-    A["1. Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)"] --> B["2. Install fleetctl (build from source or copy release binary)"]
-    B --> C["3. Start Herdr and check herdr-core (fleetctl hc status)"]
-    C --> D["4. Install FleetView UI (fleetctl install ui)"]
-    D --> E["5. Commission a repository and check health (fleetctl doctor)"]
+    A["Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)"] --> B["Step 2: Install fleetctl (build from source or copy release binary)"]
+    B --> C["Step 3: Start Herdr and check herdr-core (fleetctl hc status)"]
+    C --> D["Step 4: Install FleetView UI (fleetctl install ui)"]
+    D --> E["Step 5: Commission a repository and check health (fleetctl doctor)"]
     E --> F{"Add a second machine?"}
     F -- Yes --> G["Enable SSH and link Sectors (hc machine add / fleetctl sector import)"]
     F -- No --> H["Ready to launch a First Mate (fleetctl hq)"]
@@ -748,11 +748,11 @@ Uninstalling FleetCommand removes the CLI, FleetView UI files, watcher, `.fleet/
 
 ```mermaid
 flowchart TD
-    A["1. Stop watcher and tear down live agents (fleetctl watch stop, fleetctl teardown)"] --> B["2. Decommission every Spacedock (fleetctl decommission)"]
-    B --> C["3. Close Herdr and restore original icon/name (fleetctl icon restore)"]
-    C --> D["4. Remove stored secrets if desired (fleetctl secret remove)"]
-    D --> E["5. Remove FleetView files from ~/.config/herdr-app"]
-    E --> F["6. Delete fleetctl binary, Fleet Home, and leftovers"]
+    A["Step 1: Stop watcher and tear down live agents (fleetctl watch stop, fleetctl teardown)"] --> B["Step 2: Decommission every Spacedock (fleetctl decommission)"]
+    B --> C["Step 3: Close Herdr and restore original icon/name (fleetctl icon restore)"]
+    C --> D["Step 4: Remove stored secrets if desired (fleetctl secret remove)"]
+    D --> E["Step 5: Remove FleetView files from ~/.config/herdr-app"]
+    E --> F["Step 6: Delete fleetctl binary, Fleet Home, and leftovers"]
 ```
 
 ### Step 1: Stop Running Agents and the Watcher
