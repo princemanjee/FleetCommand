@@ -37,6 +37,7 @@ import {
   storeSecret,
 } from "./secret-store.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
+import { providerKeySecretName } from "./providers.ts";
 
 /** Where StarFleet Command lists the requests it served; `session` or `key` narrows them. */
 export const USAGE_PATH = "/api/usage/requests";
@@ -163,6 +164,8 @@ export interface RouteLaunchInput {
   ship: string | null;
   /** The id requests are tagged with: the Task, or the Ship for a Captain. */
   task: string;
+  /** The model asked for, when the launch names one. */
+  model?: string;
 }
 
 /** What a supervisor's launch asks of its routing. */
@@ -172,12 +175,35 @@ export type RoutingResolver = (a: RouteLaunchInput) => Promise<LaunchRouting>;
 export async function routeLaunch(
   i: RouteLaunchInput,
   o: LaunchRouteOptions,
+  allow?: RouteAllowance,
 ): Promise<LaunchRouting> {
   if (i.cls.routing === undefined)
     throw new LaunchRouteError(
       `${i.cls.name} has no routing through StarFleet Command`,
     );
   const { url } = await addressForAgent(o);
+  // An allowed harness with a provider key of its own uses it (allowed only its models).
+  if (allow !== undefined && allow.keySecret !== "") {
+    if (!listSecrets(o).some((s) => s.name === allow.keySecret))
+      throw new LaunchRouteError(
+        `${i.cls.name} goes through StarFleet Command with the key ${allow.keySecret}, which is not in the secret store; run: fleetctl route provider add omlx --through starfleet`,
+      );
+    const key = await readSecret(allow.keySecret, o);
+    const r = i.cls.routing(
+      { baseUrl: url, key, task: i.task, model: i.model },
+      o.platform,
+    );
+    return {
+      env: { ...caLaunchEnv(o), ...r.env },
+      extraArgs: r.extraArgs,
+      ...(r.model === undefined ? {} : { model: r.model }),
+      labels: {
+        [LABEL_ROUTE]: "starfleet",
+        [LABEL_ROUTE_URL]: url,
+        [LABEL_ROUTE_KEY]: allow.keySecret,
+      },
+    };
+  }
   const shipSecret = i.ship === null ? null : keySecretName(i.ship, i.rank);
   const haveShipKey =
     shipSecret !== null && listSecrets(o).some((s) => s.name === shipSecret);
@@ -211,12 +237,57 @@ export async function routeLaunch(
   };
 }
 
+/**
+ * The harnesses that keep their own subscription login and are never sent through StarFleet
+ * Command, whatever else is allowed (the owner's order, task P8.SS1.SH1.T80).
+ */
+export const OWN_LOGIN_CLASSES: ReadonlySet<string> = new Set([
+  "claude-code",
+  "antigravity",
+]);
+
+/**
+ * What StarFleet Command routes: the harnesses and models the owner allows through it, and
+ * nothing else (task P8.SS1.SH1.T80). Today that is OpenCode on oMLX models (`omlx/<model>`).
+ */
+export interface RouteAllowance {
+  /** The model prefix this harness may take through StarFleet Command. */
+  modelPrefix: string;
+  /** The provider key it uses (allowed only those models), from `route provider add --through starfleet`. */
+  keySecret: string;
+}
+export const ROUTED_HARNESSES: Readonly<Record<string, RouteAllowance>> = {
+  opencode: { modelPrefix: "omlx/", keySecret: providerKeySecretName("omlx") },
+};
+
+/** The allowance a launch gets, or null when it launches on its own (no route at all). */
+export function routeAllowance(
+  a: Pick<RouteLaunchInput, "cls" | "model">,
+  allowed: Readonly<Record<string, RouteAllowance>> = ROUTED_HARNESSES,
+): RouteAllowance | null {
+  if (OWN_LOGIN_CLASSES.has(a.cls.name)) return null;
+  const allow = allowed[a.cls.name];
+  if (allow === undefined || a.cls.routing === undefined) return null;
+  if (allow.modelPrefix !== "" && !a.model?.startsWith(allow.modelPrefix))
+    return null;
+  return allow;
+}
+
 /** A resolver for the launches of one supervisor command, or undefined when the fleet is not routed. */
 export function makeRouting(
-  o: LaunchRouteOptions,
+  o: LaunchRouteOptions & {
+    /** For tests and gates: what is routed in place of ROUTED_HARNESSES. */
+    allowed?: Readonly<Record<string, RouteAllowance>>;
+  },
 ): RoutingResolver | undefined {
   if (!routingConfigured(o)) return undefined;
-  return (a) => routeLaunch(a, o);
+  // Anything the owner does not allow is launched as it is: no address, key or labels of the route.
+  return (a) => {
+    const allow = routeAllowance(a, o.allowed);
+    return allow === null
+      ? Promise.resolve({ env: {}, extraArgs: [], labels: {} })
+      : routeLaunch(a, o, allow);
+  };
 }
 
 export interface UsageRequest {
