@@ -1,6 +1,7 @@
 // P10.SS1.SH1.T5: the Mac fleetctl is signed with one local identity and identifier, so the
 // keychain's "Always Allow" survives upgrades; doctor names an ad-hoc signed fleetctl.
 import { describe, expect, it } from "bun:test";
+import { sep } from "node:path";
 import { runDoctorCommand } from "../src/doctor.ts";
 import {
   adhocLine,
@@ -10,7 +11,10 @@ import {
   type RunResult,
   SIGNING_IDENTITY,
   signFleetctl,
+  signingKeychain,
+  unlockCommand,
 } from "../src/mac-signing.ts";
+import { keepSignedFleetctl } from "../src/upgrade.ts";
 
 const HASH = "8924758FB1E5BA61A2CDBC7130B24FD58772847C";
 const ok = (stdout = "", stderr = ""): RunResult => ({
@@ -37,12 +41,39 @@ Policy: Code Signing
 `;
 
 /** A stand-in for security, openssl and codesign that records each call. */
-function fakeMac(opts: { hasIdentity: boolean; importFails?: boolean }) {
+function fakeMac(opts: {
+  hasIdentity: boolean;
+  importFails?: boolean;
+  hasKeychain?: boolean;
+  keychainLocked?: boolean;
+}) {
   const calls: string[][] = [];
   let identity = opts.hasIdentity;
+  let keychain = opts.hasKeychain ?? opts.hasIdentity;
   let signed = false;
   const run = (cmd: string, args: string[]): RunResult => {
     calls.push([cmd, ...args]);
+    if (cmd === "security" && args[0] === "unlock-keychain")
+      return keychain
+        ? ok()
+        : {
+            status: 1,
+            stdout: "",
+            stderr: "The specified keychain could not be found.",
+          };
+    if (cmd === "security" && args[0] === "create-keychain") {
+      keychain = true;
+      return ok();
+    }
+    if (cmd === "security" && args[0] === "set-keychain-settings") return ok();
+    if (cmd === "mkdir" || cmd === "chmod") return ok();
+    if (cmd === "codesign" && args[0] === "--force" && opts.keychainLocked)
+      return {
+        status: 1,
+        stdout: "",
+        stderr:
+          "/d/fleetctl: replacing existing signature\n/d/fleetctl: errSecInternalComponent",
+      };
     if (cmd === "security" && args[0] === "find-identity")
       return ok(identity ? IDENTITIES : "0 identities found\n");
     if (cmd === "security" && args[0] === "import") {
@@ -94,6 +125,8 @@ describe("signing fleetctl", () => {
     expect(mac.calls).toContainEqual([
       "codesign",
       "--force",
+      "--keychain",
+      signingKeychain(),
       "--sign",
       HASH,
       "--identifier",
@@ -103,13 +136,30 @@ describe("signing fleetctl", () => {
     expect(mac.calls.some((c) => c[0] === "openssl")).toBe(false);
   });
 
-  it("makes the identity once in the login keychain, usable by codesign only", () => {
+  it("makes the identity once in its own keychain, usable by codesign only", () => {
     const mac = fakeMac({ hasIdentity: false });
     const r = signFleetctl("/d/fleetctl", mac.run);
     expect(r).toEqual({ kind: "signed", created: true, identity: HASH });
     const imp = mac.calls.find((c) => c[0] === "security" && c[1] === "import");
     expect(imp).toBeDefined();
-    expect(imp).toContain("login.keychain");
+    expect(imp?.[imp.indexOf("-k") + 1]).toBe(signingKeychain());
+    expect(imp).not.toContain("login.keychain");
+    // The signing keychain was made with the empty password, so SSH can unlock it, outside
+    // ~/Library/Keychains (locked to SSH there), and readable by the owner only.
+    expect(signingKeychain("/u")).toBe(
+      "/u/Library/Application Support/FleetCommand/signing.keychain-db".replaceAll(
+        "/",
+        sep,
+      ),
+    );
+    expect(mac.calls).toContainEqual(["chmod", "600", signingKeychain()]);
+    expect(mac.calls).toContainEqual([
+      "security",
+      "create-keychain",
+      "-p",
+      "",
+      signingKeychain(),
+    ]);
     expect(imp?.[imp.indexOf("-T") + 1]).toBe("/usr/bin/codesign");
     // Never opened to every program.
     expect(imp).not.toContain("-A");
@@ -130,7 +180,41 @@ describe("signing fleetctl", () => {
     expect(pack?.[pack.indexOf("-macalg") + 1]).toBe("sha1");
   });
 
-  it("reports a locked keychain instead of failing silently", () => {
+  it("unlocks the signing keychain before every signing, so it signs over SSH", () => {
+    const mac = fakeMac({ hasIdentity: true });
+    signFleetctl("/d/fleetctl", mac.run);
+    const unlock = mac.calls.findIndex(
+      (c) => c[0] === "security" && c[1] === "unlock-keychain",
+    );
+    const sign = mac.calls.findIndex(
+      (c) => c[0] === "codesign" && c[1] === "--force",
+    );
+    expect(unlock).toBeGreaterThanOrEqual(0);
+    expect(unlock).toBeLessThan(sign);
+    expect(mac.calls[unlock]).toEqual([
+      "security",
+      "unlock-keychain",
+      "-p",
+      "",
+      signingKeychain(),
+    ]);
+    expect(mac.calls.some((c) => c[1] === "create-keychain")).toBe(false);
+  });
+
+  it("names the exact unlock command when codesign finds the keychain locked", () => {
+    const mac = fakeMac({ hasIdentity: true, keychainLocked: true });
+    const r = signFleetctl("/d/fleetctl", mac.run);
+    expect(r.kind).toBe("failed");
+    if (r.kind === "failed") {
+      expect(r.reason).toContain("errSecInternalComponent");
+      expect(r.reason).toContain(unlockCommand(signingKeychain()));
+    }
+    expect(unlockCommand("/k/s.keychain-db")).toBe(
+      'security unlock-keychain -p "" "/k/s.keychain-db"',
+    );
+  });
+
+  it("reports a failed import instead of failing silently", () => {
     const mac = fakeMac({ hasIdentity: false, importFails: true });
     const r = signFleetctl("/d/fleetctl", mac.run);
     expect(r.kind).toBe("failed");
@@ -142,12 +226,38 @@ describe("signing fleetctl", () => {
   });
 });
 
+describe("upgrade keeps a signed fleetctl", () => {
+  const sigs: Record<string, string> = {
+    "/d/adhoc": ADHOC,
+    "/d/signed": SIGNED,
+    "/u/signed": SIGNED,
+    "/u/adhoc": ADHOC,
+  };
+  const read = (p: string) =>
+    sigs[p] === undefined ? undefined : parseCodesignInfo(sigs[p] as string);
+
+  it("never replaces a signed fleetctl with an ad-hoc build, and says why", () => {
+    const why = keepSignedFleetctl("/d/adhoc", "/u/signed", read);
+    expect(why).toContain("kept /u/signed");
+    expect(why).toContain(`signed as ${FLEETCTL_IDENTIFIER}`);
+    expect(why).toContain("ad hoc (Identifier=a.out)");
+    expect(why).toContain("ask for your password again");
+  });
+
+  it("places a signed build over anything, and an ad-hoc build over an ad-hoc one", () => {
+    expect(keepSignedFleetctl("/d/signed", "/u/signed", read)).toBeNull();
+    expect(keepSignedFleetctl("/d/signed", "/u/adhoc", read)).toBeNull();
+    expect(keepSignedFleetctl("/d/adhoc", "/u/adhoc", read)).toBeNull();
+  });
+});
+
 describe("doctor names an ad-hoc signed fleetctl", () => {
   it("has a line naming the program, Identifier=a.out and the fix", () => {
     const line = adhocLine("/u/.local/bin/fleetctl", parseCodesignInfo(ADHOC));
     expect(line).toContain("/u/.local/bin/fleetctl is ad-hoc signed");
     expect(line).toContain("Identifier=a.out");
     expect(line).toContain("bun run upgrade");
+    expect(line).toContain(unlockCommand(signingKeychain()));
     expect(adhocLine("/x", parseCodesignInfo(SIGNED))).toBeNull();
   });
 

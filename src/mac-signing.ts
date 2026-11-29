@@ -4,14 +4,21 @@
 // binary no longer matches and the keychain asks for the login password again. Signing every
 // build with one local, self-signed code-signing certificate and one identifier makes the
 // designated requirement `identifier "local.fleetcommand.fleetctl" and certificate leaf = H"…"`,
-// which every later build meets. The certificate is made once in the login keychain; its key is
-// usable by codesign only (the secret items' own access lists are never touched).
+// which every later build meets. The certificate is made once, its key usable by codesign only
+// (the secret items' own access lists are never touched).
+// It lives in its own keychain with no password (owner-only file), not in the login keychain: an
+// SSH session sees the login keychain locked even while the owner is logged in at the Mac, and
+// codesign then fails with errSecInternalComponent (proved on the Mac; a key partition list does
+// not change that).
+// The signing keychain is unlocked with the empty password by every upgrade, from Terminal or SSH.
+// Its key guards nothing a process running as the owner could not already reach by running the
+// Always-Allowed fleetctl itself.
 // Programs start from argument lists; every outside effect goes through a runner tests replace.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 
 /** The common name of the local signing certificate. */
 export const SIGNING_IDENTITY = "FleetCommand Local Signing";
@@ -71,10 +78,56 @@ export function parseIdentityHash(text: string): string | undefined {
   return undefined;
 }
 
+/** The keychain that holds the signing identity. */
+export function signingKeychain(home: string = homedir()): string {
+  // Not under ~/Library/Keychains: a keychain there is locked to an SSH session's codesign
+  // (errSecInternalComponent) even once unlocked; the same keychain elsewhere signs (proved on
+  // the Mac).
+  return join(
+    home,
+    "Library",
+    "Application Support",
+    "FleetCommand",
+    "signing.keychain-db",
+  );
+}
+
+/** The command that unlocks the signing keychain (its password is empty). */
+export function unlockCommand(keychain: string): string {
+  return `security unlock-keychain -p "" "${keychain}"`;
+}
+
+/**
+ * Unlock the signing keychain, making it first when it does not exist (empty password, no
+ * auto-lock). Throws with the reason when neither works.
+ */
+export function openSigningKeychain(
+  keychain: string,
+  run: SignRunner = realSignRunner,
+): void {
+  if (run("security", ["unlock-keychain", "-p", "", keychain]).status === 0)
+    return;
+  run("mkdir", ["-p", "-m", "700", dirname(keychain)]);
+  const made = run("security", ["create-keychain", "-p", "", keychain]);
+  if (made.status !== 0)
+    throw new Error(
+      `could not open or make the signing keychain ${keychain}: ${(made.stderr || made.stdout).trim()}`,
+    );
+  run("security", ["set-keychain-settings", keychain]);
+  // No password guards it, so only the owner may read it.
+  run("chmod", ["600", keychain]);
+  const opened = run("security", ["unlock-keychain", "-p", "", keychain]);
+  if (opened.status !== 0)
+    throw new Error(
+      `made the signing keychain ${keychain} but cannot unlock it: ${(opened.stderr || opened.stdout).trim()}`,
+    );
+}
+
 export function findSigningIdentity(
   run: SignRunner = realSignRunner,
+  keychain: string = signingKeychain(),
 ): string | undefined {
-  const r = run("security", ["find-identity", "-p", "codesigning"]);
+  const r = run("security", ["find-identity", "-p", "codesigning", keychain]);
   return r.status === 0 ? parseIdentityHash(r.stdout) : undefined;
 }
 
@@ -91,12 +144,13 @@ extendedKeyUsage=critical,codeSigning
 `;
 
 /**
- * Make the signing certificate once in the login keychain: a self-signed code-signing
- * certificate whose key only codesign may use. The key never leaves the keychain afterwards;
- * the temporary folder that held it is removed either way.
+ * Make the signing certificate once in the (unlocked) signing keychain: a self-signed
+ * code-signing certificate whose key only codesign may use. The key never leaves the keychain
+ * afterwards; the temporary folder that held it is removed either way.
  */
 export function createSigningIdentity(
   run: SignRunner = realSignRunner,
+  keychain: string = signingKeychain(),
 ): string {
   const dir = mkdtempSync(join(tmpdir(), "fleetctl-signing-"));
   try {
@@ -153,7 +207,7 @@ export function createSigningIdentity(
       "import",
       p12,
       "-k",
-      "login.keychain",
+      keychain,
       "-P",
       pass,
       "-T",
@@ -166,7 +220,7 @@ export function createSigningIdentity(
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  const hash = findSigningIdentity(run);
+  const hash = findSigningIdentity(run, keychain);
   if (hash === undefined)
     throw new Error(
       `the certificate "${SIGNING_IDENTITY}" was imported but codesign cannot find it`,
@@ -182,26 +236,35 @@ export type SignOutcome =
 export function signFleetctl(
   program: string,
   run: SignRunner = realSignRunner,
+  keychain: string = signingKeychain(),
 ): SignOutcome {
   let created = false;
-  let identity = findSigningIdentity(run);
   try {
+    openSigningKeychain(keychain, run);
+    let identity = findSigningIdentity(run, keychain);
     if (identity === undefined) {
-      identity = createSigningIdentity(run);
+      identity = createSigningIdentity(run, keychain);
       created = true;
     }
     const signed = run("codesign", [
       "--force",
+      "--keychain",
+      keychain,
       "--sign",
       identity,
       "--identifier",
       FLEETCTL_IDENTIFIER,
       program,
     ]);
-    if (signed.status !== 0)
+    if (signed.status !== 0) {
+      const said = (signed.stderr || signed.stdout).trim();
+      // codesign says errSecInternalComponent when the key's keychain is locked.
       throw new Error(
-        `codesign failed: ${(signed.stderr || signed.stdout).trim()}`,
+        said.includes("errSecInternalComponent")
+          ? `codesign failed: the signing keychain ${keychain} is locked (${said}); unlock it with: ${unlockCommand(keychain)}`
+          : `codesign failed: ${said}`,
       );
+    }
     const sig = readSignature(program, run);
     if (
       sig === undefined ||
@@ -224,7 +287,8 @@ export function signFleetctl(
 export function adhocLine(
   program: string,
   sig: CodeSignature | undefined,
+  keychain: string = signingKeychain(),
 ): string | null {
   if (sig === undefined || !sig.adhoc) return null;
-  return `fleetctl ${program} is ad-hoc signed (Identifier=${sig.identifier ?? "?"}), so the keychain asks for your password after every upgrade; run bun run upgrade from Terminal on this Mac to sign it as ${FLEETCTL_IDENTIFIER}`;
+  return `fleetctl ${program} is ad-hoc signed (Identifier=${sig.identifier ?? "?"}), so the keychain asks for your password after every upgrade; run bun run upgrade on this Mac (Terminal or SSH) to sign it as ${FLEETCTL_IDENTIFIER}; if signing says the signing keychain is locked, run: ${unlockCommand(keychain)}`;
 }
