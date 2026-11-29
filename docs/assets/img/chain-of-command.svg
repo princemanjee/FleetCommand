@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520" width="800" height="520" role="img" aria-labelledby="t d">
+<title id="t">FleetCommand chain of command</title>
+<desc id="d">Seven ranks from the Fleet Admiral down to Fighters, each beside the plan level it holds and where it works. Each rank reports one link up.</desc>
+<style>
+.mono{font-family:"Google Sans Code",ui-monospace,Consolas,Menlo,monospace}
+.sans{font-family:"IBM Plex Sans","Segoe UI",Helvetica,Arial,sans-serif}
+.head{font-family:"Space Grotesk","Segoe UI",Helvetica,Arial,sans-serif}
+</style>
+<rect width="800" height="520" fill="#0F1216"/>
+<text x="24" y="30" fill="#8D99AE" class="mono" font-size="12">RANK · PLAIN WORD</text>
+<text x="276" y="30" fill="#8D99AE" class="mono" font-size="12">HOLDS (PLAN LEVEL)</text>
+<text x="546" y="30" fill="#8D99AE" class="mono" font-size="12">WORKS IN</text>
+<line x1="20" y1="40" x2="780" y2="40" stroke="#262E3B" stroke-width="2"/>
+<g class="sans" font-size="13">
+<!-- row: y top, height 52, gap 14 -->
+<rect x="24" y="52" width="230" height="50" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="38" y="74" fill="#F3F6FA" class="head" font-size="15" font-weight="700">Fleet Admiral</text>
+<text x="38" y="92" fill="#8D99AE">the owner (you)</text>
+<text x="276" y="74" fill="#C8D1DC">Everything; accepts finished work</text>
+<text x="546" y="74" fill="#FDE68A" class="mono" font-size="12">FleetView · chat</text>
+
+<rect x="24" y="116" width="230" height="50" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="38" y="138" fill="#7DD3FC" class="head" font-size="15" font-weight="700">Orchestrator</text>
+<text x="38" y="156" fill="#8D99AE">top orchestrator</text>
+<text x="276" y="138" fill="#C8D1DC">Every fleet, through each First Mate</text>
+<text x="546" y="138" fill="#FDE68A" class="mono" font-size="12">its own terminal</text>
+
+<rect x="24" y="180" width="230" height="50" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
+<text x="38" y="202" fill="#7DD3FC" class="head" font-size="15" font-weight="700">First Mate</text>
+<text x="38" y="220" fill="#8D99AE">supervisor · one per Sector</text>
+<text x="276" y="202" fill="#C8D1DC">One machine's fleet: dispatch,</text>
+<text x="276" y="220" fill="#C8D1DC">review, decisions</text>
+<text x="546" y="202" fill="#FDE68A" class="mono" font-size="12">.fleet/home/first-mate</text>
+
+<rect x="24" y="244" width="230" height="50" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/>
+<text x="38" y="266" fill="#FDE68A" class="head" font-size="15" font-weight="700">Admiral</text>
+<text x="38" y="284" fill="#8D99AE">epic orchestrator</text>
+<text x="276" y="266"><tspan fill="#F3F6FA" font-weight="600">Planet</tspan><tspan fill="#8D99AE"> (epic)</tspan></text>
+<text x="276" y="284" fill="#8D99AE">and its Space Stations (features)</text>
+<text x="546" y="266" fill="#FDE68A" class="mono" font-size="12">the Planet's brief only</text>
+
+<rect x="24" y="308" width="230" height="50" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/>
+<text x="38" y="330" fill="#FDE68A" class="head" font-size="15" font-weight="700">Captain</text>
+<text x="38" y="348" fill="#8D99AE">sprint orchestrator</text>
+<text x="276" y="330"><tspan fill="#F3F6FA" font-weight="600">Ship</tspan><tspan fill="#8D99AE"> (sprint); every Ship has one</tspan></text>
+<text x="546" y="330" fill="#FDE68A" class="mono" font-size="12">fleet/ship/sprint-&lt;id&gt;</text>
+
+<rect x="24" y="372" width="230" height="50" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/>
+<text x="38" y="394" fill="#FDE68A" class="head" font-size="15" font-weight="700">Commander</text>
+<text x="38" y="412" fill="#8D99AE">agent</text>
+<text x="276" y="394" fill="#F3F6FA" font-weight="600">Task</text>
+<text x="276" y="412" fill="#8D99AE">one per Berth</text>
+<text x="546" y="394" fill="#FDE68A" class="mono" font-size="12">.fleet/spacedock/cmd-&lt;task&gt;/</text>
+<text x="546" y="412" fill="#8D99AE" class="mono" font-size="12">on fleet/cmd/&lt;task&gt;</text>
+
+<rect x="24" y="436" width="230" height="50" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/>
+<text x="38" y="458" fill="#FDE68A" class="head" font-size="15" font-weight="700">Fighter</text>
+<text x="38" y="476" fill="#8D99AE">sub agent</text>
+<text x="276" y="458"><tspan fill="#F3F6FA" font-weight="600">Target</tspan><tspan fill="#8D99AE"> (work item)</tspan></text>
+<text x="546" y="458" fill="#FDE68A" class="mono" font-size="12">its Commander's Berth</text>
+</g>
+<g stroke="#38BDF8" stroke-width="1.5">
+<line x1="139" y1="102" x2="139" y2="116"/><line x1="139" y1="166" x2="139" y2="180"/>
+</g>
+<g stroke="#FBBF24" stroke-width="1.5">
+<line x1="139" y1="230" x2="139" y2="244"/><line x1="139" y1="294" x2="139" y2="308"/><line x1="139" y1="358" x2="139" y2="372"/><line x1="139" y1="422" x2="139" y2="436"/>
+</g>
+<text x="24" y="508" fill="#8D99AE" class="mono" font-size="11.5">Each rank reports one link up (fleetctl chain). Cyan: command. Amber: the five plan levels.</text>
+</svg>

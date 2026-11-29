@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 404" width="720" height="404" role="img" aria-labelledby="t d">
+<title id="t">How a task flows</title>
+<desc id="d">The Fleet Admiral gives the First Mate a goal. The First Mate dispatches a Commander, which commits at each step and pushes its branch with every report. A decision that is the owner's is asked once. When the Commander reports done, the First Mate reviews the diff and try-it steps and accepts, and the merge guard runs the check before the merge to main.</desc>
+<style>
+.mono{font-family:"Google Sans Code",ui-monospace,Consolas,Menlo,monospace}
+.sans{font-family:"IBM Plex Sans","Segoe UI",Helvetica,Arial,sans-serif}
+.head{font-family:"Space Grotesk","Segoe UI",Helvetica,Arial,sans-serif}
+</style>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#38BDF8"/></marker>
+<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#FBBF24"/></marker>
+</defs>
+<rect width="720" height="404" fill="#0F1216"/>
+<g class="head" font-size="14" font-weight="700" text-anchor="middle">
+<rect x="24" y="16" width="150" height="34" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/><text x="99" y="38" fill="#F3F6FA">Fleet Admiral</text>
+<rect x="208" y="16" width="150" height="34" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/><text x="283" y="38" fill="#7DD3FC">First Mate</text>
+<rect x="392" y="16" width="150" height="34" fill="#141920" stroke="#FBBF24" stroke-width="1.5"/><text x="467" y="38" fill="#FDE68A">Commander</text>
+<rect x="576" y="16" width="120" height="34" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/><text x="636" y="38" fill="#C8D1DC">git · origin</text>
+</g>
+<g stroke="#262E3B" stroke-width="1.5"><line x1="99" y1="50" x2="99" y2="378"/><line x1="283" y1="50" x2="283" y2="378"/><line x1="467" y1="50" x2="467" y2="378"/><line x1="636" y1="50" x2="636" y2="378"/></g>
+<g class="sans" font-size="12.5" fill="#C8D1DC">
+<line x1="99" y1="80" x2="281" y2="80" stroke="#38BDF8" stroke-width="1.5" marker-end="url(#a)"/><text x="108" y="73">the goal, in your words</text>
+<line x1="283" y1="116" x2="465" y2="116" stroke="#38BDF8" stroke-width="1.5" marker-end="url(#a)"/><text x="292" y="109" class="mono" font-size="11.5">fleetctl dispatch &lt;task&gt;</text>
+<line x1="467" y1="152" x2="634" y2="152" stroke="#FBBF24" stroke-width="1.5" marker-end="url(#b)"/><text x="476" y="145">commit at each step</text>
+<line x1="467" y1="188" x2="634" y2="188" stroke="#FBBF24" stroke-width="1.5" marker-end="url(#b)"/><text x="476" y="181">every report pushes</text>
+<line x1="465" y1="224" x2="285" y2="224" stroke="#FBBF24" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#b)"/><text x="292" y="217">needs-decision: options, advice</text>
+<line x1="281" y1="252" x2="101" y2="252" stroke="#FBBF24" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#b)"/><text x="108" y="245">only what is yours, asked once</text>
+<line x1="465" y1="288" x2="285" y2="288" stroke="#FBBF24" stroke-width="1.5" marker-end="url(#b)"/><text x="292" y="281">report done</text>
+<line x1="283" y1="324" x2="634" y2="324" stroke="#38BDF8" stroke-width="1.5" marker-end="url(#a)"/><text x="292" y="317">berth diff · try-it steps · task accept</text>
+<line x1="283" y1="362" x2="634" y2="362" stroke="#38BDF8" stroke-width="1.5" marker-end="url(#a)"/><text x="292" y="355">ship merge: the merge guard runs the check first</text>
+</g>
+<text x="24" y="396" fill="#8D99AE" class="mono" font-size="11">The watcher also pushes any branch that differs from origin, every 5 minutes.</text>
+</svg>
