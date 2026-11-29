@@ -1,0 +1,200 @@
+// The GitHub Pages docs site in docs/ (P8.SS1.SH1.T74): with no Ruby here, these check what
+// Jekyll on GitHub Pages would trip on, and that every navigation link is a page the site builds.
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type Config,
+  checkLiquid,
+  checkPagesSite,
+  frontMatter,
+  glossaryPage,
+  type NavGroup,
+  siteUrls,
+  urlOf,
+} from "../scripts/pages-site.ts";
+
+const repo = join(import.meta.dir, "..");
+const docs = join(repo, "docs");
+
+describe("the docs site in this repository", () => {
+  test("has no problem that would break the GitHub Pages build or leave a dead nav link", () => {
+    expect(checkPagesSite(repo)).toEqual([]);
+  });
+
+  test("links every doc library from its navigation", () => {
+    const nav = Bun.YAML.parse(
+      readFileSync(join(docs, "_data", "nav.yml"), "utf8"),
+    ) as NavGroup[];
+    const urls = nav.flatMap((g) => g.links.map((l) => l.url));
+    for (const u of [
+      "/",
+      "/about.html",
+      "/creator.html",
+      "/manuals/site/index.html",
+      "/manuals/quick-start/",
+      "/manuals/installation/",
+      "/manuals/user/",
+      "/manuals/how-to/",
+      "/manuals/instructions/",
+      "/manuals/technical/",
+      "/manuals/development/",
+      "/manuals/faq/",
+      "/manuals/support/",
+      "/operator-guide.html",
+      "/development.html",
+      "/decisions.html",
+      "/adr/",
+      "/glossary.html",
+    ])
+      expect(urls).toContain(u);
+  });
+
+  test("uses only what GitHub Pages builds by itself", () => {
+    const config = Bun.YAML.parse(
+      readFileSync(join(docs, "_config.yml"), "utf8"),
+    ) as Config;
+    expect(config.theme).toBeUndefined();
+    expect(config.remote_theme).toBeUndefined();
+    expect(config.baseurl).toBe("/FleetCommand");
+    expect(config.fleet_version).toBe(
+      JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).version,
+    );
+  });
+
+  test("marks the creator page as a draft for the owner to review", () => {
+    const fm = frontMatter(readFileSync(join(docs, "creator.md"), "utf8"));
+    expect(fm.data?.status).toBe("draft for owner review");
+  });
+
+  test("serves the searchable manuals site and its pictures from their committed folders", () => {
+    const config = Bun.YAML.parse(
+      readFileSync(join(docs, "_config.yml"), "utf8"),
+    ) as Config;
+    const urls = siteUrls(docs, config);
+    expect(urls.has("/manuals/site/")).toBe(true);
+    expect(urls.has("/manuals/site/assets/mermaid.min.js")).toBe(true);
+    const html = readFileSync(
+      join(docs, "manuals", "site", "user", "index.html"),
+      "utf8",
+    );
+    for (const m of html.matchAll(/<img src="\.\.\/\.\.\/([^"]+)"/g))
+      expect(urls.has(`/manuals/${m[1]}`)).toBe(true);
+  });
+});
+
+describe("how Jekyll reads a file", () => {
+  const files = new Set([
+    "a/README.md",
+    "b/README.md",
+    "b/index.md",
+    "c.md",
+    "x/site/index.html",
+  ]);
+
+  test("a README becomes its folder's page unless the folder has an index", () => {
+    expect(urlOf("a/README.md", files)).toBe("/a/");
+    expect(urlOf("b/README.md", files)).toBe("/b/README.html");
+    expect(urlOf("b/index.md", files)).toBe("/b/");
+  });
+
+  test("Markdown becomes .html and other files keep their path", () => {
+    expect(urlOf("c.md", files)).toBe("/c.html");
+    expect(urlOf("x/site/index.html", files)).toBe("/x/site/");
+    expect(urlOf("assets/css/fleet.css", files)).toBe("/assets/css/fleet.css");
+  });
+
+  test("front matter is optional, but when it is there it must close and parse", () => {
+    expect(frontMatter("# Hi\n").data).toBeUndefined();
+    expect(frontMatter("---\ntitle: Hi\n---\n# Hi\n").data).toEqual({
+      title: "Hi",
+    });
+    expect(frontMatter("---\ntitle: Hi\n# Hi\n").error).toContain("not closed");
+    expect(frontMatter("---\ntitle: [Hi\n---\n").error).toContain(
+      "does not parse",
+    );
+  });
+
+  test("Liquid that would fail the build is caught", () => {
+    const inc = new Set(["nav.html"]);
+    expect(
+      checkLiquid(
+        "ok.md",
+        "{% include nav.html %}{% if a %}{{ b }}{% endif %} }}",
+        inc,
+      ),
+    ).toEqual([]);
+    expect(checkLiquid("p.md", "{% include gone.html %}", inc)).toEqual([
+      "p.md: includes gone.html, which _includes lacks",
+    ]);
+    expect(checkLiquid("p.md", "{% for x in y %}", inc)).toEqual([
+      "p.md: {% for %} is never closed",
+    ]);
+    expect(checkLiquid("p.md", "{% bogus %}", inc)).toEqual([
+      "p.md: unknown Liquid tag {% bogus %}",
+    ]);
+    expect(checkLiquid("p.md", "a {{ b", inc)).toEqual([
+      "p.md: a {{ is never closed with }}",
+    ]);
+    expect(
+      checkLiquid("p.md", "{% raw %}{{ {% bogus %}{% endraw %}", inc),
+    ).toEqual([]);
+  });
+});
+
+describe("a stand-in docs folder with mistakes in it", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "pages-site-"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+  cpSync(docs, join(tmp, "docs"), {
+    recursive: true,
+    filter: (s) => !s.includes(join("manuals", "site")) && !s.endsWith(".png"),
+  });
+  cpSync(join(repo, "package.json"), join(tmp, "package.json"));
+  cpSync(join(repo, "GLOSSARY.md"), join(tmp, "GLOSSARY.md"));
+  writeFileSync(
+    join(tmp, "docs", "_data", "nav.yml"),
+    "- title: Start\n  links:\n    - { title: Home, url: / }\n    - { title: Gone, url: /gone.html }\n",
+  );
+  const cfg = readFileSync(join(tmp, "docs", "_config.yml"), "utf8");
+  writeFileSync(
+    join(tmp, "docs", "_config.yml"),
+    cfg.replace(
+      "  - jekyll-default-layout\n",
+      "  - jekyll-default-layout\n  - jekyll-custom-gem\n",
+    ),
+  );
+  writeFileSync(
+    join(tmp, "docs", "creator.md"),
+    "---\ntitle: x\n---\nMail me at someone@example.com or 555-123-4567.\n",
+  );
+  writeFileSync(join(tmp, "GLOSSARY.md"), "# Glossary\n\nchanged\n");
+  const problems = checkPagesSite(tmp);
+
+  test("finds a dead nav link", () => {
+    expect(problems).toContain(
+      'nav: "Gone" links to /gone.html, which the site does not build',
+    );
+  });
+
+  test("finds a plugin GitHub Pages does not run", () => {
+    expect(problems).toContain(
+      "_config.yml: plugin jekyll-custom-gem is not one GitHub Pages runs",
+    );
+  });
+
+  test("finds a creator page that is not a draft, or that holds an email or phone number", () => {
+    expect(problems.filter((p) => p.startsWith("creator.md"))).toHaveLength(3);
+  });
+
+  test("finds a glossary copy that has fallen behind GLOSSARY.md", () => {
+    expect(problems.some((p) => p.startsWith("docs/glossary.md"))).toBe(true);
+    expect(glossaryPage("# G\n")).toContain("title: Glossary");
+  });
+});
