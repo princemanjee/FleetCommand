@@ -136,7 +136,7 @@ Line endings are LF everywhere (<code>.gitattributes</code>).</p>
 If a Bun process crashes, it splits that group in half and runs each half again, down to single files.
 A file that still crashes on its own is named. Nothing is skipped.
 Each test has a 120 second limit by default.</p>
-<p><strong>CI.</strong> GitHub Actions (<code>.github/workflows/ci.yml</code>) runs <code>bun install</code> and <code>bun run check</code> on every push to <code>main</code> and every pull request into it, on <code>macos-latest</code> and <code>windows-latest</code>, with Bun 1.4.2. One system failing does not cancel the other.</p>
+<p><strong>No GitHub Actions.</strong> Nothing is built or checked on GitHub. <code>bun run check</code> runs on your own machines, <code>bun run verify:sectors</code> runs it on both, and the merge guard runs it on the merged tree before any merge. <code>test/no-github-actions.test.ts</code> fails if any file appears under <code>.github/workflows</code>.</p>
 <p><strong>Tests never open a window.</strong> Tests that launch the real <code>herdr-app</code> (install ui, colours, LCARS frame, dev gates 3 and 5, the FleetView window test) run only when <code>FLEET_UI_TESTS=1</code> is set. <code>bun run check</code>, the merge guard and a berth never set it, so a check never opens a window on the owner's desktop. A test that does open one closes every window it opened, even when it fails or times out (<code>test/ui-app.ts</code>).</p>
 <pre><code class="language-sh">FLEET_UI_TESTS=1 bun test test/install-ui.test.ts
 </code></pre>
@@ -418,7 +418,6 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li>macOS links <code>/var</code> to <code>/private/var</code>. Compare paths with <code>realpathSync</code> (the preload keeps both spellings of the temporary folder).</li>
 <li>Screenshots for the manuals come from the real window: <code>herdr-app shot docs/manuals/&lt;slug&gt;/img/mac-&lt;name&gt;.png</code>.</li>
 <li>zsh does not split <code>$files</code> into words. To run the test files that match a pattern, use <code>git grep -l &lt;pattern&gt; -- test | xargs bun test</code>.</li>
-<li>CI runs the same <code>bun run check</code> on <code>macos-latest</code>.</li>
 </ul>
 <h2 id="16-on-windows-pc"><a href="#16-on-windows-pc">16. On Windows (PC)</a></h2>
 <p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code>fleetctl board --json</code> with real data.</p>
@@ -447,12 +446,11 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li><code>fleetctl upgrade</code> renames the running <code>fleetctl.exe</code> to <code>fleetctl.exe.old</code> before it places the new one, because a running program cannot be overwritten. If the <code>.old</code> file is still in use, the old copy gets a dated name.</li>
 <li>A test that checks &quot;no PowerShell process started&quot; counts only processes that come from its own process, not every PowerShell on the machine.</li>
 <li><code>bun run smoke:linux</code> needs WSL with git, sh and node. Without WSL it prints <code>linux smoke: SKIPPED</code> and exits 0.</li>
-<li>CI runs the same <code>bun run check</code> on <code>windows-latest</code>.</li>
 <li><code>test/pre-commit-hook.test.ts</code> links the repository's <code>node_modules</code> into a scratch repo. In a berth without its own <code>node_modules</code> it finds them by walking up the folders; if it still fails with &quot;command not found&quot; for Biome or tsc, run <code>bun install</code> in the berth.</li>
 </ul>
 <h2 id="index"><a href="#index">Index</a></h2>
 <ul>
-<li>CI: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li>GitHub Actions (not used): <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
 <li><code>afterAll</code>: <a href="#5-tests-with-a-throwaway-fleet_home">Tests with a throwaway <code>FLEET_HOME</code></a></li>
 <li><code>agents-lint</code>: <a href="#11-adding-a-fleetctl-command">Adding a fleetctl command</a></li>
 <li>berth: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>

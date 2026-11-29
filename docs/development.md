@@ -20,7 +20,7 @@ git config core.hooksPath .githooks
 ```
 See `docs/what-not-to-commit.md` for contributor rules on what must not be committed. `fleetctl doctor` reports a repo with `.githooks/` whose `core.hooksPath` is unset or points elsewhere, and `fleetctl doctor --fix` sets it (task P8.SS1.SH1.T55).
 
-**CI** (task P8.SS1.SH1.T55, `.github/workflows/ci.yml`): GitHub Actions runs `bun install` and `bun run check` with Bun 1.4.2 on `macos-latest` and `windows-latest`, for every push to `main` and every pull request into it, `fail-fast: false` so one system's failure does not cancel the other. Tests that open the real `herdr-app` stay off there as everywhere (`FLEET_UI_TESTS`, below).
+**No GitHub Actions** (the owner's rule; task P8.SS1.SH1.T78): nothing is built or checked on GitHub. The checks are local: `bun run check` on each machine, `bun run verify:sectors` across both, and the merge guard before any merge. `test/no-github-actions.test.ts` fails if any file appears under `.github/workflows`. The Pages site is built locally too (`bun run pages:publish`, below).
 
 Standard APIs are used wherever one exists, so Node stays a drop-in fallback; keep any Bun-only API behind one small module.
 
