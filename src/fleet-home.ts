@@ -184,6 +184,12 @@ export interface FleetSettings {
   starfleet_command_sector?: string;
   /** How another Sector reaches it: an ssh forward (the default) or a listening address. */
   starfleet_command_transport?: "ssh" | "listen";
+  /**
+   * The CA certificate (a PEM file) that StarFleet Command's https certificate is signed
+   * with, when it is not one the system trusts (task P8.SS1.SH1.T80): fleetctl trusts it
+   * for its own requests and hands it to every harness it launches. Checks stay on.
+   */
+  starfleet_command_ca?: string;
   memory_alpha_sector: string;
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
@@ -267,6 +273,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.starfleet_command_transport === "ssh" ||
       parsed.starfleet_command_transport === "listen"
         ? { starfleet_command_transport: parsed.starfleet_command_transport }
+        : {}),
+      ...(typeof parsed.starfleet_command_ca === "string" &&
+      parsed.starfleet_command_ca.trim() !== ""
+        ? { starfleet_command_ca: parsed.starfleet_command_ca }
         : {}),
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
       ...(parsed.memory_alpha === undefined
