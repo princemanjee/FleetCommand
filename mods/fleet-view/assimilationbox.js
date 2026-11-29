@@ -3,6 +3,8 @@
 // state, and the fleet's projects); the submit is `fleetctl assimilate ...`, the same path as `task add --kind rea`
 // followed by the worker start. There is no confirmation step and no refusal check on the owner's words (ADR 0001).
 
+import { NEW_PROJECT } from "./assimilationmodel.js";
+
 const arr = (x) => (Array.isArray(x) ? x : []);
 
 // One short phrase per machine: its name and what its REA can do now.
@@ -31,4 +33,33 @@ export function assimilateArgs(v) {
   if (v.machine) a.push("--machine", String(v.machine));
   if (v.project) a.push("--project", String(v.project));
   return a;
+}
+
+// ------------------------------------------------------------ New Assimilation (task P8.SS1.SH1.T65)
+// The form the Assimilations view opens: Species rows (a program's path and the Sector holding it, rows added and
+// removed), What to understand, Desired outcome (blank = stop after the findings) and the project, an existing one
+// or a new name (created and commissioned under the repos folder). It submits `fleetctl assimilation new ...`
+// (assimilationmodel.js newAssimilationArgs). The fields above (one program, `fleetctl assimilate`) stay for that command.
+
+// The Sector choices: this machine by its Sector name (`fleetctl sector here`), the others by theirs.
+export function sectorChoices(readout, here) {
+  const out = [];
+  for (const m of arr(readout?.machines)) {
+    const name = m.local ? String(here?.name ?? m.name) : String(m.name);
+    if (!name || out.some(([n]) => n === name)) continue;
+    out.push([name, m.local ? `${name} · this computer` : name]);
+  }
+  if (!out.length && here?.name) out.push([String(here.name), `${here.name} · this computer`]);
+  return out;
+}
+
+export function newAssimilationFields(readout, here) {
+  const names = [...new Set(arr(readout?.projects).map((p) => String(p.name)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  return [
+    { key: "species", label: "Species", type: "species", sectors: sectorChoices(readout, here) },
+    { key: "understand", label: "What to understand", type: "textarea", rows: 3, ph: "How does each program save a draft while you type?" },
+    { key: "outcome", label: "Desired outcome (optional: blank stops after the findings)", type: "textarea", rows: 2, optional: true, ph: "Our app saves every draft as you type, with no Save button." },
+    { key: "project", label: "Project", type: "choice", dropdown: true, value: names[0] ?? NEW_PROJECT, choices: [...names.map((n) => [n, n, n]), [NEW_PROJECT, "New project…", "New project…"]] },
+    { key: "newProject", label: "New project's name (created and commissioned under the repos folder)", ph: "DraftSaver", show: (v) => v.project === NEW_PROJECT },
+  ];
 }

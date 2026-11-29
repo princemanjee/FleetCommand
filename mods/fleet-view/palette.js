@@ -42,6 +42,7 @@ export const ACTIONS = [
   { cmd: "new-project", title: "New project", icon: "plus", words: "create", go: () => openForm("project-new") },
   { cmd: "new-agent", title: "New agent", icon: "bot", words: "create add", go: async () => { const s = await firstProject(); if (s) openForm("agent-new", { project: s }); else openForm("loose-agent", {}); } },
   { cmd: "new-task", title: "New task", icon: "check-square", words: "create add todo issue", go: async () => { const s = await firstProject(); if (s) openForm("task-add", { project: s }); else openForm("project-new"); } },
+  { cmd: "new-assimilation", title: "New Assimilation", icon: "box", words: "create borg rea species scan understand outcome", go: () => openForm("assimilation", {}) },
   ...(engineHas("vm", "add") ? [{ cmd: "add-machine", title: "Add machine", icon: "server", words: "vm ssh host", go: () => openForm("vm-add", {}) }] : []),
   { cmd: "add-secret", title: "Add secret", icon: "key", words: "token password credential", go: () => openForm("secret-add", {}) },
   { cmd: "chat-full", title: "Toggle chat full width", icon: "maximize", words: "conversation expand", go: () => setShared("mp.chatFull", !shared("mp.chatFull")) },
@@ -71,6 +72,9 @@ export const VIEWS = [
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
   { cmd: "tokens", title: "Tokens & Access", icon: "key", words: "secrets credentials passwords keys", go: goView(openSecrets) },
   { cmd: "topology", title: "Fleet topology", icon: "layers", words: "fleets sectors spacedocks ships captains commanders fighters lieutenants", go: goView(() => setShared("mp.view", { kind: "topology" })) },
+  { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
+  { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
+  { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "bugs", title: "Bugs", icon: "alert", words: "bug report defect broken fix issue problem", go: goView(() => setShared("mp.view", { kind: "bugs" })) },
   { cmd: "report-bug", title: "Report a bug", icon: "plus", words: "bug new defect broken fix issue problem", go: () => openForm("bug-report", {}) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
@@ -123,6 +127,10 @@ export function runCommand(c) {
     }).catch(() => {});
     return;
   }
+  // "assim:<key>[@<tab>]": one Assimilation's page (key fleet:project:id, as the list makes it) on that tab
+  // (species:<name>, grilling, spec, tickets), so a check can show a page without the pointer (P8.SS1.SH1.T65).
+  const am = /^assim[:=](.+?)(?:@(.+))?$/.exec(String(c));
+  if (am) { setShared("mp.view", { kind: "assimilations", id: am[1], ...(am[2] ? { tab: am[2] } : {}), at: Date.now() }); showCenter("mp-view"); return; }
   // "decide:<id>": the Decisions page and the dialog of that open decision or blocked plan task, as its Decide
   // button opens it, so a check can show the dialog without the pointer (P8.SS1.SH1.T52).
   const dm = /^decide[:=](.+)$/.exec(String(c));
