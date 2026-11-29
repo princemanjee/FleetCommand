@@ -132,3 +132,19 @@ describe("B6: spend through StarFleet Command is 0 but the logs are not (P10.SS1
     expect(t.tone).toBe("dim");
   });
 });
+
+describe("B6: a read stranded by a mod reload does not stop the spend being read again (P10.SS1.SH1.T7)", () => {
+  it("a read older than READ_STALE is not busy; true from an older build is not busy for ever", async () => {
+    const spend = await import(
+      pathToFileURL(joinPath(p, dir, "spendview.js")).href
+    );
+    const now = 1_000_000_000;
+    expect(spend.readBusy({ loading: now - 1000 }, now)).toBe(true);
+    expect(spend.readBusy({ loading: now - spend.READ_STALE - 1 }, now)).toBe(
+      false,
+    );
+    expect(spend.readBusy({ loading: 0 }, now)).toBe(false);
+    // An older build left `loading: true` on globalThis: Number(true) is 1, long ago.
+    expect(spend.readBusy({ loading: true }, now)).toBe(false);
+  });
+});
