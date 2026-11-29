@@ -1,0 +1,82 @@
+# The FleetCommand site, served by GitHub Pages from main / (root) at cv.princerehman.com/FleetCommand/
+# (P8.SS1.SH1.T74, moved to the root in P8.SS1.SH1.T76). The site's own pages (home, About, Creator)
+# and theme sit at the root; the docs library stays in docs/, with its own index at /docs/.
+# It uses only what GitHub Pages builds by itself: its own Jekyll, kramdown and the plugins below,
+# which GitHub Pages turns on for every site. No theme gem, no remote theme, no Gemfile.
+title: FleetCommand
+description: A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.
+url: https://cv.princerehman.com
+baseurl: /FleetCommand
+repository: princemanjee/FleetCommand
+
+# The version the site describes. A test checks it against package.json.
+fleet_version: 0.1.0
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+  auto_ids: true
+highlighter: rouge
+
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-readme-index
+  - jekyll-relative-links
+  - jekyll-titles-from-headings
+  - jekyll-default-layout
+
+relative_links:
+  enabled: true
+  collections: false
+
+readme_index:
+  enabled: true
+  remove_originals: true
+
+titles_from_headings:
+  enabled: true
+  strip_title: false
+
+# Every page uses the FleetCommand layout unless its front matter names another.
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+
+# Only the site and the docs library are built. Everything else at the root is the software, its
+# tooling or GitHub's own files (README.md stays GitHub's readme; index.md is the site's home).
+# A test checks that every root entry is either site content or listed here.
+exclude:
+  - README.md
+  - AGENTS.md
+  - CLAUDE.md
+  - CODING_STANDARDS.md
+  - GLOSSARY.md
+  - LICENSE
+  - NOTICE
+  - RECIPE.md
+  - src
+  - test
+  - scripts
+  - mods
+  - node_modules
+  - dist
+  - .fleet
+  - examples
+  - layouts
+  - skills
+  - spikes
+  - themes
+  - package.json
+  - bun.lock
+  - bunfig.toml
+  - tsconfig.json
+  - biome.json
+  - ui-history.json
+  - verify-sectors.example.json
+  - preview.png
+  # Working notes that are not documentation, and the data file behind the verb map.
+  - docs/manuals/pc-notes
+  - docs/verb-map.json

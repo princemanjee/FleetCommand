@@ -25,13 +25,13 @@ This site describes FleetCommand **0.1.0**.
 | System | macOS (Apple silicon) | Windows (x64) |
 | Program | `fleetctl` | `fleetctl.exe` |
 | Window | FleetView in Herdr | FleetView in Herdr |
-| Install | [Installation: On a Mac](manuals/installation/README.md) | [Installation: On Windows (PC)](manuals/installation/README.md) |
+| Install | [Installation: On a Mac](docs/manuals/installation/README.md) | [Installation: On Windows (PC)](docs/manuals/installation/README.md) |
 
-Linux is smoke-tested. Both platforms use the same commands, the same fleet home layout and the same manuals; where a step differs, the manuals give it twice, once **On a Mac** and once **On Windows (PC)**, and the [searchable manuals site](manuals/site/index.html) can hide the one you do not need.
+Linux is smoke-tested. Both platforms use the same commands, the same fleet home layout and the same manuals; where a step differs, the manuals give it twice, once **On a Mac** and once **On Windows (PC)**, and the [searchable manuals site](docs/manuals/site/index.html) can hide the one you do not need.
 
 ## The words
 
-FleetCommand uses Starfleet names for its parts. Each has a plain word beside it, and every one is defined in the [Glossary](glossary.md).
+FleetCommand uses Starfleet names for its parts. Each has a plain word beside it, and every one is defined in the [Glossary](docs/glossary.md).
 
 | Rank | Plain word | Holds |
 | --- | --- | --- |
@@ -44,6 +44,6 @@ FleetCommand uses Starfleet names for its parts. Each has a plain word beside it
 
 ## Licence and credits
 
-FleetCommand is released under the MIT licence. It carries open-source parts, each recorded with its upstream and licence in the repository's `NOTICE` file: among them the LCARS layout this site's look comes from ([LCARS base](lcars-base.md)) and the Antonio font, under the SIL Open Font Licence 1.1.
+FleetCommand is released under the MIT licence. It carries open-source parts, each recorded with its upstream and licence in the repository's `NOTICE` file: among them the LCARS layout this site's look comes from ([LCARS base](docs/lcars-base.md)) and the Antonio font, under the SIL Open Font Licence 1.1.
 
 Made by [its creator](creator.md).
