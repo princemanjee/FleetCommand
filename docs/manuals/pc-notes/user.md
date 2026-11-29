@@ -33,6 +33,14 @@ Each screen opens from the palette (Ctrl+K) or the sidebar. A script can also op
 | Spacedock: Machines | `img/pc-project-machines.png` | `…@machines` |
 | Spacedock: Settings | `img/pc-project-settings.png` | `…@settings` |
 | Machine page: this PC | `img/pc-machine-windows.png` | `fleet-view.go:vm:windows` |
+| Assimilations (sample data on, taken 2026-11-28) | `img/pc-assimilations.png` | `fleet-view.assim-fixture-on`, then `fleet-view.assimilations` |
+| One Assimilation: a Species tab | `img/pc-assimilation-species.png` | `fleet-view.assim:local:wipEout:draft-autosave-like-notes@species:obsidian-pc` |
+| One Assimilation: Grilling | `img/pc-assimilation-grilling.png` | `…@grilling` |
+| One Assimilation: Tickets | `img/pc-assimilation-tickets.png` | `fleet-view.assim:local:StartupGenerator:offline-sync-queue@tickets` |
+| Agent map: the REA area (Borg cubes and spheres), cut from the map | `img/pc-map-borg.png` | `fleet-view.map` |
+| Dashboard: Dollars wasted tile and Activity chart, cut from the Dashboard | `img/pc-dollars-wasted.png` | `fleet-view.dashboard` |
+| Bugs, sample bugs (the Bugs worker's shot, no LCARS frame) | `img/pc-bugs-list.png` | `fleet-view.bugs` |
+| Report a bug form (the Bugs worker's shot) | `img/pc-bugs-form.png` | `fleet-view.report-bug` |
 
 The pictures sit in `docs/manuals/user/img/`.
 

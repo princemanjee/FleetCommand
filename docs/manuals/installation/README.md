@@ -30,6 +30,7 @@ Mac-only and PC-only steps live under **On a Mac** and **On Windows (PC)** headi
   - [On a Mac](#on-a-mac-5)
   - [On Windows (PC)](#on-windows-pc-5)
 - [Troubleshooting](#troubleshooting)
+- [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
 - [Next Steps](#next-steps)
 - [Index](#index)
 
@@ -615,8 +616,9 @@ Running `bun run upgrade` a second time on the same commit reports everything as
 
 ### Keeping Both Machines in Sync
 
-- Run `git pull` and `bun run upgrade` on **each** machine (Mac and PC) so both Sectors run the same `fleetctl` release.
-- Check both sides with `fleetctl fleet ls`.
+- From either machine, run `fleetctl sync` in the FleetCommand checkout (with `main` checked out and nothing uncommitted). It fetches the other machine's `main` over ssh and origin's `main`, fast-forwards all three to whichever holds the other two, pushes origin, and runs `bun run upgrade` on both machines. When they have moved apart it stops before changing anything and names the pair. `--no-upgrade` skips the upgrade; `--on <machine>` picks the machine when several are connected.
+- Or run `git pull` and `bun run upgrade` on **each** machine (Mac and PC) by hand, so both Sectors run the same `fleetctl` release.
+- Check both sides with `fleetctl fleet ls`. A machine on an older build shows a banner in the Assimilations and Bugs views ("no `assimilation` command yet").
 - When you update Herdr (`hc`), push the same `hc` version to a connected remote machine with:
 
   ```sh
@@ -677,6 +679,7 @@ fleetctl doctor --json
 | **Git exclude (`/.fleet/`)** | `missing exclude entry /.fleet/ (git clean can remove .fleet/)` | Yes (re-adds `/.fleet/` to git's local `info/exclude`) |
 | **Event ledger** | `missing ledger .fleet/ledger/events.jsonl (the fleet home mirror holds N records)` | Yes (restores byte-identical copy from Fleet Home mirror) |
 | **Orphan Berths** | `orphan berths: <tasks> (worktree folders gone)` | Yes (runs `git worktree prune`; git branches stay) |
+| **Git hooks (`core.hooksPath`)** | `unset core.hooksPath (.githooks/pre-commit never runs)` or `core.hooksPath is "<x>" (not .githooks; ...)`, for a repository that has `.githooks/` | Yes (sets `core.hooksPath` to `.githooks`, so the secrets check runs on every commit) |
 | **Not the registered copy** | `this checkout is a stray clone of <name>` or `this checkout is the home of <name>` | No (run `fleetctl consolidate` or work from the registered copy) |
 | **Stray clones** | Lists duplicate clones of the registered repository found on disk | No (removing a clone always requires your own action) |
 
@@ -893,6 +896,22 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 | Windows SSH rejects key login for an admin user | Windows OpenSSH reads admin keys from `ProgramData`, not `%USERPROFILE%\.ssh` | Place the Mac's public key in `C:\ProgramData\ssh\administrators_authorized_keys` and restart `sshd` |
 | REA lines warn about Node version or missing tools in `fleetctl doctor` | Node is missing or not `22.19+`, `24.11+`, or `26+`, or a free tool is absent | Upgrade Node (e.g. `brew upgrade node` on Mac or `winget upgrade OpenJS.NodeJS` on Windows) and re-run `fleetctl upgrade`. REA warnings do not fail `fleetctl doctor` |
 
+## After Installing: New Screens and Settings
+
+The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun run upgrade` installs them with the rest of FleetView:
+
+- **Assimilations** (green cube): study programs with REA, then grilling, spec, tickets and an owner-started build. It needs the REA tools listed under [Optional Programs](#optional-programs) on the machine whose program is studied.
+- **Bugs** (small craft): report a bug; its fix Task is made at once.
+- **Dollars wasted** (Dashboard tile): reads the owner's failure log. Set the fleet setting `failure_log` in the fleet home's `settings.json` to its path.
+
+### On a Mac
+
+- `failure_log` has no default on a Mac; until it is set, the tile says there is no failure log on this machine.
+
+### On Windows (PC)
+
+- `failure_log` defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+
 ## Next Steps
 
 - Start your first repository and dispatch a Commander: [Quick Start Guide](../quick-start/README.md)
@@ -904,15 +923,18 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 ## Index
 
 - **Agent harness** (`claude`, `codex`, `agy`, `opencode`) — [Required Programs](#required-programs)
-- **Assimilation (REA)** — [Optional Programs](#optional-programs), [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes)
+- **Assimilation (REA)** — [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings), [Optional Programs](#optional-programs), [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes)
+- **Bugs view** — [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
 - **Berth** (isolated git worktree) — [Required Programs](#required-programs), [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes), [Step 2: Decommission Each Spacedock](#step-2-decommission-each-spacedock)
 - **Bun** — [Optional Programs](#optional-programs), [On a Mac](#on-a-mac), [On Windows (PC)](#on-windows-pc), [Upgrading FleetCommand (`bun run upgrade`)](#upgrading-fleetcommand-bun-run-upgrade)
 - **`bun run release` / `bun run release:verify`** — [Option 2: Manual Install from Source (Mac)](#option-2-manual-install-from-source-mac), [Option 2: Manual Install from Source (Windows)](#option-2-manual-install-from-source-windows)
 - **`bun run upgrade`** — [Upgrading FleetCommand (`bun run upgrade`)](#upgrading-fleetcommand-bun-run-upgrade), [On a Mac](#on-a-mac-3), [On Windows (PC)](#on-windows-pc-3)
 - **`bun run verify:sectors`** — [Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)](#step-4-set-a-portable-projects-folder-and-test-both-machines-optional)
 - **Charter (`.fleet/ops.toml`)** — [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files), [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes)
+- **`core.hooksPath`** — [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes)
 - **`core_not_running`** — [Troubleshooting](#troubleshooting)
 - **First Mate** (fleet supervisor) — [Required Programs](#required-programs), [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files), [Migrating an Older Fleet Home or Consolidating Duplicate Clones](#migrating-an-older-fleet-home-or-consolidating-duplicate-clones)
+- **`failure_log`** — [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
 - **`FLEET_HOME` / `FLEET_ROOT`** — [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files)
 - **Fleet Home** — [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files), [Migrating an Older Fleet Home or Consolidating Duplicate Clones](#migrating-an-older-fleet-home-or-consolidating-duplicate-clones), [Step 6: Remove `fleetctl`, Fleet Home, and Leftovers](#step-6-remove-fleetctl-fleet-home-and-leftovers)
 - **`fleetctl charter check`** — [Quick Health Checklist](#quick-health-checklist)
@@ -932,6 +954,7 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 - **`fleetctl install ui`** — [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Mac)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac), [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Windows)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows)
 - **`fleetctl secret list` / `fleetctl secret remove`** — [On a Mac](#on-a-mac-4), [On Windows (PC)](#on-windows-pc-4), [Step 4: Remove Stored Secrets (Optional)](#step-4-remove-stored-secrets-optional)
 - **`fleetctl sector here` / `ls` / `import` / `rm`** — [Step 2: Connect the Second Machine in `herdr-core`](#step-2-connect-the-second-machine-in-herdr-core), [Step 3: Verify Both Machines Can Talk](#step-3-verify-both-machines-can-talk), [Removing a Paired Machine](#removing-a-paired-machine)
+- **`fleetctl sync`** — [Keeping Both Machines in Sync](#keeping-both-machines-in-sync)
 - **`fleetctl spacedock ls` / `rm`** — [Quick Health Checklist](#quick-health-checklist), [Step 2: Decommission Each Spacedock](#step-2-decommission-each-spacedock)
 - **`fleetctl topology`** — [Step 3: Verify Both Machines Can Talk](#step-3-verify-both-machines-can-talk)
 - **`fleetctl upgrade`** — [Upgrading FleetCommand (`bun run upgrade`)](#upgrading-fleetcommand-bun-run-upgrade), [On a Mac](#on-a-mac-3), [On Windows (PC)](#on-windows-pc-3)

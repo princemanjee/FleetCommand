@@ -40,9 +40,11 @@ The Windows screenshots were taken on the PC in the LCARS frame (`fleet-view-lca
 23. [Settings](#23-settings)
 24. [Chat](#24-chat)
 25. [The command palette and keys](#25-the-command-palette-and-keys)
-26. [On a Mac](#26-on-a-mac)
-27. [On Windows (PC)](#27-on-windows-pc)
-28. [Index](#index)
+26. [Assimilations](#26-assimilations)
+27. [Bugs](#27-bugs)
+28. [On a Mac](#28-on-a-mac)
+29. [On Windows (PC)](#29-on-windows-pc)
+30. [Index](#index)
 
 ## 1. The window at a glance
 
@@ -110,6 +112,8 @@ From top to bottom:
 | Warning sign | [Decisions](#11-decisions) | — |
 | Ship's Log badge | [Ship's Log](#20-ships-log) | — |
 | Key | [Tokens & Access](#15-tokens-and-access) | Ctrl+Shift+A |
+| Green cube | [Assimilations](#26-assimilations) | — |
+| Small craft | [Bugs](#27-bugs) | — |
 | Map emblem | [Agent map](#18-agent-map) | — |
 | Layers | [Fleet topology](#19-topology) | — |
 | Gear (at the bottom) | [Settings](#23-settings) | Ctrl+, |
@@ -135,6 +139,8 @@ flowchart TD
   Rail --> Decisions
   Rail --> ShipsLog["Ship's Log"]
   Rail --> Tokens["Tokens & Access"]
+  Rail --> Assim[Assimilations]
+  Rail --> Bugs
   Rail --> Map["Agent map"]
   Rail --> Topology
   Rail --> Settings
@@ -234,12 +240,27 @@ From top to bottom:
    - Open tasks
    - Machines online (click to open [Machines](#16-machines))
    - Spend today
+   - Dollars wasted: the total of every "Est. cost" line in the owner's failure log, the number of failures and the newest one's date and amount (see below)
    - Tokens today (Claude, Codex and Gemini together)
 4. **Needs you list.** One list grouped by state: Needs you, Working, Ready, Done · 7 days.
-5. **Charts.** Activity by project, tokens per day and task throughput.
+5. **Charts.** Activity by project, tokens per day and task throughput. Click a project's name on the Activity chart to show that project alone, on its own scale. Click it again, or **All projects**, to see every project again.
 6. **A short board** across all projects, then the machines heat grid and rate limits.
 
 The page fills in as data arrives. A slow read shows a partly filled page, never a blank one.
+
+### Dollars wasted
+
+The **Dollars wasted** tile adds up what went wrong.
+It reads the owner's failure log through `fleetctl waste --json`.
+Each entry in the log carries an "Est. cost" line, and the tile sums them.
+
+![The Dollars wasted tile and the Activity chart on the PC](img/pc-dollars-wasted.png)
+
+- Click the tile to open **Failures**: every failure, newest first, with a search box. Every word you type must match the date, project, title, part or text.
+- Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.
+- The palette has **Failures and dollars wasted**.
+- The tile reads the log again as soon as the file changes. Otherwise it reads it every 5 minutes.
+- The fleet setting `failure_log` names the file. Unset on Windows, it is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`. On a Mac with no setting the tile says there is no failure log on this machine.
 
 Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows actions, A approves, Esc clears.
 
@@ -423,6 +444,9 @@ Open it with the warning-sign icon.
 - **From the plan** marks a blocked plan task with no decision of its own.
 - **Open task** opens the task.
 - **Decide** opens the decision form. Pick an option, or type your own words, or both. FleetView sends it with `fleetctl answer`.
+- Once you decide, the row clears. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
+- A long **Why** scrolls inside its own box, so the drop-down, the text box and **Record decision** stay in view.
+- An Assimilation's grilling rounds wait here too. They are the same decisions as on the Assimilation's Grilling tab; answer them in either place.
 
 ```mermaid
 sequenceDiagram
@@ -591,13 +615,13 @@ Open it with the map emblem.
 | Ion Nebula | blocked |
 | Spacedock | finished |
 | Mothball Yard | stood down |
-| REA (the Borg cube) | Assimilations (REA tasks) |
+| REA (the Borg area) | Assimilations: each Assimilation is a Borg cube, each Species a Borg sphere |
 
 - The chips at the top left pick All, one spacedock on one machine, or Loose agents.
 - The counts at the top right sum each state. **−** and **+** zoom (60 % to 260 %).
 - Click a ship for a card with its task, a small board and actions: Chat, Assign task, Open, Start, Stop.
 - Drag a ship to the Mothball Yard to stop it, or to the Neutral Zone to start it.
-- Click a Borg cube for its Assimilation's report.
+- In the REA area a cube or sphere is lit while it works and dimmed while it waits or after it stopped. The REA box opens [Assimilations](#26-assimilations).
 - **Legend** at the bottom right explains the ships.
 
 The map holds still. A ship moves only when its state, the fleet or the window changes.
@@ -607,6 +631,8 @@ The map holds still. A ship moves only when its state, the fleet or the window c
 The map is the same on Windows.
 
 ![The Agent map on the PC](img/pc-agent-map.png)
+
+![The REA area on the PC: Borg cubes for Assimilations, spheres for their Species](img/pc-map-borg.png)
 
 ## 19. Topology
 
@@ -799,15 +825,92 @@ Ctrl+/ opens the full keyboard sheet.
 
 The palette also runs **Start tutorial**, **New project**, **New agent**, **New task**, **Add machine**, **Add secret** and the three **Bridge colours**.
 
-## 26. On a Mac
+## 26. Assimilations
+
+An Assimilation studies one or more programs and turns what it learns into work for one of your projects.
+Each program it studies is a **Species**: one program at one path on one machine.
+Open Assimilations with the green cube on the activity bar, the palette (**Assimilations**), or the REA box on the Agent map.
+
+![The Assimilations list on the PC, with the sample data on](img/pc-assimilations.png)
+
+The list shows every Assimilation on both machines with its stage:
+Scanning, Grilling, Spec, Tickets, Awaiting build, Building, Done (or Stopped).
+
+```mermaid
+flowchart LR
+  New[New Assimilation] --> Scan["Scanning<br/>one Scan per Species"]
+  Scan --> Grill["Grilling<br/>rounds of questions"]
+  Grill --> Spec --> Tickets --> Wait["Awaiting build"]
+  Wait -->|you press Build| Build[Building] --> Done
+  Scan -->|no Desired outcome| Done
+```
+
+### Start one
+
+Click **New Assimilation** (or the header's **+**, or the palette's **New Assimilation**). The form asks for:
+
+- **Species**: one row per program, its path and its machine. Add and remove rows.
+- **What to understand**: what you want learned from the programs.
+- **Desired outcome**: what your project should do in the end. Leave it blank to stop after the findings.
+- **Project**: an existing project, or a new one by name.
+
+FleetView runs `fleetctl assimilation new` on the machine that holds the project. Your words go as you wrote them.
+
+### One Assimilation's page
+
+Click an Assimilation to open its page. Its header shows the stages, What to understand and the Desired outcome, with **Build** and **Stop**.
+
+- **One tab per Species.** The program, its machine, its Scan's state and its findings report. A Scan runs the REA tools on the program and writes `docs/assimilations/<assimilation>/findings-<species>.md`; it changes nothing on that machine.
+- A paused Scan offers three choices: **Continue without it**, **Retry on another model**, or **Drop the Species**.
+- **Grilling.** Each round's questions, each with a drop-down (the recommended answer first) and a text box for your own words. **Accept all** takes every recommendation; **Send answers** sends the round. The same rounds wait on the [Decisions](#11-decisions) page.
+- **Spec.** The specification written after the last round.
+- **Tickets.** The tickets made from the spec. **Edit** changes a ticket's title; **Drop** removes it.
+- **Build** starts the build Ship. Nothing is built until you press it.
+- **Stop** stops the Assimilation.
+
+![One Species tab on the PC: the program, its Scan and its findings](img/pc-assimilation-species.png)
+
+![The Grilling tab on the PC: a round waiting on you and an answered round](img/pc-assimilation-grilling.png)
+
+![The Tickets tab on the PC](img/pc-assimilation-tickets.png)
+
+**Sample data.** The palette's **Assimilations: sample data on** shows a built-in sample set under a banner that says so; nothing you do there is sent. **Show the real ones** (or **Assimilations: sample data off**) goes back. The pictures here use the sample set.
+
+A machine whose `fleetctl` has no `assimilation` command yet is named in a banner.
+
+### On Windows (PC)
+
+The Assimilations view is the same on Windows. The pictures above were taken on the PC.
+
+## 27. Bugs
+
+Bugs is where you report a fault in one of your projects.
+Each bug becomes, at once, a fix Task in that project's **Bugs** Ship, and the First Mate dispatches it on the normal path.
+Open Bugs with the small craft on the activity bar, or the palette (**Bugs**, **Report a bug**).
+
+![The Bugs view, with sample bugs](img/pc-bugs-list.png)
+
+- **Report a bug** (or the header's **+**) opens the form: the project (from either machine), a title, what happens, what should happen, the steps, the severity (Critical, High, Normal, Low) and an optional screenshot path. **Report bug** sends it.
+- The list shows every bug on both machines, newest first. Filter by **Project** and by **State** (Open, Fixing, Closed).
+- Each row shows the bug's id (B1, B2, ... in its project), its severity, its Task id and that Task's live status. Click the Task to open it.
+- A bug is **Open** while its Task waits, **Fixing** while the Task is worked or in review, and **Closed** once the Task is done. Nothing else closes it.
+- A critical bug's Task is urgent.
+
+![The Report a bug form](img/pc-bugs-form.png)
+
+### On Windows (PC)
+
+The Bugs view is the same on Windows.
+
+## 28. On a Mac
 
 - FleetView keys use **Ctrl**, not Cmd, on the Mac too (for example Ctrl+K).
 - Cmd+A selects a whole terminal's screen and history.
 - `fleetctl`'s data lives under `~/Library/Application Support/FleetCommand`. The Settings page's Agent command card shows the exact paths.
 - The Editor's Neovim uses a socket file in `/tmp`.
-- All the screenshots in this manual are from the Mac.
+- The screenshots are from the Mac, except Assimilations, Bugs and Dollars wasted, which were taken on the PC; those screens are the same on the Mac.
 
-## 27. On Windows (PC)
+## 29. On Windows (PC)
 
 - The keys are the same as on the Mac.
 - A Windows machine has no `sh`. FleetView reads its figures through its `fleetctl stats --json`.
@@ -831,7 +934,10 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - Alt+1 to Alt+7: [The command palette and keys](#25-the-command-palette-and-keys)
 - Appearance: [Settings](#23-settings)
 - Artifacts: [Artifacts](#14-artifacts)
-- Assimilation: [Agent map](#18-agent-map)
+- Assimilation: [Assimilations](#26-assimilations), [Agent map](#18-agent-map)
+- Borg cube, Borg sphere: [Agent map](#18-agent-map), [Assimilations](#26-assimilations)
+- Build: [Assimilations](#26-assimilations)
+- Bugs: [Bugs](#27-bugs)
 - Auto-restart: [Agents](#17-agents)
 - Board tab: [Spacedocks](#6-spacedocks)
 - Bridge colours: [Settings](#23-settings)
@@ -842,9 +948,12 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - Dashboard: [Dashboard](#5-dashboard)
 - Decide: [Decisions](#11-decisions)
 - Decisions: [Decisions](#11-decisions)
+- Dollars wasted: [Dashboard](#5-dashboard)
 - Duplicate clones: [Dashboard](#5-dashboard)
+- Failures: [Dashboard](#5-dashboard)
 - Editor: [Editor](#22-editor)
 - Epics: [Epics](#9-epics)
+- Grilling: [Assimilations](#26-assimilations), [Decisions](#11-decisions)
 - Explorer: [Spacedocks](#6-spacedocks), [The window at a glance](#1-the-window-at-a-glance)
 - First Mate button: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
 - Fleet topology: [Topology](#19-topology)
@@ -856,16 +965,20 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - Mailbox: [Mailbox](#12-mailbox)
 - Neovim: [Editor](#22-editor)
 - New task: [The header and the First Mate button](#3-the-header-and-the-first-mate-button), [Tasks](#7-tasks)
-- On a Mac: [On a Mac](#26-on-a-mac)
-- On Windows (PC): [On Windows (PC)](#27-on-windows-pc)
+- On a Mac: [On a Mac](#28-on-a-mac)
+- On Windows (PC): [On Windows (PC)](#29-on-windows-pc)
 - Pause spacedock: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
 - Plan: [Plan](#8-plan)
+- Project filter (Activity chart): [Dashboard](#5-dashboard)
 - Pull requests: [Spacedocks](#6-spacedocks)
+- Report a bug: [Bugs](#27-bugs)
 - Risk: [Agents](#17-agents)
 - Secrets: [Tokens & Access](#15-tokens-and-access)
 - Settings: [Settings](#23-settings)
 - Ship's Log: [Ship's Log](#20-ships-log)
+- Scan: [Assimilations](#26-assimilations)
 - Snooze: [Mailbox](#12-mailbox)
+- Species: [Assimilations](#26-assimilations)
 - Spacedocks: [Spacedocks](#6-spacedocks)
 - Spend: [Spend](#21-spend)
 - Status bar: [The status bar](#4-the-status-bar)
@@ -873,6 +986,6 @@ The palette also runs **Start tutorial**, **New project**, **New agent**, **New 
 - Tokens & Access: [Tokens & Access](#15-tokens-and-access)
 - Topology: [Topology](#19-topology)
 - Tour: [Spacedocks](#6-spacedocks)
-- PC badge: [Agents](#17-agents), [On Windows (PC)](#27-on-windows-pc)
+- PC badge: [Agents](#17-agents), [On Windows (PC)](#29-on-windows-pc)
 - Vulcan salute: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
 - Workspace ↔ Terminals: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
