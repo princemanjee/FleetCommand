@@ -16,7 +16,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 
 /** The manuals, in reading order. A folder not named here comes after them, by name. */
 export const MANUAL_ORDER = [
@@ -149,6 +149,47 @@ export function markUnbuilt(html: string, built: string[]): string {
       built.includes(slug)
         ? m
         : `<span class="soon">${text} <small>(not written yet)</small></span>`,
+  );
+}
+
+/**
+ * A link that leaves docs/manuals (to `GLOSSARY.md` at the root, or `docs/development.md`) is
+ * written for the Markdown file one folder up from the site page. A link to a file inside docs/
+ * gets the one extra `../` the site folder adds. GitHub Pages serves only docs/, so a link to a
+ * file outside it becomes plain text naming the file, unless `repoUrl` (the repository's web
+ * address, given on purpose: FLEET_DOCS_REPO_URL) is known, when it opens `<repoUrl>/blob/main/<path>`.
+ * `fromDir` is the page's folder inside docs/manuals ("" for the home, the slug for a manual).
+ */
+export function linksOutOfManuals(
+  html: string,
+  fromDir: string,
+  repoUrl?: string,
+): string {
+  const where = (path: string) =>
+    posix.normalize(posix.join("docs/manuals", fromDir, path));
+  const leaves = (t: string) =>
+    !(t.startsWith("docs/manuals/") || t === "docs/manuals");
+  const outsideDocs = (t: string) => !t.startsWith("docs/");
+  const withoutUrl = repoUrl
+    ? html
+    : html.replace(
+        /<a href="([^"#:/][^"#:]*)(#[^"]*)?">([\s\S]*?)<\/a>/g,
+        (m, path: string, _hash: string | undefined, text: string) => {
+          const t = where(path);
+          return leaves(t) && outsideDocs(t)
+            ? `<span class="soon">${text} <small>(${t} in the repository)</small></span>`
+            : m;
+        },
+      );
+  return withoutUrl.replace(
+    /(\s(?:href|src)=")([^"#:]+)(#[^"]*)?"/g,
+    (m, pre: string, path: string, hash: string | undefined) => {
+      if (path.startsWith("/")) return m;
+      const t = where(path);
+      if (!leaves(t)) return m;
+      const to = repoUrl ? `${repoUrl}/blob/main/${t}` : `../${path}`;
+      return `${pre}${to}${hash ?? ""}"`;
+    },
   );
 }
 
@@ -550,6 +591,13 @@ export function buildSite(o: {
   src: string;
   out: string;
   mermaidJs: string;
+  /** The repository's web address, for links that leave docs/ (see linksOutOfManuals). */
+  repoUrl?: string;
+  /**
+   * false: pages show each manual's own `img/` pictures by a relative path instead of a copy, so
+   * the site committed for GitHub Pages carries no second copy of them. Default true (a copy).
+   */
+  copyPictures?: boolean;
 }): BuildResult {
   const slugs = findManuals(o.src);
   const manuals = slugs.map((s) => loadManual(o.src, s));
@@ -562,7 +610,16 @@ export function buildSite(o: {
 
   const entries: SearchEntry[] = [];
   for (const m of manuals) {
-    m.html = markUnbuilt(m.html, slugs);
+    m.html = linksOutOfManuals(markUnbuilt(m.html, slugs), m.slug, o.repoUrl);
+    if (o.copyPictures === false) {
+      const pageDir = join(o.out, m.slug);
+      const manualDir = join(o.src, m.slug);
+      m.html = m.html.replace(
+        /(\ssrc=")([^"#:]+)"/g,
+        (_m, pre: string, path: string) =>
+          `${pre}${relative(pageDir, join(manualDir, path)).split("\\").join("/")}"`,
+      );
+    }
     entries.push(...searchEntries(m.slug, m.title, m.html));
     const dir = join(o.out, m.slug);
     mkdirSync(dir, { recursive: true });
@@ -571,14 +628,19 @@ export function buildSite(o: {
       page({ title: m.title, root: "../", manuals, current: m, body: m.html }),
     );
     const img = join(o.src, m.slug, "img");
-    if (existsSync(img)) cpSync(img, join(dir, "img"), { recursive: true });
+    if (existsSync(img) && o.copyPictures !== false)
+      cpSync(img, join(dir, "img"), { recursive: true });
   }
 
   const homeMd = join(o.src, "README.md");
   let home: string;
   if (existsSync(homeMd)) {
     const raw = renderMarkdown(readFileSync(homeMd, "utf8"));
-    home = markUnbuilt(wrapPlatforms(mermaidBlocks(rewriteLinks(raw))), slugs);
+    home = linksOutOfManuals(
+      markUnbuilt(wrapPlatforms(mermaidBlocks(rewriteLinks(raw))), slugs),
+      "",
+      o.repoUrl,
+    );
     entries.push(
       ...searchEntries("", "Manuals home", home).map((e) => ({
         ...e,
@@ -650,7 +712,14 @@ if (import.meta.main) {
   const repo = join(import.meta.dir, "..");
   const src = join(repo, "docs", "manuals");
   const out = join(src, "site");
-  const r = buildSite({ src, out, mermaidJs: mermaidPath() });
+  const repoUrl = process.env.FLEET_DOCS_REPO_URL || undefined;
+  const r = buildSite({
+    src,
+    out,
+    mermaidJs: mermaidPath(),
+    repoUrl,
+    copyPictures: false,
+  });
   for (const p of r.problems) console.error(`PROBLEM: ${p}`);
   console.log(
     `docs site: ${r.manuals.length} manual(s) (${r.manuals.join(", ")}), ${r.entries} searchable sections, ${r.terms} index terms`,

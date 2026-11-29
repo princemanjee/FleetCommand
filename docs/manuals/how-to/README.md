@@ -23,6 +23,10 @@ Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.m
 - [7. Add a Machine](#7-add-a-machine)
 - [8. Move the Fleet Home](#8-move-the-fleet-home)
 - [9. Read Status and Spend](#9-read-status-and-spend)
+- [10. Run an Assimilation](#10-run-an-assimilation)
+- [11. Report a Bug](#11-report-a-bug)
+- [12. Wait and Sync Across Two Machines](#12-wait-and-sync-across-two-machines)
+- [13. Count What Failures Cost](#13-count-what-failures-cost)
 - [Index of Terms](#index-of-terms)
 
 ---
@@ -200,8 +204,7 @@ When no plan exists yet, `fleetctl task add` creates one and puts the Task into 
 flowchart TD
     Start["Choose Ship Class"] --> Local{"Local model on oMLX?"}
     Local -- "Yes" --> LocalClass{"Which harness?"}
-    LocalClass -- "OpenCode 2.x" --> OC["--local --class opencode"]
-    LocalClass -- "Codex CLI" --> CX["--local --class codex"]
+    LocalClass -- "OpenCode 2.x (the only one)" --> OC["--local --class opencode"]
     Local -- "No (hosted / browser)" --> Hosted{"Which task type?"}
     Hosted -- "General coding" --> CC["--class claude-code"]
     Hosted -- "OpenAI coding" --> CXH["--class codex"]
@@ -216,7 +219,7 @@ Every class below is defined in `src/adapters.ts`:
 | Class name | Program | Default cheap model | Local oMLX (`--local`) | Concurrency limit | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | `claude` | `haiku` | No | None | Supports StarFleet Command routing and MCP; auto-answers folder-trust prompts. |
-| `codex` | `codex` | `gpt-5.1-codex-mini` | Yes | None | Supports StarFleet Command routing, local oMLX, and MCP. |
+| `codex` | `codex` | `gpt-5.1-codex-mini` | No (refused) | None | Supports StarFleet Command routing and MCP. Never runs on oMLX. |
 | `antigravity` | `agy` | `gemini-3.8-flash-medium` | No | 5 live | Starts with `--dangerously-skip-permissions` and `-i <brief>`. |
 | `opencode` | `opencode` | `opencode/big-pickle` | Yes | 5 live | Runs `opencode run --standalone --auto <brief>` to completion. Needs OpenCode 2.x. |
 | `perplexity` | `claude --chrome` | `haiku` | No | 5 live | Drives signed-in `perplexity.ai` in Chrome via Claude in Chrome. No API key. |
@@ -253,15 +256,7 @@ The adapter automatically answers Claude Code's folder-trust prompt and external
    fleetctl dispatch P1.SS1.SH1.T1 --class codex --model gpt-5.1-codex-mini
    ```
 
-3. For a Codex worker running on a local oMLX model:
-
-   ```sh
-   fleetctl dispatch P1.SS1.SH1.T1 --local --class codex \
-     --local-server http://127.0.0.1:8000/v1 \
-     --local-model Qwen3.8-27B-Uncensored-oQ4e-mtp
-   ```
-
-   When `--local` is passed without `--class`, `fleetctl dispatch` defaults to `codex`.
+3. Codex never runs on oMLX. The owner's provider routes are enforced by `fleetctl dispatch` and `fleetctl agent launch`: `--class codex` with any local flag (`--local`, `--local-server`, `--local-model`, ...) is refused with a `provider_route` error before anything is made. Use OpenCode for oMLX (below).
 
 ### Antigravity (`antigravity`)
 
@@ -319,6 +314,20 @@ oMLX serves an OpenAI-compatible API on loopback (`http://127.0.0.1:8000/v1`) an
    ```sh
    fleetctl dispatch P1.SS1.SH1.T1 --local --class opencode
    ```
+
+   `--local` alone, with no `--class`, picks OpenCode.
+
+#### The owner's provider routes
+
+These routes are fixed, and dispatch enforces them rather than relying on anyone's memory:
+
+| Provider | Route | Never |
+| --- | --- | --- |
+| oMLX | OpenCode, through its OpenAI-style API at `http://127.0.0.1:8000/v1` | Codex, an API key |
+| Antigravity | its existing login (`agy`) | an API key |
+| Perplexity | Claude in Chrome on the signed-in site | an API key |
+
+The charter's `[routes]` may restate them (`omlx = "opencode"`, `antigravity = "login"`, `perplexity = "chrome"`); any other value is a charter error.
 
 ### Perplexity in Chrome (`perplexity`)
 
@@ -496,6 +505,19 @@ flowchart TD
      ```
 
    Both commands build the merge in git's object database first, so a conflict leaves every branch untouched and names the conflicting files.
+
+   Before either command moves a branch, the **merge guard** runs two checks:
+
+   - **Checking rules.** A branch that adds, deletes or changes a `biome.json`, `biome.jsonc` or `tsconfig.json`, or changes the `scripts` of a `package.json`, is refused and each file is named, unless the Task's title or description names that file.
+   - **The repository's check on the merged tree.** The check is the charter's `[verify] check` when set, else the `check` script of the merged tree's `package.json`. It runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>`, removed afterwards. A failing step refuses the merge and prints the step, its exit code and the last 30 lines of its output.
+
+   A refusal moves nothing and says `nothing was merged`. Only on the owner's explicit word, skip both checks with the owner's words:
+
+   ```sh
+   fleetctl ship merge P1.SS1.SH1.T1 --skip-check "<the owner's words>"
+   ```
+
+   The words are printed as a warning and kept on the merge record.
 5. Mark the Task done (requires acceptance):
 
    ```sh
@@ -541,7 +563,7 @@ flowchart TD
 ### How to verify
 
 - `fleetctl task show P1.SS1.SH1.T1` prints the `accepted` record and status `done`.
-- `fleetctl ship merge` prints `merged P1.SS1.SH1.T1 into ...` and exits `0`.
+- `fleetctl ship merge` prints `merged P1.SS1.SH1.T1 into ...` and exits `0`. A refused merge prints `nothing was merged` and the reason.
 - `fleetctl ship land` prints `landed fleet/ship/sprint-... on ...` and moves the Ship status to `done`.
 
 ---
@@ -894,39 +916,209 @@ FleetCommand surfaces live status and spend from local files and StarFleet Comma
 
 ---
 
+## 10. Run an Assimilation
+
+An **Assimilation** studies one or more programs (each a **Species**: one program at one path on one machine) and turns what it learns into work for a project. It is held as a Planet in the project's plan with three Ships: the Scans, then the grilling, spec and tickets, then the build. The build waits for your **Build**.
+
+```mermaid
+flowchart LR
+    New["assimilation new"] --> Scans["Ship 1: one Scan per Species"]
+    Scans --> Grill["Ship 2: grilling rounds, spec, tickets"]
+    Grill --> Wait["Awaiting build"]
+    Wait -- "assimilation build" --> Build["Ship 3: the build"]
+    Scans -- "no --outcome" --> Done["Done after the findings"]
+```
+
+### Steps
+
+1. Start it, naming each Species as `<path>@<machine>`:
+
+   ```sh
+   fleetctl assimilation new \
+     --species "/Applications/Notes.app@macstudios-mac-studio" \
+     --species "C:\Program Files\Obsidian\Obsidian.exe@windows" \
+     --understand "How each program saves a draft and recovers it after a crash" \
+     --outcome "Our editor saves every draft as you type" \
+     --project wipEout
+   ```
+
+   Use `--new-project <name>` in place of `--project` to make and commission a new project. Leave out `--outcome` to stop after the findings. The words go to the workers as written; FleetCommand adds no filter and no confirmation step.
+2. Each Scan is a REA Task that studies its Species and writes `docs/assimilations/<assimilation>/findings-<species>.md`. It changes nothing on that machine.
+3. A Scan that pauses (the model declined or failed) waits for your choice:
+
+   ```sh
+   fleetctl assimilation scan-choice <id> <species> continue
+   fleetctl assimilation scan-choice <id> <species> retry --model <model>
+   fleetctl assimilation scan-choice <id> <species> drop
+   ```
+
+4. Answer each grilling round. A round is a held decision: answer it on the Assimilation's Grilling tab, on the Decisions page, or with `fleetctl answer <hold> --words "<one numbered line per question>"`.
+5. Read the spec and the tickets (`fleetctl assimilation show <id>`). Change a ticket with `fleetctl task set <task> --title "<text>"`, or drop it with `fleetctl task rm <task>`.
+6. Start the build when you are ready, or stop the whole Assimilation:
+
+   ```sh
+   fleetctl assimilation build <id>
+   fleetctl assimilation stop <id>
+   ```
+
+   The build Ship's branches go through the normal merge checks, like any other Task.
+
+### On a Mac
+
+- Paths are written as they are on that machine, for example `/Applications/Notes.app@macstudios-mac-studio`. Quote a path with spaces.
+
+### On Windows (PC)
+
+- Quote a Windows path in PowerShell: `--species "C:\Program Files\Obsidian\Obsidian.exe@windows"`.
+
+### How to verify
+
+- `fleetctl assimilation list` lists it with its stage (Scanning, Grilling, Spec, Tickets, Awaiting build, Building, Done or Stopped).
+- `fleetctl assimilation show <id> --json` prints its Species, Scans, rounds, spec and tickets.
+- The Assimilations view in FleetView shows the same, with a tab per Species.
+
+---
+
+## 11. Report a Bug
+
+A bug you report becomes, at once, a fix Task in the project's standing **Bugs** Ship. The First Mate dispatches it on the normal path.
+
+### Steps
+
+1. Report it (or use **Report a bug** in the Bugs view):
+
+   ```sh
+   fleetctl bug add --project wipEout --title "Save button does nothing" \
+     --happens "Clicking Save leaves the file unsaved" \
+     --should "The file is saved" \
+     --steps "1. Open a file 2. Change a line 3. Click Save" \
+     --severity high
+   ```
+
+   Severity is `critical`, `high`, `normal` or `low`; a critical bug's Task is urgent. `--screenshot <path>` attaches a picture.
+2. The bug gets an id (`B1`, `B2`, ... in its project) and its Task (`Fix bug B1: <title>`) is added under an epic, feature and Ship named Bugs, made on first use.
+3. Follow it:
+
+   ```sh
+   fleetctl bug list --project wipEout --state open
+   fleetctl bug show B1 --project wipEout
+   ```
+
+### On a Mac
+
+- The same commands run in zsh.
+
+### On Windows (PC)
+
+- The same commands run in PowerShell. Use backticks (`` ` ``) in place of `\` to continue a line.
+
+### How to verify
+
+- `fleetctl bug list` shows the bug as `open`, then `fixing` while its Task is worked, then `closed` once the Task is done. Nothing else closes it.
+
+---
+
+## 12. Wait and Sync Across Two Machines
+
+### Wait for a change
+
+```sh
+fleetctl wait --sector all --timeout 1800
+```
+
+`fleetctl wait` looks once, then every 10 seconds (`--interval`), until something changes on this machine or the connected ones: an agent's newest report, a Task's state, or the number of unmerged `fleet/cmd/*` branches. It prints one line per change and exits `0`. With `--timeout` and no change it prints `no change in <s> s` and exits `124`. It changes nothing.
+
+### Bring both machines into line
+
+Run from the repository, with `main` checked out and nothing uncommitted:
+
+```sh
+fleetctl sync
+```
+
+`fleetctl sync` fetches the other machine's `main` over ssh and origin's `main`, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine's `main`, and runs `bun run upgrade` on both. When the three have moved apart it stops before changing anything and names the pair. `--on <machine>` picks the machine when more than one is connected; `--no-upgrade` skips the upgrade.
+
+### On a Mac
+
+- `fleetctl sync` reaches the PC through the Sector's ssh config `Host`, in batch mode, so it never stops at a password prompt.
+
+### On Windows (PC)
+
+- The same: the PC reaches the Mac through its ssh config `Host`. A failed step exits `1` and says what was and was not done.
+
+### How to verify
+
+- After `fleetctl sync`, `git rev-parse main` gives the same commit on both machines and on `origin/main`.
+
+---
+
+## 13. Count What Failures Cost
+
+```sh
+fleetctl waste
+fleetctl waste show <id>
+```
+
+`fleetctl waste` sums every `Est. cost` line in the owner's failure log and counts the failures; `--json` lists every entry, newest first. `fleetctl waste show <id>` prints one failure. The Dashboard's **Dollars wasted** tile shows the same.
+
+### On a Mac
+
+- Set the fleet setting `failure_log` to the log's path. With no setting, the command says `no failure log on this machine` and exits `0`.
+
+### On Windows (PC)
+
+- With no setting, the log is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+
+### How to verify
+
+- Add an entry with an `Est. cost` line to the log; `fleetctl waste` shows the new total.
+
+---
+
 ## Index of Terms
 
 | Term | Plain word / role | Covered in |
 | --- | --- | --- |
+| Assimilation | Study programs, then grill, spec, ticket and build | [10. Run an Assimilation](#10-run-an-assimilation) |
 | Admiral | Epic orchestrator (holds one Planet) | [2. Plan a Ship](#2-plan-a-ship), [4. Steer with the Inbox](#4-steer-with-the-inbox) |
 | Antigravity (`antigravity`) | Ship Class using `agy` | [3. Dispatch a Worker with Each Ship Class](#antigravity-antigravity) |
 | Berth | Agent isolated copy (git worktree) | [1. Commission a Project](#1-commission-a-project), [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class), [5. Review and Merge](#5-review-and-merge), [6. Tear Down](#6-tear-down) |
+| Bug | A fault the owner reports; a fix Task is made at once | [11. Report a Bug](#11-report-a-bug) |
 | Bridge log | Per-Ship TOML record in `.fleet/ships/` | [2. Plan a Ship](#2-plan-a-ship) |
 | Budget shield | Dollar spending cap on a Ship | [2. Plan a Ship](#2-plan-a-ship), [9. Read Status and Spend](#9-read-status-and-spend) |
 | Captain | Sprint orchestrator (holds one Ship) | [2. Plan a Ship](#2-plan-a-ship), [4. Steer with the Inbox](#4-steer-with-the-inbox) |
 | Charter (`ops.toml`) | Per-Spacedock configuration in `.fleet/ops.toml` | [1. Commission a Project](#1-commission-a-project), [5. Review and Merge](#5-review-and-merge) |
 | Claude Code (`claude-code`) | Ship Class using `claude` | [3. Dispatch a Worker with Each Ship Class](#claude-code-claude-code) |
-| Codex (`codex`) | Ship Class using `codex` (hosted or oMLX) | [3. Dispatch a Worker with Each Ship Class](#openai-codex-codex) |
+| Codex (`codex`) | Ship Class using `codex` (hosted only; never oMLX) | [3. Dispatch a Worker with Each Ship Class](#openai-codex-codex) |
 | Commander | Worker agent for one Task | [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class), [4. Steer with the Inbox](#4-steer-with-the-inbox), [6. Tear Down](#6-tear-down) |
+| Dollars wasted | Sum of the failure log's Est. cost lines | [13. Count What Failures Cost](#13-count-what-failures-cost) |
 | Decommission | Retire a Spacedock cleanly | [6. Tear Down](#retire-a-whole-spacedock) |
 | First Mate | Supervisor agent of one fleet (machine) | [4. Steer with the Inbox](#4-steer-with-the-inbox), [5. Review and Merge](#5-review-and-merge), [8. Move the Fleet Home](#8-move-the-fleet-home) |
 | Fleet Admiral | The human owner | [5. Review and Merge](#5-review-and-merge), [8. Move the Fleet Home](#8-move-the-fleet-home), [9. Read Status and Spend](#9-read-status-and-spend) |
 | Fleet home | Per-machine state folder (`FleetCommand/.fleet/home`) | [1. Commission a Project](#1-commission-a-project), [8. Move the Fleet Home](#8-move-the-fleet-home) |
 | Gemini CLI (`gemini`) | Ship Class using `gemini` (currently set aside) | [3. Dispatch a Worker with Each Ship Class](#gemini-cli-gemini) |
+| Grilling | Rounds of questions an Assimilation asks the owner | [10. Run an Assimilation](#10-run-an-assimilation) |
 | Inbox (steering inbox) | Durable numbered messages in `.fleet/ledger/inbox/` | [4. Steer with the Inbox](#4-steer-with-the-inbox) |
+| Merge guard | Checking-rules guard and the repo's check before a merge | [5. Review and Merge](#5-review-and-merge) |
 | Leftovers | Old FleetCommand files outside the repos folder | [8. Move the Fleet Home](#8-move-the-fleet-home) |
 | Local route (`--local`) | Direct OpenAI-compatible local model route | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
 | oMLX | Local OpenAI-compatible model server on loopback | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode), [9. Read Status and Spend](#9-read-status-and-spend) |
 | OpenCode (`opencode`) | Ship Class using `opencode run --standalone --auto` | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
 | Orchestrator | Top orchestrator above all First Mates | [4. Steer with the Inbox](#4-steer-with-the-inbox) |
 | Perplexity (`perplexity`) | Ship Class driving `perplexity.ai` via Claude in Chrome | [3. Dispatch a Worker with Each Ship Class](#perplexity-in-chrome-perplexity) |
+| Provider routes | oMLX via OpenCode, Antigravity login, Perplexity in Chrome | [3. Dispatch a Worker with Each Ship Class](#the-owners-provider-routes) |
 | Planet | Epic (Level 1 of build plan) | [2. Plan a Ship](#2-plan-a-ship) |
+| Scan | The REA Task that studies one Species | [10. Run an Assimilation](#10-run-an-assimilation) |
 | Sector | Host machine running a fleet and `herdr-core` | [7. Add a Machine](#7-add-a-machine) |
 | Ship | Sprint (Level 3 of build plan) | [2. Plan a Ship](#2-plan-a-ship), [5. Review and Merge](#5-review-and-merge) |
 | Ship Class | Agent harness adapter (`claude-code`, `codex`, etc.) | [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class) |
+| Skip check (`--skip-check`) | Skip the merge guard on the owner's words | [5. Review and Merge](#5-review-and-merge) |
 | Space Station | Feature (Level 2 of build plan) | [2. Plan a Ship](#2-plan-a-ship) |
 | Spacedock | Commissioned git repository | [1. Commission a Project](#1-commission-a-project), [6. Tear Down](#retire-a-whole-spacedock) |
+| Species | One program at one path on one machine | [10. Run an Assimilation](#10-run-an-assimilation) |
 | StarFleet Command | Model gateway (OmniRoute) tracking hosted spend | [9. Read Status and Spend](#authorise-and-read-spend) |
 | Target | Work item (Level 5 of build plan) | [2. Plan a Ship](#2-plan-a-ship) |
 | Task | Discrete unit of work (Level 4 of build plan) | [2. Plan a Ship](#2-plan-a-ship), [5. Review and Merge](#5-review-and-merge) |
+| Sync (`fleetctl sync`) | Bring both machines' `main` and origin into line | [12. Wait and Sync Across Two Machines](#12-wait-and-sync-across-two-machines) |
 | Teardown | Close terminal, archive report, remove Berth | [6. Tear Down](#6-tear-down) |
+| Wait (`fleetctl wait`) | Wait until something changes on either machine | [12. Wait and Sync Across Two Machines](#12-wait-and-sync-across-two-machines) |
