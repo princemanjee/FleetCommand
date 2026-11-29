@@ -316,7 +316,13 @@ describe("dispatch against a fake core", () => {
   test("a Task that already has a live Commander is refused before anything is made", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
-    core.seed(term({ address: "t4", labels: { "fleet.task": TASK } }));
+    const spacedock = repo.split(/[\\/]/).pop() as string;
+    core.seed(
+      term({
+        address: "t4",
+        labels: { "fleet.task": TASK, "fleet.spacedock": spacedock },
+      }),
+    );
     const err = await dispatchTask(
       core.client,
       { task: TASK, repo, kind: "build", shipClass: CLASS },
@@ -327,6 +333,40 @@ describe("dispatch against a fake core", () => {
     expect(listBerths(repo)).toEqual([]);
     expect(core.method("terminal.run")).toEqual([]);
     expect(ledgerKinds(repo)).toEqual([]);
+  });
+
+  test("bug B1: a live Commander on the same Task id in another project does not block this one", async () => {
+    const repo = await sampleRepo();
+    const spacedock = repo.split(/[\\/]/).pop() as string;
+    const core = fakeCore();
+    // Another project's Commander on the same id, holding the plain terminal name.
+    core.seed(
+      term({
+        address: "t9k",
+        name: terminalNameOf(TASK),
+        labels: { "fleet.task": TASK, "fleet.spacedock": "Design Systems" },
+      }),
+    );
+    const r = await dispatchTask(
+      core.client,
+      { task: TASK, repo, kind: "build", shipClass: CLASS },
+      { home: base, ledger: LEDGER, ...noSleep },
+    );
+    expect(r.task).toBe(TASK);
+    expect(r.spacedock).toBe(spacedock);
+    // The plain name is taken in the core, so this Commander's name carries its project.
+    expect(r.name).toBe(terminalNameOf(TASK, spacedock));
+    expect(r.name).not.toBe(terminalNameOf(TASK));
+    expect(core.method("terminal.run")[0]?.params.name).toBe(r.name);
+  });
+
+  test("terminal names can carry the spacedock and stay within 32", () => {
+    expect(terminalNameOf("P1.SS1.SH1.T1", "wipEout")).toBe(
+      "cmd-p1.ss1.sh1.t1-wipeout",
+    );
+    expect(terminalNameOf("P1.SS1.SH1.T1", "princerehman.com")).toHaveLength(
+      32,
+    );
   });
 
   test("an item that is not a Task, a missing Task and an uncommissioned repository change nothing", async () => {
@@ -602,6 +642,17 @@ describe("fleetctl dispatch (fake session)", () => {
     expect(text.err.join(" ")).toContain("already_dispatched");
   });
 
+  test("bug B1: dispatch from outside the repository accepts --root", async () => {
+    const repo = await sampleRepo();
+    const core = fakeCore();
+    const r = await run([TASK, "--root", repo, "--json"], core);
+    expect(r.err.join(" ")).not.toContain("unknown option");
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out.join("\n")).task).toBe(TASK);
+    const inline = await run([TASK, `--root=${repo}`], core);
+    expect(inline.err.join(" ")).toContain("already_dispatched");
+  });
+
   test("a failure prints the kind and exits 1", async () => {
     const repo = await sampleRepo();
     const r = await run(["nope", "--repo", repo, "--json"]);
@@ -680,6 +731,47 @@ describe.skipIf(findHc() === undefined)(
       }
       expect(await listAgents(client, { all: true })).toEqual([]);
       expect(ledgerKinds(repo)).toEqual([DISPATCH_EVENT]);
+    });
+
+    test("bug B1: two projects' Tasks of the same id run at once in one core", async () => {
+      const repoA = await sampleRepo();
+      const repoB = await sampleRepo();
+      session ??= await core.connect(60_000);
+      const client = createHcClient(session);
+      const { closeAgent } = await import("../src/adapters.ts");
+      const a = await dispatchTask(
+        client,
+        { task: TASK, repo: repoA, kind: "build", shipClass: fake() },
+        { home: base, ledger: LEDGER },
+      );
+      try {
+        const b = await dispatchTask(
+          client,
+          { task: TASK, repo: repoB, kind: "build", shipClass: fake() },
+          { home: base, ledger: LEDGER },
+        );
+        try {
+          expect(b.address).not.toBe(a.address);
+          expect(a.name).toBe("cmd-p1.ss1.sh2.t1");
+          expect(b.name).not.toBe(a.name);
+          const got = hcJson(["get", b.address]) as Terminal;
+          expect(got.labels["fleet.spacedock"]).toBe(
+            repoB.split(/[\\/]/).pop() as string,
+          );
+          // Each project still refuses a second Commander on its own Task.
+          const again = await dispatchTask(
+            client,
+            { task: TASK, repo: repoB, kind: "build", shipClass: fake() },
+            { home: base, ledger: LEDGER },
+          ).catch((e) => e);
+          expect(again.kind).toBe("already_dispatched");
+        } finally {
+          await closeAgent(client, b.address);
+        }
+      } finally {
+        await closeAgent(client, a.address);
+      }
+      expect(await listAgents(client, { all: true })).toEqual([]);
     });
 
     test("a harness that dies at start leaves no terminal, no berth and a failure record", async () => {
