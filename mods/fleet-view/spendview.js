@@ -14,7 +14,7 @@ import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetB
 
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
-const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null, logsMonth: null });
+const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null, logsMonth: null, outside: null, outsideWeek: null, outsideMonth: null });
 // P8.SS1.SH1.T47: spend since the first record (`fleetctl spend --period history --json`), read apart from the
 // panel and kept 10 minutes: fleetctl keeps its MemPalace read for days, so this never searches MemPalace.
 const H = (globalThis.__fvSpendHist ??= { hist: null, err: null, at: 0, loading: false, sel: null });
@@ -78,6 +78,18 @@ export function logSpend(usages, day, since = day) {
   }
   const list = [...agents.values()];
   return { day, costUsd, tokens: list.reduce((n, a) => n + a.log_tokens, 0), unpriced, agents: list };
+}
+// P10.SS1.SH1.T7 (bug B6): a fleet whose panel WAS read still has usage that never passed through StarFleet
+// Command (since T80 Claude Code and Codex launch on their own logins). That fleet's `fleetctl usage` report, with
+// the agents the gateway carried any of today (panel agents with gateway_tokens > 0) taken out, so what the
+// gateway priced is not counted twice. The rest is the session-log estimate of what went round the gateway.
+export function outsideUsage(usage, panelAgents) {
+  const routed = new Set((panelAgents ?? []).filter((a) => (Number(a?.gateway_tokens) || 0) > 0).map((a) => a.agent));
+  if (!usage) return null;
+  return {
+    ...usage,
+    days: (usage.days ?? []).map((d) => ({ ...d, agents: Object.fromEntries(Object.entries(d.agents ?? {}).filter(([k]) => !routed.has(k))) })),
+  };
 }
 // Today as the session logs count it: the local calendar day (src/session-logs.ts). P1.SS2.SH1.T10: the UTC day
 // was asked for, so on the Mac (CST) from 18:00 the estimate read tomorrow and said "No usage in the logs today".
@@ -162,6 +174,15 @@ function refresh(cx) {
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
     S.logsWeek = bad.length ? logSpend(logs.filter(Boolean), day, wk) : null;
     S.logsMonth = bad.length ? logSpend(logs.filter(Boolean), day, mo) : null;
+    // P10.SS1.SH1.T7 (bug B6): and the fleets whose panel was read, for what bypassed their gateway; without it
+    // the Dashboard said $0 today, this week and this month while the logs held ~$788 of Claude Code that day.
+    const outs = (await Promise.all(ok.map(async (g) => {
+      const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
+      return r.ok && r.json ? outsideUsage(r.json, g.json.agents) : null;
+    }))).filter(Boolean);
+    S.outside = outs.length ? logSpend(outs, day) : null;
+    S.outsideWeek = outs.length ? logSpend(outs, day, wk) : null;
+    S.outsideMonth = outs.length ? logSpend(outs, day, mo) : null;
     cx.notify();
   });
 }
@@ -223,10 +244,24 @@ export function ensureSpend(cx) {
 }
 // The Dashboard tile: the same number the Spend page shows. Through StarFleet Command when it can be read,
 // else the session-log estimate, else why there is none. { value, sub, tone: "ok" | "dim" | "bad" | "wait" }.
+// The gateway's dollars plus the session-log estimate of what went round it (P10.SS1.SH1.T7, bug B6), or null
+// when the logs show nothing outside the gateway (the plain gateway number then stands).
+export function withOutside(total, out, err, what = "") {
+  const est = Number(out?.costUsd) || 0;
+  if (est < 0.005) return null;
+  const n = total?.requests ?? 0, gw = Number(total?.cost_usd) || 0;
+  return {
+    value: `~${usd(gw + est)}`,
+    sub: `~${usd(est)} from session logs${what}, outside StarFleet Command · ${n > 0 ? `${usd(gw)} in ` : ""}${n} request${n === 1 ? "" : "s"} through StarFleet Command${err ? " · some fleets not read" : ""}`,
+    tone: "ok",
+  };
+}
 export function spendTile(st = S) {
   const p = st.panel, L = st.logs;
   if (p) {
     const n = p.total?.requests ?? 0;
+    const both = withOutside(p.total, st.outside, st.err);
+    if (both) return both;
     return {
       value: n > 0 ? usd(p.total.cost_usd) : "$0",
       sub: `${n} request${n === 1 ? "" : "s"} · through StarFleet Command${st.err ? " · some fleets not read" : ""}`,
@@ -246,6 +281,8 @@ export function spendTile(st = S) {
 export function spendWeek(st = S) {
   const p = st.panel, W = st.logsWeek;
   if (p?.week) {
+    const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days");
+    if (both) return both;
     const n = p.week.total?.requests ?? 0;
     return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
@@ -262,6 +299,8 @@ export function spendWeek(st = S) {
 export function spendMonth(st = S) {
   const p = st.panel, M = st.logsMonth;
   if (p?.month) {
+    const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month");
+    if (both) return both;
     const n = p.month.total?.requests ?? 0;
     return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
   }
