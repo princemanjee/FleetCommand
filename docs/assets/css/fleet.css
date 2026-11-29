@@ -63,14 +63,70 @@ th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-ali
 blockquote{margin:16px 0;padding:6px 16px;border-left:6px solid var(--lilac);color:var(--muted)}
 hr{border:0;border-top:3px solid var(--slate);margin:32px 0}
 
-/* Home page: each list of libraries is a grid of LCARS cards. */
-.home > p:first-of-type{font-size:19px;color:var(--peach)}
-.home ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:20px 0}
-.home li{background:var(--panel);border:2px solid var(--slate);border-left:14px solid var(--orange);border-radius:0 18px 18px 0;padding:12px 16px}
-.home li a{display:block;font:700 19px/1.2 Antonio,"Arial Narrow",sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--orange);text-decoration:none;margin-bottom:4px}
-.home li:hover{border-color:var(--gold)}
-.home ul:nth-of-type(2) li{border-left-color:var(--lilac)}.home ul:nth-of-type(2) li a{color:var(--lilac)}
-.home ul:nth-of-type(3) li{border-left-color:var(--rust)}.home ul:nth-of-type(3) li a{color:var(--rust)}
+/* Home page: the original README's blueprint design (docs/readme.html), inside the LCARS frame.
+   Dark terminal slate with cyan and amber accents; Space Grotesk, IBM Plex Sans, Google Sans Code. */
+.blueprint{
+  --paper:#0F1216;--ink:#F3F6FA;--ink2:#C8D1DC;--mute:#8D99AE;--hair:#262E3B;
+  --accent:#38BDF8;--accent-text:#7DD3FC;--accent-2:#FBBF24;--accent-2-text:#FDE68A;
+  --bp-gutter:clamp(18px,4vw,56px);
+  max-width:1180px;background:var(--paper);color:var(--ink);border-radius:0 0 0 28px;
+  font:16.5px/1.65 "IBM Plex Sans",-apple-system,"Segoe UI",system-ui,sans-serif;
+}
+.page.blueprint{padding:48px var(--bp-gutter) 72px}
+.blueprint h1,.blueprint h2,.blueprint h3{font-family:"Space Grotesk","Segoe UI",sans-serif;color:var(--ink);letter-spacing:-.02em;text-transform:none;border:0;padding:0;text-wrap:balance}
+.blueprint h1{font-size:clamp(34px,4.5vw,54px);line-height:1.08;margin:0 0 20px}
+.blueprint h2{font-size:clamp(24px,2.5vw,32px);line-height:1.2;margin:0 0 18px}
+.blueprint h3{font-size:20px;line-height:1.3;font-weight:600;margin:0 0 10px;color:var(--accent-text)}
+.blueprint h1 a,.blueprint h2 a,.blueprint h3 a{color:inherit;text-decoration:none}
+.blueprint p,.blueprint li{color:var(--ink2)}
+.blueprint p{margin:0 0 18px}
+.blueprint strong{color:var(--ink)}
+.blueprint a{color:var(--accent-text);text-underline-offset:3px}
+.blueprint a:hover{color:var(--ink)}
+.blueprint code{font-family:"Google Sans Code",ui-monospace,Consolas,monospace;font-size:13.5px;color:var(--accent-2-text);background:none;padding:0}
+.blueprint .deck{font-size:19px;line-height:1.55;max-width:72ch;margin-bottom:24px}
+.blueprint .grid-12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px}
+.blueprint .sec-s{margin-top:64px;padding-top:36px;border-top:1px solid var(--hair)}
+.blueprint .hero-split{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px;align-items:end;padding-bottom:36px;border-bottom:1px solid var(--hair)}
+.blueprint .hero-left{grid-column:span 8}
+.blueprint .hero-right{grid-column:span 4;border-left:1px solid var(--hair);padding-left:24px}
+.blueprint .emphasis-numeral{font:700 clamp(48px,5vw,68px)/1 "Space Grotesk",sans-serif;color:var(--accent-text);letter-spacing:-.03em;white-space:nowrap}
+.blueprint .emphasis-caption{font-size:14px;color:var(--mute);margin-top:8px;line-height:1.45}
+.blueprint .strip-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:28px}
+.blueprint .strip-item{border-top:1px solid var(--hair);padding-top:16px}
+.blueprint .asym-left{grid-column:1/5}
+.blueprint .asym-right{grid-column:5/13;min-width:0}
+.blueprint figure{margin:36px 0;width:100%}
+.blueprint .fig-title{font:600 20px/1.3 "Space Grotesk",sans-serif;color:var(--ink);margin-bottom:12px}
+.blueprint figcaption{font-size:13px;color:var(--mute);margin-top:10px;line-height:1.5}
+.blueprint img{display:block;width:100%;height:auto;border:1px solid var(--hair);border-radius:0;background:var(--paper)}
+.blueprint table{display:table;width:100%;border-collapse:collapse;margin:24px 0 32px;font-size:15px}
+.blueprint .asym-right table{display:block;overflow-x:auto}
+.blueprint th{font:600 12.5px/1.4 "Google Sans Code",ui-monospace,monospace;letter-spacing:0;text-transform:none;text-align:left;color:var(--mute);background:none;padding:12px 14px 12px 0;border:0;border-bottom:2px solid var(--hair);white-space:nowrap}
+.blueprint td{padding:12px 14px 12px 0;border:0;border-bottom:1px solid var(--hair);color:var(--ink2);vertical-align:top}
+.blueprint td code{white-space:nowrap}
+.blueprint .pull-quote{font:italic clamp(22px,2.6vw,30px)/1.35 "IBM Plex Sans",sans-serif;color:var(--ink);border-left:3px solid var(--accent);padding-left:24px;margin:44px 0;max-width:52ch}
+.blueprint .full-bleed-band{margin:64px calc(-1 * var(--bp-gutter));padding:48px var(--bp-gutter);border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);background:#141920}
+.blueprint .full-bleed-band .strip-3{margin-top:0}
+.blueprint .clean-list{padding-left:22px}
+.blueprint .clean-list li{margin-bottom:10px}
+.blueprint .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:24px;margin-top:28px}
+.blueprint .shots figure{margin:0}
+/* The doc libraries: each list is a grid of cards in the blueprint palette. */
+.blueprint .libraries h3{margin-top:28px}
+.blueprint .libraries ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:12px 0 20px}
+.blueprint .libraries li{background:#161C24;border:1px solid var(--hair);border-left:4px solid var(--accent);padding:12px 16px;font-size:14.5px;line-height:1.45}
+.blueprint .libraries li:hover{border-color:var(--accent-text)}
+.blueprint .libraries li a{display:block;font:600 17px/1.25 "Space Grotesk",sans-serif;color:var(--ink);text-decoration:none;margin-bottom:4px}
+.blueprint .libraries li a:hover{color:var(--accent-text)}
+.blueprint .libraries ul:nth-of-type(2) li{border-left-color:var(--accent-2)}
+.blueprint .libraries ul:nth-of-type(3) li{border-left-color:var(--mute)}
+.blueprint .libraries ul:nth-of-type(4) li{border-left-color:var(--accent-2-text)}
+@media (max-width:1000px){
+  .blueprint .hero-left,.blueprint .hero-right,.blueprint .asym-left,.blueprint .asym-right{grid-column:1/-1}
+  .blueprint .hero-right{border-left:0;border-top:1px solid var(--hair);padding:20px 0 0}
+  .blueprint .strip-3{grid-template-columns:1fr}
+}
 .draft-note{background:var(--panel);border-left:6px solid var(--red);padding:8px 14px;color:var(--peach)}
 
 /* The bottom elbow and arm. */
