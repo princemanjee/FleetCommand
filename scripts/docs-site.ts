@@ -18,6 +18,11 @@ import {
 } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
 
+/** The FleetCommand version the site describes, from package.json. */
+export const VERSION: string = JSON.parse(
+  readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"),
+).version;
+
 /** The manuals, in reading order. A folder not named here comes after them, by name. */
 export const MANUAL_ORDER = [
   "quick-start",
@@ -372,13 +377,14 @@ export function checkManual(src: string, m: Manual): string[] {
 }
 
 const STYLE = `
-:root{--bg:#fbfaf7;--fg:#1d1d1f;--muted:#5f6368;--line:#e3e0d8;--side:#f3f1ec;--accent:#9c4a00;--code:#efece5;--hit:#ffe08a}
-@media (prefers-color-scheme:dark){:root{--bg:#16171a;--fg:#e8e6e1;--muted:#a3a29d;--line:#2d2f34;--side:#1d1f23;--accent:#ffb366;--code:#24262b;--hit:#6b5300}}
+:root{--bg:#000;--fg:#f5e6d3;--muted:#c9b8a6;--line:#3a3340;--side:#0d0b10;--accent:#ff9900;--link:#99ccff;--code:#17141c;--hit:#664400;--lilac:#cc99cc;--peach:#ffcc99}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
-a{color:var(--accent)}
-header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
-header .home{font-weight:700;text-decoration:none;color:var(--fg)}
+a{color:var(--link)}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px 10px 24px;background:var(--bg);border-bottom:6px solid var(--accent);border-left:24px solid var(--accent);border-bottom-left-radius:28px}
+header .home{font-weight:700;text-decoration:none;color:var(--accent);text-transform:uppercase;letter-spacing:.08em}
+header .docs{color:var(--lilac);text-decoration:none;text-transform:uppercase;font-size:13px;letter-spacing:.06em}
+footer{max-width:1200px;margin:0 auto;padding:12px 32px 32px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
 #q{flex:1 1 220px;min-width:0;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--side);color:var(--fg);font:inherit}
 .filter{display:flex;gap:4px}
 .filter button{border:1px solid var(--line);background:var(--side);color:var(--fg);padding:5px 10px;border-radius:6px;font:inherit;font-size:14px;cursor:pointer}
@@ -388,7 +394,8 @@ nav.side{flex:0 0 260px;padding:16px;border-right:1px solid var(--line);backgrou
 nav.side ul{list-style:none;padding-left:0;margin:0 0 12px}
 nav.side ul ul{padding-left:14px}
 nav.side li{margin:3px 0}
-nav.side h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:12px 0 6px}
+nav.side h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#000;background:var(--lilac);border-radius:0 12px 12px 0;padding:2px 10px;margin:12px 0 6px}
+h1,h2{color:var(--peach)}
 nav.side a.here{font-weight:700}
 main{flex:1;min-width:0;padding:16px 32px 64px}
 main img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
@@ -512,6 +519,7 @@ function page(o: {
 <body data-root="${o.root}">
 <header>
 <a class="home" href="${o.root}index.html">FleetCommand manuals</a>
+<a class="docs" href="${o.root}../../index.html">Docs home</a>
 <input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
 <div class="filter" role="group" aria-label="Show steps for">
 <button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
@@ -531,6 +539,7 @@ ${o.body}
 </div>
 </main>
 </div>
+<footer>FleetCommand ${escapeHtml(VERSION)} · <a href="${o.root}../../index.html">Docs home</a> · <a href="${o.root}../../about.html">About</a></footer>
 <script src="${o.root}search-index.js"></script>
 <script src="${o.root}assets/mermaid.min.js"></script>
 <script src="${o.root}assets/site.js"></script>
