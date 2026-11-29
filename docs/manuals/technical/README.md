@@ -4,7 +4,7 @@ This manual explains how FleetCommand is built: its parts, where each part keeps
 It is for people who run FleetCommand and want to know what happens under the screens.
 To change the code, read the [Development Manual](../development/README.md).
 
-Words such as Commander, Berth and Ship are defined in [`GLOSSARY.md`](../../../GLOSSARY.md).
+Words such as Commander, Berth and Ship are defined in [the Glossary](../../glossary.md).
 The owner's recorded choices (D1 to D18) are in [`docs/decisions.md`](../../decisions.md).
 
 This manual gathers the architecture parts of two older documents, which stay in place:

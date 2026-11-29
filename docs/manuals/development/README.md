@@ -6,7 +6,7 @@ For how the parts fit together, read the [Technical Manual](../technical/README.
 
 This manual gathers the working rules from [`docs/development.md`](../../development.md), which stays in place.
 That file has one section per feature with its exact check command. Look there for a feature's full detail.
-Words such as berth, spacedock and Ship Class are defined in [`GLOSSARY.md`](../../../GLOSSARY.md).
+Words such as berth, spacedock and Ship Class are defined in [the Glossary](../../glossary.md).
 
 ## Contents
 
