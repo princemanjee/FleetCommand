@@ -116,7 +116,7 @@ If a Bun process crashes, it splits that group in half and runs each half again,
 A file that still crashes on its own is named. Nothing is skipped.
 Each test has a 120 second limit by default.
 
-**CI.** GitHub Actions (`.github/workflows/ci.yml`) runs `bun install` and `bun run check` on every push to `main` and every pull request into it, on `macos-latest` and `windows-latest`, with Bun 1.4.2. One system failing does not cancel the other.
+**No GitHub Actions.** Nothing is built or checked on GitHub. `bun run check` runs on your own machines, `bun run verify:sectors` runs it on both, and the merge guard runs it on the merged tree before any merge. `test/no-github-actions.test.ts` fails if any file appears under `.github/workflows`.
 
 **Tests never open a window.** Tests that launch the real `herdr-app` (install ui, colours, LCARS frame, dev gates 3 and 5, the FleetView window test) run only when `FLEET_UI_TESTS=1` is set. `bun run check`, the merge guard and a berth never set it, so a check never opens a window on the owner's desktop. A test that does open one closes every window it opened, even when it fails or times out (`test/ui-app.ts`).
 
@@ -429,7 +429,6 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
-- CI runs the same `bun run check` on `macos-latest`.
 
 ## 16. On Windows (PC)
 
@@ -460,12 +459,11 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` before it places the new one, because a running program cannot be overwritten. If the `.old` file is still in use, the old copy gets a dated name.
 - A test that checks "no PowerShell process started" counts only processes that come from its own process, not every PowerShell on the machine.
 - `bun run smoke:linux` needs WSL with git, sh and node. Without WSL it prints `linux smoke: SKIPPED` and exits 0.
-- CI runs the same `bun run check` on `windows-latest`.
 - `test/pre-commit-hook.test.ts` links the repository's `node_modules` into a scratch repo. In a berth without its own `node_modules` it finds them by walking up the folders; if it still fails with "command not found" for Biome or tsc, run `bun install` in the berth.
 
 ## Index
 
-- CI: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
+- GitHub Actions (not used): [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - `afterAll`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
 - `agents-lint`: [Adding a fleetctl command](#11-adding-a-fleetctl-command)
 - berth: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)

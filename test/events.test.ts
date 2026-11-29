@@ -500,7 +500,7 @@ if (required && hc === undefined)
     throw new Error("no hc program on PATH");
   });
 
-describe.skipIf(hc === undefined || !!process.env.CI)(
+describe.skipIf(hc === undefined)(
   "two processes, one core (private session)",
   () => {
     let core: PrivateCore;
