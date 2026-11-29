@@ -89,7 +89,7 @@ The screens use Starfleet names. The commands and docs often use plain words. Th
 | isolated copy | Berth |
 | epic, feature, sprint | Planet, Space Station, Ship |
 
-The full list is in [`GLOSSARY.md`](../../../GLOSSARY.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. `fleetctl chain` prints it.
+The full list is in [the Glossary](../../glossary.md). The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. `fleetctl chain` prints it.
 
 ### Which version am I running?
 
