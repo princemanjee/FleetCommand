@@ -203,9 +203,13 @@ export function shipOf(plan: Plan, item: PlanItem): string | null {
   return null;
 }
 
-/** A terminal name for a Task: `cmd-<id>` lower-cased, in the core's alphabet, at most 32. */
-export function terminalNameOf(task: string): string {
-  return `cmd-${task}`
+/**
+ * A terminal name for a Task: `cmd-<id>` lower-cased, in the core's alphabet, at most 32.
+ * Given a spacedock, `cmd-<id>-<spacedock>`: the name used when another project's Task of
+ * the same id already holds the plain one (bug B1; every new project starts at P1.SS1.SH1.T1).
+ */
+export function terminalNameOf(task: string, spacedock?: string): string {
+  return `cmd-${task}${spacedock === undefined ? "" : `-${spacedock}`}`
     .toLowerCase()
     .replace(/[^a-z0-9._-]/g, "-")
     .slice(0, 32);
@@ -312,7 +316,6 @@ export async function dispatchTask(
   const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
   const tab = item.id;
-  const name = terminalNameOf(item.id);
   const sitrep = await (deps.sitrep ?? defaultSitrepFetch({ home: deps.home }))(
     plan,
     item,
@@ -333,15 +336,22 @@ export async function dispatchTask(
     if (gate.note !== undefined) warnings.push(gate.note);
   }
 
-  // A Task has one live Commander. The core's names are unique too, but a label says why.
-  const live = await client.call("terminal.list", {
-    labels: { [LABEL_TASK]: item.id },
-  });
+  // A Task has one live Commander. A Task is known by its project and its id: every new
+  // project numbers its first Task P1.SS1.SH1.T1, so the id alone is not enough (bug B1).
+  const taskLabels = { [LABEL_TASK]: item.id, [LABEL_SPACEDOCK]: spacedock };
+  const live = await client.call("terminal.list", { labels: taskLabels });
   if (live.terminals.length > 0)
     throw new DispatchError(
       "already_dispatched",
-      `${item.id} already has a live Commander (${live.terminals.map((t) => t.address).join(", ")}); close it with fleetctl agent close first`,
+      `${item.id} in ${spacedock} already has a live Commander (${live.terminals.map((t) => t.address).join(", ")}); close it with fleetctl agent close first`,
     );
+  // The core's names are unique across projects, so when another project's Task of the same
+  // id holds the plain name, this one's Commander carries its spacedock in its name.
+  const plainName = terminalNameOf(item.id);
+  const named = await client.call("terminal.list", { all: true });
+  const name = named.terminals.some((t) => t.name === plainName)
+    ? terminalNameOf(item.id, spacedock)
+    : plainName;
 
   // A local route is checked and made ready before the berth: a machine without Codex is
   // refused here with nothing made. A tunnel it opens is closed again if anything later fails.
@@ -405,9 +415,7 @@ export async function dispatchTask(
     const addresses = new Set<string>();
     if (launched !== undefined) addresses.add(launched.address);
     try {
-      const left = await client.call("terminal.list", {
-        labels: { [LABEL_TASK]: item.id },
-      });
+      const left = await client.call("terminal.list", { labels: taskLabels });
       for (const t of left.terminals) addresses.add(t.address);
     } catch (e) {
       undone.push(`could not look for leftover terminals: ${problem(e)}`);
