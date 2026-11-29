@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chain of command: design write-up for the Fleet Admiral’s approval · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/design/chain-of-command.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Chain of command: design write-up for the Fleet Admiral’s approval</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html" aria-current="page">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="chain-of-command-design-write-up-for-the-fleet-admirals-approval">Chain of command: design write-up for the Fleet Admiral’s approval</h1>
+
+<p>Status: proposal. Nothing here is built and nothing is recorded as decided. This covers
+P9.SS1.SH2.T4 (the chain of command) and P9.SS1.SH2.T5 (agents talk through logs the owner can
+see; status is read from what is surfaced, fast). Where there is a real choice, the options are
+given with a recommendation. The Fleet Admiral approves, changes or rejects each recommendation;
+only then is the new course recorded in <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> and the contracts rewritten.</p>
+
+<h2 id="0-what-the-owner-asked-for-and-what-already-exists">0. What the owner asked for, and what already exists</h2>
+
+<p>The owner’s words are decision D18 (<code class="language-plaintext highlighter-rouge">docs/decisions.md</code>, answered 2026-11-23, already recorded
+there with the plan’s reading). In short: one orchestrator he talks to; an agent per fleet
+(machine) under it; an Admiral per Planet holding the epic’s brief; a Captain per Ship holding
+its Tasks; a worker per item holding that one item. Small context windows, small token use, less
+drift. Agents talk through logs he can see. A status answer is read from what is already
+surfaced, in seconds, not rebuilt. If both machines have a First Mate, he sees both.</p>
+
+<p>What the code does today, read before writing this:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Piece</th>
+      <th>Today</th>
+      <th>File</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>First Mate</td>
+      <td>One per fleet; the owner’s only contact; dispatches, checks, accepts and merges every Commander</td>
+      <td><code class="language-plaintext highlighter-rouge">src/hq.ts</code>, <code class="language-plaintext highlighter-rouge">docs/supervisor-contract.md</code></td>
+    </tr>
+    <tr>
+      <td>Commander</td>
+      <td>One per Task, in its own berth; reports straight to the First Mate</td>
+      <td><code class="language-plaintext highlighter-rouge">src/dispatch.ts</code>, <code class="language-plaintext highlighter-rouge">src/report.ts</code></td>
+    </tr>
+    <tr>
+      <td>Captain</td>
+      <td>Only for a Ship of 3 or more Tasks (<code class="language-plaintext highlighter-rouge">ship.big_task_threshold</code>); owns the Ship’s branch and bridge log; may dispatch only its own Tasks, at most 3 at once; asks the First Mate for anything else</td>
+      <td><code class="language-plaintext highlighter-rouge">src/captain.ts</code>, <code class="language-plaintext highlighter-rouge">src/bridge-log.ts</code></td>
+    </tr>
+    <tr>
+      <td>Vice Admiral</td>
+      <td>Not an agent: watcher rules, no model, that roll readiness up and find drift, written to the ledger</td>
+      <td><code class="language-plaintext highlighter-rouge">src/vice-admiral.ts</code></td>
+    </tr>
+    <tr>
+      <td>Lieutenant / Fighter</td>
+      <td>A child terminal in a Commander’s berth, only when a Commander asks</td>
+      <td><code class="language-plaintext highlighter-rouge">src/fighter.ts</code></td>
+    </tr>
+    <tr>
+      <td>Reports</td>
+      <td><code class="language-plaintext highlighter-rouge">ship.report</code> (Commander), <code class="language-plaintext highlighter-rouge">ship.status</code> (a Ship’s commanding officer); one ledger record each</td>
+      <td><code class="language-plaintext highlighter-rouge">src/report.ts</code>, <code class="language-plaintext highlighter-rouge">src/ship-report.ts</code></td>
+    </tr>
+    <tr>
+      <td>Orders</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl inbox send</code>: a numbered file per message, survives a restart; Captain and First Mate have their own inboxes</td>
+      <td><code class="language-plaintext highlighter-rouge">src/inbox.ts</code></td>
+    </tr>
+    <tr>
+      <td>Waking</td>
+      <td>The watcher classifies each event as wake, absorb or escalate; a healthy quiet agent costs no tokens</td>
+      <td><code class="language-plaintext highlighter-rouge">src/wake.ts</code>, <code class="language-plaintext highlighter-rouge">src/zero-token.ts</code></td>
+    </tr>
+    <tr>
+      <td>Other fleets</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code>, <code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> over herdr-core exec; a fleet on a different build is listed but never commanded</td>
+      <td><code class="language-plaintext highlighter-rouge">src/fleets.ts</code>, <code class="language-plaintext highlighter-rouge">src/screen-fleet.ts</code></td>
+    </tr>
+    <tr>
+      <td>Logs the owner can see</td>
+      <td>The ledger (all events, mirrored in the fleet home), Ship bridge logs, <code class="language-plaintext highlighter-rouge">say</code>/<code class="language-plaintext highlighter-rouge">thread</code> messages, screens that read them</td>
+      <td><code class="language-plaintext highlighter-rouge">src/ledger.ts</code>, <code class="language-plaintext highlighter-rouge">src/mailbox.ts</code>, <code class="language-plaintext highlighter-rouge">mods/fleet-view/</code></td>
+    </tr>
+    <tr>
+      <td>Brief a worker gets</td>
+      <td>Rendered from the plan and charter, plus a 600 to 900 token Memory Alpha sitrep for the Planet</td>
+      <td><code class="language-plaintext highlighter-rouge">src/brief.ts</code>, <code class="language-plaintext highlighter-rouge">src/sitrep.ts</code></td>
+    </tr>
+    <tr>
+      <td>Spend</td>
+      <td>Per Ship shield (D16), spend read-back by key, session-log token totals</td>
+      <td><code class="language-plaintext highlighter-rouge">src/shield.ts</code>, <code class="language-plaintext highlighter-rouge">src/spend.ts</code>, <code class="language-plaintext highlighter-rouge">src/session-logs.ts</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>So roughly half the chain exists: First Mate, Commander, Captain (big Ships only), Fighter, the
+inbox, the ledger and the wake rules. What is missing: the top orchestrator, the Planet Admiral as
+an agent, a Captain for every Ship, reports that climb rank by rank instead of all landing on the
+First Mate, and a digest each rank keeps so status is a read.</p>
+
+<h2 id="1-the-ranks-as-agents">1. The ranks as agents</h2>
+
+<p>One name problem first. The owner is the <strong>Fleet Admiral</strong>, and the mailbox already has a name,
+<code class="language-plaintext highlighter-rouge">admiral</code>, for him (<code class="language-plaintext highlighter-rouge">src/mailbox.ts</code>). An agent called “Admiral” per Planet will collide with
+that in the code, the logs and the screens. Recommendation: call the per-Planet agent the
+<strong>Planet Admiral</strong> everywhere in text and the mailbox name <code class="language-plaintext highlighter-rouge">admiral-&lt;planet&gt;</code>; keep <code class="language-plaintext highlighter-rouge">admiral</code> for
+the owner. (Alternative: rename the owner’s mailbox. Not recommended; it touches saved data.)</p>
+
+<p>The top agent needs a name too. The owner only says “orchestrator”. Recommendation: <strong>Orchestrator</strong>
+as the working name; he can rename it freely since nothing is built.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Rank</th>
+      <th>Count</th>
+      <th>Scope it holds</th>
+      <th>Model weight</th>
+      <th>Does what</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Fleet Admiral (owner)</td>
+      <td>1</td>
+      <td>everything</td>
+      <td>human</td>
+      <td>Talks only to the Orchestrator (or opens any agent’s terminal himself)</td>
+    </tr>
+    <tr>
+      <td>Orchestrator</td>
+      <td>1</td>
+      <td>one line per fleet, open decisions for the owner</td>
+      <td>small, cheap</td>
+      <td>Takes the owner’s words, picks the fleet(s), orders the First Mate(s), reports up. Writes no code, runs no repo commands</td>
+    </tr>
+    <tr>
+      <td>First Mate</td>
+      <td>1 per fleet (machine)</td>
+      <td>that fleet’s Planets, one line each, plus fleet resources (berths, routes, cost)</td>
+      <td>small, cheap</td>
+      <td>Runs the fleet: starts and stops Planet Admirals, lands merged Ships, answers decisions that cross Planets, owns the fleet’s limits</td>
+    </tr>
+    <tr>
+      <td>Planet Admiral</td>
+      <td>1 per Planet (epic)</td>
+      <td>the epic’s brief and one line per Ship</td>
+      <td>small, cheap</td>
+      <td>Splits the epic into Ships, starts Captains, accepts a Ship for landing, answers decisions inside the epic</td>
+    </tr>
+    <tr>
+      <td>Captain</td>
+      <td>1 per Ship (sprint)</td>
+      <td>the Ship’s Tasks and its integration branch</td>
+      <td>small, cheap</td>
+      <td>Starts Commanders for its Tasks (limit 3 today), accepts each Task into the Ship branch, reports the Ship’s status up</td>
+    </tr>
+    <tr>
+      <td>Commander</td>
+      <td>1 per Task</td>
+      <td>the one Task’s brief, its berth</td>
+      <td>the worker model the Task needs</td>
+      <td>Does the Task and reports up to its Captain</td>
+    </tr>
+    <tr>
+      <td>Lieutenant (Fighter)</td>
+      <td>1 per work item, on a Commander’s ask</td>
+      <td>the one item</td>
+      <td>cheapest that can do it</td>
+      <td>Does the item in a child terminal in the Commander’s berth</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>“Worker per item” in the owner’s words maps to the Fighter (a Target) and to the Commander (a
+Task): the Commander is the worker for a Task, the Lieutenant for a single item inside it. The
+owner’s list has no rank between the First Mate and the Planet Admiral and none above the First
+Mate except the Orchestrator, so the plan’s Space Station (a feature) gets <strong>no agent</strong>: its Vice
+Admiral watcher keeps rolling it up and the Planet Admiral reads that.</p>
+
+<p><strong>The Vice Admiral watcher stays.</strong> It is the Planet Admiral’s no-model sensor: readiness,
+drift and gates are rules, not conversations. Changing it into an agent would spend tokens on
+what a rule already does. Recommendation: keep <code class="language-plaintext highlighter-rouge">src/vice-admiral.ts</code> as it is, change its role
+text from “acts as the Vice Admiral” to “feeds the Planet Admiral”, and have its findings wake
+the Planet Admiral instead of the First Mate.</p>
+
+<h3 id="choice-1-does-every-rank-always-exist-real-choice">Choice 1: does every rank always exist? (real choice)</h3>
+
+<ul>
+  <li><strong>A. Full chain always.</strong> A Planet with one Ship and a Ship with one Task still get an Admiral
+and a Captain. Simple to explain, most tokens, most hand-offs for small work.</li>
+  <li><strong>B. Full chain, collapsing small levels (recommended).</strong> The ranks always exist as roles in
+the logs, but an agent is started for a rank only when it has two or more live children or the
+owner or parent asks. Below that, the parent holds the role: a one-Task Ship is commanded by
+its Commander (exactly today’s D5 size rule), a Planet with one live Ship is held by the First
+Mate. This keeps the owner’s shape for real work and spends nothing on a one-line fix.</li>
+  <li><strong>C. Today’s shape plus an Orchestrator.</strong> Smallest change; does not give the Planet Admiral
+the owner wants.</li>
+</ul>
+
+<p>Why B: his reason for the chain is small context and few tokens. An agent whose whole job is to
+relay one child costs a model turn per report and holds nothing the parent does not.</p>
+
+<h2 id="2-who-starts-and-stops-whom">2. Who starts and stops whom</h2>
+
+<p>The rule: <strong>a rank is started and stopped by the rank directly above it, with <code class="language-plaintext highlighter-rouge">fleetctl</code>, and
+never by itself or by a rank two levels up.</strong> This keeps one owner for each agent’s life and makes
+“who is responsible for this agent” a single lookup.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Agent</th>
+      <th>Started by</th>
+      <th>Stopped by</th>
+      <th>Restarted by</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Orchestrator</td>
+      <td>The owner (the one button; or <code class="language-plaintext highlighter-rouge">fleetctl hq</code> extended)</td>
+      <td>The owner</td>
+      <td>The watcher, with its saved digest and inbox (same as First Mate today)</td>
+    </tr>
+    <tr>
+      <td>First Mate</td>
+      <td>The Orchestrator (on its fleet), or <code class="language-plaintext highlighter-rouge">fleetctl hq</code> on that machine</td>
+      <td>The Orchestrator or the owner</td>
+      <td>The watcher</td>
+    </tr>
+    <tr>
+      <td>Planet Admiral</td>
+      <td>The First Mate, when the first Ship of its epic is wanted</td>
+      <td>The First Mate, when the epic has no live Ship and nothing open</td>
+      <td>The First Mate, from the Admiral’s digest and inbox</td>
+    </tr>
+    <tr>
+      <td>Captain</td>
+      <td>The Planet Admiral (<code class="language-plaintext highlighter-rouge">captain start</code> today is run by the First Mate)</td>
+      <td>The Planet Admiral, when the Ship has landed or is held</td>
+      <td>The Planet Admiral</td>
+    </tr>
+    <tr>
+      <td>Commander</td>
+      <td>The Captain (<code class="language-plaintext highlighter-rouge">dispatch</code> under the Captain’s limit)</td>
+      <td>The Captain, after the Task is accepted and torn down</td>
+      <td>The Captain, per <code class="language-plaintext highlighter-rouge">fleetctl recover</code></td>
+    </tr>
+    <tr>
+      <td>Lieutenant</td>
+      <td>The Commander (unchanged)</td>
+      <td>The Commander</td>
+      <td>The Commander</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="choice-2-always-on-or-on-demand-real-choice">Choice 2: always-on or on demand? (real choice)</h3>
+
+<ul>
+  <li><strong>A. Always on.</strong> Every Admiral and Captain sits in a terminal for the life of its Planet or
+Ship. Fast to answer, but a model session open per Planet and per Ship, and a long session
+accumulates exactly the context the owner wants to avoid.</li>
+  <li><strong>B. On demand, state in files (recommended).</strong> An Admiral or Captain exists only while its
+scope has live work or an unanswered question. Everything it needs to resume is on disk: its
+digest (section 5), its inbox, the plan and the ledger. This is how <code class="language-plaintext highlighter-rouge">fleetctl recover</code> already
+treats a Commander (“a restart must be a non-event”). Parking an agent is a normal state, not a
+failure. Only the Orchestrator and the First Mate are long-lived, and while idle they cost
+nothing because the watcher, not a model, notices work (<code class="language-plaintext highlighter-rouge">zero-token.ts</code> already measures this
+for the First Mate; extend it to every rank).</li>
+</ul>
+
+<p>A consequence the owner should know: an on-demand Admiral is a few seconds slower to answer the
+first time than an always-on one. Status is not affected, since status is a read (section 5).</p>
+
+<h3 id="what-does-not-change">What does not change</h3>
+
+<p>A Commander never writes to the owner. A Commander never accepts its own work. <code class="language-plaintext highlighter-rouge">fleetctl teardown</code>
+still refuses unlanded work. A destructive, irreversible, security-sensitive or credential or
+spending decision still goes to the owner, only now by way of the Orchestrator.</p>
+
+<h2 id="3-what-context-each-rank-gets">3. What context each rank gets</h2>
+
+<p>The owner’s principle: each rank holds only what its decisions need. Concretely, each rank gets
+a rendered brief (the same mechanism as <code class="language-plaintext highlighter-rouge">brief render</code>, so it is a pure function of stored
+values) plus a short list of files it may read. It does not get the transcript of anything below
+it.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Rank</th>
+      <th>Standing context (loaded at start)</th>
+      <th>May read on demand</th>
+      <th>Never loaded</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Orchestrator</td>
+      <td>Its contract; the fleet board (one line per fleet and per Planet); the owner’s open questions; the owner’s current screen</td>
+      <td>A rank’s digest</td>
+      <td>Any Task, diff or transcript</td>
+    </tr>
+    <tr>
+      <td>First Mate</td>
+      <td>Its contract (cut down: no per-Task steps); one line per Planet; fleet limits</td>
+      <td>A Planet Admiral’s digest; <code class="language-plaintext highlighter-rouge">fleetctl recover</code>; <code class="language-plaintext highlighter-rouge">agent ls</code></td>
+      <td>Epic details, Task briefs, diffs</td>
+    </tr>
+    <tr>
+      <td>Planet Admiral</td>
+      <td>The epic’s brief (its description and the owner’s words); the Planet sitrep (the 600 to 900 token Memory Alpha block already used); one line per Ship</td>
+      <td>A Captain’s digest; the Planet’s decisions</td>
+      <td>Task descriptions, code</td>
+    </tr>
+    <tr>
+      <td>Captain</td>
+      <td>The Ship’s Tasks and dependencies; the integration branch; the Ship’s budget and dispatch limit; the Planet Admiral’s order</td>
+      <td>A Commander’s last report and diff summary</td>
+      <td>Other Ships, the epic beyond its brief</td>
+    </tr>
+    <tr>
+      <td>Commander</td>
+      <td>The Task brief (as today) and the Planet sitrep</td>
+      <td>The code in its berth</td>
+      <td>Other Tasks</td>
+    </tr>
+    <tr>
+      <td>Lieutenant</td>
+      <td>One item, one file list</td>
+      <td>The files named</td>
+      <td>Everything else</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>How a rank is given its context: <code class="language-plaintext highlighter-rouge">fleetctl brief render</code> grows a <code class="language-plaintext highlighter-rouge">--rank</code> option that renders the
+section above, so nobody types a brief by hand (the supervisor contract’s rule for Commanders,
+applied to every rank). The Planet sitrep is already inserted by <code class="language-plaintext highlighter-rouge">src/sitrep.ts</code>; it moves from
+the Commander’s brief to the Admiral’s brief and is passed down only as the Commander’s one
+paragraph. Each rank’s context is capped (section 6) and the render refuses to exceed it, so
+drift by accretion shows up as an error.</p>
+
+<p>An honest limit: shrinking each rank’s window does not by itself reduce total tokens. It reduces
+tokens per turn; the number of turns goes up with the number of ranks. Section 6 deals with that.</p>
+
+<h2 id="4-how-reports-flow-up-and-orders-flow-down">4. How reports flow up and orders flow down</h2>
+
+<h3 id="up">Up</h3>
+
+<p>A report goes to the rank directly above and stops there unless that rank cannot settle it.</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>Commander --ship.report--&gt; Captain --ship.status--&gt; Planet Admiral --planet.status--&gt; First Mate --fleet.status--&gt; Orchestrator --&gt; owner
+</code></pre></div></div>
+
+<p>Mechanics, reusing what exists:</p>
+
+<ul>
+  <li>Every report is still one ledger record (<code class="language-plaintext highlighter-rouge">src/ledger.ts</code> is the single source of truth, and its
+mirror is what the screens read). No second channel.</li>
+  <li>A record gains an addressee field (<code class="language-plaintext highlighter-rouge">to</code>: the rank and scope that should see it, e.g.
+<code class="language-plaintext highlighter-rouge">captain:sprint-12</code>). The watcher’s wake rules (<code class="language-plaintext highlighter-rouge">src/wake.ts</code>) already decide wake / absorb /
+escalate; the new part is <em>who</em> is woken. A Commander’s <code class="language-plaintext highlighter-rouge">done</code> wakes its Captain, not the First
+Mate. The First Mate hears about the Ship only when the Captain’s <code class="language-plaintext highlighter-rouge">ship.status</code> says the Ship is
+ready, held or failed.</li>
+  <li>A rank’s roll-up is a summary, not a copy: the Captain writes one <code class="language-plaintext highlighter-rouge">ship.status</code> line for the
+Ship, not its Commanders’ lines. Anyone who wants detail follows the ledger.</li>
+  <li>The existing report states stay (<code class="language-plaintext highlighter-rouge">working</code>, <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">paused</code>, <code class="language-plaintext highlighter-rouge">done</code>,
+<code class="language-plaintext highlighter-rouge">failed</code>), plus the keyed open-until-resolved rule, which already works at any level.</li>
+  <li>Skipping a level is allowed for one thing only: an alarm (a budget stop, a failed gate, a
+stopped agent that will not restart) raises a wake at the First Mate and Orchestrator as well,
+so a stuck Captain cannot hide a stuck Ship.</li>
+</ul>
+
+<h3 id="down">Down</h3>
+
+<p>Orders go from a rank to the rank directly below, through <code class="language-plaintext highlighter-rouge">fleetctl inbox send</code>. The inbox exists
+for the Commander (<code class="language-plaintext highlighter-rouge">&lt;task&gt;</code>) and the Captain (<code class="language-plaintext highlighter-rouge">&lt;ship&gt;</code>, <code class="language-plaintext highlighter-rouge">mate-&lt;ship&gt;</code>); it gains one for each
+Planet Admiral and a rank-neutral address form (<code class="language-plaintext highlighter-rouge">&lt;rank&gt;:&lt;scope&gt;</code>), so the same command serves all
+levels. An order is a file; it survives a restart. An order carries which decision it answers, so
+the receiver can close the matching open key.</p>
+
+<p>Decisions are answered at the lowest rank that has the authority, and only go up when they are
+outside it:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Question concerns</th>
+      <th>Answered by</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>One Task’s approach</td>
+      <td>Captain</td>
+    </tr>
+    <tr>
+      <td>Order between Tasks, a Ship’s scope within its brief</td>
+      <td>Captain</td>
+    </tr>
+    <tr>
+      <td>What the epic includes or excludes, Ship order, accepting a Ship</td>
+      <td>Planet Admiral</td>
+    </tr>
+    <tr>
+      <td>Anything crossing Planets, fleet limits, landing to main</td>
+      <td>First Mate</td>
+    </tr>
+    <tr>
+      <td>Anything destructive, irreversible, security-sensitive, a credential, money, or outside the Task</td>
+      <td>Fleet Admiral, via the Orchestrator, with the evidence and a recommendation (unchanged rule)</td>
+    </tr>
+    <tr>
+      <td>A decision that sets the course of the whole project</td>
+      <td>Fleet Admiral, recorded in <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> with his words (unchanged)</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="accepting-and-merging-a-place-the-contract-must-change">Accepting and merging (a place the contract must change)</h3>
+
+<p>Today the First Mate checks and merges every Commander’s work (contract section 4). With a chain
+that is the wrong place for a Task-sized check. Proposal:</p>
+
+<ul>
+  <li>The <strong>Captain</strong> checks and accepts each Task into the Ship’s integration branch (it already
+owns that branch). The Commander still never accepts its own work.</li>
+  <li>The <strong>Planet Admiral</strong> accepts a finished Ship for landing.</li>
+  <li>The <strong>First Mate</strong> lands it to <code class="language-plaintext highlighter-rouge">main</code> under <code class="language-plaintext highlighter-rouge">merge.policy</code> (the single writer to the main branch
+per fleet). A pull-request merge and a Ship landing still need the owner’s explicit word, as
+the contract says today, now relayed by the Orchestrator.</li>
+</ul>
+
+<h2 id="5-how-the-owner-sees-both-first-mates-and-logs-and-fast-status-t5">5. How the owner sees both First Mates, and logs and fast status (T5)</h2>
+
+<h3 id="both-machines">Both machines</h3>
+
+<p>Each machine is its own fleet with its own First Mate (D17, unchanged). The Orchestrator runs on
+one machine, whichever the owner is at. It reaches the other fleet the way the screens already do:
+<code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> and <code class="language-plaintext highlighter-rouge">screen fleet</code> (<code class="language-plaintext highlighter-rouge">src/fleets.ts</code>,
+<code class="language-plaintext highlighter-rouge">src/screen-fleet.ts</code>).</p>
+
+<ul>
+  <li>The fleet board lists every fleet and its First Mate: running or stopped, what it is on, what
+it needs, how old that information is. It is read from each First Mate’s digest (below), over
+the link when the other machine is up and from the last mirrored copy when it is not, marked
+with its age.</li>
+  <li>The owner opens either First Mate’s terminal from the screens (the fleet selector D17 added).
+A remote terminal is shown through the same link; if the link is down the screen says “last
+seen N minutes ago” and shows the digest rather than an empty pane.</li>
+  <li>If the two fleetctl builds differ, <code class="language-plaintext highlighter-rouge">fleet ls</code> already refuses to command the other and shows
+“spacedock list failed”. Keep that rule, but show the reason in words on the board (“the Mac is
+on an older build”), since a silent blank is what he reported.</li>
+  <li>An agent never commands a rank in another fleet directly. Cross-fleet orders go through the
+Orchestrator to that fleet’s First Mate.</li>
+</ul>
+
+<p>Choice 3, where the Orchestrator lives. <strong>A.</strong> On the machine the owner is at, started by the
+button there (recommended: no extra machine to keep alive, matches D17 “control other fleets from
+my local interface”). <strong>B.</strong> One fixed home machine. Simpler state, but the owner must reach it
+when at the other machine and it is a single point of failure. Recommend A; if both machines have
+an Orchestrator at once the later start refuses (one running per owner, checked over the link).</p>
+
+<h3 id="logs-the-owner-can-see-t5">Logs the owner can see (T5)</h3>
+
+<p>Everything already lands in the ledger; the gap is that a status question has no cheap answer.
+Proposal, in the owner’s own terms: <strong>every rank keeps a digest, and the logs are the record of
+how it got there.</strong></p>
+
+<ul>
+  <li><strong>Digest.</strong> Each rank, whenever its state changes, rewrites one short file: what its scope is,
+its state, what it decided since the last change (with the reason, one line each), what is open
+and for whom, what it is waiting on, and a timestamp. One digest per rank and scope, in the
+spacedock’s ledger area and mirrored in the fleet home, same as the bridge logs (D14). The
+rewrite is by the agent when it has something to say, and by the watcher for the parts a rule
+can know (readiness, drift, gate results, who is running) with no model, as <code class="language-plaintext highlighter-rouge">vice-admiral.ts</code>
+does now.</li>
+  <li><strong>Logs.</strong> Four views of what is already recorded, none new storage: the ledger (events), the
+Ship bridge log (Ship state), the thread log (<code class="language-plaintext highlighter-rouge">say</code>/<code class="language-plaintext highlighter-rouge">thread</code> messages between agents) and the
+decision log (<code class="language-plaintext highlighter-rouge">fleetctl decide</code>, <code class="language-plaintext highlighter-rouge">memory.decide</code>). Agents talk to each other through <code class="language-plaintext highlighter-rouge">say</code> and
+<code class="language-plaintext highlighter-rouge">inbox</code>, never in a side channel, so a conversation between two agents is a thread the owner
+can open on the screens (<code class="language-plaintext highlighter-rouge">mailbox.js</code>).</li>
+  <li><strong>Status read.</strong> <code class="language-plaintext highlighter-rouge">fleetctl status [&lt;fleet|planet|ship&gt;]</code> reads digests and prints. No model, no
+tokens, under a second. The Orchestrator answers a status question by running it, not by asking
+agents. If a digest is older than a set age and its agent is live, the Orchestrator asks that
+one rank to refresh, and the answer arrives from the digest, not from re-reading its children.
+The reply says how old the information is.</li>
+  <li><strong>The button’s context</strong> (P1.SS2.SH1.T6) is the same mechanism: the screen the owner is on
+names a fleet, Planet, Ship or Task; the button starts the Orchestrator with that scope’s digest
+and nothing else.</li>
+</ul>
+
+<p>This is also what makes “it should not take 20 minutes” testable: a status question is correct if
+it is answered from digests with no agent turn below the Orchestrator, and its time is the read.</p>
+
+<h2 id="6-token-and-cost-limits">6. Token and cost limits</h2>
+
+<p>The chain adds turns; the limits keep it from costing more than it saves.</p>
+
+<ol>
+  <li><strong>Cheap models above the workers.</strong> The Orchestrator, First Mate, Planet Admirals and
+Captains write no code. Route them to the cheapest tier that follows a contract (the owner’s
+standing setup: Sonnet or cheaper, never Opus, through the existing <code class="language-plaintext highlighter-rouge">route</code> setting; a Ship
+Class per rank). Commanders get the model the Task needs.</li>
+  <li><strong>Context cap per rank.</strong> A standing-context size for each rank (proposed starting points:
+Orchestrator 3k tokens, First Mate 5k, Planet Admiral 6k, Captain 8k, tuned after measuring),
+enforced by <code class="language-plaintext highlighter-rouge">brief render --rank</code>. A rank over its cap is a bug report, not a longer window.</li>
+  <li><strong>No turn without a wake.</strong> An agent takes a turn only for an event addressed to it that the
+wake rules call actionable. Absorbed events cost nothing. Idle ranks are parked or sleeping
+(choice 2). <code class="language-plaintext highlighter-rouge">dev zero-token</code> is extended to check every rank.</li>
+  <li><strong>Concurrency caps.</strong> The Captain’s dispatch limit (3 today) stays and becomes charter
+settings per rank. The owner’s worker caps (at most 5 on Antigravity, at most 8 on Claude,
+as many as fit on the Mac’s oMLX) become fleet limits the First Mate enforces, so a Planet
+Admiral asking for more is refused with the reason, not silently queued.</li>
+  <li><strong>Budget shields.</strong> The per-Ship shield (D16: refuse further requests and wake the First Mate)
+stays and gains a per-Planet and per-fleet total, drawn down by the Ships under it. A shield
+reached wakes the rank that owns it first, the First Mate second.</li>
+  <li><strong>Measure.</strong> The session-log reader (<code class="language-plaintext highlighter-rouge">src/session-logs.ts</code>) already totals tokens by agent and
+day. Add the rank to its rows so the screens show tokens by rank. Acceptance for the whole
+design: on one real epic, tokens per finished Task with the chain are no higher than without
+it. If they are, collapse levels harder (choice 1, B) before adding any rank.</li>
+</ol>
+
+<h2 id="7-what-changes-in-d4-d5-and-the-supervisor-contract">7. What changes in D4, D5 and the supervisor contract</h2>
+
+<p>D18 is already in <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> (2026-11-23) with the owner’s words and the plan’s reading.
+This task does not edit that file. After approval, the entries below are what to record: as an
+amendment line under D4 and D5, and as the course D18 points to.</p>
+
+<h3 id="d4-rank-names">D4 (rank names)</h3>
+
+<ul>
+  <li>Today: First Mate, Vice Admiral, Captain, Commander, Fighter, with the owner as Fleet Admiral.</li>
+  <li>New: Orchestrator added above the First Mates. <strong>Planet Admiral</strong> (an agent) replaces <strong>Vice
+Admiral</strong> (a watcher rule) as the Planet’s rank. Vice Admiral survives only as the name of the
+no-model monitor that feeds the Planet Admiral. Lieutenant stays the rank of an agent that
+flies a Fighter.</li>
+</ul>
+
+<h3 id="d5-which-ranks-stand-as-agents">D5 (which ranks stand as agents)</h3>
+
+<ul>
+  <li>Today: First Mate and Commanders are agents; Vice Admirals are watcher rules; the Captain is a
+switch that became a size rule at 3 Tasks; Fighters only when a Commander asks. (His words:
+“Small ships have commanders / fighters have luetenents / big ships have captains / ships report
+status to orchastrators”.)</li>
+  <li>New: Orchestrator, First Mate, Planet Admiral, Captain and Commander are agents; Fighters stay
+on a Commander’s ask. The size rule becomes the collapse rule of choice 1, B: a rank without two
+live children is held by its parent. His small-ship / big-ship words are met: a small Ship’s
+Commander commands it and reports up as the Ship’s commanding officer, which is what
+<code class="language-plaintext highlighter-rouge">ship report</code> already supports.</li>
+</ul>
+
+<h3 id="supervisor-contract-docssupervisor-contractmd">Supervisor contract (<code class="language-plaintext highlighter-rouge">docs/supervisor-contract.md</code>)</h3>
+
+<p>The contract today is the First Mate’s whole job description. It splits.</p>
+
+<ul>
+  <li><strong>Section 1 (ranks):</strong> replace the table with section 1 above, and say which rank is the
+reader. Every rank gets its own short contract, generated the same way (<code class="language-plaintext highlighter-rouge">bun run
+generate:contract</code>) and written by the command that starts it, the way <code class="language-plaintext highlighter-rouge">hq</code> writes the First
+Mate’s.</li>
+  <li><strong>First Mate’s contract:</strong> drop per-Task dispatch (section 4) and per-Task acceptance;
+keep fleet-level duties: start and stop Planet Admirals, land accepted Ships, enforce fleet
+limits, run <code class="language-plaintext highlighter-rouge">recover</code>. It reports to the Orchestrator, not the owner, except when the owner
+types into its terminal (then that wins, and it says so at its next report, as workers do now).</li>
+  <li><strong>“Address the user as Fleet Admiral”:</strong> moves to the Orchestrator. The First Mate, Admirals,
+Captains and workers never address the owner.</li>
+  <li><strong>Section 2 prime directives:</strong> unchanged in force. “Merge only work you have checked and
+accepted” becomes the three-step accept in section 4 above. Safety boundaries stay.</li>
+  <li><strong>Section 3 (intake):</strong> the Orchestrator takes the owner’s request and names the fleet; the
+First Mate and Planet Admiral resolve the repository and Planet. The scout/build classification
+and “put every Task in the plan before dispatch” move to whoever creates the Task (Captain).</li>
+  <li><strong>Section 4 (dispatch):</strong> <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> is run by the Captain for its Commanders; a new
+<code class="language-plaintext highlighter-rouge">fleetctl admiral start</code> and the existing <code class="language-plaintext highlighter-rouge">captain start</code> are run by the rank above, as in
+section 2. The brief is rendered by command only, for every rank.</li>
+  <li><strong>Section 5 (reporting and decisions):</strong> the up and down rules of section 4; decisions answered
+at the lowest rank with the authority; the “talking to the owner” rules move to the
+Orchestrator, with the same style (outcomes not mechanics, evidence first, never relay a line
+verbatim).</li>
+  <li><strong>Commander brief and <code class="language-plaintext highlighter-rouge">AGENTS.md</code> in each berth:</strong> “You report to the supervisor, never the
+owner” becomes “to your Captain”; <code class="language-plaintext highlighter-rouge">fleetctl report</code> is unchanged in form.</li>
+</ul>
+
+<h2 id="8-risks-and-what-is-not-decided">8. Risks and what is not decided</h2>
+
+<ul>
+  <li><strong>More agents can mean more tokens.</strong> The honest test is section 6, point 6. The collapse rule
+is the safety valve.</li>
+  <li><strong>A failed middle rank hides what is under it.</strong> Mitigated by the alarm skip-level and by the
+digests being rewritten by the watcher for rule-known facts, so a dead Captain still shows
+correct state with a stale-agent flag.</li>
+  <li><strong>Many digests can go stale.</strong> Every digest carries a timestamp and the reader prints its age;
+a status over the age limit is flagged, not trusted.</li>
+  <li><strong>Two Orchestrators.</strong> One per owner, enforced at start.</li>
+  <li><strong>The Orchestrator’s name, the Planet Admiral spelling, the context caps and the age limits</strong>
+are proposals for the owner to set.</li>
+  <li><strong>Not covered here:</strong> the button itself (P1.SS2.SH1.T6), the screens’ visuals, and routing which
+worker model a Task gets.</li>
+</ul>
+
+<h2 id="9-if-approved-build-order">9. If approved: build order</h2>
+
+<p>Listed so the owner can see the size; none of it is created by this task.</p>
+
+<ol>
+  <li>Record the amendment to D4 and D5 in <code class="language-plaintext highlighter-rouge">docs/decisions.md</code>.</li>
+  <li>Digests and <code class="language-plaintext highlighter-rouge">fleetctl status</code> (no model, useful alone, and answers T5).</li>
+  <li>Addressee on ledger records; wake delivery by addressee.</li>
+  <li><code class="language-plaintext highlighter-rouge">brief render --rank</code> with context caps; rank column in the token totals.</li>
+  <li>Planet Admiral: <code class="language-plaintext highlighter-rouge">admiral start</code>, its inbox, its contract; the Vice Admiral monitor wakes it.</li>
+  <li>Captain for every Ship under the collapse rule; Captain accepts Tasks; Admiral accepts Ships.</li>
+  <li>Orchestrator and its contract; the fleet board; split the First Mate’s contract.</li>
+  <li>Per-Planet and per-fleet shields; extend <code class="language-plaintext highlighter-rouge">zero-token</code> to every rank; measure on a real epic.</li>
+</ol>
+
+<p>Steps 2 and 3 can ship before any new agent exists and are the ones that bring the owner his
+“see where things are without asking”.</p>
+
+<h2 id="10-what-the-owner-decides">10. What the owner decides</h2>
+
+<ol>
+  <li>Choice 1: collapse small levels (B, recommended), always full (A), or Orchestrator only (C).</li>
+  <li>Choice 2: ranks parked when idle with state in files (B, recommended), or always on (A).</li>
+  <li>Choice 3: Orchestrator on the machine he is at (A, recommended), or a fixed home machine (B).</li>
+  <li>The names: Planet Admiral and Orchestrator.</li>
+  <li>Who accepts what: Captain accepts Tasks, Planet Admiral accepts Ships, First Mate lands them.</li>
+  <li>Whether to build steps 2 and 3 first (recommended).</li>
+</ol>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

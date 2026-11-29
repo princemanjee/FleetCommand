@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Are the three unlanded branches still needed · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/spikes/unlanded-branches.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Are the three unlanded branches still needed</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="are-the-three-unlanded-branches-still-needed">Are the three unlanded branches still needed</h1>
+
+<p>Plan task P1.SS2.SH1.T1, a scout. Question: three branches hold one commit each that is not on <code class="language-plaintext highlighter-rouge">main</code>. Is each one superseded, partly landed or still needed?</p>
+
+<p>Compared on 2026-11-21 against <code class="language-plaintext highlighter-rouge">main</code> at <code class="language-plaintext highlighter-rouge">2db635c</code>. Nothing was changed, merged or run: this is a reading of <code class="language-plaintext highlighter-rouge">git diff main...&lt;branch&gt;</code> against what <code class="language-plaintext highlighter-rouge">main</code> holds. No test of any branch was run here.</p>
+
+<h2 id="summary">Summary</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Branch</th>
+      <th>Commit</th>
+      <th>Verdict</th>
+      <th>Recommendation</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fm/fc-t152-mac</code></td>
+      <td><code class="language-plaintext highlighter-rouge">b2dba0c</code> FleetView must not start dozens of fleetctl programs at once</td>
+      <td>Superseded: the same change is on <code class="language-plaintext highlighter-rouge">main</code> as <code class="language-plaintext highlighter-rouge">e26a58e</code></td>
+      <td>Drop</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fm/fc-t31-mac</code></td>
+      <td><code class="language-plaintext highlighter-rouge">92352a8</code> Add event subscription</td>
+      <td>Superseded: <code class="language-plaintext highlighter-rouge">main</code> holds another implementation of the same task, <code class="language-plaintext highlighter-rouge">77e59c9</code>, and builds on it</td>
+      <td>Drop</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fm/fc-t117-mac</code></td>
+      <td><code class="language-plaintext highlighter-rouge">b289bd5</code> Linux smoke tests through WSL</td>
+      <td>Still needed: nothing of it is on <code class="language-plaintext highlighter-rouge">main</code></td>
+      <td>Rebase and land, after a run on Windows with WSL</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="fmfc-t152-mac-superseded">fm/fc-t152-mac: superseded</h2>
+
+<p>The branch is one commit on <code class="language-plaintext highlighter-rouge">9a7ba8b</code> (20 Nov). <code class="language-plaintext highlighter-rouge">main</code> holds <code class="language-plaintext highlighter-rouge">e26a58e</code>, with the same title, committed the same day.</p>
+
+<p>Evidence:</p>
+
+<ul>
+  <li>For each of the 13 files the branch touches, the added and removed lines of <code class="language-plaintext highlighter-rouge">b2dba0c</code> were compared with those of <code class="language-plaintext highlighter-rouge">e26a58e</code>. Twelve are identical, including <code class="language-plaintext highlighter-rouge">mods/fleet-view/lib.js</code>, <code class="language-plaintext highlighter-rouge">src/screen-snapshot.ts</code> and the whole of <code class="language-plaintext highlighter-rouge">test/fleet-view-t152.test.ts</code> (584 lines).</li>
+  <li>The thirteenth, <code class="language-plaintext highlighter-rouge">src/cli.ts</code>, differs only in the one-line usage text, because the two commits sit on different parents. The code lines (the <code class="language-plaintext highlighter-rouge">runScreenSnapshot</code> import and the <code class="language-plaintext highlighter-rouge">screen snapshot</code> route) are identical.</li>
+  <li><code class="language-plaintext highlighter-rouge">git cherry</code> does not mark the commit as landed only because of that usage line.</li>
+  <li><code class="language-plaintext highlighter-rouge">main</code> has since built on it: <code class="language-plaintext highlighter-rouge">f9fa45a</code> (at most one <code class="language-plaintext highlighter-rouge">fleetctl</code> program per spacedock per refresh) and <code class="language-plaintext highlighter-rouge">8a0b973</code> (the fleet-wide snapshot) both change <code class="language-plaintext highlighter-rouge">src/screen-snapshot.ts</code> and <code class="language-plaintext highlighter-rouge">test/fleet-view-t152.test.ts</code>. The “FleetView program starts (task 152)” section is in <code class="language-plaintext highlighter-rouge">docs/development.md</code> on <code class="language-plaintext highlighter-rouge">main</code>.</li>
+  <li>A merge of the branch into <code class="language-plaintext highlighter-rouge">main</code> today conflicts in <code class="language-plaintext highlighter-rouge">lib.js</code>, <code class="language-plaintext highlighter-rouge">sidebar.js</code>, <code class="language-plaintext highlighter-rouge">status.js</code> and more, all against the newer form of the same code.</li>
+</ul>
+
+<p>Nothing on the branch is missing from <code class="language-plaintext highlighter-rouge">main</code>. Recommendation: drop.</p>
+
+<h2 id="fmfc-t31-mac-superseded">fm/fc-t31-mac: superseded</h2>
+
+<p>The branch is one commit on <code class="language-plaintext highlighter-rouge">bad14cd</code> (19 Nov) and is 152 commits behind <code class="language-plaintext highlighter-rouge">main</code>. <code class="language-plaintext highlighter-rouge">main</code> holds <code class="language-plaintext highlighter-rouge">77e59c9</code> “Add event subscription: events.subscribe as a stream with reconnect, and fleetctl events”, committed the same day for the same plan task. The two are separate implementations, not copies.</p>
+
+<p>What both do, with tests on <code class="language-plaintext highlighter-rouge">main</code> in <code class="language-plaintext highlighter-rouge">test/events.test.ts</code>:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Behaviour</th>
+      <th>Branch</th>
+      <th><code class="language-plaintext highlighter-rouge">main</code></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Snapshot first, then each change in order</td>
+      <td><code class="language-plaintext highlighter-rouge">hcEvents</code></td>
+      <td><code class="language-plaintext highlighter-rouge">subscribeEvents</code>, tested</td>
+    </tr>
+    <tr>
+      <td>Filter by terminal, children and label</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>Reconnect on a dropped connection and yield only the difference</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>A reconnect that finds nothing different yields no diff</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>A <code class="language-plaintext highlighter-rouge">missed</code> notice means reconnect and diff</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>A connection quiet past 45 s is dead; heartbeats keep it alive</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>Aborting ends the stream at once</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>Notifications through the real <code class="language-plaintext highlighter-rouge">openSocketSession</code> against a fake socket server</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>A label change and a 7501 blocked status from a second process arrive in order, on a private core</td>
+      <td>yes</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>After the core restarts the stream reconnects and says what changed</td>
+      <td>no</td>
+      <td>yes, tested</td>
+    </tr>
+    <tr>
+      <td>A command to follow events</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl hc watch</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl events</code>, with <code class="language-plaintext highlighter-rouge">--count</code> and <code class="language-plaintext highlighter-rouge">--timeout</code> as well</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>What only the branch has:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl hc watch</code>. <code class="language-plaintext highlighter-rouge">main</code> has <code class="language-plaintext highlighter-rouge">fleetctl events</code> with the same filters and <code class="language-plaintext highlighter-rouge">--json</code>, so this is a second name for the same thing.</li>
+  <li>It keeps retrying when no core is running at the first connection. <code class="language-plaintext highlighter-rouge">main</code> chose the other behaviour on purpose: the first connection failing is thrown (so <code class="language-plaintext highlighter-rouge">fleetctl events</code> exits 1 with the kind), and only later ones are retried. <code class="language-plaintext highlighter-rouge">main</code> has a test for that choice.</li>
+  <li>A test named for a terminal born and gone in a gap. <code class="language-plaintext highlighter-rouge">main</code> covers removed terminals in its reconnect diff test, but has no test with that exact case. It is a small test, not a missing behaviour as far as the code reads.</li>
+</ul>
+
+<p><code class="language-plaintext highlighter-rouge">main</code> depends on its own form: <code class="language-plaintext highlighter-rouge">src/watcher.ts</code>, <code class="language-plaintext highlighter-rouge">src/dev-gate.ts</code> and <code class="language-plaintext highlighter-rouge">src/events-cli.ts</code> all call <code class="language-plaintext highlighter-rouge">subscribeEvents</code>, and the transport on <code class="language-plaintext highlighter-rouge">main</code> uses <code class="language-plaintext highlighter-rouge">HcStreamSession</code> with <code class="language-plaintext highlighter-rouge">onClose</code>, where the branch uses <code class="language-plaintext highlighter-rouge">onclose</code> on <code class="language-plaintext highlighter-rouge">HcSession</code>. A merge conflicts add/add in <code class="language-plaintext highlighter-rouge">src/herdr/events.ts</code> and <code class="language-plaintext highlighter-rouge">test/events.test.ts</code>, and in <code class="language-plaintext highlighter-rouge">src/herdr/transport.ts</code>. Landing the branch would mean replacing working code that three callers use.</p>
+
+<p>Recommendation: drop. If the born-and-gone case is wanted as a test, it is a few lines to add to <code class="language-plaintext highlighter-rouge">test/events.test.ts</code> on <code class="language-plaintext highlighter-rouge">main</code> as its own small task, not a reason to keep the branch.</p>
+
+<h2 id="fmfc-t117-mac-still-needed">fm/fc-t117-mac: still needed</h2>
+
+<p>The branch is one commit on <code class="language-plaintext highlighter-rouge">9a7ba8b</code> (20 Nov), plan task 117, the Linux work decision D12 asks for (“After phase 5, with smoke tests through WSL”).</p>
+
+<p>Evidence that none of it is on <code class="language-plaintext highlighter-rouge">main</code>:</p>
+
+<ul>
+  <li>None of its new files exist on <code class="language-plaintext highlighter-rouge">main</code>: <code class="language-plaintext highlighter-rouge">scripts/linux-smoke.ts</code>, <code class="language-plaintext highlighter-rouge">scripts/linux-smoke-run.ts</code>, <code class="language-plaintext highlighter-rouge">scripts/linux-smoke/fake-core.mjs</code>, <code class="language-plaintext highlighter-rouge">test/linux-smoke.test.ts</code>, <code class="language-plaintext highlighter-rouge">docs/spikes/linux-smoke.md</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">scripts/release-targets.ts</code> on <code class="language-plaintext highlighter-rouge">main</code> builds Windows x64 and macOS arm64 only. There is no <code class="language-plaintext highlighter-rouge">fleetctl-linux-x64</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">scripts/verify-binary.ts</code> on <code class="language-plaintext highlighter-rouge">main</code> treats every system that is not Windows as macOS.</li>
+  <li><code class="language-plaintext highlighter-rouge">package.json</code> on <code class="language-plaintext highlighter-rouge">main</code> has no <code class="language-plaintext highlighter-rouge">smoke:linux</code> script.</li>
+  <li>A search of <code class="language-plaintext highlighter-rouge">main</code> for “linux-smoke”, “linux smoke” and “wsl” finds nothing in the code, scripts, tests or <code class="language-plaintext highlighter-rouge">docs/development.md</code>.</li>
+  <li>No commit on <code class="language-plaintext highlighter-rouge">main</code> mentions a Linux smoke test or WSL.</li>
+</ul>
+
+<p>What it adds: a third release artifact (Linux x64); <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code>, which on Windows builds that binary, copies it into a WSL distribution and runs twelve steps there (version, commission, charter, doctor, task, dispatch against a fake core, agents, inbox, report, teardown, clean); a skip with exit 0 where WSL is absent; and a spike note recording 12 of 12 steps passing on Windows 11 with WSL 2. The note is plain about its limits: no real herdr-core, no real harness and no test suite ran on Linux.</p>
+
+<p>What landing it takes:</p>
+
+<ul>
+  <li>The only merge conflict is <code class="language-plaintext highlighter-rouge">package.json</code> (the scripts list); it is one line. The other files merge cleanly.</li>
+  <li>The smoke script imports <code class="language-plaintext highlighter-rouge">SAMPLE_PLAN</code>, <code class="language-plaintext highlighter-rouge">SHIP</code> and <code class="language-plaintext highlighter-rouge">TASK</code> from <code class="language-plaintext highlighter-rouge">src/dev-gate.ts</code>, which the branch exports. Those three are still private constants on <code class="language-plaintext highlighter-rouge">main</code>, so the same three-word change is needed after a rebase.</li>
+  <li><code class="language-plaintext highlighter-rouge">main</code> has moved 35 commits since the branch point, with changes to dispatch, agents and the usage text. The twelve steps and the fake core (which answers a fixed list of core calls) were proven against the older code. Whether they still pass is not known and cannot be checked on this Mac, where the smoke test skips. It needs one run of <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> and <code class="language-plaintext highlighter-rouge">FLEET_LINUX_SMOKE=1 bun test test/linux-smoke.test.ts</code> on the Windows machine with WSL after the rebase.</li>
+  <li>The branch’s note says the fake-core test crashed Bun with a segmentation fault when it ran in the default suite, which is why it is opt-in. That is worth a look when it lands.</li>
+</ul>
+
+<p>Recommendation: rebase and land, with the Windows run above as its check. One thing for the owner to weigh: D12 places Linux after phase 5, so if phase 5 is not yet signed off this can wait on the branch without loss, but it should not be deleted.</p>
+
+<h2 id="not-checked">Not checked</h2>
+
+<ul>
+  <li>No tests were run for any branch. The verdicts rest on reading the diffs and the tests’ names and bodies.</li>
+  <li>The worktrees under <code class="language-plaintext highlighter-rouge">~/fc-omlx</code> were not opened. If any of them holds uncommitted work beyond these three commits, this note does not cover it.</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

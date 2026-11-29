@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scout: path and program resolution layer (P9.SS1.SH1.T2) · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/spikes/path-program-resolution.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Scout: path and program resolution layer (P9.SS1.SH1.T2)</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="scout-path-and-program-resolution-layer-p9ss1sh1t2">Scout: path and program resolution layer (P9.SS1.SH1.T2)</h1>
+
+<p>Question: is the “path and program resolution layer” from the PC’s firstmate backlog (fc-t33-paths-a1, 2026-11-19) already on <code class="language-plaintext highlighter-rouge">main</code>? The number is not a live ticket: FleetCommand ticket 33 in <code class="language-plaintext highlighter-rouge">.scratch/working-slice/issues/</code> is the Windows test-runner crash, so the backlog number was reused.</p>
+
+<h2 id="answer-built-with-the-remainder-small">Answer: built, with the remainder small</h2>
+
+<p>The layer exists on <code class="language-plaintext highlighter-rouge">main</code>, from commit <code class="language-plaintext highlighter-rouge">024dd28</code> (“Add the path and program resolution layer with table tests”, 2026-11-19, the same day as the backlog item). Its header names it as plan task P2.SS2.SH1.T1.</p>
+
+<p>What is built:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">src/paths.ts</code>: <code class="language-plaintext highlighter-rouge">normalizePath</code> (Windows drive, Git Bash <code class="language-plaintext highlighter-rouge">/w/x</code>, <code class="language-plaintext highlighter-rouge">~</code> and quote handling), <code class="language-plaintext highlighter-rouge">toGitBashPath</code>, <code class="language-plaintext highlighter-rouge">toLongPath</code> (MAX_PATH <code class="language-plaintext highlighter-rouge">\\?\</code>), <code class="language-plaintext highlighter-rouge">joinPath</code>, <code class="language-plaintext highlighter-rouge">isAbsolutePath</code>, <code class="language-plaintext highlighter-rouge">isReservedWindowsName</code>, <code class="language-plaintext highlighter-rouge">whichAll</code> / <code class="language-plaintext highlighter-rouge">resolveProgram</code> (PATH and PATHEXT search, <code class="language-plaintext highlighter-rouge">.cmd</code> shims), <code class="language-plaintext highlighter-rouge">needsShell</code>, <code class="language-plaintext highlighter-rouge">quoteForCmd</code>, <code class="language-plaintext highlighter-rouge">programInvocation</code> (cmd.exe quoting for shims). Pure functions with platform, PATH and file probe injected, so Windows rules are testable on macOS and Linux.</li>
+  <li><code class="language-plaintext highlighter-rouge">test/paths.test.ts</code>: 32 tests.</li>
+  <li>Portable paths, landed later (<code class="language-plaintext highlighter-rouge">fedbbe1</code>): <code class="language-plaintext highlighter-rouge">src/portable-path.ts</code> (<code class="language-plaintext highlighter-rouge">projectsRoot</code>, <code class="language-plaintext highlighter-rouge">toPortable</code>, <code class="language-plaintext highlighter-rouge">fromPortable</code>), <code class="language-plaintext highlighter-rouge">fleetctl fleet root</code> in <code class="language-plaintext highlighter-rouge">src/fleets.ts</code>, documented in <code class="language-plaintext highlighter-rouge">docs/development.md</code> (“Portable paths”). <code class="language-plaintext highlighter-rouge">test/portable-path.test.ts</code>: 4 tests.</li>
+</ul>
+
+<p>Verified in this berth: <code class="language-plaintext highlighter-rouge">bun install</code> (the berth had no <code class="language-plaintext highlighter-rouge">node_modules</code>; <code class="language-plaintext highlighter-rouge">smol-toml</code> was missing, which broke the import), then <code class="language-plaintext highlighter-rouge">bun test test/paths.test.ts test/portable-path.test.ts</code>: 49 pass, 0 fail.</p>
+
+<h2 id="what-is-not-yet-routed-through-the-layer">What is not yet routed through the layer</h2>
+
+<p>About 10 modules use <code class="language-plaintext highlighter-rouge">programInvocation</code> / <code class="language-plaintext highlighter-rouge">resolveProgram</code> (<code class="language-plaintext highlighter-rouge">hq</code>, <code class="language-plaintext highlighter-rouge">dispatch</code>, <code class="language-plaintext highlighter-rouge">editor-find</code>, <code class="language-plaintext highlighter-rouge">herdr/transport</code>, <code class="language-plaintext highlighter-rouge">secret-run</code>, <code class="language-plaintext highlighter-rouge">local-proof</code>, <code class="language-plaintext highlighter-rouge">dev-gate5</code>, and others). Several still spawn bare names:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">src/editor-find.ts:209</code> and <code class="language-plaintext highlighter-rouge">src/providers.ts:170</code>: <code class="language-plaintext highlighter-rouge">spawn("ssh", ...)</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">src/memory-remote.ts:342</code>: <code class="language-plaintext highlighter-rouge">spawn(program, ...)</code> with <code class="language-plaintext highlighter-rouge">sshProgram</code> defaulting to <code class="language-plaintext highlighter-rouge">"ssh"</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">src/alerts.ts:134</code>: <code class="language-plaintext highlighter-rouge">powershell</code> / <code class="language-plaintext highlighter-rouge">osascript</code> / <code class="language-plaintext highlighter-rouge">notify-send</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">src/route-access.ts:170</code>: <code class="language-plaintext highlighter-rouge">icacls</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">src/dev-gate3.ts:293</code>, <code class="language-plaintext highlighter-rouge">src/proc.ts:18</code>: <code class="language-plaintext highlighter-rouge">tasklist</code>, <code class="language-plaintext highlighter-rouge">ps</code>, <code class="language-plaintext highlighter-rouge">taskkill</code>.</li>
+  <li>Many <code class="language-plaintext highlighter-rouge">spawnSync("git", ...)</code> calls.</li>
+</ul>
+
+<p>These are real <code class="language-plaintext highlighter-rouge">.exe</code> or system binaries on each platform, so a bare name works without the shim layer. The layer matters only for <code class="language-plaintext highlighter-rouge">.cmd</code> / <code class="language-plaintext highlighter-rouge">.bat</code> shims (npm-installed CLIs such as the agent tools), and those already go through <code class="language-plaintext highlighter-rouge">resolveProgram</code> where they are launched.</p>
+
+<h2 id="recommendation">Recommendation</h2>
+
+<p>Close the backlog item as built. Do not build a new layer. If the owner wants the rest, the only worthwhile follow-up is a small change: send the <code class="language-plaintext highlighter-rouge">ssh</code> spawns (<code class="language-plaintext highlighter-rouge">editor-find</code>, <code class="language-plaintext highlighter-rouge">providers</code>, <code class="language-plaintext highlighter-rouge">memory-remote</code>) through <code class="language-plaintext highlighter-rouge">resolveProgram</code> so a shim-installed ssh on Windows also works. Everything else is low value.</p>
+
+<p>Open question for the owner: the backlog item may have listed more than <code class="language-plaintext highlighter-rouge">paths.ts</code> covers. The item text is not in this repo, so a check against the PC’s firstmate backlog is needed to confirm nothing else was in scope.</p>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glossary · FleetCommand</title>
+<meta name="description" content="Every FleetCommand word, defined.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/glossary.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Glossary</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html" aria-current="page">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<!-- Copied from GLOSSARY.md by bun run docs:pages. Change GLOSSARY.md, not this file. -->
+
+<h1 id="glossary">Glossary</h1>
+
+<p>This glossary maps the plain words used in the agent contract and agent-facing documentation to their screen names (the Starfleet tactical terms displayed on the FleetCommand screens).</p>
+
+<p>The chain of command, top to bottom, is Fleet Admiral (the owner), Orchestrator, First Mate, Admiral, Captain, Commander, Fighter; each reports one link up (<code class="language-plaintext highlighter-rouge">fleetctl chain</code>).</p>
+
+<p>Command names (such as <code class="language-plaintext highlighter-rouge">fleetctl spacedock</code>, <code class="language-plaintext highlighter-rouge">fleetctl berth</code>, <code class="language-plaintext highlighter-rouge">fleetctl ship</code>, <code class="language-plaintext highlighter-rouge">fleetctl sector</code>) and internal <code class="language-plaintext highlighter-rouge">.fleet/</code> directory names remain unchanged.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Plain word</th>
+      <th>Screen name</th>
+      <th>Meaning</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>owner</td>
+      <td>Fleet Admiral</td>
+      <td>The human user who owns the fleet and repository, and accepts finished tasks.</td>
+    </tr>
+    <tr>
+      <td>top orchestrator</td>
+      <td>Orchestrator</td>
+      <td>The one agent at the top of the chain of command that the owner talks to; it commands each fleet through that fleet’s First Mate (decision D18).</td>
+    </tr>
+    <tr>
+      <td>supervisor</td>
+      <td>First Mate</td>
+      <td>The orchestrator agent of one fleet (one machine): it directs that fleet’s agents, reviews checked work, answers agent decisions and reports to the Orchestrator. Each fleet has its own.</td>
+    </tr>
+    <tr>
+      <td>epic orchestrator</td>
+      <td>Admiral</td>
+      <td>The agent that holds one Planet: it is given only the epic’s brief and commands that Planet’s Captains.</td>
+    </tr>
+    <tr>
+      <td>sprint orchestrator</td>
+      <td>Captain</td>
+      <td>The agent that holds one Ship: it is given only the Ship’s Tasks and commands their Commanders. Every Ship has one.</td>
+    </tr>
+    <tr>
+      <td>agent</td>
+      <td>Commander</td>
+      <td>The worker agent running in an isolated copy to complete a single task.</td>
+    </tr>
+    <tr>
+      <td>sub agent</td>
+      <td>Fighter</td>
+      <td>A worker its Commander starts for one Target (a single work item).</td>
+    </tr>
+    <tr>
+      <td>machine</td>
+      <td>Sector</td>
+      <td>A host computer running a fleet instance and herdr-core.</td>
+    </tr>
+    <tr>
+      <td>repo</td>
+      <td>Spacedock</td>
+      <td>A git repository commissioned for FleetCommand.</td>
+    </tr>
+    <tr>
+      <td>isolated copy</td>
+      <td>Berth</td>
+      <td>An isolated git worktree where an agent performs its work.</td>
+    </tr>
+    <tr>
+      <td>epic</td>
+      <td>Planet</td>
+      <td>Level 1 of the build plan.</td>
+    </tr>
+    <tr>
+      <td>feature</td>
+      <td>Space Station</td>
+      <td>Level 2 of the build plan.</td>
+    </tr>
+    <tr>
+      <td>sprint</td>
+      <td>Ship</td>
+      <td>Level 3 of the build plan.</td>
+    </tr>
+    <tr>
+      <td>task</td>
+      <td>Task</td>
+      <td>Level 4 of the build plan: a discrete unit of work assigned to an agent.</td>
+    </tr>
+    <tr>
+      <td>work item</td>
+      <td>Target</td>
+      <td>Level 5 of the build plan: an item or checklist step within a task.</td>
+    </tr>
+    <tr>
+      <td>assimilation</td>
+      <td>Assimilation</td>
+      <td>The whole flow of analysis, grilling, spec and tickets for one Desired outcome, held as a Planet in the target project’s plan: Ship 1 holds one Scan per Species, Ship 2 the grilling, spec and tickets, Ship 3 the build, which waits for the owner’s Build (<code class="language-plaintext highlighter-rouge">fleetctl assimilation</code>). With no Desired outcome it stops after the findings. On the Agent map’s REA area it is drawn as a Borg cube.</td>
+    </tr>
+    <tr>
+      <td>bug</td>
+      <td>Bug</td>
+      <td>A fault the owner reports with <code class="language-plaintext highlighter-rouge">fleetctl bug add</code> (or the Bugs view): recorded beside the project’s plan and linked to the fix Task made for it at once in the project’s standing Bugs Ship. It closes when that Task is done.</td>
+    </tr>
+    <tr>
+      <td>program studied</td>
+      <td>Species</td>
+      <td>One program at one path on one Sector that an Assimilation studies (<code class="language-plaintext highlighter-rouge">--species &lt;path&gt;@&lt;sector&gt;</code>). On the Agent map it is drawn as a Borg sphere.</td>
+    </tr>
+    <tr>
+      <td>REA task</td>
+      <td>Scan</td>
+      <td>The REA Task that studies one Species with the REA (Reverse Engineer Anything) tools and writes a findings report, changing nothing (<code class="language-plaintext highlighter-rouge">fleetctl task add --kind rea</code>). An Assimilation’s Scan writes it at <code class="language-plaintext highlighter-rouge">docs/assimilations/&lt;assimilation&gt;/findings-&lt;species&gt;.md</code>.</td>
+    </tr>
+    <tr>
+      <td>grilling round</td>
+      <td>Grilling</td>
+      <td>One round of questions an Assimilation asks the owner before its spec is written: a held decision, answered on the Assimilation’s Grilling tab or the Decisions page.</td>
+    </tr>
+    <tr>
+      <td>cost of failures</td>
+      <td>Dollars wasted</td>
+      <td>The Dashboard tile that sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log (<code class="language-plaintext highlighter-rouge">fleetctl waste</code>); the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code> names the file.</td>
+    </tr>
+  </tbody>
+</table>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

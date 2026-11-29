@@ -1,0 +1,1012 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand Operator Guide · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/operator-guide.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">FleetCommand Operator Guide</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html" aria-current="page">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="fleetcommand-operator-guide">FleetCommand Operator Guide</h1>
+
+<p>How the parts behind these steps work (herdr-core, the FleetView mod, the fleet home, ledger, berths, watcher, the chain of command and two machines over ssh) is in the <a href="manuals/technical/README.md">Technical Manual</a>.</p>
+
+<p>This guide covers installing FleetCommand on Windows and macOS, commissioning a repository, daily operations, commanding another Sector’s fleet, moving shared services (StarFleet Command and Memory Alpha) between Sectors, and recovering from crashes or deleted state. A fresh user account can follow only this guide to reach a dispatched Commander.</p>
+
+<hr />
+
+<h2 id="1-prerequisites-and-install">1. Prerequisites and Install</h2>
+
+<h3 id="requirements">Requirements</h3>
+
+<p>Install these tools on each Sector (machine) that will run a fleet:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Tool</th>
+      <th>Requirement</th>
+      <th>Check</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Git</td>
+      <td>2.20 or newer</td>
+      <td><code class="language-plaintext highlighter-rouge">git --version</code></td>
+    </tr>
+    <tr>
+      <td>Herdr (<code class="language-plaintext highlighter-rouge">herdr-app</code> and <code class="language-plaintext highlighter-rouge">hc</code>)</td>
+      <td>Installed, with <code class="language-plaintext highlighter-rouge">hc</code> on <code class="language-plaintext highlighter-rouge">PATH</code></td>
+      <td><code class="language-plaintext highlighter-rouge">hc --version</code></td>
+    </tr>
+    <tr>
+      <td>Agent harness</td>
+      <td>Claude Code (<code class="language-plaintext highlighter-rouge">claude</code>) or Codex (<code class="language-plaintext highlighter-rouge">codex</code>), signed in</td>
+      <td><code class="language-plaintext highlighter-rouge">claude --version</code> or <code class="language-plaintext highlighter-rouge">codex --version</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl</code></td>
+      <td>Release binary or source checkout with Bun</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl --version</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="install-fleetctl">Install <code class="language-plaintext highlighter-rouge">fleetctl</code></h3>
+
+<p><strong>Option A — Release binary (no Bun or Node required on the target machine):</strong></p>
+
+<ol>
+  <li>Copy the release artifact for your system together with the <code class="language-plaintext highlighter-rouge">layouts/</code>, <code class="language-plaintext highlighter-rouge">mods/</code>, and <code class="language-plaintext highlighter-rouge">themes/</code> folders that sit beside it in <code class="language-plaintext highlighter-rouge">dist/</code>:
+    <ul>
+      <li><strong>Windows x64:</strong> <code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-x64.exe</code> → rename to <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> in a folder on <code class="language-plaintext highlighter-rouge">PATH</code> (for example <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\fleetctl\</code>).</li>
+      <li><strong>macOS arm64:</strong> <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code> → rename to <code class="language-plaintext highlighter-rouge">fleetctl</code> in a folder on <code class="language-plaintext highlighter-rouge">PATH</code> (for example <code class="language-plaintext highlighter-rouge">~/.local/bin/</code>) and mark executable (<code class="language-plaintext highlighter-rouge">chmod +x ~/.local/bin/fleetctl</code>).</li>
+    </ul>
+  </li>
+  <li>Keep <code class="language-plaintext highlighter-rouge">layouts/</code>, <code class="language-plaintext highlighter-rouge">mods/</code>, and <code class="language-plaintext highlighter-rouge">themes/</code> in the same folder as the binary so <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> finds them automatically (or pass <code class="language-plaintext highlighter-rouge">--ui-dir &lt;dir&gt;</code>).</li>
+</ol>
+
+<p><strong>Option B — Build from source (requires Bun):</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>bun <span class="nb">install
+</span>bun run release <span class="o">&amp;&amp;</span> bun run release:verify
+</code></pre></div></div>
+
+<p>To run directly from a source checkout without compiling, substitute <code class="language-plaintext highlighter-rouge">bun run fleetctl</code> wherever this guide writes <code class="language-plaintext highlighter-rouge">fleetctl</code>.</p>
+
+<h3 id="verify-fleetctl-on-path">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code> on <code class="language-plaintext highlighter-rouge">PATH</code></h3>
+
+<p>Confirm <code class="language-plaintext highlighter-rouge">fleetctl</code> resolves to FleetCommand and that no unrelated <code class="language-plaintext highlighter-rouge">fleetctl</code> precedes it on <code class="language-plaintext highlighter-rouge">PATH</code>:</p>
+
+<ul>
+  <li><strong>Windows (PowerShell):</strong>
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">where.exe</span><span class="w"> </span><span class="nx">fleetctl</span><span class="w">
+</span><span class="n">fleetctl</span><span class="w"> </span><span class="nt">--version</span><span class="w">
+</span></code></pre></div>    </div>
+  </li>
+  <li><strong>macOS (zsh):</strong>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>which <span class="nt">-a</span> fleetctl
+fleetctl <span class="nt">--version</span>
+</code></pre></div>    </div>
+  </li>
+</ul>
+
+<h3 id="where-fleetcommand-stores-its-state-fleet-home">Where FleetCommand stores its state (Fleet Home)</h3>
+
+<p>Each Sector is its own fleet (decision D17) with a per-user fleet home:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Platform</th>
+      <th>Default Fleet Home</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Windows</td>
+      <td><code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\FleetCommand</code> (fallback <code class="language-plaintext highlighter-rouge">~/AppData/Local/FleetCommand</code>)</td>
+    </tr>
+    <tr>
+      <td>macOS</td>
+      <td><code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand</code></td>
+    </tr>
+    <tr>
+      <td>Linux</td>
+      <td><code class="language-plaintext highlighter-rouge">${XDG_DATA_HOME:-~/.local/share}/fleetcommand</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Set <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> to override this location on any platform (useful for isolated tests or a clean onboarding check). Confirm the active path at any time with:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fleet home
+</code></pre></div></div>
+
+<h3 id="start-herdr-and-check-herdr-core">Start Herdr and check <code class="language-plaintext highlighter-rouge">herdr-core</code></h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl</code> never starts or stops <code class="language-plaintext highlighter-rouge">herdr-core</code>. Open <code class="language-plaintext highlighter-rouge">herdr-app</code> (which starts <code class="language-plaintext highlighter-rouge">herdr-core</code> automatically) or start the core directly:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>hc server start
+fleetctl hc status
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl hc status</code> prints the running core’s version and exits <code class="language-plaintext highlighter-rouge">0</code>. If no core is running, it exits <code class="language-plaintext highlighter-rouge">1</code> with <code class="language-plaintext highlighter-rouge">core_not_running</code>.</p>
+
+<h3 id="install-the-fleetview-ui-layout-and-mods">Install the FleetView UI layout and mods</h3>
+
+<p>Install the packaged <code class="language-plaintext highlighter-rouge">fleet-view</code> layout, mod, themes (<code class="language-plaintext highlighter-rouge">hyper-view-dark</code>, <code class="language-plaintext highlighter-rouge">hyper-view-light</code>), and keybindings into the Herdr home (<code class="language-plaintext highlighter-rouge">~/.config/herdr-app</code>, overridable via <code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code> or <code class="language-plaintext highlighter-rouge">--home</code>):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nb">install </span>ui
+</code></pre></div></div>
+
+<ul>
+  <li>Running it again upgrades FleetCommand’s own copies: the <code class="language-plaintext highlighter-rouge">fleet-view</code> mod, and every layout and theme still as an earlier <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> left it (recorded in <code class="language-plaintext highlighter-rouge">fleetcommand-ui.json</code> in the Herdr home). Only files whose content changed are written. Anything else under a name the package also uses (for example HyperView’s <code class="language-plaintext highlighter-rouge">hyper-view-dark</code> and <code class="language-plaintext highlighter-rouge">hyper-view-light</code> themes, or a layout you edited) is kept untouched unless you pass <code class="language-plaintext highlighter-rouge">--force</code>, which replaces all of them.</li>
+  <li>Missing keybindings are added to <code class="language-plaintext highlighter-rouge">keys.json</code>; conflicting bindings prompt before replacing (or replace automatically with <code class="language-plaintext highlighter-rouge">--force</code>).</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl install ui</code> automatically runs <code class="language-plaintext highlighter-rouge">herdr-app check</code> on the installed mod and exits non-zero if <code class="language-plaintext highlighter-rouge">herdr-app</code> is missing or the check fails. (Set <code class="language-plaintext highlighter-rouge">HERDR_APP_PATH</code> if <code class="language-plaintext highlighter-rouge">herdr-app</code> is installed in a non-standard path.)</li>
+  <li>Switch the open Herdr window to FleetView with <code class="language-plaintext highlighter-rouge">Ctrl+Shift+L</code> → <code class="language-plaintext highlighter-rouge">fleet-view</code>, or from the command line:</li>
+</ul>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>herdr-app <span class="k">do </span>layout.switch <span class="nt">--name</span> fleet-view
+</code></pre></div></div>
+
+<ul>
+  <li>The <strong>Tasks</strong> page is the top icon of FleetView’s activity bar (a ticked box), or <code class="language-plaintext highlighter-rouge">Ctrl+K</code> → <code class="language-plaintext highlighter-rouge">Tasks</code>. It lists each running agent with its task and state (the same as <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code>; click an agent to open its terminal) and every registered repo’s tasks with their state in plain words (waiting, working, waiting on you, ready for you, accepted, done), the same as <code class="language-plaintext highlighter-rouge">fleetctl task list</code>, and reads them again every few seconds. When it cannot read <code class="language-plaintext highlighter-rouge">fleetctl</code> it says why in plain words (for example that it cannot find <code class="language-plaintext highlighter-rouge">fleetctl</code>) instead of showing an empty list, and shows the tasks again by itself once <code class="language-plaintext highlighter-rouge">fleetctl</code> answers.</li>
+</ul>
+
+<h3 id="upgrade-fleetcommand-one-command">Upgrade FleetCommand (one command)</h3>
+
+<p>To update an installed FleetCommand, the program and the FleetView screens together, from an updated source checkout:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>git pull
+bun run upgrade
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">bun run upgrade</code> builds this system’s release binary into <code class="language-plaintext highlighter-rouge">dist/</code> and runs its <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code>. With a release folder instead of a checkout, run the new binary’s own command from that folder (<code class="language-plaintext highlighter-rouge">.\fleetctl-windows-x64.exe upgrade</code> on Windows, <code class="language-plaintext highlighter-rouge">./fleetctl-macos-arm64 upgrade</code> on macOS).</p>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl upgrade</code>:</p>
+
+<ul>
+  <li>puts the new binary in place of the <code class="language-plaintext highlighter-rouge">fleetctl</code> the screens run and the <code class="language-plaintext highlighter-rouge">fleetctl</code> on <code class="language-plaintext highlighter-rouge">PATH</code> (on Windows the old one is kept beside it as <code class="language-plaintext highlighter-rouge">fleetctl.exe.old</code>, because a running program can be renamed but not overwritten); <code class="language-plaintext highlighter-rouge">--to &lt;path&gt;</code> names the place instead;</li>
+  <li>runs <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> from the package beside the new binary, which upgrades the <code class="language-plaintext highlighter-rouge">fleet-view</code> mod and FleetCommand’s layouts and themes as described above and keeps everything else;</li>
+  <li>on Windows, says whether each folder it put the program in is on the Windows path, and adds it to your user path when it is not, so new PowerShell windows find <code class="language-plaintext highlighter-rouge">fleetctl</code>;</li>
+  <li>points the screens at the installed path (never at the build folder), and checks that the installed program answers <code class="language-plaintext highlighter-rouge">--version</code>.</li>
+</ul>
+
+<p>Herdr reloads a mod when one of its files changes, so the open window picks up the new screens without a restart. A second run reports everything as up to date and writes nothing.</p>
+
+<p>If you are migrating from HyperView and want <code class="language-plaintext highlighter-rouge">hp</code> shims beside <code class="language-plaintext highlighter-rouge">fleetctl</code>, optionally run:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hp <span class="nb">install</span>
+</code></pre></div></div>
+
+<hr />
+
+<h2 id="2-commissioning-a-repository-and-dispatching-your-first-commander">2. Commissioning a Repository and Dispatching Your First Commander</h2>
+
+<p>A <strong>spacedock</strong> is a git repository commissioned for FleetCommand. Every repository needs at least one git commit before commissioning.</p>
+
+<h3 id="step-1-commission-the-repository">Step 1: Commission the repository</h3>
+
+<p>From inside the repository (or pass its path):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl commission
+</code></pre></div></div>
+
+<p>This creates <code class="language-plaintext highlighter-rouge">.fleet/</code> at the repository root (<code class="language-plaintext highlighter-rouge">ops.toml</code>, <code class="language-plaintext highlighter-rouge">ships/</code>, <code class="language-plaintext highlighter-rouge">spacedock/</code>, <code class="language-plaintext highlighter-rouge">ledger/</code>, <code class="language-plaintext highlighter-rouge">palace/</code>), adds <code class="language-plaintext highlighter-rouge">/.fleet/</code> to the repository’s local git exclude file (so <code class="language-plaintext highlighter-rouge">git status --porcelain</code> stays clean), registers the spacedock in the fleet home, and mirrors the charter into the fleet home.</p>
+
+<h3 id="step-2-review-and-validate-the-charter">Step 2: Review and validate the charter</h3>
+
+<p>Check the generated <code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code> (see <code class="language-plaintext highlighter-rouge">examples/ops.toml</code> for all supported keys and defaults):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl charter check
+fleetctl doctor
+fleetctl spacedock <span class="nb">ls</span>
+</code></pre></div></div>
+
+<p>Key settings in <code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code>:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">name</code>, <code class="language-plaintext highlighter-rouge">sector</code>: spacedock name and hosting Sector.</li>
+  <li><code class="language-plaintext highlighter-rouge">[ship]</code>: <code class="language-plaintext highlighter-rouge">default_class</code> (<code class="language-plaintext highlighter-rouge">claude-code</code> or <code class="language-plaintext highlighter-rouge">codex</code>), <code class="language-plaintext highlighter-rouge">default_shell</code>, <code class="language-plaintext highlighter-rouge">big_task_threshold</code> (default <code class="language-plaintext highlighter-rouge">3</code>; kept for older charters: since decision D18 every Ship gets a Captain), <code class="language-plaintext highlighter-rouge">default_budget_usd</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">[merge]</code>: <code class="language-plaintext highlighter-rouge">policy</code> (<code class="language-plaintext highlighter-rouge">fast-forward</code>, <code class="language-plaintext highlighter-rouge">squash</code>, <code class="language-plaintext highlighter-rouge">merge-commit</code>, or <code class="language-plaintext highlighter-rouge">pull-request</code>).</li>
+  <li><code class="language-plaintext highlighter-rouge">[berth]</code>: <code class="language-plaintext highlighter-rouge">location</code> (default <code class="language-plaintext highlighter-rouge">.fleet/spacedock</code>, where Commander git worktrees live).</li>
+  <li><code class="language-plaintext highlighter-rouge">[verify]</code>: <code class="language-plaintext highlighter-rouge">check</code> (optional one-line verification command for pull requests; when set, also the check the merge guard runs on the merged tree).</li>
+  <li><code class="language-plaintext highlighter-rouge">[owner_orders]</code>: <code class="language-plaintext highlighter-rouge">orders</code>, the owner’s standing orders, one line each. <code class="language-plaintext highlighter-rouge">fleetctl hq</code> writes them as the last section of the First Mate’s <code class="language-plaintext highlighter-rouge">AGENTS.md</code>, where they count as the owner’s explicit instructions (they never lift a safety boundary).</li>
+  <li><code class="language-plaintext highlighter-rouge">[routes]</code>: model routes per rank (<code class="language-plaintext highlighter-rouge">first_mate</code>, <code class="language-plaintext highlighter-rouge">captain</code>, <code class="language-plaintext highlighter-rouge">commander</code>, <code class="language-plaintext highlighter-rouge">lieutenant</code>) and <code class="language-plaintext highlighter-rouge">local_down</code> (<code class="language-plaintext highlighter-rouge">fallback</code> or <code class="language-plaintext highlighter-rouge">hold</code>). It may also restate the owner’s fixed provider routes, <code class="language-plaintext highlighter-rouge">omlx = "opencode"</code> (oMLX only through OpenCode, never Codex), <code class="language-plaintext highlighter-rouge">antigravity = "login"</code> and <code class="language-plaintext highlighter-rouge">perplexity = "chrome"</code>; any other value for these is refused, and <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> refuses a class/route pair that breaks them (for example <code class="language-plaintext highlighter-rouge">--class codex --local-server ...</code>).</li>
+</ul>
+
+<h3 id="step-3-initialize-a-plan-and-add-a-task">Step 3: Initialize a plan and add a Task</h3>
+
+<p>The quickest way is one command. It makes the plan if there is none, and a task added without <code class="language-plaintext highlighter-rouge">--parent</code> goes into a default sprint (<code class="language-plaintext highlighter-rouge">Default sprint</code>, under <code class="language-plaintext highlighter-rouge">Default feature</code> and <code class="language-plaintext highlighter-rouge">Default epic</code>), made the first time it is needed; every later task without <code class="language-plaintext highlighter-rouge">--parent</code> lands in the same sprint:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl task add <span class="nt">--title</span> <span class="s2">"Verify workspace"</span>
+</code></pre></div></div>
+
+<p>A task’s parent must be a sprint; <code class="language-plaintext highlighter-rouge">fleetctl plan list --level sprint</code> lists them.</p>
+
+<p>To lay the plan out yourself instead, create an empty plan store and add a Planet (<code class="language-plaintext highlighter-rouge">epic</code>), Space Station (<code class="language-plaintext highlighter-rouge">feature</code>), Ship (<code class="language-plaintext highlighter-rouge">sprint</code>), and Task:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl plan init
+fleetctl plan add <span class="nt">--level</span> epic <span class="nt">--title</span> <span class="s2">"Initial Milestone"</span>
+fleetctl plan add <span class="nt">--level</span> feature <span class="nt">--parent</span> P1 <span class="nt">--title</span> <span class="s2">"Core Setup"</span>
+fleetctl plan add <span class="nt">--level</span> sprint <span class="nt">--parent</span> P1.SS1 <span class="nt">--title</span> <span class="s2">"First Ship"</span>
+fleetctl task add <span class="nt">--parent</span> P1.SS1.SH1 <span class="nt">--title</span> <span class="s2">"Verify workspace"</span> <span class="nt">--desc</span> <span class="s2">"Inspect the repository and confirm tests pass."</span>
+</code></pre></div></div>
+
+<p>(Alternatively, import an existing plan JSON file with <code class="language-plaintext highlighter-rouge">fleetctl plan import &lt;file&gt;</code>, or import projects from an existing firstmate home read-only first with <code class="language-plaintext highlighter-rouge">fleetctl import firstmate &lt;home&gt; --dry-run</code> and then <code class="language-plaintext highlighter-rouge">fleetctl import firstmate &lt;home&gt;</code>.)</p>
+
+<h3 id="step-4-launch-the-ship-and-dispatch-a-commander">Step 4: Launch the Ship and dispatch a Commander</h3>
+
+<p>Launch the Ship (creates integration branch <code class="language-plaintext highlighter-rouge">fleet/ship/sprint-P1.SS1.SH1</code> without touching your checked-out working tree):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl ship launch P1.SS1.SH1
+</code></pre></div></div>
+
+<p>Dispatch a Commander for the Task:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl dispatch P1.SS1.SH1.T1
+</code></pre></div></div>
+
+<p>Useful dispatch options:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">--kind build|scout</code>: <code class="language-plaintext highlighter-rouge">build</code> (default) changes code; <code class="language-plaintext highlighter-rouge">scout</code> produces findings only.</li>
+  <li><code class="language-plaintext highlighter-rouge">--class claude-code|codex</code>: override the charter’s <code class="language-plaintext highlighter-rouge">ship.default_class</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">--model &lt;id&gt;</code>: pick a specific model.</li>
+  <li><code class="language-plaintext highlighter-rouge">--no-window</code>: skip renaming the Herdr space/tab (for headless runs).</li>
+</ul>
+
+<p>Confirm the Commander is running in its isolated berth (<code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-P1.SS1.SH1.T1</code>) and that the main checkout (the Planetary Surface) is untouched:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl agent <span class="nb">ls
+</span>fleetctl berth <span class="nb">ls
+</span>git status <span class="nt">--porcelain</span>
+</code></pre></div></div>
+
+<hr />
+
+<h2 id="3-daily-use">3. Daily Use</h2>
+
+<h3 id="starting-headquarters-first-mate-and-watcher">Starting headquarters (First Mate and watcher)</h3>
+
+<p>Launch or focus the First Mate terminal (started in its own folder in the fleet home, with the supervisor contract loaded) and make sure the background watcher is running:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hq
+</code></pre></div></div>
+
+<p>You can also manage the watcher directly:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl watch <span class="nt">--background</span>
+fleetctl watch status
+fleetctl watch stop
+</code></pre></div></div>
+
+<p>The watcher follows herdr-core events and every registered spacedock’s ledger, delivers wakes to the First Mate only on actionable reports (<code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">done</code>, <code class="language-plaintext highlighter-rouge">failed</code>), runs Vice Admiral health checks, raises OS alerts for blocked work (disable with <code class="language-plaintext highlighter-rouge">FLEETCTL_NO_ALERTS=1</code>), and runs supervisor checks even when the Herdr window is closed. Every 5 minutes it also pushes each local <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from <code class="language-plaintext highlighter-rouge">origin</code>, and tells an agent whose berth has held uncommitted changes for over 30 minutes to commit (never lose work).</p>
+
+<p>The First Mate decides and acts on everything that is not destructive, irreversible, security-sensitive, a credential or spending money, and says what it decided in its next report. It asks you a held decision once and never restates it; <code class="language-plaintext highlighter-rouge">fleetctl status</code> keeps it in view.</p>
+
+<h3 id="checking-bearings-and-fleet-status">Checking bearings and fleet status</h3>
+
+<p>Every <code class="language-plaintext highlighter-rouge">fleetctl report</code> rewrites <code class="language-plaintext highlighter-rouge">.fleet/status.md</code> in its repo with the same digest <code class="language-plaintext highlighter-rouge">fleetctl status</code> prints, so where things stand can be read in one file without asking.</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl status              <span class="c"># where every task is: last report, open decisions, last order, decided, finished</span>
+fleetctl status <span class="nt">--task</span> &lt;<span class="nb">id</span><span class="o">&gt;</span>  <span class="c"># one task's reports and orders in order</span>
+fleetctl bearings            <span class="c"># open decisions, held Ships, and work across spacedocks</span>
+fleetctl board               <span class="c"># tactical board: Planets, Space Stations, Ships, velocity, Targets</span>
+fleetctl topology            <span class="c"># every reachable fleet with its First Mate, spacedocks, Ships, and agents</span>
+fleetctl chain <span class="o">[</span>&lt;item&gt;]      <span class="c"># the chain of command, or who commands an item at each rank and what it is given</span>
+fleetctl ship <span class="nb">ls</span>             <span class="c"># launched Ships, commanding officers, and hold state</span>
+fleetctl agent <span class="nb">ls</span>            <span class="c"># live Commander/Captain/Fighter terminals</span>
+fleetctl plan health         <span class="c"># Vice Admiral readiness, gate status, and drift</span>
+fleetctl report daily        <span class="c"># daily summary of tasks, reports, ledger, and usage</span>
+fleetctl spend <span class="nt">--by</span> ship     <span class="c"># StarFleet Command spend grouped by spacedock, ship, rank, or task</span>
+fleetctl waste               <span class="c"># what failures cost: the failure log's Est. cost lines summed (the Dashboard's Dollars wasted tile)</span>
+fleetctl <span class="nb">wait</span> <span class="nt">--sector</span> all   <span class="c"># wait until a report, a task state or an unmerged branch changes on either machine</span>
+</code></pre></div></div>
+
+<p>FleetView’s Dashboard shows the same at a glance. On its Activity chart, click a project’s name to see that project alone on its own scale; click it again or <strong>All projects</strong> to return. The Dollars wasted tile opens the list of failures; the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code> names the log (on Windows it defaults to <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>; on a Mac it has no default).</p>
+
+<h3 id="assimilations-and-bugs">Assimilations and bugs</h3>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl assimilation new <span class="nt">--species</span> &lt;path&gt;@&lt;sector&gt; <span class="o">[</span><span class="nt">--species</span> ...] <span class="nt">--understand</span> <span class="s2">"&lt;text&gt;"</span> <span class="o">[</span><span class="nt">--outcome</span> <span class="s2">"&lt;text&gt;"</span><span class="o">]</span> <span class="nt">--project</span> &lt;name&gt;
+fleetctl assimilation list                         <span class="c"># every Assimilation and its stage</span>
+fleetctl assimilation show &lt;<span class="nb">id</span><span class="o">&gt;</span>                    <span class="c"># Species, Scans, grilling rounds, spec, tickets</span>
+fleetctl assimilation scan-choice &lt;<span class="nb">id</span><span class="o">&gt;</span> &lt;species&gt; <span class="k">continue</span>|retry|drop <span class="o">[</span><span class="nt">--model</span> &lt;m&gt;]
+fleetctl assimilation build &lt;<span class="nb">id</span><span class="o">&gt;</span>                   <span class="c"># start the build Ship: only on your word</span>
+fleetctl assimilation stop &lt;<span class="nb">id</span><span class="o">&gt;</span>
+
+fleetctl bug add <span class="nt">--project</span> &lt;name&gt; <span class="nt">--title</span> <span class="s2">"&lt;text&gt;"</span> <span class="nt">--happens</span> <span class="s2">"&lt;text&gt;"</span> <span class="nt">--should</span> <span class="s2">"&lt;text&gt;"</span> <span class="o">[</span><span class="nt">--steps</span> <span class="s2">"&lt;text&gt;"</span><span class="o">]</span> <span class="o">[</span><span class="nt">--severity</span> critical|high|normal|low]
+fleetctl bug list <span class="o">[</span><span class="nt">--project</span> &lt;name&gt;] <span class="o">[</span><span class="nt">--state</span> open|fixing|closed]
+fleetctl bug show &lt;<span class="nb">id</span><span class="o">&gt;</span> <span class="o">[</span><span class="nt">--project</span> &lt;name&gt;]
+</code></pre></div></div>
+
+<p>An Assimilation is a Planet in the project’s plan: one Scan (a REA Task writing <code class="language-plaintext highlighter-rouge">docs/assimilations/&lt;id&gt;/findings-&lt;species&gt;.md</code>) per Species, then the grilling rounds (held decisions, also on the Decisions page), the spec and the tickets, then a build Ship that waits for <code class="language-plaintext highlighter-rouge">assimilation build</code>. Leave out <code class="language-plaintext highlighter-rouge">--outcome</code> to stop after the findings. A bug becomes a fix Task in the project’s standing Bugs Ship at once and closes when that Task is done. FleetView has an Assimilations page (green cube) and a Bugs page (small craft) on the activity bar; on the Agent map’s REA area each Assimilation is a Borg cube and each Species a Borg sphere.</p>
+
+<h3 id="steering-commanders-decisions-captains-and-fighters">Steering Commanders, decisions, Captains, and Fighters</h3>
+
+<ul>
+  <li><strong>Steer a Commander</strong> (writes a numbered file under <code class="language-plaintext highlighter-rouge">.fleet/ledger/inbox/&lt;task&gt;/</code> that survives restarts, then types the message into the running Commander’s terminal):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl inbox send &lt;task-id&gt; <span class="s2">"Keep scope to src/auth.ts only."</span>
+fleetctl inbox list &lt;task-id&gt;
+fleetctl inbox ack &lt;task-id&gt; 1
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Watch live core events</strong> (read-only):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl events <span class="nt">--timeout</span> 10
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Commander status reports</strong> (run by the Commander from its berth):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl report working <span class="s2">"Running unit tests"</span>
+fleetctl report blocked <span class="s2">"Need API schema choice"</span> <span class="nt">--key</span> schema-choice
+fleetctl report resolved <span class="s2">"Using v2 schema"</span> <span class="nt">--key</span> schema-choice
+fleetctl report <span class="k">done</span> <span class="s2">"Implemented and verified"</span>
+</code></pre></div>    </div>
+    <p>Dispatch shows the task <code class="language-plaintext highlighter-rouge">doing</code> in the plan. <code class="language-plaintext highlighter-rouge">report done</code> from the berth shows it <code class="language-plaintext highlighter-rouge">ready for you</code> in <code class="language-plaintext highlighter-rouge">fleetctl task list</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> (the plan status <code class="language-plaintext highlighter-rouge">review</code>); it never sets the task done, which needs <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>.</p>
+  </li>
+  <li><strong>Hold and answer decisions for the Fleet Admiral:</strong>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hold &lt;task-id&gt; <span class="nt">--prompt</span> <span class="s2">"Choose storage format?"</span> <span class="nt">--option</span> <span class="s2">"TOML"</span> <span class="nt">--reason</span> <span class="s2">"Matches ops.toml"</span> <span class="nt">--option</span> <span class="s2">"JSON"</span> <span class="nt">--reason</span> <span class="s2">"Easier to parse"</span> <span class="nt">--recommend</span> 1
+fleetctl hold list
+fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span class="nt">--words</span> <span class="s2">"Use TOML"</span>
+fleetctl hold defer &lt;hold-id&gt; <span class="nt">--until</span> 2026-12-01
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Captains (one for each Ship, decision D18):</strong> every Ship is commanded by a Captain, given only its Tasks, which reports to its Planet’s Admiral (<code class="language-plaintext highlighter-rouge">--to admiral</code>):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl captain start &lt;sprint-id&gt;
+fleetctl captain send &lt;sprint-id&gt; <span class="s2">"Prioritize T1 before T2"</span>
+fleetctl captain send &lt;sprint-id&gt; <span class="s2">"T1 is done"</span> <span class="nt">--to</span> admiral   <span class="c"># the Captain's report</span>
+fleetctl captain stop &lt;sprint-id&gt;
+</code></pre></div>    </div>
+  </li>
+  <li><strong>The Orchestrator (one, at the top, decision D18):</strong> the agent you talk to; it commands each fleet through that fleet’s First Mate. It starts on the machine you run this on, in <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/orchestrator/</code>, and is refused while another machine runs one:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl orchestrator start
+fleetctl orchestrator status                       <span class="c"># where it runs, and every fleet's First Mate</span>
+fleetctl orchestrator order &lt;fleet|local&gt; <span class="s2">"Land P1 before P2"</span>   <span class="c"># to that fleet's First Mate</span>
+fleetctl orchestrator report <span class="s2">"P1 landed"</span>           <span class="c"># a First Mate's line up to it</span>
+fleetctl orchestrator stop
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Admirals (one for each Planet, decision D18):</strong> an Admiral holds one Planet and is given only the epic’s brief (its Space Stations and Ships by title and status, no Task detail). It orders its Ships’ Captains and reports to the First Mate. Its terminal is <code class="language-plaintext highlighter-rouge">adm-&lt;planet&gt;</code>, listed under its spacedock in <code class="language-plaintext highlighter-rouge">fleetctl topology</code>:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl admiral brief &lt;planet-id&gt;                 <span class="c"># print the brief it would be given</span>
+fleetctl admiral start &lt;planet-id&gt;
+fleetctl admiral send &lt;planet-id&gt; <span class="s2">"Fly SH2 before SH3"</span>            <span class="c"># to the Admiral</span>
+fleetctl admiral send &lt;planet-id&gt; <span class="s2">"SH2 is done"</span> <span class="nt">--to</span> first-mate   <span class="c"># the Admiral's report</span>
+fleetctl admiral ack &lt;planet-id&gt; 1
+fleetctl admiral stop &lt;planet-id&gt;
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Fighters (Lieutenants):</strong> a Commander can launch a child Fighter on a Target (<code class="language-plaintext highlighter-rouge">item</code>) with advisory file reservations:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fighter launch <span class="nt">--target</span> &lt;target-id&gt;
+fleetctl fighter <span class="nb">ls
+</span>fleetctl fighter reservations
+fleetctl fighter accept <span class="nt">--target</span> &lt;target-id&gt;
+</code></pre></div>    </div>
+  </li>
+</ul>
+
+<h3 id="landing-work-and-tearing-down-berths">Landing work and tearing down berths</h3>
+
+<p>To look at an agent’s work before it lands, run <code class="language-plaintext highlighter-rouge">fleetctl berth diff &lt;task&gt;</code>: it prints the task branch’s commits and its changes against main (uncommitted work too), and changes nothing. A task with no work yet says <code class="language-plaintext highlighter-rouge">Nothing to review</code>; a task with no branch says so. <code class="language-plaintext highlighter-rouge">--json</code> gives the data the review screen reads.</p>
+
+<p>The First Mate accepts and merges a Commander’s task itself once its check passes (<code class="language-plaintext highlighter-rouge">fleetctl task accept</code>, then <code class="language-plaintext highlighter-rouge">fleetctl ship merge</code>); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.</p>
+
+<p>Commanders commit at each working step, and every <code class="language-plaintext highlighter-rouge">fleetctl report</code> from a berth pushes its <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch to <code class="language-plaintext highlighter-rouge">origin</code> (a failed push is a warning; the report still lands).</p>
+
+<p><strong>The merge guard.</strong> <code class="language-plaintext highlighter-rouge">fleetctl ship merge</code> and <code class="language-plaintext highlighter-rouge">fleetctl berth merge</code> refuse, moving nothing, a branch that changes <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> or <code class="language-plaintext highlighter-rouge">package.json</code> scripts its Task does not name, and a branch whose merged tree fails the repository’s check (<code class="language-plaintext highlighter-rouge">[verify] check</code>, else the <code class="language-plaintext highlighter-rouge">check</code> script), run in <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>. A refusal prints <code class="language-plaintext highlighter-rouge">nothing was merged</code> with the file or the failing step and its last 30 lines. <code class="language-plaintext highlighter-rouge">--skip-check "&lt;the owner's words&gt;"</code> skips both, only on your explicit word; the words are kept on the merge record.</p>
+
+<p><strong>Local Ship landing:</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl ship merge &lt;task-id&gt;                      <span class="c"># merge Commander branch into Ship branch (no checkout); into the default branch when the Ship is not launched, once you or the First Mate has accepted it (fleetctl task accept)</span>
+fleetctl ship signoff &lt;sprint-id&gt; <span class="s2">"Approved to land"</span>
+fleetctl ship land &lt;sprint-id&gt;                     <span class="c"># fast-forward lands Ship branch onto default branch</span>
+</code></pre></div></div>
+
+<p><strong>Pull-request workflow (GitHub via <code class="language-plaintext highlighter-rouge">gh</code>, local verification on both Sectors):</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nb">pr </span>create <span class="nt">--ship</span> &lt;sprint-id&gt;              <span class="c"># or --task &lt;task-id&gt;</span>
+fleetctl <span class="nb">pr </span>verify <span class="nt">--ship</span> &lt;sprint-id&gt;
+fleetctl <span class="nb">pr </span>list
+fleetctl <span class="nb">pr </span>approve <span class="nt">--ship</span> &lt;sprint-id&gt;
+fleetctl <span class="nb">pr </span>merge <span class="nt">--ship</span> &lt;sprint-id&gt;
+</code></pre></div></div>
+
+<p><strong>Tear down a finished Commander:</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl teardown &lt;task-id&gt;
+</code></pre></div></div>
+
+<p>Teardown saves the Commander’s report to <code class="language-plaintext highlighter-rouge">.fleet/reports/&lt;task&gt;.json</code>, files it to Memory Alpha if configured, closes the terminal, removes the worktree berth, and keeps the <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch. It refuses if there are uncommitted changes, unmerged commits, or no <code class="language-plaintext highlighter-rouge">done</code> report; pass <code class="language-plaintext highlighter-rouge">--force</code> only when explicitly discarding work.</p>
+
+<h3 id="secrets-without-command-line-exposure">Secrets without command-line exposure</h3>
+
+<p>Secrets live in the OS secret store (Windows Credential Manager / macOS Keychain); the fleet home stores metadata only:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl secret <span class="nb">set </span>github-token -          <span class="c"># reads value from stdin</span>
+fleetctl secret list
+fleetctl run <span class="nt">--secret</span> github-token<span class="o">=</span>GH_TOKEN <span class="nt">--</span> gh api user
+fleetctl git <span class="nt">--secret</span> github-token <span class="nt">--</span> fetch origin
+</code></pre></div></div>
+
+<h3 id="model-routing-starfleet-command-and-memory-alpha-quick-reference">Model routing (StarFleet Command) and Memory Alpha (quick reference)</h3>
+
+<ul>
+  <li><strong>StarFleet Command (OmniRoute):</strong>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl route detect
+fleetctl route harden
+fleetctl route start
+fleetctl route use own                     <span class="c"># or: fleetctl route use &lt;sector&gt;</span>
+fleetctl route <span class="nb">sync
+</span>fleetctl route shield
+fleetctl route status
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Memory Alpha (MemPalace):</strong>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl memory designate &lt;sector&gt;
+fleetctl memory adopt
+fleetctl memory hub start
+fleetctl memory status
+fleetctl memory sitrep
+fleetctl memory search &lt;star-sector&gt; <span class="s2">"&lt;phrase&gt;"</span>
+</code></pre></div>    </div>
+  </li>
+</ul>
+
+<h3 id="authorising-fleetcommand-to-read-usage">Authorising FleetCommand to read usage</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl spend</code>, the Spend page, and <code class="language-plaintext highlighter-rouge">fleetctl route status</code> read StarFleet Command’s usage record through its management API, with the secret <code class="language-plaintext highlighter-rouge">starfleet-admin</code> as the bearer token. Until that secret is set, the service answers 401 and the read is refused:</p>
+
+<ol>
+  <li>Create an API key in StarFleet Command’s dashboard with access to the usage record.</li>
+  <li>Save it in the fleet’s secret store (the key is read from standard input, never typed on a command line):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl secret <span class="nb">set </span>starfleet-admin -
+</code></pre></div>    </div>
+  </li>
+  <li>Verify with <code class="language-plaintext highlighter-rouge">fleetctl route status</code>: it reports <code class="language-plaintext highlighter-rouge">usage: readable with the admin key</code> once the key answers. Until then it, <code class="language-plaintext highlighter-rouge">fleetctl spend</code>, and the Spend page all say FleetCommand is not authorised to read usage, with this command to fix it.</li>
+</ol>
+
+<hr />
+
+<h2 id="4-commanding-another-fleet">4. Commanding Another Fleet</h2>
+
+<p>Each Sector (machine) runs its own independent fleet—with its own fleet home, spacedocks, ledger, watcher, and First Mate—so it keeps working while other Sectors are offline.</p>
+
+<h3 id="step-1-connect-sectors-in-herdr-core">Step 1: Connect Sectors in <code class="language-plaintext highlighter-rouge">herdr-core</code></h3>
+
+<p>Import SSH hosts from <code class="language-plaintext highlighter-rouge">~/.ssh/config</code> into <code class="language-plaintext highlighter-rouge">herdr-core</code> (preview first with <code class="language-plaintext highlighter-rouge">--dry-run</code>):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sector import <span class="nt">--dry-run</span>
+fleetctl sector import
+fleetctl sector <span class="nb">ls</span>
+</code></pre></div></div>
+
+<p>(Or add a machine directly with <code class="language-plaintext highlighter-rouge">hc machine add</code>.)</p>
+
+<h3 id="step-2-list-reachable-fleets">Step 2: List reachable fleets</h3>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fleet <span class="nb">ls</span>
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> shows <code class="language-plaintext highlighter-rouge">local</code> plus every connected Sector whose own <code class="language-plaintext highlighter-rouge">fleetctl --version</code> answers. A Sector with a mismatched <code class="language-plaintext highlighter-rouge">fleetctl</code> version is listed as incompatible and is never commanded until both Sectors run the same version.</p>
+
+<h3 id="step-3-run-any-command-in-another-fleet">Step 3: Run any command in another fleet</h3>
+
+<p>Prefix any <code class="language-plaintext highlighter-rouge">fleetctl</code> command with <code class="language-plaintext highlighter-rouge">--fleet &lt;sector&gt;</code> (and <code class="language-plaintext highlighter-rouge">--fleet-cwd &lt;path&gt;</code> when the command needs a remote repository directory):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--fleet</span> windows spacedock <span class="nb">ls
+</span>fleetctl <span class="nt">--fleet</span> windows bearings
+fleetctl <span class="nt">--fleet</span> windows agent <span class="nb">ls
+</span>fleetctl <span class="nt">--fleet</span> windows watch status
+fleetctl <span class="nt">--fleet</span> windows <span class="nt">--fleet-cwd</span> &lt;remote-repo&gt; ship launch P1.SS1.SH1
+fleetctl <span class="nt">--fleet</span> windows <span class="nt">--fleet-cwd</span> &lt;remote-repo&gt; dispatch P1.SS1.SH1.T1
+fleetctl <span class="nt">--fleet</span> windows hq
+</code></pre></div></div>
+
+<p>The command runs on the target Sector’s own <code class="language-plaintext highlighter-rouge">fleetctl</code> over <code class="language-plaintext highlighter-rouge">herdr-core</code>’s <code class="language-plaintext highlighter-rouge">machine.exec</code>, returning its exact stdout, stderr, and exit code.</p>
+
+<p>To inspect every fleet in one tree (or view them in FleetView’s sidebar and Fleet topology panel):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl topology
+</code></pre></div></div>
+
+<p>Each fleet’s tree starts with its own First Mate (decision D18), so when both machines run one, both are listed, one under each fleet; a fleet with none running says <code class="language-plaintext highlighter-rouge">first mate: none running</code>.</p>
+
+<p>To run an arbitrary non-<code class="language-plaintext highlighter-rouge">fleetctl</code> command on a Sector without opening a terminal:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nb">exec</span> <span class="nt">--on</span> &lt;sector&gt; <span class="nt">--</span> git <span class="nt">--version</span>
+</code></pre></div></div>
+
+<h3 id="step-4-wait-on-both-machines-and-keep-main-in-line">Step 4: Wait on both machines and keep <code class="language-plaintext highlighter-rouge">main</code> in line</h3>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nb">wait</span> <span class="nt">--sector</span> all <span class="nt">--timeout</span> 1800   <span class="c"># returns at the first change on either machine (exit 124 on timeout)</span>
+fleetctl <span class="nb">sync</span>                               <span class="c"># from the repo, main checked out and clean</span>
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl sync</code> fetches the other machine’s <code class="language-plaintext highlighter-rouge">main</code> over ssh (through the Sector’s ssh config <code class="language-plaintext highlighter-rouge">Host</code>, batch mode) and origin’s, fast-forwards this <code class="language-plaintext highlighter-rouge">main</code> to whichever holds the other two, pushes origin, fast-forwards the other machine’s <code class="language-plaintext highlighter-rouge">main</code>, then runs <code class="language-plaintext highlighter-rouge">bun run upgrade</code> here and there. If the three have moved apart it stops before changing anything and names the pair; a failing step stops it with what was and was not done. <code class="language-plaintext highlighter-rouge">--on &lt;machine&gt;</code> picks the machine, <code class="language-plaintext highlighter-rouge">--no-upgrade</code> skips the upgrade.</p>
+
+<hr />
+
+<h2 id="5-moving-starfleet-command-or-memory-alpha-to-another-sector">5. Moving StarFleet Command or Memory Alpha to Another Sector</h2>
+
+<h3 id="moving-starfleet-command-with-fleetctl-migrate">Moving StarFleet Command with <code class="language-plaintext highlighter-rouge">fleetctl migrate</code></h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl migrate starfleet-command --to &lt;sector&gt;</code> moves OmniRoute from its current Sector to <code class="language-plaintext highlighter-rouge">&lt;sector&gt;</code> with checksum and SQLite row-count verification, keeping the old copy stopped and intact until you confirm.</p>
+
+<p><strong>Prerequisites:</strong></p>
+
+<ul>
+  <li>Destination Sector is connected in <code class="language-plaintext highlighter-rouge">herdr-core</code> with the same <code class="language-plaintext highlighter-rouge">fleetctl</code> version.</li>
+  <li><code class="language-plaintext highlighter-rouge">omniroute</code> is installed on the destination at the same or newer version (<code class="language-plaintext highlighter-rouge">omniroute --version</code>).</li>
+  <li>Destination disk has at least the source data folder size + 10% + 16 MiB free.</li>
+  <li>Source has all four access checks turned on (<code class="language-plaintext highlighter-rouge">fleetctl route harden</code>) and <code class="language-plaintext highlighter-rouge">API_KEY_SECRET</code> present.</li>
+</ul>
+
+<p><strong>Step 1: Dry run</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl migrate starfleet-command <span class="nt">--to</span> &lt;sector&gt; <span class="nt">--dry-run</span>
+</code></pre></div></div>
+
+<p>Inspect every planned step and resolve any reported blockers. <code class="language-plaintext highlighter-rouge">--dry-run</code> changes nothing and exits <code class="language-plaintext highlighter-rouge">1</code> if the move would be refused.</p>
+
+<p><strong>Step 2: Run the move</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl migrate starfleet-command <span class="nt">--to</span> &lt;sector&gt;
+</code></pre></div></div>
+
+<p>In order, <code class="language-plaintext highlighter-rouge">fleetctl migrate</code> will:</p>
+<ol>
+  <li>Hold active Ships on every fleet using the service (<code class="language-plaintext highlighter-rouge">ship.held</code>).</li>
+  <li>Stop StarFleet Command on the source Sector.</li>
+  <li>Stream its data folder (<code class="language-plaintext highlighter-rouge">~/.omniroute</code> or <code class="language-plaintext highlighter-rouge">DATA_DIR</code>) in 512 KiB chunks into a staging directory on the destination.</li>
+  <li>Transfer <code class="language-plaintext highlighter-rouge">API_KEY_SECRET</code> (and <code class="language-plaintext highlighter-rouge">STORAGE_ENCRYPTION_KEY</code> when set) via stdin/stdout into the destination’s OS secret store and <code class="language-plaintext highlighter-rouge">.env</code>.</li>
+  <li>Compare every file’s SHA-256, an overall manifest checksum, and the row count of every table in every SQLite database (rolling back automatically if anything differs).</li>
+  <li>Promote the staged folder (moving any pre-existing folder aside to <code class="language-plaintext highlighter-rouge">&lt;data&gt;.pre-migrate-&lt;timestamp&gt;</code>).</li>
+  <li>Start StarFleet Command on the destination with access checks verified on.</li>
+  <li>Update <code class="language-plaintext highlighter-rouge">starfleet_command_sector</code> (and SSH tunnel transport for remote fleets) on every reachable fleet and name any unreachable fleet that must be switched once back online.</li>
+  <li>Resume the held Ships.</li>
+</ol>
+
+<p><strong>Step 3: Verify</strong></p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl route status
+fleetctl <span class="nt">--fleet</span> &lt;other-sector&gt; route status
+</code></pre></div></div>
+
+<p><strong>Step 4: Undo or finalize</strong></p>
+
+<ul>
+  <li>To <strong>roll back</strong> to the source Sector (stops the new copy, restarts the source, restores each fleet’s previous settings, resumes Ships):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl migrate <span class="nt">--undo</span>
+</code></pre></div>    </div>
+  </li>
+  <li>Once satisfied, <strong>remove the old source data folder</strong> (asks for confirmation unless <code class="language-plaintext highlighter-rouge">--yes</code> is passed; <code class="language-plaintext highlighter-rouge">--undo</code> is no longer available afterwards):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl migrate <span class="nt">--finish</span>
+</code></pre></div>    </div>
+  </li>
+</ul>
+
+<p><strong>Cloning instead of moving (one StarFleet Command per Sector):</strong></p>
+
+<p>To set up a second independent StarFleet Command on <code class="language-plaintext highlighter-rouge">&lt;sector&gt;</code> while keeping the source running for its own fleet:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl migrate starfleet-command <span class="nt">--copy</span> <span class="nt">--to</span> &lt;sector&gt;
+</code></pre></div></div>
+
+<h3 id="moving-memory-alpha-to-another-sector">Moving Memory Alpha to another Sector</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl migrate</code> currently automates <code class="language-plaintext highlighter-rouge">starfleet-command</code> only. To move Memory Alpha (MemPalace) safely to <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code> with zero data loss and single-writer guarantees, use the built-in <code class="language-plaintext highlighter-rouge">fleetctl memory</code> backup and designation commands:</p>
+
+<ol>
+  <li><strong>Back up the archive from the current hosting Sector (<code class="language-plaintext highlighter-rouge">&lt;src-sector&gt;</code>) to <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code></strong> (this pauses the hub, transfers changed files in chunks with SHA-256 verification into <code class="language-plaintext highlighter-rouge">&lt;dest-fleet-home&gt;/memory-alpha-backup/data/</code>, and restarts the hub):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--fleet</span> &lt;src-sector&gt; memory backup <span class="nt">--to</span> &lt;dest-sector&gt;
+fleetctl <span class="nt">--fleet</span> &lt;src-sector&gt; memory backup status
+</code></pre></div>    </div>
+    <p>(Run <code class="language-plaintext highlighter-rouge">fleetctl memory backup --to &lt;dest-sector&gt;</code> directly if you are already on <code class="language-plaintext highlighter-rouge">&lt;src-sector&gt;</code>.)</p>
+  </li>
+  <li><strong>Place the verified backup into MemPalace’s archive path on <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code></strong> (for example <code class="language-plaintext highlighter-rouge">~/.mempalace/palace</code> or the directory named by <code class="language-plaintext highlighter-rouge">MEMPALACE_PALACE_PATH</code>) and store the shared hub bearer token on <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code> via stdin:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--fleet</span> &lt;dest-sector&gt; secret <span class="nb">set </span>memory-alpha-token -
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Stop the old hub and release the writer lock on <code class="language-plaintext highlighter-rouge">&lt;src-sector&gt;</code></strong> so two hubs never write to separate archives:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--fleet</span> &lt;src-sector&gt; memory writer release
+</code></pre></div>    </div>
+    <p>Close the old <code class="language-plaintext highlighter-rouge">mempalace</code> hub terminal in <code class="language-plaintext highlighter-rouge">&lt;src-sector&gt;</code> (<code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;src-sector&gt; agent ls</code> / <code class="language-plaintext highlighter-rouge">hc kill</code> on the hub terminal).</p>
+  </li>
+  <li><strong>Designate <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code> on every fleet:</strong>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl memory designate &lt;dest-sector&gt;
+fleetctl <span class="nt">--fleet</span> &lt;other-sector&gt; memory designate &lt;dest-sector&gt;
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Adopt the archive and start the one hub on <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code>:</strong>
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--fleet</span> &lt;dest-sector&gt; memory adopt <span class="nt">--archive</span> &lt;dest-archive-path&gt;
+fleetctl <span class="nt">--fleet</span> &lt;dest-sector&gt; memory hub start
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Verify connectivity and flush any entries queued during the cutover</strong> on every fleet:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl memory route
+fleetctl memory status
+fleetctl memory sitrep
+fleetctl memory flush
+</code></pre></div>    </div>
+  </li>
+  <li><strong>Keep the old archive as a fallback</strong> until confirmed healthy, and schedule reverse backups from <code class="language-plaintext highlighter-rouge">&lt;dest-sector&gt;</code> back to <code class="language-plaintext highlighter-rouge">&lt;src-sector&gt;</code>:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--fleet</span> &lt;dest-sector&gt; memory backup schedule 12
+</code></pre></div>    </div>
+  </li>
+</ol>
+
+<hr />
+
+<h2 id="6-recovery">6. Recovery</h2>
+
+<h3 id="after-a-herdr-core-restart-or-machine-reboot">After a <code class="language-plaintext highlighter-rouge">herdr-core</code> restart or machine reboot</h3>
+
+<p>A core restart preserves terminal records and labels, but running programs stop (terminals return as <code class="language-plaintext highlighter-rouge">finished</code> with reason <code class="language-plaintext highlighter-rouge">server_stop</code>).</p>
+
+<ol>
+  <li>Start <code class="language-plaintext highlighter-rouge">herdr-core</code> again (<code class="language-plaintext highlighter-rouge">herdr-app</code> or <code class="language-plaintext highlighter-rouge">hc server start</code>) and confirm with <code class="language-plaintext highlighter-rouge">fleetctl hc status</code>.</li>
+  <li>In each commissioned spacedock, rebuild the map of Tasks to terminals and berths:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl recover
+</code></pre></div>    </div>
+    <p><code class="language-plaintext highlighter-rouge">recover</code> names every Task as <code class="language-plaintext highlighter-rouge">running</code>, <code class="language-plaintext highlighter-rouge">stopped responding</code> (dispatched, never torn down, no live terminal), or <code class="language-plaintext highlighter-rouge">left over</code>, shows the last report, and prints the exact next commands. A task with commits not yet on the default branch is advised to be reviewed (<code class="language-plaintext highlighter-rouge">git log</code>), accepted (<code class="language-plaintext highlighter-rouge">fleetctl task accept &lt;task&gt; &lt;your words&gt;</code>) and merged (<code class="language-plaintext highlighter-rouge">fleetctl ship merge &lt;task&gt;</code>) before <code class="language-plaintext highlighter-rouge">fleetctl teardown</code>; cleanup alone is advised only when nothing would be lost, and uncommitted changes are never advised away. <code class="language-plaintext highlighter-rouge">--json</code> lists the same commands, in order, under <code class="language-plaintext highlighter-rouge">commands</code>.</p>
+  </li>
+  <li>For each <code class="language-plaintext highlighter-rouge">lost</code> Commander, clear the finished terminal and berth (its branch <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> and commits stay), then dispatch it again to resume on that branch:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl teardown &lt;task-id&gt; <span class="nt">--force</span>
+fleetctl dispatch &lt;task-id&gt;
+</code></pre></div>    </div>
+    <p>(Omit <code class="language-plaintext highlighter-rouge">--force</code> if the Commander had already committed, merged, and reported <code class="language-plaintext highlighter-rouge">done</code>.)</p>
+  </li>
+  <li>Restart the First Mate and background watcher:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hq
+</code></pre></div>    </div>
+    <p>The watcher automatically clears stale lock files (&gt; 30 s old) and resumes each spacedock’s ledger from its saved byte offset.</p>
+  </li>
+</ol>
+
+<h3 id="after-a-git-clean-or-damaged-fleet-folder">After a <code class="language-plaintext highlighter-rouge">git clean</code> or damaged <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl commission</code> mirrors the charter and event ledger (and bridge logs) into the fleet home. If <code class="language-plaintext highlighter-rouge">git clean -fdx</code> or a manual edit damages <code class="language-plaintext highlighter-rouge">.fleet/</code>:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl doctor
+fleetctl doctor <span class="nt">--fix</span>
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">doctor --fix</code> restores <code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code> and <code class="language-plaintext highlighter-rouge">.fleet/ledger/events.jsonl</code> byte-identically from the fleet home mirror, re-creates missing <code class="language-plaintext highlighter-rouge">.fleet/</code> subdirectories, re-adds <code class="language-plaintext highlighter-rouge">/.fleet/</code> to git’s local exclude file, and prunes orphan worktree entries (<code class="language-plaintext highlighter-rouge">git worktree prune</code>) without deleting any branches.</p>
+
+<h3 id="stuck-silent-or-looping-commanders">Stuck, silent, or looping Commanders</h3>
+
+<ol>
+  <li>Check live status and supervisor state:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl agent <span class="nb">ls
+</span>fleetctl watch supervisor
+fleetctl inbox list &lt;task-id&gt;
+</code></pre></div>    </div>
+  </li>
+  <li>Send a course correction through the steering inbox (never type into the terminal directly):
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl inbox send &lt;task-id&gt; <span class="s2">"Stop retrying that command; report blocked with the error."</span>
+</code></pre></div>    </div>
+  </li>
+  <li>If the supervisor paused auto-restarts after 3 restarts in 15 minutes, clear the counter once fixed:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl watch reset-restarts &lt;spacedock&gt;/&lt;agent&gt;
+</code></pre></div>    </div>
+  </li>
+  <li>If the Commander is wedged, tear it down (<code class="language-plaintext highlighter-rouge">fleetctl teardown &lt;task-id&gt; --force</code>) and re-dispatch (<code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task-id&gt;</code>).</li>
+</ol>
+
+<h3 id="starfleet-command-outage-or-ship-budget-shield-hold">StarFleet Command outage or Ship budget shield hold</h3>
+
+<ul>
+  <li><strong>Gateway unreachable:</strong> check <code class="language-plaintext highlighter-rouge">fleetctl route status</code> and <code class="language-plaintext highlighter-rouge">fleetctl route check</code>. The <code class="language-plaintext highlighter-rouge">cause</code> names the fault (<code class="language-plaintext highlighter-rouge">sector-offline</code>, <code class="language-plaintext highlighter-rouge">tunnel-closed</code>, <code class="language-plaintext highlighter-rouge">transport-down</code>, or <code class="language-plaintext highlighter-rouge">service-down</code>). The First Mate stays reachable on its own login. Reopen a closed tunnel (<code class="language-plaintext highlighter-rouge">fleetctl route tunnel</code>) or restart the gateway (<code class="language-plaintext highlighter-rouge">fleetctl route start</code>); once <code class="language-plaintext highlighter-rouge">/api/health</code> answers, the watcher automatically resumes all held Ships.</li>
+  <li><strong>Budget shield reached:</strong> <code class="language-plaintext highlighter-rouge">fleetctl bearings</code> and <code class="language-plaintext highlighter-rouge">fleetctl ship ls</code> show the held Ship, limit reached, and UTC reset time. Either wait for the UTC window reset (the watcher resumes automatically) or raise the budget and resume:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl ship resume &lt;sprint-id&gt; <span class="nt">--budget</span> &lt;new-usd&gt;
+</code></pre></div>    </div>
+  </li>
+</ul>
+
+<h3 id="memory-alpha-unreachable">Memory Alpha unreachable</h3>
+
+<p>Filings automatically queue in <code class="language-plaintext highlighter-rouge">&lt;fleet-home&gt;/ledger/memory-queue.jsonl</code> when the hub cannot be reached. Inspect and flush once the hub or SSH link is back:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl memory status
+fleetctl memory queue
+fleetctl memory flush
+</code></pre></div></div>
+
+<h3 id="removing-a-moved-or-retired-spacedock">Removing a moved or retired spacedock</h3>
+
+<ul>
+  <li>If a spacedock folder was deleted or moved on disk, remove its stale registry entry and mirror:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl spacedock <span class="nb">rm</span> &lt;name-or-path&gt;
+</code></pre></div>    </div>
+  </li>
+  <li>To retire a spacedock cleanly while keeping the git repository and its branches intact:
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl decommission <span class="o">[</span>path]
+</code></pre></div>    </div>
+    <p>(Pass <code class="language-plaintext highlighter-rouge">--force</code> only if discarding uncommitted or unmerged berth work.)</p>
+  </li>
+</ul>
+
+<hr />
+
+<h2 id="7-fresh-account-onboarding-checklist">7. Fresh-Account Onboarding Checklist</h2>
+
+<p>Use this checklist on a fresh user account (empty <code class="language-plaintext highlighter-rouge">FLEET_HOME</code>, empty <code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code>, new git repository) to verify that following only this guide reaches a live dispatched Commander.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Step</th>
+      <th>Command</th>
+      <th>Expected outcome</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1</td>
+      <td>Verify <code class="language-plaintext highlighter-rouge">fleetctl</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl --version</code></td>
+      <td>Prints the version and its build (e.g. <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-24)</code>), exit <code class="language-plaintext highlighter-rouge">0</code></td>
+    </tr>
+    <tr>
+      <td>2</td>
+      <td>Verify <code class="language-plaintext highlighter-rouge">herdr-core</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl hc status</code></td>
+      <td>Prints core version, exit <code class="language-plaintext highlighter-rouge">0</code></td>
+    </tr>
+    <tr>
+      <td>3</td>
+      <td>Install FleetView UI</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl install ui</code></td>
+      <td>Installs <code class="language-plaintext highlighter-rouge">fleet-view</code> layout, mod, themes, merges <code class="language-plaintext highlighter-rouge">keys.json</code>, <code class="language-plaintext highlighter-rouge">herdr-app check</code> exits <code class="language-plaintext highlighter-rouge">0</code></td>
+    </tr>
+    <tr>
+      <td>4</td>
+      <td>Create/enter git repo</td>
+      <td><code class="language-plaintext highlighter-rouge">git init</code> + initial commit</td>
+      <td>Clean git repository (<code class="language-plaintext highlighter-rouge">git status --porcelain</code> empty)</td>
+    </tr>
+    <tr>
+      <td>5</td>
+      <td>Commission spacedock</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl commission</code></td>
+      <td>Creates <code class="language-plaintext highlighter-rouge">.fleet/</code> silo, exclude entry, and fleet-home registry/mirror</td>
+    </tr>
+    <tr>
+      <td>6</td>
+      <td>Validate charter &amp; health</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl charter check &amp;&amp; fleetctl doctor</code></td>
+      <td>Prints <code class="language-plaintext highlighter-rouge">charter ok: ...</code> and <code class="language-plaintext highlighter-rouge">doctor ok: ...</code></td>
+    </tr>
+    <tr>
+      <td>7</td>
+      <td>Confirm registry</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl spacedock ls</code></td>
+      <td>Lists the commissioned spacedock</td>
+    </tr>
+    <tr>
+      <td>8</td>
+      <td>Build initial plan</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl plan init</code>, add <code class="language-plaintext highlighter-rouge">P1</code>, <code class="language-plaintext highlighter-rouge">P1.SS1</code>, <code class="language-plaintext highlighter-rouge">P1.SS1.SH1</code>, and task <code class="language-plaintext highlighter-rouge">P1.SS1.SH1.T1</code></td>
+      <td>Plan items created; <code class="language-plaintext highlighter-rouge">fleetctl task show P1.SS1.SH1.T1</code> prints the Task</td>
+    </tr>
+    <tr>
+      <td>9</td>
+      <td>Launch Ship</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl ship launch P1.SS1.SH1</code></td>
+      <td>Creates <code class="language-plaintext highlighter-rouge">fleet/ship/sprint-P1.SS1.SH1</code> and bridge log; working tree stays clean</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>Dispatch Commander</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl dispatch P1.SS1.SH1.T1</code></td>
+      <td>Creates berth <code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-P1.SS1.SH1.T1</code> and live terminal <code class="language-plaintext highlighter-rouge">cmd-p1.ss1.sh1.t1</code></td>
+    </tr>
+    <tr>
+      <td>11</td>
+      <td>Confirm live Commander</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> and <code class="language-plaintext highlighter-rouge">fleetctl berth ls</code></td>
+      <td>Commander listed live (<code class="language-plaintext highlighter-rouge">idle</code>/<code class="language-plaintext highlighter-rouge">working</code>), berth <code class="language-plaintext highlighter-rouge">in-use</code>, <code class="language-plaintext highlighter-rouge">git status --porcelain</code> empty</td>
+    </tr>
+    <tr>
+      <td>12</td>
+      <td>Report &amp; clean up (optional)</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl report done "..."</code> (in berth) + <code class="language-plaintext highlighter-rouge">fleetctl teardown P1.SS1.SH1.T1</code></td>
+      <td>Terminal and berth removed cleanly; branch <code class="language-plaintext highlighter-rouge">fleet/cmd/P1.SS1.SH1.T1</code> retained</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3 id="recorded-checklist-runs">Recorded Checklist Runs</h3>
+
+<p>The automated cross-platform checklist test is <code class="language-plaintext highlighter-rouge">bun test test/operator-guide.test.ts</code> (uses a fresh temporary <code class="language-plaintext highlighter-rouge">FLEET_HOME</code>, fresh <code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code>, scratch git repository, and a private <code class="language-plaintext highlighter-rouge">herdr-core</code> session with the built-in stand-in harness so it never touches the default core or spends model tokens).</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Platform</th>
+      <th>Date (UTC)</th>
+      <th>Status</th>
+      <th>Environment &amp; Notes</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>macOS (arm64)</td>
+      <td>2026-11-20</td>
+      <td>PASS (12 of 12 steps)</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl 0.1.0</code>, <code class="language-plaintext highlighter-rouge">hc 0.1.21</code>, <code class="language-plaintext highlighter-rouge">herdr-app 0.1.16</code>, <code class="language-plaintext highlighter-rouge">git 2.50.1</code>; fresh <code class="language-plaintext highlighter-rouge">FLEET_HOME</code>, fresh <code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code>, fresh git repository, private <code class="language-plaintext highlighter-rouge">herdr-core</code> session with the built-in stand-in harness (<code class="language-plaintext highlighter-rouge">bun test test/operator-guide.test.ts</code> and <code class="language-plaintext highlighter-rouge">herdr-app check mods/fleet-view</code>)</td>
+    </tr>
+    <tr>
+      <td>Windows (x64)</td>
+      <td>Pending</td>
+      <td>Pending</td>
+      <td>Cross-platform test <code class="language-plaintext highlighter-rouge">test/operator-guide.test.ts</code> is ready; run <code class="language-plaintext highlighter-rouge">bun test test/operator-guide.test.ts</code> on the Windows Sector (or <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code>) and record the result here</td>
+    </tr>
+  </tbody>
+</table>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

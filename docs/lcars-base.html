@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LCARS Frame Base · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/lcars-base.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">LCARS Frame Base</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html" aria-current="page">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="lcars-frame-base">LCARS Frame Base</h1>
+
+<p>This document establishes the origin and licence of the <code class="language-plaintext highlighter-rouge">lcars</code> mod and layout carried into FleetCommand for the optional LCARS frame around the tactical bridge (Plan Task 110, Decision D11).</p>
+
+<h2 id="upstream-repository-and-base-commit">Upstream Repository and Base Commit</h2>
+
+<ul>
+  <li><strong>Upstream URL</strong>: <code class="language-plaintext highlighter-rouge">https://github.com/jkuepker/herdr-layouts</code> (directory <code class="language-plaintext highlighter-rouge">lcars/</code>)</li>
+  <li><strong>Herdr Layout Gallery</strong>: <code class="language-plaintext highlighter-rouge">https://herdr.dev/layouts/jkuepker/herdr-layouts--lcars</code></li>
+  <li><strong>Base Commit ID</strong>: <code class="language-plaintext highlighter-rouge">ea5a9c75e3242928bdc4a2571919a43ec977509b</code></li>
+  <li><strong>Base Commit Date</strong>: <code class="language-plaintext highlighter-rouge">2026-11-02T01:23:50Z</code></li>
+  <li><strong>Base Commit Subject</strong>: <code class="language-plaintext highlighter-rouge">board: Clean, for a project's merged task branches (xo clean)</code></li>
+</ul>
+
+<h2 id="licence-verification">Licence Verification</h2>
+
+<ul>
+  <li><strong>LCARS Layout and Mod (<code class="language-plaintext highlighter-rouge">lcars/layouts/lcars.json</code>, <code class="language-plaintext highlighter-rouge">lcars/mods/lcars/main.js</code>)</strong>: Distributed under the <strong>MIT License</strong> (<code class="language-plaintext highlighter-rouge">LICENSE</code> at repository root, Copyright (c) 2026 Josef Kuepker). Permissive; may be redistributed and adapted in an MIT-licensed public repository provided the copyright notice and licence text are preserved (<code class="language-plaintext highlighter-rouge">mods/fleet-view/LICENSE-LCARS</code> and <code class="language-plaintext highlighter-rouge">NOTICE</code>).</li>
+  <li><strong>Antonio Font (<code class="language-plaintext highlighter-rouge">lcars/mods/lcars/fonts/Antonio-Regular.ttf</code>, <code class="language-plaintext highlighter-rouge">Antonio-Bold.ttf</code>)</strong>: Distributed under the <strong>SIL Open Font License Version 1.1</strong> (<code class="language-plaintext highlighter-rouge">OFL-1.1</code>, Copyright 2013 The Antonio Project Authors, <code class="language-plaintext highlighter-rouge">https://github.com/googlefonts/antonioFont</code>). May be bundled and redistributed alongside software under <code class="language-plaintext highlighter-rouge">OFL-1.1</code> provided <code class="language-plaintext highlighter-rouge">OFL.txt</code> is kept with the font files (<code class="language-plaintext highlighter-rouge">mods/fleet-view/fonts/OFL.txt</code>) and recorded in <code class="language-plaintext highlighter-rouge">NOTICE</code>.</li>
+  <li><strong>Settings Gear Icon</strong>: Instead of carrying <code class="language-plaintext highlighter-rouge">lcars/mods/lcars/gear.svg</code> separately, the LCARS bottom elbow uses <code class="language-plaintext highlighter-rouge">mods/fleet-view/icons/settings.svg</code>, which is already carried in <code class="language-plaintext highlighter-rouge">fleet-view</code> under MIT.</li>
+</ul>
+
+<h2 id="local-installation-note">Local Installation Note</h2>
+
+<p>On the macOS Sector (<code class="language-plaintext highlighter-rouge">~/.config/herdr-app/</code>), <code class="language-plaintext highlighter-rouge">layouts/lcars.json</code> and <code class="language-plaintext highlighter-rouge">mods/lcars/</code> were not locally installed at the time of this task; the installed copy referenced in the plan lived beside Herdr’s layouts on the Windows Sector. The upstream repository above matches every detail of that installed layout: the four-part <code class="language-plaintext highlighter-rouge">lcars</code> mod (<code class="language-plaintext highlighter-rouge">top</code>, <code class="language-plaintext highlighter-rouge">side</code>, <code class="language-plaintext highlighter-rouge">tabs</code>, <code class="language-plaintext highlighter-rouge">bottom</code>, plus the <code class="language-plaintext highlighter-rouge">machines</code> popup), the Antonio font bundle, and the <code class="language-plaintext highlighter-rouge">openUrl</code> link opener (<code class="language-plaintext highlighter-rouge">window()?.platform === "macos" ? "open" : "xdg-open"</code>), which lacked a Windows case.</p>
+
+<h2 id="adaptations-in-fleetcommand">Adaptations in FleetCommand</h2>
+
+<ol>
+  <li><strong>Fleet-view layout copy (<code class="language-plaintext highlighter-rouge">layouts/fleet-view-lcars.json</code>)</strong>: Keeps the LCARS outer frame (<code class="language-plaintext highlighter-rouge">lcars-top</code> 64px elbow/arm, <code class="language-plaintext highlighter-rouge">lcars-sidebar</code> 210px spaces/crew column, <code class="language-plaintext highlighter-rouge">lcars-bottom</code> 44px elbow/status arm, black frame background, and <code class="language-plaintext highlighter-rouge">traffic_lights: [226, 34]</code> inside the top elbow’s inner curve) and places all <code class="language-plaintext highlighter-rouge">fleet-view</code> tactical bridge panels (<code class="language-plaintext highlighter-rouge">mp-top</code> and <code class="language-plaintext highlighter-rouge">mp-status</code>, preserving every panel node ID) inside <code class="language-plaintext highlighter-rouge">lcars-work</code>.</li>
+  <li><strong>Unified mod roles (<code class="language-plaintext highlighter-rouge">mods/fleet-view/lcars.js</code>, <code class="language-plaintext highlighter-rouge">mods/fleet-view/main.js</code>)</strong>: Carries the LCARS frame logic as roles of the single <code class="language-plaintext highlighter-rouge">fleet-view</code> mod (<code class="language-plaintext highlighter-rouge">lcars-top</code>, <code class="language-plaintext highlighter-rouge">lcars-side</code>, <code class="language-plaintext highlighter-rouge">lcars-tabs</code>, <code class="language-plaintext highlighter-rouge">lcars-bottom</code>, <code class="language-plaintext highlighter-rouge">lcars-machines</code>), applies <code class="language-plaintext highlighter-rouge">.font_family("Antonio")</code> to the LCARS frame blocks so the tactical bridge panels retain <code class="language-plaintext highlighter-rouge">JetBrains Mono</code>, adds Windows window controls (<code class="language-plaintext highlighter-rouge">window.minimize</code>, <code class="language-plaintext highlighter-rouge">window.maximize</code>, <code class="language-plaintext highlighter-rouge">window.close</code>) in <code class="language-plaintext highlighter-rouge">lcars-top</code> when <code class="language-plaintext highlighter-rouge">window().buttons</code> is true, and guards <code class="language-plaintext highlighter-rouge">init()</code> with <code class="language-plaintext highlighter-rouge">checking()</code> so <code class="language-plaintext highlighter-rouge">herdr-app check</code> runs without network or timer side effects.</li>
+  <li><strong>Portable link opener</strong>: Replaces the macOS/Linux-only <code class="language-plaintext highlighter-rouge">open</code> / <code class="language-plaintext highlighter-rouge">xdg-open</code> call in <code class="language-plaintext highlighter-rouge">openUrl</code> with the portable <code class="language-plaintext highlighter-rouge">openPath()</code> helper from <code class="language-plaintext highlighter-rouge">mods/fleet-view/lib.js</code> (<code class="language-plaintext highlighter-rouge">explorer.exe</code> on Windows, <code class="language-plaintext highlighter-rouge">open</code> on macOS, <code class="language-plaintext highlighter-rouge">xdg-open</code> on Linux, using argument lists with no shell).</li>
+  <li><strong>One setting</strong>: <code class="language-plaintext highlighter-rouge">Settings -&gt; Appearance -&gt; LCARS frame</code> (<code class="language-plaintext highlighter-rouge">Off</code> / <code class="language-plaintext highlighter-rouge">On</code>) and the command palette / mod commands (<code class="language-plaintext highlighter-rouge">fleet-view.lcars-frame</code>, <code class="language-plaintext highlighter-rouge">fleet-view.lcars-frame-on</code>, <code class="language-plaintext highlighter-rouge">fleet-view.lcars-frame-off</code>) store <code class="language-plaintext highlighter-rouge">shared("mp.lcarsFrame")</code> and switch between <code class="language-plaintext highlighter-rouge">fleet-view</code> and <code class="language-plaintext highlighter-rouge">fleet-view-lcars</code> via <code class="language-plaintext highlighter-rouge">layout.switch</code>.</li>
+</ol>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>
