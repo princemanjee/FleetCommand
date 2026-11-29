@@ -178,6 +178,8 @@ export function scanStaged(): Violation[] {
     diffText = execSync("git diff --cached --no-color -U0", {
       encoding: "utf-8",
       stdio: ["pipe", "pipe", "pipe"],
+      // A large staged file (the committed docs site's mermaid.min.js) passes the default 1 MB.
+      maxBuffer: 512 * 1024 * 1024,
     });
   } catch (err) {
     console.error("Failed to run git diff --cached:", err);
