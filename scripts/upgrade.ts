@@ -68,7 +68,7 @@ if (process.platform === "darwin") {
   const signed = signFleetctl(program);
   if (signed.kind === "signed")
     console.log(
-      `signed ${program} as ${FLEETCTL_IDENTIFIER}${signed.created ? " (made the local signing certificate in your login keychain)" : ""}`,
+      `signed ${program} as ${FLEETCTL_IDENTIFIER}${signed.created ? " (made the local signing certificate in its own keychain)" : ""}`,
     );
   else
     console.error(
