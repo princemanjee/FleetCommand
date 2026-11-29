@@ -8,4 +8,3 @@ coverage/
 .verify-sectors.json
 mods/fleet-view/fleetctl.json
 /.fleet/
-docs/manuals/site/
