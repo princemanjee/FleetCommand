@@ -35,6 +35,15 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// 6. No test reaches the real herdr-core (bug B2). A run started from a Commander's or the
+//    supervisor's terminal inherits HC_TERMINAL_SOCKET (and on this account the default session
+//    is the real core), so fleetctl run in-process by a test read the real fleet's live
+//    terminals: decisions.test.ts then saw a real agent "working" and failed now and then in the
+//    merge guard's check. Every run gets its own unused session; a test that wants a core starts
+//    a private one and names it itself (test/private-core.ts).
+delete process.env.HC_SOCKET;
+delete process.env.HC_TERMINAL_SOCKET;
+process.env.HC_SESSION = `fc-test-none-${process.pid}`;
 import {
   mkdtempSync,
   readdirSync,
