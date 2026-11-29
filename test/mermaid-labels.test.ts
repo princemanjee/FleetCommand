@@ -1,10 +1,18 @@
 // Mermaid labels Mermaid 11 would draw as "Unsupported markdown: <kind>" (P10.SS1.SH1.T6, bug B5).
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
   badMermaidLabels,
   flowchartLabels,
+  mermaidParseProblems,
   stateLabels,
   unsupportedMarkdown,
 } from "../scripts/mermaid-labels.ts";
@@ -69,6 +77,34 @@ describe("label extraction", () => {
   });
 });
 
+describe("mermaidParseProblems", () => {
+  test("names the block Mermaid refuses: a dotted edge label holding a dot", () => {
+    const dir = mkdtempSync(join(tmpdir(), "mermaid-parse-"));
+    try {
+      writeFileSync(
+        join(dir, "a.md"),
+        [
+          "```mermaid",
+          "flowchart LR",
+          "  A --> B",
+          "```",
+          "",
+          "```mermaid",
+          "flowchart LR",
+          "  UI -. runs fleetctl.json .-> FC",
+          "```",
+          "",
+        ].join("\n"),
+      );
+      const p = mermaidParseProblems(dir, ["a.md"]);
+      expect(p.map((x) => [x.file, x.block])).toEqual([["a.md", 2]]);
+      expect(p[0]?.error).toContain("Lexical error");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("every Mermaid diagram in this repository", () => {
   const files = [
     "README.md",
@@ -83,6 +119,13 @@ describe("every Mermaid diagram in this repository", () => {
       readFileSync(join(repo, f), "utf8").includes("```mermaid"),
     );
     expect(withDiagrams.length).toBeGreaterThanOrEqual(11);
+  });
+
+  test("all parse with Mermaid itself, so none is drawn as 'Syntax error in text'", () => {
+    const withDiagrams = files.filter((f) =>
+      readFileSync(join(repo, f), "utf8").includes("```mermaid"),
+    );
+    expect(mermaidParseProblems(repo, withDiagrams)).toEqual([]);
   });
 
   test("has no label Mermaid would draw as 'Unsupported markdown'", () => {
