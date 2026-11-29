@@ -887,8 +887,55 @@ export interface ListFilter {
   parent?: string;
 }
 
+/**
+ * The status a parent's tasks give it (bug B4): with every Task under it done it is done; with
+ * none started (all backlog or todo) it is not started (backlog); otherwise it is in progress
+ * (doing). Only Tasks count, at any depth below; an item with no Task under it, and a Task or
+ * Target itself, keeps its own status.
+ */
+export function rolledStatus(plan: Plan, item: PlanItem): Status {
+  if (item.level === "task" || item.level === "item") return item.status;
+  const kids = kidsOf(plan);
+  return rollUp(item, kids);
+}
+
+function kidsOf(plan: Plan): Map<string, PlanItem[]> {
+  const kids = new Map<string, PlanItem[]>();
+  for (const i of plan.items)
+    if (i.parent !== null)
+      (kids.get(i.parent) ?? kids.set(i.parent, []).get(i.parent)!).push(i);
+  return kids;
+}
+
+function rollUp(item: PlanItem, kids: Map<string, PlanItem[]>): Status {
+  const tasks: PlanItem[] = [];
+  const seen = new Set<string>();
+  const walk = (x: PlanItem): void => {
+    if (seen.has(x.id)) return;
+    seen.add(x.id);
+    if (x.level === "task") tasks.push(x);
+    else if (x.level !== "item") for (const k of kids.get(x.id) ?? []) walk(k);
+  };
+  for (const k of kids.get(item.id) ?? []) walk(k);
+  if (tasks.length === 0) return item.status;
+  if (tasks.every((t) => t.status === "done")) return "done";
+  if (tasks.every((t) => t.status === "backlog" || t.status === "todo"))
+    return "backlog";
+  return "doing";
+}
+
+/** The plan's items with each Epic, Feature and Ship carrying the status its Tasks give it. */
+export function rolledItems(plan: Plan): PlanItem[] {
+  const kids = kidsOf(plan);
+  return plan.items.map((i) => {
+    if (i.level === "task" || i.level === "item") return i;
+    const status = rollUp(i, kids);
+    return status === i.status ? i : { ...i, status };
+  });
+}
+
 export function listItems(plan: Plan, f: ListFilter = {}): PlanItem[] {
-  return plan.items.filter(
+  return rolledItems(plan).filter(
     (i) =>
       (f.level === undefined || i.level === f.level) &&
       (f.status === undefined || i.status === f.status) &&
