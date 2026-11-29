@@ -24,6 +24,7 @@ import {
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { gitPathQuick, topLevelQuick, worktreesQuick } from "./git-disk.ts";
+import { BaseBranchError, charterBaseBranch } from "./git-refs.ts";
 import {
   isAbsolutePath,
   isReservedWindowsName,
@@ -175,8 +176,53 @@ function refExists(root: string, ref: string): boolean {
   return runGit(root, ["show-ref", "--verify", "--quiet", ref]).ok;
 }
 
-/** The default branch's name and the ref to start a berth from. */
+/** Where the spacedock's base branch comes from: the charter's `[spacedock] base_branch`, or git. */
+export interface BaseBranch {
+  /** The branch to start berths from and land Ship merges on (`main`, or `origin/main` when only the remote has it). */
+  branch: string;
+  /** `charter` when `[spacedock] base_branch` names it; `default` when it is the repository's default branch. */
+  from: "charter" | "default";
+}
+
+/** The charter's base branch when it names one, else undefined; a charter fault is a BerthError. */
+function configuredBase(root: string): string | undefined {
+  try {
+    return charterBaseBranch(root);
+  } catch (e) {
+    if (e instanceof BaseBranchError) throw new BerthError(e.message);
+    throw e;
+  }
+}
+
+/**
+ * The base branch and where it comes from. The charter's `[spacedock] base_branch` wins over the
+ * branch `origin/HEAD` names (P10.SS1.SH1.T8: a fork whose hub runs from a branch other than
+ * upstream's default); a named branch that does not exist is an error, never a quiet fallback.
+ */
+export function describeBase(root: string): BaseBranch {
+  const configured = configuredBase(root);
+  if (configured !== undefined) {
+    if (branchExists(root, configured))
+      return { branch: configured, from: "charter" };
+    if (refExists(root, `refs/remotes/origin/${configured}`))
+      return { branch: `origin/${configured}`, from: "charter" };
+    throw new BerthError(
+      `the charter's [spacedock] base_branch ${configured} does not exist (no local branch and no origin/${configured})`,
+    );
+  }
+  return { branch: repoDefaultBase(root), from: "default" };
+}
+
+/**
+ * The base branch's name and the ref to start a berth from: the charter's `[spacedock]
+ * base_branch` when set, else the default branch.
+ */
 export function defaultBase(root: string): string {
+  return describeBase(root).branch;
+}
+
+/** The repository's default branch (what `origin/HEAD` names, else main, master or HEAD's branch). */
+function repoDefaultBase(root: string): string {
   let name: string | undefined;
   const head = runGit(root, [
     "symbolic-ref",

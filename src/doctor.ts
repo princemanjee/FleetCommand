@@ -12,8 +12,15 @@ import {
   readFileSync,
   statSync,
 } from "node:fs";
-import { berthRootOf, berthTaskOfWorktree, listWorktrees } from "./berth.ts";
+import {
+  type BaseBranch,
+  berthRootOf,
+  berthTaskOfWorktree,
+  describeBase,
+  listWorktrees,
+} from "./berth.ts";
 import { CharterError, parseCharter } from "./charter.ts";
+import { charterBaseBranch } from "./git-refs.ts";
 import {
   findStrayClones,
   homeElsewhere,
@@ -47,6 +54,7 @@ export type DoctorKind =
   | "git-version"
   | "exclude"
   | "charter"
+  | "base-branch"
   | "ledger"
   | "orphan-berths"
   | "stray-clones"
@@ -85,6 +93,25 @@ export interface DoctorResult {
   fixed: string[];
   /** Problems left after the repair; the command exits non-zero when this is not empty. */
   remaining: DoctorFinding[];
+  /** The branch berths start from and Ship merge lands on, and where it comes from; absent when it cannot be told. */
+  base?: BaseBranch;
+}
+
+/** The spacedock's base branch, or undefined when it cannot be told (no commits, a charter fault). */
+function baseOf(root: string): BaseBranch | undefined {
+  try {
+    return describeBase(root);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The line doctor prints for the base branch. */
+export function baseLine(base: BaseBranch | undefined): string {
+  if (base === undefined) return "base branch: cannot be told";
+  return base.from === "charter"
+    ? `base branch: ${base.branch} (charter [spacedock] base_branch)`
+    : `base branch: ${base.branch} (the repository's default branch)`;
 }
 
 interface Ctx {
@@ -261,6 +288,17 @@ export function findDoctorFindings(
         fixable: hasCharterMirror,
       });
     }
+  }
+
+  // The charter's [spacedock] base_branch: named but unusable means dispatch and Ship merge refuse.
+  try {
+    if (charterBaseBranch(root) !== undefined) describeBase(root);
+  } catch (e) {
+    findings.push({
+      kind: "base-branch",
+      line: `base branch: ${(e as Error).message}`,
+      fixable: false,
+    });
   }
 
   // The exclude entry: without it, `git clean` takes the whole silo with it.
@@ -448,7 +486,14 @@ export function runDoctor(
   };
 
   const findings = findDoctorFindings(target, o);
-  if (!fix) return { root, findings, fixed: [], remaining: findings };
+  if (!fix)
+    return {
+      root,
+      findings,
+      fixed: [],
+      remaining: findings,
+      base: baseOf(root),
+    };
 
   const fixed: string[] = [];
   const silo = joinPath(p, root, SILO_DIR);
@@ -486,7 +531,7 @@ export function runDoctor(
 
   // What is left after the repairs is what the command reports and exits on.
   const remaining = findDoctorFindings(root, o);
-  return { root, findings, fixed, remaining };
+  return { root, findings, fixed, remaining, base: baseOf(root) };
 }
 
 // ---------------------------------------------------------------------------
@@ -555,6 +600,7 @@ export function runDoctorCommand(
           error: failure ?? null,
           findings: (res?.remaining ?? []).map((f) => f.line),
           fixed: res?.fixed ?? [],
+          base: res?.base ?? null,
           rea,
         },
         null,
@@ -576,6 +622,7 @@ export function runDoctorCommand(
     } else for (const f of res.findings) o.out(f.line);
     code = res.remaining.length === 0 ? 0 : 1;
   }
+  if (res !== undefined) o.out(baseLine(res.base));
   for (const line of reaLines(rea)) o.out(line);
   return code;
 }

@@ -3,9 +3,11 @@
 // and memory; the long-lived watcher reads refs about every minute for every Ship).
 // Handles loose refs, `packed-refs`, symbolic refs and linked worktrees (`.git` file, `commondir`).
 // A repository this cannot read with certainty (the reftable backend, an unreadable file) answers
-// `null`, and the caller asks git instead. Standard library only.
+// `null`, and the caller asks git instead. Standard library plus the one TOML module (for the
+// charter's `[spacedock] base_branch`).
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { parseToml } from "./toml.ts";
 
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
@@ -116,11 +118,88 @@ export function symbolicRefQuick(
   return m === null ? undefined : (m[1] as string);
 }
 
+/** A charter's `[spacedock] base_branch` that cannot be used; the message says why. */
+export class BaseBranchError extends Error {}
+
+/**
+ * Whether `name` is a plain branch name git accepts (the rules of `git check-ref-format --branch`,
+ * less the `@{-n}` forms): no spaces or control characters, no `..`, `~^:?*[\`, `@{` or `//`,
+ * not starting with `-` or `/`, not ending in `/`, `.` or `.lock`, and not a full `refs/` name.
+ */
+export function isBranchName(name: string): boolean {
+  if (name === "" || name === "@") return false;
+  for (const ch of name) {
+    const code = ch.charCodeAt(0);
+    if (code <= 0x20 || code === 0x7f) return false; // spaces and control characters
+  }
+  if (/[~^:?*[\\]/.test(name)) return false;
+  if (name.includes("..") || name.includes("@{") || name.includes("//"))
+    return false;
+  if (name.startsWith("-") || name.startsWith("/") || name.startsWith("refs/"))
+    return false;
+  if (name.endsWith("/") || name.endsWith(".") || name.endsWith(".lock"))
+    return false;
+  return !name.split("/").some((part) => part.startsWith("."));
+}
+
+/**
+ * The branch the charter names as this spacedock's base (`[spacedock] base_branch` in the main
+ * worktree's `.fleet/ops.toml`), or undefined when there is no charter or it names none. Berths
+ * start from it and Ship merge lands on it instead of the branch `origin/HEAD` names (P10.SS1.SH1.T8).
+ * Throws `BaseBranchError` when the charter is not valid TOML or the value is not a branch name,
+ * so a broken charter never quietly falls back to the wrong branch.
+ */
+export function charterBaseBranch(root: string): string | undefined {
+  const d = gitDirsOf(root);
+  const main =
+    d !== null && basename(d.commonDir) === ".git"
+      ? dirname(d.commonDir)
+      : root;
+  const file = join(main, ".fleet", "ops.toml");
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return undefined;
+  }
+  let data: Record<string, unknown>;
+  try {
+    data = parseToml(text);
+  } catch (e) {
+    throw new BaseBranchError(
+      `.fleet/ops.toml is not valid TOML, so its [spacedock] base_branch cannot be read: ${(e as Error).message}`,
+    );
+  }
+  const sd = data.spacedock;
+  if (typeof sd !== "object" || sd === null || Array.isArray(sd))
+    return undefined;
+  const v = (sd as Record<string, unknown>).base_branch;
+  if (v === undefined) return undefined;
+  if (typeof v !== "string" || !isBranchName(v.trim()))
+    throw new BaseBranchError(
+      `.fleet/ops.toml: spacedock.base_branch must be a branch name, got ${JSON.stringify(v)}`,
+    );
+  return v.trim();
+}
+
 /**
  * The default branch the way `defaultBase` in berth.ts tells it (`main`, or `origin/main` when
  * only the remote has it), read from disk. `null`: cannot tell here, ask git.
  */
 export function defaultBaseQuick(root: string): string | null {
+  let configured: string | undefined;
+  try {
+    configured = charterBaseBranch(root);
+  } catch {
+    return null; // git's path reports the charter's fault
+  }
+  if (configured !== undefined) {
+    const local = readRefQuick(root, `refs/heads/${configured}`);
+    if (local === null) return null;
+    if (local !== undefined) return configured;
+    const remote = readRefQuick(root, `refs/remotes/origin/${configured}`);
+    return typeof remote === "string" ? `origin/${configured}` : null;
+  }
   const sym = symbolicRefQuick(root, "refs/remotes/origin/HEAD");
   if (sym === null) return null;
   let name: string | undefined;
