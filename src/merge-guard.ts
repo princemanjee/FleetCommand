@@ -142,18 +142,66 @@ function tail(text: string, n: number): string {
   return lines.slice(-n).join("\n");
 }
 
+/** Bun's per-file header in a test run, e.g. `test\foo.test.ts:`. */
+const FILE_HEADER = /^(\S.*\.(?:test|spec)\.[cm]?[jt]sx?):\s*$/;
+
 /**
- * What a failed step printed, for the refusal: Bun's `(fail)` lines (the failing tests' names,
- * which can sit far above the end of a long test run) first, then the last lines of the output.
+ * The failures in a Bun test run, one line each, each led by the file it is in. A test that is
+ * not a test at all (Bun's `(unnamed)`: a beforeAll/afterAll hook or code outside any test that
+ * threw) and an "Unhandled error between tests" (an import or file-level throw) carry the
+ * error itself, since their name alone says nothing (bug B2).
+ */
+export function testFailures(text: string): string[] {
+  const out: string[] = [];
+  let file: string | undefined;
+  let lastError: string | undefined;
+  let unhandled = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const header = raw.match(FILE_HEADER);
+    if (header) {
+      file = (header[1] as string).replaceAll("\\", "/");
+      lastError = undefined;
+      unhandled = false;
+      continue;
+    }
+    const at = file === undefined ? "" : `${file}: `;
+    if (/^#\s*Unhandled error/i.test(line)) {
+      unhandled = true;
+      continue;
+    }
+    const err = line.match(/^error: (.*)$/);
+    if (err) {
+      lastError = err[1] as string;
+      if (unhandled) {
+        out.push(`${at}unhandled error outside any test: ${lastError}`);
+        unhandled = false;
+      }
+      continue;
+    }
+    if (/^\(fail\)/.test(line)) {
+      if (/\(unnamed\)/.test(line)) {
+        const why = lastError === undefined ? "" : ` - error: ${lastError}`;
+        out.push(
+          `${at}${line} (a beforeAll/afterAll hook or file-level code threw)${why}`,
+        );
+      } else out.push(`${at}${line}`);
+      lastError = undefined;
+    }
+  }
+  return [...new Set(out)];
+}
+
+/**
+ * What a failed step printed, for the refusal: the failing tests, each named with its file and,
+ * for a hook or file-level failure, its error (these can sit far above the end of a long test
+ * run), first, then the last lines of the output.
  */
 export function failureOutput(text: string, n = 30): string {
-  const fails = text
-    .split(/\r?\n/)
-    .filter((l) => /^\s*\(fail\)/.test(l))
-    .map((l) => l.trim());
+  const fails = testFailures(text);
   const end = tail(text, n);
   if (fails.length === 0) return end;
-  return `failing tests:\n${[...new Set(fails)].join("\n")}\n\n${end}`;
+  return `failing tests:\n${fails.join("\n")}\n\n${end}`;
 }
 
 /** The folder a Task's check worktree lives in: under the repository's own `.fleet/`. */

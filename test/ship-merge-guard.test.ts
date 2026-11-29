@@ -432,6 +432,50 @@ describe("failureOutput", () => {
     expect(out).not.toContain("filler 0");
   });
 
+  // Bun 1.4.2's real output when an afterAll throws (bug B2: the refusal said only
+  // "(fail) (unnamed)" and named no file).
+  const hookFailure = [
+    "bun test v1.4.2 (744846f84)",
+    "",
+    "test\\migrate-memory.test.ts:",
+    "2 | afterAll(() => { rmSync(base); });",
+    "                                     ^",
+    "error: EBUSY: resource busy or locked, rmdir 'C:/x'",
+    "      at <anonymous> (W:\\r\\test\\migrate-memory.test.ts:2:80)",
+    "(fail) (unnamed) [10.38ms]",
+    "",
+    "test\\other.test.ts:",
+    "error: expect(received).toBe(expected)",
+    "(fail) grp > a real test [0.54ms]",
+    "",
+    "test\\nested.test.ts:",
+    "error: inner boom",
+    "(fail) grp > (unnamed) [0.54ms]",
+    "",
+    "test\\broken-import.test.ts:",
+    "",
+    "# Unhandled error between tests",
+    "-------------------------------",
+    "error: Cannot find module './gone.ts'",
+    "-------------------------------",
+    "",
+    ...Array.from({ length: 40 }, (_, i) => `filler ${i}`),
+    " 3 pass",
+    " 4 fail",
+  ];
+
+  test("names the file and the error of a hook or file-level failure", () => {
+    const out = failureOutput(hookFailure.join("\r\n"));
+    const head = out.split("\n\n")[0] as string;
+    expect(head.split("\n")).toEqual([
+      "failing tests:",
+      "test/migrate-memory.test.ts: (fail) (unnamed) [10.38ms] (a beforeAll/afterAll hook or file-level code threw) - error: EBUSY: resource busy or locked, rmdir 'C:/x'",
+      "test/other.test.ts: (fail) grp > a real test [0.54ms]",
+      "test/nested.test.ts: (fail) grp > (unnamed) [0.54ms] (a beforeAll/afterAll hook or file-level code threw) - error: inner boom",
+      "test/broken-import.test.ts: unhandled error outside any test: Cannot find module './gone.ts'",
+    ]);
+  });
+
   test("is the last lines alone when no test failed", () => {
     expect(failureOutput("one\ntwo\nthree", 2)).toBe("two\nthree");
   });
