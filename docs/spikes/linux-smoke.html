@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linux smoke tests through WSL · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/spikes/linux-smoke.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Linux smoke tests through WSL</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="linux-smoke-tests-through-wsl">Linux smoke tests through WSL</h1>
+
+<p>Plan task 117, decision D12. Question: does fleetctl run on Linux, from a binary built on Windows, through the phase 1 gate’s commission, dispatch and teardown steps?</p>
+
+<p>Setup: Windows 11 (x64), Bun 1.4.2, WSL 2 distribution <code class="language-plaintext highlighter-rouge">kali-linux</code> (kernel 6.6, x86_64) with git 2.50, sh and node. The distribution has no <code class="language-plaintext highlighter-rouge">hc</code> (herdr-core) and no Bun. Run with <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code>; <code class="language-plaintext highlighter-rouge">scripts/linux-smoke-run.ts</code> (over <code class="language-plaintext highlighter-rouge">scripts/linux-smoke.ts</code>) builds <code class="language-plaintext highlighter-rouge">fleetctl-linux-x64</code> with <code class="language-plaintext highlighter-rouge">bun build --compile --target=bun-linux-x64</code>, copies it into a temporary directory in the distribution, runs the steps there with <code class="language-plaintext highlighter-rouge">HOME</code> and <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> inside that directory, and removes it. Nothing was installed or configured in the distribution or on Windows.</p>
+
+<h2 id="result">Result</h2>
+
+<p>All 12 steps passed. The output below is the run, unedited apart from the run’s folder name.</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl linux smoke (through WSL)
+distribution: Linux 6.6.87.2-microsoft-standard-WSL2
+PASS version: fleetctl --version prints the package version
+PASS commission: a sample repository is commissioned, .fleet/ and its charter exist
+PASS charter: fleetctl charter check accepts the new charter
+PASS doctor: fleetctl doctor finds nothing wrong
+PASS task: a plan is stored and a task is added to its Ship
+PASS fake-core: the fake core is listening on its socket
+PASS dispatch: a Commander is dispatched into .fleet/spacedock/ and its berth exists
+PASS agents: fleetctl agent ls --json lists the Commander
+PASS inbox: a steering message is listed after send, gone after ack
+PASS report: the Commander reports done from its berth and the ledger takes it
+PASS teardown: fleetctl teardown closes the terminal and removes the berth, and a second run does nothing
+PASS clean: no terminal and no berth is left, and git worktree list shows only the repository
+cleanup: removed /tmp/fleetsmoke-XXXXXX in the distribution
+linux smoke: PASS (12 of 12 steps)
+Not tested on Linux:
+- A real herdr-core: the distribution has no `hc` program, so dispatch and teardown ran against scripts/linux-smoke/fake-core.mjs. It keeps terminals in memory and starts no program, so no real terminal was opened, no program ran in one, and herdr-core's own behaviour on Linux (sockets, labels, status reports) was not exercised.
+- Gate 1 steps `core` (a private herdr-core), `sector`, `events` and `status`: each needs a real core (`hc machine ls`, the event stream, a harness that reports `working` then `idle`).
+- The Herdr window naming of a dispatched Commander (needs the `herdr-app` program).
+- A real Ship Class: no harness (claude-code, codex) was launched; the fake core never runs the class's program.
+- The test suite (`bun run check`) on Linux: the distribution has no Bun, and the smoke test runs only the compiled binary.
+- Linux arm64: only the x64 binary is built.
+- Every fleetctl command not named above, and the operating system secret store (needs a Linux secret service).
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> printed <code class="language-plaintext highlighter-rouge">0.1.0</code>, the <code class="language-plaintext highlighter-rouge">package.json</code> version. After the run <code class="language-plaintext highlighter-rouge">/tmp/fleetsmoke-*</code> did not exist in the distribution and no <code class="language-plaintext highlighter-rouge">fake-core</code> process was left.</p>
+
+<h2 id="what-the-core-was">What the core was</h2>
+
+<p>Dispatch and teardown need a terminal core, and the distribution has none. The steps ran against <code class="language-plaintext highlighter-rouge">scripts/linux-smoke/fake-core.mjs</code>, a small JSON-RPC server (node, a Unix socket, <code class="language-plaintext highlighter-rouge">HC_SOCKET</code>) that keeps terminals in memory. It answers <code class="language-plaintext highlighter-rouge">hello</code> and the <code class="language-plaintext highlighter-rouge">terminal.run</code>, <code class="language-plaintext highlighter-rouge">get</code>, <code class="language-plaintext highlighter-rouge">list</code>, <code class="language-plaintext highlighter-rouge">read</code>, <code class="language-plaintext highlighter-rouge">send</code>, <code class="language-plaintext highlighter-rouge">keys</code>, <code class="language-plaintext highlighter-rouge">label</code>, <code class="language-plaintext highlighter-rouge">kill</code> and <code class="language-plaintext highlighter-rouge">rm</code> calls the two commands make, and starts no program. So the run proves fleetctl’s own side of commission, dispatch (berth, brief, labels, ledger) and teardown on Linux; it does not prove a real terminal. The compiled binary used the same socket client it uses for a real core.</p>
+
+<h2 id="not-tested-on-linux">Not tested on Linux</h2>
+
+<ul>
+  <li>A real herdr-core: the distribution has no <code class="language-plaintext highlighter-rouge">hc</code> program, so dispatch and teardown ran against scripts/linux-smoke/fake-core.mjs. It keeps terminals in memory and starts no program, so no real terminal was opened, no program ran in one, and herdr-core’s own behaviour on Linux (sockets, labels, status reports) was not exercised.</li>
+  <li>Gate 1 steps <code class="language-plaintext highlighter-rouge">core</code> (a private herdr-core), <code class="language-plaintext highlighter-rouge">sector</code>, <code class="language-plaintext highlighter-rouge">events</code> and <code class="language-plaintext highlighter-rouge">status</code>: each needs a real core (<code class="language-plaintext highlighter-rouge">hc machine ls</code>, the event stream, a harness that reports <code class="language-plaintext highlighter-rouge">working</code> then <code class="language-plaintext highlighter-rouge">idle</code>).</li>
+  <li>The Herdr window naming of a dispatched Commander (needs the <code class="language-plaintext highlighter-rouge">herdr-app</code> program).</li>
+  <li>A real Ship Class: no harness (claude-code, codex) was launched; the fake core never runs the class’s program.</li>
+  <li>The test suite (<code class="language-plaintext highlighter-rouge">bun run check</code>) on Linux: the distribution has no Bun, and the smoke test runs only the compiled binary.</li>
+  <li>Linux arm64: only the x64 binary is built.</li>
+  <li>Every fleetctl command not named above, and the operating system secret store (needs a Linux secret service).</li>
+</ul>
+
+<h2 id="release-build">Release build</h2>
+
+<p><code class="language-plaintext highlighter-rouge">bun run release</code> now builds three artifacts into <code class="language-plaintext highlighter-rouge">dist/</code>: <code class="language-plaintext highlighter-rouge">fleetctl-windows-x64.exe</code>, <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64</code> and <code class="language-plaintext highlighter-rouge">fleetctl-linux-x64</code>. On Windows <code class="language-plaintext highlighter-rouge">bun run release:verify</code> ran the Windows binary (<code class="language-plaintext highlighter-rouge">0.1.0</code>), and the Linux binary printed <code class="language-plaintext highlighter-rouge">0.1.0</code> in WSL. The macOS binary was built here but not run, since this is not a Mac; it is produced by the same command as before and was last run on macOS in <code class="language-plaintext highlighter-rouge">docs/spikes/cross-compile.md</code>.</p>
+
+<h2 id="where-it-skips">Where it skips</h2>
+
+<p><code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> prints <code class="language-plaintext highlighter-rouge">linux smoke: SKIPPED (&lt;reason&gt;)</code> and exits 0 on macOS and on Windows without WSL or without a distribution holding git, sh and node. <code class="language-plaintext highlighter-rouge">test/linux-smoke.test.ts</code> covers the skip logic and the release target in the default suite (no process is started). The fake-core test and a real run run only with <code class="language-plaintext highlighter-rouge">FLEET_LINUX_SMOKE=1</code>; the default suite crashed Bun with a segmentation fault when they ran in it.</p>
+
+<h2 id="re-run">Re-run</h2>
+
+<p>After the test was made opt-in, <code class="language-plaintext highlighter-rouge">FLEET_LINUX_SMOKE=1 bun test test/linux-smoke.test.ts</code> (7 pass, including the fake core and a real run) and <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> were run again: 12 of 12 steps passed, with the same output as above.</p>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

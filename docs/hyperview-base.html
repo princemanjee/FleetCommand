@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HyperView Fork Base · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/hyperview-base.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">HyperView Fork Base</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html" aria-current="page">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="hyperview-fork-base">HyperView Fork Base</h1>
+
+<p>This document establishes the base commit and local changes for the HyperView mod fork into FleetCommand (Plan Task 27, ID <code class="language-plaintext highlighter-rouge">P1.SS2.SH1.T2</code>).</p>
+
+<h2 id="upstream-repository-and-base-commit">Upstream Repository and Base Commit</h2>
+
+<ul>
+  <li><strong>Upstream URL</strong>: <code class="language-plaintext highlighter-rouge">https://github.com/MarcelSeremak/Hyper-View-Herdr</code></li>
+  <li><strong>Base Commit ID</strong>: <code class="language-plaintext highlighter-rouge">d710af9bdfcaa2c51921984498ccdabb172cc47e</code></li>
+  <li><strong>Base Commit Date</strong>: <code class="language-plaintext highlighter-rouge">2026-11-16 20:29:00 +0100</code></li>
+  <li><strong>Base Commit Subject</strong>: <code class="language-plaintext highlighter-rouge">Fix clone URL in README</code></li>
+  <li><strong>Installed Mod Path</strong>: <code class="language-plaintext highlighter-rouge">&lt;herdr-app config&gt;/mods/hyper-view/</code></li>
+</ul>
+
+<h3 id="base-selection-measurement">Base Selection Measurement</h3>
+
+<p>Upstream contains four commits on <code class="language-plaintext highlighter-rouge">main</code>. Each commit was compared against the installed copy in <code class="language-plaintext highlighter-rouge">&lt;herdr-app config&gt;/mods/hyper-view/</code> using <code class="language-plaintext highlighter-rouge">git diff --no-index --shortstat</code>:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Commit</th>
+      <th>Date (UTC/Local)</th>
+      <th>Subject</th>
+      <th>Files Changed</th>
+      <th>Insertions / Deletions</th>
+      <th>Total Differing Lines</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">f38d9f9</code></td>
+      <td>2026-11-16 19:15:37 UTC</td>
+      <td>Hyper View layout for Herdr</td>
+      <td>32</td>
+      <td>+23,802 / -74</td>
+      <td>23,876</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">bf55a5c</code></td>
+      <td>2026-11-16 19:21:15 UTC</td>
+      <td>README fix</td>
+      <td>32</td>
+      <td>+23,802 / -74</td>
+      <td>23,876</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">d710af9</code></td>
+      <td>2026-11-16 19:29:00 UTC</td>
+      <td>Fix clone URL in README</td>
+      <td>32</td>
+      <td>+23,802 / -74</td>
+      <td>23,876</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">b943398</code></td>
+      <td>2026-11-18 09:34:54 UTC</td>
+      <td>Skills and MCP servers, Mailbox and chat rework, agent contract, Windows fixes, performance</td>
+      <td>72</td>
+      <td>+24,014 / -1,702</td>
+      <td>25,716</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Commits <code class="language-plaintext highlighter-rouge">f38d9f9</code>, <code class="language-plaintext highlighter-rouge">bf55a5c</code>, and <code class="language-plaintext highlighter-rouge">d710af9</code> have identical mod tree objects (tree hash <code class="language-plaintext highlighter-rouge">7632b41e3bc06f6ed762e467970a9d633043dc7a</code> for <code class="language-plaintext highlighter-rouge">hyper-view/mods/hyper-view</code>). Commit <code class="language-plaintext highlighter-rouge">d710af9bdfcaa2c51921984498ccdabb172cc47e</code> is chosen as the fork base: it has the fewest differing lines (23,876 vs 25,716) and is the most recent upstream commit before the November 18 overhaul.</p>
+
+<h2 id="comparison-command">Comparison Command</h2>
+
+<p>Direct comparison command between the upstream base checkout and the installed copy:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>git diff <span class="nt">--no-index</span> <span class="nt">--stat</span> &lt;upstream-repo&gt;/hyper-view/mods/hyper-view &lt;herdr-app config&gt;/mods/hyper-view
+</code></pre></div></div>
+
+<h3 id="reproducible-single-command-verification">Reproducible Single-Command Verification</h3>
+
+<p>To verify cleanly on both Windows (bash) and macOS (zsh) without modifying the live installed files, this self-contained command clones upstream at base commit <code class="language-plaintext highlighter-rouge">d710af9</code>, copies the installed mod to a temporary directory, and runs <code class="language-plaintext highlighter-rouge">git diff --no-index --stat</code>:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="o">(</span> <span class="nv">T</span><span class="o">=</span><span class="si">$(</span><span class="nb">mktemp</span> <span class="nt">-d</span><span class="si">)</span> <span class="o">&amp;&amp;</span> git clone <span class="nt">-q</span> https://github.com/MarcelSeremak/Hyper-View-Herdr.git <span class="s2">"</span><span class="nv">$T</span><span class="s2">/up"</span> <span class="o">&amp;&amp;</span> git <span class="nt">-C</span> <span class="s2">"</span><span class="nv">$T</span><span class="s2">/up"</span> checkout <span class="nt">-q</span> d710af9 <span class="o">&amp;&amp;</span> <span class="nb">cp</span> <span class="nt">-a</span> <span class="s2">"</span><span class="k">${</span><span class="nv">HOME</span><span class="k">}</span><span class="s2">/.config/herdr-app/mods/hyper-view"</span> <span class="s2">"</span><span class="nv">$T</span><span class="s2">/local"</span> <span class="o">&amp;&amp;</span> git diff <span class="nt">--no-index</span> <span class="nt">--stat</span> <span class="s2">"</span><span class="nv">$T</span><span class="s2">/up/hyper-view/mods/hyper-view"</span> <span class="s2">"</span><span class="nv">$T</span><span class="s2">/local"</span><span class="p">;</span> <span class="nb">rm</span> <span class="nt">-rf</span> <span class="s2">"</span><span class="nv">$T</span><span class="s2">"</span> <span class="o">)</span>
+</code></pre></div></div>
+
+<h2 id="differing-files">Differing Files</h2>
+
+<p>The comparison identifies 32 differing files (17 added locally, 15 changed locally, 0 missing locally):</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>File</th>
+      <th>Status</th>
+      <th>Local Change Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.gen/activity-debug.json</code></td>
+      <td>Added locally</td>
+      <td>Runtime debug dump from activity event scanner (temporary runtime output; not carried).</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.gen/activity-req.json</code></td>
+      <td>Added locally</td>
+      <td>Runtime request payload for activity polling (temporary runtime output; not carried).</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.gen/activity-resp.txt</code></td>
+      <td>Added locally</td>
+      <td>Runtime response text from activity polling (temporary runtime output; not carried).</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">activityview.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds brand colors for <code class="language-plaintext highlighter-rouge">gemini</code> (#8e75b2) and <code class="language-plaintext highlighter-rouge">antigravity</code> (#5f8fd0) agent applications in usage cards.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">agentsview.js</code></td>
+      <td>Changed locally</td>
+      <td>Resolves agent engine name dynamically via <code class="language-plaintext highlighter-rouge">ENGINES[a.app]?.name</code> with fallback to <code class="language-plaintext highlighter-rouge">a.role</code>/<code class="language-plaintext highlighter-rouge">a.app</code> instead of hardcoding Codex vs Claude Code.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">artifacts.js</code></td>
+      <td>Added locally</td>
+      <td>UI view, breakdown tree viewer (<code class="language-plaintext highlighter-rouge">planTree()</code>), and project plan converter for Firstmate task artifacts and reports (<code class="language-plaintext highlighter-rouge">data/&lt;id&gt;/report.md</code>).</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">dashboard.js</code></td>
+      <td>Changed locally</td>
+      <td>Uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code>, extends completion window from 24 hours (“Done today”) to 7 days (“Done · 7 days”), and integrates external Gemini tokens and Antigravity prompt counts from <code class="language-plaintext highlighter-rouge">extusage.js</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">decisions.js</code></td>
+      <td>Added locally</td>
+      <td>UI view, yellow/red alert level calculation, and response recording for pending project decisions (<code class="language-plaintext highlighter-rouge">data/project-decisions/</code>).</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">extusage.js</code></td>
+      <td>Added locally</td>
+      <td>Background reader for external AI tool metrics outside project logs: Gemini CLI tokens and Antigravity prompt history.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">form.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds <code class="language-plaintext highlighter-rouge">decision</code> form spec and response submission, replaces hardcoded engine choices with <code class="language-plaintext highlighter-rouge">ENGINE_CHOICES</code>/<code class="language-plaintext highlighter-rouge">ENGINES</code>, and adds dropdown and read-only <code class="language-plaintext highlighter-rouge">note</code> field support.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">gpui-kit.d.ts</code></td>
+      <td>Added locally</td>
+      <td>TypeScript declaration definitions for GPUI kit APIs and components.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">hp.ps1</code></td>
+      <td>Changed locally</td>
+      <td>Adds <code class="language-plaintext highlighter-rouge">gemini</code> and <code class="language-plaintext highlighter-rouge">antigravity</code> application identifiers to <code class="language-plaintext highlighter-rouge">Contract-Text</code> agent roster generator in PowerShell engine.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-0-awake.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 0, active/working) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-0-sleep.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 0, idle/stood down) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-1-awake.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 1, active/working) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-1-sleep.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 1, idle/stood down) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-2-awake.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 2, active/working) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-2-sleep.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 2, idle/stood down) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-3-awake.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 3, active/working) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/ships/ship-3-sleep.png</code></td>
+      <td>Added locally</td>
+      <td>Starfleet ship sprite (tier 3, idle/stood down) for tactical map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">icons/starfleet-map.jpg</code></td>
+      <td>Added locally</td>
+      <td>Starfleet tactical sector map graphic used as background in map view.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">jsconfig.json</code></td>
+      <td>Added locally</td>
+      <td>JavaScript project and language service configuration for code editors.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">lib.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds <code class="language-plaintext highlighter-rouge">openArtifacts()</code>, Herdr machine discovery (<code class="language-plaintext highlighter-rouge">herdrMachines()</code>), Firstmate project discovery (<code class="language-plaintext highlighter-rouge">fmProjects()</code>, <code class="language-plaintext highlighter-rouge">listAllProjects()</code>), live Herdr space agents (<code class="language-plaintext highlighter-rouge">herdrProjects()</code>), and <code class="language-plaintext highlighter-rouge">ENGINES</code> dictionary for Claude, Codex, Gemini, and Antigravity.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">mapview.js</code></td>
+      <td>Changed locally</td>
+      <td>Replaces village and ghost sprites with Starfleet tactical sector map and ship sprites (Neutral Zone, Federation Space, Ion Nebula, Spacedock, Mothball Yard), adds zoom scaling fix (<code class="language-plaintext highlighter-rouge">settings().zoom</code>), and supports <code class="language-plaintext highlighter-rouge">listAllProjects()</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">palette.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds Command Palette commands for Artifacts, Decisions, and Plan breakdown, and uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">search.js</code></td>
+      <td>Changed locally</td>
+      <td>Uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code> in <code class="language-plaintext highlighter-rouge">buildIndex()</code> so global search indexes Firstmate and Herdr projects.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">sidebar.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds Artifacts and Decisions to activity bar with alert badge count for pending decisions, displays live unmanaged Herdr agents under Projects and Agents, and uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">status.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds macOS system probe command (<code class="language-plaintext highlighter-rouge">MAC_PROBE</code>, <code class="language-plaintext highlighter-rouge">ANY_PROBE</code>) using top/sysctl/vm_stat/df, adds probe support for Herdr-connected machines (<code class="language-plaintext highlighter-rouge">m.herdr</code>) and local machine (<code class="language-plaintext highlighter-rouge">m.local</code>), and uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">supervisor.js</code></td>
+      <td>Changed locally</td>
+      <td>Guards <code class="language-plaintext highlighter-rouge">leftPct(app)</code> to return <code class="language-plaintext highlighter-rouge">null</code> for non-Claude/Codex engines, and defaults <code class="language-plaintext highlighter-rouge">app</code> to <code class="language-plaintext highlighter-rouge">"claude"</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">toolbar.js</code></td>
+      <td>Changed locally</td>
+      <td>Adds <code class="language-plaintext highlighter-rouge">artifacts</code> and <code class="language-plaintext highlighter-rouge">decisions</code> modes to header frame router <code class="language-plaintext highlighter-rouge">modeOf(v)</code> and <code class="language-plaintext highlighter-rouge">MODES</code> map, displaying header breadcrumbs and pending decision counts.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">vmview.js</code></td>
+      <td>Changed locally</td>
+      <td>Displays connection description as “Herdr machine (added in Herdr)” when <code class="language-plaintext highlighter-rouge">m.herdr</code> is true instead of an SSH alias.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">workspace.js</code></td>
+      <td>Changed locally</td>
+      <td>Routes <code class="language-plaintext highlighter-rouge">artifacts</code> and <code class="language-plaintext highlighter-rouge">decisions</code> views (<code class="language-plaintext highlighter-rouge">artifactsView</code>, <code class="language-plaintext highlighter-rouge">decisionsView</code>), updates <code class="language-plaintext highlighter-rouge">epics</code> tab to render branching plan tree (<code class="language-plaintext highlighter-rouge">planTree()</code>) when present, and uses <code class="language-plaintext highlighter-rouge">listAllProjects()</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="backup-files-not-carried">Backup Files (Not Carried)</h2>
+
+<p>Local backup files and directories named <code class="language-plaintext highlighter-rouge">*.bak*</code> present in <code class="language-plaintext highlighter-rouge">&lt;herdr-app config&gt;/</code> from the 2026-11-18 customization session are historical snapshots and are not carried forward into FleetCommand:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-dashboard.js.bak-2026-11-18-done</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-form.js.bak-2026-11-18-decisions</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-lib.js.bak-2026-11-18-artifacts</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-lib.js.bak-2026-11-18-decisions</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-lib.js.bak-2026-11-18-projects</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-lib.js.bak-2026-11-18-tasks</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-mapview.js.bak-2026-11-18</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-mapview.js.bak-2026-11-18-starfleet</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-palette.js.bak-2026-11-18-artifacts</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-palette.js.bak-2026-11-18-decisions</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-sidebar.js.bak-2026-11-18-artifacts</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-sidebar.js.bak-2026-11-18-decisions</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-toolbar.js.bak-2026-11-18-artifacts</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-toolbar.js.bak-2026-11-18-decisions</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-workspace.js.bak-2026-11-18-artifacts</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view-workspace.js.bak-2026-11-18-decisions</code></li>
+  <li><code class="language-plaintext highlighter-rouge">keys.json.pre-hyper-view.bak</code></li>
+  <li><code class="language-plaintext highlighter-rouge">hyper-view.bak-2026-11-18/</code> (snapshot folder)</li>
+</ul>
+
+<p><em>(Note: <code class="language-plaintext highlighter-rouge">hyper-view-sidebar.orig.js</code> and <code class="language-plaintext highlighter-rouge">hyper-view-live-agents.patch</code> are also historical backup artifacts in <code class="language-plaintext highlighter-rouge">&lt;herdr-app config&gt;/</code> and are not carried).</em></p>
+
+<h2 id="licence-and-notices">Licence and Notices</h2>
+
+<p>The upstream repository is distributed under the MIT Licence (Copyright (c) 2026 Marcel Seremak). When the mod code is copied into FleetCommand as the <code class="language-plaintext highlighter-rouge">fleet-view</code> layout (Plan Task 75), the original MIT licence notice and copyright must be preserved in accordance with Decision D7.</p>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

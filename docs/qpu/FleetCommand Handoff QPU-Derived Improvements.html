@@ -1,0 +1,435 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand Handoff: QPU-Derived Improvements · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/qpu/FleetCommand%20Handoff%20QPU-Derived%20Improvements.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">FleetCommand Handoff: QPU-Derived Improvements</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="fleetcommand-handoff-qpu-derived-improvements">FleetCommand Handoff: QPU-Derived Improvements</h1>
+
+<p>Nov 29, 2026 · @Prince Rehman Manjee</p>
+
+<h2 id="mission-and-scope">Mission and scope</h2>
+
+<p>Build three improvements derived from QPU: a cost layer in front of FleetCommand’s model calls, a contradiction-aware retrieval stage for MemPalace, and automatic triple mining into MemPalace’s existing knowledge graph. Background, excerpts and the defect list are in <a href="https://claude.ai/artifact/34YxxbTQGYF77Y36ZErmCa">QPU Idea Harvest: Excerpts and Analysis</a>.</p>
+
+<p><strong>In scope</strong></p>
+
+<ul>
+  <li>Workstream A: FleetCommand cost layer (exact cache, semantic cache, deterministic short-circuits, rule router).</li>
+  <li>Workstream B: MemPalace retrieval additions (sense-filtered query expansion, dissimilarity penalty in rerank).</li>
+  <li>Workstream C: MemPalace mining addition (SPO extraction from drawers into the existing knowledge graph).</li>
+</ul>
+
+<p><strong>Out of scope</strong></p>
+
+<ul>
+  <li>Porting any QPU.js code. It does not parse (line 18) and its main path returns nothing.</li>
+  <li>QPU traffic sigils, <code class="language-plaintext highlighter-rouge">&amp;automata</code> spawning, the invariant observer, and image nodes.</li>
+  <li>Replacing MemPalace’s storage, embeddings or palace hierarchy. These already exist upstream.</li>
+</ul>
+
+<p><strong>Unknown when this was written</strong> (Phase 0 resolves each)</p>
+
+<ul>
+  <li>FleetCommand’s language, how it calls models, and where its token spend concentrates.</li>
+  <li>Whether MemPalace runs as upstream 3.12.0 or a fork, and which backend and embedding model it uses.</li>
+  <li>How OmniRoute already routes requests, which may overlap Workstream A’s router.</li>
+</ul>
+
+<h2 id="ground-rules-for-agents">Ground rules for agents</h2>
+
+<p>Every agent working this handoff follows these rules; they exist because earlier sessions broke them.</p>
+
+<ol>
+  <li><strong>Measure before claiming.</strong> No savings, hit rate, recall or line count goes in a report unless it was measured on this run. Estimates are labeled as estimates.</li>
+  <li><strong>Discover before building.</strong> Phase 0 runs first. If a capability already exists in FleetCommand, OmniRoute or MemPalace, configure it instead of rebuilding it.</li>
+  <li><strong>Deterministic by default.</strong> Same input, same cache key, same ranked output. No jitter, random picks or output rewording anywhere in these workstreams.</li>
+  <li><strong>No QPU code.</strong> Implement from the ideas. Cite the QPU.js line range an idea came from in the commit message or PR description.</li>
+  <li><strong>Do not fork MemPalace casually.</strong> Prefer its plugin points, MCP tools, config and backend interface. A change to upstream code needs Prince’s yes first.</li>
+  <li><strong>Ask when intent is unclear.</strong> If a task can be read two ways, stop and ask Prince rather than picking one.</li>
+  <li><strong>Report what was done, not what was intended.</strong> If a step was skipped or partial, say so plainly.</li>
+  <li><strong>Log your own mistakes.</strong> Append each one to Prince’s central error log (C:\Users\princ\.claude\FAILURE-LOG.md) the moment it is noticed, with date, project, what was claimed, what was true and the cause.</li>
+  <li><strong>No em dashes</strong> in any prose, docs, comments or commit messages.</li>
+</ol>
+
+<h2 id="phase-0-discovery-before-building">Phase 0: discovery before building</h2>
+
+<p>Phase 0 produces one written report and no code; Workstreams A to C do not start until Prince has read it. Each task names what to record.</p>
+
+<ul class="task-list">
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.1 FleetCommand call map.</strong> Find every place FleetCommand sends a request to a model. Record the language, the client library, the model per call site, and whether a request passes through OmniRoute.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.2 Spend profile.</strong> From logs or a 7-day sample, record requests and tokens per call site and per model. Rank call sites by tokens. If no logs exist, add request logging first and say so.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.3 Repeat rate.</strong> On the same sample, count exact-duplicate prompts after whitespace and case normalization. This number decides whether Workstream A is worth building.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.4 Trivial share.</strong> Count requests that are greetings, confirmations, yes/no, arithmetic or fixed lookups. Record the rule used to classify them.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.5 OmniRoute overlap.</strong> Check the installed OmniRoute version and config for routing strategies, prompt compression and any response or semantic cache. A third-party listing describes a Redis-backed semantic cache, but the part of the README read for this handoff did not mention one. Record what is actually present and enabled.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.6 MemPalace build.</strong> Record the version, whether it is upstream or a fork, the backend, the embedding model, and whether “Hybrid v4” and LLM rerank are on for normal <code class="language-plaintext highlighter-rouge">mempalace search</code>.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.7 Knowledge graph state.</strong> Count triples in the knowledge graph and record how existing ones were added (manual <code class="language-plaintext highlighter-rouge">kg_add</code>, an agent, or automatic). Check the installed source for any existing triple extraction before Workstream C.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>P0.8 Retrieval baseline.</strong> Build a test set of at least 50 real queries Prince would ask MemPalace, each with the drawer IDs that should come back. Record recall at 5 and recall at 10 with current settings. Prince reviews the set before it is used.</li>
+</ul>
+
+<p>The report ends with a go or no-go recommendation per workstream, based on P0.3, P0.4, P0.5 and P0.8.</p>
+
+<h2 id="workstream-a-fleetcommand-cost-layer">Workstream A: FleetCommand cost layer</h2>
+
+<p>A thin layer runs before every model call and answers what it can without one; anything it cannot answer passes through unchanged. Source ideas: QPU.js lines 89 to 99 and 357 to 361 (exact then fuzzy lookup), 286 to 302 and 472 (math normalization), 94 to 95 (pattern nodes), 340 and 355 (fire-once).</p>
+
+<p>Build order follows Phase 0: start with whichever of A2, A3 or A5 covers the most tokens in P0.2 to P0.4. A1 comes first regardless, since the others depend on it.</p>
+
+<p>[embedded content: cost layer request path · 3 checks before the model]</p>
+
+<p>A hit at A2, A3 or A4 ends the request; only a miss on all three reaches the router and a model.</p>
+
+<ul class="task-list">
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A1 Normalizer and cache key.</strong> Produce a canonical request: trimmed, whitespace collapsed, number words mapped to digits, volatile fields (timestamps, request IDs) removed. The key is a hash of the normalized prompt plus model, system-prompt hash, tool-schema version and temperature. A key that ignores context will serve wrong answers.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A2 Deterministic short-circuits.</strong> Handlers for arithmetic (a safe expression parser, never <code class="language-plaintext highlighter-rouge">eval</code>), fixed lookups from a config table, and template replies for confirmations. A handler fires only on an exact pattern match. Every short-circuit is logged with the handler name.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A3 Exact cache.</strong> Local SQLite table: key, response, model, created, last hit, hit count, TTL, source version. Cache only call sites that opt in, and never a turn that triggers tool calls with side effects.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A4 Semantic cache.</strong> Embedding similarity over prior prompts, scoped per call site and model. Reuse the embedding model MemPalace already runs locally (P0.6) rather than adding one. Tune the threshold on labeled pairs from P0.3 and keep a false-positive audit log. Library choice is a decision for Prince.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A5 Rule router.</strong> Ordered pattern-to-target rules, each with a stable ID, first match wins, default falls through to today’s behavior. If OmniRoute already routes these calls (P0.5), write rules as OmniRoute config instead.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>A6 In-flight dedup and invalidation.</strong> QPU’s fire-once idea, inverted: identical requests in flight share one model call; bumping a source version invalidates every entry tied to it.</li>
+</ul>
+
+<p>Each task ships behind its own config flag, off by default, with a metric for hits and tokens avoided.</p>
+
+<h2 id="workstream-b-mempalace-retrieval">Workstream B: MemPalace retrieval</h2>
+
+<p>Add two things upstream MemPalace does not have: sense-filtered query expansion and a contradiction penalty in reranking. Vector search, keyword and temporal boosting, and an optional LLM rerank already exist in MemPalace 3.12.0 (<a href="https://pypi.org/project/mempalace/">PyPI</a>), so nothing here replaces them. Source ideas: QPU.js lines 253 to 284 (fan-out with anti-thesaurus) and 80 to 83, 388 to 400 (similarity minus dissimilarity).</p>
+
+<ul class="task-list">
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>B1 Wrapper, not a fork.</strong> Build both stages as a post-retrieval layer that calls MemPalace through its Python API or MCP tools. Expose it as one search entry point FleetCommand agents call instead of raw <code class="language-plaintext highlighter-rouge">mempalace search</code>.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>B2 Sense-filtered expansion.</strong> Generate candidate expansion terms for each query. Keep a term only if its embedding similarity to the whole query clears a threshold and it is not on that word’s wrong-sense list (QPU’s anti-thesaurus, e.g. “race” as contest vs “race” as people). Run the original and kept expansions, then merge results by reciprocal rank fusion. The original query’s results always stay in the set.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>B3 Contradiction penalty.</strong> Rerank score = similarity minus a weighted contradiction score. Signals, cheapest first: a drawer asserting a knowledge-graph triple that has since been invalidated; a different object for the same subject and predicate as the current fact; negation mismatch. The triple signals need C5’s drawer-to-triple links, so B3 lands after C5. A small local NLI model is optional and gated behind a flag.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>B4 Diversity.</strong> Apply MMR to the final top k so near-duplicate drawers do not fill every slot.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>B5 Determinism.</strong> Fixed weights from config, ties broken by drawer ID, no LLM in the default path. The existing LLM rerank stays available as a separate mode for comparison.</li>
+</ul>
+
+<p>Every stage is measured against the P0.8 baseline. A stage that does not raise recall at 5 or cut contradicted results in the top 5 is not merged.</p>
+
+<h2 id="workstream-c-mempalace-mining">Workstream C: MemPalace mining</h2>
+
+<p>Fill MemPalace’s existing temporal knowledge graph automatically from drawers, with every triple traced to its source. The graph already stores subject, predicate, object and a validity window (<a href="https://mempalace-docs.netlify.app/concepts/knowledge-graph">docs</a>); the pages read for this handoff do not say how triples get in, so P0.7 must confirm nothing like this exists. Source ideas: QPU.js lines 144 to 231 (SPO tunnels) and 286 to 302 (normalization before storage).</p>
+
+<ul class="task-list">
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>C1 Incremental pass.</strong> Process only drawers whose content hash is new or changed since the last run. Record the last processed hash per drawer.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>C2 Extraction, cheapest first.</strong> Deterministic patterns for common statements (“X uses Y”, “switched from X to Y”, “decided to X”, “X is a Y”), then an optional local model for what patterns miss. Each candidate carries subject, predicate, object, <code class="language-plaintext highlighter-rouge">valid_from</code>, source drawer ID and a confidence score.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>C3 Normalization.</strong> Canonical entity IDs with an alias table, ISO dates, numbers with units, and a fixed predicate vocabulary. An unknown predicate goes to review rather than into the graph.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>C4 Review gate.</strong> Only candidates above a confidence threshold are written. Anything below it, or anything that conflicts with a current triple, goes to a review queue. Nothing is invalidated automatically.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>C5 Write with provenance.</strong> Use MemPalace’s own knowledge-graph add operation and store the source drawer ID with each triple. Workstream B3 depends on that link.</li>
+</ul>
+
+<p>Extraction is evaluated on 100 hand-labeled drawers chosen with Prince. Precision is reported before recall, because a wrong fact in the graph costs more than a missing one.</p>
+
+<h2 id="do-not-port">Do not port</h2>
+
+<p>These QPU behaviors stay out of every workstream, because each one breaks caching or ranked retrieval.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>QPU behavior</th>
+      <th>QPU.js lines</th>
+      <th>Why it stays out</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Confidence jitter</td>
+      <td>106, 233 to 251</td>
+      <td>Same input gives different scores, so cache keys and rankings drift</td>
+    </tr>
+    <tr>
+      <td>Random pick among qualifying actions</td>
+      <td>133 to 137</td>
+      <td>Serves a random answer instead of the best one</td>
+    </tr>
+    <tr>
+      <td>Synonym swaps in output</td>
+      <td>315 to 339</td>
+      <td>Stored answers change on every serve</td>
+    </tr>
+    <tr>
+      <td>Fan-out on the cost path</td>
+      <td>253 to 284</td>
+      <td>Multiplies work per request; allowed only inside B2</td>
+    </tr>
+    <tr>
+      <td>Node fires once per session</td>
+      <td>340, 355</td>
+      <td>Blocks repeat answers, the exact thing a cache exists to serve</td>
+    </tr>
+    <tr>
+      <td>Any QPU.js code</td>
+      <td>whole file</td>
+      <td>Does not parse, and the main path returns nothing (see defects 1 to 5 and 10 in the companion doc)</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="acceptance-criteria-and-metrics">Acceptance criteria and metrics</h2>
+
+<p>A task is done only when its metric is measured on real traffic or the P0.8 test set and beats the Phase 0 baseline. Numeric pass bars are left for Prince to set once the baseline exists; none are guessed here.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Area</th>
+      <th>Metric</th>
+      <th>How it is measured</th>
+      <th>Pass bar</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A, all</td>
+      <td>Tokens avoided per day</td>
+      <td>Sum of tokens the layer answered without a model call, from A’s metrics</td>
+      <td>Set by Prince after P0.2</td>
+    </tr>
+    <tr>
+      <td>A3, A4</td>
+      <td>Cache hit rate</td>
+      <td>Hits divided by eligible requests, per call site</td>
+      <td>Set by Prince after P0.3</td>
+    </tr>
+    <tr>
+      <td>A4</td>
+      <td>False-positive rate</td>
+      <td>Manual audit of a random 50 semantic hits per week</td>
+      <td>Set by Prince; zero tolerance on side-effect call sites</td>
+    </tr>
+    <tr>
+      <td>A2</td>
+      <td>Short-circuit errors</td>
+      <td>Handler answers that differ from the model’s answer on a replayed sample</td>
+      <td>Zero</td>
+    </tr>
+    <tr>
+      <td>A, all</td>
+      <td>Added latency on a miss</td>
+      <td>p50 and p95 before and after, same sample</td>
+      <td>Set by Prince</td>
+    </tr>
+    <tr>
+      <td>B</td>
+      <td>Recall at 5 and at 10</td>
+      <td>P0.8 test set, before and after each stage</td>
+      <td>Higher than baseline, or the stage is not merged</td>
+    </tr>
+    <tr>
+      <td>B3</td>
+      <td>Contradicted results in top 5</td>
+      <td>Count of drawers asserting invalidated facts in the top 5, P0.8 set</td>
+      <td>Lower than baseline</td>
+    </tr>
+    <tr>
+      <td>B, all</td>
+      <td>Determinism</td>
+      <td>Same query run 10 times returns the same ranked IDs</td>
+      <td>Identical every run</td>
+    </tr>
+    <tr>
+      <td>C</td>
+      <td>Triple precision</td>
+      <td>Correct triples divided by triples written, on the 100 labeled drawers</td>
+      <td>Set by Prince</td>
+    </tr>
+    <tr>
+      <td>C</td>
+      <td>Provenance coverage</td>
+      <td>Share of new triples carrying a source drawer ID</td>
+      <td>100%</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Every report states the sample size and the date range it covers.</p>
+
+<h2 id="decisions-for-prince">Decisions for Prince</h2>
+
+<p>Five choices are his to make; agents stop and ask at each one rather than choosing.</p>
+
+<ul class="task-list">
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Go or no-go per workstream</strong> after reading the Phase 0 report.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Semantic cache library for A4:</strong> RedisVL <code class="language-plaintext highlighter-rouge">SemanticCache</code> (needs Redis 8 or Redis Cloud), GPTCache’s get and set API (maintainers no longer add support for new APIs or models), OmniRoute’s own cache if P0.5 finds one, or a small in-house index on MemPalace’s embedding model.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Where the router lives:</strong> FleetCommand rules or OmniRoute config, depending on P0.5.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Upstream changes to MemPalace:</strong> whether B or C may ever modify MemPalace itself, or must stay a wrapper.</li>
+  <li class="task-list-item"><input type="checkbox" class="task-list-item-checkbox" disabled="disabled" /><strong>Pass bars</strong> for every metric marked “Set by Prince” in the acceptance table.</li>
+</ul>
+
+<h2 id="sources">Sources</h2>
+
+<ul>
+  <li><a href="https://github.com/zilliztech/GPTCache">GPTCache on GitHub</a></li>
+  <li><a href="https://redis.io/docs/latest/develop/ai/redisvl/user_guide/how_to_guides/llmcache/">RedisVL: Cache LLM Responses</a></li>
+  <li><a href="https://pypi.org/project/mempalace/">MemPalace on PyPI</a></li>
+  <li><a href="https://mempalace-docs.netlify.app/concepts/knowledge-graph">MemPalace knowledge graph docs</a></li>
+  <li><a href="https://github.com/diegosouzapw/OmniRoute">OmniRoute on GitHub</a> (first 100,000 characters of the README read)</li>
+  <li><a href="https://ca.unraid.net/apps/omniroute-0xaw9j90ngrts1">OmniRoute listing on Unraid</a> (third-party description of a semantic cache)</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quick Start Guide · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/manuals/quick-start/">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Quick Start Guide</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/" aria-current="page">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="quick-start-guide">Quick Start Guide</h1>
+
+<p>This guide takes one machine from nothing to a finished task. You set the machine up, open FleetView, add a repository, give an agent a task and accept its work. It takes about half an hour, most of it installs.</p>
+
+<p>The steps are the same on a Mac and a PC except where a heading says <strong>On a Mac</strong> or <strong>On Windows (PC)</strong>.</p>
+
+<h2 id="contents">Contents</h2>
+
+<ul>
+  <li><a href="#what-fleetcommand-does">What FleetCommand does</a></li>
+  <li><a href="#what-you-need">What you need</a></li>
+  <li><a href="#step-1-set-up-the-machine">Step 1: Set up the machine</a>
+    <ul>
+      <li><a href="#on-a-mac">On a Mac</a></li>
+      <li><a href="#on-windows-pc">On Windows (PC)</a></li>
+    </ul>
+  </li>
+  <li><a href="#step-2-check-the-install">Step 2: Check the install</a>
+    <ul>
+      <li><a href="#on-a-mac-1">On a Mac</a></li>
+      <li><a href="#on-windows-pc-1">On Windows (PC)</a></li>
+    </ul>
+  </li>
+  <li><a href="#step-3-open-fleetview">Step 3: Open FleetView</a></li>
+  <li><a href="#step-4-start-the-first-mate">Step 4: Start the First Mate</a></li>
+  <li><a href="#step-5-commission-a-repository">Step 5: Commission a repository</a></li>
+  <li><a href="#step-6-add-a-task">Step 6: Add a task</a></li>
+  <li><a href="#step-7-dispatch-an-agent">Step 7: Dispatch an agent</a></li>
+  <li><a href="#step-8-watch-the-work">Step 8: Watch the work</a>
+    <ul>
+      <li><a href="#on-a-mac-2">On a Mac</a></li>
+      <li><a href="#on-windows-pc-2">On Windows (PC)</a></li>
+      <li><a href="#task-states">Task states</a></li>
+    </ul>
+  </li>
+  <li><a href="#step-9-answer-a-decision">Step 9: Answer a decision</a>
+    <ul>
+      <li><a href="#on-a-mac-3">On a Mac</a></li>
+      <li><a href="#on-windows-pc-3">On Windows (PC)</a></li>
+      <li><a href="#send-an-agent-a-message">Send an agent a message</a></li>
+    </ul>
+  </li>
+  <li><a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><a href="#two-more-things-to-try">Two more things to try</a></li>
+  <li><a href="#what-the-words-mean">What the words mean</a></li>
+  <li><a href="#where-to-go-next">Where to go next</a></li>
+  <li><a href="#index">Index</a></li>
+</ul>
+
+<h2 id="what-fleetcommand-does">What FleetCommand does</h2>
+
+<p>FleetCommand runs AI coding agents for you. Each agent gets one task and works in its own copy of your repository, so it never touches your checkout. You watch the agents in FleetView, answer their questions and accept their work. <code class="language-plaintext highlighter-rouge">fleetctl</code> is the command-line tool behind it all.</p>
+
+<pre><code class="language-mermaid">flowchart LR
+  You[You: the owner] --&gt;|add a task| Plan[(Plan)]
+  Plan --&gt;|fleetctl dispatch| Agent[Commander agent]
+  Agent --&gt;|works in| Berth[Berth: its own copy]
+  Agent --&gt;|fleetctl report| Ledger[(Ledger)]
+  Ledger --&gt; View[FleetView screens]
+  View --&gt;|you answer and accept| You
+  Berth --&gt;|fleetctl ship merge| Main[main branch]
+</code></pre>
+
+<h2 id="what-you-need">What you need</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Thing</th>
+      <th>Why</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>A Mac (Apple silicon) or a Windows x64 PC</td>
+      <td>FleetCommand runs on both</td>
+    </tr>
+    <tr>
+      <td>An administrator password</td>
+      <td>The setup script turns on the SSH server so your other machines can reach this one</td>
+    </tr>
+    <tr>
+      <td>A GitHub account</td>
+      <td>The setup script signs in to GitHub with <code class="language-plaintext highlighter-rouge">gh</code></td>
+    </tr>
+    <tr>
+      <td>A Claude account</td>
+      <td>Agents run in Claude Code (<code class="language-plaintext highlighter-rouge">claude</code>)</td>
+    </tr>
+    <tr>
+      <td>Herdr</td>
+      <td>The desktop app (<code class="language-plaintext highlighter-rouge">herdr-app</code>) and its terminal core (<code class="language-plaintext highlighter-rouge">hc</code>) that agents run in. Get it from <a href="https://herdr.dev">herdr.dev</a> and open it once</td>
+    </tr>
+    <tr>
+      <td>A git repository with at least one commit</td>
+      <td>The repository your agents will work on</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="step-1-set-up-the-machine">Step 1: Set up the machine</h2>
+
+<p>One script per system installs everything else: Git, the GitHub command line (<code class="language-plaintext highlighter-rouge">gh</code>), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. Both scripts are in the FleetCommand repository under <code class="language-plaintext highlighter-rouge">scripts/</code>.</p>
+
+<h3 id="on-a-mac">On a Mac</h3>
+
+<ol>
+  <li>Install Herdr from <a href="https://herdr.dev">herdr.dev</a> and open it once.</li>
+  <li>Open <strong>Terminal</strong> as the user who will run the agents.</li>
+  <li>
+    <p>Run the setup script:</p>
+
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>zsh new-machine.sh
+</code></pre></div>    </div>
+
+    <p>It asks for your password once, to switch on Remote Login (SSH). It installs Homebrew first if it is missing.</p>
+  </li>
+  <li>When the script asks, sign in to GitHub in the browser.</li>
+  <li>The script puts FleetCommand in <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/FleetCommand</code>, runs <code class="language-plaintext highlighter-rouge">bun install</code> and <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, and prints the <code class="language-plaintext highlighter-rouge">fleetctl</code> version.</li>
+  <li>Run <code class="language-plaintext highlighter-rouge">claude</code> once and sign in.</li>
+</ol>
+
+<p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand</code>.</p>
+
+<h3 id="on-windows-pc">On Windows (PC)</h3>
+
+<ol>
+  <li>Install Herdr from <a href="https://herdr.dev">herdr.dev</a> and open it once.
+The installer puts <code class="language-plaintext highlighter-rouge">herdr-app.exe</code> in <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\herdr-app\</code> and <code class="language-plaintext highlighter-rouge">hc.exe</code> in <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\herdr-core\</code>.</li>
+  <li>Open <strong>PowerShell</strong> with <strong>Run as administrator</strong>, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.</li>
+  <li>
+    <p>Run the setup script:</p>
+
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">powershell</span><span class="w"> </span><span class="nt">-ExecutionPolicy</span><span class="w"> </span><span class="nx">Bypass</span><span class="w"> </span><span class="nt">-File</span><span class="w"> </span><span class="nx">new-machine.ps1</span><span class="w">
+</span></code></pre></div>    </div>
+
+    <p>It installs Git, the GitHub command line, Node and Bun with <code class="language-plaintext highlighter-rouge">winget</code>.</p>
+  </li>
+  <li>When the script asks, sign in to GitHub in the browser.</li>
+  <li>The script puts FleetCommand in <code class="language-plaintext highlighter-rouge">~\Code\FleetCommand</code>, runs <code class="language-plaintext highlighter-rouge">bun install</code> and <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, and prints the <code class="language-plaintext highlighter-rouge">fleetctl</code> version.</li>
+  <li>Open a new PowerShell window, so it finds <code class="language-plaintext highlighter-rouge">fleetctl</code> on your path. Run <code class="language-plaintext highlighter-rouge">claude</code> once and sign in.</li>
+</ol>
+
+<p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\FleetCommand</code>.</p>
+
+<h2 id="step-2-check-the-install">Step 2: Check the install</h2>
+
+<p><code class="language-plaintext highlighter-rouge">bun run upgrade</code> builds <code class="language-plaintext highlighter-rouge">fleetctl</code>, puts it on your path and installs the FleetView screens into Herdr (<code class="language-plaintext highlighter-rouge">fleetctl install ui</code>). Check that the right <code class="language-plaintext highlighter-rouge">fleetctl</code> answers and that Herdr’s core is running.</p>
+
+<h3 id="on-a-mac-1">On a Mac</h3>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>which <span class="nt">-a</span> fleetctl
+fleetctl <span class="nt">--version</span>
+fleetctl fleet home
+fleetctl hc status
+</code></pre></div></div>
+
+<h3 id="on-windows-pc-1">On Windows (PC)</h3>
+
+<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">where.exe</span><span class="w"> </span><span class="nx">fleetctl</span><span class="w">
+</span><span class="n">fleetctl</span><span class="w"> </span><span class="nt">--version</span><span class="w">
+</span><span class="n">fleetctl</span><span class="w"> </span><span class="nx">fleet</span><span class="w"> </span><span class="nx">home</span><span class="w">
+</span><span class="n">herdr-app</span><span class="w"> </span><span class="nt">--version</span><span class="w">
+</span><span class="n">hc</span><span class="w"> </span><span class="nt">--version</span><span class="w">
+</span><span class="n">fleetctl</span><span class="w"> </span><span class="nx">hc</span><span class="w"> </span><span class="nx">status</span><span class="w">
+</span></code></pre></div></div>
+
+<p>If the screens are missing from Herdr, run <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> again. In a release folder, run it from the folder that holds <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> and its <code class="language-plaintext highlighter-rouge">layouts</code>, <code class="language-plaintext highlighter-rouge">mods</code> and <code class="language-plaintext highlighter-rouge">themes</code> folders: <code class="language-plaintext highlighter-rouge">.\fleetctl.exe install ui</code>.</p>
+
+<p>To try FleetCommand without touching a real fleet, point it at throwaway folders first, in the same PowerShell window:</p>
+
+<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nv">$</span><span class="nn">env</span><span class="p">:</span><span class="nv">FLEET_HOME</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"</span><span class="nv">$</span><span class="nn">env</span><span class="p">:</span><span class="nv">TEMP</span><span class="s2">\fleet-try"</span><span class="w">
+</span><span class="nv">$</span><span class="nn">env</span><span class="p">:</span><span class="nv">HERDR_APP_HOME</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s2">"</span><span class="nv">$</span><span class="nn">env</span><span class="p">:</span><span class="nv">TEMP</span><span class="s2">\herdr-try"</span><span class="w">
+</span></code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints a version, a commit and a date, for example <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-24)</code>. <code class="language-plaintext highlighter-rouge">fleetctl hc status</code> prints the core’s version. If it says <code class="language-plaintext highlighter-rouge">core_not_running</code>, open Herdr, or run <code class="language-plaintext highlighter-rouge">hc server start</code>.</p>
+
+<h2 id="step-3-open-fleetview">Step 3: Open FleetView</h2>
+
+<p>FleetView is FleetCommand’s layout for the Herdr window. Open Herdr, then switch to it:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>herdr-app <span class="k">do </span>layout.switch <span class="nt">--name</span> fleet-view
+</code></pre></div></div>
+
+<p>You can also press <code class="language-plaintext highlighter-rouge">Ctrl+Shift+L</code> in Herdr and pick <code class="language-plaintext highlighter-rouge">fleet-view</code>. These keys work in FleetView on both systems:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Keys</th>
+      <th>What they do</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">Ctrl+K</code> or <code class="language-plaintext highlighter-rouge">F1</code></td>
+      <td>Open the command palette: type a page name, such as <code class="language-plaintext highlighter-rouge">Tasks</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">Ctrl+J</code></td>
+      <td>Jump to the agent that is waiting for you</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">Ctrl+Shift+D</code></td>
+      <td>Open the Dashboard</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">Ctrl+/</code></td>
+      <td>Show every shortcut</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2 id="step-4-start-the-first-mate">Step 4: Start the First Mate</h2>
+
+<p>The <strong>First Mate</strong> is the agent that runs your fleet. It hands out tasks, checks finished work and asks you when it needs a decision. Start it, with the watcher that wakes it when an agent reports:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hq
+</code></pre></div></div>
+
+<p>It opens the First Mate’s terminal in Herdr. If one is already open, the command just shows it. The <strong>First Mate</strong> button at the top right of FleetView opens the same conversation.</p>
+
+<h2 id="step-5-commission-a-repository">Step 5: Commission a repository</h2>
+
+<p>To <strong>commission</strong> a repository is to register it with FleetCommand. Go to your repository and run:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl commission
+fleetctl charter check
+fleetctl spacedock <span class="nb">ls</span>
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl commission</code> prints what it made:</p>
+
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>created .fleet/
+created .fleet/ops.toml
+created .fleet/ships/
+created .fleet/spacedock/
+created .fleet/ledger/
+created .fleet/palace/
+created .fleet/palace/pointer.toml
+added /.fleet/ to the repository exclude file
+registered spacedock in fleet home registry
+mirrored the charter to the fleet home
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code> is the <strong>charter</strong>, the repository’s settings. <code class="language-plaintext highlighter-rouge">fleetctl charter check</code> prints <code class="language-plaintext highlighter-rouge">charter ok: .fleet/ops.toml</code>. Git ignores <code class="language-plaintext highlighter-rouge">.fleet/</code>, so <code class="language-plaintext highlighter-rouge">git status</code> stays clean. Running <code class="language-plaintext highlighter-rouge">fleetctl commission</code> twice changes nothing.</p>
+
+<h2 id="step-6-add-a-task">Step 6: Add a task</h2>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl task add <span class="nt">--title</span> <span class="s2">"Add a README"</span> <span class="nt">--desc</span> <span class="s2">"Write a short README that says what this repository is for."</span>
+fleetctl task list
+</code></pre></div></div>
+
+<p>The first command prints the new task’s id, for example <code class="language-plaintext highlighter-rouge">added P1.SS1.SH1.T1</code>. A task added with no parent goes into a default sprint, made the first time it is needed. <code class="language-plaintext highlighter-rouge">fleetctl task list</code> shows it waiting:</p>
+
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>P1.SS1.SH1.T1  task  backlog  Add a README
+</code></pre></div></div>
+
+<h2 id="step-7-dispatch-an-agent">Step 7: Dispatch an agent</h2>
+
+<p>To <strong>dispatch</strong> is to start an agent (a <strong>Commander</strong>) on one task:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl dispatch P1.SS1.SH1.T1
+</code></pre></div></div>
+
+<p>FleetCommand makes the agent its own copy of the repository (its <strong>berth</strong>) in <code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-P1.SS1.SH1.T1</code>, on its own branch. Then it starts the agent in a Herdr terminal with a brief that names the task.</p>
+
+<pre><code class="language-mermaid">sequenceDiagram
+  participant You
+  participant fleetctl
+  participant Berth as Berth (own copy)
+  participant Agent as Commander
+  You-&gt;&gt;fleetctl: fleetctl dispatch P1.SS1.SH1.T1
+  fleetctl-&gt;&gt;Berth: make a git worktree on its own branch
+  fleetctl-&gt;&gt;Agent: start in a Herdr terminal with the brief
+  Agent-&gt;&gt;Berth: change, commit, run the check
+  Agent-&gt;&gt;fleetctl: fleetctl report done "what it delivered"
+  fleetctl--&gt;&gt;You: the task shows "ready for you"
+</code></pre>
+
+<p>Your own checkout is never touched. Check that with:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl agent <span class="nb">ls
+</span>git status <span class="nt">--porcelain</span>
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">git status --porcelain</code> prints nothing.</p>
+
+<h2 id="step-8-watch-the-work">Step 8: Watch the work</h2>
+
+<p>Open the <strong>Tasks</strong> page: the top icon of FleetView’s activity bar, or <code class="language-plaintext highlighter-rouge">Ctrl+K</code> then <code class="language-plaintext highlighter-rouge">Tasks</code>. It lists every running agent with its task and state, then every repository’s tasks. It reads them again every few seconds.</p>
+
+<h3 id="on-a-mac-2">On a Mac</h3>
+
+<p><img src="img/mac-tasks-page.png" alt="The Tasks page on a Mac: running agents at the top, then each repository's tasks with their state" /></p>
+
+<h3 id="on-windows-pc-2">On Windows (PC)</h3>
+
+<p><img src="../user/img/pc-tasks.png" alt="The Tasks page on a PC: the same list, with each agent's machine named on the right" /></p>
+
+<h3 id="task-states">Task states</h3>
+
+<p>A task’s state is in plain words:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>State</th>
+      <th>Meaning</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>waiting</td>
+      <td>Not started yet</td>
+    </tr>
+    <tr>
+      <td>working</td>
+      <td>An agent is on it</td>
+    </tr>
+    <tr>
+      <td>waiting on you</td>
+      <td>The agent asked a question or is blocked</td>
+    </tr>
+    <tr>
+      <td>ready for you</td>
+      <td>The agent reported done; you review it</td>
+    </tr>
+    <tr>
+      <td>accepted</td>
+      <td>You or the First Mate accepted it</td>
+    </tr>
+    <tr>
+      <td>done</td>
+      <td>Finished</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>From the command line:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl task list
+fleetctl status
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl status</code> says where every task is: its last report, any open decision and the last order.</p>
+
+<h2 id="step-9-answer-a-decision">Step 9: Answer a decision</h2>
+
+<p>When an agent needs your choice, it asks with options and a recommendation. The <strong>Decisions</strong> page lists every open question, grouped by repository. Click <strong>Decide</strong> to answer, or <strong>Open task</strong> to see the task first. Once decided, the row clears; deciding it again does not make a second decision. A long reason scrolls in its own box, so <strong>Record decision</strong> stays in view.</p>
+
+<p>The First Mate decides routine choices itself and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once.</p>
+
+<h3 id="on-a-mac-3">On a Mac</h3>
+
+<p><img src="img/mac-decisions.png" alt="The Decisions page on a Mac: each open question with its Open task and Decide buttons" /></p>
+
+<h3 id="on-windows-pc-3">On Windows (PC)</h3>
+
+<p><img src="../user/img/pc-decisions.png" alt="The Decisions page on a PC: the same questions, grouped by repository" /></p>
+
+<h3 id="send-an-agent-a-message">Send an agent a message</h3>
+
+<p>To send an agent a message yourself:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl inbox send P1.SS1.SH1.T1 <span class="s2">"Keep the README under one page."</span>
+</code></pre></div></div>
+
+<h2 id="step-10-review-accept-and-merge">Step 10: Review, accept and merge</h2>
+
+<p>When the agent reports done, the task shows <strong>ready for you</strong>. An agent never accepts its own work.</p>
+
+<ol>
+  <li>
+    <p>Look at the work. This prints the branch’s commits and its changes against main, and changes nothing:</p>
+
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl berth diff P1.SS1.SH1.T1
+</code></pre></div>    </div>
+  </li>
+  <li>
+    <p>Accept it, with a few words on why:</p>
+
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl task accept P1.SS1.SH1.T1 <span class="s2">"README reads well"</span>
+</code></pre></div>    </div>
+  </li>
+  <li>
+    <p>Merge it into your default branch:</p>
+
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl ship merge P1.SS1.SH1.T1
+</code></pre></div>    </div>
+
+    <p>The merge runs your repository’s check on the merged result first and refuses a branch that changes the checking rules (<code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">package.json</code> scripts) without the task naming them. A refusal says <code class="language-plaintext highlighter-rouge">nothing was merged</code> and why.</p>
+  </li>
+  <li>
+    <p>Clean up the agent’s terminal and its copy:</p>
+
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl teardown P1.SS1.SH1.T1
+</code></pre></div>    </div>
+  </li>
+</ol>
+
+<p>The First Mate can accept and merge a task itself once its check passes. You can still accept or reject by hand.</p>
+
+<p>Agents commit at each step, and each report pushes the agent’s branch to <code class="language-plaintext highlighter-rouge">origin</code>, so work in progress is not lost if an agent stops.</p>
+
+<h2 id="two-more-things-to-try">Two more things to try</h2>
+
+<ul>
+  <li><strong>Report a bug.</strong> Open the Bugs page (the small craft on the activity bar) and click <strong>Report a bug</strong>, or run <code class="language-plaintext highlighter-rouge">fleetctl bug add --project &lt;name&gt; --title "&lt;what&gt;" --happens "&lt;what you see&gt;" --should "&lt;what you expect&gt;"</code>. A fix task is made at once and the First Mate dispatches it.</li>
+  <li><strong>Learn from another program.</strong> Open Assimilations (the green cube) and click <strong>New Assimilation</strong>: name the program and its machine, say what to understand and, if you like, what your project should end up doing. You answer its questions on the Decisions page; nothing is built until you press <strong>Build</strong>.</li>
+</ul>
+
+<h2 id="what-the-words-mean">What the words mean</h2>
+
+<p>FleetView uses Starfleet names. The commands use the same words.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Plain word</th>
+      <th>Screen name</th>
+      <th>Meaning</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>owner</td>
+      <td>Fleet Admiral</td>
+      <td>You. You accept finished tasks</td>
+    </tr>
+    <tr>
+      <td>supervisor</td>
+      <td>First Mate</td>
+      <td>The agent that runs one machine’s fleet</td>
+    </tr>
+    <tr>
+      <td>agent</td>
+      <td>Commander</td>
+      <td>The worker on one task</td>
+    </tr>
+    <tr>
+      <td>repository</td>
+      <td>Spacedock</td>
+      <td>A git repository commissioned for FleetCommand</td>
+    </tr>
+    <tr>
+      <td>isolated copy</td>
+      <td>Berth</td>
+      <td>The git worktree an agent works in</td>
+    </tr>
+    <tr>
+      <td>machine</td>
+      <td>Sector</td>
+      <td>A computer running a fleet and Herdr’s core</td>
+    </tr>
+    <tr>
+      <td>sprint</td>
+      <td>Ship</td>
+      <td>A group of tasks in the plan</td>
+    </tr>
+    <tr>
+      <td>assimilation</td>
+      <td>Assimilation</td>
+      <td>Study other programs, then plan and build from what was learned</td>
+    </tr>
+    <tr>
+      <td>bug</td>
+      <td>Bug</td>
+      <td>A fault you report; its fix task is made at once</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The full list is in the repository’s <code class="language-plaintext highlighter-rouge">GLOSSARY.md</code>.</p>
+
+<h2 id="where-to-go-next">Where to go next</h2>
+
+<ul>
+  <li><a href="../README.md">Manuals home</a>: every manual, and how to build the searchable site.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl --help</code>: the main commands.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl recover</code>: after a restart, checks tasks and says what to run next.</li>
+</ul>
+
+<h2 id="index">Index</h2>
+
+<ul>
+  <li><strong>Accept</strong> — <a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><strong>Agent</strong> — <a href="#what-fleetcommand-does">What FleetCommand does</a>, <a href="#step-7-dispatch-an-agent">Step 7: Dispatch an agent</a></li>
+  <li><strong>berth diff</strong> — <a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><strong>Assimilation</strong> — <a href="#two-more-things-to-try">Two more things to try</a></li>
+  <li><strong>Berth</strong> — <a href="#step-7-dispatch-an-agent">Step 7: Dispatch an agent</a>, <a href="#what-the-words-mean">What the words mean</a></li>
+  <li><strong>Bug</strong> — <a href="#two-more-things-to-try">Two more things to try</a></li>
+  <li><strong>Charter</strong> — <a href="#step-5-commission-a-repository">Step 5: Commission a repository</a></li>
+  <li><strong>Command palette</strong> — <a href="#step-3-open-fleetview">Step 3: Open FleetView</a></li>
+  <li><strong>Commander</strong> — <a href="#step-7-dispatch-an-agent">Step 7: Dispatch an agent</a>, <a href="#what-the-words-mean">What the words mean</a></li>
+  <li><strong>Commission</strong> — <a href="#step-5-commission-a-repository">Step 5: Commission a repository</a></li>
+  <li><strong>Decision</strong> — <a href="#step-9-answer-a-decision">Step 9: Answer a decision</a></li>
+  <li><strong>Decisions page</strong> — <a href="#step-9-answer-a-decision">Step 9: Answer a decision</a></li>
+  <li><strong>Dispatch</strong> — <a href="#step-7-dispatch-an-agent">Step 7: Dispatch an agent</a></li>
+  <li><strong>First Mate</strong> — <a href="#step-4-start-the-first-mate">Step 4: Start the First Mate</a>, <a href="#what-the-words-mean">What the words mean</a></li>
+  <li><strong>Fleet home</strong> — <a href="#on-a-mac">On a Mac</a>, <a href="#on-windows-pc">On Windows (PC)</a></li>
+  <li><strong>FLEET_HOME</strong> — <a href="#on-windows-pc-1">On Windows (PC)</a></li>
+  <li><strong>FleetView</strong> — <a href="#step-3-open-fleetview">Step 3: Open FleetView</a></li>
+  <li><strong>Herdr</strong> — <a href="#what-you-need">What you need</a>, <a href="#step-3-open-fleetview">Step 3: Open FleetView</a></li>
+  <li><strong>Inbox</strong> — <a href="#send-an-agent-a-message">Send an agent a message</a></li>
+  <li><strong>Merge</strong> — <a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><strong>Merge check</strong> — <a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><strong>new-machine.ps1</strong> — <a href="#on-windows-pc">On Windows (PC)</a></li>
+  <li><strong>new-machine.sh</strong> — <a href="#on-a-mac">On a Mac</a></li>
+  <li><strong>Ready for you</strong> — <a href="#step-8-watch-the-work">Step 8: Watch the work</a>, <a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><strong>Spacedock</strong> — <a href="#step-5-commission-a-repository">Step 5: Commission a repository</a>, <a href="#what-the-words-mean">What the words mean</a></li>
+  <li><strong>Status</strong> — <a href="#step-8-watch-the-work">Step 8: Watch the work</a></li>
+  <li><strong>Task states</strong> — <a href="#task-states">Task states</a></li>
+  <li><strong>Task</strong> — <a href="#step-6-add-a-task">Step 6: Add a task</a></li>
+  <li><strong>Tasks page</strong> — <a href="#step-8-watch-the-work">Step 8: Watch the work</a></li>
+  <li><strong>Teardown</strong> — <a href="#step-10-review-accept-and-merge">Step 10: Review, accept and merge</a></li>
+  <li><strong>Throwaway fleet</strong> — <a href="#on-windows-pc-1">On Windows (PC)</a></li>
+  <li><strong>Upgrade</strong> — <a href="#step-2-check-the-install">Step 2: Check the install</a></li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

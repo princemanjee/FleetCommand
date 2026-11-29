@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand Standing Operating Instructions</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body data-root="../">
+<header>
+<a class="home" href="../index.html">FleetCommand manuals</a>
+<a class="docs" href="../../../index.html">Docs library</a>
+<input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
+<div class="filter" role="group" aria-label="Show steps for">
+<button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
+<button type="button" data-only="mac" aria-pressed="false">Mac only</button>
+<button type="button" data-only="pc" aria-pressed="false">PC only</button>
+</div>
+</header>
+<div class="wrap">
+<nav class="side" aria-label="Manuals">
+<h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html" class="here">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#table-of-contents">Table of Contents</a></li><li><a href="#1-daily-loop">1. Daily Loop</a><ul><li><a href="#daily-loop-overview">Daily Loop Overview</a></li><li><a href="#owner-fleet-admiral-daily-loop">Owner (Fleet Admiral) Daily Loop</a></li><li><a href="#first-mate-daily-loop">First Mate Daily Loop</a></li><li><a href="#after-a-restart-or-reboot">After a Restart or Reboot</a></li><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#2-chain-of-command">2. Chain of Command</a><ul><li><a href="#ranks-and-scoped-context">Ranks and Scoped Context</a></li><li><a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></li><li><a href="#communication-and-address-rules">Communication and Address Rules</a></li><li data-platform="mac"><a href="#on-a-mac-1">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-1">On Windows (PC)</a></li></ul></li><li><a href="#3-what-needs-the-owner">3. What Needs the Owner</a><ul><li><a href="#decision-authority-matrix">Decision Authority Matrix</a></li><li><a href="#how-decisions-and-holds-work">How Decisions and Holds Work</a></li><li><a href="#escalation-format">Escalation Format</a></li><li><a href="#override-rules">Override Rules</a></li><li><a href="#the-owners-standing-orders">The Owner's Standing Orders</a></li><li data-platform="mac"><a href="#on-a-mac-2">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-2">On Windows (PC)</a></li></ul></li><li><a href="#4-safety-rules">4. Safety Rules</a><ul><li><a href="#prime-directives">Prime Directives</a></li><li><a href="#workspace-and-git-isolation">Workspace and Git Isolation</a></li><li><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></li><li><a href="#storage-under-the-repos-folder">Storage Under the Repos Folder</a></li><li><a href="#core-class-and-budget-guardrails">Core, Class, and Budget Guardrails</a></li><li><a href="#never-lose-work">Never Lose Work</a></li><li><a href="#the-merge-guard">The Merge Guard</a></li><li data-platform="mac"><a href="#on-a-mac-3">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li></ul></li><li><a href="#index-of-terms">Index of Terms</a></li></ul>
+</nav>
+<main>
+<div id="results" aria-live="polite"></div>
+<div id="page">
+<h1 id="fleetcommand-standing-operating-instructions"><a href="#fleetcommand-standing-operating-instructions">FleetCommand Standing Operating Instructions</a></h1>
+<p>Standing operating instructions for the <strong>owner (Fleet Admiral)</strong> and the <strong>First Mate</strong> (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.</p>
+<p>Every rule here matches <code>docs/supervisor-contract.md</code>, <code>AGENTS.md</code>, <code>docs/decisions.md</code> (decisions D1 to D18), and live <code>fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code>GLOSSARY.md</code>).</p>
+<h2 id="table-of-contents"><a href="#table-of-contents">Table of Contents</a></h2>
+<ul>
+<li><a href="#1-daily-loop">1. Daily Loop</a>
+<ul>
+<li><a href="#daily-loop-overview">Daily Loop Overview</a></li>
+<li><a href="#owner-fleet-admiral-daily-loop">Owner (Fleet Admiral) Daily Loop</a></li>
+<li><a href="#first-mate-daily-loop">First Mate Daily Loop</a></li>
+<li><a href="#after-a-restart-or-reboot">After a Restart or Reboot</a></li>
+</ul>
+</li>
+<li><a href="#2-chain-of-command">2. Chain of Command</a>
+<ul>
+<li><a href="#ranks-and-scoped-context">Ranks and Scoped Context</a></li>
+<li><a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></li>
+<li><a href="#communication-and-address-rules">Communication and Address Rules</a></li>
+</ul>
+</li>
+<li><a href="#3-what-needs-the-owner">3. What Needs the Owner</a>
+<ul>
+<li><a href="#decision-authority-matrix">Decision Authority Matrix</a></li>
+<li><a href="#how-decisions-and-holds-work">How Decisions and Holds Work</a></li>
+<li><a href="#escalation-format">Escalation Format</a></li>
+<li><a href="#override-rules">Override Rules</a></li>
+<li><a href="#the-owners-standing-orders">The Owner's Standing Orders</a></li>
+</ul>
+</li>
+<li><a href="#4-safety-rules">4. Safety Rules</a>
+<ul>
+<li><a href="#prime-directives">Prime Directives</a></li>
+<li><a href="#workspace-and-git-isolation">Workspace and Git Isolation</a></li>
+<li><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></li>
+<li><a href="#storage-under-the-repos-folder">Storage Under the Repos Folder</a></li>
+<li><a href="#core-class-and-budget-guardrails">Core, Class, and Budget Guardrails</a></li>
+<li><a href="#never-lose-work">Never Lose Work</a></li>
+<li><a href="#the-merge-guard">The Merge Guard</a></li>
+</ul>
+</li>
+<li><a href="#index-of-terms">Index of Terms</a></li>
+</ul>
+<hr />
+<h2 id="1-daily-loop"><a href="#1-daily-loop">1. Daily Loop</a></h2>
+<p>Both the owner and the First Mate follow a steady, low-noise daily loop. Status is always read from surfaced files and screens (<code>fleetctl status</code>, <code>.fleet/status.md</code>, Dashboard, and Ship's Log) rather than by poking into running agent Berths.</p>
+<h3 id="daily-loop-overview"><a href="#daily-loop-overview">Daily Loop Overview</a></h3>
+<pre class="mermaid">flowchart LR
+    Start[&quot;Step 1: Start HQ and Watcher&quot;] --&gt; Check[&quot;Step 2: Read Status and Bearings&quot;]
+    Check --&gt; Decide[&quot;Step 3: Clear Owner Decisions&quot;]
+    Decide --&gt; Order[&quot;Step 4: Intake and Dispatch via Chain&quot;]
+    Order --&gt; Supervise[&quot;Step 5: Steer Blockers and Review Done&quot;]
+    Supervise --&gt; Land[&quot;Step 6: Accept, Merge, and Tear Down&quot;]
+    Land --&gt; EndDay[&quot;Step 7: Review Daily Report and Spend&quot;]
+</pre>
+<h3 id="owner-fleet-admiral-daily-loop"><a href="#owner-fleet-admiral-daily-loop">Owner (Fleet Admiral) Daily Loop</a></h3>
+<ol>
+<li><strong>Open FleetView and confirm headquarters is running.</strong>
+<ul>
+<li>Open <code>herdr-app</code> (which starts <code>herdr-core</code> automatically) or run <code>fleetctl hq</code> to start or focus the First Mate and confirm the background watcher is running.</li>
+</ul>
+</li>
+<li><strong>Scan the Dashboard and status digest.</strong>
+<ul>
+<li>Check the <strong>Dashboard</strong> (<code>Ctrl+Shift+D</code>) or run <code>fleetctl status</code> and <code>fleetctl bearings</code>.</li>
+<li>Look at four counts first: <strong>Needs you</strong>, <strong>Blocked</strong>, <strong>Agents working</strong>, and <strong>Spend today</strong>. <strong>Dollars wasted</strong> shows what failures have cost so far.</li>
+</ul>
+</li>
+<li><strong>Clear decisions waiting on you.</strong>
+<ul>
+<li>Open the <strong>Decisions</strong> screen (<code>Ctrl+K</code> → <code>Decisions</code>) or run <code>fleetctl hold list</code>.</li>
+<li>Answer open holds with <code>fleetctl hold answer &lt;hold-id&gt; --option &lt;n&gt; --words &quot;&lt;your words&gt;&quot;</code> or defer them with <code>fleetctl hold defer &lt;hold-id&gt; --until YYYY-MM-DD</code>.</li>
+<li>An Assimilation's grilling rounds wait here too; nothing is built from an Assimilation until you press <strong>Build</strong> (<code>fleetctl assimilation build &lt;id&gt;</code>).</li>
+</ul>
+</li>
+<li><strong>Give new work through the top of the chain.</strong>
+<ul>
+<li>Talk to the <strong>Orchestrator</strong> (when running) or directly to the <strong>First Mate</strong> through the FleetView chat column (<code>Ctrl+K</code> → <code>Talk to the First Mate</code>).</li>
+<li>State the goal, boundaries, and what stays out of scope.</li>
+<li>Report a fault with <strong>Report a bug</strong> in the Bugs view (or <code>fleetctl bug add</code>). Its fix Task is made at once and the First Mate dispatches it.</li>
+</ul>
+</li>
+<li><strong>Sign off on Ship landings and pull requests.</strong>
+<ul>
+<li>For local Ship landings, give your explicit sign-off (<code>fleetctl ship signoff &lt;sprint-id&gt; &quot;&lt;words&gt;&quot;</code>) before <code>fleetctl ship land &lt;sprint-id&gt;</code>.</li>
+<li>For pull-request workflows, approve and merge via <code>fleetctl pr approve</code> and <code>fleetctl pr merge</code>.</li>
+</ul>
+</li>
+<li><strong>Review daily spend and close out.</strong>
+<ul>
+<li>Run <code>fleetctl report daily</code> and <code>fleetctl spend --by ship</code> (or open <strong>Spend and usage</strong>) to spot runaway shields or blocked work before stepping away.</li>
+</ul>
+</li>
+</ol>
+<h3 id="first-mate-daily-loop"><a href="#first-mate-daily-loop">First Mate Daily Loop</a></h3>
+<ol>
+<li><strong>Reconcile reality first.</strong>
+<ul>
+<li>Run <code>fleetctl recover</code> after any core restart or session start before taking new work.</li>
+<li>Run <code>fleetctl status</code> and <code>fleetctl bearings</code> to see in-flight Tasks, open decisions, and recent orders.</li>
+</ul>
+</li>
+<li><strong>Resolve the Spacedock and classify intake.</strong>
+<ul>
+<li>Match every request to a commissioned repository (<code>fleetctl spacedock ls</code>). Commission uncommissioned repos with <code>fleetctl commission</code>, check <code>.fleet/ops.toml</code> with <code>fleetctl charter check</code>, and repair damaged silos with <code>fleetctl doctor --fix</code>.</li>
+<li>Classify each request as <strong>build</strong> (changes code; default) or <strong>scout</strong> (investigates and reports findings only). Never start code changes from a scout report without a clear build instruction.</li>
+</ul>
+</li>
+<li><strong>Record Tasks in the plan and delegate down the chain.</strong>
+<ul>
+<li>Add every Task with <code>fleetctl task add</code> (setting <code>--parent</code>, <code>--priority</code>, and <code>--after</code> for true dependencies).</li>
+<li>Hand Planet-level work to the Planet's <strong>Admiral</strong> and Ship-level work to the Ship's <strong>Captain</strong> so each agent's context stays small.</li>
+<li>Run independent Tasks in parallel; serialize only for real dependencies, shared external state, or incompatible migrations.</li>
+</ul>
+</li>
+<li><strong>Supervise with tools, not memory.</strong>
+<ul>
+<li>Answer status questions straight from <code>fleetctl status</code> (never by opening Berths, terminals, or branches unless <code>fleetctl status</code> shows something unclear).</li>
+<li>Stay silent while healthy Commanders are working; empty checks and elapsed time are not updates for the owner.</li>
+<li>Steer stalled or off-course Commanders only through <code>fleetctl inbox send &lt;task&gt; &quot;&lt;line&gt;&quot;</code>.</li>
+</ul>
+</li>
+<li><strong>Review, accept, merge, and tear down finished work.</strong>
+<ul>
+<li>When a Commander reports <code>done</code>, inspect its diff with <code>fleetctl berth diff &lt;task&gt;</code>.</li>
+<li>Verify three things: the repository's check passed (<code>bun run check</code> for FleetCommand), the diff matches the Task and stays in scope, and the Task's try-it steps were run.</li>
+<li>If all three hold: run <code>fleetctl task accept &lt;task&gt; &quot;&lt;what you checked&gt;&quot;</code>, merge with <code>fleetctl ship merge &lt;task&gt;</code>, mark <code>fleetctl task done &lt;task&gt;</code>, and clean up with <code>fleetctl teardown &lt;task&gt;</code>.</li>
+<li>If any check fails: reject or steer back via <code>fleetctl task reject</code> or <code>fleetctl inbox send</code>.</li>
+</ul>
+</li>
+</ol>
+<h3 id="after-a-restart-or-reboot"><a href="#after-a-restart-or-reboot">After a Restart or Reboot</a></h3>
+<p>A restart of <code>herdr-core</code> or a machine reboot must be a non-event:</p>
+<ol>
+<li>Start <code>herdr-app</code> (or <code>hc server start</code>) and confirm <code>fleetctl hc status</code> exits <code>0</code>.</li>
+<li>In each commissioned Spacedock, run <code>fleetctl recover</code> to see every Task labelled <code>running</code>, <code>stopped responding</code>, or <code>left over</code>, along with exact next commands.</li>
+<li>For a Task with unmerged commits, review (<code>fleetctl berth diff</code>), accept (<code>fleetctl task accept</code>), and merge (<code>fleetctl ship merge</code>) before running <code>fleetctl teardown</code>. Never advise discarding uncommitted work.</li>
+<li>Run <code>fleetctl hq</code> to restart the First Mate and confirm the watcher (<code>fleetctl watch status</code>).</li>
+</ol>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
+<ul>
+<li>Open FleetView (<code>herdr-app</code>) and press <code>Ctrl+Shift+D</code> for the <strong>Dashboard</strong> or <code>Ctrl+J</code> to jump to the next waiting item.</li>
+<li>Start or focus the First Mate from <code>zsh</code> with <code>fleetctl hq</code>.</li>
+<li>Disable OS blocked-work notifications during quiet work by setting <code>FLEETCTL_NO_ALERTS=1</code> in your environment.</li>
+</ul>
+<p><img src="../../instructions/img/mac-dashboard.png" alt="Dashboard screen showing daily overview across fleets in FleetView on macOS" /></p>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
+<ul>
+<li>Open FleetView (<code>herdr-app</code>) and press <code>Ctrl+Shift+D</code> for the <strong>Dashboard</strong> or <code>Ctrl+J</code> to jump to the next waiting item.</li>
+<li>Start or focus the First Mate from PowerShell with <code>fleetctl hq</code>.</li>
+<li>The Windows owner warning box script lives inside the repository at <code>scripts/warn-owner.ps1</code> (never outside the repos folder).</li>
+<li>Disable OS blocked-work notifications in PowerShell with <code>$env:FLEETCTL_NO_ALERTS = '1'</code>.</li>
+</ul>
+<p>Everyday PowerShell commands (environment variables set this way last only for that PowerShell window):</p>
+<table>
+<thead>
+<tr><th>Task</th><th>PowerShell</th></tr>
+</thead>
+<tbody>
+<tr><td>Try something on a throwaway fleet</td><td><code>$env:FLEET_HOME = &quot;$env:TEMP\fleet-try&quot;</code></td></tr>
+<tr><td>Try the screens in a throwaway Herdr home</td><td><code>$env:HERDR_APP_HOME = &quot;$env:TEMP\herdr-try&quot;</code></td></tr>
+<tr><td>Turn the insignia icon step off</td><td><code>$env:FLEETCTL_NO_ICON = '1'</code></td></tr>
+<tr><td>Restore the original Herdr icon</td><td><code>fleetctl icon restore</code></td></tr>
+<tr><td>Save a secret without putting it on the command line</td><td><code>Get-Content .\value.txt -Raw | fleetctl secret set &lt;name&gt; -</code> (then delete <code>value.txt</code>)</td></tr>
+<tr><td>Open a FleetView screen from a script</td><td><code>herdr-app do fleet-view.dashboard</code> or <code>herdr-app do fleet-view.decisions</code></td></tr>
+<tr><td>Save the window as a picture</td><td><code>herdr-app shot &quot;$env:TEMP\shot.png&quot;</code></td></tr>
+<tr><td>See what the window shows</td><td><code>herdr-app status</code> and <code>herdr-app ls</code></td></tr>
+</tbody>
+</table>
+<p><img src="../../user/img/pc-dashboard.png" alt="Dashboard screen showing daily overview across fleets in FleetView on Windows (PC)" /></p>
+<hr />
+</section>
+<h2 id="2-chain-of-command"><a href="#2-chain-of-command">2. Chain of Command</a></h2>
+<p>FleetCommand follows a strict single-line chain of command (decision D18). Every rank reports <strong>one link up</strong> and holds <strong>only its own scope</strong>. Keeping each rank's scope narrow keeps context windows small, reduces token spend, and prevents drift.</p>
+<pre class="mermaid">flowchart TD
+    FA[&quot;Fleet Admiral (Owner - Human)&quot;] --&gt; Orch[&quot;Orchestrator (1 at top)&quot;]
+    Orch --&gt; FM1[&quot;First Mate (Fleet A - Mac)&quot;]
+    Orch --&gt; FM2[&quot;First Mate (Fleet B - Windows PC)&quot;]
+    FM1 --&gt; Adm[&quot;Admiral (1 per Planet / Epic)&quot;]
+    Adm --&gt; Cpt[&quot;Captain (1 per Ship / Sprint)&quot;]
+    Cpt --&gt; Cmd[&quot;Commander (1 per Task, in own Berth)&quot;]
+    Cmd --&gt; Fgt[&quot;Fighter / Lieutenant (1 per Target, on request)&quot;]
+</pre>
+<h3 id="ranks-and-scoped-context"><a href="#ranks-and-scoped-context">Ranks and Scoped Context</a></h3>
+<p>Run <code>fleetctl chain</code> to print the full rank table, or <code>fleetctl chain &lt;item-id&gt;</code> to see the chain above a specific item and the exact context its holder receives.</p>
+<table>
+<thead>
+<tr><th>Rank (Screen name)</th><th>Plain word</th><th>Count</th><th>Holds (and nothing wider)</th><th>Reports to</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>Fleet Admiral</strong></td><td>Owner</td><td>1 (human)</td><td>Entire fleet, all repositories, final approval</td><td>—</td></tr>
+<tr><td><strong>Orchestrator</strong></td><td>Top orchestrator</td><td>1 across all fleets</td><td>What the Fleet Admiral says + one-line status from each First Mate</td><td>Fleet Admiral</td></tr>
+<tr><td><strong>First Mate</strong></td><td>Supervisor</td><td>1 per fleet (machine)</td><td>Its own machine's Spacedocks, Planets, and Admirals</td><td>Orchestrator (or Fleet Admiral when no Orchestrator runs)</td></tr>
+<tr><td><strong>Admiral</strong></td><td>Epic orchestrator</td><td>1 per Planet</td><td>Planet brief: Space Stations and Ships by title and status (no Task detail)</td><td>First Mate</td></tr>
+<tr><td><strong>Captain</strong></td><td>Sprint orchestrator</td><td>1 per Ship (small or big)</td><td>Its Ship branch, bridge log, and that Ship's Tasks</td><td>Admiral</td></tr>
+<tr><td><strong>Commander</strong></td><td>Worker agent</td><td>1 per Task</td><td>Its single Task, Targets, and isolated Berth</td><td>Captain</td></tr>
+<tr><td><strong>Fighter</strong> (<code>Lieutenant</code>)</td><td>Sub-agent</td><td>On Commander request</td><td>One Target (single work item) inside the Commander's Berth</td><td>Commander</td></tr>
+</tbody>
+</table>
+<p>Key rules from decision D18:</p>
+<ul>
+<li><strong>Space Stations add no rank.</strong> A Planet's Admiral holds its Space Stations.</li>
+<li><strong>Every Ship has a Captain.</strong> Small and big Ships alike get a Captain when <code>fleetctl captain start &lt;sprint-id&gt;</code> runs.</li>
+<li><strong>Vice Admiral is no longer a rank.</strong> Its watcher health checks (<code>fleetctl plan health</code>) remain automated checks read by First Mates and Admirals.</li>
+<li><strong>Each machine is its own fleet (decision D17).</strong> When both Mac and Windows run a First Mate, <code>fleetctl topology</code> and FleetView's <strong>Fleet topology</strong> screen display both, one under each fleet.</li>
+</ul>
+<h3 id="how-orders-and-reports-flow"><a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></h3>
+<table>
+<thead>
+<tr><th>Link</th><th>Order down</th><th>Report up</th></tr>
+</thead>
+<tbody>
+<tr><td>Orchestrator ↔ First Mate</td><td><code>fleetctl orchestrator order &lt;fleet|local&gt; &quot;&lt;line&gt;&quot;</code></td><td><code>fleetctl orchestrator report &quot;&lt;line&gt;&quot;</code></td></tr>
+<tr><td>First Mate ↔ Admiral</td><td><code>fleetctl admiral send &lt;planet&gt; &quot;&lt;line&gt;&quot;</code></td><td><code>fleetctl admiral send &lt;planet&gt; &quot;&lt;line&gt;&quot; --to first-mate</code></td></tr>
+<tr><td>Admiral ↔ Captain</td><td><code>fleetctl captain send &lt;ship&gt; &quot;&lt;line&gt;&quot;</code></td><td><code>fleetctl captain send &lt;ship&gt; &quot;&lt;line&gt;&quot; --to admiral</code></td></tr>
+<tr><td>Captain / First Mate ↔ Commander</td><td><code>fleetctl inbox send &lt;task&gt; &quot;&lt;line&gt;&quot;</code></td><td><code>fleetctl report &lt;state&gt; &quot;&lt;line&gt;&quot; [--key &lt;slug&gt;]</code></td></tr>
+<tr><td>Ship commanding officer → Supervisor</td><td>—</td><td><code>fleetctl ship report &lt;state&gt; &quot;&lt;line&gt;&quot; [--ship &lt;id&gt;]</code></td></tr>
+</tbody>
+</table>
+<p>Commander report states are <code>working</code>, <code>needs-decision</code>, <code>blocked</code>, <code>paused</code>, <code>done</code>, and <code>failed</code>. Reports are sparse and supervisor-actionable. Keyed <code>needs-decision</code>, <code>blocked</code>, or <code>paused</code> reports stay open until closed with <code>fleetctl report resolved &quot;&lt;line&gt;&quot; --key &lt;slug&gt;</code>.</p>
+<h3 id="communication-and-address-rules"><a href="#communication-and-address-rules">Communication and Address Rules</a></h3>
+<ul>
+<li><strong>Addressing the owner:</strong> The First Mate addresses the owner as <strong>&quot;Fleet Admiral&quot;</strong> at least once in every chat message (including bad news), without forcing it into every sentence.</li>
+<li><strong>Chat only:</strong> Never put &quot;Fleet Admiral&quot; or any direct address in a commit message, pull request description, brief, code, or code comment.</li>
+<li><strong>No agent co-authors:</strong> Never add an agent name or trailer line (<code>Co-Authored-By:</code>, etc.) to a commit message.</li>
+<li><strong>Commanders and Fighters never address the owner:</strong> All Commander communication goes through the chain of command (<code>fleetctl report</code> and inbox acknowledgements).</li>
+<li><strong>Direct owner intervention is authoritative:</strong> If the owner types directly into a Commander's terminal, the Commander treats it as authoritative and mentions it in its next report; the First Mate reconciles it at the next review.</li>
+<li><strong>Speak in outcomes, not mechanics:</strong> The First Mate reports plain outcomes (the fix, finding, decision, blocker, or credential needed) rather than raw ledger records, labels, or terminal addresses. Use plain words with the owner: &quot;isolated copy&quot; for Berth, &quot;cleanup&quot; for teardown, &quot;instructions&quot; for brief, and &quot;stopped responding&quot; for a lost Commander.</li>
+<li><strong>One clean final message:</strong> The First Mate's final reply in a turn stands alone with every outcome, consequence, decision needed, and link or identifier. Use <code>Fleet Admiral, all quiet.</code> only for a true no-op.</li>
+</ul>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h3>
+<ul>
+<li>Open <strong>Ship's Log</strong> (<code>Ctrl+K</code> → <code>Ship's Log</code> or <code>herdr-app do fleet-view.shipslog</code>) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets.</li>
+<li>Open <strong>Fleet topology</strong> (<code>Ctrl+K</code> → <code>Fleet topology</code> or <code>herdr-app do fleet-view.topology</code>) to verify which First Mates and Commanders are active on macOS and connected machines.</li>
+</ul>
+<p><img src="../../instructions/img/mac-shipslog.png" alt="Ship's Log showing chain of command and live orders in FleetView on macOS" /></p>
+<p><img src="../../instructions/img/mac-topology.png" alt="Fleet topology showing fleets, First Mates, and Commanders in FleetView on macOS" /></p>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h3>
+<ul>
+<li>
+<p>Open <strong>Ship's Log</strong> (<code>Ctrl+K</code> → <code>Ship's Log</code>) and <strong>Fleet topology</strong> (<code>Ctrl+K</code> → <code>Fleet topology</code>) in FleetView on Windows the same way.</p>
+</li>
+<li>
+<p>Start the single top Orchestrator on whichever machine you prefer with <code>fleetctl orchestrator start</code>; starting a second Orchestrator on the other machine is automatically refused while one is live. Check where it runs with <code>fleetctl orchestrator status</code>.</p>
+</li>
+<li>
+<p><strong>SSH from the PC to the Mac:</strong> Windows reaches the Mac using its built-in OpenSSH client (<code>C:\Windows\System32\OpenSSH\ssh.exe</code>) with a host block in <code>%USERPROFILE%\.ssh\config</code>:</p>
+<pre><code class="language-sshconfig">Host macstudios-mac-studio
+  HostName &lt;mac-lan-ip&gt;
+  User &lt;mac-user&gt;
+  HostKeyAlias MacStudios-Mac-Studio.local
+  BatchMode yes
+</code></pre>
+<ul>
+<li>
+<p><code>Host</code> matches the Sector name <code>hc machine ls</code> reports.</p>
+</li>
+<li>
+<p><code>HostName</code> uses the Mac's LAN address because <code>.local</code> often fails to resolve on Windows; <code>HostKeyAlias</code> shares one <code>known_hosts</code> entry between the IP and <code>.local</code> name.</p>
+</li>
+<li>
+<p><code>BatchMode yes</code> requires key-based login (default keys such as <code>%USERPROFILE%\.ssh\id_ed25519</code> authorized in the Mac's <code>~/.ssh/authorized_keys</code>) with no password prompts.</p>
+</li>
+<li>
+<p>Verify from PowerShell with <code>ssh macstudios-mac-studio &quot;echo ok&quot;</code> and <code>hc machine ls</code>.</p>
+</li>
+<li>
+<p>When running a Mac command from PowerShell over <code>ssh</code>, wrap the remote command in single quotes (<code>'...'</code>) so <code>$HOME</code> and <code>$PATH</code> reach the Mac shell unexpanded:</p>
+<pre><code class="language-powershell">ssh macstudios-mac-studio 'export PATH=$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:$PATH; cd ~/Documents/GitHub/FleetCommand &amp;&amp; fleetctl --version'
+</code></pre>
+</li>
+</ul>
+</li>
+</ul>
+<p><img src="../../user/img/pc-ships-log.png" alt="Ship's Log showing chain of command and live orders in FleetView on Windows (PC)" /></p>
+<p><img src="../../user/img/pc-topology.png" alt="Fleet topology showing fleets, First Mates, and Commanders in FleetView on Windows (PC)" /></p>
+<hr />
+</section>
+<h2 id="3-what-needs-the-owner"><a href="#3-what-needs-the-owner">3. What Needs the Owner</a></h2>
+<p>The First Mate keeps work moving without interrupting the owner for routine engineering choices, while stopping immediately whenever a decision crosses an owner boundary.</p>
+<pre class="mermaid">flowchart TD
+    Q[&quot;Question or action arises&quot;] --&gt; Gate{&quot;Destructive, irreversible, security, credential, spend, PR merge, or Ship land?&quot;}
+    Gate -- &quot;No&quot; --&gt; FM[&quot;First Mate decides, acts and says so in its next report&quot;]
+    FM --&gt; Send[&quot;Send answer via inbox and close key&quot;]
+    Gate -- &quot;Yes (needs owner)&quot; --&gt; Hold[&quot;Hold Task and ask Owner once, never again&quot;]
+    Hold --&gt; Form[&quot;Evidence + Consequence + 2-4 Options + Recommendation&quot;]
+    Form --&gt; Ans[&quot;Owner answers via Decisions screen or hold answer&quot;]
+    Ans --&gt; Resume[&quot;Record exact words, send via inbox, reopen Task&quot;]
+</pre>
+<h3 id="decision-authority-matrix"><a href="#decision-authority-matrix">Decision Authority Matrix</a></h3>
+<table>
+<thead>
+<tr><th>Action or Decision</th><th>Who Decides</th><th>Command / Rule</th></tr>
+</thead>
+<tbody>
+<tr><td>Routine Commander implementation choice inside Task scope</td><td><strong>First Mate</strong></td><td>Record with <code>fleetctl hold answer</code>, send with <code>fleetctl inbox send</code>, close key with <code>fleetctl report resolved</code></td></tr>
+<tr><td>Accept and merge a checked Task into its Ship or default branch</td><td><strong>First Mate</strong> (or Owner)</td><td><code>fleetctl task accept</code> + <code>fleetctl ship merge</code> once checks, scope, and try-it steps pass</td></tr>
+<tr><td>Steer, retry, or re-dispatch a stalled Commander</td><td><strong>First Mate</strong></td><td><code>fleetctl inbox send</code>, <code>fleetctl recover</code>, <code>fleetctl dispatch</code></td></tr>
+<tr><td>Land a Ship onto the default branch</td><td><strong>Owner only</strong></td><td>Owner runs <code>fleetctl ship signoff &lt;ship&gt; &quot;&lt;words&gt;&quot;</code> before <code>fleetctl ship land</code></td></tr>
+<tr><td>Merge a pull request</td><td><strong>Owner only</strong></td><td><code>fleetctl pr approve</code> and <code>fleetctl pr merge</code> require the owner's word</td></tr>
+<tr><td>Discard uncommitted or unmerged work (<code>--force</code> teardown or decommission)</td><td><strong>Owner only</strong></td><td>Never pass <code>--force</code> unless the owner names that Task to discard</td></tr>
+<tr><td>Destructive or irreversible operations (force push, history rewrite, deleting files/leftovers)</td><td><strong>Owner only</strong></td><td>Review <code>fleetctl fleet leftovers</code> before deleting anything outside the repos folder</td></tr>
+<tr><td>Security-sensitive changes, credentials, tokens, or logins</td><td><strong>Owner only</strong></td><td>Store via <code>fleetctl secret set &lt;name&gt; -</code>; never ask agents to invent workarounds</td></tr>
+<tr><td>Spending money or raising a Ship's budget shield</td><td><strong>Owner only</strong></td><td>Hold the Ship when shield is exhausted (decision D16); owner runs <code>fleetctl ship resume &lt;ship&gt; --budget &lt;usd&gt;</code></td></tr>
+<tr><td>Work that falls outside a Task</td><td><strong>First Mate</strong></td><td>It becomes its own Task in the plan, not a question</td></tr>
+<tr><td>Any other open choice, or unclear scope</td><td><strong>First Mate</strong></td><td>Decide from the Task's description, the charter and the owner's standing orders, act, and say what was decided in the next report</td></tr>
+<tr><td>Skip the merge guard (<code>--skip-check</code>)</td><td><strong>Owner only</strong></td><td>Pass the owner's own words: <code>--skip-check &quot;&lt;words&gt;&quot;</code></td></tr>
+<tr><td>Start an Assimilation's build</td><td><strong>Owner only</strong></td><td>The owner presses <strong>Build</strong> (<code>fleetctl assimilation build &lt;id&gt;</code>)</td></tr>
+<tr><td>Project-wide architectural decisions</td><td><strong>Owner only</strong></td><td>Record in <code>docs/decisions.md</code> with the owner's exact words</td></tr>
+</tbody>
+</table>
+<h3 id="how-decisions-and-holds-work"><a href="#how-decisions-and-holds-work">How Decisions and Holds Work</a></h3>
+<ol>
+<li><strong>Commander needs a decision:</strong> The Commander runs <code>fleetctl report needs-decision &quot;&lt;question&gt;&quot; --key &lt;slug&gt;</code> with 2 to 4 <code>--option</code> / <code>--reason</code> pairs and <code>--recommend &lt;number&gt;</code> (plus <code>--multi</code> when several options may be chosen).</li>
+<li><strong>First Mate checks authority:</strong>
+<ul>
+<li>If the choice is routine and inside Task scope, the First Mate answers it directly and notifies the Commander.</li>
+<li>If the choice needs the owner, the First Mate creates a held decision task (<code>fleetctl hold &lt;task-id&gt; ...</code>), sets the Task blocked (<code>fleetctl task block</code>), and asks the owner once. It never restates the question in a later report (<code>fleetctl status</code> keeps it in view) and carries on with every Task the hold does not block.</li>
+</ul>
+</li>
+<li><strong>Owner answers:</strong>
+<ul>
+<li>In FleetView's <strong>Decisions</strong> screen (<code>Ctrl+K</code> → <code>Decisions</code>), click <strong>Decide</strong> on the held item.</li>
+<li>Or on the command line:
+<pre><code class="language-sh">fleetctl hold list
+fleetctl hold answer &lt;hold-id&gt; --option 1 --words &quot;Use TOML to match ops.toml&quot;
+</code></pre>
+</li>
+</ul>
+</li>
+<li><strong>Resuming work:</strong> Once answered, the First Mate sends the decision via <code>fleetctl inbox send</code>, ensures the open key is closed with <code>fleetctl report resolved</code>, and reopens the Task with <code>fleetctl task start</code>. Completing a Task with an open hold is refused automatically by the plan store.</li>
+</ol>
+<h3 id="escalation-format"><a href="#escalation-format">Escalation Format</a></h3>
+<p>Every escalation or objection to the owner leads with facts in this exact order:</p>
+<ol>
+<li><strong>Evidence:</strong> what happened or what was observed.</li>
+<li><strong>Consequence:</strong> what breaks, blocks, or changes if left alone.</li>
+<li><strong>Options:</strong> 2 to 4 concrete choices with reasons.</li>
+<li><strong>Recommendation:</strong> the option the First Mate advises and why.</li>
+</ol>
+<h3 id="override-rules"><a href="#override-rules">Override Rules</a></h3>
+<ul>
+<li>A current, explicit, concrete instruction from the owner overrides a standing rule <strong>within its exact scope only</strong>.</li>
+<li>Never infer an override, widen it, or carry it over to another Task.</li>
+<li>Destructive, irreversible, security-sensitive, discard, and merge actions still require the owner to name the specific action.</li>
+<li>Otherwise, when scope is unclear or a choice is open, the First Mate decides from the Task's description, the charter and the standing orders, acts, and says what it decided in its next report. It does not stop to ask.</li>
+<li>The final message of a turn asks no questions and lists nothing as &quot;waiting on you&quot;: a held decision is asked once, when it is first held.</li>
+</ul>
+<h3 id="the-owners-standing-orders"><a href="#the-owners-standing-orders">The Owner's Standing Orders</a></h3>
+<p>The owner's standing orders live in the charter of the repo that holds the fleet home, under <code>[owner_orders]</code>, one line each:</p>
+<pre><code class="language-toml">[owner_orders]
+orders = [
+  &quot;Push merged work as soon as it is ready, without asking.&quot;,
+]
+</code></pre>
+<p><code>fleetctl hq</code> writes them as the last section of the First Mate's <code>AGENTS.md</code>, so they hold in every session. They count as explicit owner instructions, but never lift a safety boundary. A charter that fails <code>fleetctl charter check</code> stops <code>fleetctl hq</code>.</p>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-2"><a href="#on-a-mac-2">On a Mac</a></h3>
+<ul>
+<li>Open the <strong>Decisions</strong> screen (<code>Ctrl+K</code> → <code>Decisions</code> or <code>herdr-app do fleet-view.decisions</code>) to see every held decision grouped by Spacedock, with options and recommendations ready for one click.</li>
+</ul>
+<p><img src="../../instructions/img/mac-decisions.png" alt="Decisions screen showing held questions waiting on the owner in FleetView on macOS" /></p>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-2"><a href="#on-windows-pc-2">On Windows (PC)</a></h3>
+<ul>
+<li>Open the <strong>Decisions</strong> screen (<code>Ctrl+K</code> → <code>Decisions</code>) in FleetView on Windows, or run <code>fleetctl hold list</code> and <code>fleetctl hold answer</code> in PowerShell.</li>
+<li>Use <code>fleetctl bearings</code> in PowerShell to inspect open decisions and held Ships across all registered Spacedocks in one view.</li>
+</ul>
+<p><img src="../../user/img/pc-decisions.png" alt="Decisions screen showing held questions waiting on the owner in FleetView on Windows (PC)" /></p>
+<hr />
+</section>
+<h2 id="4-safety-rules"><a href="#4-safety-rules">4. Safety Rules</a></h2>
+<p>Safety rules protect repositories, git history, secrets, and budgets. No agent may bypass them.</p>
+<h3 id="prime-directives"><a href="#prime-directives">Prime Directives</a></h3>
+<ol>
+<li><strong>First Mate never writes to a project.</strong> The First Mate does not edit files, commit, or run state-changing commands inside a repository or a Berth. Only Commanders change project files, inside their own Berths, on <code>fleet/cmd/&lt;task&gt;</code> branches.</li>
+<li><strong>Merge only checked, accepted work.</strong> A Commander never accepts its own work (<code>fleetctl task accept</code> and <code>fleetctl task reject</code> refuse from inside a Berth or an agent terminal). A Task cannot be marked <code>done</code> without an acceptance record.</li>
+<li><strong>Never tear down unlanded work.</strong> <code>fleetctl teardown &lt;task&gt;</code> refuses a Berth with uncommitted changes, unmerged commits, or no <code>done</code> report. Use <code>--force</code> only when the owner explicitly orders that Task's work discarded.</li>
+<li><strong>Commanders never address the owner.</strong> All Commander status flows up the chain of command via <code>fleetctl report</code>.</li>
+<li><strong>Report outcomes faithfully.</strong> If a check fails or a step is blocked, report the exact failure with evidence rather than working around it.</li>
+</ol>
+<h3 id="workspace-and-git-isolation"><a href="#workspace-and-git-isolation">Workspace and Git Isolation</a></h3>
+<ul>
+<li><strong>Work only in your Berth and task branch.</strong> Commanders work exclusively in <code>.fleet/spacedock/cmd-&lt;task&gt;/</code> on <code>fleet/cmd/&lt;task&gt;</code>.</li>
+<li><strong>Never change, merge into, or push to <code>main</code> from a Berth.</strong> Keep the main checkout clean (<code>git status --porcelain</code> empty).</li>
+<li><strong>Never touch another agent's Berth.</strong> Every Commander is isolated to its own copy.</li>
+<li><strong>Run the repo check before reporting done.</strong> For FleetCommand, run <code>bun run check</code> (lint, format check, typecheck, tests, and <code>fleetctl --version</code>) and run the Task's try-it steps before running <code>fleetctl report done</code>.</li>
+<li><strong>Discoveries stay out of scope.</strong> An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.</li>
+<li><strong>Never change the checking rules.</strong> Do not add, delete or change <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code> or the <code>scripts</code> of a <code>package.json</code> unless the Task names that file. The merge guard refuses such a branch.</li>
+</ul>
+<h3 id="secrets-and-public-history-cleanliness"><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></h3>
+<p>Because FleetCommand will become a public repository (decision D6), every commit must stay clean (<code>docs/what-not-to-commit.md</code>):</p>
+<ul>
+<li><strong>Never put secrets in chat, reports, commits, files, or command arguments.</strong> Store every credential in the OS secret store via <code>fleetctl secret set &lt;name&gt; -</code> (reading from stdin).</li>
+<li><strong>Use secret-safe wrappers:</strong> Run tools with secrets via <code>fleetctl run --secret &lt;name&gt;=&lt;ENV&gt; -- &lt;cmd&gt;</code>, <code>fleetctl git --secret &lt;name&gt; -- &lt;git-args&gt;</code>, or <code>fleetctl api --secret &lt;name&gt; ...</code>. Child output is automatically masked (<code>***</code>).</li>
+<li><strong>Never commit user home paths.</strong> Use <code>~</code> or placeholders instead of <code>/Users/&lt;name&gt;</code>, <code>C:\Users\&lt;name&gt;</code>, or <code>/home/&lt;name&gt;</code>.</li>
+<li><strong>Never commit personal names.</strong> Refer to the owner as &quot;the owner&quot; or &quot;the Fleet Admiral&quot; (in chat only).</li>
+<li><strong>Never commit third-party code without a confirmed licence.</strong> Record carried components and SPDX identifiers in <code>NOTICE</code>.</li>
+<li><strong>Verify screenshots before committing.</strong> Confirm no API keys, bearer tokens, passwords, or private overlays appear in any screenshot.</li>
+<li><strong>Run the secrets check:</strong> <code>bun run check:secrets</code> scans staged changes for API keys, private keys, and user home paths. Enable the repo hooks locally with <code>git config core.hooksPath .githooks</code>.</li>
+</ul>
+<h3 id="storage-under-the-repos-folder"><a href="#storage-under-the-repos-folder">Storage Under the Repos Folder</a></h3>
+<ul>
+<li><strong>Everything FleetCommand keeps lives under the repos folder.</strong> Scripts go in <code>&lt;repo&gt;/scripts/</code>, logs and screenshots go in <code>&lt;repo&gt;/.fleet/</code>, and the fleet home lives at <code>&lt;fleet root&gt;/FleetCommand/.fleet/home</code> (ignored by git).</li>
+<li><strong>Nothing goes in profile folders or system temp.</strong> The askpass helper for <code>fleetctl git</code>/<code>run</code> uses <code>&lt;fleet home&gt;/tmp/</code>, not the OS temp directory.</li>
+<li><strong>Never delete leftovers without approval.</strong> Run <code>fleetctl fleet leftovers</code> to list old files outside the repos folder; delete them only after the owner approves.</li>
+</ul>
+<h3 id="core-class-and-budget-guardrails"><a href="#core-class-and-budget-guardrails">Core, Class, and Budget Guardrails</a></h3>
+<ul>
+<li><strong>Never tamper with the default <code>herdr-core</code> session.</strong> Run <code>fleetctl dispatch</code> against the default core only; never stop, restart, or reconfigure it by hand, and never create, signal, or kill terminals outside <code>fleetctl</code> commands. Private cores are for automated tests only.</li>
+<li><strong>Never work around a blocked Ship Class or route.</strong> A missing program, failed sign-in, or unsupported Ship Class is a blocker to report, not a reason to silently switch classes or routes.</li>
+<li><strong>The owner's provider routes are fixed and enforced.</strong> oMLX only through OpenCode (never Codex), Antigravity through its login, Perplexity in Chrome; never an API key. <code>fleetctl dispatch</code> and <code>fleetctl agent launch</code> refuse a class other than <code>opencode</code> with any local flag (<code>provider_route</code>).</li>
+<li><strong>Respect Ship budget shields (decision D16).</strong> When a Ship exhausts its dollar shield, further hosted requests stop and the watcher wakes the First Mate. Hold the Ship and escalate to the owner; never bypass the shield. Local models (such as oMLX) have zero dollar cost and do not consume shields.</li>
+<li><strong>Auto-restart circuit breaker.</strong> If the watcher pauses auto-restarts after 3 restarts in 15 minutes, diagnose the root cause before running <code>fleetctl watch reset-restarts &lt;spacedock&gt;/&lt;agent&gt;</code>.</li>
+</ul>
+<h3 id="never-lose-work"><a href="#never-lose-work">Never Lose Work</a></h3>
+<ul>
+<li><strong>Commit at each working step</strong> on the Berth's branch (WIP commits are fine), not only at the end.</li>
+<li><strong>Every <code>fleetctl report</code> pushes the branch</strong> <code>fleet/cmd/&lt;task&gt;</code> to <code>origin</code>. A failed push prints one warning; the report still lands.</li>
+<li><strong>The watcher backs this up.</strong> Every 5 minutes it pushes each <code>fleet/cmd/*</code> branch that differs from origin, and it tells an agent whose Berth has held uncommitted changes for 30 minutes to commit.</li>
+</ul>
+<h3 id="the-merge-guard"><a href="#the-merge-guard">The Merge Guard</a></h3>
+<p><code>fleetctl ship merge</code> and <code>fleetctl berth merge</code> refuse, moving nothing, when:</p>
+<ol>
+<li>the branch changes a checking-rules file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts) its Task does not name; or</li>
+<li>the repository's check (<code>[verify] check</code>, else the <code>check</code> script) fails on the merged tree, run in <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>.</li>
+</ol>
+<p>Only the owner's explicit word skips it: <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code>. The words are kept on the merge record.</p>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac-3"><a href="#on-a-mac-3">On a Mac</a></h3>
+<ul>
+<li><strong>Secret store:</strong> macOS Keychain (service <code>fleetctl</code>). Never store raw tokens in <code>~/.zshrc</code> or repo files.</li>
+<li><strong>Repos folder:</strong> <code>~/Documents/GitHub/</code> (fleet home at <code>~/Documents/GitHub/FleetCommand/.fleet/home</code>).</li>
+<li><strong>Pre-commit check:</strong> Run <code>bun run check:secrets</code> and <code>bun run check</code> in <code>zsh</code>.</li>
+</ul>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc-3"><a href="#on-windows-pc-3">On Windows (PC)</a></h3>
+<ul>
+<li><strong>Secret store:</strong> Windows Credential Manager (service <code>fleetctl</code>). Never store raw tokens in PowerShell profiles or repo files. Pipe secrets in via <code>Get-Clipboard | fleetctl secret set &lt;name&gt; -</code> or <code>Get-Content .\value.txt -Raw | fleetctl secret set &lt;name&gt; -</code> (then delete <code>value.txt</code>).</li>
+<li><strong>Repos folder:</strong> <code>W:\Code\Github\</code> (fleet home at <code>W:\Code\Github\FleetCommand\.fleet\home</code>). Do not write new files to <code>C:\fc-work</code> or <code>%LOCALAPPDATA%\FleetCommand</code>.</li>
+<li><strong>Insignia control:</strong> Set <code>$env:FLEETCTL_NO_ICON = '1'</code> to disable icon updates in a PowerShell session, or run <code>fleetctl icon restore</code> to restore the original Herdr icon.</li>
+<li><strong>Line endings:</strong> Keep LF (<code>\n</code>) everywhere (<code>.gitattributes</code>). Run <code>bun run check:secrets</code> and <code>bun run check</code> in PowerShell or Git Bash.</li>
+</ul>
+<hr />
+</section>
+<h2 id="index-of-terms"><a href="#index-of-terms">Index of Terms</a></h2>
+<table>
+<thead>
+<tr><th>Term</th><th>Plain word / role</th><th>Covered in</th></tr>
+</thead>
+<tbody>
+<tr><td>Admiral</td><td>Epic orchestrator (holds one Planet)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></td></tr>
+<tr><td>Acceptance (<code>task accept</code>)</td><td>Owner or First Mate sign-off required before <code>done</code></td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#decision-authority-matrix">3. What Needs the Owner</a>, <a href="#prime-directives">4. Safety Rules</a></td></tr>
+<tr><td>Assimilation</td><td>Study programs, then grilling, spec, tickets and an owner-started build</td><td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a>, <a href="#decision-authority-matrix">3. What Needs the Owner</a></td></tr>
+<tr><td>Berth</td><td>Isolated git worktree for a Commander</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#workspace-and-git-isolation">4. Safety Rules</a></td></tr>
+<tr><td>Budget shield</td><td>Dollar spending cap on a Ship (decision D16)</td><td><a href="#decision-authority-matrix">3. What Needs the Owner</a>, <a href="#core-class-and-budget-guardrails">4. Safety Rules</a></td></tr>
+<tr><td>Bug</td><td>A fault the owner reports; its fix Task is made at once</td><td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a></td></tr>
+<tr><td>Captain</td><td>Sprint orchestrator (holds one Ship; every Ship has one)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></td></tr>
+<tr><td>Chain of command</td><td>Rank hierarchy from Fleet Admiral to Fighter (decision D18)</td><td><a href="#2-chain-of-command">2. Chain of Command</a></td></tr>
+<tr><td>Commander</td><td>Worker agent completing one Task in its Berth</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#workspace-and-git-isolation">4. Safety Rules</a></td></tr>
+<tr><td>Decision / Hold</td><td>Question held for the Fleet Admiral (<code>fleetctl hold</code>)</td><td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a>, <a href="#how-decisions-and-holds-work">3. What Needs the Owner</a></td></tr>
+<tr><td>Escalation</td><td>Evidence-first report to the owner with options and advice</td><td><a href="#escalation-format">3. What Needs the Owner</a></td></tr>
+<tr><td>Fighter (<code>Lieutenant</code>)</td><td>Sub-agent started by a Commander for one Target</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>First Mate</td><td>Supervisor agent of one fleet (machine)</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#3-what-needs-the-owner">3. What Needs the Owner</a></td></tr>
+<tr><td>Fleet Admiral</td><td>The human owner</td><td><a href="#owner-fleet-admiral-daily-loop">1. Daily Loop</a>, <a href="#communication-and-address-rules">2. Chain of Command</a>, <a href="#3-what-needs-the-owner">3. What Needs the Owner</a></td></tr>
+<tr><td>Fleet home</td><td>Per-machine state folder (<code>FleetCommand/.fleet/home</code>)</td><td><a href="#storage-under-the-repos-folder">4. Safety Rules</a></td></tr>
+<tr><td>Inbox (<code>fleetctl inbox</code>)</td><td>Durable steering messages for a Task</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#how-orders-and-reports-flow">2. Chain of Command</a></td></tr>
+<tr><td>Merge guard</td><td>Checking-rules guard and the repo's check before any merge</td><td><a href="#the-merge-guard">4. Safety Rules</a></td></tr>
+<tr><td>Never lose work</td><td>Commit each step; reports and the watcher push branches</td><td><a href="#never-lose-work">4. Safety Rules</a></td></tr>
+<tr><td>Leftovers</td><td>Old FleetCommand files outside the repos folder</td><td><a href="#decision-authority-matrix">3. What Needs the Owner</a>, <a href="#storage-under-the-repos-folder">4. Safety Rules</a></td></tr>
+<tr><td>Orchestrator</td><td>Single top agent above every fleet's First Mate (decision D18)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#how-orders-and-reports-flow">How Orders and Reports Flow</a></td></tr>
+<tr><td>Override</td><td>Explicit, scoped owner instruction superseding a rule</td><td><a href="#override-rules">3. What Needs the Owner</a></td></tr>
+<tr><td>Owner's standing orders (<code>[owner_orders]</code>)</td><td>Charter lines <code>fleetctl hq</code> writes into the First Mate's contract</td><td><a href="#the-owners-standing-orders">3. What Needs the Owner</a></td></tr>
+<tr><td>Planet</td><td>Epic (Level 1 of build plan)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>Prime directives</td><td>Five non-negotiable supervisor rules</td><td><a href="#prime-directives">4. Safety Rules</a></td></tr>
+<tr><td>Provider routes</td><td>oMLX via OpenCode, Antigravity login, Perplexity in Chrome</td><td><a href="#core-class-and-budget-guardrails">4. Safety Rules</a></td></tr>
+<tr><td>Recovery (<code>fleetctl recover</code>)</td><td>Post-restart reconciliation of Tasks, terminals, and Berths</td><td><a href="#after-a-restart-or-reboot">1. Daily Loop</a></td></tr>
+<tr><td>Scout Task</td><td>Read-only investigation Task (<code>--kind scout</code>)</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a></td></tr>
+<tr><td>Secrets (<code>fleetctl secret</code>)</td><td>Credentials kept in Keychain / Credential Manager only</td><td><a href="#secrets-and-public-history-cleanliness">4. Safety Rules</a></td></tr>
+<tr><td>Sector</td><td>Host machine running its own fleet (decision D17)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>Ship</td><td>Sprint (Level 3 of build plan)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a>, <a href="#decision-authority-matrix">3. What Needs the Owner</a></td></tr>
+<tr><td>Ship's Log</td><td>FleetView screen showing chain-of-command reports and orders</td><td><a href="#2-chain-of-command">2. Chain of Command</a></td></tr>
+<tr><td>Space Station</td><td>Feature (Level 2 of build plan; held by Planet's Admiral)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>Spacedock</td><td>Commissioned git repository</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a></td></tr>
+<tr><td>Target</td><td>Single work item inside a Task (Level 5 of build plan)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>Task</td><td>Discrete unit of work (Level 4 of build plan)</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+<tr><td>Teardown (<code>fleetctl teardown</code>)</td><td>Close terminal, archive report, remove Berth</td><td><a href="#first-mate-daily-loop">1. Daily Loop</a>, <a href="#prime-directives">4. Safety Rules</a></td></tr>
+<tr><td>Vice Admiral</td><td>Automated watcher health checks (<code>fleetctl plan health</code>; not a rank)</td><td><a href="#ranks-and-scoped-context">2. Chain of Command</a></td></tr>
+</tbody>
+</table>
+
+</div>
+</main>
+</div>
+<footer>FleetCommand 0.1.0 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<script src="../search-index.js"></script>
+<script src="../assets/mermaid.min.js"></script>
+<script src="../assets/site.js"></script>
+</body>
+</html>

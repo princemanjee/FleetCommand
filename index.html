@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy. The FleetCommand docs, manuals and records.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Code:wght@400;600&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&amp;family=Space+Grotesk:wght@600;700&amp;display=swap">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">FleetCommand</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/" aria-current="page">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page home blueprint">
+<!-- The home page keeps the design of the original README (docs/readme.html): a hero with one
+     emphasis figure, an asymmetric rank table, strip-of-three panels, blueprint diagrams, a
+     full-width band and a sources list. Every fact is the software as it is now (P8.SS1.SH1.T75).
+     Markdown pages here hold no Liquid; links to pages are Markdown links so GitHub Pages turns
+     each .md into its .html. -->
+
+<header class="hero-split">
+  <div class="hero-left">
+
+    <h1 id="fleetcommand-maps-software-delivery-to-a-starfleet-command-hierarchy">FleetCommand Maps Software Delivery to a Starfleet Command Hierarchy</h1>
+
+    <p class="deck">You command as <strong>Fleet Admiral</strong>. You talk to one supervisor, the <strong>First Mate</strong>, and it plans the work, starts agents, answers their questions and brings finished work back to you. <strong>Admirals</strong> hold <strong>Planets</strong> (epics), <strong>Captains</strong> hold <strong>Ships</strong> (sprints), <strong>Commanders</strong> work <strong>Tasks</strong> and <strong>Fighters</strong> take <strong>Targets</strong> (work items), each in its own isolated copy of your repository, on a Mac and a PC, inside the project folders you already have.</p>
+
+    <p>This site describes FleetCommand <strong>0.1.0</strong>, for <strong>macOS and Windows</strong>. New here? Start with the <a href="docs/manuals/quick-start/README.md">Quick Start</a>, or read <a href="about.md">what FleetCommand is</a>.</p>
+
+    <p class="docs-cta"><a class="docs-cta-link" href="docs/">Open the Docs Library</a> every manual, guide, decision and record, at <code>/docs/</code>.</p>
+
+  </div>
+  <div class="hero-right">
+<div class="emphasis-numeral">5 min</div>
+<div class="emphasis-caption">The longest an agent's committed work can sit unpushed. Every report pushes the agent's branch to origin, and the watcher pushes any branch that differs every five minutes. Work is never lost.</div>
+</div>
+</header>
+
+<section class="sec-s">
+  <div class="grid-12">
+    <div class="asym-left">
+
+      <h2 id="the-chain-of-command-and-the-five-plan-levels">The Chain of Command and the Five Plan Levels</h2>
+
+      <p>Scattered agents waste tokens because nothing separates planning from doing. FleetCommand gives every level of delivery its own rank, its own scope and its own git boundary. The plan has five levels: <strong>Planet</strong> (epic), <strong>Space Station</strong> (feature), <strong>Ship</strong> (sprint), <strong>Task</strong> and <strong>Target</strong>. Each rank reports one link up (<code class="language-plaintext highlighter-rouge">fleetctl chain</code>), and every word is defined in the <a href="docs/glossary.md">Glossary</a>.</p>
+
+    </div>
+    <div class="asym-right">
+
+      <table>
+        <thead>
+          <tr>
+            <th>Rank (screen name)</th>
+            <th>Plain word</th>
+            <th>Holds</th>
+            <th>Works in</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Fleet Admiral</strong></td>
+            <td>the owner (you)</td>
+            <td>everything; accepts finished work</td>
+            <td>FleetView and the First Mate’s chat</td>
+          </tr>
+          <tr>
+            <td><strong>Orchestrator</strong></td>
+            <td>top orchestrator</td>
+            <td>every fleet, through each fleet’s First Mate</td>
+            <td>its own terminal</td>
+          </tr>
+          <tr>
+            <td><strong>First Mate</strong></td>
+            <td>supervisor</td>
+            <td>one machine’s fleet: dispatch, review, decisions</td>
+            <td><code class="language-plaintext highlighter-rouge">.fleet/home/first-mate</code></td>
+          </tr>
+          <tr>
+            <td><strong>Admiral</strong></td>
+            <td>epic orchestrator</td>
+            <td>one <strong>Planet</strong> (epic) and its <strong>Space Stations</strong> (features)</td>
+            <td>the Planet’s brief only</td>
+          </tr>
+          <tr>
+            <td><strong>Captain</strong></td>
+            <td>sprint orchestrator</td>
+            <td>one <strong>Ship</strong> (sprint); every Ship has one</td>
+            <td><code class="language-plaintext highlighter-rouge">fleet/ship/sprint-&lt;id&gt;</code></td>
+          </tr>
+          <tr>
+            <td><strong>Commander</strong></td>
+            <td>agent</td>
+            <td>one <strong>Task</strong></td>
+            <td>its <strong>Berth</strong>: <code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code></td>
+          </tr>
+          <tr>
+            <td><strong>Fighter</strong></td>
+            <td>sub agent</td>
+            <td>one <strong>Target</strong> (work item)</td>
+            <td>its Commander’s Berth</td>
+          </tr>
+        </tbody>
+      </table>
+
+    </div>
+  </div>
+
+  <figure>
+<div class="fig-title">From the Fleet Admiral to Fighters on Targets: seven ranks, each one link from the next</div>
+<img src="assets/img/chain-of-command.svg" alt="The chain of command: Fleet Admiral, Orchestrator, First Mate, Admiral (Planet), Captain (Ship), Commander (Task, in its Berth), Fighter (Target)" />
+<figcaption>Cyan ranks command; amber ranks hold the plan's levels. A rank works only on what its level holds.</figcaption>
+</figure>
+
+  <figure>
+<div class="fig-title">The Agent map draws every agent as a ship, placed by what it is doing</div>
+<img src="docs/manuals/user/img/mac-agent-map.png" alt="The FleetView Agent map on a Mac: each agent drawn as a ship" />
+<figcaption>FleetView's Agent map on a Mac. Every screen is described in the <a href="docs/manuals/user/">User Manual</a>.</figcaption>
+</figure>
+
+</section>
+
+<section class="sec-s">
+
+  <h2 id="one-window-one-supervisor-per-machine-on-a-mac-and-a-pc">One Window, One Supervisor per Machine, on a Mac and a PC</h2>
+
+  <p>Each machine is a <strong>Sector</strong> and runs its own fleet with its own First Mate. One command-line program, <code class="language-plaintext highlighter-rouge">fleetctl</code>, works the same in macOS <code class="language-plaintext highlighter-rouge">zsh</code> and Windows PowerShell, and one Sector commands the other over ssh (<code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code>). Linux is smoke-tested.</p>
+
+  <div class="strip-3">
+<div class="strip-item">
+<h3>1. The First Mate decides, and asks once</h3>
+<p>The First Mate dispatches work, reviews it and answers routine choices itself, then tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once. Your standing orders live in the charter's <code>[owner_orders]</code>.</p>
+</div>
+<div class="strip-item">
+<h3>2. One <code>fleetctl</code> on both systems</h3>
+<p>The same commands, the same fleet home layout and the same manuals on macOS (<code>fleetctl</code>) and Windows (<code>fleetctl.exe</code>). <code>fleetctl wait --sector all</code> waits on both machines, and <code>fleetctl sync</code> keeps them in line.</p>
+</div>
+<div class="strip-item">
+<h3>3. FleetView, with an LCARS frame</h3>
+<p>FleetView is a mod for the Herdr desktop app, and every page reads its data from <code>fleetctl</code>: Dashboard, Tasks, Plan, Board, Decisions, Spend, the Ship's Log, the Agent map and the map of your machines. The optional <code>fleet-view-lcars</code> layout gives it the frame this site wears.</p>
+</div>
+</div>
+
+  <figure>
+<div class="fig-title">Two Sectors, two First Mates, one Fleet Admiral</div>
+<img src="assets/img/fleet-architecture.svg" alt="Tier 1: Fleet Admiral, Orchestrator and FleetView. Tier 2: a Mac Sector and a PC Sector, each with a First Mate, joined over ssh. Tier 3: Admirals, Captains and Commanders in Berths. Tier 4: the ledger, git and origin, StarFleet Command and Memory Alpha." />
+<figcaption>The Orchestrator commands each fleet through its First Mate. State lives in each repository's <code>.fleet/ledger/</code> and in git; models route through StarFleet Command (OmniRoute) and memory through Memory Alpha (MemPalace).</figcaption>
+</figure>
+
+  <figure>
+<div class="fig-title">The Dashboard on a Mac</div>
+<img src="docs/manuals/user/img/mac-dashboard.png" alt="The FleetView Dashboard on a Mac" />
+<figcaption>The Dashboard: agents, what waits on you, spend and the Activity chart. The PC shots below use the LCARS frame.</figcaption>
+</figure>
+
+</section>
+
+<section class="sec-s">
+  <div class="grid-12">
+    <div class="asym-left">
+
+      <h2 id="the-spacedock-lives-inside-your-repository">The Spacedock Lives Inside Your Repository</h2>
+
+      <p><code class="language-plaintext highlighter-rouge">fleetctl commission .</code> turns an existing repository into a <strong>Spacedock</strong>. It adds one <code class="language-plaintext highlighter-rouge">.fleet/</code> folder, excluded from git, and never clones your repository anywhere else.</p>
+
+    </div>
+    <div class="asym-right">
+
+      <p>Each Commander works in its <strong>Berth</strong>, a git worktree at <code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code> on the branch <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code>, sharing the repository’s objects. Fighters work inside their Commander’s Berth. Your main checkout changes only when checked, accepted work merges.</p>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Path</th>
+            <th>What it holds</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code class="language-plaintext highlighter-rouge">&lt;repo&gt;/</code></td>
+            <td>Your main checkout. It changes only when checked, accepted work merges.</td>
+          </tr>
+          <tr>
+            <td><code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code></td>
+            <td>The charter: merge policy, default agent program, check command, model routes, the owner’s standing orders</td>
+          </tr>
+          <tr>
+            <td><code class="language-plaintext highlighter-rouge">.fleet/ledger/</code></td>
+            <td>The event ledger, the plan, agents’ inboxes, bugs</td>
+          </tr>
+          <tr>
+            <td><code class="language-plaintext highlighter-rouge">.fleet/ships/sprint-&lt;id&gt;.toml</code></td>
+            <td>Each Ship’s bridge log</td>
+          </tr>
+          <tr>
+            <td><code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code></td>
+            <td>Berths: git worktrees sharing the repository’s objects</td>
+          </tr>
+        </tbody>
+      </table>
+
+    </div>
+  </div>
+
+  <figure>
+<div class="fig-title">Berths inside <code>.fleet/spacedock/</code>, and one way to main</div>
+<img src="assets/img/spacedock.svg" alt="The repository folder holds .fleet with ops.toml, ledger, ships and spacedock; three Berths each on its own fleet/cmd branch; accepted work goes through the merge guard to main" />
+<figcaption>No copies of copies: every Berth is a linked worktree of the one repository you already have.</figcaption>
+</figure>
+
+</section>
+
+<div class="full-bleed-band">
+  <div class="grid-12">
+    <div class="asym-left">
+
+      <h2 id="nothing-reaches-main-unchecked-and-nothing-is-lost">Nothing Reaches Main Unchecked, and Nothing Is Lost</h2>
+
+      <p>Agents never accept their own work. Only you, or the First Mate on your behalf, accept it, and the merge guard and the local check stand between a branch and <code class="language-plaintext highlighter-rouge">main</code>.</p>
+
+    </div>
+    <div class="asym-right">
+<div class="strip-3">
+<div class="strip-item">
+<h3>Never lose work</h3>
+<p>Agents commit at each step. Every <code>fleetctl report</code> pushes the agent's branch to origin, and the watcher pushes any branch that differs every 5 minutes. <code>fleetctl recover</code> and <code>fleetctl doctor --fix</code> bring a fleet back after a restart.</p>
+</div>
+<div class="strip-item">
+<h3>The merge guard</h3>
+<p>Before any merge, the merge guard runs the repository's check on the merged tree, and refuses a branch that quietly changes the checking rules (<code>biome.json</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts). Then the charter's merge policy applies.</p>
+</div>
+<div class="strip-item">
+<h3>Checked on your machines</h3>
+<p><code>bun run check</code> runs lint, the format check, the type check, every test and <code>fleetctl --version</code>. It runs on your own machines, never on GitHub; <code>bun run verify:sectors</code> runs it on both.</p>
+</div>
+</div>
+</div>
+  </div>
+</div>
+
+<section class="sec-s">
+
+  <h2 id="how-a-task-flows">How a Task Flows</h2>
+
+  <figure>
+<div class="fig-title">From your goal to a merge, with one question at most</div>
+<img src="assets/img/task-flow.svg" alt="The Fleet Admiral gives the First Mate a goal; the First Mate dispatches a Commander; the Commander commits and pushes with every report; a decision that is yours is asked once; on done the First Mate reviews and accepts, and the merge guard runs the check before the merge" />
+<figcaption>Every report pushes the branch; the First Mate asks you only what is yours to decide; the merge guard has the last word before <code>main</code>.</figcaption>
+</figure>
+
+  <blockquote class="pull-quote">"Admirals hold the Planets, Captains steer the Ships, Commanders work their Tasks in their own Berths, and nothing reaches main until it is checked and accepted."</blockquote>
+
+</section>
+
+<section class="sec-s">
+
+  <h2 id="assimilations-bugs-decisions-and-dollars-wasted">Assimilations, Bugs, Decisions and Dollars Wasted</h2>
+
+  <div class="strip-3">
+<div class="strip-item">
+<h3>Assimilations</h3>
+<p>Name one or more programs, each a <strong>Species</strong> at a path on a Sector, say what to understand and, if you want, what your project should end up doing. Each Species gets a <strong>Scan</strong> that studies it with the REA tools and writes findings; you answer rounds of questions (<strong>grilling</strong>), a spec and tickets are written, and nothing is built until you press <strong>Build</strong>. On the Agent map an Assimilation is a Borg cube and each Species a Borg sphere.</p>
+</div>
+<div class="strip-item">
+<h3>Bugs and Decisions</h3>
+<p>A bug you report (<code>fleetctl bug add</code>, or the Bugs view) becomes, at once, a fix Task in the project's standing Bugs Ship, and closes when that Task is done. Decisions lists what waits on you, by repository: pick an option or write your own words (<code>fleetctl answer</code>).</p>
+</div>
+<div class="strip-item">
+<h3>Dollars wasted</h3>
+<p>The Dashboard's Dollars wasted tile sums every <code>Est. cost</code> line in the owner's failure log (<code>fleetctl waste</code>), beside the Activity chart. Click a project to see it alone.</p>
+</div>
+</div>
+
+  <div class="shots">
+<figure><img src="docs/manuals/user/img/pc-assimilations.png" alt="The Assimilations list on a PC, with sample data" /><figcaption><strong>Assimilations</strong> (sample data): each one's stage, Species and Scans.</figcaption></figure>
+<figure><img src="docs/manuals/user/img/pc-map-borg.png" alt="The Agent map's REA area: Assimilations as Borg cubes, Species as Borg spheres" /><figcaption><strong>The REA area</strong> of the Agent map: cubes and spheres.</figcaption></figure>
+<figure><img src="docs/manuals/user/img/pc-bugs-list.png" alt="The Bugs view on a PC" /><figcaption><strong>Bugs</strong>: each bug with its fix Task and that Task's live status.</figcaption></figure>
+<figure><img src="docs/manuals/user/img/mac-decisions.png" alt="The Decisions page on a Mac" /><figcaption><strong>Decisions</strong>: pick an option or write your own words.</figcaption></figure>
+<figure><img src="docs/manuals/user/img/pc-dollars-wasted.png" alt="The Dollars wasted tile and the Activity chart on a PC" /><figcaption><strong>Dollars wasted</strong> and the <strong>Activity</strong> chart.</figcaption></figure>
+<figure><img src="docs/manuals/user/img/mac-topology.png" alt="Fleet topology on a Mac: each machine's fleet with its First Mate" /><figcaption><strong>Topology</strong>: both fleets, each with its own First Mate.</figcaption></figure>
+</div>
+
+</section>
+
+<section class="sec-s">
+
+  <h2 id="what-you-can-do-today">What You Can Do Today</h2>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Job</th>
+        <th>Command</th>
+        <th>Screen</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Plan and dispatch work</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl task add</code>, <code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt;</code></td>
+        <td>Tasks, Plan, Board</td>
+      </tr>
+      <tr>
+        <td>Pick the agent program</td>
+        <td><code class="language-plaintext highlighter-rouge">--class claude-code</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">antigravity</code>, <code class="language-plaintext highlighter-rouge">opencode</code>, <code class="language-plaintext highlighter-rouge">perplexity</code></td>
+        <td>New task form</td>
+      </tr>
+      <tr>
+        <td>Run on a local model</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt; --local</code> (oMLX through OpenCode)</td>
+        <td> </td>
+      </tr>
+      <tr>
+        <td>Answer what waits on you</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl answer &lt;id&gt;</code></td>
+        <td>Decisions</td>
+      </tr>
+      <tr>
+        <td>Steer a running agent</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl inbox send &lt;task&gt; "&lt;text&gt;"</code></td>
+        <td>Chat, Mailbox</td>
+      </tr>
+      <tr>
+        <td>Review and merge</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl berth diff</code>, <code class="language-plaintext highlighter-rouge">task accept</code>, <code class="language-plaintext highlighter-rouge">ship merge</code></td>
+        <td>Task panel</td>
+      </tr>
+      <tr>
+        <td>Learn from other programs</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl assimilation new ...</code></td>
+        <td>Assimilations</td>
+      </tr>
+      <tr>
+        <td>Report a bug</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl bug add ...</code></td>
+        <td>Bugs</td>
+      </tr>
+      <tr>
+        <td>See where things stand</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl status</code>, <code class="language-plaintext highlighter-rouge">fleetctl bearings</code></td>
+        <td>Dashboard, Ship’s Log</td>
+      </tr>
+      <tr>
+        <td>See what failures cost</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl waste</code></td>
+        <td>Dashboard: Dollars wasted</td>
+      </tr>
+      <tr>
+        <td>Command the other machine</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code></td>
+        <td>Topology, Machines</td>
+      </tr>
+      <tr>
+        <td>Recover after a restart</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl recover</code>, <code class="language-plaintext highlighter-rouge">fleetctl doctor --fix</code></td>
+        <td> </td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Install Herdr from <a href="https://herdr.dev">herdr.dev</a>, then run one script: <code class="language-plaintext highlighter-rouge">zsh new-machine.sh</code> on a Mac, or <code class="language-plaintext highlighter-rouge">new-machine.ps1</code> in PowerShell run as administrator on Windows. The <a href="docs/manuals/installation/README.md">Installation Guide</a> gives every step for both, and the <a href="docs/operator-guide.md">Operator Guide</a> is the full command reference.</p>
+
+</section>
+
+<section class="sec-s libraries">
+
+  <h2 id="the-doc-libraries">The Doc Libraries</h2>
+
+  <p>The doc libraries live apart from this site, in their own section with their own index page. <a class="docs-cta-link" href="docs/">Open the Docs Library</a></p>
+
+  <h3 id="manuals">Manuals</h3>
+
+  <ul>
+    <li><a href="docs/manuals/site/index.html">Search the manuals</a>
+Every manual in one searchable site, with a Mac / PC filter and an index of terms.</li>
+    <li><a href="docs/manuals/quick-start/README.md">Quick Start</a>
+Install, commission a repository and dispatch your first agent.</li>
+    <li><a href="docs/manuals/installation/README.md">Installation</a>
+Every install step, on a Mac and on a PC.</li>
+    <li><a href="docs/manuals/user/README.md">User Manual</a>
+Every screen in FleetView and what it does.</li>
+    <li><a href="docs/manuals/how-to/README.md">How-to</a>
+Short recipes for everyday jobs.</li>
+    <li><a href="docs/manuals/instructions/README.md">Instructions</a>
+Step-by-step walk-throughs.</li>
+    <li><a href="docs/manuals/technical/README.md">Technical Manual</a>
+How the parts behind the screens work.</li>
+    <li><a href="docs/manuals/development/README.md">Development Manual</a>
+Building and changing FleetCommand itself.</li>
+    <li><a href="docs/manuals/faq/README.md">FAQ</a>
+Answers to the questions people ask first.</li>
+    <li><a href="docs/manuals/support/README.md">Support</a>
+When something goes wrong, and how to recover.</li>
+  </ul>
+
+  <h3 id="operating-and-building">Operating and building</h3>
+
+  <ul>
+    <li><a href="docs/operator-guide.md">Operator Guide</a>
+Install, commission, operate and recover a fleet.</li>
+    <li><a href="docs/supervisor-contract.md">Supervisor contract</a>
+The rules the First Mate works by.</li>
+    <li><a href="docs/verb-map.md">Verb map</a>
+Every engine command the screens call, with its fleetctl equivalent.</li>
+    <li><a href="docs/development.md">Development</a>
+How to build, test and lay out code.</li>
+    <li><a href="docs/agents/index.md">Agent docs</a>
+Issue tracker, triage labels and domain docs for agents.</li>
+    <li><a href="docs/spikes/index.md">Spikes</a>
+What each experiment proved.</li>
+  </ul>
+
+  <h3 id="records">Records</h3>
+
+  <ul>
+    <li><a href="docs/decisions.md">Decisions</a>
+Every decision the Fleet Admiral made, with its date.</li>
+    <li><a href="docs/adr/index.md">ADRs</a>
+Architecture decision records.</li>
+    <li><a href="docs/glossary.md">Glossary</a>
+Every FleetCommand word, defined.</li>
+  </ul>
+
+  <h3 id="about">About</h3>
+
+  <ul>
+    <li><a href="about.md">About FleetCommand</a>
+What it is, what it does, where it runs and which version this site describes.</li>
+    <li><a href="creator.md">The creator</a>
+Who made FleetCommand.</li>
+    <li><a href="docs/readme.html">The original design</a>
+The blueprint this page grew from, as it was before the build.</li>
+  </ul>
+
+</section>
+
+<section class="sec-s">
+
+  <h2 id="sources-and-open-source-parts">Sources and Open-Source Parts</h2>
+
+  <ol class="clean-list">
+<li><a href="https://github.com/kunchenguid/firstmate">kunchenguid/firstmate</a>: the agent supervision design FleetCommand grew from.</li>
+<li><a href="https://herdr.dev">Herdr</a> (<code>herdr-app</code>, <code>herdr-core</code>): the terminal runtime, window and mod system FleetView runs in.</li>
+<li>OmniRoute: the model gateway, here called StarFleet Command, with per-Ship budget shields.</li>
+<li>MemPalace: the local memory, here called Memory Alpha.</li>
+<li>REA (Reverse Engineer Anything): the tools an Assimilation's Scans use.</li>
+</ol>
+
+  <p>Carried components and their licences are listed in the repository’s <code class="language-plaintext highlighter-rouge">NOTICE</code> file. FleetCommand is MIT-licensed.</p>
+
+</section>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

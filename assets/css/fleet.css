@@ -1,0 +1,156 @@
+/* FleetCommand docs theme: the LCARS frame of FleetView's optional LCARS layout
+   (docs/lcars-base.md, mods/fleet-view/lcars.js), as a page frame for the docs. */
+@font-face{font-family:"Antonio";src:url("../fonts/Antonio-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:"Antonio";src:url("../fonts/Antonio-Bold.ttf") format("truetype");font-weight:700;font-display:swap}
+
+:root{
+  --bg:#000;--fg:#f5e6d3;--muted:#c9b8a6;--line:#3a3340;--panel:#0d0b10;--code:#17141c;
+  --orange:#ff9900;--peach:#ffcc99;--gold:#ffcc66;--rust:#ff9966;--red:#ff5544;
+  --lilac:#cc99cc;--blue:#99ccff;--violet:#9999ff;--slate:#666688;--link:#99ccff;
+  --side:230px;--elbow:28px;
+}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 -apple-system,"Segoe UI",system-ui,sans-serif}
+a{color:var(--link)}
+a:hover{color:var(--gold)}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:8px;top:8px;background:var(--orange);color:#000;padding:6px 10px;z-index:9}
+
+/* The top elbow and arm. */
+.lcars-top{display:flex;align-items:stretch;gap:6px;padding:12px 12px 0}
+.lcars-top .elbow{flex:0 0 var(--side);background:var(--orange);border-top-left-radius:44px;padding:10px 16px 14px;display:flex;align-items:flex-end;justify-content:flex-end}
+.lcars-top .elbow a{font:700 22px/1 Antonio,"Arial Narrow",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#000;text-decoration:none}
+.lcars-top .bar{flex:1;display:flex;align-items:center;gap:6px;min-width:0;border-bottom:14px solid var(--orange);padding-bottom:8px}
+.bar-title{flex:1;min-width:0;font:400 20px/1.2 Antonio,"Arial Narrow",sans-serif;letter-spacing:.06em;text-transform:uppercase;color:var(--peach);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:12px}
+.pill{font:400 15px/1 Antonio,"Arial Narrow",sans-serif;letter-spacing:.06em;text-transform:uppercase;background:var(--gold);color:#000;border:0;border-radius:16px;padding:8px 16px;text-decoration:none;cursor:pointer;white-space:nowrap}
+.pill:hover{background:var(--peach);color:#000}
+.pill.lilac{background:var(--lilac)}
+.pill.blue{background:var(--blue)}
+.menu{display:none}
+
+/* The side column and page. */
+.frame{display:flex;gap:6px;padding:0 12px}
+.lcars-side{scrollbar-color:var(--slate) #000;scrollbar-width:thin;flex:0 0 var(--side);position:sticky;top:0;align-self:flex-start;max-height:100vh;overflow:auto;padding:6px 0 24px}
+.lcars-side h2{margin:6px 0 4px;padding:6px 14px;background:var(--lilac);color:#000;font:700 14px/1.2 Antonio,"Arial Narrow",sans-serif;letter-spacing:.1em;text-transform:uppercase;text-align:right}
+.lcars-side h2:nth-of-type(5n+2){background:var(--blue)}
+.lcars-side h2:nth-of-type(5n+3){background:var(--rust)}
+.lcars-side h2:nth-of-type(5n+4){background:var(--violet)}
+.lcars-side h2:nth-of-type(5n+5){background:var(--peach)}
+.lcars-side ul{list-style:none;margin:0 0 8px;padding:0}
+.lcars-side li a{display:block;padding:3px 14px;text-align:right;color:var(--peach);text-decoration:none;font:400 16px/1.35 Antonio,"Arial Narrow",sans-serif;letter-spacing:.04em;text-transform:uppercase}
+.lcars-side li a:hover{color:#000;background:var(--gold)}
+.lcars-side li a[aria-current=page]{color:#000;background:var(--orange)}
+.page{flex:1;min-width:0;max-width:960px;padding:12px 24px 64px}
+
+/* Content. */
+h1,h2,h3,h4{font-family:Antonio,"Arial Narrow",sans-serif;letter-spacing:.04em;line-height:1.2;font-weight:700}
+h1{color:var(--orange);font-size:40px;text-transform:uppercase;margin:12px 0 16px}
+h2{color:var(--peach);font-size:28px;border-bottom:3px solid var(--slate);padding-bottom:4px;margin-top:40px}
+h3{color:var(--gold);font-size:22px}
+h4{color:var(--lilac);font-size:18px}
+h1 a,h2 a,h3 a,h4 a{color:inherit;text-decoration:none}
+img{max-width:100%;height:auto;border:2px solid var(--slate);border-radius:10px}
+code,pre{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:6px}
+code{padding:1px 5px;color:var(--gold)}
+pre{padding:12px 14px;overflow:auto;border-left:6px solid var(--violet)}
+pre code{padding:0;background:none;color:var(--fg)}
+pre.mermaid{background:none;border:0;text-align:center}
+.highlight{background:none}
+table{border-collapse:collapse;display:block;overflow:auto;margin:16px 0}
+th{background:var(--slate);color:#fff;font-family:Antonio,"Arial Narrow",sans-serif;letter-spacing:.05em;text-transform:uppercase;font-weight:400}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+blockquote{margin:16px 0;padding:6px 16px;border-left:6px solid var(--lilac);color:var(--muted)}
+hr{border:0;border-top:3px solid var(--slate);margin:32px 0}
+
+/* Home page: the original README's blueprint design (docs/readme.html), inside the LCARS frame.
+   Dark terminal slate with cyan and amber accents; Space Grotesk, IBM Plex Sans, Google Sans Code. */
+.blueprint{
+  --paper:#0F1216;--ink:#F3F6FA;--ink2:#C8D1DC;--mute:#8D99AE;--hair:#262E3B;
+  --accent:#38BDF8;--accent-text:#7DD3FC;--accent-2:#FBBF24;--accent-2-text:#FDE68A;
+  --bp-gutter:clamp(18px,4vw,56px);
+  max-width:1180px;background:var(--paper);color:var(--ink);border-radius:0 0 0 28px;
+  font:16.5px/1.65 "IBM Plex Sans",-apple-system,"Segoe UI",system-ui,sans-serif;
+}
+.page.blueprint{padding:48px var(--bp-gutter) 72px}
+.blueprint h1,.blueprint h2,.blueprint h3{font-family:"Space Grotesk","Segoe UI",sans-serif;color:var(--ink);letter-spacing:-.02em;text-transform:none;border:0;padding:0;text-wrap:balance}
+.blueprint h1{font-size:clamp(34px,4.5vw,54px);line-height:1.08;margin:0 0 20px}
+.blueprint h2{font-size:clamp(24px,2.5vw,32px);line-height:1.2;margin:0 0 18px}
+.blueprint h3{font-size:20px;line-height:1.3;font-weight:600;margin:0 0 10px;color:var(--accent-text)}
+.blueprint h1 a,.blueprint h2 a,.blueprint h3 a{color:inherit;text-decoration:none}
+.blueprint p,.blueprint li{color:var(--ink2)}
+.blueprint p{margin:0 0 18px}
+.blueprint strong{color:var(--ink)}
+.blueprint a{color:var(--accent-text);text-underline-offset:3px}
+.blueprint a:hover{color:var(--ink)}
+.blueprint code{font-family:"Google Sans Code",ui-monospace,Consolas,monospace;font-size:13.5px;color:var(--accent-2-text);background:none;padding:0}
+.blueprint .deck{font-size:19px;line-height:1.55;max-width:72ch;margin-bottom:24px}
+.blueprint .grid-12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px}
+.blueprint .sec-s{margin-top:64px;padding-top:36px;border-top:1px solid var(--hair)}
+.blueprint .hero-split{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px;align-items:end;padding-bottom:36px;border-bottom:1px solid var(--hair)}
+.blueprint .hero-left{grid-column:span 8}
+.blueprint .hero-right{grid-column:span 4;border-left:1px solid var(--hair);padding-left:24px}
+.blueprint .emphasis-numeral{font:700 clamp(48px,5vw,68px)/1 "Space Grotesk",sans-serif;color:var(--accent-text);letter-spacing:-.03em;white-space:nowrap}
+.blueprint .emphasis-caption{font-size:14px;color:var(--mute);margin-top:8px;line-height:1.45}
+.blueprint .strip-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;margin-top:28px}
+.blueprint .strip-item{border-top:1px solid var(--hair);padding-top:16px}
+.blueprint .asym-left{grid-column:1/5}
+.blueprint .asym-right{grid-column:5/13;min-width:0}
+.blueprint figure{margin:36px 0;width:100%}
+.blueprint .fig-title{font:600 20px/1.3 "Space Grotesk",sans-serif;color:var(--ink);margin-bottom:12px}
+.blueprint figcaption{font-size:13px;color:var(--mute);margin-top:10px;line-height:1.5}
+.blueprint img{display:block;width:100%;height:auto;border:1px solid var(--hair);border-radius:0;background:var(--paper)}
+.blueprint table{display:table;width:100%;border-collapse:collapse;margin:24px 0 32px;font-size:15px}
+.blueprint .asym-right table{display:block;overflow-x:auto}
+.blueprint th{font:600 12.5px/1.4 "Google Sans Code",ui-monospace,monospace;letter-spacing:0;text-transform:none;text-align:left;color:var(--mute);background:none;padding:12px 14px 12px 0;border:0;border-bottom:2px solid var(--hair);white-space:nowrap}
+.blueprint td{padding:12px 14px 12px 0;border:0;border-bottom:1px solid var(--hair);color:var(--ink2);vertical-align:top}
+.blueprint td code{white-space:nowrap}
+.blueprint .pull-quote{font:italic clamp(22px,2.6vw,30px)/1.35 "IBM Plex Sans",sans-serif;color:var(--ink);border-left:3px solid var(--accent);padding-left:24px;margin:44px 0;max-width:52ch}
+.blueprint .full-bleed-band{margin:64px calc(-1 * var(--bp-gutter));padding:48px var(--bp-gutter);border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);background:#141920}
+.blueprint .full-bleed-band .strip-3{margin-top:0}
+.blueprint .clean-list{padding-left:22px}
+.blueprint .clean-list li{margin-bottom:10px}
+.blueprint .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:24px;margin-top:28px}
+.blueprint .shots figure{margin:0}
+/* The doc libraries: each list is a grid of cards in the blueprint palette. */
+.blueprint .libraries h3{margin-top:28px}
+.blueprint .libraries ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:12px 0 20px}
+.blueprint .libraries li{background:#161C24;border:1px solid var(--hair);border-left:4px solid var(--accent);padding:12px 16px;font-size:14.5px;line-height:1.45}
+.blueprint .libraries li:hover{border-color:var(--accent-text)}
+.blueprint .libraries li a{display:block;font:600 17px/1.25 "Space Grotesk",sans-serif;color:var(--ink);text-decoration:none;margin-bottom:4px}
+.blueprint .libraries li a:hover{color:var(--accent-text)}
+.blueprint .libraries ul:nth-of-type(2) li{border-left-color:var(--accent-2)}
+.blueprint .libraries ul:nth-of-type(3) li{border-left-color:var(--mute)}
+.blueprint .libraries ul:nth-of-type(4) li{border-left-color:var(--accent-2-text)}
+@media (max-width:1000px){
+  .blueprint .hero-left,.blueprint .hero-right,.blueprint .asym-left,.blueprint .asym-right{grid-column:1/-1}
+  .blueprint .hero-right{border-left:0;border-top:1px solid var(--hair);padding:20px 0 0}
+  .blueprint .strip-3{grid-template-columns:1fr}
+}
+.draft-note{background:var(--panel);border-left:6px solid var(--red);padding:8px 14px;color:var(--peach)}
+
+/* The bottom elbow and arm. */
+.lcars-bottom{display:flex;gap:6px;padding:0 12px 12px}
+.lcars-bottom .elbow{flex:0 0 var(--side);background:var(--violet);border-bottom-left-radius:44px;min-height:56px}
+.lcars-bottom .bar{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;border-top:14px solid var(--violet);padding:8px 12px 0;font:400 15px/1.3 Antonio,"Arial Narrow",sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+.lcars-bottom .bar a{color:var(--blue);text-decoration:none}
+.lcars-bottom .small{text-transform:none;letter-spacing:0;font-family:-apple-system,"Segoe UI",system-ui,sans-serif;font-size:12px}
+
+/* Phones and narrow windows: the side column folds behind the Menu pill. */
+@media (max-width:820px){
+  :root{--side:96px}
+  .lcars-top .elbow a{font-size:16px}
+  .menu{display:inline-block}
+  .lcars-top .pill:not(.menu){display:none}
+  .frame{display:block;padding:0 12px}
+  .lcars-side{display:none;position:static;max-height:none}
+  .lcars-side.open{display:block}
+  .lcars-side h2,.lcars-side li a{text-align:left}
+  .page{padding:12px 4px 48px}
+  h1{font-size:30px}
+}
+
+/* The link from the home page to the separate docs library at /docs/ (P8.SS1.SH1.T76). */
+.docs-cta{margin:18px 0 0}
+.docs-cta-link{display:inline-block;font:400 17px/1 Antonio,"Arial Narrow",sans-serif;letter-spacing:.08em;text-transform:uppercase;background:var(--gold);color:#000 !important;border-radius:20px;padding:11px 22px;margin-right:8px;text-decoration:none}
+.docs-cta-link:hover{background:var(--peach);color:#000}
