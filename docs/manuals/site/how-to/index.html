@@ -60,13 +60,13 @@
 <h2 id="end-to-end-task-flow"><a href="#end-to-end-task-flow">End-to-End Task Flow</a></h2>
 <p>Most recipes in this manual follow one lifecycle from commissioning a repository to cleaning up a finished agent's isolated copy.</p>
 <pre class="mermaid">flowchart LR
-    A[&quot;1. Commission repo&quot;] --&gt; B[&quot;2. Plan Ship and Tasks&quot;]
-    B --&gt; C[&quot;3. Launch Ship and Dispatch Commander&quot;]
-    C --&gt; D[&quot;4. Steer via Inbox&quot;]
+    A[&quot;Step 1: Commission repo&quot;] --&gt; B[&quot;Step 2: Plan Ship and Tasks&quot;]
+    B --&gt; C[&quot;Step 3: Launch Ship and Dispatch Commander&quot;]
+    C --&gt; D[&quot;Step 4: Steer via Inbox&quot;]
     D --&gt; E{&quot;Check passes?&quot;}
     E -- &quot;No&quot; --&gt; D
-    E -- &quot;Yes&quot; --&gt; F[&quot;5. Accept and Merge&quot;]
-    F --&gt; G[&quot;6. Tear Down Berth&quot;]
+    E -- &quot;Yes&quot; --&gt; F[&quot;Step 5: Accept and Merge&quot;]
+    F --&gt; G[&quot;Step 6: Tear Down Berth&quot;]
 </pre>
 <hr />
 <h2 id="1-commission-a-project"><a href="#1-commission-a-project">1. Commission a Project</a></h2>
