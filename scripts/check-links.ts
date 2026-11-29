@@ -1,11 +1,14 @@
 // `bun run check:links` (P8.SS1.SH1.T73): every Markdown page git tracks must render on GitHub with
 // working relative links and pictures, heading links that reach a heading, and mermaid blocks of a
-// kind GitHub draws, and no Liquid markers Jekyll (GitHub Pages from docs/) would eat; the
+// kind GitHub draws, and no Liquid markers Jekyll (GitHub Pages from the repo root) would eat; the
 // manuals site under docs/manuals/site must have no broken relative link. Prints one PROBLEM line each and exits 1 when there is any.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { renderMarkdown } from "./docs-site.ts";
+
+/** The site's own pages at the repo root, which Jekyll builds beside docs/ (P8.SS1.SH1.T76). */
+export const SITE_PAGES = new Set(["index.md", "about.md", "creator.md"]);
 
 /** The diagram kinds GitHub's mermaid draws that these docs use or may use. */
 export const MERMAID_KINDS = [
@@ -74,13 +77,16 @@ function renderedFile(file: string): string {
 }
 
 /**
- * The Markdown file GitHub Pages' Jekyll builds a missing `.html` page under docs/ from
+ * The Markdown file GitHub Pages' Jekyll builds a missing `.html` page of the site from
  * (P8.SS1.SH1.T74): `a/b.html` from `a/b.md`, and `a/index.html` from `a/index.md` or
- * `a/README.md`. Only an HTML page of the site (the manuals site) links to these.
+ * `a/README.md`. The site is the repo root's own pages and docs/ (P8.SS1.SH1.T76). Only an HTML
+ * page of the site (the manuals site) links to these.
  */
 export function jekyllSource(root: string, target: string): string | undefined {
-  const r = relative(join(root, "docs"), target);
+  const r = relative(root, target).split(sep).join("/");
   if (!r || r.startsWith("..") || !target.endsWith(".html")) return undefined;
+  if (!r.startsWith("docs/") && !SITE_PAGES.has(r.replace(/\.html$/, ".md")))
+    return undefined;
   const base = target.slice(0, -".html".length);
   const candidates = [`${base}.md`];
   if (target.endsWith(`${sep}index.html`) || target.endsWith("/index.html"))
@@ -156,7 +162,7 @@ function htmlFiles(dir: string): string[] {
   return out;
 }
 
-/** Problems in the Markdown pages and in the GitHub Pages site under docs/. */
+/** Problems in the Markdown pages and in the GitHub Pages site (the root's pages and docs/). */
 export function checkRepo(root: string): string[] {
   const problems: string[] = [];
   const rel = (f: string) => relative(root, f).replace(/\\/g, "/");
@@ -173,7 +179,7 @@ export function checkRepo(root: string): string[] {
   }
   const docs = join(root, "docs");
   for (const file of trackedMarkdown(root)) {
-    if (!rel(file).startsWith("docs/")) continue;
+    if (!rel(file).startsWith("docs/") && !SITE_PAGES.has(rel(file))) continue;
     if (/\{\{|\{%/.test(readFileSync(file, "utf8")))
       problems.push(
         `${rel(file)}: holds {{ or {% , which Jekyll (GitHub Pages) reads as Liquid; wrap it in {% raw %}...{% endraw %}`,

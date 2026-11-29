@@ -261,7 +261,7 @@ describe("a build from a stand-in manuals folder", () => {
     expect(html).toContain('<section class="platform" data-platform="mac">');
     expect(html).toContain('src="../assets/mermaid.min.js"');
     expect(html).not.toMatch(/(src|href)="https?:/);
-    expect(html).toContain('href="../../../index.html">Docs home</a>');
+    expect(html).toContain('href="../../../index.html">Docs library</a>');
     expect(html).toContain(`FleetCommand ${VERSION}`);
   });
 

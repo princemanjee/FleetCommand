@@ -4,7 +4,7 @@ This manual walks through every screen of FleetView, the FleetCommand window.
 It says what each screen shows, what each control does, and how to reach it.
 It is for the owner (the Fleet Admiral) and anyone else who drives the window.
 
-Words such as Spacedock, Commander and First Mate are defined in [`GLOSSARY.md`](../../../GLOSSARY.md).
+Words such as Spacedock, Commander and First Mate are defined in [the Glossary](../../glossary.md).
 How the parts work underneath is in the [Technical Manual](../technical/README.md).
 How to install FleetCommand is in the [Installation Manual](../installation/README.md).
 
