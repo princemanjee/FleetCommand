@@ -6,9 +6,10 @@
 // designated requirement `identifier "local.fleetcommand.fleetctl" and certificate leaf = H"…"`,
 // which every later build meets. The certificate is made once, its key usable by codesign only
 // (the secret items' own access lists are never touched).
-// It lives in its own keychain with no password, not in the login keychain: an SSH session sees
-// the login keychain locked even while the owner is logged in at the Mac, and codesign then fails
-// with errSecInternalComponent (proved on the Mac; a key partition list does not change that).
+// It lives in its own keychain with no password (owner-only file), not in the login keychain: an
+// SSH session sees the login keychain locked even while the owner is logged in at the Mac, and
+// codesign then fails with errSecInternalComponent (proved on the Mac; a key partition list does
+// not change that).
 // The signing keychain is unlocked with the empty password by every upgrade, from Terminal or SSH.
 // Its key guards nothing a process running as the owner could not already reach by running the
 // Always-Allowed fleetctl itself.
@@ -17,7 +18,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** The common name of the local signing certificate. */
 export const SIGNING_IDENTITY = "FleetCommand Local Signing";
@@ -79,12 +80,21 @@ export function parseIdentityHash(text: string): string | undefined {
 
 /** The keychain that holds the signing identity. */
 export function signingKeychain(home: string = homedir()): string {
-  return join(home, "Library", "Keychains", "fleetcommand-signing.keychain-db");
+  // Not under ~/Library/Keychains: a keychain there is locked to an SSH session's codesign
+  // (errSecInternalComponent) even once unlocked; the same keychain elsewhere signs (proved on
+  // the Mac).
+  return join(
+    home,
+    "Library",
+    "Application Support",
+    "FleetCommand",
+    "signing.keychain-db",
+  );
 }
 
 /** The command that unlocks the signing keychain (its password is empty). */
 export function unlockCommand(keychain: string): string {
-  return `security unlock-keychain -p "" ${keychain}`;
+  return `security unlock-keychain -p "" "${keychain}"`;
 }
 
 /**
@@ -97,12 +107,15 @@ export function openSigningKeychain(
 ): void {
   if (run("security", ["unlock-keychain", "-p", "", keychain]).status === 0)
     return;
+  run("mkdir", ["-p", "-m", "700", dirname(keychain)]);
   const made = run("security", ["create-keychain", "-p", "", keychain]);
   if (made.status !== 0)
     throw new Error(
       `could not open or make the signing keychain ${keychain}: ${(made.stderr || made.stdout).trim()}`,
     );
   run("security", ["set-keychain-settings", keychain]);
+  // No password guards it, so only the owner may read it.
+  run("chmod", ["600", keychain]);
   const opened = run("security", ["unlock-keychain", "-p", "", keychain]);
   if (opened.status !== 0)
     throw new Error(
