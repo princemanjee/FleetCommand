@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand Development Manual</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body data-root="../">
+<header>
+<a class="home" href="../index.html">FleetCommand manuals</a>
+<input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
+<div class="filter" role="group" aria-label="Show steps for">
+<button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
+<button type="button" data-only="mac" aria-pressed="false">Mac only</button>
+<button type="button" data-only="pc" aria-pressed="false">PC only</button>
+</div>
+</header>
+<div class="wrap">
+<nav class="side" aria-label="Manuals">
+<h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html" class="here">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#1-set-up">1. Set up</a></li><li><a href="#2-repo-layout">2. Repo layout</a></li><li><a href="#3-the-one-check-bun-run-check">3. The one check: bun run check</a></li><li><a href="#4-how-work-flows-from-a-task-to-main">4. How work flows from a Task to main</a></li><li><a href="#5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway FLEET_HOME</a></li><li><a href="#6-the-test-preload-rules">6. The test preload rules</a></li><li><a href="#7-tests-that-must-not-depend-on-machine-speed">7. Tests that must not depend on machine speed</a></li><li><a href="#8-tests-that-need-herdr-core">8. Tests that need herdr-core</a></li><li><a href="#9-adding-a-ship-class">9. Adding a Ship Class</a></li><li><a href="#10-adding-a-screen-to-fleetview">10. Adding a screen to FleetView</a></li><li><a href="#11-adding-a-fleetctl-command">11. Adding a fleetctl command</a></li><li><a href="#12-generated-files">12. Generated files</a><ul><li><a href="#the-supervisor-contract">The supervisor contract</a></li><li><a href="#the-herdr-core-client">The herdr-core client</a></li></ul></li><li><a href="#13-release-and-upgrade">13. Release and upgrade</a></li><li><a href="#14-what-never-to-commit">14. What never to commit</a></li><li><a href="#15-on-a-mac">15. On a Mac</a></li><li><a href="#16-on-windows-pc">16. On Windows (PC)</a><ul><li><a href="#set-up-on-the-pc">Set up on the PC</a></li><li><a href="#tests-on-the-pc">Tests on the PC</a></li><li><a href="#other-pc-notes">Other PC notes</a></li></ul></li><li><a href="#index">Index</a></li></ul>
+</nav>
+<main>
+<div id="results" aria-live="polite"></div>
+<div id="page">
+<h1 id="fleetcommand-development-manual"><a href="#fleetcommand-development-manual">FleetCommand Development Manual</a></h1>
+<p>This manual is for anyone who changes FleetCommand's code: people and agents.
+It says where the code is, how to check it, how to write tests that are safe, and how to add the common things.
+For how the parts fit together, read the <a href="../technical/index.html">Technical Manual</a> first.</p>
+<p>This manual gathers the working rules from <a href="https://github.com/princemanjee/FleetCommand/blob/main/docs/development.md"><code>docs/development.md</code></a>, which stays in place.
+That file has one section per feature with its exact check command. Look there for a feature's full detail.
+Words such as berth, spacedock and Ship Class are defined in <a href="https://github.com/princemanjee/FleetCommand/blob/main/GLOSSARY.md"><code>GLOSSARY.md</code></a>.</p>
+<h2 id="contents"><a href="#contents">Contents</a></h2>
+<ol>
+<li><a href="#1-set-up">Set up</a></li>
+<li><a href="#2-repo-layout">Repo layout</a></li>
+<li><a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li><a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
+<li><a href="#5-tests-with-a-throwaway-fleet_home">Tests with a throwaway <code>FLEET_HOME</code></a></li>
+<li><a href="#6-the-test-preload-rules">The test preload rules</a></li>
+<li><a href="#7-tests-that-must-not-depend-on-machine-speed">Tests that must not depend on machine speed</a></li>
+<li><a href="#8-tests-that-need-herdr-core">Tests that need herdr-core</a></li>
+<li><a href="#9-adding-a-ship-class">Adding a Ship Class</a></li>
+<li><a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li><a href="#11-adding-a-fleetctl-command">Adding a fleetctl command</a></li>
+<li><a href="#12-generated-files">Generated files</a></li>
+<li><a href="#13-release-and-upgrade">Release and upgrade</a></li>
+<li><a href="#14-what-never-to-commit">What never to commit</a></li>
+<li><a href="#15-on-a-mac">On a Mac</a></li>
+<li><a href="#16-on-windows-pc">On Windows (PC)</a></li>
+<li><a href="#index">Index</a></li>
+</ol>
+<h2 id="1-set-up"><a href="#1-set-up">1. Set up</a></h2>
+<p><code>fleetctl</code> is TypeScript on Bun (decision D1).</p>
+<ol>
+<li>Install Bun.</li>
+<li>In the repository, run <code>bun install</code> once.</li>
+<li>Turn on the git hooks: <code>git config core.hooksPath .githooks</code>. <code>fleetctl doctor</code> reports a repo whose <code>core.hooksPath</code> is unset or wrong, and <code>fleetctl doctor --fix</code> sets it.</li>
+<li>Run <code>bun run check</code>. It should pass before you change anything.</li>
+</ol>
+<table>
+<thead>
+<tr><th>Task</th><th>Command</th></tr>
+</thead>
+<tbody>
+<tr><td>Run from source</td><td><code>bun run fleetctl --version</code></td></tr>
+<tr><td>All tests</td><td><code>bun run test</code></td></tr>
+<tr><td>One test file</td><td><code>bun test test/&lt;name&gt;.test.ts</code></td></tr>
+<tr><td>Lint</td><td><code>bun run lint</code></td></tr>
+<tr><td>Format</td><td><code>bun run format</code></td></tr>
+<tr><td>Type check</td><td><code>bun run typecheck</code></td></tr>
+<tr><td>Secrets check</td><td><code>bun run check:secrets</code></td></tr>
+<tr><td>Everything</td><td><code>bun run check</code></td></tr>
+</tbody>
+</table>
+<p>Every command is the same in zsh, Git Bash and PowerShell.</p>
+<p>Use standard APIs where one exists, so Node can stand in for Bun. Keep any Bun-only API behind one small module.
+Line endings are LF everywhere (<code>.gitattributes</code>).</p>
+<h2 id="2-repo-layout"><a href="#2-repo-layout">2. Repo layout</a></h2>
+<table>
+<thead>
+<tr><th>Path</th><th>What is in it</th></tr>
+</thead>
+<tbody>
+<tr><td><code>src/</code></td><td><code>fleetctl</code>. <code>src/cli.ts</code> is the entry point. Most commands have a <code>&lt;name&gt;.ts</code> (the logic) and a <code>&lt;name&gt;-cli.ts</code> (the arguments).</td></tr>
+<tr><td><code>src/herdr/</code></td><td>The typed herdr-core client: transport, terminal operations, event stream. <code>types.ts</code> is generated.</td></tr>
+<tr><td><code>test/</code></td><td>One <code>&lt;name&gt;.test.ts</code> per feature, <code>test/preload.ts</code>, helpers such as <code>test/private-core.ts</code> and <code>test/fleet-view-stubs.ts</code>, and <code>test/fixtures/</code>.</td></tr>
+<tr><td><code>mods/fleet-view/</code></td><td>The FleetView mod for herdr-app: one <code>.js</code> file per screen or part, <code>main.js</code>, <code>mod.json</code>, <code>keys.json</code>, icons and fonts.</td></tr>
+<tr><td><code>layouts/</code></td><td><code>fleet-view.json</code>, the window layout that places the mod's parts.</td></tr>
+<tr><td><code>themes/</code></td><td>The window themes.</td></tr>
+<tr><td><code>scripts/</code></td><td>Release, upgrade, generators, the test runner and the Linux smoke run.</td></tr>
+<tr><td><code>docs/</code></td><td>Decisions, the supervisor contract, feature notes, and these manuals under <code>docs/manuals/</code>.</td></tr>
+<tr><td><code>docs/adr/</code></td><td>Architecture decision records.</td></tr>
+<tr><td><code>skills/</code></td><td>Agent skills shipped with FleetCommand.</td></tr>
+<tr><td><code>assets/insignia/</code></td><td>The insignia pictures, drawn from <code>mods/fleet-view/icons/logo.svg</code>.</td></tr>
+<tr><td><code>examples/ops.toml</code></td><td>A sample charter with every key.</td></tr>
+<tr><td><code>spikes/</code></td><td>Small throwaway experiments, kept for the record.</td></tr>
+<tr><td><code>.githooks/</code></td><td><code>pre-commit</code> (secrets and home paths) and <code>commit-msg</code> (no trailer lines).</td></tr>
+<tr><td><code>.scratch/</code></td><td>Issues and specs as Markdown (see <code>docs/agents/issue-tracker.md</code>).</td></tr>
+<tr><td><code>AGENTS.md</code>, <code>CLAUDE.md</code></td><td>The agent contract every agent in this repo loads.</td></tr>
+</tbody>
+</table>
+<pre class="mermaid">flowchart LR
+  subgraph code
+    src[src/ - fleetctl]
+    herdr[src/herdr/ - core client]
+    mod[mods/fleet-view/ - screens]
+    layouts[layouts/ + themes/]
+  end
+  subgraph checks
+    test[test/ + preload.ts]
+    scripts[scripts/test-all.ts]
+  end
+  subgraph inputs[sources of generated files]
+    schema[src/herdr/schema.json]
+    contract[docs/supervisor-contract.md]
+    verbs[docs/verb-map.json]
+  end
+  schema --&gt;|generate:herdr| herdr
+  contract --&gt;|generate:contract| src
+  verbs --&gt;|generate:verbs| vm[docs/verb-map.md]
+  mod --&gt;|scanned by generate:verbs| vm
+  scripts --&gt; test
+  test --&gt; src
+  test --&gt; mod
+</pre>
+<h2 id="3-the-one-check-bun-run-check"><a href="#3-the-one-check-bun-run-check">3. The one check: <code>bun run check</code></a></h2>
+<p><code>bun run check</code> runs five steps in order. It stops at the first that fails.</p>
+<pre class="mermaid">flowchart LR
+  a[biome lint] --&gt; b[biome format check] --&gt; c[tsc --noEmit] --&gt; d[bun run test] --&gt; e[fleetctl --version]
+</pre>
+<p>Run it before you report work as finished. A failure you cannot fix goes in your report; do not work round it.</p>
+<p><code>bun run test</code> is <code>scripts/test-all.ts</code>. It runs every test file in 4 separate Bun processes and prints one total.
+If a Bun process crashes, it splits that group in half and runs each half again, down to single files.
+A file that still crashes on its own is named. Nothing is skipped.
+Each test has a 120 second limit by default.</p>
+<p><strong>CI.</strong> GitHub Actions (<code>.github/workflows/ci.yml</code>) runs <code>bun install</code> and <code>bun run check</code> on every push to <code>main</code> and every pull request into it, on <code>macos-latest</code> and <code>windows-latest</code>, with Bun 1.4.2. One system failing does not cancel the other.</p>
+<p><strong>Tests never open a window.</strong> Tests that launch the real <code>herdr-app</code> (install ui, colours, LCARS frame, dev gates 3 and 5, the FleetView window test) run only when <code>FLEET_UI_TESTS=1</code> is set. <code>bun run check</code>, the merge guard and a berth never set it, so a check never opens a window on the owner's desktop. A test that does open one closes every window it opened, even when it fails or times out (<code>test/ui-app.ts</code>).</p>
+<pre><code class="language-sh">FLEET_UI_TESTS=1 bun test test/install-ui.test.ts
+</code></pre>
+<h2 id="4-how-work-flows-from-a-task-to-main"><a href="#4-how-work-flows-from-a-task-to-main">4. How work flows from a Task to main</a></h2>
+<p>Each Task is built in its own berth (a git worktree) on the branch <code>fleet/cmd/&lt;task&gt;</code>.
+Only the owner or the First Mate accepts work. An agent never accepts its own.</p>
+<pre class="mermaid">sequenceDiagram
+  participant FM as First Mate
+  participant C as Commander (berth)
+  participant G as git
+  FM-&gt;&gt;C: fleetctl dispatch TASK (brief)
+  C-&gt;&gt;C: read brief, code, docs
+  C-&gt;&gt;G: commit at each working step on fleet/cmd/TASK
+  C-&gt;&gt;FM: fleetctl report working (pushes the branch to origin)
+  C-&gt;&gt;C: bun run check
+  C-&gt;&gt;FM: fleetctl report done &quot;what was delivered&quot;
+  FM-&gt;&gt;G: fleetctl berth diff TASK
+  FM-&gt;&gt;FM: run the try-it steps
+  FM-&gt;&gt;G: fleetctl task accept TASK WORDS
+  FM-&gt;&gt;G: fleetctl ship merge TASK (merge guard, then merge.policy)
+</pre>
+<p><strong>Never lose work.</strong> A Commander commits at each working step (WIP commits are fine), not only at the end. Every <code>fleetctl report</code>, in any state, pushes the berth's <code>fleet/cmd/&lt;task&gt;</code> branch to <code>origin</code> when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every <code>fleet/cmd/*</code> branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit.</p>
+<p><strong>The merge guard.</strong> Before <code>fleetctl ship merge</code> or <code>fleetctl berth merge</code> moves a branch:</p>
+<ol>
+<li><strong>Checking rules.</strong> A branch that adds, deletes or changes a <code>biome.json</code>, <code>biome.jsonc</code> or <code>tsconfig.json</code> at any depth, or changes the <code>scripts</code> of a <code>package.json</code>, is refused unless the Task's title or description names that file.</li>
+<li><strong>The repository's check on the merged tree.</strong> The charter's <code>[verify] check</code> when set, else the merged tree's <code>check</code> script, runs on the commit that would land, in a worktree at <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code> (never the system temp folder), one <code>&amp;&amp;</code> step at a time. A failing step refuses the merge with the step, its exit code and the last 30 lines of output.</li>
+</ol>
+<p>A refusal moves nothing, prints <code>nothing was merged</code> and writes <code>ship.merge-refused</code> to the ledger. <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code> skips both, only on the owner's explicit word; the words are stored on the merge record.</p>
+<p>Rules from <code>AGENTS.md</code>:</p>
+<ul>
+<li>Work only in your berth and on its branch. Never change or push <code>main</code>.</li>
+<li>Read the supervisor's messages with <code>fleetctl inbox list &lt;task&gt;</code> and acknowledge each with <code>fleetctl inbox ack &lt;task&gt; &lt;number&gt;</code>.</li>
+<li>Report sparsely, with <code>fleetctl report &lt;state&gt; &lt;line&gt;</code>.</li>
+<li>An idea for more work goes in a report, not into your branch.</li>
+<li>Commit at each step; every report pushes your branch.</li>
+<li>Never change a checking-rules file (<code>biome.json</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts) unless your Task names it; the merge guard refuses it.</li>
+</ul>
+<p><img src="../../development/img/mac-agents-in-berths.png" alt="Commanders at work in their berths, one per Task, on the Mac's FleetView Overview" /></p>
+<h2 id="5-tests-with-a-throwaway-fleet_home"><a href="#5-tests-with-a-throwaway-fleet_home">5. Tests with a throwaway <code>FLEET_HOME</code></a></h2>
+<p>No test may touch the real fleet home.
+The <code>FLEET_HOME</code> variable moves the fleet home anywhere. Every test that writes state points it at a new temporary folder.</p>
+<p>The usual pattern, from <code>test/commission.test.ts</code>:</p>
+<pre><code class="language-ts">import { afterAll } from &quot;bun:test&quot;;
+import { mkdtempSync, realpathSync, rmSync } from &quot;node:fs&quot;;
+import { tmpdir } from &quot;node:os&quot;;
+import { join } from &quot;node:path&quot;;
+
+const base = realpathSync(mkdtempSync(join(tmpdir(), &quot;fleetctl-commission-&quot;)));
+process.env.FLEET_HOME = join(base, &quot;fleet-home&quot;);
+afterAll(() =&gt; rmSync(base, { recursive: true, force: true }));
+</code></pre>
+<ul>
+<li>Make throwaway git repositories inside <code>base</code>, not inside this repository.
+<code>src/scratch.ts</code> refuses a folder inside any git repository, because an agent started there would load that repository's contract.</li>
+<li>Give git a clean config in tests (<code>GIT_CONFIG_COUNT: &quot;0&quot;</code>) and set <code>user.email</code> and <code>user.name</code> in each sample repository.</li>
+<li>Call the code directly (<code>commission(...)</code>) or through <code>main()</code> from <code>src/cli.ts</code> to test the command as a user runs it.</li>
+<li>To try a command by hand without touching your real fleet, give it an empty fleet home and a throwaway repository:
+<code>FLEET_HOME=$(mktemp -d)/home bun run fleetctl commission &lt;throwaway-repo&gt;</code></li>
+</ul>
+<pre class="mermaid">flowchart TB
+  t[test file] --&gt;|sets FLEET_HOME| tmp[(temp/fleetctl-name-xxxx/fleet-home)]
+  t --&gt;|git init| repo[(temp/fleetctl-name-xxxx/repo0)]
+  t --&gt;|commission, dispatch, report...| code[src/*.ts]
+  code --&gt; tmp
+  code --&gt; repo
+  t --&gt;|afterAll rmSync| gone[temp folder removed]
+</pre>
+<h2 id="6-the-test-preload-rules"><a href="#6-the-test-preload-rules">6. The test preload rules</a></h2>
+<p><code>bunfig.toml</code> loads <code>test/preload.ts</code> before every test file. It sets these rules for the whole run.</p>
+<ol>
+<li><strong>A temporary fleet home for the run.</strong> Before any file loads, <code>FLEET_HOME</code> points at a fresh temporary folder. A test that forgets its own still writes into a temporary folder.</li>
+<li><strong>The real registry is guarded.</strong> The real fleet home's <code>spacedocks.json</code> is read before the run and after it. If it changed, the run fails and names the file.</li>
+<li><strong>Every fleet home is cleaned up.</strong> Every value given to <code>FLEET_HOME</code> is noted (through a wrapper on <code>process.env</code>) and removed at the end, with its parent folder if that is then empty.</li>
+<li><strong>Only folders the run made are removed.</strong> A noted folder is removed only if it is inside the temporary folder. It is never removed if it is, holds, or is inside the <code>FLEET_HOME</code> the run inherited, or the checkout itself. This protects a Commander's own fleet home.</li>
+<li><strong>Gate time limits are stretched.</strong> <code>FLEET_GATE_SLACK=6</code>, so a busy machine cannot fail a gate for being slow. The real acceptance run keeps the strict limits.</li>
+<li><strong>No icon is swapped.</strong> <code>FLEETCTL_NO_ICON=1</code>, so <code>install ui</code> and <code>upgrade</code> never change a real app icon.</li>
+<li><strong>No real Memory Alpha.</strong> <code>FLEETCTL_NO_PALACE=1</code>, so <code>spend --period history</code> never opens the owner's archive. A test that wants one passes its own env.</li>
+<li><strong>No stray processes.</strong> A test that starts a background process records it in <code>test/track-processes.ts</code>. At the end of the run, the suite fails if any is still alive.</li>
+</ol>
+<pre class="mermaid">flowchart TD
+  start[bun test starts] --&gt; pre[test/preload.ts]
+  pre --&gt; snap[read real spacedocks.json]
+  pre --&gt; env[set FLEET_HOME temp, FLEET_GATE_SLACK=6, FLEETCTL_NO_ICON=1, FLEETCTL_NO_PALACE=1]
+  pre --&gt; wrap[wrap process.env to note every FLEET_HOME]
+  env --&gt; files[run test files]
+  files --&gt; end_[afterAll]
+  end_ --&gt; clean[remove noted homes inside temp only]
+  end_ --&gt; cmp{real spacedocks.json changed?}
+  cmp -- yes --&gt; fail[fail the run]
+  end_ --&gt; procs{tracked process alive?}
+  procs -- yes --&gt; fail
+</pre>
+<p>A test that replaces <code>process.env</code> with a plain object (as <code>install-ui</code> does) is still covered: the wrapper is put back before every test.</p>
+<p>A test that changes the clock with <code>setSystemTime</code> must give it back with <code>setSystemTime()</code> in <code>afterAll</code>.
+A frozen clock makes every later file that waits on real time hang.</p>
+<h2 id="7-tests-that-must-not-depend-on-machine-speed"><a href="#7-tests-that-must-not-depend-on-machine-speed">7. Tests that must not depend on machine speed</a></h2>
+<p>The rule (plan task 151): a test waits for the event it needs, or polls with a generous hang guard. It never asserts how long something took.</p>
+<ul>
+<li>Wait for a pass of the watcher loop with its <code>onPass</code> hook, not with a fixed sleep.</li>
+<li>Use hang guards of 60 seconds or more when polling for a result.</li>
+<li>Make a test's own timeout larger than the sum of its worst-case waits.</li>
+<li>Stop any watcher or core you started in <code>afterAll</code>.</li>
+<li>The product's real limits (wake within 10 s, alert within 5 s) are checked by the acceptance gates, not by unit tests.</li>
+<li>A sleep that only checks that nothing happens is fine. A slower machine only gives it more time.</li>
+</ul>
+<h2 id="8-tests-that-need-herdr-core"><a href="#8-tests-that-need-herdr-core">8. Tests that need herdr-core</a></h2>
+<p>Most tests use a fake transport or a fake <code>hc</code>, and need no core.
+Tests that need a real core start a private one with <code>startPrivateCore</code> from <code>test/private-core.ts</code>.</p>
+<ul>
+<li>It runs in its own <code>HC_SESSION</code> with its own state folder. It never touches the owner's session.</li>
+<li>It is stopped and its folder deleted at the end.</li>
+<li><code>findHc()</code> returns nothing when <code>hc</code> is not installed, and such tests skip themselves with <code>describe.skipIf(findHc() === undefined)</code>.</li>
+</ul>
+<p>Some proofs cost model tokens and run only when asked:</p>
+<table>
+<thead>
+<tr><th>Proof</th><th>Command</th></tr>
+</thead>
+<tbody>
+<tr><td>Every installed harness reaches working, then idle</td><td><code>FLEET_PROOF_LAUNCH=1 bun test --timeout 300000 test/ship-proof.test.ts</code></td></tr>
+<tr><td>Dispatch to real Claude Code</td><td><code>FLEET_PROOF_LAUNCH=claude-code bun test --timeout 300000 test/dispatch-proof.test.ts</code></td></tr>
+<tr><td>One Ship Class does a whole Task</td><td><code>FLEET_PROOF_CLASS=&lt;class&gt; bun test --timeout 600000 test/class-dispatch-proof.test.ts</code></td></tr>
+<tr><td>Event subscription works on this machine</td><td><code>bun run verify:events</code></td></tr>
+<tr><td>The real herdr-app window tests</td><td><code>FLEET_UI_TESTS=1 bun test test/&lt;name&gt;.test.ts</code></td></tr>
+</tbody>
+</table>
+<h2 id="9-adding-a-ship-class"><a href="#9-adding-a-ship-class">9. Adding a Ship Class</a></h2>
+<p>A Ship Class is a harness: the program an agent runs in, such as Claude Code.
+Each class is one data entry in <code>SHIP_CLASSES</code> in <code>src/adapters.ts</code>. Adding a class is adding one entry.</p>
+<pre class="mermaid">flowchart LR
+  entry[SHIP_CLASSES entry] --&gt; launch[launchAgent]
+  launch --&gt;|argv list| run[terminal.run in berth]
+  run --&gt; label[label fleet.class=name]
+  label --&gt; wait{core reports idle?}
+  wait -- trust prompt on screen --&gt; answer[press the listed keys]
+  answer --&gt; wait
+  wait -- idle --&gt; msg[send the brief]
+  wait -- ended or login prompt --&gt; fail[launch fails, terminal removed]
+</pre>
+<ol>
+<li>Add an entry to <code>SHIP_CLASSES</code>. The required fields:
+<ul>
+<li><code>name</code>: the label value and the CLI argument, such as <code>claude-code</code>.</li>
+<li><code>description</code>: a short name for people.</li>
+<li><code>program</code>: the program, found through PATH.</li>
+<li><code>args</code>: arguments that always go first.</li>
+<li><code>modelFlag</code> and <code>cheapModel</code>: the flag that picks a model, and the cheapest model for proof runs.</li>
+<li><code>trustPrompts</code>: screen text to watch for while starting, and the keys that answer it.</li>
+</ul>
+</li>
+<li>Add optional fields only when the harness needs them:
+<ul>
+<li><code>messageFlag</code> when the program takes the first message as an argument (Antigravity's <code>-i</code>).</li>
+<li><code>runsToEnd</code> when the program does the brief and ends, without reporting status.</li>
+<li><code>loginPrompts</code> and <code>requireProgram</code> so a missing program or a sign-in screen is a blocker, never a fallback to another class.</li>
+<li><code>maxLive</code> and <code>workerName</code> to cap how many run at once.</li>
+<li><code>env</code>, <code>wrapBrief</code>, <code>routing</code>, <code>mcpServer</code>, <code>transcripts</code> for model routes and logs.</li>
+</ul>
+</li>
+<li>Add tests to <code>test/adapters.test.ts</code>. They run the adapter against a scripted client and the fake harness <code>test/fixtures/fake-harness.mjs</code>.</li>
+<li>If you can, run the real proof, and record what was proven on each system in <code>docs/ship-classes.md</code>.</li>
+<li>Try it: <code>fleetctl agent launch &lt;class&gt;</code>, then <code>fleetctl agent ls</code>, then <code>fleetctl agent close &lt;terminal&gt;</code>.
+Then <code>fleetctl dispatch &lt;task&gt; --class &lt;class&gt;</code>.</li>
+</ol>
+<p>Status words come from the harness (an OSC 7501 report to herdr-core), not from reading the screen.
+A harness that does not report status needs <code>runsToEnd</code>.</p>
+<h2 id="10-adding-a-screen-to-fleetview"><a href="#10-adding-a-screen-to-fleetview">10. Adding a screen to FleetView</a></h2>
+<p>FleetView's screens are JavaScript files in <code>mods/fleet-view/</code>.
+A screen never keeps its own state. It runs a <code>fleetctl</code> command with <code>--json</code> and draws the answer.</p>
+<p>The Board tab (<code>boardview.js</code>) is a good small model to copy.</p>
+<pre class="mermaid">flowchart TB
+  tabs[toolbar.js PROJECT_TABS] --&gt;|user clicks Board| ws[workspace.js projectView]
+  ws --&gt;|case board| bt[boardTab in boardview.js]
+  bt --&gt; ensure[ensure: load at most every ON_SCREEN_EVERY ms]
+  ensure --&gt;|fleetctlFor fleet, board, json, root| cli[fleetctl board --json]
+  cli --&gt; data[JSON]
+  data --&gt; notify[cx.notify - redraw]
+  notify --&gt; bt
+</pre>
+<p>To add a tab to a spacedock's page:</p>
+<ol>
+<li><strong>Add the command first.</strong> Give <code>fleetctl</code> the read command the screen needs, with <code>--json</code>. Test it in <code>test/</code>. See <a href="#11-adding-a-fleetctl-command">Adding a fleetctl command</a>.</li>
+<li><strong>Write the view.</strong> Make <code>mods/fleet-view/&lt;name&gt;view.js</code> that exports a function such as <code>boardTab(ws, t, p)</code>.
+<ul>
+<li>Load data with <code>fleetctlFor(p.fleet, [...], { json: true, root: ... }, timeoutMs)</code> from <code>lib.js</code>. Passing <code>p.fleet</code> makes it work for another machine's fleet too.</li>
+<li>Keep the loaded data in one global object, and reload no faster than <code>ON_SCREEN_EVERY</code> and not while <code>refreshPaused()</code>.</li>
+<li>Call <code>cx.notify()</code> when data arrives, so the screen redraws.</li>
+<li>Build the view with <code>div</code>, <code>h_flex</code> and <code>v_flex</code> and the sizes and colours from <code>tokens.js</code> (<code>T</code>). Reuse <code>card</code>, <code>iconEl</code> and <code>emptyLine</code>.</li>
+<li>Reach files only through <code>safefs.js</code>, never the app's <code>fs</code> directly.</li>
+</ul>
+</li>
+<li><strong>Route to it.</strong> Import it in <code>workspace.js</code> and add a <code>case</code> in <code>projectView</code>.</li>
+<li><strong>Show the tab.</strong> Add <code>[&quot;&lt;key&gt;&quot;, &quot;&lt;Label&gt;&quot;]</code> to <code>PROJECT_TABS</code> in <code>toolbar.js</code>.</li>
+<li><strong>Test it.</strong> Load the module under test with the stand-ins in <code>test/fleet-view-stubs.ts</code> (<code>installStubs</code>), which fake <code>gpui-kit</code>, <code>gpui-base</code> and <code>herdr</code>. Note that <code>installStubs</code> replaces the mock for every later file in the run; tests that share one host mock use <code>test/herdr-mod-mock.ts</code>.</li>
+<li><strong>Check the mod loads.</strong> Run <code>herdr-app check mods/fleet-view</code>. It exits 0 when the mod loads cleanly.</li>
+<li><strong>Check the verb map.</strong> Run <code>bun run generate:verbs -- --check</code>. If it names your new call, add an entry to <code>docs/verb-map.json</code> and run <code>bun run generate:verbs</code>.</li>
+<li><strong>See it in the window.</strong> Run <code>fleetctl install ui</code>, open herdr-app, and open the tab. Take a screenshot with <code>herdr-app shot &lt;file&gt;.png</code>.</li>
+</ol>
+<p>A whole new part of the window (not a tab) is a new role: add it to <code>ROLES</code> in <code>main.js</code> and add a block with that role to <code>layouts/fleet-view.json</code>.</p>
+<h2 id="11-adding-a-fleetctl-command"><a href="#11-adding-a-fleetctl-command">11. Adding a fleetctl command</a></h2>
+<ol>
+<li>Put the logic in <code>src/&lt;name&gt;.ts</code> and the argument handling in <code>src/&lt;name&gt;-cli.ts</code>.</li>
+<li>Wire it in <code>src/cli.ts</code>.</li>
+<li>Add it to <code>FLEETCTL_COMMANDS</code> in <code>src/agents-lint.ts</code>. A test requires the table's first words to match <code>fleetctl</code>'s usage line, so a new command goes in both.</li>
+<li>Never start a program from a shell line. Pass a list of words (<code>argv</code>) to the terminal operations.</li>
+<li>Never start or stop herdr-core from <code>fleetctl</code>. With no core, exit 1 with <code>core_not_running</code>.</li>
+<li>Write a test in <code>test/&lt;name&gt;.test.ts</code> with a throwaway <code>FLEET_HOME</code>.</li>
+<li>Add a section to <code>docs/development.md</code> with the command, what it does, and its check command.</li>
+</ol>
+<p><code>fleetctl lint agents</code> fails when <code>AGENTS.md</code> names a <code>fleetctl</code> command that does not exist.</p>
+<h2 id="12-generated-files"><a href="#12-generated-files">12. Generated files</a></h2>
+<p>Some files are made from other files. Never edit them by hand. Each generator writes nothing when the output is unchanged, and has a <code>--check</code> mode for tests.</p>
+<table>
+<thead>
+<tr><th>Generated file</th><th>Made from</th><th>Command</th></tr>
+</thead>
+<tbody>
+<tr><td><code>src/herdr/types.ts</code></td><td><code>src/herdr/schema.json</code> (saved output of <code>hc schema</code>)</td><td><code>bun run generate:herdr</code></td></tr>
+<tr><td><code>src/supervisor-contract.generated.ts</code></td><td><code>docs/supervisor-contract.md</code></td><td><code>bun run generate:contract</code></td></tr>
+<tr><td><code>docs/verb-map.md</code></td><td><code>docs/verb-map.json</code> and the screens' source</td><td><code>bun run generate:verbs</code></td></tr>
+<tr><td><code>ui-history.json</code></td><td>every committed version of the UI files</td><td><code>bun scripts/generate-ui-history.ts</code></td></tr>
+</tbody>
+</table>
+<h3 id="the-supervisor-contract"><a href="#the-supervisor-contract">The supervisor contract</a></h3>
+<p><code>docs/supervisor-contract.md</code> is the First Mate's contract.
+It is built into every compiled <code>fleetctl</code>, so <code>fleetctl hq</code> needs no file beside the program.
+<code>fleetctl hq</code> writes it into the First Mate's folder as <code>AGENTS.md</code>, with a <code>CLAUDE.md</code> that loads it.</p>
+<pre class="mermaid">flowchart LR
+  md[docs/supervisor-contract.md] --&gt;|bun run generate:contract| gen[src/supervisor-contract.generated.ts]
+  gen --&gt;|bun run release| bin[fleetctl binary]
+  bin --&gt;|fleetctl hq| fm[first-mate/AGENTS.md + CLAUDE.md]
+  md --&gt;|fleetctl lint agents| lint{every fleetctl command real?}
+</pre>
+<p>After you edit the contract:</p>
+<ol>
+<li><code>bun run generate:contract</code></li>
+<li><code>bun run fleetctl lint agents docs/supervisor-contract.md</code></li>
+<li><code>bun run check</code> (a test fails if the generated file is stale)</li>
+</ol>
+<h3 id="the-herdr-core-client"><a href="#the-herdr-core-client">The herdr-core client</a></h3>
+<p>When herdr-core changes its methods, save the new <code>hc schema</code> output over <code>src/herdr/schema.json</code> and run <code>bun run generate:herdr</code>.
+Then run <code>bun test test/herdr.test.ts</code>.</p>
+<h2 id="13-release-and-upgrade"><a href="#13-release-and-upgrade">13. Release and upgrade</a></h2>
+<pre class="mermaid">flowchart LR
+  src[source checkout] --&gt;|bun run release| dist[dist/ - 3 binaries + layouts, mods, themes, insignia]
+  dist --&gt;|bun run release:verify| ver{prints version, commit, date?}
+  src --&gt;|bun run upgrade| up[build this system's binary, then its fleetctl upgrade]
+  up --&gt; place[replace installed fleetctl and the one on PATH]
+  place --&gt; ui[fleetctl install ui]
+  ui --&gt; check[herdr-app check each mod]
+</pre>
+<ul>
+<li><code>bun run release</code> builds one single-file program per system into <code>dist/</code> with <code>bun build --compile</code>. It works from any of the three systems. The version comes from <code>package.json</code> and is built in.</li>
+<li><code>bun run release:verify</code> runs this system's build with <code>--version</code> and checks the output.</li>
+<li><code>bun run upgrade</code> builds this system's program, copies the UI package beside it, and runs its <code>upgrade</code>.</li>
+<li><code>fleetctl upgrade</code> replaces the <code>fleetctl</code> the installed mod runs and the one on <code>PATH</code>, then runs <code>fleetctl install ui</code>, then reads the new <code>--version</code>. From a source checkout it upgrades the UI only.</li>
+<li><code>fleetctl install ui</code> never overwrites something it did not install. Use <code>--force</code> only when you mean it.</li>
+<li>Nothing is built or tested on GitHub. All checks run on the owner's machines.</li>
+<li><code>bun run verify:sectors</code> runs <code>bun install &amp;&amp; bun run check</code> here and on the paired machine (through <code>hc exec --on</code>), and prints one pass or fail line for each.</li>
+<li><code>bun run smoke:linux</code> runs a Linux smoke test through WSL on Windows. It is not part of <code>bun run check</code>.</li>
+</ul>
+<h2 id="14-what-never-to-commit"><a href="#14-what-never-to-commit">14. What never to commit</a></h2>
+<p>The repository will be public later (decision D6). The full rules are in <a href="https://github.com/princemanjee/FleetCommand/blob/main/docs/what-not-to-commit.md"><code>docs/what-not-to-commit.md</code></a>.</p>
+<ul>
+<li>No secrets, keys or tokens. Reach a secret with <code>fleetctl secret</code>. Build sample keys at run time in tests.</li>
+<li>No absolute home paths such as <code>/Users/&lt;name&gt;/</code> or <code>C:\Users\&lt;name&gt;\</code>. Use <code>~</code> or <code>&lt;home&gt;</code>.</li>
+<li>No personal names. Say &quot;the owner&quot;.</li>
+<li>No third-party code without a known licence, recorded in <code>NOTICE</code>.</li>
+<li>No trailer lines in commit messages (<code>Co-Authored-By:</code>, <code>Signed-off-by:</code> and the like). The <code>commit-msg</code> hook refuses them.</li>
+<li>Add files by name. Never stage stray folders.</li>
+</ul>
+<p><code>bun run check:secrets</code> and the <code>pre-commit</code> hook scan for secrets and home paths.</p>
+<h2 id="15-on-a-mac"><a href="#15-on-a-mac">15. On a Mac</a></h2>
+<ul>
+<li>Turn on the hooks with <code>git config core.hooksPath .githooks</code>. If git says a hook &quot;was ignored because it's not set as executable&quot;, run <code>chmod +x .githooks/pre-commit .githooks/commit-msg</code>.</li>
+<li>Check the mod with <code>herdr-app check mods/fleet-view</code>. If <code>herdr-app</code> is not on <code>PATH</code>, use <code>~/Applications/Herdr.app/Contents/MacOS/Herdr</code> or <code>/Applications/herdr-app.app/Contents/MacOS/herdr-app</code>.</li>
+<li>The release build for this system is <code>dist/fleetctl-macos-arm64</code>.</li>
+<li>A private herdr-core keeps its state folder under <code>/tmp</code>, so the socket path stays under macOS's 104-byte limit.</li>
+<li>macOS links <code>/var</code> to <code>/private/var</code>. Compare paths with <code>realpathSync</code> (the preload keeps both spellings of the temporary folder).</li>
+<li>Screenshots for the manuals come from the real window: <code>herdr-app shot docs/manuals/&lt;slug&gt;/img/mac-&lt;name&gt;.png</code>.</li>
+<li>zsh does not split <code>$files</code> into words. To run the test files that match a pattern, use <code>git grep -l &lt;pattern&gt; -- test | xargs bun test</code>.</li>
+<li>CI runs the same <code>bun run check</code> on <code>macos-latest</code>.</li>
+</ul>
+<h2 id="16-on-windows-pc"><a href="#16-on-windows-pc">16. On Windows (PC)</a></h2>
+<p>This is the Board tab on the PC, the screen section 10 uses as its model, drawing <code>fleetctl board --json</code> with real data.</p>
+<p><img src="../../development/img/pc-project-board.png" alt="The Board tab on the PC: Planets, Ships and Targets read from the plan store" /></p>
+<h3 id="set-up-on-the-pc"><a href="#set-up-on-the-pc">Set up on the PC</a></h3>
+<ul>
+<li>The checkout is <code>W:\Code\Github\FleetCommand</code>. Commanders work in <code>W:\Code\Github\FleetCommand\.fleet\spacedock\cmd-&lt;task&gt;</code>, each a git worktree on <code>fleet/cmd/&lt;task&gt;</code>.</li>
+<li>The owner's PC has Bun 1.4.2 at <code>%USERPROFILE%\.bun\bin\bun.exe</code>, Git 2.53 for Windows and PowerShell 7.7.</li>
+<li>The same commands work in PowerShell and Git Bash.</li>
+<li>Keep LF line endings. Do not let an editor turn them into CRLF.</li>
+<li>Never commit <code>C:\Users\&lt;name&gt;\…</code> paths. Write <code>%USERPROFILE%</code>, <code>%LOCALAPPDATA%</code> or <code>~</code>. The pre-commit hook refuses them once <code>git config core.hooksPath .githooks</code> is set.</li>
+</ul>
+<h3 id="tests-on-the-pc"><a href="#tests-on-the-pc">Tests on the PC</a></h3>
+<ul>
+<li>Never assign a new object to <code>process.env</code> (<code>process.env = saved</code>). On Windows that cuts it off from the real environment, so later changes to <code>TEMP</code> or <code>TMP</code> no longer reach <code>os.tmpdir()</code>. Change keys in place instead.</li>
+<li>A test that opens a window also sets <code>HERDR_APP_HOME</code>, uses a private core, and waits for the owner to be idle (<code>holdForOwner</code>, which reads <code>GetLastInputInfo</code> on Windows).</li>
+<li><code>FLEETCTL_NO_ICON=1</code> from the preload means tests never rewrite the real <code>herdr-app.exe</code>. <code>bun test test/insignia.test.ts</code> uses a copy of a system program in its place.</li>
+</ul>
+<h3 id="other-pc-notes"><a href="#other-pc-notes">Other PC notes</a></h3>
+<ul>
+<li>Check the mod with <code>herdr-app.exe check mods/fleet-view</code>, installed at <code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code>.</li>
+<li>The release build for this system is <code>dist/fleetctl-windows-x64.exe</code>.</li>
+<li><code>bun run test</code> runs the files in 4 processes because one Bun process running every file sometimes crashed with a segmentation fault on Windows (ticket 33).</li>
+<li>Removing a worktree that holds dependencies can fail with &quot;Filename too long&quot;. FleetCommand falls back to deleting the folder with long-path names. Berth code runs git with <code>-c core.longpaths=true</code> on every call, because berths sit deeper than the repository; do the same in new code that runs git on a berth.</li>
+<li>A program that was just closed can hold its folder for a moment. Retry folder removal for a few seconds instead of failing at once.</li>
+<li><code>fleetctl upgrade</code> renames the running <code>fleetctl.exe</code> to <code>fleetctl.exe.old</code> before it places the new one, because a running program cannot be overwritten. If the <code>.old</code> file is still in use, the old copy gets a dated name.</li>
+<li>A test that checks &quot;no PowerShell process started&quot; counts only processes that come from its own process, not every PowerShell on the machine.</li>
+<li><code>bun run smoke:linux</code> needs WSL with git, sh and node. Without WSL it prints <code>linux smoke: SKIPPED</code> and exits 0.</li>
+<li>CI runs the same <code>bun run check</code> on <code>windows-latest</code>.</li>
+<li><code>test/pre-commit-hook.test.ts</code> links the repository's <code>node_modules</code> into a scratch repo. In a berth without its own <code>node_modules</code> it finds them by walking up the folders; if it still fails with &quot;command not found&quot; for Biome or tsc, run <code>bun install</code> in the berth.</li>
+</ul>
+<h2 id="index"><a href="#index">Index</a></h2>
+<ul>
+<li>CI: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li><code>afterAll</code>: <a href="#5-tests-with-a-throwaway-fleet_home">Tests with a throwaway <code>FLEET_HOME</code></a></li>
+<li><code>agents-lint</code>: <a href="#11-adding-a-fleetctl-command">Adding a fleetctl command</a></li>
+<li>berth: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
+<li>Biome: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li>Board tab: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li><code>bun run check</code>: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li><code>bun run test</code>: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li>commit hooks: <a href="#14-what-never-to-commit">What never to commit</a></li>
+<li>contract generation: <a href="#the-supervisor-contract">The supervisor contract</a></li>
+<li><code>.fleet/merge-check</code>: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
+<li><code>FLEET_GATE_SLACK</code>: <a href="#6-the-test-preload-rules">The test preload rules</a></li>
+<li><code>FLEET_HOME</code>: <a href="#5-tests-with-a-throwaway-fleet_home">Tests with a throwaway <code>FLEET_HOME</code></a></li>
+<li><code>FLEET_UI_TESTS</code>: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a>, <a href="#8-tests-that-need-herdr-core">Tests that need herdr-core</a></li>
+<li><code>FLEETCTL_COMMANDS</code>: <a href="#11-adding-a-fleetctl-command">Adding a fleetctl command</a></li>
+<li><code>fleetctlFor</code>: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li><code>FLEETCTL_NO_ICON</code>, <code>FLEETCTL_NO_PALACE</code>: <a href="#6-the-test-preload-rules">The test preload rules</a></li>
+<li>fake harness: <a href="#9-adding-a-ship-class">Adding a Ship Class</a></li>
+<li><code>generate:herdr</code>: <a href="#the-herdr-core-client">The herdr-core client</a></li>
+<li><code>generate:verbs</code>: <a href="#12-generated-files">Generated files</a></li>
+<li>generated files: <a href="#12-generated-files">Generated files</a></li>
+<li>hang guard: <a href="#7-tests-that-must-not-depend-on-machine-speed">Tests that must not depend on machine speed</a></li>
+<li><code>holdForOwner</code>: <a href="#tests-on-the-pc">Tests on the PC</a></li>
+<li><code>herdr-app check</code>: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li><code>herdr-app shot</code>: <a href="#15-on-a-mac">On a Mac</a></li>
+<li><code>core.hooksPath</code>: <a href="#1-set-up">Set up</a></li>
+<li><code>install ui</code>: <a href="#13-release-and-upgrade">Release and upgrade</a></li>
+<li><code>installStubs</code>: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li>merge guard: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
+<li>Mac notes: <a href="#15-on-a-mac">On a Mac</a></li>
+<li>never lose work: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
+<li><code>onPass</code>: <a href="#7-tests-that-must-not-depend-on-machine-speed">Tests that must not depend on machine speed</a></li>
+<li>PC notes: <a href="#16-on-windows-pc">On Windows (PC)</a></li>
+<li>preload: <a href="#6-the-test-preload-rules">The test preload rules</a></li>
+<li><code>process.env</code> on Windows: <a href="#tests-on-the-pc">Tests on the PC</a></li>
+<li>private core: <a href="#8-tests-that-need-herdr-core">Tests that need herdr-core</a></li>
+<li>proof runs: <a href="#8-tests-that-need-herdr-core">Tests that need herdr-core</a></li>
+<li>release: <a href="#13-release-and-upgrade">Release and upgrade</a></li>
+<li>repo layout: <a href="#2-repo-layout">Repo layout</a></li>
+<li><code>safefs.js</code>: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li>scratch folders: <a href="#5-tests-with-a-throwaway-fleet_home">Tests with a throwaway <code>FLEET_HOME</code></a></li>
+<li>secrets: <a href="#14-what-never-to-commit">What never to commit</a></li>
+<li><code>setSystemTime</code>: <a href="#6-the-test-preload-rules">The test preload rules</a></li>
+<li><code>--skip-check</code>: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
+<li>Ship Class: <a href="#9-adding-a-ship-class">Adding a Ship Class</a></li>
+<li><code>SHIP_CLASSES</code>: <a href="#9-adding-a-ship-class">Adding a Ship Class</a></li>
+<li>supervisor contract: <a href="#the-supervisor-contract">The supervisor contract</a></li>
+<li><code>test-all.ts</code>: <a href="#3-the-one-check-bun-run-check">The one check: <code>bun run check</code></a></li>
+<li><code>track-processes.ts</code>: <a href="#6-the-test-preload-rules">The test preload rules</a></li>
+<li>upgrade: <a href="#13-release-and-upgrade">Release and upgrade</a></li>
+<li><code>verify:sectors</code>: <a href="#13-release-and-upgrade">Release and upgrade</a></li>
+<li><code>workspace.js</code>: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li>WSL: <a href="#16-on-windows-pc">On Windows (PC)</a></li>
+</ul>
+
+</div>
+</main>
+</div>
+<script src="../search-index.js"></script>
+<script src="../assets/mermaid.min.js"></script>
+<script src="../assets/site.js"></script>
+</body>
+</html>
