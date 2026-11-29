@@ -8,12 +8,6 @@
 </style>
 <rect width="720" height="460" fill="#0F1216"/>
 <g stroke="#262E3B" stroke-dasharray="4 4"><line x1="20" y1="98" x2="700" y2="98"/><line x1="20" y1="214" x2="700" y2="214"/><line x1="20" y1="340" x2="700" y2="340"/></g>
-<g class="mono" fill="#8D99AE" font-size="12">
-<text x="24" y="30">TIER 1 · COMMAND: FLEET ADMIRAL · ORCHESTRATOR · FLEETVIEW</text>
-<text x="24" y="122">TIER 2 · ONE FLEET PER SECTOR (MACHINE), EACH WITH ITS FIRST MATE</text>
-<text x="24" y="238">TIER 3 · ADMIRALS · CAPTAINS · COMMANDERS IN BERTHS · FIGHTERS</text>
-<text x="24" y="364">TIER 4 · STATE: LEDGER IN .fleet/ · GIT AND ORIGIN · MODELS AND MEMORY</text>
-</g>
 <g class="sans" font-size="13.5" font-weight="600" text-anchor="middle">
 <rect x="24" y="44" width="200" height="40" fill="#161C24" stroke="#38BDF8" stroke-width="1.5"/>
 <text x="124" y="69" fill="#F3F6FA">Fleet Admiral (you)</text>
@@ -54,8 +48,14 @@
 <text x="360" y="402" fill="#7DD3FC" font-size="13.5" font-weight="600">git · origin · GitHub CI</text>
 <text x="360" y="422" fill="#8D99AE" class="mono" font-size="12">every report pushes</text>
 <rect x="486" y="378" width="210" height="60" fill="#161C24" stroke="#262E3B" stroke-width="1.5"/>
-<text x="591" y="402" fill="#7DD3FC" font-size="13" font-weight="600">StarFleet Command · Memory Alpha</text>
-<text x="591" y="422" fill="#8D99AE" class="mono" font-size="12">OmniRoute · MemPalace</text>
+<text x="591" y="402" fill="#7DD3FC" font-size="13.5" font-weight="600">Models and memory</text>
+<text x="591" y="422" fill="#8D99AE" class="mono" font-size="12">StarFleet Cmd · Memory Alpha</text>
 </g>
-<g stroke="#8D99AE" stroke-width="1.2"><line x1="129" y1="324" x2="129" y2="378"/><line x1="360" y1="324" x2="360" y2="378"/><line x1="591" y1="324" x2="591" y2="378"/><line x1="560" y1="324" x2="400" y2="378"/></g>
+<g stroke="#8D99AE" stroke-width="1.2"><line x1="129" y1="324" x2="129" y2="378"/><line x1="360" y1="324" x2="360" y2="378"/><line x1="591" y1="324" x2="591" y2="378"/></g>
+<g class="mono" stroke="#0F1216" stroke-width="7" paint-order="stroke" fill="#8D99AE" font-size="12">
+<text x="24" y="30">TIER 1 · COMMAND: FLEET ADMIRAL · ORCHESTRATOR · FLEETVIEW</text>
+<text x="24" y="122">TIER 2 · ONE FLEET PER SECTOR (MACHINE), EACH WITH ITS FIRST MATE</text>
+<text x="24" y="238">TIER 3 · ADMIRALS · CAPTAINS · COMMANDERS IN BERTHS · FIGHTERS</text>
+<text x="24" y="364">TIER 4 · STATE: LEDGER IN .fleet/ · GIT AND ORIGIN · MODELS AND MEMORY</text>
+</g>
 </svg>
