@@ -70,6 +70,7 @@ export async function loadAssimilations({ force = false } = {}) {
 // One Assimilation's page data (`assimilation show <id> --json`), its text boxes and its reports' text.
 export async function loadAssimilation(key, { force = false } = {}) {
   if (!key) return null;
+  await null; // out of the drawing pass before anything is made (InputState.new throws during render)
   if (!force && S.showAt[key] && Date.now() - S.showAt[key] < SHOW_EVERY) return S.shows[key];
   S.showAt[key] = Date.now();
   const { fleet, id } = M.parseKey(key);
@@ -97,7 +98,8 @@ export async function loadGrilling() {
 function prepInputs(key, a) {
   for (const r of M.openRounds(a)) arr(r.questions).forEach((_q, i) => {
     const k = `${key}#${r.n}#${i}`;
-    if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder: "Or say it in your own words" }); } catch {} }
+    // Made while drawing (a spawn from render runs up to its first await) it throws: the next load makes it.
+    if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder: "Or say it in your own words" }); } catch { S.showAt[key] = 0; } }
   });
 }
 
