@@ -611,6 +611,120 @@ describe("Claude Code's question about CLAUDE.md imports from outside the berth 
   });
 });
 
+describe("Claude Code's question about a project's .mcp.json servers (bug B3)", () => {
+  const fakeClock = () => {
+    let t = 0;
+    return {
+      sleep: async (ms: number) => {
+        t += ms;
+      },
+      now: () => t,
+    };
+  };
+
+  for (const name of ["claude-code", "perplexity"]) {
+    test(`${name}: one server is answered "Continue without using this MCP server" and the launch goes on`, async () => {
+      let open = true;
+      let selected = 0; // 0 = Use this, 1 = Use this and all future, 2 = Continue without
+      const chosen: number[] = [];
+      const keys: string[] = [];
+      const options = [
+        "Use this MCP server",
+        "Use this and all future MCP servers in this project",
+        "Continue without using this MCP server",
+      ];
+      const client = {
+        // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+        call: (async (method: string, params: any) => {
+          if (method === "terminal.run") return term({ address: "t9" });
+          if (method === "terminal.list") return { terminals: [] };
+          if (method === "terminal.get")
+            return open
+              ? term({ status: null })
+              : term({ status: { state: "idle" } });
+          if (method === "terminal.read")
+            return {
+              text: open
+                ? [
+                    "New MCP server found in this project: mempalace",
+                    ...options.map(
+                      (o, i) => ` ${selected === i ? "❯" : " "} ${i + 1}. ${o}`,
+                    ),
+                  ].join("\n")
+                : "ready",
+            };
+          if (method === "terminal.keys") {
+            for (const k of params.keys as string[]) {
+              keys.push(k);
+              if (k === "up") selected = Math.max(0, selected - 1);
+              if (k === "down") selected = Math.min(2, selected + 1);
+              if (k === "enter") {
+                chosen.push(selected);
+                open = false;
+              }
+            }
+            return {};
+          }
+          return {};
+        }) as never,
+      };
+      const r = await launchAgent(
+        client,
+        findShipClass(name),
+        {},
+        { ...fakeClock(), which: () => "/bin/claude" },
+      );
+      expect(keys).toEqual(["down", "down", "enter"]);
+      expect(chosen).toEqual([2]);
+      expect(r.answered).toEqual(["New MCP server found in this project"]);
+    });
+  }
+
+  test("several servers are all rejected with Esc, never enabled with Enter", async () => {
+    let open = true;
+    const keys: string[] = [];
+    const client = {
+      // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
+      call: (async (method: string, params: any) => {
+        if (method === "terminal.run") return term({ address: "t9" });
+        if (method === "terminal.get")
+          return open
+            ? term({ status: null })
+            : term({ status: { state: "idle" } });
+        if (method === "terminal.read")
+          return {
+            text: open
+              ? [
+                  "2 new MCP servers found in this project",
+                  "Select any you wish to enable.",
+                  " ❯ ◉ mempalace",
+                  "   ◉ other",
+                  "   Enable selected",
+                  "Space to select · Esc to reject all",
+                ].join("\n")
+              : "ready",
+          };
+        if (method === "terminal.keys") {
+          for (const k of params.keys as string[]) {
+            keys.push(k);
+            if (k === "esc") open = false;
+          }
+          return {};
+        }
+        return {};
+      }) as never,
+    };
+    const r = await launchAgent(
+      client,
+      findShipClass("claude-code"),
+      {},
+      fakeClock(),
+    );
+    expect(keys).toEqual(["esc"]);
+    expect(r.answered).toEqual(["new MCP servers found in this project"]);
+  });
+});
+
 describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
   const agy = () => findShipClass("antigravity");
   const present = { which: () => "/bin/agy" };
