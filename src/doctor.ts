@@ -30,8 +30,11 @@ import {
   SILO_DIR,
 } from "./commission.ts";
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
+import { herdrHomeDir } from "./install.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
+import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { installedFleetctl } from "./upgrade.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 
 /** Everything below this git version is too old for the berth worktrees fleetctl builds. */
@@ -48,7 +51,8 @@ export type DoctorKind =
   | "orphan-berths"
   | "stray-clones"
   | "not-registered-copy"
-  | "hooks-path";
+  | "hooks-path"
+  | "adhoc-fleetctl";
 
 export interface DoctorFinding {
   kind: DoctorKind;
@@ -62,6 +66,14 @@ export interface DoctorOptions {
   platform?: Platform;
   home?: string;
   fleetHome?: string;
+  /**
+   * The Mac signature check: the installed fleetctl programs and how each one's signature is
+   * read. The command passes it on macOS; without it the check does not run.
+   */
+  signing?: {
+    programs: string[];
+    read: (program: string) => CodeSignature | undefined;
+  };
 }
 
 export interface DoctorResult {
@@ -362,7 +374,27 @@ export function findDoctorFindings(
     // the clone search needs a working repository; its absence is reported above
   }
 
+  // An ad-hoc signed fleetctl on a Mac: every upgrade makes the keychain ask again.
+  for (const program of o.signing?.programs ?? []) {
+    const line = adhocLine(program, o.signing?.read(program));
+    if (line !== null)
+      findings.push({ kind: "adhoc-fleetctl", line, fixable: false });
+  }
+
   return findings;
+}
+
+/**
+ * The fleetctl the screens (and the watcher they start) run on this Mac, from the installed mod;
+ * that is the program the keychain is asked by. Empty when no compiled fleetctl is installed.
+ */
+export function installedFleetctls(
+  home: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const herdrHome = herdrHomeDir({ platform: "darwin", home, env });
+  const fromMod = installedFleetctl(herdrHome, { platform: "darwin" });
+  return fromMod === undefined ? [] : [fromMod];
 }
 
 // ---------------------------------------------------------------------------
@@ -470,6 +502,11 @@ export interface DoctorCommandOptions {
   platform?: Platform;
   /** How REA's programs are run; tests pass a runner over fake programs. */
   rea?: Runner;
+  /**
+   * The Mac signature check; tests pass stand-ins. Defaults to the real one on macOS unless
+   * FLEETCTL_NO_SIGNING_CHECK=1 (the test preload sets it, so a test never reads the real install).
+   */
+  signing?: DoctorOptions["signing"];
 }
 
 /** Run one `doctor` invocation; returns the exit code. */
@@ -491,10 +528,19 @@ export function runDoctorCommand(
   let res: DoctorResult | undefined;
   let failure: string | undefined;
   try {
+    const platform = o.platform ?? (process.platform as Platform);
     res = runDoctor(rest[0] ?? ".", {
       platform: o.platform,
       home: o.home,
       fix,
+      signing:
+        o.signing ??
+        (platform === "darwin" && process.env.FLEETCTL_NO_SIGNING_CHECK !== "1"
+          ? {
+              programs: installedFleetctls(o.home),
+              read: (program) => readSignature(program),
+            }
+          : undefined),
     });
   } catch (e) {
     if (!(e instanceof DoctorError)) throw e;
