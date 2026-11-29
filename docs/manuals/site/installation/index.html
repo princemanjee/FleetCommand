@@ -78,10 +78,10 @@
 <h2 id="overview-of-an-install"><a href="#overview-of-an-install">Overview of an Install</a></h2>
 <p>Setting up a machine follows five steps: install the required tools, put <code>fleetctl</code> on your <code>PATH</code>, start Herdr and check <code>herdr-core</code>, install the FleetView screens, and verify the install with <code>fleetctl doctor</code>.</p>
 <pre class="mermaid">flowchart TD
-    A[&quot;1. Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)&quot;] --&gt; B[&quot;2. Install fleetctl (build from source or copy release binary)&quot;]
-    B --&gt; C[&quot;3. Start Herdr and check herdr-core (fleetctl hc status)&quot;]
-    C --&gt; D[&quot;4. Install FleetView UI (fleetctl install ui)&quot;]
-    D --&gt; E[&quot;5. Commission a repository and check health (fleetctl doctor)&quot;]
+    A[&quot;Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)&quot;] --&gt; B[&quot;Step 2: Install fleetctl (build from source or copy release binary)&quot;]
+    B --&gt; C[&quot;Step 3: Start Herdr and check herdr-core (fleetctl hc status)&quot;]
+    C --&gt; D[&quot;Step 4: Install FleetView UI (fleetctl install ui)&quot;]
+    D --&gt; E[&quot;Step 5: Commission a repository and check health (fleetctl doctor)&quot;]
     E --&gt; F{&quot;Add a second machine?&quot;}
     F -- Yes --&gt; G[&quot;Enable SSH and link Sectors (hc machine add / fleetctl sector import)&quot;]
     F -- No --&gt; H[&quot;Ready to launch a First Mate (fleetctl hq)&quot;]
@@ -135,7 +135,7 @@
         Sec[&quot;macOS Keychain / Windows Credential Manager&lt;br/&gt;Actual secret values (service: fleetctl)&quot;]
     end
     FC -. mirrors charter and ledger .-&gt; Repo
-    UI -. runs fleetctl.json .-&gt; FC
+    UI -. &quot;runs fleetctl.json&quot; .-&gt; FC
     FC -. reads secret values at run time .-&gt; OS
 </pre>
 <ul>
@@ -753,11 +753,11 @@ fleetctl secret list
 <h2 id="uninstalling-fleetcommand"><a href="#uninstalling-fleetcommand">Uninstalling FleetCommand</a></h2>
 <p>Uninstalling FleetCommand removes the CLI, FleetView UI files, watcher, <code>.fleet/</code> silos, and Fleet Home without touching your source code or Git branches. Follow this order so backups and secrets are cleaned up while <code>fleetctl</code> is still available.</p>
 <pre class="mermaid">flowchart TD
-    A[&quot;1. Stop watcher and tear down live agents (fleetctl watch stop, fleetctl teardown)&quot;] --&gt; B[&quot;2. Decommission every Spacedock (fleetctl decommission)&quot;]
-    B --&gt; C[&quot;3. Close Herdr and restore original icon/name (fleetctl icon restore)&quot;]
-    C --&gt; D[&quot;4. Remove stored secrets if desired (fleetctl secret remove)&quot;]
-    D --&gt; E[&quot;5. Remove FleetView files from ~/.config/herdr-app&quot;]
-    E --&gt; F[&quot;6. Delete fleetctl binary, Fleet Home, and leftovers&quot;]
+    A[&quot;Step 1: Stop watcher and tear down live agents (fleetctl watch stop, fleetctl teardown)&quot;] --&gt; B[&quot;Step 2: Decommission every Spacedock (fleetctl decommission)&quot;]
+    B --&gt; C[&quot;Step 3: Close Herdr and restore original icon/name (fleetctl icon restore)&quot;]
+    C --&gt; D[&quot;Step 4: Remove stored secrets if desired (fleetctl secret remove)&quot;]
+    D --&gt; E[&quot;Step 5: Remove FleetView files from ~/.config/herdr-app&quot;]
+    E --&gt; F[&quot;Step 6: Delete fleetctl binary, Fleet Home, and leftovers&quot;]
 </pre>
 <h3 id="step-1-stop-running-agents-and-the-watcher"><a href="#step-1-stop-running-agents-and-the-watcher">Step 1: Stop Running Agents and the Watcher</a></h3>
 <ol>
