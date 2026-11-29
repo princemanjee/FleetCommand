@@ -11,10 +11,13 @@
 import {
   AssimilationError,
   allAssimilations,
+  allScansDone,
   applyScanChoice,
   createAssimilation,
   createProject,
   defaultProjectsFolder,
+  dispatchGrillWorker,
+  driveAssimilation,
   type ListItem,
   listItemOf,
   locate,
@@ -24,6 +27,7 @@ import {
   type ScanChoice,
   showOf,
   stopAssimilation,
+  syncGrillingHolds,
 } from "./assimilation.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { PlanError } from "./plan-store.ts";
@@ -231,7 +235,9 @@ export async function runAssimilationCommand(
         const p = parse(rest, [], ["json"]);
         if (p.positional.length !== 1)
           throw new AssimilationError("show needs one Assimilation id");
-        const s = showOf(locate(p.positional[0] as string));
+        const loc = locate(p.positional[0] as string);
+        await syncGrillingHolds(loc);
+        const s = showOf(loc);
         if (p.flags.has("json")) {
           io.out(JSON.stringify(s));
           return 0;
@@ -283,6 +289,16 @@ export async function runAssimilationCommand(
               ? `dropped ${species} from ${id}`
               : `${id} goes on without ${species}`,
           );
+          // If every other Scan is done, dispatch the grilling worker
+          const refreshed = locate(id);
+          if (allScansDone(refreshed)) {
+            const dr = await dispatchGrillWorker(refreshed, io);
+            if (dr.ok) {
+              io.out(
+                `every Scan is done; grilling worker ${refreshed.record.grillTask} started`,
+              );
+            }
+          }
           return 0;
         }
         if (r.retry.sector !== io.here) {
@@ -305,13 +321,78 @@ export async function runAssimilationCommand(
         return 0;
       }
       case "build": {
-        const p = parse(rest, [], []);
+        const p = parse(rest, [], ["json"]);
         if (p.positional.length !== 1)
           throw new AssimilationError("build needs one Assimilation id");
-        const r = await releaseBuild(locate(p.positional[0] as string));
-        io.out(
-          `${r.id}: the build Ship ${r.ships.build} is released (${(r.tickets ?? []).length} Tasks)`,
-        );
+        const loc = locate(p.positional[0] as string);
+        const r = await releaseBuild(loc);
+        const started: {
+          task: string;
+          sector: string | null;
+          started: boolean;
+          message: string;
+        }[] = [];
+        let failed = false;
+        for (const t of r.tickets ?? []) {
+          if (t.sector && !isHere(t.sector, io.here)) {
+            started.push({
+              task: t.task,
+              sector: t.sector,
+              started: false,
+              message: `the ticket runs on ${t.sector}; start it there with fleetctl dispatch ${t.task}`,
+            });
+            continue;
+          }
+          const s = io.dispatch
+            ? await io.dispatch(t.task, loc.root)
+            : { ok: false, message: "no way to start a worker here" };
+          if (!s.ok) failed = true;
+          started.push({
+            task: t.task,
+            sector: t.sector ?? io.here,
+            started: s.ok,
+            message: s.message,
+          });
+        }
+        if (p.flags.has("json")) {
+          io.out(
+            JSON.stringify({
+              ...showOf(locate(r.id)),
+              released: true,
+              started,
+            }),
+          );
+        } else {
+          io.out(
+            `${r.id}: the build Ship ${r.ships.build} is released (${(r.tickets ?? []).length} Tasks)`,
+          );
+          for (const s of started) {
+            if (s.sector && !isHere(s.sector, io.here)) {
+              io.out(
+                `  ticket ${s.task} runs on ${s.sector}; start it there with fleetctl dispatch ${s.task}`,
+              );
+            } else {
+              io.out(
+                `  ticket ${s.task} ${s.started ? "started" : "not started"}`,
+              );
+            }
+          }
+        }
+        for (const s of started)
+          if (!s.started && s.message !== "") io.err(`${s.task}: ${s.message}`);
+        return failed ? 1 : 0;
+      }
+      case "drive": {
+        const p = parse(rest, [], ["json"]);
+        if (p.positional.length !== 1)
+          throw new AssimilationError("drive needs one Assimilation id");
+        const loc = locate(p.positional[0] as string);
+        const dr = await driveAssimilation(loc, io);
+        if (p.flags.has("json")) io.out(JSON.stringify(dr));
+        else {
+          io.out(`${loc.record.id}: stage ${dr.stage}`);
+          for (const a of dr.actions) io.out(`  ${a}`);
+        }
         return 0;
       }
       case "stop": {
