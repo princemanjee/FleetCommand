@@ -15,6 +15,7 @@ import {
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { grillingSection, grillingHolds } from "./assimilationsview.js";
 import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE } from "./decisionspec.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
 import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
@@ -568,11 +569,15 @@ export function decisionsView(ws, t, cx, openForm) {
     G.filter = p ? projectBase(p) : null;
   }
   const bar = fleetBar(t, cx, "mp-dec-fleet");
+  // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
+  // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.
+  const grill = grillingSection(t);
   if (!groups.length) {
-    if (!G.at) return v_flex().gap(T.sp.xl).child(bar).child(skeleton(t, 4));
+    if (!G.at) return v_flex().gap(T.sp.xl).child(bar).when(Boolean(grill), (el) => el.child(grill)).child(skeleton(t, 4));
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
-      .child(empty(t, "Nothing waits on you."));
+      .when(Boolean(grill), (el) => el.child(grill))
+      .when(!grill, (el) => el.child(empty(t, "Nothing waits on you.")));
   }
   const total = groups.reduce((s, g) => s + g.waiting, 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -646,7 +651,9 @@ export function decisionsView(ws, t, cx, openForm) {
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
-    const rows = [...g.items.map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it)), ...g.review.map((it) => planRow(g, it, true))];
+    const held = grillingHolds();
+    const rows = [...g.items.filter((d) => !held.has(String(d.key))).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it)), ...g.review.map((it) => planRow(g, it, true))];
+    if (!rows.length) return div();
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
@@ -660,6 +667,7 @@ export function decisionsView(ws, t, cx, openForm) {
     .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
     .child(bar)
     .child(chips)
+    .when(Boolean(grill), (el) => el.child(grill))
     .when(shown.length === 0, (el) => el.child(empty(t, `Nothing waits on you in ${fname}.`)))
     .children(shown.map(group));
 }
