@@ -211,12 +211,25 @@ export async function routeLaunch(
   };
 }
 
+/**
+ * The harnesses that keep their own subscription login and are never sent through StarFleet
+ * Command (the owner's order, task P8.SS1.SH1.T80): Claude Code and Antigravity.
+ */
+export const OWN_LOGIN_CLASSES: ReadonlySet<string> = new Set([
+  "claude-code",
+  "antigravity",
+]);
+
 /** A resolver for the launches of one supervisor command, or undefined when the fleet is not routed. */
 export function makeRouting(
   o: LaunchRouteOptions,
 ): RoutingResolver | undefined {
   if (!routingConfigured(o)) return undefined;
-  return (a) => routeLaunch(a, o);
+  // A harness on its own login is launched as it is: no address, key or labels of the route.
+  return (a) =>
+    OWN_LOGIN_CLASSES.has(a.cls.name)
+      ? Promise.resolve({ env: {}, extraArgs: [], labels: {} })
+      : routeLaunch(a, o);
 }
 
 export interface UsageRequest {
