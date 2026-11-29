@@ -8,7 +8,9 @@ import { TEAMS, COMMON_PROMPT, loadCustomTeams, changeCustomTeams } from "./team
 import { IMPORT_PH, IMPORT_EXAMPLE, parseMachines, pickFile, slugify } from "./vmimport.js";
 import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
-import { assimilationFields } from "./assimilationbox.js";
+import { newAssimilationFields } from "./assimilationbox.js";
+import { newAssimilationArgs } from "./assimilationmodel.js";
+import { fixtureOn as assimFixtureOn, openAssimilations, loadAssimilations } from "./assimilationsview.js";
 import { SEVERITIES as BUG_SEVERITIES, reportCall, reportProblem, bugsChanged, openBugs } from "./bugsview.js";
 import { kbd } from "./ide.js";
 import { decisionFormSpec, filledDecision } from "./decisionspec.js";
@@ -211,7 +213,7 @@ export function openForm(kind, extra = {}) {
   const no = formRefusal(kind, extra);
   if (no) { toast(`${FORM_EN[kind] ?? "This"}: not available here`, no, "info"); return; }
   if (!extra?.tour) rememberFocus(`form:${kind}`); // focus goes back to this zone when the dialog closes (lib.js focus manager)
-  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" || kind === "bug-report" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480, modal: true });
+  openOverlay({ mod: MOD, props: { role: "form", kind, ...extra }, kind: "dialog", ...(kind === "agent-new" || kind === "bug-report" ? { height: 0.88 } : {}), width: kind === "agent-new" || kind === "loose-agent" || kind === "vm-import" ? 680 : kind === "message" || kind === "snippet" || kind === "secret-add" || kind === "assimilation" ? 640 : kind === "task-add" ? 520 : kind === "bug-report" ? 600 : 480, modal: true });
 }
 
 // The tallest a note field grows before it scrolls (about nine lines of a decision's Why).
@@ -238,7 +240,7 @@ function spec(p, data) {
   const fleets = (data.fleets ?? [{ name: "local", label: "This fleet" }]).map((f) => [f.name, f.label ?? f.name]);
   const defaultDock = p.project ?? docks[0]?.[0] ?? "";
   switch (p.kind) {
-    case "assimilation": return { title: "New Assimilation", submit: "Assimilate", icon: "box", fields: assimilationFields(data.assimilation) };
+    case "assimilation": return { title: "New Assimilation", submit: "Start", icon: "box", fields: newAssimilationFields(data.assimilation, data.sectorHere) };
     // Report a bug (P8.SS1.SH1.T71): the project on either machine; `fleetctl bug add` makes the fix Task at once.
     case "bug-report": return {
       title: "Report a bug", submit: "Report bug", icon: "alert",
@@ -455,6 +457,7 @@ export class Form {
       refresh(); setAccess(); cx.notify();
     });
     if (this.p.kind === "assimilation") take("assimilation", async () => { const r = await fleetctl(["screen", "new-assimilation"], { json: true }, 60000); if (!r.ok || !r.json) throw new Error(r.err); return r.json; }, null);
+    if (this.p.kind === "assimilation") take("sectorHere", async () => { const r = await fleetctl(["sector", "here"], { json: true }, 30000); if (!r.ok || !r.json) throw new Error(r.err); return r.json; }, null);
     take("machines", loadMachines, []);
     take("fleets", listFleets, undefined);
     take("secrets", loadSecrets, []);
@@ -475,6 +478,8 @@ export class Form {
     for (const f of this.spec.fields) {
       const type = f.type ?? "text";
       if (["choice", "multi", "seg", "team", "access", "switch", "import", "note"].includes(type)) { this.values[f.key] = f.value; continue; }
+      // Species rows (New Assimilation): one program path box and a Sector each; Add Species makes another row.
+      if (type === "species") { this.speciesRows ??= [this.speciesRow()]; first ??= this.speciesRows[0].input; continue; }
       this.values[f.key] = f.value ?? "";
       const st = type === "textarea"
         ? TextareaState.new({ value: f.value ?? "", placeholder: f.ph ?? "", rows: f.rows ?? 3 })
@@ -490,6 +495,38 @@ export class Form {
   }
 
   close() { closeOverlay(this.p.overlay); }
+
+  speciesRow() {
+    const input = InputState.new({ placeholder: hostOs() === "windows" ? "C:\\Program Files\\App\\app.exe" : "/Applications/App.app" });
+    input.on("submit", (_e, cx) => this.submit(cx));
+    return { input, sector: "" };
+  }
+  speciesValues(f) {
+    const def = f?.sectors?.[0]?.[0] ?? "";
+    return (this.speciesRows ?? []).map((r) => ({ path: String(r.input.value() ?? ""), sector: r.sector || def }));
+  }
+  speciesEditor(t, f) {
+    const rows = this.speciesRows ?? [];
+    const def = f.sectors?.[0]?.[0] ?? "";
+    return v_flex().gap(T.sp.sm)
+      .children(rows.map((r, i) => h_flex().id(`mp-f-sp-${i}`).gap(T.sp.sm).items_center()
+        .child(Input.new(r.input).flex_1().min_w(0).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground))
+        .child(h_flex().flex_none().gap(4).children((f.sectors ?? []).map(([val, text]) => {
+          const on = (r.sector || def) === val;
+          return h_flex().id(`mp-f-sp-${i}-${val}`).h(T.h.btnSm).px(T.sp.md).rounded(T.r.ctrl).items_center().cursor_pointer().text_size(T.text.xs).font_medium()
+            .border_1().border_color(on ? t.accent : t.border).bg(on ? t.selected : clear).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
+            .tooltip(text).on_click((_e, cx) => { r.sector = val; cx.notify(); }).child(val);
+        })))
+        .child(rows.length > 1
+          ? h_flex().id(`mp-f-sp-${i}-x`).flex_none().size(24).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
+            .tooltip("Remove this Species").on_click((_e, cx) => { this.speciesRows = rows.filter((x) => x !== r); cx.notify(); }).child(iconEl("x", t.dim, 12))
+          : div().w(24))))
+      .child(h_flex().id("mp-f-sp-add").h(T.h.btnSm).gap(T.sp.xs).items_center().cursor_pointer().text_size(T.text.xs).font_medium().text_color(t.accent)
+        .hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { const r = this.speciesRow(); this.speciesRows = [...rows, r]; cx.notify(); cx.timer.after(1, () => { try { r.input.focus(); } catch {} }); })
+        .child(iconEl("plus", t.accent, 12)).child("Add Species"))
+      .when(!(f.sectors ?? []).length, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("Reading the Sectors…")));
+  }
 
   // Team mode: an editable copy of a template (built-in or your own): names, roles,
   // engine per agent, who is included. Rows can be added and the result saved as a team.
@@ -580,7 +617,7 @@ export class Form {
   visible() { return this.spec.fields.filter((f) => !f.show || f.show(this.values)); }
 
   missing() {
-    return this.visible().find((f) => !f.optional && f.type !== "multi" && !String(this.values[f.key] ?? "").trim());
+    return this.visible().find((f) => !f.optional && f.type !== "multi" && f.type !== "species" && !String(this.values[f.key] ?? "").trim());
   }
 
   submit(cx) {
@@ -809,10 +846,17 @@ export class Form {
         return null;
       }
       case "assimilation": {
-        // No confirmation step and no refusal check on the owner's words (ADR 0001): submit goes straight to fleetctl.
-        const r = await fleetctl(["assimilate"], { program: s("program"), feature: s("feature"), machine: s("machine") || undefined, project: s("project") || undefined }, 180000);
+        // Task P8.SS1.SH1.T65: `fleetctl assimilation new`; no confirmation step and no refusal check (ADR 0001).
+        const sp = this.spec.fields.find((f) => f.type === "species");
+        const built = newAssimilationArgs({ species: this.speciesValues(sp), understand: v.understand, outcome: v.outcome, project: v.project, newProject: v.newProject });
+        if (built.error) return built.error;
+        if (assimFixtureOn()) { toast("Sample data", "Nothing was sent: the Assimilations view shows the sample set.", "info"); return null; }
+        const r = await fleetctl(built.args, {}, 180000);
         if (!r.ok) return r.err || "The Assimilation could not be started.";
-        toast("Assimilation started", `${s("program")} on ${s("machine") || "this computer"}`, "success");
+        const made = r.json ?? null;
+        toast("Assimilation started", `${built.args.filter((_x, i, a) => a[i - 1] === "--species").length} Species · ${v.project === "__new" ? v.newProject : v.project}`, "success");
+        await loadAssimilations({ force: true }).catch(() => {});
+        openAssimilations(made?.id && made?.project ? `local:${made.project}:${made.id}` : null);
         return null;
       }
       case "bug-report": {
@@ -1027,6 +1071,7 @@ export class Form {
       if (type === "team") {
         return v_flex().child(label(f)).child(this.teamEditor(t));
       }
+      if (type === "species") return v_flex().child(label(f)).child(this.speciesEditor(t, f));
       // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
       // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
       if (type === "note") return v_flex().child(label(f)).child(scrollY(`mp-f-note-${f.key}`, div().max_h(NOTE_MAX_H).pr(T.sp.lg).text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""), { grow: false }));

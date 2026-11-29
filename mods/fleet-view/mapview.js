@@ -26,6 +26,8 @@ import {
   agentMachine, machineShort, machineChip, isLocalFleet,
   shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, } from "./lib.js";
 import { openForm } from "./form.js";
+import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
+import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { openAgentPage } from "./toolbar.js";
 import { markManualStop, resetRestarts } from "./supervisor.js";
@@ -84,6 +86,8 @@ async function load() {
       const r = await fleetctl(["screen", "assimilations"], { json: true }, 60000);
       S.assim = r.ok && r.json && Array.isArray(r.json.assimilations) ? r.json : S.assim ?? null;
     } catch {}
+    // Task P8.SS1.SH1.T65: the Assimilations (`assimilation list` on both machines), drawn as cubes with a sphere per Species.
+    try { await loadAssimilations({ force: true }); } catch {}
   }
   return out;
 }
@@ -452,7 +456,51 @@ function frames(G, dropZone) {
 // The words the sector says about itself: "Planned · coming later" goes once doctor reports REA installed here.
 export const reaMeaning = (assim = S.assim) => assim?.sector?.meaning ?? ZONES.rea.meaning;
 export const cubeKey = (a) => `${a.fleet}/${a.project}/${a.id}`;
+// Task P8.SS1.SH1.T65: each Assimilation is a Borg cube (lit until it is done), each of its Species a Borg sphere under it
+// (icons/borg-sphere.png; lit while its Scan runs or waits, dimmed once its report is in or it was dropped, ringed red
+// while paused). A cube opens the Assimilation's page, a sphere its Species tab.
+export const sphereLit = (s) => { const st = String(s?.scan?.state ?? "").toLowerCase(); return !["done", "review", "report in", "dropped", "continued", "skipped", "paused", "failed", "declined", "blocked"].includes(st); };
+function borgSector(t, G, list) {
+  const [x0, y0, x1, y1] = ZONES.rea.rect;
+  const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
+  const L = Math.round(G.ox + x0 * G.iw), Tp = Math.round(G.oy + y0 * G.ih);
+  const cols = clamp(Math.ceil(Math.sqrt(list.length * (w / h))), 1, list.length), rows = Math.ceil(list.length / cols);
+  const cw = w / cols, ch = h / rows;
+  const s = Math.round(clamp(Math.min(cw * 0.5, (ch - 30) * 0.6), 20, 96));
+  return div().id("mp-map-rea").absolute().left(0).top(0).size_full()
+    .children(list.map((a, i) => {
+      const c = i % cols, r = Math.floor(i / cols), key = assimKey(a);
+      const lit = !["done", "stopped"].includes(stageKey(a.stage));
+      const sp = arr(a.species);
+      const bw = Math.min(cw - 6, 170);
+      const ss = Math.round(clamp(Math.min((bw - 4) / Math.max(1, Math.min(sp.length, 5)) - 4, s * 0.6), 14, 48));
+      return v_flex().id(`mp-map-cube-${i}`).absolute().left(Math.round(L + c * cw + (cw - bw) / 2)).top(Math.round(Tp + r * ch + Math.max(0, (ch - s - ss - 34) / 2)))
+        .w(bw).items_center().on_mouse_down("left", stopDown)
+        .child(div().id(`mp-map-cube-${i}-c`).relative().w(s).h(s).cursor_pointer().opacity(lit ? 1 : 0.35)
+          .tooltip(`Assimilation: ${a.title}
+${stageLabel(a.stage)} · ${a.project}${a.fleet && a.fleet !== "local" ? ` · ${a.fleet}` : ""}
+Click to open it`)
+          .on_click(() => openAssimilations(key))
+          .when(lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+          .child(image(`mods/${MOD}/icons/borg-cube.png`).w(s).h(s)))
+        .child(h_flex().mt(4).gap(4).justify_center().flex_wrap().max_w(bw).children(sp.map((x, j) => {
+          const on = sphereLit(x), paused = scanTone(x?.scan?.state) === "bad";
+          return div().id(`mp-map-cube-${i}-s${j}`).relative().w(ss).h(ss).cursor_pointer().opacity(on ? 1 : 0.35)
+            .tooltip(`Species: ${x.name}
+${x.path}
+on ${x.sector} · Scan ${scanLabel(x?.scan?.state).toLowerCase()}
+Click to open it`)
+            .on_click(() => openAssimilations(key, `species:${x.name}`))
+            .when(on, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_1().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+            .when(paused, (e) => e.child(div().absolute().left(-2).top(-2).w(ss + 4).h(ss + 4).rounded_full().border_2().border_color("#e5484d")))
+            .child(image(`mods/${MOD}/icons/borg-sphere.png`).w(ss).h(ss));
+        })))
+        .child(div().max_w(bw).mt(2).truncate().text_size(T.text.micro).text_color("#c9d4cc").child(a.title));
+    }));
+}
 function reaSector(t, G) {
+  const borg = arr(assimState().list);
+  if (borg.length) return borgSector(t, G, borg);
   const list = arr(S.assim?.assimilations);
   const [x0, y0, x1, y1] = ZONES.rea.rect;
   const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
@@ -513,9 +561,9 @@ function signs(t, G, counts, dropZone) {
     return h_flex().id(`mp-map-sign-${z}`).absolute().left(x - 90).top(y - 11).w(180).justify_center()
       .child(h_flex().h(22).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).bg(hot ? alpha(Z.color, "ee") : "#0d1410d0")
         .border_1().border_color(hot ? "#ffffff" : alpha(Z.color, "aa"))
-        .tooltip(`${Z.place}: ${(z === "rea" ? reaMeaning() : Z.meaning).toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : z === "rea" ? "\nAssimilations (REA tasks) are the cubes here" : ""}`)
+        .tooltip(`${Z.place}: ${(z === "rea" ? reaMeaning() : Z.meaning).toLowerCase()}${z === "working" ? "\nDrop a ship here to start it" : z === "idle" ? "\nDrop a ship here to stop it" : z === "blocked" ? "\nEach blocked task is drawn here. Click for the list" : z === "rea" ? "\nEach Assimilation is a cube, each Species a sphere. Click for the Assimilations view" : ""}`)
         .when(z === "blocked", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click((_e, cx) => { S.blList = !S.blList; cx.notify(); }))
-        .when(z === "rea", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click(() => openForm("assimilation", {})))
+        .when(z === "rea", (e) => e.cursor_pointer().on_mouse_down("left", stopDown).on_click(() => openAssimilations()))
         .child(div().flex_none().size(T.dot).rounded_full().bg(hot ? "#ffffff" : Z.color))
         .child(div().text_size(T.text.xs).font_medium().text_color("#eef3ee").child(Z.place))
         .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(String(n)))));
