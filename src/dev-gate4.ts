@@ -1120,6 +1120,7 @@ export async function runGate4(o: Gate4Options): Promise<number> {
               fleetHome,
               home: fakeUserHome,
               backend,
+              allowed: { "gate-routed": { modelPrefix: "", keySecret: "" } },
             }),
           },
         );
@@ -1371,6 +1372,7 @@ export async function runGate4(o: Gate4Options): Promise<number> {
               fleetHome,
               home: fakeUserHome,
               backend,
+              allowed: { "gate-routed": { modelPrefix: "", keySecret: "" } },
             }),
           },
         );
