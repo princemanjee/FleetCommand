@@ -28,6 +28,7 @@
     "check:secrets": "bun src/secrets-check.ts",
     "docs:site": "bun scripts/docs-site.ts",
     "docs:pages": "bun scripts/pages-site.ts",
+    "pages:publish": "bun scripts/pages-publish.ts",
     "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },
   "devDependencies": {
