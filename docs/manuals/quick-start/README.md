@@ -28,6 +28,7 @@ The steps are the same on a Mac and a PC except where a heading says **On a Mac*
   - [On Windows (PC)](#on-windows-pc-3)
   - [Send an agent a message](#send-an-agent-a-message)
 - [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- [Two more things to try](#two-more-things-to-try)
 - [What the words mean](#what-the-words-mean)
 - [Where to go next](#where-to-go-next)
 - [Index](#index)
@@ -269,7 +270,9 @@ fleetctl status
 
 ## Step 9: Answer a decision
 
-When an agent needs your choice, it asks with options and a recommendation. The **Decisions** page lists every open question, grouped by repository. Click **Decide** to answer, or **Open task** to see the task first.
+When an agent needs your choice, it asks with options and a recommendation. The **Decisions** page lists every open question, grouped by repository. Click **Decide** to answer, or **Open task** to see the task first. Once decided, the row clears; deciding it again does not make a second decision. A long reason scrolls in its own box, so **Record decision** stays in view.
+
+The First Mate decides routine choices itself and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once.
 
 ### On a Mac
 
@@ -310,6 +313,8 @@ When the agent reports done, the task shows **ready for you**. An agent never ac
    fleetctl ship merge P1.SS1.SH1.T1
    ```
 
+   The merge runs your repository's check on the merged result first and refuses a branch that changes the checking rules (`biome.json`, `tsconfig.json`, `package.json` scripts) without the task naming them. A refusal says `nothing was merged` and why.
+
 4. Clean up the agent's terminal and its copy:
 
    ```sh
@@ -317,6 +322,13 @@ When the agent reports done, the task shows **ready for you**. An agent never ac
    ```
 
 The First Mate can accept and merge a task itself once its check passes. You can still accept or reject by hand.
+
+Agents commit at each step, and each report pushes the agent's branch to `origin`, so work in progress is not lost if an agent stops.
+
+## Two more things to try
+
+- **Report a bug.** Open the Bugs page (the small craft on the activity bar) and click **Report a bug**, or run `fleetctl bug add --project <name> --title "<what>" --happens "<what you see>" --should "<what you expect>"`. A fix task is made at once and the First Mate dispatches it.
+- **Learn from another program.** Open Assimilations (the green cube) and click **New Assimilation**: name the program and its machine, say what to understand and, if you like, what your project should end up doing. You answer its questions on the Decisions page; nothing is built until you press **Build**.
 
 ## What the words mean
 
@@ -331,6 +343,8 @@ FleetView uses Starfleet names. The commands use the same words.
 | isolated copy | Berth | The git worktree an agent works in |
 | machine | Sector | A computer running a fleet and Herdr's core |
 | sprint | Ship | A group of tasks in the plan |
+| assimilation | Assimilation | Study other programs, then plan and build from what was learned |
+| bug | Bug | A fault you report; its fix task is made at once |
 
 The full list is in the repository's `GLOSSARY.md`.
 
@@ -345,7 +359,9 @@ The full list is in the repository's `GLOSSARY.md`.
 - **Accept** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
 - **Agent** — [What FleetCommand does](#what-fleetcommand-does), [Step 7: Dispatch an agent](#step-7-dispatch-an-agent)
 - **berth diff** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Assimilation** — [Two more things to try](#two-more-things-to-try)
 - **Berth** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
+- **Bug** — [Two more things to try](#two-more-things-to-try)
 - **Charter** — [Step 5: Commission a repository](#step-5-commission-a-repository)
 - **Command palette** — [Step 3: Open FleetView](#step-3-open-fleetview)
 - **Commander** — [Step 7: Dispatch an agent](#step-7-dispatch-an-agent), [What the words mean](#what-the-words-mean)
@@ -360,6 +376,7 @@ The full list is in the repository's `GLOSSARY.md`.
 - **Herdr** — [What you need](#what-you-need), [Step 3: Open FleetView](#step-3-open-fleetview)
 - **Inbox** — [Send an agent a message](#send-an-agent-a-message)
 - **Merge** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
+- **Merge check** — [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)
 - **new-machine.ps1** — [On Windows (PC)](#on-windows-pc)
 - **new-machine.sh** — [On a Mac](#on-a-mac)
 - **Ready for you** — [Step 8: Watch the work](#step-8-watch-the-work), [Step 10: Review, accept and merge](#step-10-review-accept-and-merge)

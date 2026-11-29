@@ -20,12 +20,15 @@ Every rule here matches `docs/supervisor-contract.md`, `AGENTS.md`, `docs/decisi
   - [How Decisions and Holds Work](#how-decisions-and-holds-work)
   - [Escalation Format](#escalation-format)
   - [Override Rules](#override-rules)
+  - [The Owner's Standing Orders](#the-owners-standing-orders)
 - [4. Safety Rules](#4-safety-rules)
   - [Prime Directives](#prime-directives)
   - [Workspace and Git Isolation](#workspace-and-git-isolation)
   - [Secrets and Public-History Cleanliness](#secrets-and-public-history-cleanliness)
   - [Storage Under the Repos Folder](#storage-under-the-repos-folder)
   - [Core, Class, and Budget Guardrails](#core-class-and-budget-guardrails)
+  - [Never Lose Work](#never-lose-work)
+  - [The Merge Guard](#the-merge-guard)
 - [Index of Terms](#index-of-terms)
 
 ---
@@ -52,13 +55,15 @@ flowchart LR
    - Open `herdr-app` (which starts `herdr-core` automatically) or run `fleetctl hq` to start or focus the First Mate and confirm the background watcher is running.
 2. **Scan the Dashboard and status digest.**
    - Check the **Dashboard** (`Ctrl+Shift+D`) or run `fleetctl status` and `fleetctl bearings`.
-   - Look at four counts first: **Needs you**, **Blocked**, **Agents working**, and **Spend today**.
+   - Look at four counts first: **Needs you**, **Blocked**, **Agents working**, and **Spend today**. **Dollars wasted** shows what failures have cost so far.
 3. **Clear decisions waiting on you.**
    - Open the **Decisions** screen (`Ctrl+K` → `Decisions`) or run `fleetctl hold list`.
    - Answer open holds with `fleetctl hold answer <hold-id> --option <n> --words "<your words>"` or defer them with `fleetctl hold defer <hold-id> --until YYYY-MM-DD`.
+   - An Assimilation's grilling rounds wait here too; nothing is built from an Assimilation until you press **Build** (`fleetctl assimilation build <id>`).
 4. **Give new work through the top of the chain.**
    - Talk to the **Orchestrator** (when running) or directly to the **First Mate** through the FleetView chat column (`Ctrl+K` → `Talk to the First Mate`).
    - State the goal, boundaries, and what stays out of scope.
+   - Report a fault with **Report a bug** in the Bugs view (or `fleetctl bug add`). Its fix Task is made at once and the First Mate dispatches it.
 5. **Sign off on Ship landings and pull requests.**
    - For local Ship landings, give your explicit sign-off (`fleetctl ship signoff <sprint-id> "<words>"`) before `fleetctl ship land <sprint-id>`.
    - For pull-request workflows, approve and merge via `fleetctl pr approve` and `fleetctl pr merge`.
@@ -231,10 +236,10 @@ The First Mate keeps work moving without interrupting the owner for routine engi
 
 ```mermaid
 flowchart TD
-    Q["Question or action arises"] --> Gate{"Destructive, irreversible, security, credential, spend, out-of-scope, PR merge, or Ship land?"}
-    Gate -- "No (routine in-scope)" --> FM["First Mate decides and records"]
+    Q["Question or action arises"] --> Gate{"Destructive, irreversible, security, credential, spend, PR merge, or Ship land?"}
+    Gate -- "No" --> FM["First Mate decides, acts and says so in its next report"]
     FM --> Send["Send answer via inbox and close key"]
-    Gate -- "Yes (needs owner)" --> Hold["Hold Task and ask Owner once"]
+    Gate -- "Yes (needs owner)" --> Hold["Hold Task and ask Owner once, never again"]
     Hold --> Form["Evidence + Consequence + 2-4 Options + Recommendation"]
     Form --> Ans["Owner answers via Decisions screen or hold answer"]
     Ans --> Resume["Record exact words, send via inbox, reopen Task"]
@@ -253,7 +258,10 @@ flowchart TD
 | Destructive or irreversible operations (force push, history rewrite, deleting files/leftovers) | **Owner only** | Review `fleetctl fleet leftovers` before deleting anything outside the repos folder |
 | Security-sensitive changes, credentials, tokens, or logins | **Owner only** | Store via `fleetctl secret set <name> -`; never ask agents to invent workarounds |
 | Spending money or raising a Ship's budget shield | **Owner only** | Hold the Ship when shield is exhausted (decision D16); owner runs `fleetctl ship resume <ship> --budget <usd>` |
-| Scope expansion or changes outside the Task | **Owner only** | File follow-up Tasks rather than widening scope silently |
+| Work that falls outside a Task | **First Mate** | It becomes its own Task in the plan, not a question |
+| Any other open choice, or unclear scope | **First Mate** | Decide from the Task's description, the charter and the owner's standing orders, act, and say what was decided in the next report |
+| Skip the merge guard (`--skip-check`) | **Owner only** | Pass the owner's own words: `--skip-check "<words>"` |
+| Start an Assimilation's build | **Owner only** | The owner presses **Build** (`fleetctl assimilation build <id>`) |
 | Project-wide architectural decisions | **Owner only** | Record in `docs/decisions.md` with the owner's exact words |
 
 ### How Decisions and Holds Work
@@ -261,7 +269,7 @@ flowchart TD
 1. **Commander needs a decision:** The Commander runs `fleetctl report needs-decision "<question>" --key <slug>` with 2 to 4 `--option` / `--reason` pairs and `--recommend <number>` (plus `--multi` when several options may be chosen).
 2. **First Mate checks authority:**
    - If the choice is routine and inside Task scope, the First Mate answers it directly and notifies the Commander.
-   - If the choice needs the owner, the First Mate creates a held decision task (`fleetctl hold <task-id> ...`), sets the Task blocked (`fleetctl task block`), and asks the owner once.
+   - If the choice needs the owner, the First Mate creates a held decision task (`fleetctl hold <task-id> ...`), sets the Task blocked (`fleetctl task block`), and asks the owner once. It never restates the question in a later report (`fleetctl status` keeps it in view) and carries on with every Task the hold does not block.
 3. **Owner answers:**
    - In FleetView's **Decisions** screen (`Ctrl+K` → `Decisions`), click **Decide** on the held item.
    - Or on the command line:
@@ -285,7 +293,21 @@ Every escalation or objection to the owner leads with facts in this exact order:
 - A current, explicit, concrete instruction from the owner overrides a standing rule **within its exact scope only**.
 - Never infer an override, widen it, or carry it over to another Task.
 - Destructive, irreversible, security-sensitive, discard, and merge actions still require the owner to name the specific action.
-- When scope is unclear, ask one short question before acting.
+- Otherwise, when scope is unclear or a choice is open, the First Mate decides from the Task's description, the charter and the standing orders, acts, and says what it decided in its next report. It does not stop to ask.
+- The final message of a turn asks no questions and lists nothing as "waiting on you": a held decision is asked once, when it is first held.
+
+### The Owner's Standing Orders
+
+The owner's standing orders live in the charter of the repo that holds the fleet home, under `[owner_orders]`, one line each:
+
+```toml
+[owner_orders]
+orders = [
+  "Push merged work as soon as it is ready, without asking.",
+]
+```
+
+`fleetctl hq` writes them as the last section of the First Mate's `AGENTS.md`, so they hold in every session. They count as explicit owner instructions, but never lift a safety boundary. A charter that fails `fleetctl charter check` stops `fleetctl hq`.
 
 ### On a Mac
 
@@ -321,6 +343,7 @@ Safety rules protect repositories, git history, secrets, and budgets. No agent m
 - **Never touch another agent's Berth.** Every Commander is isolated to its own copy.
 - **Run the repo check before reporting done.** For FleetCommand, run `bun run check` (lint, format check, typecheck, tests, and `fleetctl --version`) and run the Task's try-it steps before running `fleetctl report done`.
 - **Discoveries stay out of scope.** An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.
+- **Never change the checking rules.** Do not add, delete or change `biome.json`, `biome.jsonc`, `tsconfig.json` or the `scripts` of a `package.json` unless the Task names that file. The merge guard refuses such a branch.
 
 ### Secrets and Public-History Cleanliness
 
@@ -344,8 +367,24 @@ Because FleetCommand will become a public repository (decision D6), every commit
 
 - **Never tamper with the default `herdr-core` session.** Run `fleetctl dispatch` against the default core only; never stop, restart, or reconfigure it by hand, and never create, signal, or kill terminals outside `fleetctl` commands. Private cores are for automated tests only.
 - **Never work around a blocked Ship Class or route.** A missing program, failed sign-in, or unsupported Ship Class is a blocker to report, not a reason to silently switch classes or routes.
+- **The owner's provider routes are fixed and enforced.** oMLX only through OpenCode (never Codex), Antigravity through its login, Perplexity in Chrome; never an API key. `fleetctl dispatch` and `fleetctl agent launch` refuse a class other than `opencode` with any local flag (`provider_route`).
 - **Respect Ship budget shields (decision D16).** When a Ship exhausts its dollar shield, further hosted requests stop and the watcher wakes the First Mate. Hold the Ship and escalate to the owner; never bypass the shield. Local models (such as oMLX) have zero dollar cost and do not consume shields.
 - **Auto-restart circuit breaker.** If the watcher pauses auto-restarts after 3 restarts in 15 minutes, diagnose the root cause before running `fleetctl watch reset-restarts <spacedock>/<agent>`.
+
+### Never Lose Work
+
+- **Commit at each working step** on the Berth's branch (WIP commits are fine), not only at the end.
+- **Every `fleetctl report` pushes the branch** `fleet/cmd/<task>` to `origin`. A failed push prints one warning; the report still lands.
+- **The watcher backs this up.** Every 5 minutes it pushes each `fleet/cmd/*` branch that differs from origin, and it tells an agent whose Berth has held uncommitted changes for 30 minutes to commit.
+
+### The Merge Guard
+
+`fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, when:
+
+1. the branch changes a checking-rules file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts) its Task does not name; or
+2. the repository's check (`[verify] check`, else the `check` script) fails on the merged tree, run in `<repo>/.fleet/merge-check/<task>`.
+
+Only the owner's explicit word skips it: `--skip-check "<the owner's words>"`. The words are kept on the merge record.
 
 ### On a Mac
 
@@ -368,8 +407,10 @@ Because FleetCommand will become a public repository (decision D6), every commit
 | --- | --- | --- |
 | Admiral | Epic orchestrator (holds one Planet) | [2. Chain of Command](#ranks-and-scoped-context), [How Orders and Reports Flow](#how-orders-and-reports-flow) |
 | Acceptance (`task accept`) | Owner or First Mate sign-off required before `done` | [1. Daily Loop](#first-mate-daily-loop), [3. What Needs the Owner](#decision-authority-matrix), [4. Safety Rules](#prime-directives) |
+| Assimilation | Study programs, then grilling, spec, tickets and an owner-started build | [1. Daily Loop](#owner-fleet-admiral-daily-loop), [3. What Needs the Owner](#decision-authority-matrix) |
 | Berth | Isolated git worktree for a Commander | [2. Chain of Command](#ranks-and-scoped-context), [4. Safety Rules](#workspace-and-git-isolation) |
 | Budget shield | Dollar spending cap on a Ship (decision D16) | [3. What Needs the Owner](#decision-authority-matrix), [4. Safety Rules](#core-class-and-budget-guardrails) |
+| Bug | A fault the owner reports; its fix Task is made at once | [1. Daily Loop](#owner-fleet-admiral-daily-loop) |
 | Captain | Sprint orchestrator (holds one Ship; every Ship has one) | [2. Chain of Command](#ranks-and-scoped-context), [How Orders and Reports Flow](#how-orders-and-reports-flow) |
 | Chain of command | Rank hierarchy from Fleet Admiral to Fighter (decision D18) | [2. Chain of Command](#2-chain-of-command) |
 | Commander | Worker agent completing one Task in its Berth | [2. Chain of Command](#ranks-and-scoped-context), [4. Safety Rules](#workspace-and-git-isolation) |
@@ -380,11 +421,15 @@ Because FleetCommand will become a public repository (decision D6), every commit
 | Fleet Admiral | The human owner | [1. Daily Loop](#owner-fleet-admiral-daily-loop), [2. Chain of Command](#communication-and-address-rules), [3. What Needs the Owner](#3-what-needs-the-owner) |
 | Fleet home | Per-machine state folder (`FleetCommand/.fleet/home`) | [4. Safety Rules](#storage-under-the-repos-folder) |
 | Inbox (`fleetctl inbox`) | Durable steering messages for a Task | [1. Daily Loop](#first-mate-daily-loop), [2. Chain of Command](#how-orders-and-reports-flow) |
+| Merge guard | Checking-rules guard and the repo's check before any merge | [4. Safety Rules](#the-merge-guard) |
+| Never lose work | Commit each step; reports and the watcher push branches | [4. Safety Rules](#never-lose-work) |
 | Leftovers | Old FleetCommand files outside the repos folder | [3. What Needs the Owner](#decision-authority-matrix), [4. Safety Rules](#storage-under-the-repos-folder) |
 | Orchestrator | Single top agent above every fleet's First Mate (decision D18) | [2. Chain of Command](#ranks-and-scoped-context), [How Orders and Reports Flow](#how-orders-and-reports-flow) |
 | Override | Explicit, scoped owner instruction superseding a rule | [3. What Needs the Owner](#override-rules) |
+| Owner's standing orders (`[owner_orders]`) | Charter lines `fleetctl hq` writes into the First Mate's contract | [3. What Needs the Owner](#the-owners-standing-orders) |
 | Planet | Epic (Level 1 of build plan) | [2. Chain of Command](#ranks-and-scoped-context) |
 | Prime directives | Five non-negotiable supervisor rules | [4. Safety Rules](#prime-directives) |
+| Provider routes | oMLX via OpenCode, Antigravity login, Perplexity in Chrome | [4. Safety Rules](#core-class-and-budget-guardrails) |
 | Recovery (`fleetctl recover`) | Post-restart reconciliation of Tasks, terminals, and Berths | [1. Daily Loop](#after-a-restart-or-reboot) |
 | Scout Task | Read-only investigation Task (`--kind scout`) | [1. Daily Loop](#first-mate-daily-loop) |
 | Secrets (`fleetctl secret`) | Credentials kept in Keychain / Credential Manager only | [4. Safety Rules](#secrets-and-public-history-cleanliness) |

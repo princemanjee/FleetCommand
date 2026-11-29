@@ -29,7 +29,8 @@ Where the operator guide's fleet home table differs from section 5 here, section
 13. [Two machines over ssh](#13-two-machines-over-ssh)
 14. [On a Mac](#14-on-a-mac)
 15. [On Windows (PC)](#15-on-windows-pc)
-16. [Index](#index)
+16. [Assimilations, Bugs and the failure log](#16-assimilations-bugs-and-the-failure-log)
+17. [Index](#index)
 
 ## 1. The parts at a glance
 
@@ -286,12 +287,23 @@ Running it twice changes nothing.
 | `.fleet/ledger/events.jsonl` | The event ledger |
 | `.fleet/ledger/plan.json` | The plan store |
 | `.fleet/ledger/inbox/<task>/` | Messages to one agent |
+| `.fleet/ledger/bugs.json` | The project's bugs (`fleetctl bug`), each linked to its fix Task |
+| `.fleet/merge-check/<task>/` | A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards |
 | `.fleet/spacedock/cmd-<task>/` | Berths (git worktrees) |
 | `.fleet/ships/` | Each Ship's bridge log, `sprint-<id>.toml` |
 | `.fleet/palace/` | Only a pointer to Memory Alpha |
 | `.fleet/status.md` | The last status digest |
 
 `fleetctl charter check` checks the charter. Unknown keys are errors.
+
+Charter keys added on 2026-11-28:
+
+| Key | What it does |
+| --- | --- |
+| `[owner_orders] orders` | The owner's standing orders, one line each. `fleetctl hq` writes them as the last section of the First Mate's `AGENTS.md`; a charter that fails the check stops `fleetctl hq`. |
+| `[routes] omlx`, `antigravity`, `perplexity` | May restate the owner's fixed provider routes: `"opencode"`, `"login"`, `"chrome"`. Any other value is a charter error. |
+| `[verify] check` | Also the check the merge guard runs on the merged tree, when set. |
+| `[merge] policy` | `fast-forward`, `merge-commit`, `squash` or `pull-request` (refused by `ship merge` and `berth merge`). |
 
 ## 7. The event ledger
 
@@ -385,6 +397,23 @@ flowchart LR
 
 Merging needs the owner's acceptance first. `fleetctl ship merge <task>` and `fleetctl berth merge <task>` follow the charter's `merge.policy`.
 
+Both run the **merge guard** first (`src/merge-guard.ts`):
+
+```mermaid
+flowchart LR
+  a[accepted task] --> b{changes biome.json, tsconfig.json<br/>or package.json scripts<br/>not named by the Task?}
+  b -- yes --> no[refused: nothing was merged]
+  b -- no --> c[build the merge commit in the object database]
+  c --> d[check out that commit in .fleet/merge-check/task]
+  d --> e{verify.check, else the check script, passes?}
+  e -- no --> no
+  e -- yes --> f[move the branch by merge.policy]
+```
+
+A refusal writes `ship.merge-refused` with the reason. `--skip-check "<the owner's words>"` skips both checks, only on the owner's explicit word, and stores the words as `skip_check` on the `ship.merge` record.
+
+**Never lose work.** Every `fleetctl report` from a berth pushes its `fleet/cmd/<task>` branch to `origin` (quiet, never prompts, 60-second limit; a failure is a warning, the report still lands). The brief tells every Commander to commit at each working step.
+
 ## 10. Dispatch: how a Commander starts
 
 `fleetctl dispatch <task>` puts an agent on a Task in one command. Code: `src/dispatch.ts`.
@@ -406,16 +435,19 @@ flowchart TD
 A Ship Class is a harness, such as `claude-code`, `codex`, `antigravity` or `gemini`.
 Each class is one plain data entry in `SHIP_CLASSES` in `src/adapters.ts`.
 
+**Provider routes are enforced, not remembered** (`src/provider-routes.ts`). oMLX runs only through OpenCode, at its OpenAI-style API `http://127.0.0.1:8000/v1` with no real key; Antigravity uses its existing login; Perplexity runs in Chrome; no route offers an API key. `fleetctl dispatch` and `fleetctl agent launch` refuse any class other than `opencode` with a local flag (`--local`, `--local-server`, ...) before anything is made, with the error kind `provider_route`. `--local` alone picks OpenCode.
+
 ## 11. The watcher
 
 The watcher is one background process per machine. Code: `src/watcher.ts`.
 Its state is in `<fleet home>/watcher/`.
 
-It does three jobs.
+It does four jobs.
 
 1. It reads every registered spacedock's ledger every 500 ms, from a saved position.
 2. It subscribes to herdr-core events and saves them.
 3. It wakes the First Mate when a report needs action (`blocked`, `needs-decision`, `done`, `failed`), and runs health checks.
+4. Every 5 minutes it pushes each local `fleet/cmd/*` branch that differs from `origin`, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git's remote-tracking refs say what origin has.
 
 ```mermaid
 flowchart LR
@@ -519,6 +551,8 @@ flowchart LR
 3. `fleetctl fleet ls` lists `local` and every machine whose own `fleetctl --version` answers. A machine with another version is shown as incompatible and is not commanded.
 4. `fleetctl --fleet <machine> <command>` runs the command with that machine's own `fleetctl`. Add `--fleet-cwd <path>` when the command needs a folder there. The output and exit code come back unchanged.
 5. `fleetctl exec --on <machine> -- <program>` runs any program there without a terminal.
+6. `fleetctl wait [--sector all|<name>]` waits until a report, a Task's state or the count of unmerged branches changes on this machine or the others. Each machine's look comes from its own `fleetctl wait --snapshot` over `machine.exec`. It changes nothing; `--timeout` with no change exits 124.
+7. `fleetctl sync [--on <machine>]` fetches the other machine's `main` over ssh (through the Sector's ssh config `Host`, batch mode) and origin's, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine, then runs `bun run upgrade` on both. It stops before changing anything when the three have moved apart.
 
 `fleetctl topology` shows every fleet in one tree, each starting with its own First Mate.
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
@@ -579,7 +613,9 @@ Secret values are kept in Windows Credential Manager. One value can be at most 2
 - A Ship Class that takes its brief as an argument is started through the program its npm shim runs, because a `.cmd` file cannot take an argument with a line break.
 ### Codex on the PC
 
-- The local route passes `-c windows.sandbox="unelevated"` to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.
+Codex no longer runs on the local route: dispatch refuses `--class codex` with a local flag (see [Dispatch](#10-dispatch-how-a-commander-starts)). These notes hold for the Codex local route as it was built, and for hosted Codex on the PC.
+
+- The local route passed `-c windows.sandbox="unelevated"` to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.
 - Codex 0.172's unelevated sandbox still could not start any process on the PC ("CreateProcessAsUserW failed: 5"), and it asked a person to approve every command. So the route also passes `--dangerously-bypass-approvals-and-sandbox`. The berth, not Codex's sandbox, is the boundary.
 - Codex showed a long first brief as "[Pasted Content N chars]" and left it unsent. When a first message starts no turn, the adapter sends one more Enter.
 - The route passes `features.shell_snapshot=false`, so Codex does not write its environment into `shell_snapshots/`.
@@ -590,6 +626,51 @@ herdr-core reaches the Mac by its `.local` network name. That name often fails t
 So, for its tunnel, the local route uses the Mac's own host name when the PC's ssh config names a host for it.
 The ssh settings are in the [Instructions manual](../instructions/README.md).
 
+## 16. Assimilations, Bugs and the failure log
+
+### Assimilations
+
+An Assimilation is held in the target project's plan as a Planet with three Ships (`src/assimilation.ts`, `src/assimilation-cli.ts`):
+
+```mermaid
+flowchart TD
+  P[Planet: the Assimilation] --> S1[Ship 1: one Scan per Species]
+  P --> S2[Ship 2: grilling, spec, tickets]
+  P --> S3[Ship 3: the build]
+  S1 -->|findings-species.md| S2
+  S2 -->|tickets| S3
+  S3 -. waits for the owner's Build .-> S3
+```
+
+- A Scan is a REA Task (`--kind rea`) that studies one Species and writes `docs/assimilations/<assimilation>/findings-<species>.md`, changing nothing.
+- Each grilling round is a held decision, answered with `fleetctl answer <hold> --words "<one numbered line per question>"`. The Decisions page and the Assimilation's Grilling tab show the same holds.
+- A Scan the model declines or fails pauses only itself; `fleetctl assimilation scan-choice <id> <species> continue|retry|drop` decides it.
+- FleetCommand adds no filter, warning or confirmation step anywhere on this path (ADR `docs/adr/0001-no-rails-on-rea-tasks.md`). The build Ship's branches go through the normal merge guard.
+- FleetView's Assimilations view reads `fleetctl assimilation list|show --json` on each machine (`mods/fleet-view/assimilationmodel.js` holds the contract). On the Agent map's REA area each Assimilation is a Borg cube and each Species a Borg sphere.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl assimilation new --species <path>@<sector> [...] --understand <text> [--outcome <text>] (--project <name> \| --new-project <name>)` | Start one |
+| `fleetctl assimilation list`, `show <id>` | Read them (`--json` for the screens) |
+| `fleetctl assimilation scan-choice <id> <species> continue\|retry\|drop [--model <m>]` | Decide a paused Scan |
+| `fleetctl assimilation build <id>`, `stop <id>` | Start the build Ship, or stop |
+
+### Bugs
+
+`fleetctl bug add` (`src/bugs.ts`) records a bug (`B1`, `B2`, ...) in `<project>/.fleet/ledger/bugs.json` and, in the same plan write, adds its fix Task (`Fix bug <id>: <title>`) to the project's standing Bugs Ship, under an epic and feature named Bugs made on first use. The severity sets the Task's priority (critical is urgent). A bug's state is read from its Task every time: open while it waits, fixing while worked or in review, closed once done. `fleetctl bug list|show` read them; the Bugs view runs them on each machine.
+
+### The failure log
+
+`fleetctl waste` (`src/waste.ts`) sums every `Est. cost` line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a `# Part` of the log). The file is the fleet setting `failure_log`; unset, Windows uses `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md` and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs `fleetctl waste --json` again only when they change, else every 5 minutes.
+
+### On a Mac
+
+- With no `failure_log` setting, `fleetctl waste` says `no failure log on this machine` and exits 0.
+
+### On Windows (PC)
+
+- With no `failure_log` setting, the log is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
+
 ## Index
 
 - acceptance: [The plan store](#8-the-plan-store)
@@ -598,6 +679,8 @@ The ssh settings are in the [Instructions manual](../instructions/README.md).
 - berth: [Berths](#9-berths)
 - Board tab: [Where the screens get their data](#where-the-screens-get-their-data)
 - Codex on Windows: [Codex on the PC](#codex-on-the-pc)
+- Assimilation: [Assimilations, Bugs and the failure log](#16-assimilations-bugs-and-the-failure-log)
+- Bug: [Assimilations, Bugs and the failure log](#16-assimilations-bugs-and-the-failure-log)
 - Credential Manager: [The secret store on the PC](#the-secret-store-on-the-pc)
 - Captain: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - chain of command: [The chain of command (D18)](#12-the-chain-of-command-d18)
@@ -606,6 +689,7 @@ The ssh settings are in the [Instructions manual](../instructions/README.md).
 - commission: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
 - dispatch: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
 - event subscription: [Event subscription](#event-subscription)
+- failure log, `fleetctl waste`: [Assimilations, Bugs and the failure log](#16-assimilations-bugs-and-the-failure-log)
 - Fighter: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - First Mate: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - fleet home: [The fleet home](#5-the-fleet-home)
@@ -620,11 +704,15 @@ The ssh settings are in the [Instructions manual](../instructions/README.md).
 - labels: [Terminals and labels](#terminals-and-labels)
 - ledger: [The event ledger](#7-the-event-ledger)
 - Mac paths: [On a Mac](#14-on-a-mac)
+- merge guard: [Berths](#9-berths)
 - merge policy: [Berths](#9-berths)
+- never lose work: [Berths](#9-berths), [The watcher](#11-the-watcher)
 - mirror: [The fleet home](#5-the-fleet-home)
+- owner_orders: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
 - Orchestrator: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - PC paths: [On Windows (PC)](#15-on-windows-pc)
 - `.local` name: [Reaching the Mac from the PC](#reaching-the-mac-from-the-pc)
+- provider routes: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
 - plan store: [The plan store](#8-the-plan-store)
 - report: [The event ledger](#7-the-event-ledger)
 - safefs: [Where the screens get their data](#where-the-screens-get-their-data)
@@ -633,8 +721,10 @@ The ssh settings are in the [Instructions manual](../instructions/README.md).
 - spacedock: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
 - spacedocks.json: [The fleet home](#5-the-fleet-home)
 - ssh: [Two machines over ssh](#13-two-machines-over-ssh)
+- `fleetctl sync`: [Two machines over ssh](#13-two-machines-over-ssh)
 - status digest: [The event ledger](#7-the-event-ledger)
 - topology: [Two machines over ssh](#13-two-machines-over-ssh)
 - upgrade: [Installing the mod](#installing-the-mod)
+- `fleetctl wait`: [Two machines over ssh](#13-two-machines-over-ssh)
 - watcher: [The watcher](#11-the-watcher)
 - worktree: [Berths](#9-berths)

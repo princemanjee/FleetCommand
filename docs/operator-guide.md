@@ -156,7 +156,8 @@ Key settings in `.fleet/ops.toml`:
 - `[ship]`: `default_class` (`claude-code` or `codex`), `default_shell`, `big_task_threshold` (default `3`; kept for older charters: since decision D18 every Ship gets a Captain), `default_budget_usd`.
 - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
 - `[berth]`: `location` (default `.fleet/spacedock`, where Commander git worktrees live).
-- `[verify]`: `check` (optional one-line verification command for pull requests).
+- `[verify]`: `check` (optional one-line verification command for pull requests; when set, also the check the merge guard runs on the merged tree).
+- `[owner_orders]`: `orders`, the owner's standing orders, one line each. `fleetctl hq` writes them as the last section of the First Mate's `AGENTS.md`, where they count as the owner's explicit instructions (they never lift a safety boundary).
 - `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`) and `local_down` (`fallback` or `hold`). It may also restate the owner's fixed provider routes, `omlx = "opencode"` (oMLX only through OpenCode, never Codex), `antigravity = "login"` and `perplexity = "chrome"`; any other value for these is refused, and `fleetctl dispatch` refuses a class/route pair that breaks them (for example `--class codex --local-server ...`).
 
 ### Step 3: Initialize a plan and add a Task
@@ -230,7 +231,9 @@ fleetctl watch status
 fleetctl watch stop
 ```
 
-The watcher follows herdr-core events and every registered spacedock's ledger, delivers wakes to the First Mate only on actionable reports (`blocked`, `needs-decision`, `done`, `failed`), runs Vice Admiral health checks, raises OS alerts for blocked work (disable with `FLEETCTL_NO_ALERTS=1`), and runs supervisor checks even when the Herdr window is closed.
+The watcher follows herdr-core events and every registered spacedock's ledger, delivers wakes to the First Mate only on actionable reports (`blocked`, `needs-decision`, `done`, `failed`), runs Vice Admiral health checks, raises OS alerts for blocked work (disable with `FLEETCTL_NO_ALERTS=1`), and runs supervisor checks even when the Herdr window is closed. Every 5 minutes it also pushes each local `fleet/cmd/*` branch that differs from `origin`, and tells an agent whose berth has held uncommitted changes for over 30 minutes to commit (never lose work).
+
+The First Mate decides and acts on everything that is not destructive, irreversible, security-sensitive, a credential or spending money, and says what it decided in its next report. It asks you a held decision once and never restates it; `fleetctl status` keeps it in view.
 
 ### Checking bearings and fleet status
 
@@ -248,7 +251,28 @@ fleetctl agent ls            # live Commander/Captain/Fighter terminals
 fleetctl plan health         # Vice Admiral readiness, gate status, and drift
 fleetctl report daily        # daily summary of tasks, reports, ledger, and usage
 fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, ship, rank, or task
+fleetctl waste               # what failures cost: the failure log's Est. cost lines summed (the Dashboard's Dollars wasted tile)
+fleetctl wait --sector all   # wait until a report, a task state or an unmerged branch changes on either machine
 ```
+
+FleetView's Dashboard shows the same at a glance. On its Activity chart, click a project's name to see that project alone on its own scale; click it again or **All projects** to return. The Dollars wasted tile opens the list of failures; the fleet setting `failure_log` names the log (on Windows it defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`; on a Mac it has no default).
+
+### Assimilations and bugs
+
+```sh
+fleetctl assimilation new --species <path>@<sector> [--species ...] --understand "<text>" [--outcome "<text>"] --project <name>
+fleetctl assimilation list                         # every Assimilation and its stage
+fleetctl assimilation show <id>                    # Species, Scans, grilling rounds, spec, tickets
+fleetctl assimilation scan-choice <id> <species> continue|retry|drop [--model <m>]
+fleetctl assimilation build <id>                   # start the build Ship: only on your word
+fleetctl assimilation stop <id>
+
+fleetctl bug add --project <name> --title "<text>" --happens "<text>" --should "<text>" [--steps "<text>"] [--severity critical|high|normal|low]
+fleetctl bug list [--project <name>] [--state open|fixing|closed]
+fleetctl bug show <id> [--project <name>]
+```
+
+An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing `docs/assimilations/<id>/findings-<species>.md`) per Species, then the grilling rounds (held decisions, also on the Decisions page), the spec and the tickets, then a build Ship that waits for `assimilation build`. Leave out `--outcome` to stop after the findings. A bug becomes a fix Task in the project's standing Bugs Ship at once and closes when that Task is done. FleetView has an Assimilations page (green cube) and a Bugs page (small craft) on the activity bar; on the Agent map's REA area each Assimilation is a Borg cube and each Species a Borg sphere.
 
 ### Steering Commanders, decisions, Captains, and Fighters
 
@@ -314,6 +338,10 @@ fleetctl spend --by ship     # StarFleet Command spend grouped by spacedock, shi
 To look at an agent's work before it lands, run `fleetctl berth diff <task>`: it prints the task branch's commits and its changes against main (uncommitted work too), and changes nothing. A task with no work yet says `Nothing to review`; a task with no branch says so. `--json` gives the data the review screen reads.
 
 The First Mate accepts and merges a Commander's task itself once its check passes (`fleetctl task accept`, then `fleetctl ship merge`); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.
+
+Commanders commit at each working step, and every `fleetctl report` from a berth pushes its `fleet/cmd/<task>` branch to `origin` (a failed push is a warning; the report still lands).
+
+**The merge guard.** `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, a branch that changes `biome.json`, `biome.jsonc`, `tsconfig.json` or `package.json` scripts its Task does not name, and a branch whose merged tree fails the repository's check (`[verify] check`, else the `check` script), run in `<repo>/.fleet/merge-check/<task>`. A refusal prints `nothing was merged` with the file or the failing step and its last 30 lines. `--skip-check "<the owner's words>"` skips both, only on your explicit word; the words are kept on the merge record.
 
 **Local Ship landing:**
 
@@ -440,6 +468,15 @@ To run an arbitrary non-`fleetctl` command on a Sector without opening a termina
 ```sh
 fleetctl exec --on <sector> -- git --version
 ```
+
+### Step 4: Wait on both machines and keep `main` in line
+
+```sh
+fleetctl wait --sector all --timeout 1800   # returns at the first change on either machine (exit 124 on timeout)
+fleetctl sync                               # from the repo, main checked out and clean
+```
+
+`fleetctl sync` fetches the other machine's `main` over ssh (through the Sector's ssh config `Host`, batch mode) and origin's, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine's `main`, then runs `bun run upgrade` here and there. If the three have moved apart it stops before changing anything and names the pair; a failing step stops it with what was and was not done. `--on <machine>` picks the machine, `--no-upgrade` skips the upgrade.
 
 ---
 
