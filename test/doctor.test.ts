@@ -83,8 +83,10 @@ describe("doctor checks", () => {
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(0);
     // The REA section (REA ticket 01) follows the repository report; it has its own tests.
     const repoLines = out.filter((l) => !l.startsWith("REA"));
-    expect(repoLines).toHaveLength(1);
+    expect(repoLines).toHaveLength(2);
     expect(repoLines[0]).toContain("doctor ok");
+    // P10.SS1.SH1.T8: doctor shows the base branch and where it comes from.
+    expect(repoLines[1]).toMatch(/^base branch: /);
     expect(out.some((l) => l.startsWith("REA: pinned"))).toBe(true);
   }, 30000);
 
@@ -310,7 +312,9 @@ describe("doctor command", () => {
     rmSync(join(repo, ".fleet", "ops.toml"));
     const out: string[] = [];
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(1);
-    expect(out.filter((l) => !l.startsWith("REA"))).toHaveLength(2);
+    expect(
+      out.filter((l) => !l.startsWith("REA") && !l.startsWith("base branch:")),
+    ).toHaveLength(2);
     expect(out.join("\n")).toContain("missing exclude entry");
     expect(out.join("\n")).toContain("missing charter .fleet/ops.toml");
   }, 30000);
