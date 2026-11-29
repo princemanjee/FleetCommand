@@ -27,7 +27,7 @@ import {
 import type { DispatchDeps } from "./dispatch.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--no-window] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
@@ -50,6 +50,7 @@ const VALUE_FLAGS = new Set([
   "class",
   "model",
   "repo",
+  "root",
   "ready-timeout",
   "local-server",
   "local-model",
@@ -109,6 +110,8 @@ export async function runDispatchCommand(
   const json = flags.has("json");
   const str = (k: string) =>
     typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;
+  // --root is the name every other fleetctl command uses for the project; --repo is the same.
+  const repoArg = str("root") ?? str("repo") ?? ".";
   const report = (e: unknown): number => {
     const body = failure(e);
     if (json) o.err(JSON.stringify({ error: body }));
@@ -146,7 +149,7 @@ export async function runDispatchCommand(
     let className =
       named ?? (localRoute === null ? undefined : LOCAL_ROUTE_HARNESS);
     if (className === undefined) {
-      const repo = findRepoRoot(str("repo") ?? ".", { home: o.home });
+      const repo = findRepoRoot(repoArg, { home: o.home });
       className = loadCharter(repo, { home: o.home }).charter.ship
         .default_class;
     }
@@ -163,7 +166,7 @@ export async function runDispatchCommand(
       client,
       {
         task: positional[0] as string,
-        repo: str("repo") ?? ".",
+        repo: repoArg,
         kind,
         shipClass,
         // On a local route the model is the route's, picked by --local-model.
