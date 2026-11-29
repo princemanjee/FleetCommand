@@ -96,7 +96,7 @@ flowchart LR
         Sec["macOS Keychain / Windows Credential Manager<br/>Actual secret values (service: fleetctl)"]
     end
     FC -. mirrors charter and ledger .-> Repo
-    UI -. runs fleetctl.json .-> FC
+    UI -. "runs fleetctl.json" .-> FC
     FC -. reads secret values at run time .-> OS
 ```
 
