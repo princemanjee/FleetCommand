@@ -34,7 +34,7 @@ export function processAlive(pid: number): boolean {
 /** End a process outright, the way `SIGKILL` does on POSIX; a no-op when it is gone. */
 export function processEnd(pid: number): void {
   if (platform === "win32") {
-    spawnSync("taskkill", ["/F", "/PID", String(pid)], {
+    spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)], {
       encoding: "utf8",
       timeout: 15_000,
       windowsHide: true,

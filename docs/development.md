@@ -1414,6 +1414,17 @@ Still needs a look in the real app (the harness cannot see the screens): New Tas
 
 A step that opens a real Herdr window, takes a screenshot or moves the mouse or focus goes through one shared step, `holdForOwner(what)` (`src/owner-wait.ts`). It reads when the owner last used the keyboard or mouse (Windows: `GetLastInputInfo`; macOS: `HIDIdleTime` from `ioreg`). If that was within the idle time (default 180 seconds), a small always-on-top pop-up in the bottom-right corner, which takes no focus, says what wants to run and counts down (default 30 seconds). The step runs when the countdown ends or he presses "Run now", unless he presses "Hold": then it waits until he presses "Run now" or has been idle for the idle time. With no one at the computer, or when the idle time cannot be read, it runs without asking. The dev gate 5 `--shot` step, and the colours, install and LCARS screenshot tests, use it; a test that opens no window and moves nothing does not.
 
+### Real Herdr UI tests require `FLEET_UI_TESTS=1` (P8.SS1.SH1.T72)
+
+Tests that launch the real `herdr-app` (`test/install-ui.test.ts`, `test/colors.test.ts`, `test/lcars-frame.test.ts`, `test/dev-gate5.test.ts`, `test/fleet-view.test.ts`, `test/dev-gate3.test.ts`) run only when `FLEET_UI_TESTS=1` is explicitly set in the environment. They never run from `bun run check` by default, the merge guard (`fleetctl ship merge`), or an agent's isolated copy, guaranteeing test runs and merge checks never open an unexpected app window on the owner's desktop. Any test that does launch `herdr-app` tracks the window lifecycle (`test/ui-app.ts`) and closes every window it opened even on test failure or timeout.
+
+To run the live UI test suite manually:
+```sh
+FLEET_UI_TESTS=1 bun test test/install-ui.test.ts
+FLEET_UI_TESTS=1 bun test test/colors.test.ts
+FLEET_UI_TESTS=1 bun test test/lcars-frame.test.ts
+```
+
 | Command | What it does |
 | --- | --- |
 | `fleetctl owner wait <what>` | Hold until the step may run, then print `clear`, `idle`, `run-now` or `off`. Use it before any script step that opens a window. |
