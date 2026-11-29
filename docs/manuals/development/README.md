@@ -404,6 +404,7 @@ flowchart LR
 - `fleetctl upgrade` replaces the `fleetctl` the installed mod runs and the one on `PATH`, then runs `fleetctl install ui`, then reads the new `--version`. From a source checkout it upgrades the UI only.
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
+- `bun run pages:publish` builds the Pages site here (the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
 - `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
 - `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
 
