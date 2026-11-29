@@ -47,12 +47,16 @@ export interface RoutingInput {
   key: string;
   /** The id to tag requests with, as the session header; omit to send none. */
   task?: string;
+  /** The model asked for, as StarFleet Command names it (`omlx/<model>`), for a harness that needs it in its settings. */
+  model?: string;
 }
 
 /** The environment and arguments that point a harness at StarFleet Command. */
 export interface RoutingLaunch {
   env: Record<string, string>;
   extraArgs: string[];
+  /** The model to launch with in place of the one asked for (OpenCode's `<provider>/<model>`). */
+  model?: string;
   /** Whether the harness sends the task id as the session header on every request. */
   taggedByHeader: boolean;
 }
@@ -61,6 +65,8 @@ export interface RoutingLaunch {
 export interface LaunchRouting {
   env: Record<string, string>;
   extraArgs: string[];
+  /** The model to launch with in place of the one asked for, when the route names one. */
+  model?: string;
   labels: Record<string, string>;
 }
 
@@ -240,6 +246,42 @@ function claudeRouting(o: RoutingInput): RoutingLaunch {
   };
 }
 
+/**
+ * OpenCode (task P8.SS1.SH1.T80): StarFleet Command as an OpenAI-compatible provider in
+ * settings passed for this launch only (OPENCODE_CONFIG_CONTENT), its key read from the
+ * environment by OpenCode itself and the task id sent as the session header. The model is
+ * StarFleet Command's own name for it (`omlx/<model>`), launched as `starfleet/omlx/<model>`.
+ */
+function opencodeRouting(o: RoutingInput): RoutingLaunch {
+  const model = o.model ?? "";
+  return {
+    env: {
+      [ROUTE_KEY_ENV]: o.key,
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        model: `${STARFLEET_PROVIDER_ID}/${model}`,
+        provider: {
+          [STARFLEET_PROVIDER_ID]: {
+            npm: "@ai-sdk/openai-compatible",
+            name: "StarFleet Command",
+            options: {
+              baseURL: `${o.baseUrl}/v1`,
+              apiKey: `{env:${ROUTE_KEY_ENV}}`,
+              ...(o.task === undefined
+                ? {}
+                : { headers: { [SESSION_HEADER]: o.task } }),
+            },
+            models: { [model]: { name: model } },
+          },
+        },
+      }),
+    },
+    extraArgs: [],
+    model: `${STARFLEET_PROVIDER_ID}/${model}`,
+    taggedByHeader: o.task !== undefined,
+  };
+}
+
 /** Codex: a provider in `-c` overrides, with the task id as a fixed header and the key in the environment. */
 function codexRouting(
   o: RoutingInput,
@@ -371,6 +413,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     requireProgram: true,
     maxLive: 5,
     workerName: "OpenCode",
+    routing: opencodeRouting,
   },
   {
     // Google's Gemini CLI (plan task P8.SS1.SH1.T50). The brief is the first message, given

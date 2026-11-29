@@ -39,6 +39,7 @@ import {
   addressForAgent,
   LABEL_ROUTE_KEY,
   makeRouting,
+  ROUTED_HARNESSES,
   routeLaunch,
   routingConfigured,
   taskKeySecretName,
@@ -49,6 +50,7 @@ import { runRouteCommand } from "../src/route.ts";
 import { keySecretName } from "../src/route-sync.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
 import { storeSecret } from "../src/secret-store.ts";
+import { providerKeySecretName } from "../src/providers.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-lroute-")));
@@ -209,8 +211,8 @@ function git(cwd: string, ...args: string[]): void {
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
 }
 
-async function sampleRepo(): Promise<string> {
-  const dir = join(base, "repo");
+async function sampleRepo(name = "repo"): Promise<string> {
+  const dir = join(base, name);
   mkdirSync(dir);
   git(dir, "init", "-q");
   git(dir, "config", "user.email", "t@example.invalid");
@@ -504,6 +506,8 @@ describe("a Commander launched by dispatch", () => {
           backend,
           fetch,
           env: {},
+          // The routing machinery, tested with a harness the owner does not route today.
+          allowed: { codex: { modelPrefix: "", keySecret: "" } },
         }),
       },
     );
@@ -536,25 +540,124 @@ describe("a Commander launched by dispatch", () => {
     expect(out.join("\n")).toContain(`task ${TASK}`);
   });
 
-  test("a Claude Code or Antigravity Commander keeps its own login: no route, address or key", async () => {
+  test("a Claude Code Commander dispatched on a routed fleet launches on its own login", async () => {
+    const repo = await sampleRepo("repo-own-login");
+    const core = fakeCore();
+    const dispatched = await dispatchTask(
+      core.client,
+      { task: TASK, repo, kind: "build", shipClass: CLAUDE },
+      {
+        home,
+        ledger: { home, mirrorDir: null },
+        sleep: async () => {},
+        now: () => 0,
+        routing: makeRouting({
+          client: core.client as never,
+          home,
+          backend,
+          fetch,
+          env: {},
+        }),
+      },
+    );
+    const run = core.runs[0] as {
+      env: Record<string, string>;
+      labels: Record<string, string>;
+    };
+    expect(run.env.ANTHROPIC_BASE_URL).toBeUndefined();
+    expect(run.env.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+    expect(dispatched.labels["fleet.route"]).toBeUndefined();
+    expect(run.labels["fleet.task"]).toBe(TASK);
+  });
+
+  test("Claude Code and Antigravity keep their own login, even when a test allows them", async () => {
     const routing = makeRouting({
       client: fakeCore().client as never,
       home,
       backend,
       fetch,
       env: {},
+      allowed: {
+        "claude-code": { modelPrefix: "", keySecret: "" },
+        antigravity: { modelPrefix: "", keySecret: "" },
+      },
     });
     expect(routing).toBeDefined();
-    for (const name of ["claude-code", "antigravity"]) {
+    for (const name of ["claude-code", "antigravity", "codex"]) {
       const cls = SHIP_CLASSES.find((c) => c.name === name) as ShipClass;
       const r = await (routing as NonNullable<typeof routing>)({
         cls,
         rank: "commander",
-        ship: null,
+        ship: SHIP,
         task: `own-${name}`,
+        model: "omlx/qwen-test",
       });
       expect(r).toEqual({ env: {}, extraArgs: [], labels: {} });
     }
+  });
+
+  test("by default only OpenCode on an oMLX model goes through StarFleet Command, with the oMLX key", async () => {
+    const OPENCODE = SHIP_CLASSES.find(
+      (c) => c.name === "opencode",
+    ) as ShipClass;
+    expect(Object.keys(ROUTED_HARNESSES)).toEqual(["opencode"]);
+    const routing = makeRouting({
+      client: fakeCore().client as never,
+      home,
+      backend,
+      fetch,
+      env: {},
+    }) as NonNullable<ReturnType<typeof makeRouting>>;
+    // Another model: OpenCode launches on its own.
+    expect(
+      await routing({
+        cls: OPENCODE,
+        rank: "commander",
+        ship: SHIP,
+        task: "oc-free",
+        model: "opencode/big-pickle",
+      }),
+    ).toEqual({ env: {}, extraArgs: [], labels: {} });
+    // An oMLX model with no oMLX key in the store: refused with what to run.
+    await expect(
+      routing({
+        cls: OPENCODE,
+        rank: "commander",
+        ship: SHIP,
+        task: "oc-nokey",
+        model: "omlx/qwen-test",
+      }),
+    ).rejects.toThrow("route provider add omlx --through starfleet");
+    await storeSecret(providerKeySecretName("omlx"), "sk-omlx-provider", {
+      ...secrets,
+      kind: "key",
+    });
+    const r = await routing({
+      cls: OPENCODE,
+      rank: "commander",
+      ship: SHIP,
+      task: "oc-omlx",
+      model: "omlx/qwen-test",
+    });
+    expect(r.model).toBe("starfleet/omlx/qwen-test");
+    expect(r.labels["fleet.route"]).toBe("starfleet");
+    expect(r.labels["fleet.route_key"]).toBe(providerKeySecretName("omlx"));
+    expect(r.env[ROUTE_KEY_ENV]).toBe("sk-omlx-provider");
+    const cfg = JSON.parse(r.env.OPENCODE_CONFIG_CONTENT as string);
+    expect(cfg.provider.starfleet.options.baseURL).toBe(`${fake.url}/v1`);
+    expect(cfg.provider.starfleet.options.apiKey).toBe(
+      `{env:${ROUTE_KEY_ENV}}`,
+    );
+    expect(cfg.provider.starfleet.options.headers["X-Session-Id"]).toBe(
+      "oc-omlx",
+    );
+    expect(Object.keys(cfg.provider.starfleet.models)).toEqual([
+      "omlx/qwen-test",
+    ]);
+    // The key value is in the environment only, never an argument or a label.
+    expect(JSON.stringify([r.extraArgs, r.labels])).not.toContain(
+      "sk-omlx-provider",
+    );
   });
 
   test("route usage exits 1 when the task has no request, and wants one of --task or --key", async () => {
