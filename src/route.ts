@@ -592,9 +592,14 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     o.out(
       `  usage: ${body.usage.readable ? body.usage.detail : `not readable: ${body.usage.detail}`}`,
     );
-    if (listening === true)
+    // A hardened service may answer beyond loopback on purpose (a shared one, task P8.SS1.SH1.T80).
+    if (listening === true && !allOn(checks))
       o.out(
         "  it answers beyond the loopback address; run: fleetctl route harden",
+      );
+    else if (listening === true)
+      o.out(
+        "  it answers beyond the loopback address, with its access checks on",
       );
     for (const p of body.providers)
       o.out(
