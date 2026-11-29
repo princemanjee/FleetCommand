@@ -1,12 +1,16 @@
-// `bun run docs:pages`: keep the GitHub Pages docs site in docs/ ready to build, and check it
-// (P8.SS1.SH1.T74).
+// `bun run docs:pages`: keep the GitHub Pages site ready to build, and check it (P8.SS1.SH1.T74).
 //
-// GitHub Pages builds docs/ with its own Jekyll and plugins, so there is no local build to run
+// The site is served from main / (root) (P8.SS1.SH1.T76): its own pages (index.md, about.md,
+// creator.md) and theme (_config.yml, _layouts, _includes, _data, assets) sit at the repo root, and
+// the docs library stays in docs/ with its own index page at /docs/. _config.yml excludes everything
+// else at the root, so Jekyll builds only the site and the docs.
+//
+// GitHub Pages builds the repo root with its own Jekyll and plugins, so there is no local build to run
 // without Ruby. This script does what can be done without it: it copies GLOSSARY.md (which sits
 // outside docs/) to docs/glossary.md, and it checks the site the way Jekyll would read it: the
 // config uses only plugins GitHub Pages runs, front matter parses, every layout and include exists,
 // no page without front matter holds Liquid, and every link in the navigation is a page the site
-// builds. `bundle exec jekyll build` in docs/ is the full check where Ruby is installed.
+// builds. A github-pages Jekyll build of the repo root is the full check where Ruby is installed.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
 
@@ -113,15 +117,42 @@ export function frontMatter(text: string): {
   }
 }
 
-/** Every file under `dir`, as posix paths relative to it. */
-export function walk(dir: string, base = ""): string[] {
+/** Every file under `dir`, as posix paths relative to it, skipping folders `skip` says to. */
+export function walk(
+  dir: string,
+  base = "",
+  skip: (rel: string) => boolean = () => false,
+): string[] {
   const out: string[] = [];
   for (const e of readdirSync(join(dir, base), { withFileTypes: true })) {
     const rel = base ? `${base}/${e.name}` : e.name;
-    if (e.isDirectory()) out.push(...walk(dir, rel));
-    else out.push(rel);
+    if (e.isDirectory()) {
+      if (!skip(rel)) out.push(...walk(dir, rel, skip));
+    } else out.push(rel);
   }
   return out;
+}
+
+/** The site's own entries at the repo root; every other root entry must be in `exclude`. */
+export const SITE_ROOT = new Set([
+  "index.md",
+  "about.md",
+  "creator.md",
+  "assets",
+  "docs",
+]);
+
+/**
+ * The files Jekyll reads for the site, without descending into folders it leaves out (the theme
+ * folders are kept: Jekyll reads them, though they are not pages).
+ */
+export function siteFiles(site: string, config: Config): string[] {
+  const theme = /^_(layouts|includes|data)$/;
+  return walk(
+    site,
+    "",
+    (rel) => !theme.test(rel) && isExcluded(rel, config.exclude ?? []),
+  );
 }
 
 /** Whether Jekyll leaves a source path out of the site: `_` and `.` folders, and `exclude`. */
@@ -156,8 +187,8 @@ const norm = (u: string) => {
 };
 
 /** The pages and files the site builds, keyed by URL, each with its source path. */
-export function siteUrls(docs: string, config: Config): Map<string, string> {
-  const all = walk(docs);
+export function siteUrls(site: string, config: Config): Map<string, string> {
+  const all = siteFiles(site, config);
   const files = new Set(all);
   const urls = new Map<string, string>();
   for (const rel of all) {
@@ -225,16 +256,41 @@ export function folderIndex(
 
 /** Problems that would break the GitHub Pages build or leave a dead link; empty when sound. */
 export function checkPagesSite(repo: string): string[] {
+  const site = repo;
   const docs = join(repo, "docs");
   const problems: string[] = [];
-  const cfgPath = join(docs, "_config.yml");
-  if (!existsSync(cfgPath)) return ["docs/_config.yml is missing"];
+  const cfgPath = join(site, "_config.yml");
+  if (!existsSync(cfgPath)) return ["_config.yml is missing at the repo root"];
   let config: Config;
   try {
     config = Bun.YAML.parse(readFileSync(cfgPath, "utf8")) as Config;
   } catch (e) {
-    return [`docs/_config.yml does not parse: ${String(e)}`];
+    return [`_config.yml does not parse: ${String(e)}`];
   }
+  if (existsSync(join(docs, "_config.yml")))
+    problems.push(
+      "docs/_config.yml: the site is built from the repo root; remove it",
+    );
+  for (const e of readdirSync(site)) {
+    if (e.startsWith(".") || e.startsWith("_") || SITE_ROOT.has(e)) continue;
+    if (!isExcluded(e, config.exclude ?? []))
+      problems.push(
+        `${e}: at the repo root but neither site content nor in _config.yml's exclude`,
+      );
+  }
+  if (!(config.exclude ?? []).includes("README.md"))
+    problems.push(
+      "_config.yml: README.md must be excluded; it is GitHub's readme, not the site's home",
+    );
+  const home = join(site, "index.md");
+  if (!existsSync(home))
+    problems.push("index.md is missing: it is the site's home page");
+  else if (!/href="docs\/"/.test(readFileSync(home, "utf8")))
+    problems.push("index.md: does not link to the docs library at docs/");
+  if (!existsSync(join(docs, "index.md")))
+    problems.push(
+      "docs/index.md is missing: it is the docs library's index page",
+    );
 
   for (const p of config.plugins ?? [])
     if (!PAGES_PLUGINS.has(p))
@@ -244,16 +300,22 @@ export function checkPagesSite(repo: string): string[] {
       "_config.yml: the site must use its own layouts, not a theme",
     );
   for (const f of ["Gemfile", "Gemfile.lock"])
-    if (existsSync(join(docs, f)))
-      problems.push(`docs/${f}: GitHub Pages uses its own gems; remove it`);
+    for (const [d, label] of [
+      [site, ""],
+      [docs, "docs/"],
+    ] as const)
+      if (existsSync(join(d, f)))
+        problems.push(
+          `${label}${f}: GitHub Pages uses its own gems; remove it`,
+        );
   const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
   if (config.fleet_version !== pkg.version)
     problems.push(
       `_config.yml: fleet_version ${config.fleet_version} is not package.json's ${pkg.version}`,
     );
   // The home and About pages name the version in plain text (Markdown pages hold no Liquid).
-  for (const page of ["index.md", "about.md"]) {
-    const f = join(docs, page);
+  for (const page of ["index.md", "about.md", "docs/index.md"]) {
+    const f = join(site, page);
     if (
       existsSync(f) &&
       !readFileSync(f, "utf8").includes(`FleetCommand **${pkg.version}**`)
@@ -271,13 +333,13 @@ export function checkPagesSite(repo: string): string[] {
   }
 
   const layouts = new Set(
-    existsSync(join(docs, "_layouts"))
-      ? readdirSync(join(docs, "_layouts")).map((f) => f.replace(/\.html$/, ""))
+    existsSync(join(site, "_layouts"))
+      ? readdirSync(join(site, "_layouts")).map((f) => f.replace(/\.html$/, ""))
       : [],
   );
   const includes = new Set(
-    existsSync(join(docs, "_includes"))
-      ? readdirSync(join(docs, "_includes"))
+    existsSync(join(site, "_includes"))
+      ? readdirSync(join(site, "_includes"))
       : [],
   );
   const defaults = (config.defaults ?? []) as {
@@ -291,13 +353,13 @@ export function checkPagesSite(repo: string): string[] {
       );
   }
 
-  const all = walk(docs);
+  const all = siteFiles(site, config);
   for (const rel of all) {
     if (!/\.(md|html|yml)$/.test(rel)) continue;
     const inTheme = /^_(layouts|includes)\//.test(rel);
     if (!inTheme && isExcluded(rel, config.exclude ?? [])) continue;
     if (rel.endsWith(".yml")) continue;
-    const text = readFileSync(join(docs, rel), "utf8");
+    const text = readFileSync(join(site, rel), "utf8");
     const fm = frontMatter(text);
     if (fm.error) problems.push(`${rel}: ${fm.error}`);
     const layout = fm.data?.layout;
@@ -310,13 +372,13 @@ export function checkPagesSite(repo: string): string[] {
     problems.push(...checkLiquid(rel, fm.body, includes));
   }
 
-  const nav = existsSync(join(docs, "_data", "nav.yml"))
+  const nav = existsSync(join(site, "_data", "nav.yml"))
     ? (Bun.YAML.parse(
-        readFileSync(join(docs, "_data", "nav.yml"), "utf8"),
+        readFileSync(join(site, "_data", "nav.yml"), "utf8"),
       ) as NavGroup[])
     : [];
-  if (nav.length === 0) problems.push("docs/_data/nav.yml has no groups");
-  const urls = siteUrls(docs, config);
+  if (nav.length === 0) problems.push("_data/nav.yml has no groups");
+  const urls = siteUrls(site, config);
   for (const g of nav)
     for (const l of g.links ?? []) {
       if (/^[a-z]+:/i.test(l.url)) continue;
@@ -329,7 +391,7 @@ export function checkPagesSite(repo: string): string[] {
   // Links the theme's own pages write with relative_url.
   for (const rel of all) {
     if (!/\.(md|html)$/.test(rel)) continue;
-    const text = readFileSync(join(docs, rel), "utf8");
+    const text = readFileSync(join(site, rel), "utf8");
     for (const m of text.matchAll(
       /\{\{\s*'([^']+)'\s*\|\s*relative_url\s*\}\}/g,
     )) {
@@ -339,7 +401,7 @@ export function checkPagesSite(repo: string): string[] {
     }
   }
 
-  const creator = join(docs, "creator.md");
+  const creator = join(site, "creator.md");
   if (existsSync(creator)) {
     const text = readFileSync(creator, "utf8");
     const fm = frontMatter(text);
@@ -351,7 +413,7 @@ export function checkPagesSite(repo: string): string[] {
       problems.push("creator.md: holds an email address");
     if (/\(?\b\d{3}\)?[ .-]\d{3}[ .-]\d{4}\b/.test(fm.body))
       problems.push("creator.md: holds a phone number");
-  } else problems.push("docs/creator.md is missing");
+  } else problems.push("creator.md is missing");
 
   const glossary = join(repo, "GLOSSARY.md");
   const copy = join(docs, "glossary.md");
@@ -420,10 +482,10 @@ if (import.meta.main) {
   const problems = checkPagesSite(repo);
   for (const p of problems) console.error(`PROBLEM: ${p}`);
   const config = Bun.YAML.parse(
-    readFileSync(join(repo, "docs", "_config.yml"), "utf8"),
+    readFileSync(join(repo, "_config.yml"), "utf8"),
   ) as Config;
   console.log(
-    `pages site: ${siteUrls(join(repo, "docs"), config).size} files and pages, ${problems.length} problem(s)`,
+    `pages site: ${siteUrls(repo, config).size} files and pages, ${problems.length} problem(s)`,
   );
   process.exit(problems.length ? 1 : 0);
 }
