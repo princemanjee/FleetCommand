@@ -32,6 +32,11 @@ import {
   uiPackageRoot,
 } from "./install.ts";
 import {
+  type CodeSignature,
+  FLEETCTL_IDENTIFIER,
+  readSignature,
+} from "./mac-signing.ts";
+import {
   type FileProbe,
   fsIsFile,
   joinPath,
@@ -199,6 +204,31 @@ export interface UpgradeOptions
   windowsPath?: WindowsPath;
   /** How the placed program's version is read; tests pass a stand-in. */
   version?: (program: string) => string | undefined;
+  /** How a Mac program's code signature is read; tests pass a stand-in. */
+  signature?: (program: string) => CodeSignature | undefined;
+}
+
+/** True when a Mac program carries the stable fleetctl signature (not ad hoc). */
+function stablySigned(sig: CodeSignature | undefined): boolean {
+  return (
+    sig !== undefined && !sig.adhoc && sig.identifier === FLEETCTL_IDENTIFIER
+  );
+}
+
+/**
+ * Why the Mac fleetctl at `target` stays as it is, or null to place the build. An ad-hoc (or
+ * unsigned) build never replaces a fleetctl signed as local.fleetcommand.fleetctl: the
+ * keychain's "Always Allow" belongs to that signature, and the ad-hoc one would ask for the
+ * login password again.
+ */
+export function keepSignedFleetctl(
+  running: string,
+  target: string,
+  readSig: (program: string) => CodeSignature | undefined,
+): string | null {
+  const built = readSig(running);
+  if (stablySigned(built) || !stablySigned(readSig(target))) return null;
+  return `fleetctl: kept ${target}: it is signed as ${FLEETCTL_IDENTIFIER} and this build is ${built === undefined ? "unsigned" : `ad hoc (Identifier=${built.identifier ?? "?"})`}, so placing it would make the keychain ask for your password again; sign the build and upgrade again`;
 }
 
 /** The Windows user and machine path, read and added to as Windows stores them. */
@@ -445,6 +475,17 @@ export function runUpgradeCommand(
     ) {
       opts.out(`fleetctl: ${target} is already this build`);
       continue;
+    }
+    if (platform === "darwin" && existsSync(target)) {
+      const kept = keepSignedFleetctl(
+        running,
+        target,
+        opts.signature ?? ((p: string) => readSignature(p)),
+      );
+      if (kept !== null) {
+        opts.err(kept);
+        continue;
+      }
     }
     try {
       const { old } = placeProgram(running, target, platform);
