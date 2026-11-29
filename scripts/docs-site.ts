@@ -192,7 +192,11 @@ export function linksOutOfManuals(
       if (path.startsWith("/")) return m;
       const t = where(path);
       if (!leaves(t)) return m;
-      const to = repoUrl ? `${repoUrl}/blob/main/${t}` : `../${path}`;
+      // A page under docs/ is served as the .html Jekyll builds from it (P8.SS1.SH1.T76).
+      const page = path
+        .replace(/(^|\/)README\.md$/, "$1index.html")
+        .replace(/\.md$/, ".html");
+      const to = repoUrl ? `${repoUrl}/blob/main/${t}` : `../${page}`;
       return `${pre}${to}${hash ?? ""}"`;
     },
   );
