@@ -243,7 +243,7 @@ For each component, the upstream location, verified license (by SPDX identifier)
 - License: MIT
 - Copyright: (c) 2014 - 2022 Knut Sveidqvist
 - Files Carried:
-  - docs/manuals/site/assets/mermaid.min.js. `bun run docs:site` copies it from `node_modules/mermaid/dist/mermaid.min.js` into the built manuals site, which is committed so GitHub Pages serves it; diagrams draw offline and on the docs site.
+  - `docs/manuals/site/assets/mermaid.min.js` (version 11.4.1, unmodified). `bun run docs:site` copies it from `node_modules/mermaid/dist/` into the manuals site, which is committed so GitHub Pages can serve it from `docs/`, and diagrams draw offline.
 
 ### Other Evaluated Mods
 

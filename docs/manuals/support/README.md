@@ -30,6 +30,10 @@ Steps for one system sit under **On a Mac** or **On Windows (PC)**. Everything e
 - [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - [Build mismatch between machines](#build-mismatch-between-machines)
 - [Tests touched the real fleet home](#tests-touched-the-real-fleet-home)
+- [A merge was refused](#a-merge-was-refused)
+- [Dispatch refused: provider_route](#dispatch-refused-provider_route)
+- [A report warns that the push failed](#a-report-warns-that-the-push-failed)
+- [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
 - [Logs and where to look](#logs-and-where-to-look)
 - [fleetctl doctor](#fleetctl-doctor)
 - [fleetctl recover](#fleetctl-recover)
@@ -384,7 +388,13 @@ The part in brackets is the build's commit and date. Two builds of the same rele
 
 **What to do:**
 
-1. On each machine, update the source checkout and upgrade:
+1. From one machine, bring both into line in one command (it fetches, fast-forwards `main` on both and origin, and upgrades both):
+
+   ```sh
+   fleetctl sync
+   ```
+
+   Or on each machine by hand, update the source checkout and upgrade:
 
    ```sh
    git pull
@@ -395,6 +405,8 @@ The part in brackets is the build's commit and date. Two builds of the same rele
 3. Check both machines pass: `bun run verify:sectors` prints `windows: pass|fail` and `macos: pass|fail`.
 
 ## Tests touched the real fleet home
+
+A test that opens a real FleetView window runs only with `FLEET_UI_TESTS=1` (since 2026-11-28). If a window opened during `bun run check`, a merge check or an agent's run, that build is older; upgrade it.
 
 **What happened (2026-11-27):** an agent's `bun test` run deleted the real fleet home. The tests removed every `FLEET_HOME` they had been handed, and that run had inherited the real one.
 
@@ -427,6 +439,58 @@ Scratch repositories are made through one helper that refuses a folder inside an
 ### On Windows (PC)
 
 **Past cause (2026-11-28):** on the PC the fixed fleet root `W:\Code\Github` was used even for a test's own throwaway home, so tests read the PC's real fleet home. It is now used for the real home only.
+
+## A merge was refused
+
+**What you see:** `fleetctl ship merge <task>` or `fleetctl berth merge <task>` exits non-zero and says `nothing was merged`.
+
+**Why:** the merge guard checks every branch before it moves anything. The ledger gets a `ship.merge-refused` record with the reason.
+
+| The message names | Meaning | What to do |
+| --- | --- | --- |
+| A `biome.json`, `biome.jsonc`, `tsconfig.json` or `package.json` (scripts) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
+| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. |
+| A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
+
+The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.
+
+**Skipping it.** Only on the owner's explicit word: `fleetctl ship merge <task> --skip-check "<the owner's words>"`. The words are printed as a warning and kept on the merge record.
+
+### On a Mac
+
+- The check runs through Bun's shell, one `&&` step at a time, the same as in zsh.
+
+### On Windows (PC)
+
+- The check runs the same way in PowerShell. A check that passed in the isolated copy but fails on the merged tree usually means the target branch moved; merge it into the task branch and check again.
+
+## Dispatch refused: provider_route
+
+**What you see:** `fleetctl dispatch` or `fleetctl agent launch` exits 1 with an error of kind `provider_route`, for example for `--class codex --local-server ...`.
+
+**Why:** the owner's provider routes are enforced: oMLX only through OpenCode, Antigravity through its login, Perplexity in Chrome, never an API key. Nothing was made.
+
+**What to do:** use `--local --class opencode` (or `--local` alone) for oMLX. A charter whose `[routes]` gives `omlx`, `antigravity` or `perplexity` any value other than `"opencode"`, `"login"` or `"chrome"` fails `fleetctl charter check`; correct it.
+
+## A report warns that the push failed
+
+**What you see:** `fleetctl report ...` prints `fleetctl report: warning:` about a push.
+
+**Why:** every report pushes the isolated copy's `fleet/cmd/<task>` branch to `origin`. The push never prompts and gives up after 60 seconds. The report itself still landed.
+
+**What to do:** nothing is lost; the commits are still on the branch, and the watcher tries every 5 minutes. If it keeps failing, check that `git push origin fleet/cmd/<task>` works from the main checkout (credentials, network).
+
+## Assimilations, Bugs and Dollars wasted
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| A banner names a machine whose `fleetctl` "has no `assimilation` command yet" (or no `bug` command) | That machine runs an older build | Bring both machines into line: `fleetctl sync`, or `git pull` and `bun run upgrade` there |
+| A Species tab says **Paused** | Its Scan's model declined or failed; the reason is in the model's words | Pick **Continue without it**, **Retry on another model** or **Drop the Species** (`fleetctl assimilation scan-choice`) |
+| The Assimilations list shows a "Sample data" banner | The sample set is on | Click **Show the real ones** |
+| An Assimilation stays at **Awaiting build** | The build waits for you | Press **Build** (`fleetctl assimilation build <id>`) |
+| A bug stays **Open** | Its fix Task has not started | Look at the Task in the Bugs Ship; the bug follows its Task's status |
+| Dollars wasted says there is no failure log | The fleet setting `failure_log` is unset on a machine with no default (the Mac) | Set `failure_log` in the fleet home's `settings.json` |
+| A decided row came back, or the same decision appeared twice | Fixed on 2026-11-28: a decision now covers its own task's row, and deciding again answers the open one | Upgrade (`bun run upgrade`) |
 
 ## Logs and where to look
 
@@ -497,6 +561,8 @@ REA MCP server: answers
 | `invalid charter .fleet/ops.toml: <problem>` | The charter does not parse | Restores it from the mirror |
 | `missing ledger .fleet/ledger/events.jsonl (...)` | The ledger is gone but the mirror has records | Copies the mirror back, byte for byte |
 | `unsupported git version <v>` | Git is older than 2.20 | Nothing; upgrade git |
+| `unset core.hooksPath (.githooks/pre-commit never runs)` | The repo has `.githooks/` but git does not use it, so the secrets check never runs on commit | Sets `core.hooksPath` to `.githooks` |
+| `core.hooksPath is "<x>" (not .githooks; ...)` | Git points at another hooks folder | Sets it to `.githooks` |
 
 Typical use after a `git clean -fdx` or a bad edit:
 
@@ -549,22 +615,29 @@ flowchart TD
 - **Allow external CLAUDE.md file imports** — [The agent program is asking a person](#the-agent-program-is-asking-a-person)
 - **Antigravity** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked), [The agent program is asking a person](#the-agent-program-is-asking-a-person)
 - **approve / reject** — [An approval request waits for you](#an-approval-request-waits-for-you)
+- **Assimilation** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
 - **blank page** — [Blank or empty screens](#blank-or-empty-screens), [Past blank-screen faults](#past-blank-screen-faults)
 - **blocked** — [Read the agent's state](#read-the-agents-state), [The agent program is asking a person](#the-agent-program-is-asking-a-person)
+- **bug** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
 - **bridge log** — [Logs and where to look](#logs-and-where-to-look)
 - **build mismatch** — [Build mismatch between machines](#build-mismatch-between-machines)
 - **cmd.exe** — [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - **core_not_running** — [Four first checks](#four-first-checks), [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
+- **decided row came back** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
+- **Dollars wasted** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
 - **Documents folder** — [macOS will not let FleetView read Documents](#macos-will-not-let-fleetview-read-documents)
 - **doctor** — [fleetctl doctor](#fleetctl-doctor)
 - **events.jsonl (ledger)** — [Logs and where to look](#logs-and-where-to-look)
 - **Files and Folders (Privacy)** — [macOS will not let FleetView read Documents](#macos-will-not-let-fleetview-read-documents)
 - **First Mate** — [The First Mate gets no wakes](#the-first-mate-gets-no-wakes), [The First Mate is not shown in the Herdr window](#the-first-mate-is-not-shown-in-the-herdr-window)
 - **fleet ls** — [Build mismatch between machines](#build-mismatch-between-machines), [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
+- **FLEET_UI_TESTS** — [Tests touched the real fleet home](#tests-touched-the-real-fleet-home)
 - **FLEET_HOME** — [Tests touched the real fleet home](#tests-touched-the-real-fleet-home)
 - **folder-trust prompt** — [The agent program is asking a person](#the-agent-program-is-asking-a-person)
+- **failure_log** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
 - **Gemini CLI** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **hc read** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed), [Logs and where to look](#logs-and-where-to-look)
+- **hooksPath** — [fleetctl doctor](#fleetctl-doctor)
 - **herdr-app feedback** — [Logs and where to look](#logs-and-where-to-look)
 - **herdr-app check** — [Blank or empty screens](#blank-or-empty-screens)
 - **herdr-app status** — [Four first checks](#four-first-checks)
@@ -572,23 +645,31 @@ flowchart TD
 - **inbox send** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **incompatible** — [Build mismatch between machines](#build-mismatch-between-machines)
 - **logs** — [Logs and where to look](#logs-and-where-to-look)
+- **merge refused / merge guard** — [A merge was refused](#a-merge-was-refused)
+- **.fleet/merge-check** — [A merge was refused](#a-merge-was-refused)
 - **Mailbox** — [An approval request waits for you](#an-approval-request-waits-for-you)
 - **No project** — [Every page of the other machine says "No project"](#every-page-of-the-other-machine-says-no-project)
 - **not inside a git repository** — [macOS will not let FleetView read Documents](#macos-will-not-let-fleetview-read-documents)
 - **orphan berths** — [fleetctl doctor](#fleetctl-doctor)
 - **permission (blocked kind)** — [The agent program is asking a person](#the-agent-program-is-asking-a-person)
+- **provider_route** — [Dispatch refused: provider_route](#dispatch-refused-provider_route)
+- **push failed (report warning)** — [A report warns that the push failed](#a-report-warns-that-the-push-failed)
 - **preload (tests)** — [Tests touched the real fleet home](#tests-touched-the-real-fleet-home)
 - **recover** — [fleetctl recover](#fleetctl-recover), [The agent stopped responding](#the-agent-stopped-responding)
 - **Remote Login** — [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - **reset-restarts** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **server_stop** — [The agent stopped responding](#the-agent-stopped-responding)
+- **Scan paused** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
+- **ship.merge-refused** — [A merge was refused](#a-merge-was-refused)
 - **ship.dispatch_failed** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **ssh exit code 255** — [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - **sshd / administrators_authorized_keys** — [Cannot reach the other machine over ssh](#cannot-reach-the-other-machine-over-ssh)
 - **stale screen (10 minutes)** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
+- **skip-check** — [A merge was refused](#a-merge-was-refused)
 - **status_mismatch** — [The First Mate gets no wakes](#the-first-mate-gets-no-wakes)
 - **still blocked after 60000 ms** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **stopped responding** — [The agent stopped responding](#the-agent-stopped-responding), [fleetctl recover](#fleetctl-recover)
+- **sync** — [Build mismatch between machines](#build-mismatch-between-machines)
 - **teardown --force** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **Updating…** — [A page shows "Updating…" after an upgrade](#a-page-shows-updating-after-an-upgrade)
 - **verify:sectors** — [Build mismatch between machines](#build-mismatch-between-machines)

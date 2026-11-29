@@ -20,7 +20,7 @@
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
 <h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html" class="here">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
-<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#1-the-parts-at-a-glance">1. The parts at a glance</a></li><li><a href="#2-herdr-core">2. herdr-core</a><ul><li><a href="#how-fleetctl-talks-to-herdr-core">How fleetctl talks to herdr-core</a></li><li><a href="#terminals-and-labels">Terminals and labels</a></li><li><a href="#event-subscription">Event subscription</a></li></ul></li><li><a href="#3-herdr-app-and-the-fleetview-mod">3. herdr-app and the FleetView mod</a><ul><li><a href="#how-the-mod-is-built">How the mod is built</a></li><li><a href="#where-the-screens-get-their-data">Where the screens get their data</a></li><li><a href="#installing-the-mod">Installing the mod</a></li></ul></li><li><a href="#4-fleetctl">4. fleetctl</a></li><li><a href="#5-the-fleet-home">5. The fleet home</a></li><li><a href="#6-a-spacedocks-fleet-folder">6. A spacedock's .fleet/ folder</a></li><li><a href="#7-the-event-ledger">7. The event ledger</a></li><li><a href="#8-the-plan-store">8. The plan store</a></li><li><a href="#9-berths">9. Berths</a></li><li><a href="#10-dispatch-how-a-commander-starts">10. Dispatch: how a Commander starts</a></li><li><a href="#11-the-watcher">11. The watcher</a></li><li><a href="#12-the-chain-of-command-d18">12. The chain of command (D18)</a></li><li><a href="#13-two-machines-over-ssh">13. Two machines over ssh</a></li><li><a href="#14-on-a-mac">14. On a Mac</a></li><li><a href="#15-on-windows-pc">15. On Windows (PC)</a><ul><li><a href="#paths-on-the-pc">Paths on the PC</a></li><li><a href="#the-secret-store-on-the-pc">The secret store on the PC</a></li><li><a href="#processes-on-the-pc">Processes on the PC</a></li><li><a href="#codex-on-the-pc">Codex on the PC</a></li><li><a href="#reaching-the-mac-from-the-pc">Reaching the Mac from the PC</a></li></ul></li><li><a href="#index">Index</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#1-the-parts-at-a-glance">1. The parts at a glance</a></li><li><a href="#2-herdr-core">2. herdr-core</a><ul><li><a href="#how-fleetctl-talks-to-herdr-core">How fleetctl talks to herdr-core</a></li><li><a href="#terminals-and-labels">Terminals and labels</a></li><li><a href="#event-subscription">Event subscription</a></li></ul></li><li><a href="#3-herdr-app-and-the-fleetview-mod">3. herdr-app and the FleetView mod</a><ul><li><a href="#how-the-mod-is-built">How the mod is built</a></li><li><a href="#where-the-screens-get-their-data">Where the screens get their data</a></li><li><a href="#installing-the-mod">Installing the mod</a></li></ul></li><li><a href="#4-fleetctl">4. fleetctl</a></li><li><a href="#5-the-fleet-home">5. The fleet home</a></li><li><a href="#6-a-spacedocks-fleet-folder">6. A spacedock's .fleet/ folder</a></li><li><a href="#7-the-event-ledger">7. The event ledger</a></li><li><a href="#8-the-plan-store">8. The plan store</a></li><li><a href="#9-berths">9. Berths</a></li><li><a href="#10-dispatch-how-a-commander-starts">10. Dispatch: how a Commander starts</a></li><li><a href="#11-the-watcher">11. The watcher</a></li><li><a href="#12-the-chain-of-command-d18">12. The chain of command (D18)</a></li><li><a href="#13-two-machines-over-ssh">13. Two machines over ssh</a></li><li><a href="#14-on-a-mac">14. On a Mac</a></li><li><a href="#15-on-windows-pc">15. On Windows (PC)</a><ul><li><a href="#paths-on-the-pc">Paths on the PC</a></li><li><a href="#the-secret-store-on-the-pc">The secret store on the PC</a></li><li><a href="#processes-on-the-pc">Processes on the PC</a></li><li><a href="#codex-on-the-pc">Codex on the PC</a></li><li><a href="#reaching-the-mac-from-the-pc">Reaching the Mac from the PC</a></li></ul></li><li><a href="#16-assimilations-bugs-and-the-failure-log">16. Assimilations, Bugs and the failure log</a><ul><li><a href="#assimilations">Assimilations</a></li><li><a href="#bugs">Bugs</a></li><li><a href="#the-failure-log">The failure log</a></li><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#index">Index</a></li></ul>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>
@@ -29,11 +29,11 @@
 <p>This manual explains how FleetCommand is built: its parts, where each part keeps its data, and how the parts talk to each other.
 It is for people who run FleetCommand and want to know what happens under the screens.
 To change the code, read the <a href="../development/index.html">Development Manual</a>.</p>
-<p>Words such as Commander, Berth and Ship are defined in <a href="../../../GLOSSARY.md"><code>GLOSSARY.md</code></a>.
-The owner's recorded choices (D1 to D18) are in <a href="../../decisions.md"><code>docs/decisions.md</code></a>.</p>
+<p>Words such as Commander, Berth and Ship are defined in <span class="soon"><code>GLOSSARY.md</code> <small>(GLOSSARY.md in the repository)</small></span>.
+The owner's recorded choices (D1 to D18) are in <a href="../../../decisions.md"><code>docs/decisions.md</code></a>.</p>
 <p>This manual gathers the architecture parts of two older documents, which stay in place:
-<a href="../../development.md"><code>docs/development.md</code></a> has the full detail of every command and check, and
-<a href="../../operator-guide.md"><code>docs/operator-guide.md</code></a> walks through install and daily use.
+<a href="../../../development.md"><code>docs/development.md</code></a> has the full detail of every command and check, and
+<a href="../../../operator-guide.md"><code>docs/operator-guide.md</code></a> walks through install and daily use.
 Where the operator guide's fleet home table differs from section 5 here, section 5 is current (the fleet home moved under the fleet root in task P8.SS1.SH1.T43).</p>
 <h2 id="contents"><a href="#contents">Contents</a></h2>
 <ol>
@@ -52,6 +52,7 @@ Where the operator guide's fleet home table differs from section 5 here, section
 <li><a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
 <li><a href="#14-on-a-mac">On a Mac</a></li>
 <li><a href="#15-on-windows-pc">On Windows (PC)</a></li>
+<li><a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
 <li><a href="#index">Index</a></li>
 </ol>
 <h2 id="1-the-parts-at-a-glance"><a href="#1-the-parts-at-a-glance">1. The parts at a glance</a></h2>
@@ -279,6 +280,8 @@ Running it twice changes nothing.</p>
 <tr><td><code>.fleet/ledger/events.jsonl</code></td><td>The event ledger</td></tr>
 <tr><td><code>.fleet/ledger/plan.json</code></td><td>The plan store</td></tr>
 <tr><td><code>.fleet/ledger/inbox/&lt;task&gt;/</code></td><td>Messages to one agent</td></tr>
+<tr><td><code>.fleet/ledger/bugs.json</code></td><td>The project's bugs (<code>fleetctl bug</code>), each linked to its fix Task</td></tr>
+<tr><td><code>.fleet/merge-check/&lt;task&gt;/</code></td><td>A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards</td></tr>
 <tr><td><code>.fleet/spacedock/cmd-&lt;task&gt;/</code></td><td>Berths (git worktrees)</td></tr>
 <tr><td><code>.fleet/ships/</code></td><td>Each Ship's bridge log, <code>sprint-&lt;id&gt;.toml</code></td></tr>
 <tr><td><code>.fleet/palace/</code></td><td>Only a pointer to Memory Alpha</td></tr>
@@ -286,6 +289,18 @@ Running it twice changes nothing.</p>
 </tbody>
 </table>
 <p><code>fleetctl charter check</code> checks the charter. Unknown keys are errors.</p>
+<p>Charter keys added on 2026-11-28:</p>
+<table>
+<thead>
+<tr><th>Key</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>[owner_orders] orders</code></td><td>The owner's standing orders, one line each. <code>fleetctl hq</code> writes them as the last section of the First Mate's <code>AGENTS.md</code>; a charter that fails the check stops <code>fleetctl hq</code>.</td></tr>
+<tr><td><code>[routes] omlx</code>, <code>antigravity</code>, <code>perplexity</code></td><td>May restate the owner's fixed provider routes: <code>&quot;opencode&quot;</code>, <code>&quot;login&quot;</code>, <code>&quot;chrome&quot;</code>. Any other value is a charter error.</td></tr>
+<tr><td><code>[verify] check</code></td><td>Also the check the merge guard runs on the merged tree, when set.</td></tr>
+<tr><td><code>[merge] policy</code></td><td><code>fast-forward</code>, <code>merge-commit</code>, <code>squash</code> or <code>pull-request</code> (refused by <code>ship merge</code> and <code>berth merge</code>).</td></tr>
+</tbody>
+</table>
 <h2 id="7-the-event-ledger"><a href="#7-the-event-ledger">7. The event ledger</a></h2>
 <p>The ledger is the record of what happened. It is one line of JSON per event in <code>.fleet/ledger/events.jsonl</code>.
 Code: <code>src/ledger.ts</code>.</p>
@@ -366,6 +381,18 @@ Code: <code>src/berth.ts</code>. Commands: <code>fleetctl berth get|return|ls|di
   br --&gt;|berth return| free[free berth, kept for reuse]
 </pre>
 <p>Merging needs the owner's acceptance first. <code>fleetctl ship merge &lt;task&gt;</code> and <code>fleetctl berth merge &lt;task&gt;</code> follow the charter's <code>merge.policy</code>.</p>
+<p>Both run the <strong>merge guard</strong> first (<code>src/merge-guard.ts</code>):</p>
+<pre class="mermaid">flowchart LR
+  a[accepted task] --&gt; b{changes biome.json, tsconfig.json&lt;br/&gt;or package.json scripts&lt;br/&gt;not named by the Task?}
+  b -- yes --&gt; no[refused: nothing was merged]
+  b -- no --&gt; c[build the merge commit in the object database]
+  c --&gt; d[check out that commit in .fleet/merge-check/task]
+  d --&gt; e{verify.check, else the check script, passes?}
+  e -- no --&gt; no
+  e -- yes --&gt; f[move the branch by merge.policy]
+</pre>
+<p>A refusal writes <code>ship.merge-refused</code> with the reason. <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code> skips both checks, only on the owner's explicit word, and stores the words as <code>skip_check</code> on the <code>ship.merge</code> record.</p>
+<p><strong>Never lose work.</strong> Every <code>fleetctl report</code> from a berth pushes its <code>fleet/cmd/&lt;task&gt;</code> branch to <code>origin</code> (quiet, never prompts, 60-second limit; a failure is a warning, the report still lands). The brief tells every Commander to commit at each working step.</p>
 <h2 id="10-dispatch-how-a-commander-starts"><a href="#10-dispatch-how-a-commander-starts">10. Dispatch: how a Commander starts</a></h2>
 <p><code>fleetctl dispatch &lt;task&gt;</code> puts an agent on a Task in one command. Code: <code>src/dispatch.ts</code>.</p>
 <pre class="mermaid">flowchart TD
@@ -382,14 +409,16 @@ Code: <code>src/berth.ts</code>. Commands: <code>fleetctl berth get|return|ls|di
 </pre>
 <p>A Ship Class is a harness, such as <code>claude-code</code>, <code>codex</code>, <code>antigravity</code> or <code>gemini</code>.
 Each class is one plain data entry in <code>SHIP_CLASSES</code> in <code>src/adapters.ts</code>.</p>
+<p><strong>Provider routes are enforced, not remembered</strong> (<code>src/provider-routes.ts</code>). oMLX runs only through OpenCode, at its OpenAI-style API <code>http://127.0.0.1:8000/v1</code> with no real key; Antigravity uses its existing login; Perplexity runs in Chrome; no route offers an API key. <code>fleetctl dispatch</code> and <code>fleetctl agent launch</code> refuse any class other than <code>opencode</code> with a local flag (<code>--local</code>, <code>--local-server</code>, ...) before anything is made, with the error kind <code>provider_route</code>. <code>--local</code> alone picks OpenCode.</p>
 <h2 id="11-the-watcher"><a href="#11-the-watcher">11. The watcher</a></h2>
 <p>The watcher is one background process per machine. Code: <code>src/watcher.ts</code>.
 Its state is in <code>&lt;fleet home&gt;/watcher/</code>.</p>
-<p>It does three jobs.</p>
+<p>It does four jobs.</p>
 <ol>
 <li>It reads every registered spacedock's ledger every 500 ms, from a saved position.</li>
 <li>It subscribes to herdr-core events and saves them.</li>
 <li>It wakes the First Mate when a report needs action (<code>blocked</code>, <code>needs-decision</code>, <code>done</code>, <code>failed</code>), and runs health checks.</li>
+<li>Every 5 minutes it pushes each local <code>fleet/cmd/*</code> branch that differs from <code>origin</code>, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git's remote-tracking refs say what origin has.</li>
 </ol>
 <pre class="mermaid">flowchart LR
   subgraph inputs
@@ -484,6 +513,8 @@ FleetCommand keeps no machine list of its own. herdr-core's machines are the onl
 <li><code>fleetctl fleet ls</code> lists <code>local</code> and every machine whose own <code>fleetctl --version</code> answers. A machine with another version is shown as incompatible and is not commanded.</li>
 <li><code>fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> runs the command with that machine's own <code>fleetctl</code>. Add <code>--fleet-cwd &lt;path&gt;</code> when the command needs a folder there. The output and exit code come back unchanged.</li>
 <li><code>fleetctl exec --on &lt;machine&gt; -- &lt;program&gt;</code> runs any program there without a terminal.</li>
+<li><code>fleetctl wait [--sector all|&lt;name&gt;]</code> waits until a report, a Task's state or the count of unmerged branches changes on this machine or the others. Each machine's look comes from its own <code>fleetctl wait --snapshot</code> over <code>machine.exec</code>. It changes nothing; <code>--timeout</code> with no change exits 124.</li>
+<li><code>fleetctl sync [--on &lt;machine&gt;]</code> fetches the other machine's <code>main</code> over ssh (through the Sector's ssh config <code>Host</code>, batch mode) and origin's, fast-forwards this <code>main</code> to whichever holds the other two, pushes origin, fast-forwards the other machine, then runs <code>bun run upgrade</code> on both. It stops before changing anything when the three have moved apart.</li>
 </ol>
 <p><code>fleetctl topology</code> shows every fleet in one tree, each starting with its own First Mate.
 FleetView's left rail shows both fleets the same way: &quot;This fleet&quot; is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
@@ -539,8 +570,9 @@ The release build is <code>dist/fleetctl-windows-x64.exe</code>.</p>
 <li>A Ship Class that takes its brief as an argument is started through the program its npm shim runs, because a <code>.cmd</code> file cannot take an argument with a line break.</li>
 </ul>
 <h3 id="codex-on-the-pc"><a href="#codex-on-the-pc">Codex on the PC</a></h3>
+<p>Codex no longer runs on the local route: dispatch refuses <code>--class codex</code> with a local flag (see <a href="#10-dispatch-how-a-commander-starts">Dispatch</a>). These notes hold for the Codex local route as it was built, and for hosted Codex on the PC.</p>
 <ul>
-<li>The local route passes <code>-c windows.sandbox=&quot;unelevated&quot;</code> to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.</li>
+<li>The local route passed <code>-c windows.sandbox=&quot;unelevated&quot;</code> to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.</li>
 <li>Codex 0.172's unelevated sandbox still could not start any process on the PC (&quot;CreateProcessAsUserW failed: 5&quot;), and it asked a person to approve every command. So the route also passes <code>--dangerously-bypass-approvals-and-sandbox</code>. The berth, not Codex's sandbox, is the boundary.</li>
 <li>Codex showed a long first brief as &quot;[Pasted Content N chars]&quot; and left it unsent. When a first message starts no turn, the adapter sends one more Enter.</li>
 <li>The route passes <code>features.shell_snapshot=false</code>, so Codex does not write its environment into <code>shell_snapshots/</code>.</li>
@@ -549,6 +581,51 @@ The release build is <code>dist/fleetctl-windows-x64.exe</code>.</p>
 <p>herdr-core reaches the Mac by its <code>.local</code> network name. That name often fails to resolve from Windows, and ssh exits with code 255.
 So, for its tunnel, the local route uses the Mac's own host name when the PC's ssh config names a host for it.
 The ssh settings are in the <a href="../instructions/index.html">Instructions manual</a>.</p>
+<h2 id="16-assimilations-bugs-and-the-failure-log"><a href="#16-assimilations-bugs-and-the-failure-log">16. Assimilations, Bugs and the failure log</a></h2>
+<h3 id="assimilations"><a href="#assimilations">Assimilations</a></h3>
+<p>An Assimilation is held in the target project's plan as a Planet with three Ships (<code>src/assimilation.ts</code>, <code>src/assimilation-cli.ts</code>):</p>
+<pre class="mermaid">flowchart TD
+  P[Planet: the Assimilation] --&gt; S1[Ship 1: one Scan per Species]
+  P --&gt; S2[Ship 2: grilling, spec, tickets]
+  P --&gt; S3[Ship 3: the build]
+  S1 --&gt;|findings-species.md| S2
+  S2 --&gt;|tickets| S3
+  S3 -. waits for the owner's Build .-&gt; S3
+</pre>
+<ul>
+<li>A Scan is a REA Task (<code>--kind rea</code>) that studies one Species and writes <code>docs/assimilations/&lt;assimilation&gt;/findings-&lt;species&gt;.md</code>, changing nothing.</li>
+<li>Each grilling round is a held decision, answered with <code>fleetctl answer &lt;hold&gt; --words &quot;&lt;one numbered line per question&gt;&quot;</code>. The Decisions page and the Assimilation's Grilling tab show the same holds.</li>
+<li>A Scan the model declines or fails pauses only itself; <code>fleetctl assimilation scan-choice &lt;id&gt; &lt;species&gt; continue|retry|drop</code> decides it.</li>
+<li>FleetCommand adds no filter, warning or confirmation step anywhere on this path (ADR <code>docs/adr/0001-no-rails-on-rea-tasks.md</code>). The build Ship's branches go through the normal merge guard.</li>
+<li>FleetView's Assimilations view reads <code>fleetctl assimilation list|show --json</code> on each machine (<code>mods/fleet-view/assimilationmodel.js</code> holds the contract). On the Agent map's REA area each Assimilation is a Borg cube and each Species a Borg sphere.</li>
+</ul>
+<table>
+<thead>
+<tr><th>Command</th><th>What it does</th></tr>
+</thead>
+<tbody>
+<tr><td><code>fleetctl assimilation new --species &lt;path&gt;@&lt;sector&gt; [...] --understand &lt;text&gt; [--outcome &lt;text&gt;] (--project &lt;name&gt; | --new-project &lt;name&gt;)</code></td><td>Start one</td></tr>
+<tr><td><code>fleetctl assimilation list</code>, <code>show &lt;id&gt;</code></td><td>Read them (<code>--json</code> for the screens)</td></tr>
+<tr><td><code>fleetctl assimilation scan-choice &lt;id&gt; &lt;species&gt; continue|retry|drop [--model &lt;m&gt;]</code></td><td>Decide a paused Scan</td></tr>
+<tr><td><code>fleetctl assimilation build &lt;id&gt;</code>, <code>stop &lt;id&gt;</code></td><td>Start the build Ship, or stop</td></tr>
+</tbody>
+</table>
+<h3 id="bugs"><a href="#bugs">Bugs</a></h3>
+<p><code>fleetctl bug add</code> (<code>src/bugs.ts</code>) records a bug (<code>B1</code>, <code>B2</code>, ...) in <code>&lt;project&gt;/.fleet/ledger/bugs.json</code> and, in the same plan write, adds its fix Task (<code>Fix bug &lt;id&gt;: &lt;title&gt;</code>) to the project's standing Bugs Ship, under an epic and feature named Bugs made on first use. The severity sets the Task's priority (critical is urgent). A bug's state is read from its Task every time: open while it waits, fixing while worked or in review, closed once done. <code>fleetctl bug list|show</code> read them; the Bugs view runs them on each machine.</p>
+<h3 id="the-failure-log"><a href="#the-failure-log">The failure log</a></h3>
+<p><code>fleetctl waste</code> (<code>src/waste.ts</code>) sums every <code>Est. cost</code> line in the owner's failure log, outside code blocks, and lists each failure (a heading inside a <code># Part</code> of the log). The file is the fleet setting <code>failure_log</code>; unset, Windows uses <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code> and other systems have none. The Dashboard's Dollars wasted tile checks the file's size and time every 3 seconds (a file stat, no program start) and runs <code>fleetctl waste --json</code> again only when they change, else every 5 minutes.</p>
+<section class="platform" data-platform="mac">
+<h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
+<ul>
+<li>With no <code>failure_log</code> setting, <code>fleetctl waste</code> says <code>no failure log on this machine</code> and exits 0.</li>
+</ul>
+</section>
+<section class="platform" data-platform="pc">
+<h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
+<ul>
+<li>With no <code>failure_log</code> setting, the log is <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
+</ul>
+</section>
 <h2 id="index"><a href="#index">Index</a></h2>
 <ul>
 <li>acceptance: <a href="#8-the-plan-store">The plan store</a></li>
@@ -557,6 +634,8 @@ The ssh settings are in the <a href="../instructions/index.html">Instructions ma
 <li>berth: <a href="#9-berths">Berths</a></li>
 <li>Board tab: <a href="#where-the-screens-get-their-data">Where the screens get their data</a></li>
 <li>Codex on Windows: <a href="#codex-on-the-pc">Codex on the PC</a></li>
+<li>Assimilation: <a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
+<li>Bug: <a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
 <li>Credential Manager: <a href="#the-secret-store-on-the-pc">The secret store on the PC</a></li>
 <li>Captain: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
 <li>chain of command: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
@@ -565,6 +644,7 @@ The ssh settings are in the <a href="../instructions/index.html">Instructions ma
 <li>commission: <a href="#6-a-spacedocks-fleet-folder">A spacedock's <code>.fleet/</code> folder</a></li>
 <li>dispatch: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
 <li>event subscription: <a href="#event-subscription">Event subscription</a></li>
+<li>failure log, <code>fleetctl waste</code>: <a href="#16-assimilations-bugs-and-the-failure-log">Assimilations, Bugs and the failure log</a></li>
 <li>Fighter: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
 <li>First Mate: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
 <li>fleet home: <a href="#5-the-fleet-home">The fleet home</a></li>
@@ -579,11 +659,15 @@ The ssh settings are in the <a href="../instructions/index.html">Instructions ma
 <li>labels: <a href="#terminals-and-labels">Terminals and labels</a></li>
 <li>ledger: <a href="#7-the-event-ledger">The event ledger</a></li>
 <li>Mac paths: <a href="#14-on-a-mac">On a Mac</a></li>
+<li>merge guard: <a href="#9-berths">Berths</a></li>
 <li>merge policy: <a href="#9-berths">Berths</a></li>
+<li>never lose work: <a href="#9-berths">Berths</a>, <a href="#11-the-watcher">The watcher</a></li>
 <li>mirror: <a href="#5-the-fleet-home">The fleet home</a></li>
+<li>owner_orders: <a href="#6-a-spacedocks-fleet-folder">A spacedock's <code>.fleet/</code> folder</a></li>
 <li>Orchestrator: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
 <li>PC paths: <a href="#15-on-windows-pc">On Windows (PC)</a></li>
 <li><code>.local</code> name: <a href="#reaching-the-mac-from-the-pc">Reaching the Mac from the PC</a></li>
+<li>provider routes: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
 <li>plan store: <a href="#8-the-plan-store">The plan store</a></li>
 <li>report: <a href="#7-the-event-ledger">The event ledger</a></li>
 <li>safefs: <a href="#where-the-screens-get-their-data">Where the screens get their data</a></li>
@@ -592,9 +676,11 @@ The ssh settings are in the <a href="../instructions/index.html">Instructions ma
 <li>spacedock: <a href="#6-a-spacedocks-fleet-folder">A spacedock's <code>.fleet/</code> folder</a></li>
 <li>spacedocks.json: <a href="#5-the-fleet-home">The fleet home</a></li>
 <li>ssh: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+<li><code>fleetctl sync</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
 <li>status digest: <a href="#7-the-event-ledger">The event ledger</a></li>
 <li>topology: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
 <li>upgrade: <a href="#installing-the-mod">Installing the mod</a></li>
+<li><code>fleetctl wait</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
 <li>watcher: <a href="#11-the-watcher">The watcher</a></li>
 <li>worktree: <a href="#9-berths">Berths</a></li>
 </ul>
