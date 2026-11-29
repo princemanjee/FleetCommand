@@ -72,12 +72,12 @@
 <p>Both the owner and the First Mate follow a steady, low-noise daily loop. Status is always read from surfaced files and screens (<code>fleetctl status</code>, <code>.fleet/status.md</code>, Dashboard, and Ship's Log) rather than by poking into running agent Berths.</p>
 <h3 id="daily-loop-overview"><a href="#daily-loop-overview">Daily Loop Overview</a></h3>
 <pre class="mermaid">flowchart LR
-    Start[&quot;1. Start HQ and Watcher&quot;] --&gt; Check[&quot;2. Read Status and Bearings&quot;]
-    Check --&gt; Decide[&quot;3. Clear Owner Decisions&quot;]
-    Decide --&gt; Order[&quot;4. Intake and Dispatch via Chain&quot;]
-    Order --&gt; Supervise[&quot;5. Steer Blockers and Review Done&quot;]
-    Supervise --&gt; Land[&quot;6. Accept, Merge, and Tear Down&quot;]
-    Land --&gt; EndDay[&quot;7. Review Daily Report and Spend&quot;]
+    Start[&quot;Step 1: Start HQ and Watcher&quot;] --&gt; Check[&quot;Step 2: Read Status and Bearings&quot;]
+    Check --&gt; Decide[&quot;Step 3: Clear Owner Decisions&quot;]
+    Decide --&gt; Order[&quot;Step 4: Intake and Dispatch via Chain&quot;]
+    Order --&gt; Supervise[&quot;Step 5: Steer Blockers and Review Done&quot;]
+    Supervise --&gt; Land[&quot;Step 6: Accept, Merge, and Tear Down&quot;]
+    Land --&gt; EndDay[&quot;Step 7: Review Daily Report and Spend&quot;]
 </pre>
 <h3 id="owner-fleet-admiral-daily-loop"><a href="#owner-fleet-admiral-daily-loop">Owner (Fleet Admiral) Daily Loop</a></h3>
 <ol>
