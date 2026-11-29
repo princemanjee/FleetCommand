@@ -16,8 +16,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./herdr-mod-mock.ts";
 import {
+  addGrillingRound,
   addTickets,
+  allScansDone,
+  answerGrillingRound,
+  completeGrillingToBuild,
+  dispatchGrillWorker,
+  driveAssimilation,
   findingsPath,
+  finishGrilling,
   locate,
   nextModel,
   parseSpecies,
@@ -25,22 +32,36 @@ import {
   setGrillingRounds,
   specPath,
   speciesName,
+  syncGrillingHolds,
+  writeSpec,
 } from "../src/assimilation.ts";
 import {
   type AssimilationIo,
   runAssimilationCommand,
 } from "../src/assimilation-cli.ts";
-import { renderBrief } from "../src/brief.ts";
+import { isGrillTask, renderBrief } from "../src/brief.ts";
 import { parseCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
+import { answerHold } from "../src/hold.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { type PlanItem, readPlan } from "../src/plan-store.ts";
+import {
+  acceptItem,
+  type PlanItem,
+  readPlan,
+  stampStatus,
+  updatePlan,
+} from "../src/plan-store.ts";
 import { REPORT_KIND, report } from "../src/report.ts";
 
 setDefaultTimeout(60_000);
+const prevFleetHome = process.env.FLEET_HOME;
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-t63-")));
 process.env.FLEET_HOME = join(base, "home");
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+afterAll(() => {
+  if (prevFleetHome === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = prevFleetHome;
+  rmSync(base, { recursive: true, force: true });
+});
 
 const git = (cwd: string, ...a: string[]) => {
   const r = spawnSync("git", a, { cwd, encoding: "utf8" });
@@ -508,4 +529,305 @@ test("pickSector and nextModel", () => {
   expect(pickSector(null, [])).toBeNull();
   expect(nextModel(["sonnet"])).toBe("opus");
   expect(nextModel(["sonnet", "opus"])).toBe("sonnet");
+});
+
+test("grilling worker brief has all findings and grill-with-docs; done waits for spec.md", async () => {
+  const r = await run([
+    "new",
+    "--species",
+    "/bin/client@pc",
+    "--species",
+    "/bin/server@pc",
+    "--understand",
+    "How client and server communicate",
+    "--outcome",
+    "Build a compatible client",
+    "--project",
+    "notes-app",
+    "--json",
+  ]);
+  const id = r.json().id as string;
+  const a = locate(id).record;
+  const p = readPlan(repo) as any;
+  const grillTask = item(a.grillTask as string);
+  expect(isGrillTask(p, grillTask)).toBe(true);
+
+  const briefText = renderBrief({
+    kind: "build",
+    plan: p,
+    item: grillTask,
+    charter: parseCharter("schema_version = 1"),
+  });
+  expect(briefText).toContain("grill-with-docs");
+  expect(briefText).toContain(findingsPath(id, "client"));
+  expect(briefText).toContain(findingsPath(id, "server"));
+  expect(briefText).toContain("to-spec");
+  expect(briefText).toContain("to-tickets");
+  expect(briefText).toContain("First Mate");
+
+  const berth = join(repo, ".fleet", "spacedock", `cmd-${grillTask.id}`);
+  git(repo, "worktree", "add", "-q", "-b", `fleet/cmd/${grillTask.id}`, berth);
+  await expect(
+    report({ state: "done", line: "done grilling" }, { cwd: berth }),
+  ).rejects.toThrow("is a grilling Task: write the spec");
+
+  mkdirSync(join(berth, "docs", "assimilations", id), { recursive: true });
+  writeFileSync(join(berth, specPath(id)), "# spec\n");
+  const ok = await report(
+    { state: "done", line: "spec ready" },
+    { cwd: berth },
+  );
+  expect(ok.ready).toBe(grillTask.id);
+});
+
+test("when every Scan is done (or continued past), grilling worker is dispatched", async () => {
+  const dispatched: { task: string; root: string }[] = [];
+  const r = await run(
+    [
+      "new",
+      "--species",
+      "/bin/alpha@pc",
+      "--species",
+      "/bin/beta@pc",
+      "--understand",
+      "Alpha and Beta protocol",
+      "--outcome",
+      "Interoperable protocol",
+      "--project",
+      "notes-app",
+      "--json",
+    ],
+    {
+      dispatch: async (task, root) => {
+        dispatched.push({ task, root });
+        return { ok: true, message: "started" };
+      },
+    },
+  );
+  const id = r.json().id as string;
+  const a = locate(id).record;
+
+  // Mark first scan done by writing findings
+  mkdirSync(join(repo, "docs", "assimilations", id), { recursive: true });
+  writeFileSync(join(repo, findingsPath(id, "alpha")), "# alpha findings\n");
+
+  // Fail the second scan
+  await appendEvent(repo, {
+    kind: REPORT_KIND,
+    actor: `cmd-${a.species[1]?.task}`,
+    data: { state: "failed", line: "declined" },
+  });
+
+  expect(allScansDone(locate(id))).toBe(false);
+
+  // Continue past the failed scan
+  const cont = await run(["scan-choice", id, "beta", "continue"], {
+    dispatch: async (task, root) => {
+      dispatched.push({ task, root });
+      return { ok: true, message: "started" };
+    },
+  });
+  expect(cont.code).toBe(0);
+  expect(cont.out.join("\n")).toContain("every Scan is done; grilling worker");
+  expect(allScansDone(locate(id))).toBe(true);
+  expect(dispatched.some((d) => d.task === a.grillTask)).toBe(true);
+});
+
+test("grilling rounds pause as held decisions and can be answered via Accept all or Decisions page", async () => {
+  const r = await run([
+    "new",
+    "--species",
+    "/bin/auth@pc",
+    "--understand",
+    "Auth tokens",
+    "--outcome",
+    "Token service",
+    "--project",
+    "notes-app",
+    "--json",
+  ]);
+  const id = r.json().id as string;
+  const a = locate(id).record;
+
+  // Mark scan done
+  mkdirSync(join(repo, "docs", "assimilations", id), { recursive: true });
+  writeFileSync(join(repo, findingsPath(id, "auth")), "# auth\n");
+
+  // Add round 1
+  const round1 = await addGrillingRound(locate(id), [
+    {
+      q: "Which token algorithm?",
+      options: ["RS256", "EdDSA"],
+      recommended: "EdDSA",
+      answer: null,
+    },
+  ]);
+  expect(round1.round.n).toBe(1);
+  expect(round1.round.state).toBe("open");
+  expect(round1.holdItem.id).toBe(`${a.grillTask}.D1`);
+  expect(round1.holdItem.status).toBe("blocked");
+
+  let shown = (await run(["show", id, "--json"])).json();
+  expect(shown.stage).toBe("Grilling");
+  expect(shown.grilling.rounds[0].state).toBe("open");
+  expect(shown.grilling.rounds[0].questions[0].answer).toBeNull();
+
+  // Answer round 1 with Accept all
+  await answerGrillingRound(locate(id), 1, { acceptAll: true });
+  shown = (await run(["show", id, "--json"])).json();
+  expect(shown.grilling.rounds[0].state).toBe("answered");
+  expect(shown.grilling.rounds[0].questions[0].answer).toBe("EdDSA");
+  expect(item(round1.holdItem.id).status).toBe("done");
+
+  // Add round 2 with multiple questions
+  const round2 = await addGrillingRound(locate(id), [
+    {
+      q: "Expiry time?",
+      options: ["15m", "1h", "24h"],
+      recommended: "15m",
+      answer: null,
+    },
+    {
+      q: "Refresh token rotation?",
+      options: ["yes", "no"],
+      recommended: "yes",
+      answer: null,
+    },
+  ]);
+  expect(round2.round.n).toBe(2);
+
+  // Answer round 2 directly on Decisions page via answerHold
+  await answerHold(repo, {
+    id: round2.holdItem.id,
+    option: "Accept all recommended",
+    words: "Fleet Admiral accepted",
+  });
+
+  // show syncs the hold answer and fills recommended answers
+  shown = (await run(["show", id, "--json"])).json();
+  expect(shown.grilling.rounds[1].state).toBe("answered");
+  expect(shown.grilling.rounds[1].questions[0].answer).toBe("15m");
+  expect(shown.grilling.rounds[1].questions[1].answer).toBe("yes");
+
+  // Finish grilling
+  await finishGrilling(locate(id));
+  expect((await run(["show", id, "--json"])).json().stage).toBe("Spec");
+});
+
+test("complete flow: grilling to spec to tickets, First Mate merge, awaiting build, and release build", async () => {
+  const dispatched: { task: string; root: string }[] = [];
+  const r = await run(
+    [
+      "new",
+      "--species",
+      "/bin/engine@pc",
+      "--understand",
+      "Engine pipeline",
+      "--outcome",
+      "Engine overhaul",
+      "--project",
+      "notes-app",
+      "--json",
+    ],
+    {
+      dispatch: async (task, root) => {
+        dispatched.push({ task, root });
+        return { ok: true, message: "started" };
+      },
+    },
+  );
+  const id = r.json().id as string;
+  const a = locate(id).record;
+
+  // Complete scan
+  mkdirSync(join(repo, "docs", "assimilations", id), { recursive: true });
+  writeFileSync(join(repo, findingsPath(id, "engine")), "# engine\n");
+
+  // Round 1
+  await addGrillingRound(locate(id), [
+    {
+      q: "Async engine?",
+      options: ["yes", "no"],
+      recommended: "yes",
+      answer: null,
+    },
+  ]);
+  await answerGrillingRound(locate(id), 1, { acceptAll: true });
+
+  // Complete grilling to build
+  await completeGrillingToBuild(
+    locate(id),
+    {
+      spec: "# Engine Spec\nFully specified.",
+      tickets: [
+        {
+          title: "Core engine",
+          desc: "Build engine core",
+          after: [],
+          tryIt: ["Check engine init"],
+          only: "windows",
+        },
+        {
+          title: "Engine Mac adapter",
+          desc: "Build mac adapter",
+          after: [0],
+          tryIt: ["Run on mac"],
+          only: "mac",
+        },
+      ],
+      sectors: [
+        { name: "pc", os: "Windows", busy: 1 },
+        { name: "mac", os: "macOS", busy: 0 },
+      ],
+    },
+    {
+      mergeTask: async (_repo, task) => {
+        // Fake First Mate merge
+        return { outcome: "merged", task, branch: "main", head: "123" };
+      },
+    },
+  );
+
+  let shown = (await run(["show", id, "--json"])).json();
+  expect(shown.stage).toBe("Awaiting build");
+  expect(shown.spec).toBe(specPath(id));
+  expect(shown.tickets.length).toBe(2);
+  expect(shown.tickets[0].title).toBe("Core engine");
+  expect(shown.tickets[1].title).toBe("Engine Mac adapter");
+  expect(item(shown.tickets[0].task).desc).toContain("Sector: pc");
+  expect(item(shown.tickets[1].task).desc).toContain("Sector: mac");
+
+  // Release build
+  dispatched.length = 0;
+  const b = await run(["build", id], {
+    dispatch: async (task, root) => {
+      dispatched.push({ task, root });
+      return { ok: true, message: "started" };
+    },
+  });
+  expect(b.code).toBe(0);
+  expect(b.out.join("\n")).toContain("released (2 Tasks)");
+  expect(b.out.join("\n")).toContain("runs on mac");
+  // Only PC ticket was dispatched on PC sector
+  expect(dispatched.map((d) => d.task)).toEqual([shown.tickets[0].task]);
+
+  shown = (await run(["show", id, "--json"])).json();
+  expect(shown.stage).toBe("Building");
+
+  // Mark all build tickets done -> Done
+  const at = new Date().toISOString();
+  await acceptItem(repo, shown.tickets[0].task, "Core engine complete");
+  await acceptItem(repo, shown.tickets[1].task, "Adapter complete");
+  await updatePlan(repo, {}, (p) => {
+    if (!p) throw new Error("no plan");
+    const items = p.items.map((i) =>
+      i.id === shown.tickets[0].task || i.id === shown.tickets[1].task
+        ? stampStatus(i, "done", at)
+        : i,
+    );
+    return { plan: { ...p, items }, result: null };
+  });
+
+  shown = (await run(["show", id, "--json"])).json();
+  expect(shown.stage).toBe("Done");
 });
