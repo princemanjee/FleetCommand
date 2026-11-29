@@ -38,6 +38,18 @@ Line endings are LF everywhere (`.gitattributes`).
 
 The check is `bun test test/insignia.test.ts`: a copy of a system program stands in for `herdr-app.exe` (the swap, the backup, the restore, the wait, the Herdr update and the shortcuts, all in temporary folders), and a stand-in app bundle with stand-in tools covers the Mac steps. The real `herdr-app.exe` and the real shortcuts are never touched.
 
+## The Mac fleetctl signature (task P10.SS1.SH1.T5)
+
+`bun build --compile` signs the Mac binary ad hoc (`Identifier=a.out`, `Signature=adhoc`), so the keychain knows it only by its code hash. Every `bun run upgrade` made a new hash, the "Always Allow" given to the old binary no longer matched, and the watcher and launches reading `starfleet-admin` through `Bun.secrets` asked for the login password again.
+
+On macOS `bun run upgrade` now signs the build (`src/mac-signing.ts`) before placing it: with a local self-signed code-signing certificate named `FleetCommand Local Signing`, made once in the login keychain (its key usable by `/usr/bin/codesign` only), and the identifier `local.fleetcommand.fleetctl`. The designated requirement becomes `identifier "local.fleetcommand.fleetctl" and certificate leaf = H"..."`, which every later build meets, so one "Always Allow" lasts. The certificate need not be trusted; the requirement names the certificate itself. The keychain items' own access lists are never changed.
+
+- Run it from Terminal on the Mac: over SSH the login keychain is locked, the certificate cannot be made, and the upgrade says so and goes on with the ad-hoc build.
+- The first signing may ask once whether codesign may use the new key; answer Always Allow.
+- `fleetctl doctor` on a Mac names an ad-hoc signed fleetctl (the one the installed mod runs) and exits 1. `FLEETCTL_NO_SIGNING_CHECK=1` turns the check off (the test preload sets it).
+
+The check is `bun test test/mac-signing.test.ts` (stand-in `security`, `openssl` and `codesign`). Proof on the Mac: run `bun run upgrade`, answer Always Allow once to the `fleetctl` keychain prompt, run `bun run upgrade` twice more, and no prompt comes; `codesign -dv ~/.local/bin/fleetctl` shows `Identifier=local.fleetcommand.fleetctl`.
+
 ## Manuals site
 
 The manuals live in `docs/manuals/<slug>/README.md`, listed in `docs/manuals/README.md`. `bun run docs:site` (`scripts/docs-site.ts`) builds them into one static site in `docs/manuals/site/` (ignored by git) that works from `file://` with no network: full-text search over every manual (the index is `search-index.js`), one combined index of terms built from each manual's `## Index` list, a table of contents for each manual, Mermaid diagrams drawn by a local copy of mermaid, and a Mac / PC filter over the `On a Mac` and `On Windows (PC)` sections. It exits 1 with a `PROBLEM:` line for a link to a missing heading, a missing picture, or a manual with no contents or index. The check is `bun test test/docs-site.test.ts`, which also checks the real manuals.
