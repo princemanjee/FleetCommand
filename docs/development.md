@@ -20,7 +20,7 @@ git config core.hooksPath .githooks
 ```
 See `docs/what-not-to-commit.md` for contributor rules on what must not be committed. `fleetctl doctor` reports a repo with `.githooks/` whose `core.hooksPath` is unset or points elsewhere, and `fleetctl doctor --fix` sets it (task P8.SS1.SH1.T55).
 
-**CI** (task P8.SS1.SH1.T55, `.github/workflows/ci.yml`): GitHub Actions runs `bun install` and `bun run check` with Bun 1.4.2 on `macos-latest` and `windows-latest`, for every push to `main` and every pull request into it, `fail-fast: false` so one system's failure does not cancel the other. Tests that open the real `herdr-app` stay off there as everywhere (`FLEET_UI_TESTS`, below).
+**No GitHub Actions** (the owner's rule; task P8.SS1.SH1.T78): nothing is built or checked on GitHub. The checks are local: `bun run check` on each machine, `bun run verify:sectors` across both, and the merge guard before any merge. `test/no-github-actions.test.ts` fails if any file appears under `.github/workflows`. The Pages site is built locally too (`bun run pages:publish`, below).
 
 Standard APIs are used wherever one exists, so Node stays a drop-in fallback; keep any Bun-only API behind one small module.
 
@@ -41,6 +41,16 @@ The check is `bun test test/insignia.test.ts`: a copy of a system program stands
 ## Manuals site
 
 The manuals live in `docs/manuals/<slug>/README.md`, listed in `docs/manuals/README.md`. `bun run docs:site` (`scripts/docs-site.ts`) builds them into one static site in `docs/manuals/site/` (ignored by git) that works from `file://` with no network: full-text search over every manual (the index is `search-index.js`), one combined index of terms built from each manual's `## Index` list, a table of contents for each manual, Mermaid diagrams drawn by a local copy of mermaid, and a Mac / PC filter over the `On a Mac` and `On Windows (PC)` sections. It exits 1 with a `PROBLEM:` line for a link to a missing heading, a missing picture, or a manual with no contents or index. The check is `bun test test/docs-site.test.ts`, which also checks the real manuals.
+
+## Publishing the Pages site (task P8.SS1.SH1.T78)
+
+GitHub Actions is never used, so GitHub never builds the site. `bun run pages:publish` (`scripts/pages-publish.ts`, the same pattern as princerehman.com's `npm run deploy`) builds it here and pushes only the built files to the `gh-pages` branch:
+
+1. It refuses a working tree with uncommitted changes (`--allow-dirty` overrides; only `HEAD` is built either way) and runs the `docs:pages` site check.
+2. It copies `HEAD` with `git archive` into `.fleet/pages/src` and builds it with the real github-pages Jekyll: the `ruby:3.3` Docker image with the `github-pages` gem, kept in the `fc-pages-gems` Docker volume (the build T75 and T76 used). The output is `.fleet/pages/site`: the root site (home, About, Creator, the LCARS theme) and the docs library under `docs/`.
+3. It adds `.nojekyll`, stages the files over the current `gh-pages` branch in `.fleet/pages/publish` and pushes. Every folder is under `.fleet/pages/`, never the system temp folder.
+
+`--dry-run` does everything but the push and prints the built file list. `--no-build` publishes the last build as it is. Docker Desktop must be running. How GitHub Pages serves the site (the branch it publishes from) is a repository setting the owner chooses. The check is `bun test test/pages-publish.test.ts`.
 
 ## Release binaries
 
