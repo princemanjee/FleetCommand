@@ -17,7 +17,7 @@ Owner decisions this report follows (2026-11-29): Workstream A is OmniRoute, not
 | P0.5 | OmniRoute v3.8.54 already has an exact cache (on), a semantic cache (off), prompt compression (off), in-flight dedup and 20+ routing strategies (no combos configured). |
 | P0.6 | MemPalace 3.12.0, editable install from the fork, chroma backend, `all-MiniLM-L6-v2` on CPU. Normal search is vector plus BM25 hybrid (0.6 / 0.4). "Hybrid v4" and LLM rerank exist only in the benchmark scripts. |
 | P0.7 | The knowledge graph holds 0 triples and 0 entities. No automatic extraction runs; one unused plugin point exists for it. |
-| P0.8 | 50-query draft test set written for the owner's review: [p0.8-test-set.md](p0.8-test-set.md). Baseline not run, by instruction. |
+| P0.8 | Short of the 50 asked for: 2,506 transcripts hold only 6 real palace searches (all issued by agents, 3 at the owner's request). Draft set of 8 rows with content-confirmed drawer IDs: [p0.8-test-set.md](p0.8-test-set.md). How to reach 50 is with the First Mate. Baseline not run, by instruction. |
 
 ## P0.1 FleetCommand call map
 
@@ -164,7 +164,7 @@ Against the handoff's Workstream A: A3 (exact cache), A4 (semantic cache, includ
 | "Hybrid v4" | Not in normal search. It is `build_palace_and_retrieve_hybrid_v4` in `benchmarks/longmemeval_bench.py` only. | grep over `mempalace/` and `benchmarks/` |
 | LLM rerank | Not in normal search. `llm_rerank` exists in the benchmark scripts, off by default (`llm_rerank_enabled=False`). | `benchmarks/longmemeval_bench.py` |
 
-The `mempalace_status` MCP call (drawer count) did not return within 120 seconds while the mine runs, so the drawer count is not recorded here.
+Palace size from `mempalace_status` (took over 120 seconds while the mine runs): 3,942,317 drawers in 22 wings, the largest `firstmate` (2,055,155) and `pc_code` (1,494,904); it reports backend chroma, embedding device cpu, serving mempalace 3.12.0 with chromadb 1.5.9. It also reported that the shared MemPalace hub was not running, so the calling session loaded the palace index itself; anyone running B or C should check the hub is up first.
 
 Already in the source and relevant to Workstream B3: `mempalace/fact_checker.py` checks text against the knowledge graph for `relationship_mismatch` and `stale_fact` (a fact the graph marks closed). That is the triple signal B3 describes; it needs triples to exist (P0.7).
 
@@ -192,14 +192,23 @@ Confirmed: no automatic triple extraction runs today.
 
 ## P0.8 Retrieval baseline
 
-Draft test set: [p0.8-test-set.md](p0.8-test-set.md), 50 real queries from the owner's palace searches in his session transcripts, each with expected drawer IDs. It waits for the owner's single review. Recall at 5 and at 10 were not measured: the baseline runs only after that review, by instruction.
+Draft test set: [p0.8-test-set.md](p0.8-test-set.md). It is short of the 50 the handoff asks for, and that is a measured limit, not a skipped step:
+
+- 2,506 session transcripts were scanned (2,350 under `~/.claude/projects`, 156 under `W:\TRANSCRIPTS`), plus the non-JSONL exports there and `~/.codex/sessions`.
+- They hold 6 real palace searches: 5 CLI calls in one session on 2026-11-18 and 1 MCP call on 2026-11-28. Agents issued all 6, 3 of them because the owner asked in his own words. The owner never ran a search himself. A second, independent grep over the same folders found the same handful of queries.
+- The set has 8 rows: the 6 real queries plus 2 of the owner's own phrasings of the same requests (marked as never sent). 20 drawer IDs, each read back and confirmed by content: 4 rows high confidence, 3 medium, 1 low.
+- Two owner requests for phone numbers from his Discord chats were left out on purpose (personal contact details).
+
+Seen while building it, not measured: the default search (strategy `vector`) returned unrelated pages for some of these intents while the mine runs, where `candidate_strategy: union` found the right drawers; and the same content is mined many times (one episode page twice, one prompt more than 10 times), so the owner must say whether a hit on any copy counts. Drawer IDs should be re-checked just before the baseline, in case the mine re-chunks these sources.
+
+Recall at 5 and at 10 were not measured: the baseline runs only after the owner's review, by instruction. How to reach 50 queries (accept a small real set, add queries written from his own recall requests and labelled as such, or log real searches from now on) has gone to the First Mate.
 
 ## Go or no-go per workstream
 
 **Workstream A (cost layer in OmniRoute): no-go now.**
 The traffic it would save on does not pass through OmniRoute: in the window OmniRoute carried 0 real requests, FleetCommand's own suggester made 4, and the 2.33 billion tokens are Claude Code sessions whose calls never reached OmniRoute, already 98% served from the provider's prompt cache. Agent turns cannot be answered from an exact or semantic cache (each carries a new context), repeats among human-typed turns are 6.6% and trivial turns 1.9%, and those few are commands whose right answer depends on session state. OmniRoute already has A3, A4, A5 and A6; only A2 is missing, and P0.4 gives it almost nothing to catch. Revisit only if the owner decides to route workers through OmniRoute: then turn on body logging for a week (`ENABLE_REQUEST_LOGS=true`) and measure P0.3 and P0.4 again before configuring anything.
 
-**Workstream B (MemPalace retrieval): conditional go, for B1, B2, B4 and B5 only, after the owner reviews the P0.8 set and the baseline is measured.**
+**Workstream B (MemPalace retrieval): conditional go, for B1, B2, B4 and B5 only, after the P0.8 set reaches an agreed size, the owner reviews it and the baseline is measured.**
 Nothing like sense-filtered expansion or MMR exists in normal search, and the baseline is what each stage must beat. B3 is no-go until Workstream C has written triples: the graph is empty, so the triple signals have nothing to compare. When it lands, it should call the existing `fact_checker.py` rather than rebuild it.
 
 **Workstream C (MemPalace mining): go.**
