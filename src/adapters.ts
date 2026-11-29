@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { HcError, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { caLaunchEnv } from "./starfleet-tls.ts";
 import type { Terminal } from "./herdr/types.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
@@ -577,6 +578,8 @@ export interface LaunchDeps {
   platform?: string;
   /** Turns a Windows npm shim into the program it runs. Default: unwrapNpmShim. */
   unwrapShim?: (path: string) => string[] | null;
+  /** The CA environment every harness gets. Default: the fleet's (`caLaunchEnv`). */
+  caEnv?: Record<string, string>;
 }
 
 export interface Launched {
@@ -696,12 +699,16 @@ export async function launchAgent(
       found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
     if (real !== null) argv.splice(0, 1, ...real);
   }
+  const caEnv = deps.caEnv ?? caLaunchEnv();
   const run = await ops.run(argv, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
-    ...(cls.env === undefined && opts.env === undefined
+    // Every harness trusts the fleet's CA for StarFleet Command's https (task P8.SS1.SH1.T80).
+    ...(cls.env === undefined &&
+    opts.env === undefined &&
+    Object.keys(caEnv).length === 0
       ? {}
-      : { env: { ...cls.env, ...opts.env } }),
+      : { env: { ...caEnv, ...cls.env, ...opts.env } }),
     labels: { ...opts.labels, [CLASS_LABEL]: cls.name },
     ...(opts.parent === undefined
       ? { no_parent: true }
