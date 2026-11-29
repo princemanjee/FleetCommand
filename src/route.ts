@@ -47,9 +47,17 @@ import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
 import { runLocalCommand } from "./local-models.ts";
 import { addressForAgent, taskUsage } from "./launch-route.ts";
 import { probeUsageRead, type UsageReadProbe } from "./spend.ts";
+import {
+  certificateProblem,
+  fleetCaPath,
+  installFleetCa,
+  readCa,
+  writeCaBundle,
+} from "./starfleet-tls.ts";
+import { isAbsolute, resolve as resolvePath } from "node:path";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--ca <pem file>|--no-ca] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -186,11 +194,16 @@ export async function checkHealth(
     };
   } catch (e) {
     const timedOut = e instanceof Error && e.name === "TimeoutError";
+    const cert = timedOut ? null : certificateProblem(e);
     return {
       reachable: false,
       http_status: null,
       ms: Date.now() - started,
-      detail: timedOut ? "no answer in time" : "connection refused or failed",
+      detail: timedOut
+        ? "no answer in time"
+        : cert !== null
+          ? `its certificate is not trusted (${cert}); name its CA: fleetctl route use own|<sector> --ca <pem file>`
+          : "connection refused or failed",
     };
   }
 }
@@ -248,6 +261,8 @@ interface Flags {
   shared: boolean;
   task?: string;
   rotate: boolean;
+  ca?: string;
+  noCa: boolean;
   ship?: string;
   rank?: string;
   limit?: string;
@@ -261,6 +276,7 @@ function parseFlags(args: string[]): Flags {
     json: false,
     shared: false,
     rotate: false,
+    noCa: false,
     rest: [],
     positional: [],
   };
@@ -294,6 +310,8 @@ function parseFlags(args: string[]): Flags {
     else if (a === "--task" || a.startsWith("--task=")) f.task = take("--task");
     else if (a === "--shared") f.shared = true;
     else if (a === "--rotate") f.rotate = true;
+    else if (a === "--ca" || a.startsWith("--ca=")) f.ca = take("--ca");
+    else if (a === "--no-ca") f.noCa = true;
     else if (a.startsWith("--")) f.error = `unknown option ${a}`;
     else f.positional.push(a);
   }
@@ -311,6 +329,7 @@ function parseFlags(args: string[]): Flags {
     "rank",
     "task",
     "limit",
+    "ca",
   ] as const)
     if (k in f && (f[k] === undefined || f[k] === ""))
       f.error = `--${k === "dataDir" ? "data-dir" : k} needs a value`;
@@ -506,7 +525,8 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
   const checks: AccessCheck[] = mergeChecks(fromEnv, probes);
   let listening: boolean | null = null;
   if (route.transport === "loopback" && health.reachable) {
-    const port = Number(new URL(url).port || 80);
+    const u = new URL(url);
+    const port = Number(u.port || (u.protocol === "https:" ? 443 : 80));
     listening = (await listensBeyondLoopback(port)).listening;
   }
   const access: Record<string, { on: boolean | null; detail: string }> = {};
@@ -517,6 +537,7 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     health_url: new URL(HEALTH_PATH, url).toString(),
     sector: route.sector,
     transport: route.transport,
+    ca: fleetCaPath({ home: o.home, env: o.env }),
     remote_url: remoteLoopbackUrl(route),
     tunnel,
     cause,
@@ -552,6 +573,7 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     o.out(
       `StarFleet Command ${health.reachable ? "reachable" : "unreachable"} at ${url}${route.sector ? ` (Sector ${route.sector}, ${route.transport})` : ""}: ${health.detail}`,
     );
+    if (body.ca !== null) o.out(`  CA: ${body.ca}`);
     for (const c of checks)
       o.out(
         `  ${c.name}: ${c.on === null ? "unknown" : c.on ? "on" : "OFF"} (${c.detail})`,
@@ -593,11 +615,28 @@ async function runUse(f: Flags, o: RouteCommandOptions): Promise<number> {
     o.err('--transport is "ssh" or "listen"');
     return 1;
   }
+  if (f.ca !== undefined && f.noCa) {
+    o.err("name --ca <pem file> or --no-ca, not both");
+    return 1;
+  }
+  let caPath: string | undefined;
+  let caPem: string | undefined;
+  if (f.ca !== undefined) {
+    caPath = isAbsolute(f.ca) ? f.ca : resolvePath(f.ca);
+    try {
+      caPem = readCa(caPath);
+    } catch (e) {
+      o.err((e as Error).message);
+      return 1;
+    }
+  }
   const { homeDir, settings } = ensureFleetHome({
     ...o,
     ...(o.home === undefined ? {} : { home: o.home }),
   });
   const next = { ...settings };
+  if (caPath !== undefined) next.starfleet_command_ca = caPath;
+  if (f.noCa) delete next.starfleet_command_ca;
   delete next.starfleet_command_sector;
   delete next.starfleet_command_transport;
   if (choice === "own") {
@@ -633,10 +672,16 @@ async function runUse(f: Flags, o: RouteCommandOptions): Promise<number> {
     next.starfleet_command_transport = transport;
   }
   writeFleetSettings(homeDir, next);
+  const bundle =
+    caPem === undefined
+      ? null
+      : writeCaBundle({ fleetHome: homeDir, env: o.env }, caPem);
   const body = {
     use: choice,
     transport: choice === "own" ? "loopback" : transport,
     url: next.starfleet_command ?? DEFAULT_STARFLEET_URL,
+    ca: next.starfleet_command_ca ?? null,
+    ca_bundle: bundle,
   };
   if (f.json) o.out(JSON.stringify(body));
   else {
@@ -645,6 +690,10 @@ async function runUse(f: Flags, o: RouteCommandOptions): Promise<number> {
         ? `this fleet uses its own StarFleet Command at ${body.url}`
         : `this fleet uses the StarFleet Command in Sector ${choice}, over ${transport === "ssh" ? "an ssh forward" : "its listening address"}`,
     );
+    if (body.ca !== null)
+      o.out(
+        `its certificate is checked against the CA in ${body.ca} and the system's own CAs; launched harnesses get NODE_EXTRA_CA_CERTS and SSL_CERT_FILE`,
+      );
     if (choice !== "own")
       o.out(
         `turn its access checks on first, in that Sector: fleetctl --fleet ${choice} route harden`,
@@ -995,6 +1044,8 @@ export async function runRouteCommand(
   o: RouteCommandOptions,
 ): Promise<number> {
   const verb = args[0];
+  // The fleet's own CA is trusted for every request below (task P8.SS1.SH1.T80).
+  installFleetCa({ home: o.home, env: o.env });
   if (verb === "resolve" || verb === "prove")
     return runLocalCommand(verb, args.slice(1), {
       ...o,

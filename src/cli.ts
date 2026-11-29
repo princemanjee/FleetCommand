@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { installFleetCa } from "./starfleet-tls.ts";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { runAdmiralCommand } from "./admiral-cli.ts";
@@ -762,6 +763,8 @@ function installedWatchArgv(): string[] {
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
+  // StarFleet Command's own CA, when the fleet names one, is trusted for every request (task P8.SS1.SH1.T80).
+  installFleetCa();
   // Started as `hp` (a copy of the binary under that name): same as `fleetctl hp ...`.
   const hp = invokedAsHp(process.argv0) || invokedAsHp(process.execPath);
   const code = await main(hp ? ["hp", ...argv] : argv);
