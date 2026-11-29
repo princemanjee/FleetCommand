@@ -307,6 +307,35 @@ function codexRouting(
   };
 }
 
+/** The questions Claude Code asks on its first start in a folder, with their safe answers. */
+const CLAUDE_START_PROMPTS: readonly TrustPrompt[] = [
+  // The safety check starts on "No, exit": Enter alone would end the program.
+  {
+    text: "Is this a project you created or one you trust",
+    keys: ["enter"],
+    select: { choice: "Yes, I trust this folder", key: "down" },
+  },
+  // A berth inside a folder whose CLAUDE.md imports files from outside it (plan task 156: a
+  // scratch spacedock under the First Mate's own folder pulled in its contract): the safe answer is
+  // the default, "No", so a Commander loads only its own project's files. Unanswered, the launch
+  // waited on this question and failed as "still starting".
+  {
+    text: "Allow external CLAUDE.md file imports",
+    keys: ["enter"],
+    select: { choice: "No, disable external imports", key: "up" },
+  },
+  // A repo whose .mcp.json declares an MCP server (bug B3: the mempalace repo's server opens the
+  // owner's real palace). The safe answer is to go on without it; the menu starts on "Use this MCP
+  // server", so the third entry is selected first. Unanswered, dispatch failed as "still starting".
+  {
+    text: "New MCP server found in this project",
+    keys: ["enter"],
+    select: { choice: "Continue without using this MCP server", key: "down" },
+  },
+  // More than one: a checklist that starts with every server ticked. Esc is its "reject all".
+  { text: "new MCP servers found in this project", keys: ["esc"] },
+];
+
 export const SHIP_CLASSES: readonly ShipClass[] = [
   {
     name: "claude-code",
@@ -315,23 +344,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     args: [],
     modelFlag: "--model",
     cheapModel: "haiku",
-    // The safety check starts on "No, exit": Enter alone would end the program.
-    trustPrompts: [
-      {
-        text: "Is this a project you created or one you trust",
-        keys: ["enter"],
-        select: { choice: "Yes, I trust this folder", key: "down" },
-      },
-      // A berth inside a folder whose CLAUDE.md imports files from outside it (plan task 156: a
-      // scratch spacedock under the First Mate's own folder pulled in its contract): the safe answer is
-      // the default, "No", so a Commander loads only its own project's files. Unanswered, the launch
-      // waited on this question and failed as "still starting".
-      {
-        text: "Allow external CLAUDE.md file imports",
-        keys: ["enter"],
-        select: { choice: "No, disable external imports", key: "up" },
-      },
-    ],
+    trustPrompts: [...CLAUDE_START_PROMPTS],
     routing: claudeRouting,
     mcpServer: claudeMcp,
     transcripts: claudeTranscripts,
@@ -452,18 +465,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     args: ["--chrome"],
     modelFlag: "--model",
     cheapModel: "haiku",
-    trustPrompts: [
-      {
-        text: "Is this a project you created or one you trust",
-        keys: ["enter"],
-        select: { choice: "Yes, I trust this folder", key: "down" },
-      },
-      {
-        text: "Allow external CLAUDE.md file imports",
-        keys: ["enter"],
-        select: { choice: "No, disable external imports", key: "up" },
-      },
-    ],
+    trustPrompts: [...CLAUDE_START_PROMPTS],
     wrapBrief: perplexityBrief,
     requireProgram: true,
     maxLive: 5,
