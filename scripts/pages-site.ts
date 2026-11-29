@@ -13,7 +13,7 @@
 // builds. A github-pages Jekyll build of the repo root is the full check where Ruby is installed.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
-import { badMermaidLabels } from "./mermaid-labels.ts";
+import { badMermaidLabels, mermaidParseProblems } from "./mermaid-labels.ts";
 
 /** The plugins GitHub Pages runs, from its list of supported plugins. */
 export const PAGES_PLUGINS = new Set([
@@ -379,13 +379,21 @@ export function checkPagesSite(repo: string): string[] {
     ...all.filter((rel) => rel.endsWith(".md")),
     ...(existsSync(join(site, "README.md")) ? ["README.md"] : []),
   ];
+  const diagramPages: string[] = [];
   for (const rel of new Set(withDiagrams)) {
     const text = readFileSync(join(site, rel), "utf8");
+    if (!text.includes("```mermaid")) continue;
+    diagramPages.push(rel);
     for (const p of badMermaidLabels(text))
       problems.push(
         `${rel}: mermaid diagram ${p.block} label "${p.label}" is read as Markdown ${p.kinds.join(", ")}, which Mermaid draws as "Unsupported markdown"`,
       );
   }
+  // A block Mermaid cannot parse at all is drawn as "Syntax error in text".
+  for (const p of mermaidParseProblems(site, diagramPages))
+    problems.push(
+      `${p.file}: mermaid diagram ${p.block} does not parse, which Mermaid draws as "Syntax error in text": ${p.error}`,
+    );
 
   const nav = existsSync(join(site, "_data", "nav.yml"))
     ? (Bun.YAML.parse(

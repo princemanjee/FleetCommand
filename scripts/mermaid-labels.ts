@@ -6,6 +6,8 @@
 // list, "# " a heading, "> " a quote, a URL a link, `x` a code span. This module pulls the labels out
 // of each ```mermaid block and lexes them with the same `marked` Mermaid uses, so a label Mermaid
 // would refuse fails `bun run docs:pages` instead of shipping to the site.
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 import { marked, type Token } from "marked";
 
 /** The token kinds Mermaid's markdownToHTML draws; any other kind becomes "Unsupported markdown". */
@@ -184,4 +186,39 @@ export function badMermaidLabels(md: string): MermaidProblem[] {
       }
   }
   return problems;
+}
+
+export type MermaidParseProblem = {
+  file: string;
+  block: number;
+  error: string;
+};
+
+/**
+ * Every ```mermaid block in `files` that Mermaid's own parser refuses (the browser draws it as
+ * "Syntax error in text"). Mermaid parses asynchronously, so it runs in a Bun child process
+ * (scripts/mermaid-parse.ts) and this stays a plain synchronous check.
+ */
+export function mermaidParseProblems(
+  dir: string,
+  files: string[],
+): MermaidParseProblem[] {
+  if (files.length === 0) return [];
+  const r = spawnSync(
+    process.execPath,
+    [join(import.meta.dir, "mermaid-parse.ts"), ...files],
+    { cwd: dir, encoding: "utf8" },
+  );
+  if (r.status !== 0)
+    return [
+      {
+        file: "(mermaid parse)",
+        block: 0,
+        error: `the Mermaid parser did not run: ${(r.stderr || r.stdout || String(r.error)).trim().slice(0, 400)}`,
+      },
+    ];
+  return r.stdout
+    .split("\n")
+    .filter((l) => l.startsWith("{"))
+    .map((l) => JSON.parse(l) as MermaidParseProblem);
 }
