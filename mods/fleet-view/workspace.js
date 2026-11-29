@@ -891,8 +891,10 @@ export class Workspace {
   epicsTab(t, p) {
     const all = p.tasks.filter(isEpic);
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
-    const open = all.filter((e) => e.status !== "done").sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b));
-    const done = all.filter((e) => e.status === "done").sort((a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? "")));
+    // An epic whose tasks are all done is done (bug B4), whatever its own status says.
+    const epicDone = (e) => { const k = epicKids(p, e); return e.status === "done" || (k.length > 0 && k.every((y) => y.status === "done")); };
+    const open = all.filter((e) => !epicDone(e)).sort((a, b) => (PRI[a.priority] ?? 2) - (PRI[b.priority] ?? 2) || compareTasks(a, b));
+    const done = all.filter(epicDone).sort((a, b) => String(b.completed ?? "").localeCompare(String(a.completed ?? "")));
     const showDone = Boolean(this.epicsShowDone);
     this.epicOpen ??= {};
     // Design previews (dev bridge): shared "mp.devEpicOpen" = { id, at } expands that epic once.
@@ -908,7 +910,8 @@ export class Workspace {
     const newEpic = () => openForm("task-add", { project: p.slug, asEpic: true });
     // Plan state in plain words: needs plan / awaiting approval / revise / in progress / done.
     const planOf = (e, kids) => {
-      if (e.status === "done") return ["Done", OK];
+      // A parent's status follows its tasks (bug B4): all done is Done whatever the epic's own status says.
+      if (e.status === "done" || (kids.length && kids.every((k) => k.status === "done"))) return ["Done", OK];
       if (!kids.length) return ["Needs plan", t.muted];
       if (e.plan === "pending") return ["Awaiting approval", WARN];
       if (e.plan === "revise") return ["Revise plan", BAD];
@@ -985,7 +988,7 @@ export class Workspace {
   }
   // Tasks: one quiet line pointing to the Epics view ("3 epics in progress →").
   epicHint(t, p) {
-    const open = p.tasks.filter((x) => isEpic(x) && x.status !== "done").length;
+    const open = p.tasks.filter((x) => { if (!isEpic(x) || x.status === "done") return false; const k = epicKids(p, x); return !(k.length && k.every((y) => y.status === "done")); }).length;
     if (!open) return null;
     return h_flex().id("mp-epics-hint").flex_none().gap(T.sp.sm).items_center().cursor_pointer().text_size(T.text.xs).text_color(t.muted)
       .hover((s) => s.text_color(t.foreground)).tooltip("Open the Epics view (Alt+4)")

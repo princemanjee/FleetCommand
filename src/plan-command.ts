@@ -28,6 +28,7 @@ import {
   LEVELS,
   type Level,
   listItems,
+  rolledStatus,
   moveItem,
   noteItem,
   type Plan,
@@ -545,7 +546,7 @@ export async function runPlanCommand(
         const item = findItem(plan, p.positional[0] as string);
         requireTask(item, group);
         for (const l of showItem(
-          item,
+          { ...item, status: rolledStatus(plan, item) },
           plan.labels,
           childrenOf(plan, item.id).length,
         ))
