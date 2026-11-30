@@ -289,3 +289,22 @@ describe("B7: Tokens today reads again after a mod reload (mods/fleet-view/dashb
     ).toBe(false);
   });
 });
+
+describe("B7: the status line's NEED YOU is the Dashboard's Needs you (mods/fleet-view/lcars.js)", () => {
+  const p = { platform: process.platform as Platform };
+  const dirMod = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+  it("counts the Mailbox's open items, not blocked and waiting agents", async () => {
+    resetSharedStore();
+    const lcars = await import(
+      pathToFileURL(joinPath(p, dirMod, "lcars.js")).href
+    );
+    // 29 Nov 18:04: 3 working, 1 waiting for orders, 2 finished; 13 open Mailbox items.
+    const F = { working: 3, waiting: 1, blocked: 0, review: 2 };
+    expect(lcars.statusCounts(F, [], 13)).toEqual({
+      working: 3,
+      blocked: 13,
+      done: 2,
+    });
+    expect(lcars.statusCounts(F, [], undefined).blocked).toBe(1);
+  });
+});
