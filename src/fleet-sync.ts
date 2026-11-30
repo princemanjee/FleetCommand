@@ -18,7 +18,7 @@
 import { spawnSync } from "node:child_process";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { listSpacedocks } from "./fleet-home.ts";
-import { remoteProgram } from "./fleets.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
@@ -186,7 +186,11 @@ async function findRemote(
     m as { name: string; target: string },
     ...(o.sshConfig === undefined ? [] : [o.sshConfig]),
   );
-  const program = remoteProgram(o.env ?? process.env);
+  const program = await fleetctlOn(
+    client,
+    name,
+    remoteProgram(o.env ?? process.env),
+  );
   const here = await remoteRun(client, name, [
     program,
     "sector",
