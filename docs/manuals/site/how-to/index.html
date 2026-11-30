@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand How-To Manual</title>
@@ -98,6 +104,7 @@
 <li><code>[ship]</code>: <code>default_class</code>, <code>default_shell</code>, <code>default_budget_usd</code>.</li>
 <li><code>[merge]</code>: <code>policy</code> (<code>fast-forward</code>, <code>squash</code>, <code>merge-commit</code>, or <code>pull-request</code>).</li>
 <li><code>[berth]</code>: <code>location</code> (defaults to <code>.fleet/spacedock</code>).</li>
+<li><code>[spacedock]</code>: <code>base_branch</code> (the branch isolated copies start from and <code>ship merge</code> lands on; defaults to the branch <code>origin/HEAD</code> names).</li>
 <li><code>[verify]</code>: <code>check</code> (optional one-line verification command joined by <code>&amp;&amp;</code>).</li>
 <li><code>[routes]</code>: model routes per rank (<code>first_mate</code>, <code>captain</code>, <code>commander</code>, <code>lieutenant</code>).</li>
 </ul>
