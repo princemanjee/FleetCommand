@@ -30,6 +30,14 @@ const FONT = "Antonio";
 
 const up = (s) => String(s ?? "").toUpperCase();
 const two = (n) => String(n).padStart(2, "0");
+// The status line's counts. NEED YOU is the Mailbox's open items (shared "mp.mailboxN"), the number the
+// Dashboard's Needs you tile and the activity bar's badge show; it counted blocked and waiting agents, so at
+// 18:04 on 29 Nov it read 01 beside the Dashboard's 13 (P10.SS1.SH1.T9, bug B7). Before the Mailbox is first
+// read, the agents stand in.
+export function statusCounts(F, crew, mailN) {
+  const byAgent = (s) => F ? ({ working: F.working, blocked: F.blocked + F.waiting, done: F.review })[s] ?? 0 : (crew ?? []).filter((a) => a.status === s).length;
+  return { working: byAgent("working"), blocked: Number.isFinite(mailN) ? mailN : byAgent("blocked"), done: byAgent("done") };
+}
 
 /** Map a platform string ("win32"|"windows"|"darwin"|"macos"|"linux") to hostOs() form. */
 export function normalizeOs(platform) {
@@ -323,7 +331,8 @@ class LcarsPart {
   bottom() {
     const crew = agents() ?? [];
     const F = this.fleet;
-    const count = (s) => F ? ({ working: F.working, blocked: F.blocked + F.waiting, done: F.review })[s] ?? 0 : crew.filter((a) => a.status === s).length;
+    const N = statusCounts(F, crew, shared("mp.mailboxN"));
+    const count = (s) => N[s] ?? 0;
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
