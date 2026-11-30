@@ -260,7 +260,16 @@ describe("a build from a stand-in manuals folder", () => {
     expect(html).toContain('href="../faq/index.html#why"');
     expect(html).toContain('<section class="platform" data-platform="mac">');
     expect(html).toContain('src="../assets/mermaid.min.js"');
-    expect(html).not.toMatch(/(src|href)="https?:/);
+    // The one network request is the site-wide Google Tag Manager tag (P11.SS1.SH1.T1).
+    expect(
+      html.split("googletagmanager.com/gtm.js?id=GTM-PP83SZB6").length - 1,
+    ).toBe(1);
+    expect(
+      html.replace(
+        'src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"',
+        "",
+      ),
+    ).not.toMatch(/(src|href)="https?:/);
     expect(html).toContain('href="../../../index.html">Docs library</a>');
     expect(html).toContain(`FleetCommand ${VERSION}`);
   });
