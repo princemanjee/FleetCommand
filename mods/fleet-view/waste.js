@@ -18,7 +18,11 @@ export const WASTE_EVERY = 30000;
 export const WASTE_RETRY = 5000;
 export const WASTE_STAT = 3000;
 export const WASTE_BACKSTOP = 300000;
-const W = (globalThis.__fvWaste ??= { rep: null, err: null, at: 0, next: 0, fails: 0, mark: null, statAt: 0, busy: false });
+// A read in flight, as the time it started. A mod reload strands the read (it never settles) while W lives on
+// globalThis, so a plain true flag stayed set and the tile never read the log again (P10.SS1.SH1.T9, bug B7: the
+// Dashboard said $4,067.00 and 406 failures while the log held $4,124 and 416). A read older than this counts as gone.
+export const WASTE_STALE = 180000;
+const W = (globalThis.__fvWaste ??= { rep: null, err: null, at: 0, next: 0, fails: 0, mark: null, statAt: 0, busy: 0 });
 
 // Dollars with cents and thousands commas, by hand: the mod's runtime ignores toLocaleString's options.
 export function wasteUsd(n) {
@@ -63,23 +67,23 @@ async function readWaste() {
 
 // Read when the next read is due, or when a stat shows the log changed (and nothing is running).
 export function ensureWaste(cx, now = Date.now()) {
-  if (W.busy) return;
+  if (W.busy && now - Number(W.busy) < WASTE_STALE) return;
   if (now >= (W.next ?? 0)) {
-    W.busy = true;
+    W.busy = Date.now();
     cx.spawn(async (cx) => {
       try { await readWaste(); } catch (e) { W.err = String(e?.message ?? e); W.fails = (W.fails ?? 0) + 1; W.at = Date.now(); W.next = nextWasteRead(W.at, { ok: false, fails: W.fails }); }
-      finally { W.busy = false; cx.notify(); }
+      finally { W.busy = 0; cx.notify(); }
     });
     return;
   }
   if (W.mark == null || !W.rep?.file || now - (W.statAt ?? 0) < WASTE_STAT) return;
   W.statAt = now;
-  W.busy = true;
+  W.busy = Date.now();
   cx.spawn(async (cx) => {
     try {
       const m = await fileMark(W.rep.file);
       if (m !== W.mark) { W.next = 0; cx.notify(); } // changed (or no longer readable): read it now
-    } finally { W.busy = false; }
+    } finally { W.busy = 0; }
   });
 }
 
