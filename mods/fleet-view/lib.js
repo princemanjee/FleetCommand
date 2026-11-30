@@ -1412,9 +1412,16 @@ export function machineOnline(m, stats) {
 // Ships by zone, the map's rule (shipState) over every agent of every project.
 // A project list without its tasks (the status bar's) cannot tell a finished Commander from a waiting one, so
 // `tasksKnown: false` leaves Commanders out of "waiting": they take no orders from the owner.
+// The fleet watcher (`fleetctl watch`, a terminal with role "watcher") is the fleet's own background process,
+// not an agent: fleetctl agent ls leaves it out, and counting it made Agents working read 3 of 6 beside agent ls's
+// 1 of 4 (P10.SS1.SH1.T9, bug B7: the PC's and the Mac's watchers, always working).
+export const isWatcher = (a) => a?.role === "watcher" || a?.term?.role === "watcher";
+// Agents in the fleet, watchers left out (the Agents working tile's "of N").
+export const agentCount = (projects) => fleetAgents(projects).filter(({ a }) => !isWatcher(a)).length;
 export function shipCounts(projects, { tasksKnown = true } = {}) {
   const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0 };
   for (const p of projects ?? []) for (const a of p.agents ?? []) {
+    if (isWatcher(a)) continue;
     const live = liveAgent(p, a.name);
     let s = shipState(p, a, live).state;
     // A Commander stopped at a prompt/question (isWaiting) needs attention even before tasks load (P1.SS2.SH1.T18).

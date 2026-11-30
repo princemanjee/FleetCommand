@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok } from "./lib.js";
+import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
@@ -135,7 +135,11 @@ function refresh(cx) {
   const sel = selectedFleet();
   cx.spawn(async (cx) => {
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
-    const names = targetFleets(sel, await loadFleetChoices());
+    const choices = await loadFleetChoices();
+    const names = targetFleets(sel, choices);
+    // P10.SS1.SH1.T9 (bug B7): "All fleets" reads only the reachable ones; the rest are named under the totals
+    // (unreadNote), so one machine's money never passes for the whole fleet's.
+    S.unread = names.length > 1 || String(sel || "all") === "all" ? (choices ?? []).filter((c) => !c.all && !c.reachable).map((c) => c.value) : [];
     const got = await Promise.all(names.map(async (fleet) => {
       const r = await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
@@ -262,31 +266,36 @@ export function ensureSpend(cx) {
 // else the session-log estimate, else why there is none. { value, sub, tone: "ok" | "dim" | "bad" | "wait" }.
 // The gateway's dollars plus the session-log estimate of what went round it (P10.SS1.SH1.T7, bug B6), or null
 // when the logs show nothing outside the gateway (the plain gateway number then stands).
-export function withOutside(total, out, err, what = "") {
-  const est = Number(out?.costUsd) || 0;
+// P10.SS1.SH1.T9 (bug B7): `failed` is the session-log estimate of the fleets whose StarFleet Command could not be
+// read (the Mac's keychain): it was worked out and then left out whenever another fleet's panel was read. `unread`
+// names the fleets that could not be reached at all, so the number says it is not the whole fleet.
+export function withOutside(total, out, err, what = "", failed = null, unread = []) {
+  const est = (Number(out?.costUsd) || 0) + (Number(failed?.costUsd) || 0);
   if (est < 0.005) return null;
   const n = total?.requests ?? 0, gw = Number(total?.cost_usd) || 0;
   return {
     value: `~${usd(gw + est)}`,
-    sub: `~${usd(est)} from session logs${what}, outside StarFleet Command · ${n > 0 ? `${usd(gw)} in ` : ""}${n} request${n === 1 ? "" : "s"} through StarFleet Command${err ? " · some fleets not read" : ""}`,
+    sub: `~${usd(est)} from session logs${what}, outside StarFleet Command · ${n > 0 ? `${usd(gw)} in ` : ""}${n} request${n === 1 ? "" : "s"} through StarFleet Command${err && !(failed?.tokens > 0) ? " · some fleets not read" : ""}${unreadNote(unread)}`,
     tone: "ok",
   };
 }
+// " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
+export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
 export function spendTile(st = S) {
   const p = st.panel, L = st.logs;
   if (p) {
     const n = p.total?.requests ?? 0;
-    const both = withOutside(p.total, st.outside, st.err);
+    const both = withOutside(p.total, st.outside, st.err, "", L, st.unread);
     if (both) return both;
     return {
       value: n > 0 ? usd(p.total.cost_usd) : "$0",
-      sub: `${n} request${n === 1 ? "" : "s"} · through StarFleet Command${st.err ? " · some fleets not read" : ""}`,
+      sub: `${n} request${n === 1 ? "" : "s"} · through StarFleet Command${st.err ? " · some fleets not read" : ""}${unreadNote(st.unread)}`,
       tone: n > 0 ? "ok" : "dim",
     };
   }
   if (st.err && L) {
     const text = logSpendText(L);
-    return { value: text.startsWith("~") ? text : "—", sub: text.startsWith("~") ? "estimate from session logs" : text, tone: "dim" };
+    return { value: text.startsWith("~") ? text : "—", sub: (text.startsWith("~") ? "estimate from session logs" : text) + unreadNote(st.unread), tone: "dim" };
   }
   if (st.err) return { value: "—", sub: spendErrorTitle(st.err), tone: "bad" };
   return { value: "…", sub: "reading spend", tone: "wait" };
@@ -297,7 +306,7 @@ export function spendTile(st = S) {
 export function spendWeek(st = S) {
   const p = st.panel, W = st.logsWeek;
   if (p?.week) {
-    const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days");
+    const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days", W, st.unread);
     if (both) return both;
     const n = p.week.total?.requests ?? 0;
     return { value: n > 0 ? usd(p.week.total.cost_usd) : "$0", sub: `${p.week.since} to ${p.week.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
@@ -315,7 +324,7 @@ export function spendWeek(st = S) {
 export function spendMonth(st = S) {
   const p = st.panel, M = st.logsMonth;
   if (p?.month) {
-    const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month");
+    const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month", M, st.unread);
     if (both) return both;
     const n = p.month.total?.requests ?? 0;
     return { value: n > 0 ? usd(p.month.total.cost_usd) : "$0", sub: `${p.month.since} to ${p.month.until} · ${n} request${n === 1 ? "" : "s"}${st.err ? " · some fleets not read" : ""}`, tone: n > 0 ? "ok" : "dim" };
@@ -406,7 +415,8 @@ const sinceShort = (d) => { const s = fmtDay(d).split(" "); return s.length === 
 export function moneyLine(st = S, h = H) {
   const d = spendTile(st), w = spendWeek(st), m = spendMonth(st), x = spendSince(h, st);
   return `${d.value} TODAY · ${w.value} THIS WEEK · ${m.value} THIS MONTH`
-    + (h.hist?.since && !h.err && !historyMissing(h, st).length ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "");
+    + (h.hist?.since && !h.err && !historyMissing(h, st).length ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "")
+    + unreadNote(st.unread).toUpperCase();
 }
 // Money spent in dollars, large and plain: today and this week, the Spend page's read (P8.SS1.SH1.T42). Shown on
 // the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
