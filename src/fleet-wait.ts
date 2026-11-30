@@ -15,7 +15,7 @@ import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { defaultBase } from "./berth.ts";
 import { listSpacedocks } from "./fleet-home.ts";
-import { remoteProgram } from "./fleets.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
@@ -280,10 +280,14 @@ export async function remoteSnapshot(
   program: string,
 ): Promise<SectorSnapshot | { reason: string }> {
   try {
-    const r = await execOnSector(client, [program, "wait", "--snapshot"], {
-      on: sector,
-      timeout: 60,
-    });
+    const r = await execOnSector(
+      client,
+      [await fleetctlOn(client, sector, program), "wait", "--snapshot"],
+      {
+        on: sector,
+        timeout: 60,
+      },
+    );
     if (r.timedOut) return { reason: "timed out" };
     if (r.truncated) return { reason: "its snapshot was cut short" };
     const body = Buffer.from(r.stdout).toString("utf8").trim();

@@ -18,7 +18,9 @@ import {
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
+import { HcRpcError } from "./herdr/client.ts";
 import {
+  execLineOnSector,
   execOnSector,
   listSectors,
   type SectorCommandOptions,
@@ -72,25 +74,117 @@ export function sameRelease(a: string, b: string): boolean {
   return a.split(" ")[0] === b.split(" ")[0];
 }
 
-/** What a Sector's `fleetctl --version` printed, or why it did not answer. */
-export async function askVersion(
+/**
+ * Where an install puts fleetctl when it is not on the core's PATH (task P10.SS1.SH1.T10). A
+ * Sector's herdr-core is started by the system (launchd on a Mac), so its PATH is only
+ * `/usr/bin:/bin:/usr/sbin:/sbin` and the bare name `fleetctl` cannot start; these are looked
+ * for, in order, in the Sector's own shell, the first runnable one is used.
+ */
+export const FLEETCTL_INSTALL_PATHS = [
+  '"$HOME/.local/bin/fleetctl"',
+  "/opt/homebrew/bin/fleetctl",
+  "/usr/local/bin/fleetctl",
+];
+
+/** The shell line that prints the first runnable install path of fleetctl, else exits 1. */
+export function findFleetctlLine(): string {
+  return `for p in ${FLEETCTL_INSTALL_PATHS.join(" ")}; do if [ -x "$p" ]; then printf '%s' "$p"; exit 0; fi; done; exit 1`;
+}
+
+/** Whether the core said the program could not be started (not on its PATH). */
+export function isSpawnFailed(e: unknown): boolean {
+  return e instanceof HcRpcError && e.kind === "spawn_failed";
+}
+
+/** The full path of fleetctl on a Sector, from its install paths; undefined when none runs. */
+export async function findInstalledFleetctl(
+  client: Parameters<typeof execOnSector>[0],
+  sector: string,
+): Promise<string | undefined> {
+  try {
+    const r = await execLineOnSector(client, findFleetctlLine(), {
+      on: sector,
+      timeout: 20,
+    });
+    if (r.timedOut || r.code !== 0) return undefined;
+    const path = Buffer.from(r.stdout)
+      .toString("utf8")
+      .trim()
+      .split(/\r?\n/)[0];
+    return path?.startsWith("/") ? path : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function versionOnce(
   client: Parameters<typeof execOnSector>[0],
   sector: string,
   program: string,
 ): Promise<{ version: string } | { reason: string }> {
+  const r = await execOnSector(client, [program, "--version"], {
+    on: sector,
+    timeout: 20,
+  });
+  const text = Buffer.from(r.stdout).toString("utf8").trim();
+  if (r.timedOut) return { reason: "timed out" };
+  if (r.code !== 0 || text === "")
+    return { reason: `fleetctl exited ${r.code ?? "abnormally"}` };
+  return { version: text.split(/\r?\n/)[0] as string };
+}
+
+/** Per core connection: each Sector's fleetctl program, once found. */
+const found = new WeakMap<object, Map<string, string>>();
+
+/**
+ * What a Sector's `fleetctl --version` printed and the program that answered, or why it did not
+ * answer. When the bare name `fleetctl` cannot start there (not on the core's PATH), the
+ * install paths are tried; a program named by FLEETCTL_REMOTE_PROGRAM is used as given.
+ */
+export async function askVersion(
+  client: Parameters<typeof execOnSector>[0],
+  sector: string,
+  program: string,
+): Promise<{ version: string; program: string } | { reason: string }> {
   try {
-    const r = await execOnSector(client, [program, "--version"], {
-      on: sector,
-      timeout: 20,
-    });
-    const text = Buffer.from(r.stdout).toString("utf8").trim();
-    if (r.timedOut) return { reason: "timed out" };
-    if (r.code !== 0 || text === "")
-      return { reason: `fleetctl exited ${r.code ?? "abnormally"}` };
-    return { version: text.split(/\r?\n/)[0] as string };
+    const known = found.get(client)?.get(sector) ?? program;
+    let used = known;
+    let a: { version: string } | { reason: string };
+    try {
+      a = await versionOnce(client, sector, used);
+    } catch (e) {
+      if (!isSpawnFailed(e) || used !== "fleetctl") throw e;
+      const path = await findInstalledFleetctl(client, sector);
+      if (path === undefined) throw e;
+      used = path;
+      a = await versionOnce(client, sector, used);
+    }
+    if ("reason" in a) return a;
+    let m = found.get(client);
+    if (!m) {
+      m = new Map();
+      found.set(client, m);
+    }
+    m.set(sector, used);
+    return { version: a.version, program: used };
   } catch (e) {
     return { reason: e instanceof Error ? e.message : String(e) };
   }
+}
+
+/**
+ * The fleetctl program to run on a Sector: the one that answered `--version` on this core
+ * connection, else found now; the bare name when the Sector's fleetctl does not answer.
+ */
+export async function fleetctlOn(
+  client: Parameters<typeof execOnSector>[0],
+  sector: string,
+  program: string,
+): Promise<string> {
+  const known = found.get(client)?.get(sector);
+  if (known !== undefined) return known;
+  const a = await askVersion(client, sector, program);
+  return "program" in a ? a.program : program;
 }
 
 /** This machine's fleet plus one for each connected Sector whose fleetctl answers. */
@@ -239,7 +333,7 @@ export async function runInFleet(
         );
         return 1;
       }
-      const r = await execOnSector(client, [program, ...args], {
+      const r = await execOnSector(client, [asked.program, ...args], {
         on: fleet,
         cwd: o.cwd ?? null,
         timeout: o.commandTimeout ?? 600,
