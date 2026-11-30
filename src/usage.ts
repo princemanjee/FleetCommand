@@ -15,47 +15,60 @@ interface Price {
   input: number;
   output: number;
   cacheRead: number;
-  cacheWrite: number;
 }
 
-/** Matched in order against the lower-cased model name. */
+// Anthropic first-party list prices, dollars per million tokens (P10.SS1.SH1.T9, bug B7). Each generation has
+// its own price: every "opus" was priced at Opus 4's $15 / $75, so claude-opus-5-5 ($4 / $20, cache reads $0.20)
+// read about 5 times too dear. A cache write costs 1.25 times the input price for the 5-minute cache and 2 times
+// for the 1-hour cache (Claude Code writes the 1-hour one); see rowCost. A version not listed here is not priced
+// (counted in tokens and named as unpriced) rather than priced as some other model.
+const p = (input: number, output: number, cacheRead: number): Price => ({
+  input,
+  output,
+  cacheRead,
+});
+/** Matched in order against the model name, lower-cased, with any `[1m]` tag and `-YYYYMMDD` date taken off. */
 const PRICES: { match: RegExp; price: Price }[] = [
+  { match: /(fable|mythos)-5-2$/, price: p(8, 40, 0.2) },
+  { match: /(fable|mythos)-5-1$/, price: p(10, 50, 0.25) },
+  { match: /(fable|mythos)-5$/, price: p(10, 50, 1) },
+  { match: /opus-5-5$/, price: p(4, 20, 0.2) },
+  { match: /opus-5$|opus-4-[5-9]$/, price: p(5, 25, 0.5) },
+  { match: /opus-4(-[01])?$|claude-3-opus$/, price: p(15, 75, 1.5) },
+  { match: /sonnet-5-5$/, price: p(2, 10, 0.1) },
+  { match: /sonnet-5$/, price: p(2, 10, 0.2) },
   {
-    match: /opus/,
-    price: { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+    match: /sonnet-4(-[0-9])?$|claude-3-[57]-sonnet$|claude-3-sonnet$/,
+    price: p(3, 15, 0.3),
   },
-  {
-    match: /sonnet/,
-    price: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-  },
-  {
-    match: /haiku/,
-    price: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
-  },
-  {
-    match: /gpt-5.*(mini|nano)/,
-    price: { input: 0.25, output: 2, cacheRead: 0.025, cacheWrite: 0 },
-  },
-  {
-    match: /gpt-5|codex/,
-    price: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 0 },
-  },
+  { match: /haiku-5-5$/, price: p(0.1, 0.5, 0.01) },
+  { match: /haiku-4-5$/, price: p(1, 5, 0.1) },
+  { match: /claude-3-5-haiku$/, price: p(0.8, 4, 0.08) },
+  { match: /claude-3-haiku$/, price: p(0.25, 1.25, 0.03) },
+  { match: /gpt-5.*(mini|nano)/, price: p(0.25, 2, 0.025) },
+  { match: /gpt-5|codex/, price: p(1.25, 10, 0.125) },
 ];
 
 export function priceFor(model: string): Price | undefined {
-  const m = model.toLowerCase();
-  return PRICES.find((p) => p.match.test(m))?.price;
+  const m = model
+    .toLowerCase()
+    .replace(/\[[^\]]*\]/g, "")
+    .trim()
+    .replace(/-\d{8}$/, "");
+  return PRICES.find((x) => x.match.test(m))?.price;
 }
 
 /** Estimated dollars for a row, or undefined when the model has no price. */
 export function rowCost(r: UsageRow): number | undefined {
   const p = priceFor(r.model);
   if (p === undefined) return undefined;
+  const hour = Math.min(r.cacheWrite1h ?? 0, r.cacheWrite);
   return (
     (r.input * p.input +
       r.output * p.output +
       r.cacheRead * p.cacheRead +
-      r.cacheWrite * p.cacheWrite) /
+      (r.cacheWrite - hour) * p.input * 1.25 +
+      hour * p.input * 2) /
     1e6
   );
 }
