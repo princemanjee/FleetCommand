@@ -33,6 +33,8 @@ export interface UsageRow {
   output: number;
   cacheRead: number;
   cacheWrite: number;
+  /** The part of `cacheWrite` written to the 1-hour cache (priced at 2x input, the 5-minute one at 1.25x). */
+  cacheWrite1h: number;
   /** Replies (Claude) or token reports (Codex) that were counted. */
   messages: number;
 }
@@ -57,8 +59,12 @@ interface FileState {
   /** Codex: the model last named and the last running total, to skip repeated reports. */
   model?: string;
   lastTotal?: number;
-  /** Claude: message ids already counted (a reply is logged once per content block). */
-  seen?: string[];
+  /** Claude: the message ids this log counted. A reply is logged once per content block, and a resumed
+   * session copies the replies it carries into its own new log (P10.SS1.SH1.T9, bug B7), so an id counts once
+   * across every log: the log that counted it first owns it. */
+  ids?: string[];
+  /** Claude: this log holds a reply another log owns (counted there, not here). */
+  dups?: boolean;
   rows: Record<string, UsageRow>;
 }
 
@@ -67,7 +73,7 @@ interface Cache {
   files: Record<string, FileState>;
 }
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 function plat(o: LogOptions): Platform {
   return o.platform ?? (process.platform as Platform);
@@ -138,7 +144,10 @@ function addRow(
   st: FileState,
   day: string,
   model: string,
-  t: Pick<UsageRow, "input" | "output" | "cacheRead" | "cacheWrite">,
+  t: Pick<
+    UsageRow,
+    "input" | "output" | "cacheRead" | "cacheWrite" | "cacheWrite1h"
+  >,
 ): void {
   const key = `${day}\u0000${model}`;
   let r = st.rows[key];
@@ -152,6 +161,7 @@ function addRow(
       output: 0,
       cacheRead: 0,
       cacheWrite: 0,
+      cacheWrite1h: 0,
       messages: 0,
     };
     st.rows[key] = r;
@@ -160,10 +170,19 @@ function addRow(
   r.output += t.output;
   r.cacheRead += t.cacheRead;
   r.cacheWrite += t.cacheWrite;
+  r.cacheWrite1h += t.cacheWrite1h;
   r.messages += 1;
 }
 
-function applyClaudeLine(st: FileState, rec: Record<string, unknown>): void {
+/** Which log counted each Claude message id (see FileState.ids). */
+type Owners = Map<string, string>;
+
+function applyClaudeLine(
+  st: FileState,
+  rec: Record<string, unknown>,
+  owners: Owners,
+  file: string,
+): void {
   if (st.cwd === undefined && typeof rec.cwd === "string" && rec.cwd !== "")
     st.cwd = rec.cwd;
   if (rec.type !== "assistant" || !isObj(rec.message)) return;
@@ -172,18 +191,23 @@ function applyClaudeLine(st: FileState, rec: Record<string, unknown>): void {
   const day = localDay(rec.timestamp);
   if (day === undefined) return;
   if (typeof m.id === "string") {
-    st.seen ??= [];
-    if (st.seen.includes(m.id)) return;
-    st.seen.push(m.id);
-    // Only recent ids can repeat, so the list stays small.
-    if (st.seen.length > 64) st.seen.splice(0, st.seen.length - 64);
+    const owner = owners.get(m.id);
+    if (owner !== undefined) {
+      if (owner !== file) st.dups = true;
+      return;
+    }
+    owners.set(m.id, file);
+    st.ids ??= [];
+    st.ids.push(m.id);
   }
   const u = m.usage;
+  const cc = isObj(u.cache_creation) ? u.cache_creation : {};
   addRow(st, day, typeof m.model === "string" ? m.model : "unknown", {
     input: num(u.input_tokens),
     output: num(u.output_tokens),
     cacheRead: num(u.cache_read_input_tokens),
     cacheWrite: num(u.cache_creation_input_tokens),
+    cacheWrite1h: num(cc.ephemeral_1h_input_tokens),
   });
 }
 
@@ -214,6 +238,7 @@ function applyCodexLine(st: FileState, rec: Record<string, unknown>): void {
     output: num(u.output_tokens),
     cacheRead: cached,
     cacheWrite: 0,
+    cacheWrite1h: 0,
   });
 }
 
@@ -288,11 +313,21 @@ export function readSessionUsage(o: LogOptions): ReadResult {
   const live = new Set(found.map((f) => f.file));
   let changed = false;
   let filesRead = 0;
+  let lostOwner = false;
   for (const k of Object.keys(cache.files))
     if (!live.has(k) && !existsSync(k)) {
+      if ((cache.files[k]?.ids?.length ?? 0) > 0) lostOwner = true;
       delete cache.files[k];
       changed = true;
     }
+  // A deleted log took the replies it owned with it: the logs that skipped a copy are read again, so the
+  // copies they hold count now.
+  if (lostOwner)
+    for (const [k, st] of Object.entries(cache.files))
+      if (st.dups) cache.files[k] = { offset: 0, agent: st.agent, rows: {} };
+  const owners: Owners = new Map();
+  for (const [k, st] of Object.entries(cache.files))
+    for (const id of st.ids ?? []) if (!owners.has(id)) owners.set(id, k);
   for (const { file, agent } of found) {
     let size: number;
     try {
@@ -303,6 +338,8 @@ export function readSessionUsage(o: LogOptions): ReadResult {
     let st = cache.files[file];
     // A log that shrank was replaced: read it again from the start.
     if (st === undefined || st.agent !== agent || size < st.offset) {
+      for (const id of st?.ids ?? [])
+        if (owners.get(id) === file) owners.delete(id);
       st = { offset: 0, agent, rows: {} };
       cache.files[file] = st;
     }
@@ -317,7 +354,7 @@ export function readSessionUsage(o: LogOptions): ReadResult {
         continue;
       }
       if (!isObj(rec)) continue;
-      if (agent === "claude") applyClaudeLine(st, rec);
+      if (agent === "claude") applyClaudeLine(st, rec, owners, file);
       else applyCodexLine(st, rec);
     }
     st.offset = next;
@@ -340,6 +377,7 @@ export function readSessionUsage(o: LogOptions): ReadResult {
         m.output += r.output;
         m.cacheRead += r.cacheRead;
         m.cacheWrite += r.cacheWrite;
+        m.cacheWrite1h += r.cacheWrite1h;
         m.messages += r.messages;
       }
     }
@@ -365,6 +403,7 @@ export function claudeSessionIds(o: LogOptions): Set<string> {
 /** Usage rows of one Claude Code log read whole, outside the cache (an archived copy, P8.SS1.SH1.T47). */
 export function readClaudeLogFile(file: string): UsageRow[] {
   const st: FileState = { offset: 0, agent: "claude", rows: {} };
+  const owners: Owners = new Map();
   let text: string;
   try {
     text = readFileSync(file, "utf8");
@@ -375,7 +414,7 @@ export function readClaudeLogFile(file: string): UsageRow[] {
     if (line.trim() === "") continue;
     try {
       const rec: unknown = JSON.parse(line);
-      if (isObj(rec)) applyClaudeLine(st, rec);
+      if (isObj(rec)) applyClaudeLine(st, rec, owners, file);
     } catch {
       // A damaged line is skipped, as in the cached read.
     }

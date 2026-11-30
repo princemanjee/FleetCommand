@@ -54,10 +54,10 @@ async function loadAgy() {
   return days;
 }
 async function reload() {
-  if (G.busy) return;
-  G.busy = true;
+  if (G.busy && Date.now() - Number(G.busy) < 180000) return; // a read a reload stranded counts as gone (bug B7)
+  G.busy = Date.now();
   try { G.gemini = await loadGemini(); G.agy = await loadAgy(); } catch {}
-  G.at = Date.now(); G.busy = false;
+  G.at = Date.now(); G.busy = 0;
 }
 // When the files were last read (the dashboard recomputes its series when this changes).
 export const extAt = () => G.at;
