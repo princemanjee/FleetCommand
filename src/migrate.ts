@@ -44,6 +44,7 @@ import {
 } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 import { joinPath, type Platform, programInvocation } from "./paths.ts";
 import {
@@ -996,8 +997,13 @@ async function openContext(o: MigrateOptions): Promise<Ctx> {
         return localEndpoint(selfName, selfAgent);
       if (o.endpoint !== undefined) return o.endpoint(name);
       try {
-        return remoteEndpoint(await core(), name, {
-          program: (o.env ?? process.env).FLEETCTL_REMOTE_PROGRAM || undefined,
+        const c = await core();
+        return remoteEndpoint(c, name, {
+          program: await fleetctlOn(
+            c,
+            name,
+            remoteProgram(o.env ?? process.env),
+          ),
         });
       } catch {
         return null;

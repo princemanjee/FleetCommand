@@ -50,6 +50,7 @@ import {
   subspaceSitrep,
 } from "./memory-remote.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { otherSector } from "./verify-sectors.ts";
 
 export const MEMORY_REMOTE_USAGE = `       fleetctl memory route [show] [--json] | route set tunnel [--address http://127.0.0.1:<port>] | route set tls --address https://<host>:<port> [--ca <pem>] [--token-secret <name>]
@@ -96,11 +97,6 @@ async function readProcessStdin(): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
   return Buffer.concat(chunks);
-}
-
-function remoteProgram(env: Record<string, string | undefined>): string {
-  const v = env.FLEETCTL_REMOTE_PROGRAM;
-  return v === undefined || v === "" ? "fleetctl" : v;
 }
 
 /** The bearer token for a hub this Sector hosts, when one is stored; the hub gets it in its environment. */
@@ -166,7 +162,11 @@ async function withTarget<T>(
     return await fn(
       sectorTarget(client, sector, {
         dest,
-        program: remoteProgram(o.env ?? process.env),
+        program: await fleetctlOn(
+          client,
+          sector,
+          remoteProgram(o.env ?? process.env),
+        ),
       }),
     );
   } finally {

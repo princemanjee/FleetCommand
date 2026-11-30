@@ -22,6 +22,7 @@ import type { FleetListing } from "./fleets.ts";
 import {
   askVersion,
   listFleets,
+  fleetctlOn,
   remoteProgram,
   sameRelease,
 } from "./fleets.ts";
@@ -128,10 +129,14 @@ export function hcRemote(
             stdout: "",
             stderr: `fleet ${fleet} runs fleetctl ${v}, this is ${mine}: refusing to command it`,
           };
-        const r = await execOnSector(c, [program, ...args], {
-          on: fleet,
-          timeout: o.timeout ?? 120,
-        });
+        const r = await execOnSector(
+          c,
+          [await fleetctlOn(c, fleet, program), ...args],
+          {
+            on: fleet,
+            timeout: o.timeout ?? 120,
+          },
+        );
         const text = (b: Uint8Array) => Buffer.from(b).toString("utf8");
         if (r.timedOut)
           return {
