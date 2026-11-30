@@ -231,3 +231,61 @@ describe("B7: every fleet's money is in the totals (mods/fleet-view/spendview.js
     expect(spend.moneyLine(st, { hist: null })).toContain("MAC NOT COUNTED");
   });
 });
+
+describe("B7: the Dollars wasted tile reads again after a mod reload (mods/fleet-view/waste.js)", () => {
+  const p = { platform: process.platform as Platform };
+  const dirMod = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+  // The PC's Dashboard showed $4,067.00 and 406 failures (newest 11:11) at 18:04 while fleetctl waste said
+  // $4,124 and 416: a reload had stranded the read in flight, and its "busy" flag (kept on globalThis across the
+  // reload) stayed set, so the tile never read the log again. A read older than READ_STALE counts as gone.
+  it("a busy flag left by a stranded read does not stop the next read", async () => {
+    const g = globalThis as unknown as Record<string, unknown>;
+    g.__fvWaste = {
+      rep: { file: "x", total: 4067, count: 406 },
+      err: null,
+      at: 0,
+      next: 0,
+      fails: 0,
+      mark: null,
+      statAt: 0,
+      busy: true,
+    };
+    const waste = await import(
+      pathToFileURL(joinPath(p, dirMod, "waste.js")).href
+    );
+    let spawned = 0;
+    waste.ensureWaste({ spawn: () => spawned++, notify() {} }, Date.now());
+    expect(spawned).toBe(1);
+  });
+  it("a read in flight still blocks a second one", async () => {
+    const g = globalThis as unknown as Record<string, { busy: unknown }>;
+    const waste = await import(
+      pathToFileURL(joinPath(p, dirMod, "waste.js")).href
+    );
+    (g.__fvWaste as { busy: unknown }).busy = Date.now();
+    let spawned = 0;
+    waste.ensureWaste({ spawn: () => spawned++, notify() {} }, Date.now());
+    expect(spawned).toBe(0);
+  });
+});
+
+describe("B7: Tokens today reads again after a mod reload (mods/fleet-view/dashboard.js)", () => {
+  const p = { platform: process.platform as Platform };
+  const dirMod = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+  it("a busy flag left by a stranded read does not stop the next read; one in flight does", async () => {
+    resetSharedStore();
+    const dash = await import(
+      pathToFileURL(joinPath(p, dirMod, "dashboard.js")).href
+    );
+    const now = Date.now();
+    expect(
+      dash.usageReadDue({ busy: true, at: 0, sel: null }, "all", now),
+    ).toBe(true);
+    expect(dash.usageReadDue({ busy: now, at: 0, sel: null }, "all", now)).toBe(
+      false,
+    );
+    expect(
+      dash.usageReadDue({ busy: 0, at: now, sel: "all" }, "all", now),
+    ).toBe(false);
+  });
+});

@@ -60,7 +60,7 @@ async function load(onPartial) {
 // ran). Plan task 156: the Dashboard said 0 tokens today (261M counted by fleetctl) because it summed only the
 // sessions that ran inside a spacedock's folder. Read at most every USAGE_EVERY ms, while the Dashboard is drawn.
 const USAGE_EVERY = 5 * 60000;
-const U = (globalThis.__fvDashUsage ??= { at: 0, busy: false, days: null, sel: null });
+const U = (globalThis.__fvDashUsage ??= { at: 0, busy: 0, days: null, sel: null });
 export function usageDays(report) {
   const out = {};
   for (const d of Array.isArray(report?.days) ? report.days : []) {
@@ -87,10 +87,15 @@ export function mergeUsageDays(reports) {
   }
   return out;
 }
+// Whether the token read is due. A read in flight is the time it started: a mod reload strands it while U lives
+// on globalThis, and a plain true flag froze Tokens today and Tokens per day for good (P10.SS1.SH1.T9, bug B7).
+export const USAGE_STALE = 180000;
+export const usageReadDue = (u, sel, now = Date.now()) =>
+  !(u.busy && now - Number(u.busy) < USAGE_STALE) && !(u.sel === sel && now - u.at < USAGE_EVERY);
 function refreshUsage(cx) {
   const sel = selectedFleet();
-  if (demo() || U.busy || (U.sel === sel && Date.now() - U.at < USAGE_EVERY)) return;
-  U.busy = true;
+  if (demo() || !usageReadDue(U, sel)) return;
+  U.busy = Date.now();
   cx.spawn(async (cx) => {
     try {
       const names = targetFleets(sel, await loadFleetChoices());
@@ -101,7 +106,7 @@ function refreshUsage(cx) {
       const ok = got.filter(Boolean);
       if (ok.length) { U.days = mergeUsageDays(ok); U.sel = sel; U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
-    } finally { U.busy = false; }
+    } finally { U.busy = 0; }
   });
 }
 function refresh(cx) {
