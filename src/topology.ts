@@ -8,7 +8,7 @@
 import { type AgentState, agentState } from "./adapters.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { listSpacedocks, type SpacedockRecord } from "./fleet-home.ts";
-import { listFleets } from "./fleets.ts";
+import { fleetctlOn, listFleets } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -468,7 +468,12 @@ export async function gatherTopology(
     try {
       const r = await execOnSector(
         client,
-        [program, "topology", "--local", "--json"],
+        [
+          await fleetctlOn(client, f.name, program),
+          "topology",
+          "--local",
+          "--json",
+        ],
         { on: f.name, timeout: 60 },
       );
       const text = Buffer.from(r.stdout).toString("utf8");
