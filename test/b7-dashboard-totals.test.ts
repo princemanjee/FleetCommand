@@ -308,3 +308,31 @@ describe("B7: the status line's NEED YOU is the Dashboard's Needs you (mods/flee
     expect(lcars.statusCounts(F, [], undefined).blocked).toBe(1);
   });
 });
+
+describe("B7: the fleet watcher is not an agent (mods/fleet-view/lib.js)", () => {
+  const p = { platform: process.platform as Platform };
+  const dirMod = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+  // 29 Nov 18:04: Agents working read 3 of 6, the status line 03 WORKING, while fleetctl agent ls listed 4 agents
+  // and 1 working: the PC's and the Mac's fleet-watcher terminals (role watcher) were counted as working agents.
+  it("shipCounts leaves the watcher terminals out", async () => {
+    resetSharedStore();
+    const lib = await import(pathToFileURL(joinPath(p, dirMod, "lib.js")).href);
+    const watcher = (addr: string) => ({
+      loose: true,
+      slug: `loose-${addr}`,
+      tasks: [],
+      agents: [
+        {
+          name: "fleet-watcher",
+          role: "watcher",
+          term: { address: addr, role: "watcher" },
+        },
+      ],
+    });
+    const c = lib.shipCounts([watcher("t1"), watcher("mac/t2")]);
+    expect(
+      Object.values(c as Record<string, number>).reduce((n, x) => n + x, 0),
+    ).toBe(0);
+    expect(lib.agentCount([watcher("t1")])).toBe(0);
+  });
+});
