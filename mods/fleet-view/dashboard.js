@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, fleetAgents, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskKey, isEpic,
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
@@ -474,7 +474,7 @@ function blockedBy(list) {
   return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
 }
 function tiles(t, G, X, cw) {
-  const agentsAll = fleetAgents(S.projects).length;
+  const agentsAll = agentCount(S.projects);
   const stats = vmStats(), M = S.machines;
   const up = M.filter((m) => machineOnline(m, stats));
   const cpuHist = (() => { const hs = up.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length); const n = Math.min(30, ...hs.map((h) => h.length)); return hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : []; })();
