@@ -336,3 +336,30 @@ describe("B7: the fleet watcher is not an agent (mods/fleet-view/lib.js)", () =>
     expect(lib.agentCount([watcher("t1")])).toBe(0);
   });
 });
+
+describe("B7: the totals name every fleet they leave out (mods/fleet-view/spendview.js)", () => {
+  const p = { platform: process.platform as Platform };
+  const dirMod = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
+  // 29 Nov 18:32: the PC's selector was on "This fleet", so its status line read ~$4595 SINCE SEP 2023 for the
+  // PC alone and said nothing, while the Mac's, on "All fleets", added both.
+  it("a fleet the selector leaves out is not counted, and said so", async () => {
+    resetSharedStore();
+    const spend = await import(
+      pathToFileURL(joinPath(p, dirMod, "spendview.js")).href
+    );
+    const choices = [
+      { value: "local", local: true, reachable: true },
+      { value: "macstudios-mac-studio", reachable: true },
+      { value: "all", all: true, reachable: true },
+    ];
+    expect(spend.notCounted(choices, ["local"])).toEqual([
+      "macstudios-mac-studio",
+    ]);
+    expect(
+      spend.notCounted(choices, ["local", "macstudios-mac-studio"]),
+    ).toEqual([]);
+    expect(spend.unreadNote(["macstudios-mac-studio"])).toBe(
+      " · Mac not counted",
+    );
+  });
+});

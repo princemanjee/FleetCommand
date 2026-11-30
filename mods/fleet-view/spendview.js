@@ -137,9 +137,10 @@ function refresh(cx) {
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
     const choices = await loadFleetChoices();
     const names = targetFleets(sel, choices);
-    // P10.SS1.SH1.T9 (bug B7): "All fleets" reads only the reachable ones; the rest are named under the totals
-    // (unreadNote), so one machine's money never passes for the whole fleet's.
-    S.unread = names.length > 1 || String(sel || "all") === "all" ? (choices ?? []).filter((c) => !c.all && !c.reachable).map((c) => c.value) : [];
+    // P10.SS1.SH1.T9 (bug B7): every fleet the totals leave out is named under them (unreadNote), so one machine's
+    // money never passes for the whole fleet's: one the selector does not choose ("This fleet" on the PC) and one
+    // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
+    S.unread = notCounted(choices, names);
     const got = await Promise.all(names.map(async (fleet) => {
       const r = await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
@@ -279,6 +280,8 @@ export function withOutside(total, out, err, what = "", failed = null, unread = 
     tone: "ok",
   };
 }
+// The fleets of the selector that a read of `names` leaves out.
+export const notCounted = (choices, names) => (choices ?? []).filter((c) => !c.all && !(names ?? []).includes(c.value)).map((c) => c.value);
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
 export function spendTile(st = S) {
