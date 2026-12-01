@@ -60,6 +60,20 @@ function sameScripts(
   return norm(a) === norm(b);
 }
 
+/**
+ * Whether `path` (repository-relative, `/` separators) matches one of the charter's
+ * `[verify] guarded` entries. An entry without a `/` is a file name or name glob matched at
+ * any depth, as the built-in names are; an entry with a `/` is matched against the whole path.
+ * Case is ignored, as it is for the built-in names.
+ */
+function charterGuarded(path: string, entries: readonly string[]): boolean {
+  const p = path.toLowerCase();
+  return entries.some((e) => {
+    const g = e.toLowerCase();
+    return new Bun.Glob(g).match(g.includes("/") ? p : basename(p));
+  });
+}
+
 /** Whether the Task's description (or title) names `path` or its file name. */
 function named(text: string, path: string): boolean {
   const t = text.toLowerCase();
@@ -70,13 +84,16 @@ function named(text: string, path: string): boolean {
 
 /**
  * The guarded changes `tip` makes since it left `base`, one line each, leaving out those the
- * Task's text names. Empty when the branch leaves the checking rules alone.
+ * Task's text names. Empty when the branch leaves the checking rules alone. `charterList` is
+ * the charter's `[verify] guarded` list, which adds to the built-in guarded files and never
+ * replaces them (D19).
  */
 export function configTampering(
   root: string,
   base: string,
   tip: string,
   taskText: string,
+  charterList: readonly string[] = [],
 ): string[] {
   const mb = git(root, ["merge-base", base, tip]);
   const from = mb.status === 0 ? mb.out.trim() : base;
@@ -97,7 +114,7 @@ export function configTampering(
     const name = basename(path).toLowerCase();
     const verb =
       status === "D" ? "deletes" : status === "A" ? "adds" : "changes";
-    if (GUARDED_CONFIGS.includes(name)) {
+    if (GUARDED_CONFIGS.includes(name) || charterGuarded(path, charterList)) {
       if (!named(taskText, path)) found.push(`${verb} ${path}`);
     } else if (name === "package.json") {
       if (sameScripts(scriptsAt(root, from, path), scriptsAt(root, tip, path)))
