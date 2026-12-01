@@ -103,7 +103,7 @@
 <p>Run these before anything else. Each one rules out a whole class of fault.</p>
 <pre><code class="language-sh">fleetctl --version     # the program answers, and which build it is
 fleetctl hc status     # herdr-core is running
-fleetctl doctor        # the repository's .fleet/ folder is healthy
+fleetctl doctor        # the machine essentials, then the repository's .fleet/ folder
 herdr-app status       # what the window shows, and any errors
 </code></pre>
 <ul>
@@ -402,7 +402,7 @@ bun run upgrade
 <tr><th>The message names</th><th>Meaning</th><th>What to do</th></tr>
 </thead>
 <tbody>
-<tr><td>A <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> (scripts), <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code> or an ecosystem lint or test config (<code>ruff.toml</code>, <code>.golangci.yml</code>, <code>clippy.toml</code>, ...)</td><td>The branch changes a checking-rules file its Task does not name</td><td>Send the work back (<code>fleetctl task reject &lt;task&gt; &quot;&lt;why&gt;&quot;</code>) so the agent undoes that change. If the change is wanted, name the file in the Task's description first.</td></tr>
+<tr><td>A <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> (scripts), <code>pyproject.toml</code> or <code>setup.cfg</code> (tool sections), <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code> or an ecosystem lint or test config (<code>ruff.toml</code>, <code>.golangci.yml</code>, <code>clippy.toml</code>, ...)</td><td>The branch changes a checking-rules file its Task does not name</td><td>Send the work back (<code>fleetctl task reject &lt;task&gt; &quot;&lt;why&gt;&quot;</code>) so the agent undoes that change. If the change is wanted, name the file in the Task's description first.</td></tr>
 <tr><td>A step, its exit code and the last 30 lines of output</td><td>The repository's check (<code>[verify] check</code>, else the <code>check</code> script) failed on the merged tree</td><td>Fix the branch so the check passes on the merged result, not only on the branch.</td></tr>
 <tr><td>A conflict and its files</td><td>The branch and its target changed the same lines</td><td>Rebase or merge the target into the task branch in its isolated copy.</td></tr>
 </tbody>
@@ -494,11 +494,33 @@ hc machine ls             # is the Mac connected?
 </pre>
 </section>
 <h2 id="fleetctl-doctor"><a href="#fleetctl-doctor">fleetctl doctor</a></h2>
-<p><code>fleetctl doctor [path] [--fix] [--json]</code> checks one commissioned repository. It prints <code>doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.</p>
-<pre><code class="language-text">doctor ok: &lt;repo&gt;
+<p><code>fleetctl doctor [path] [--fix] [--json]</code> checks this machine first, then one commissioned repository. It prints <code>doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.</p>
+<p>The first lines are the machine essentials, one line each, saying <code>ok</code> or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one <code>not a Spacedock</code> line with the <code>fleetctl commission</code> hint instead of the repository checks.</p>
+<pre><code class="language-text">herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
+herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
+fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (&lt;build&gt;)
+git: ok, git version 2.47.1
+ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
+ship class codex: codex not on PATH (optional; install it to use this class)
+...
+watcher: ok, running pid 4242 since &lt;time&gt;
+doctor ok: &lt;repo&gt;
+base branch: main (the repository's default branch)
 REA: pinned 6.5.0, installed 6.5.0
 REA MCP server: answers
 </code></pre>
+<table>
+<thead>
+<tr><th>Essential</th><th>Fails the run (exit 1) when</th></tr>
+</thead>
+<tbody>
+<tr><td><code>herdr-core</code></td><td>It is not installed, or not running (start it with <code>hc server start</code> or by opening Herdr)</td></tr>
+<tr><td><code>herdr-app</code></td><td>It is not found on PATH, at <code>HERDR_APP_PATH</code> or in the usual install folder</td></tr>
+<tr><td><code>ship class &lt;name&gt;</code></td><td>No Ship Class program is on PATH at all. One missing program is information only</td></tr>
+<tr><td><code>fleetctl</code>, <code>git</code>, <code>watcher</code></td><td>Never; they are information. Git's version is still checked inside a repository</td></tr>
+</tbody>
+</table>
+<p>Doctor never starts an agent program: it only looks each one up on PATH, so sign-in is shown as <code>sign-in: not checked</code>. With <code>--json</code> the essentials are in the <code>essentials</code> list.</p>
 <table>
 <thead>
 <tr><th>It reports</th><th>Meaning</th><th><code>--fix</code> does</th></tr>
