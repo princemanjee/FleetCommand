@@ -13,5 +13,12 @@
     "verbatimModuleSyntax": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "test", "scripts", "spikes/secret-store", "spikes/hc-rpc"]
+  "include": [
+    "src",
+    "dev",
+    "test",
+    "scripts",
+    "spikes/secret-store",
+    "spikes/hc-rpc"
+  ]
 }
