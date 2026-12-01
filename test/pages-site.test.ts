@@ -210,11 +210,15 @@ describe("a stand-in site with mistakes in it", () => {
   const problems = checkPagesSite(tmp);
 
   test("finds a Mermaid label Mermaid would draw as 'Unsupported markdown: list' (bug B5)", () => {
-    expect(
-      problems.filter((p) => p.includes('"Unsupported markdown"')),
-    ).toEqual([
-      'docs/manuals/installation/README.md: mermaid diagram 1 label "1. Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)" is read as Markdown list, which Mermaid draws as "Unsupported markdown"',
-    ]);
+    // The label is the manual's own first step with its "Step 1: " turned into "1. ", whatever its words.
+    const bad = problems.filter((p) => p.includes('"Unsupported markdown"'));
+    expect(bad).toHaveLength(1);
+    expect(bad[0]).toStartWith(
+      'docs/manuals/installation/README.md: mermaid diagram 1 label "1. Install prerequisites (',
+    );
+    expect(bad[0]).toEndWith(
+      '" is read as Markdown list, which Mermaid draws as "Unsupported markdown"',
+    );
   });
 
   test("finds a Mermaid block Mermaid cannot parse, drawn as 'Syntax error in text' (bug B5)", () => {
