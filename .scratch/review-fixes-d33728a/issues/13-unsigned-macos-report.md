@@ -6,8 +6,8 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The report states behaviour, sources and what was not verified
-- [ ] Decision 5's options and costs are laid out, unchosen
-- [ ] No source file changes
+- [x] The report states behaviour, sources and what was not verified
+- [x] Decision 5's options and costs are laid out, unchosen
+- [x] No source file changes

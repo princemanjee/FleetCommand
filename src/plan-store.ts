@@ -1029,11 +1029,51 @@ function defaultSprint(plan: Plan, made: PlanItem[], now: string): string {
   return parent as string;
 }
 
+/** The titles of the standing Planet, Space Station and Ship that hold the Ad hoc Tasks (D20). */
+export const ADHOC_TITLE = "Ad hoc";
+
+/**
+ * The id of the standing Ad hoc Ship (Planet "Ad hoc" > Space Station "Ad hoc" > Ship "Ad hoc"),
+ * found by its titles, the way the standing Bugs Ship is. Whatever of it is not there yet is made
+ * and appended to `made`, so it is written with the Task in one plan write.
+ */
+function adhocShip(plan: Plan, made: PlanItem[], now: string): string {
+  let items = plan.items;
+  let parent: string | null = null;
+  for (const level of ["epic", "feature", "sprint"] as const) {
+    let id = items.find(
+      (i) =>
+        i.level === level && i.parent === parent && i.title === ADHOC_TITLE,
+    )?.id;
+    if (id === undefined) {
+      id = nextId({ ...plan, items }, level, parent);
+      const item: PlanItem = {
+        id,
+        level,
+        parent,
+        title: ADHOC_TITLE,
+        status: "todo",
+        desc:
+          level === "sprint"
+            ? "The standing Ship for agents started from FleetView without a Task: each such start gets its Task here."
+            : "",
+        created: now,
+      };
+      made.push(item);
+      items = [...items, item];
+    }
+    parent = id;
+  }
+  return parent as string;
+}
+
 export interface AddOptions extends PlanOptions {
   /** The plan to start from when the repository has none yet (default: refuse). */
   newPlan?: Plan;
   /** A task without a parent goes into the default sprint, made when first needed. */
   defaultSprint?: boolean;
+  /** A task without a parent goes into the standing Ad hoc Ship, made when first needed. */
+  adhoc?: boolean;
 }
 
 /** Add one item at the end of the plan; returns it. */
@@ -1053,7 +1093,9 @@ export async function addItem(
     let parent = input.parent ?? null;
     if (input.level === "epic" && parent !== null)
       throw new PlanError("an epic has no parent");
-    if (input.level === "task" && parent === null && o.defaultSprint)
+    if (input.level === "task" && parent === null && o.adhoc)
+      parent = adhocShip(start, made, now);
+    else if (input.level === "task" && parent === null && o.defaultSprint)
       parent = defaultSprint(start, made, now);
     if (input.level !== "epic") {
       if (parent === null)
