@@ -416,6 +416,43 @@ const PYTHON = {
   "app.py": "print(1)\n",
 };
 
+/** A pyproject.toml with dependencies and two tool tables (only the tool tables are guarded). */
+const PYPROJECT_TEXT = [
+  "[project]",
+  'name = "py"',
+  'version = "1.0.0"',
+  'dependencies = ["requests"]',
+  "",
+  "[tool.ruff]",
+  "line-length = 88",
+  "",
+  "[tool.pytest.ini_options]",
+  'addopts = "-q"',
+  "",
+].join("\n");
+const PYPROJECT_WITH_TOOLS = {
+  "pyproject.toml": PYPROJECT_TEXT,
+  "app.py": "print(1)\n",
+};
+
+/** A setup.cfg with metadata and three tool sections (only the tool sections are guarded). */
+const SETUP_CFG = [
+  "[metadata]",
+  "name = py",
+  "version = 1.0.0",
+  "",
+  "[flake8]",
+  "max-line-length = 88",
+  "",
+  "[tool:pytest]",
+  "addopts = -q",
+  "",
+  "[mypy-vendor.*]",
+  "ignore_errors = False",
+  "",
+].join("\n");
+const SETUP_CFG_REPO = { "setup.cfg": SETUP_CFG, "app.py": "print(1)\n" };
+
 describe("ship merge guards every ecosystem's checking rules", () => {
   test("a Python branch that deletes ruff.toml is refused", async () => {
     const repo = await repoWith("", false, PYTHON);
@@ -516,6 +553,121 @@ describe("ship merge guards every ecosystem's checking rules", () => {
     expect(text).toContain("adds .eslintrc.json");
     expect(text).toContain("adds vitest.config.ts");
     expect(text).toContain("adds jest.config.mjs");
+  });
+
+  test("a dependency-only change to pyproject.toml merges", async () => {
+    const repo = await repoWith("", false, PYPROJECT_WITH_TOOLS);
+    work(repo, {
+      "pyproject.toml": PYPROJECT_TEXT.replace(
+        'dependencies = ["requests"]',
+        'dependencies = ["requests", "httpx"]',
+      ),
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a change to a [tool.ruff] table is refused", async () => {
+    const repo = await repoWith("", false, PYPROJECT_WITH_TOOLS);
+    work(repo, {
+      "pyproject.toml": PYPROJECT_TEXT.replace(
+        "line-length = 88",
+        "line-length = 400",
+      ),
+    });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "changes the tool sections in pyproject.toml",
+    );
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(refusals(repo).join("\n")).toContain(
+      "changes the tool sections in pyproject.toml",
+    );
+  });
+
+  test("removing a [tool.*] table from pyproject.toml is refused", async () => {
+    const repo = await repoWith("", false, PYPROJECT_WITH_TOOLS);
+    work(repo, {
+      "pyproject.toml": PYPROJECT_TEXT.replace(
+        '[tool.pytest.ini_options]\naddopts = "-q"\n',
+        "",
+      ),
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "changes the tool sections in pyproject.toml",
+    );
+  });
+
+  test("a [tool.ruff] change merges when the Task names pyproject.toml", async () => {
+    const repo = await repoWith(
+      "Raise the line length in pyproject.toml.",
+      false,
+      PYPROJECT_WITH_TOOLS,
+    );
+    work(repo, {
+      "pyproject.toml": PYPROJECT_TEXT.replace(
+        "line-length = 88",
+        "line-length = 120",
+      ),
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a pyproject.toml that no longer parses is refused", async () => {
+    const repo = await repoWith("", false, PYPROJECT_WITH_TOOLS);
+    work(repo, { "pyproject.toml": "[tool.ruff\nline-length = \n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "changes the tool sections in pyproject.toml",
+    );
+  });
+
+  test("a change to setup.cfg's [flake8] section is refused", async () => {
+    const repo = await repoWith("", false, SETUP_CFG_REPO);
+    work(repo, {
+      "setup.cfg": SETUP_CFG.replace(
+        "max-line-length = 88",
+        "max-line-length = 400",
+      ),
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "changes the tool sections in setup.cfg",
+    );
+  });
+
+  test("setup.cfg's [tool:pytest] and [mypy-*] sections are guarded too", async () => {
+    for (const [from, to] of [
+      ["addopts = -q", "addopts = -q -k nothing"],
+      ["ignore_errors = False", "ignore_errors = True"],
+    ] as const) {
+      const repo = await repoWith("", false, SETUP_CFG_REPO);
+      work(repo, { "setup.cfg": SETUP_CFG.replace(from, to) });
+      const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+      expect(r.code).toBe(1);
+      expect(r.err.join("\n")).toContain(
+        "changes the tool sections in setup.cfg",
+      );
+    }
+  });
+
+  test("a metadata-only change to setup.cfg merges", async () => {
+    const repo = await repoWith("", false, SETUP_CFG_REPO);
+    work(repo, {
+      "setup.cfg": SETUP_CFG.replace("version = 1.0.0", "version = 1.0.1"),
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
   });
 
   test("another ecosystem's file is not guarded where that ecosystem is absent", async () => {
