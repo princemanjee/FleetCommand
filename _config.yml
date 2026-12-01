@@ -57,7 +57,9 @@ exclude:
   - LICENSE
   - NOTICE
   - RECIPE.md
+  - CHANGELOG.md
   - src
+  - dev
   - test
   - scripts
   - mods

@@ -12,7 +12,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
-import { HC_METHOD_NAMES } from "./herdr/types.ts";
+import { HC_METHOD_NAMES, type ServerStatusResult } from "./herdr/types.ts";
 
 export const HC_USAGE =
   "Usage: fleetctl hc discover [--json] | hc status [--json]";
@@ -55,30 +55,47 @@ function errorBody(e: unknown): {
   };
 }
 
-async function runStatus(args: string[], o: HcCommandOptions): Promise<number> {
-  const json = parseFlags(args, o);
-  if (json === null) return 1;
-  const connect = o.connect ?? connectHc;
+/**
+ * Ask the core for its status, read-only, starting nothing: the check `hc status` and
+ * `doctor` share. Resolves to the status or to the error body `hc status` prints.
+ */
+export async function coreStatus(
+  connect: (opts?: ConnectOptions) => Promise<HcSession> = connectHc,
+  connectOptions?: ConnectOptions,
+): Promise<
+  | { ok: true; status: ServerStatusResult }
+  | { ok: false; error: ReturnType<typeof errorBody> }
+> {
   let session: HcSession | undefined;
   try {
-    session = await connect(o.connectOptions);
+    session = await connect(connectOptions);
     const client = createHcClient(session);
     await client.hello();
-    const status = await client.call("server.status", {});
-    if (json) o.out(JSON.stringify(status, null, 2));
-    else
-      o.out(
-        `herdr-core ${status.version} (${status.core.name}): ${status.live} live, ${status.finished} finished`,
-      );
-    return 0;
+    return { ok: true, status: await client.call("server.status", {}) };
   } catch (e) {
-    const body = errorBody(e);
-    if (json) o.err(JSON.stringify({ error: body }));
-    else o.err(`${body.kind}: ${body.message}`);
-    return 1;
+    return { ok: false, error: errorBody(e) };
   } finally {
     session?.close();
   }
+}
+
+/** The one line `hc status` prints for a running core. */
+export function coreStatusLine(status: ServerStatusResult): string {
+  return `herdr-core ${status.version} (${status.core.name}): ${status.live} live, ${status.finished} finished`;
+}
+
+async function runStatus(args: string[], o: HcCommandOptions): Promise<number> {
+  const json = parseFlags(args, o);
+  if (json === null) return 1;
+  const r = await coreStatus(o.connect ?? connectHc, o.connectOptions);
+  if (r.ok) {
+    if (json) o.out(JSON.stringify(r.status, null, 2));
+    else o.out(coreStatusLine(r.status));
+    return 0;
+  }
+  if (json) o.err(JSON.stringify({ error: r.error }));
+  else o.err(`${r.error.kind}: ${r.error.message}`);
+  return 1;
 }
 
 /** Run one `hc` command; returns the exit code. */

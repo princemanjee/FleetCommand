@@ -38,7 +38,8 @@ import {
   withFallback,
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
-import { runDevCommand, selfCommand } from "./dev-gate.ts";
+import { runDevEntry } from "./dev-entry.ts";
+import { selfCommand } from "./self-command.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -128,7 +129,7 @@ export const HELP_LINES: readonly string[] = [
   "  recover                     Check tasks after a restart and show what to run next",
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
-  "Frozen:",
+  "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
   "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
   "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator, owner,",
@@ -694,7 +695,7 @@ export function main(
     return runChainCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "topology")
     return runTopologyCommand(args.slice(1), { out, err, home: homedir() });
-  if (args[0] === "dev") return runDevCommand(args.slice(1), { out, err });
+  if (args[0] === "dev") return runDevEntry(args.slice(1), { out, err });
   if (args[0] === "teardown" || args[0] === "recover")
     return runTeardownCommand(args[0], args.slice(1), {
       out,

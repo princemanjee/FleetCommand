@@ -25,14 +25,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findShipClass, listAgents, type ShipClass } from "./adapters.ts";
-import { scratchDir } from "./scratch.ts";
-import { dispatchTask } from "./dispatch.ts";
-import { createHcClient, type HcClient } from "./herdr/client.ts";
-import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
-import { createTerminalOps } from "./herdr/terminal.ts";
-import { connectHc, type HcSession } from "./herdr/transport.ts";
-import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
+import { findShipClass, listAgents, type ShipClass } from "../src/adapters.ts";
+import { scratchDir } from "../src/scratch.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { dispatchTask } from "../src/dispatch.ts";
+import { createHcClient, type HcClient } from "../src/herdr/client.ts";
+import { type HcEventItem, subscribeEvents } from "../src/herdr/events.ts";
+import { createTerminalOps } from "../src/herdr/terminal.ts";
+import { connectHc, type HcSession } from "../src/herdr/transport.ts";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { runGate2Command } from "./dev-gate2.ts";
 import { runGate3Command, runGate3ScreenCommand } from "./dev-gate3.ts";
 import { runGate4Command, runRoutedStandInHarness } from "./dev-gate4.ts";
@@ -84,16 +85,6 @@ export const SAMPLE_PLAN = {
     },
   ],
 };
-
-// ---------------------------------------------------------------------------
-// This program, as a command to run again
-
-/** The command that runs this same program: the compiled binary, or `bun src/cli.ts`. */
-export function selfCommand(): string[] {
-  // From source the entry point sits beside this file; in a compiled binary it is not on disk.
-  const entry = join(import.meta.dir, "cli.ts");
-  return existsSync(entry) ? [process.execPath, entry] : [process.execPath];
-}
 
 // ---------------------------------------------------------------------------
 // The stand-in harness: reports status to herdr-core the way a real one does (OSC 7501), so the

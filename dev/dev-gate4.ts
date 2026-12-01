@@ -39,70 +39,75 @@ import {
   SESSION_HEADER,
   SHIP_CLASSES,
   type ShipClass,
-} from "./adapters.ts";
-import { readBridgeLog } from "./bridge-log.ts";
-import { scratchDir } from "./scratch.ts";
-import { runBriefCommand } from "./brief.ts";
-import {
-  firstLine,
-  type GateCore,
-  selfCommand,
-  startCore,
-} from "./dev-gate.ts";
-import { dispatchTask } from "./dispatch.ts";
-import { readFleetSettings, writeFleetSettings } from "./fleet-home.ts";
-import { createHcClient, type HcClient } from "./herdr/client.ts";
-import { createTerminalOps } from "./herdr/terminal.ts";
-import { connectHc, type HcSession } from "./herdr/transport.ts";
-import { listInbox } from "./inbox.ts";
+} from "../src/adapters.ts";
+import { readBridgeLog } from "../src/bridge-log.ts";
+import { scratchDir } from "../src/scratch.ts";
+import { runBriefCommand } from "../src/brief.ts";
+import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { dispatchTask } from "../src/dispatch.ts";
+import { readFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
+import { createHcClient, type HcClient } from "../src/herdr/client.ts";
+import { createTerminalOps } from "../src/herdr/terminal.ts";
+import { connectHc, type HcSession } from "../src/herdr/transport.ts";
+import { listInbox } from "../src/inbox.ts";
 import {
   LABEL_ROUTE,
   LABEL_ROUTE_KEY,
   makeRouting,
   taskUsage,
-} from "./launch-route.ts";
-import { ledgerPath, readLedger } from "./ledger.ts";
-import { resolveRank } from "./local-models.ts";
+} from "../src/launch-route.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { resolveRank } from "../src/local-models.ts";
 import {
   claimWriter,
   designate,
   MemoryError,
   startHub,
-} from "./memory-alpha.ts";
+} from "../src/memory-alpha.ts";
 import {
   fileTaskReport,
   reportFiler,
   searchStarSector,
   spacedockNameOf,
-} from "./memory-filing.ts";
+} from "../src/memory-filing.ts";
 import {
   fileEntry as remoteFileEntry,
   type OpenTunnel,
   searchMemory,
   setRoute,
   subspaceSitrep,
-} from "./memory-remote.ts";
-import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
-import { readPlan } from "./plan-store.ts";
-import { addProvider, probeProvider } from "./providers.ts";
+} from "../src/memory-remote.ts";
+import {
+  fsIsFile,
+  joinPath,
+  type Platform,
+  resolveProgram,
+} from "../src/paths.ts";
+import { readPlan } from "../src/plan-store.ts";
+import { addProvider, probeProvider } from "../src/providers.ts";
 import {
   ROLE_VALUE,
   runRouteCommand,
   TUNNEL_PORT_LABEL,
   TUNNEL_SERVICE_LABEL,
-} from "./route.ts";
-import { keyName, keySecretName, syncRoutes } from "./route-sync.ts";
-import { type SecretBackend, storeSecret } from "./secret-store.ts";
-import { applyShields, BUDGET_KIND, recordBudgetRefusal } from "./shield.ts";
+} from "../src/route.ts";
+import { keyName, keySecretName, syncRoutes } from "../src/route-sync.ts";
+import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import {
+  applyShields,
+  BUDGET_KIND,
+  recordBudgetRefusal,
+} from "../src/shield.ts";
 import {
   estimateTokens,
   SITREP_BEGIN,
   SITREP_END,
   SITREP_EVENT,
-} from "./sitrep.ts";
-import { teardownTask } from "./teardown.ts";
-import { otherSector, sectorOf } from "./verify-sectors.ts";
-import { listPending, wakeQueuePaths } from "./wake-queue.ts";
+} from "../src/sitrep.ts";
+import { teardownTask } from "../src/teardown.ts";
+import { otherSector, sectorOf } from "../src/verify-sectors.ts";
+import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 
 export const GATE4_USAGE = "Usage: fleetctl dev gate 4";
 

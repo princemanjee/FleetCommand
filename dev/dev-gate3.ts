@@ -42,9 +42,11 @@ import {
   type Platform,
   resolveProgram,
   toForwardSlashes,
-} from "./paths.ts";
-import { firstLine, selfCommand } from "./dev-gate.ts";
-import { scratchDir } from "./scratch.ts";
+} from "../src/paths.ts";
+import { firstLine } from "./dev-gate.ts";
+import { isDescendant, sampleParents } from "../src/process-tree.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { scratchDir } from "../src/scratch.ts";
 
 export const GATE3_USAGE = "Usage: fleetctl dev gate 3 [--mod <folder>]";
 
@@ -353,87 +355,6 @@ export function samplePowershell(): PsProcess[] {
     if (PS_NAMES.has(name.toLowerCase())) out.push({ pid, name });
   }
   return out;
-}
-
-/**
- * Parent of every process, read with no process started; `undefined` where the system
- * cannot tell (the watch then counts every new PowerShell, as before).
- */
-export function sampleParents(): Map<number, number> | undefined {
-  if (PLATFORM === "win32") return sampleParentsWindows();
-  const r = spawnSync("ps", ["-eo", "pid=,ppid="], {
-    encoding: "utf8",
-    windowsHide: true,
-    timeout: 30_000,
-  });
-  if (r.error !== undefined || r.status !== 0) return undefined;
-  const parents = new Map<number, number>();
-  for (const line of (r.stdout ?? "").split(/\r?\n/)) {
-    const [a, b] = line.trim().split(/\s+/);
-    if (a === undefined || b === undefined) continue;
-    if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) continue;
-    parents.set(Number(a), Number(b));
-  }
-  return parents.size > 0 ? parents : undefined;
-}
-
-/**
- * Windows: the process snapshot from kernel32 (`wmic` is gone from current Windows, and asking
- * PowerShell would start the very process the watch looks for).
- */
-function sampleParentsWindows(): Map<number, number> | undefined {
-  try {
-    // biome-ignore lint/style/noCommonJs: bun:ffi is loaded only on Windows.
-    const { dlopen, FFIType, ptr } =
-      require("bun:ffi") as typeof import("bun:ffi");
-    const k = dlopen("kernel32.dll", {
-      CreateToolhelp32Snapshot: {
-        args: [FFIType.u32, FFIType.u32],
-        returns: FFIType.ptr,
-      },
-      Process32FirstW: {
-        args: [FFIType.ptr, FFIType.ptr],
-        returns: FFIType.i32,
-      },
-      Process32NextW: {
-        args: [FFIType.ptr, FFIType.ptr],
-        returns: FFIType.i32,
-      },
-      CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
-    });
-    const snap = k.symbols.CreateToolhelp32Snapshot(0x2, 0); // TH32CS_SNAPPROCESS
-    if (snap === null || Number(snap) === -1) return undefined;
-    // PROCESSENTRY32W on 64-bit: 568 bytes; process id at 8, parent process id at 32.
-    const buf = new Uint8Array(568);
-    const view = new DataView(buf.buffer);
-    view.setUint32(0, 568, true);
-    const parents = new Map<number, number>();
-    let ok = k.symbols.Process32FirstW(snap, ptr(buf));
-    while (ok) {
-      parents.set(view.getUint32(8, true), view.getUint32(32, true));
-      ok = k.symbols.Process32NextW(snap, ptr(buf));
-    }
-    k.symbols.CloseHandle(snap);
-    return parents.size > 0 ? parents : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** True when `pid` is `root` or one of its descendants in `parents`. */
-export function isDescendant(
-  parents: Map<number, number>,
-  pid: number,
-  root: number,
-): boolean {
-  const seen = new Set<number>();
-  let at: number | undefined = pid;
-  while (at !== undefined && !seen.has(at)) {
-    if (at === root) return true;
-    seen.add(at);
-    at = parents.get(at);
-  }
-  return false;
 }
 
 interface PsWatch {
