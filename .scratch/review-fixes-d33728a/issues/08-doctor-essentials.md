@@ -6,11 +6,11 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] With the core stopped, the first lines say so and how to start it, exit 1
-- [ ] One line per Ship Class program, found or missing
-- [ ] One missing optional program leaves exit 0
-- [ ] No agent program is launched
-- [ ] Tests use stand-in runners only, never the real machine
-- [ ] Docs updated
+- [x] With the core stopped, the first lines say so and how to start it, exit 1
+- [x] One line per Ship Class program, found or missing
+- [x] One missing optional program leaves exit 0
+- [x] No agent program is launched
+- [x] Tests use stand-in runners only, never the real machine
+- [x] Docs updated

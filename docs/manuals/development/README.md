@@ -150,7 +150,7 @@ sequenceDiagram
 
 **The merge guard.** Before `fleetctl ship merge` or `fleetctl berth merge` moves a branch:
 
-1. **Checking rules.** A branch that adds, deletes or changes a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) at any depth (the full list by ecosystem is in the Technical Manual), or changes the `scripts` of a `package.json`, is refused unless the Task's title or description names that file.
+1. **Checking rules.** A branch that adds, deletes or changes a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) at any depth (the full list by ecosystem is in the Technical Manual), or changes the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg`, is refused unless the Task's title or description names that file.
 2. **The repository's check on the merged tree.** The charter's `[verify] check` when set, else the merged tree's `check` script, runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>` (never the system temp folder), one `&&` step at a time. A failing step refuses the merge with the step, its exit code and the last 30 lines of output.
 
 A refusal moves nothing, prints `nothing was merged` and writes `ship.merge-refused` to the ledger. `--skip-check "<the owner's words>"` skips both, only on the owner's explicit word; the words are stored on the merge record.
