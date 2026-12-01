@@ -5,7 +5,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the [Development Manual](../development/README.md).
 
 Words such as Commander, Berth and Ship are defined in [the Glossary](../../glossary.md).
-The owner's recorded choices (D1 to D18) are in [`docs/decisions.md`](../../decisions.md).
+The owner's recorded choices (D1 to D23) are in [`docs/decisions.md`](../../decisions.md).
 
 This manual gathers the architecture parts of two older documents, which stay in place:
 [`docs/development.md`](../../development.md) has the full detail of every command and check, and
@@ -302,7 +302,8 @@ Charter keys added on 2026-11-28:
 | --- | --- |
 | `[owner_orders] orders` | The owner's standing orders, one line each. `fleetctl hq` writes them as the last section of the First Mate's `AGENTS.md`; a charter that fails the check stops `fleetctl hq`. |
 | `[routes] omlx`, `antigravity`, `perplexity` | May restate the owner's fixed provider routes: `"opencode"`, `"login"`, `"chrome"`. Any other value is a charter error. |
-| `[verify] check` | Also the check the merge guard runs on the merged tree, when set. |
+| `[verify] check` | Also the check the merge guard runs on the merged tree, when set. Each repository file a step of it runs (a check script, or a makefile behind a `make` step) is a guarded file too. |
+| `[verify] guarded` | Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as `["ruff.toml", "config/*.ini"]`. An entry without a `/` matches that file name at any depth; an entry with a `/` matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a `..` segment is a charter error. |
 | `[merge] policy` | `fast-forward`, `merge-commit`, `squash` or `pull-request` (refused by `ship merge` and `berth merge`). |
 
 ## 7. The event ledger
@@ -409,6 +410,10 @@ flowchart LR
   e -- no --> no
   e -- yes --> f[move the branch by merge.policy]
 ```
+
+The guarded files are the built-in ones plus any the charter lists under `[verify] guarded` (section 6). The charter's list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same `ship.merge-refused` record, unless the Task names the file.
+
+The files the charter's `[verify] check` runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its `=`) that names a file at the merge base, written with or without `./`, is guarded: `bun scripts/check.js` guards `scripts/check.js`, and `make -f build/ci.mk check` guards `build/ci.mk`. A `make` step also guards the root `GNUmakefile`, `makefile` or `Makefile`. A step that runs only an outside program, such as `ruff check .`, adds nothing.
 
 A refusal writes `ship.merge-refused` with the reason. `--skip-check "<the owner's words>"` skips both checks, only on the owner's explicit word, and stores the words as `skip_check` on the `ship.merge` record.
 

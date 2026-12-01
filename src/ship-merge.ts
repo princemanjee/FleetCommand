@@ -154,7 +154,9 @@ async function refuse(
 
 /**
  * The first guard: refuse a branch that changes how it is checked (biome.json, tsconfig.json,
- * the package.json scripts) unless the Task's description or title names the file.
+ * the package.json scripts, the charter's `[verify] guarded` files on top of those, and each
+ * repository file a `verify.check` step runs) unless the Task's description or title names the
+ * file.
  */
 async function guardConfig(
   root: string,
@@ -166,7 +168,25 @@ async function guardConfig(
   popts: { platform: Platform; home?: string },
 ): Promise<void> {
   if (skip !== undefined) return;
-  const found = configTampering(root, base, tip, taskText);
+  // A charter that does not load adds nothing; the built-in guarded files still apply.
+  let charterList: string[] = [];
+  let charterCheck: string | undefined;
+  try {
+    const verify = loadCharter(root, popts).charter.verify;
+    charterList = verify.guarded ?? [];
+    charterCheck = verify.check;
+  } catch {
+    charterList = [];
+    charterCheck = undefined;
+  }
+  const found = configTampering(
+    root,
+    base,
+    tip,
+    taskText,
+    charterList,
+    charterCheck,
+  );
   if (found.length === 0) return;
   await refuse(
     root,

@@ -82,7 +82,7 @@ sequenceDiagram
 - **Agents never accept their own work.** Only you or the First Mate do.
 - **The First Mate decides and acts** on routine choices and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once. Your standing orders live in the charter's `[owner_orders]`.
 - **Work is never lost.** Agents commit at each step, every report pushes the agent's branch to `origin`, and the watcher pushes any branch that differs every 5 minutes.
-- **The merge guard** runs the repository's check on the merged tree before any merge, and refuses a branch that quietly changes the checking rules (`biome.json`, `tsconfig.json`, `package.json` scripts).
+- **The merge guard** runs the repository's check on the merged tree before any merge, and refuses a branch that quietly changes the checking rules (`biome.json`, `tsconfig.json`, `package.json` scripts, `Makefile`, and the lint and test configs of JavaScript, Python, Go and Rust).
 
 ## What you can do today
 
@@ -126,21 +126,33 @@ The PC screenshots use the LCARS frame (`fleet-view-lcars` layout). Every screen
 
 ## Install
 
-Install Herdr (`herdr-app` and `herdr-core`) from [herdr.dev](https://herdr.dev) and open it once. Then one script per system, in `scripts/`, installs the rest (Git, the GitHub command line, Node, Bun, Claude Code) and FleetCommand itself. It skips anything already there, so it is safe to run again.
+Install Herdr (`herdr-app` and `herdr-core`) from [herdr.dev](https://herdr.dev) and open it once. Then one script per system, in `scripts/`, installs the rest (Git, the GitHub command line, Node, Claude Code) and FleetCommand itself. It skips anything already there, so it is safe to run again.
+
+### Download
+
+Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
 On a Mac, in Terminal, as the user who will run the agents:
 
 ```sh
-zsh new-machine.sh
+zsh new-machine.sh --download
 ```
 
-It puts FleetCommand in `~/Documents/GitHub/FleetCommand`, runs `bun install` and `bun run upgrade`, and asks for your password once to switch on Remote Login (SSH).
+It installs `fleetctl` in `~/.local/bin`, keeps the unpacked release in `~/.local/share/fleetcommand/release`, and asks for your password once to switch on Remote Login (SSH).
 
 On Windows, in PowerShell opened with **Run as administrator** (so it can switch on the SSH server):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File new-machine.ps1
+powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
 ```
+
+It installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl` and adds that folder to your path.
+
+### Clone (for contributors)
+
+To change FleetCommand itself, clone and build it with Bun instead: `zsh new-machine.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `new-machine.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The script installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option a script keeps a clone it finds, and otherwise asks, with download as the default.
+
+### Check it
 
 Then check it, open the window and start the First Mate:
 
@@ -150,7 +162,7 @@ fleetctl doctor
 fleetctl hq
 ```
 
-Upgrade later with `git pull` and `bun run upgrade`, or `fleetctl sync` to bring both machines into line at once. The full steps, with the second machine and removal, are in the [Installation Guide](docs/manuals/installation/README.md).
+To upgrade a download, run the script again with the same option. To upgrade a clone, `git pull` and `bun run upgrade`, or `fleetctl sync` to bring both machines into line at once. What changed in each release is in the [changelog](CHANGELOG.md). The full steps, with the second machine and removal, are in the [Installation Guide](docs/manuals/installation/README.md).
 
 ## Manuals
 

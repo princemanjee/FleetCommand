@@ -25,7 +25,7 @@
 // re-applied before every test, and whatever FLEET_HOME the replaced object already names is
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
 import { afterAll, beforeEach } from "bun:test";
-import { isDescendant, sampleParents } from "../src/dev-gate3.ts";
+import { isDescendant, sampleParents } from "../src/process-tree.ts";
 
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
 //    machine cannot fail a gate for being slow. The acceptance run (no variable) keeps them.
@@ -34,6 +34,8 @@ process.env.FLEET_GATE_SLACK ??= "6";
 process.env.FLEETCTL_NO_ICON ??= "1";
 // The Mac doctor never reads the signature of the real installed fleetctl in a test.
 process.env.FLEETCTL_NO_SIGNING_CHECK ??= "1";
+// `fleetctl doctor` run through main() never looks at the real core, PATH, Herdr app or watcher (review fix 08).
+process.env.FLEETCTL_NO_ESSENTIALS_CHECK ??= "1";
 // P8.SS1.SH1.T52: `fleetctl hold` and `plan block` ask a model in a detached fleetctl; never from a test.
 process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);

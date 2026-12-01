@@ -15,13 +15,17 @@ import { getBerth } from "../src/berth.ts";
 import { EXCLUDE_ENTRY, commission } from "../src/commission.ts";
 import {
   checkGitVersion,
+  type EssentialsProbe,
   findDoctorFindings,
   parseGitVersion,
   runDoctor,
+  notSpacedockLine,
+  runDoctorCommand,
 } from "../src/doctor.ts";
 import { spacedockMirrorDir } from "../src/fleet-home.ts";
 import { LEDGER_FILE, appendEvent, ledgerPath } from "../src/ledger.ts";
 import { main } from "../src/cli.ts";
+import { SHIP_CLASSES } from "../src/adapters.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-doctor-")));
 process.env.FLEET_HOME = join(base, "fleet-home");
@@ -81,13 +85,13 @@ describe("doctor checks", () => {
     expect(kinds(repo)).toEqual([]);
     const out: string[] = [];
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(0);
-    // The REA section (REA ticket 01) follows the repository report; it has its own tests.
+    // The REA section prints only with --rea or an Assimilation in the plan; it has its own tests.
     const repoLines = out.filter((l) => !l.startsWith("REA"));
     expect(repoLines).toHaveLength(2);
     expect(repoLines[0]).toContain("doctor ok");
     // P10.SS1.SH1.T8: doctor shows the base branch and where it comes from.
     expect(repoLines[1]).toMatch(/^base branch: /);
-    expect(out.some((l) => l.startsWith("REA: pinned"))).toBe(true);
+    expect(out.some((l) => l.startsWith("REA"))).toBe(false);
   }, 30000);
 
   test("a missing exclude entry is reported and --fix re-adds it", () => {
@@ -319,18 +323,13 @@ describe("doctor command", () => {
     expect(out.join("\n")).toContain("missing charter .fleet/ops.toml");
   }, 30000);
 
-  test("refuses a folder outside any git repository", () => {
+  test("outside a git repository says it is not a Spacedock, with the commission hint", () => {
     const dir = join(base, `plain${n++}`);
     mkdirSync(dir);
-    const errs: string[] = [];
-    expect(
-      main(
-        ["doctor", dir],
-        () => {},
-        (l) => errs.push(l),
-      ),
-    ).toBe(1);
-    expect(errs.join("\n")).toContain("not inside a git repository");
+    const out: string[] = [];
+    expect(main(["doctor", dir], (l) => out.push(l))).toBe(0);
+    expect(out.filter((l) => l.startsWith("not a Spacedock"))).toHaveLength(1);
+    expect(out.join("\n")).toContain("fleetctl commission");
   }, 15000);
 
   test("unknown options are a usage error", () => {
@@ -345,4 +344,195 @@ describe("doctor command", () => {
     ).toBe(1);
     expect(errs.join("\n")).toContain("Usage: fleetctl doctor");
   });
+});
+
+describe("doctor essentials", () => {
+  // Stand-ins for every machine probe: no test looks at the real PATH, core, app or watcher.
+  function probe(over: Partial<EssentialsProbe> = {}): {
+    probe: EssentialsProbe;
+    ran: string[];
+  } {
+    const ran: string[] = [];
+    const found = new Set(["claude", "codex", "agy", "opencode", "gemini"]);
+    return {
+      ran,
+      probe: {
+        core: async () => ({
+          running: true,
+          line: "herdr-core 1.2.3 (core): 0 live, 0 finished",
+        }),
+        hcProgram: () => "/bin/hc",
+        herdrApp: () => "/apps/herdr-app",
+        which: (p) =>
+          found.has(p) || p === "fleetctl" ? `/bin/${p}` : undefined,
+        version: (p) => {
+          ran.push(p);
+          return p === "git" ? "git version 2.47.1" : "0.1.0 (test build)";
+        },
+        watcher: () => ({ pid: 42, started: "2026-12-01T00:00:00Z" }),
+        ...over,
+      },
+    };
+  }
+
+  async function doctor(
+    args: string[],
+    p: EssentialsProbe,
+  ): Promise<{ code: number; out: string[]; err: string[] }> {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runDoctorCommand(args, {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      rea: () => null,
+      essentials: p,
+    });
+    return { code, out, err };
+  }
+
+  test("with the core stopped the first lines say so and how to start it, exit 1", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const { probe: p } = probe({
+      core: async () => ({ running: false, line: "no herdr-core is running" }),
+    });
+    const r = await doctor([repo], p);
+    expect(r.code).toBe(1);
+    expect(r.out[0]).toContain("herdr-core");
+    expect(r.out[0]).toContain("not running");
+    expect(r.out[0]).toContain("hc server start");
+  }, 30000);
+
+  test("one line per Ship Class program, found or missing, and sign-in not checked", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const { probe: p } = probe({
+      which: (x) =>
+        x === "claude" || x === "fleetctl" ? `/bin/${x}` : undefined,
+    });
+    const r = await doctor([repo], p);
+    for (const cls of SHIP_CLASSES)
+      expect(
+        r.out.filter((l) => l.startsWith(`ship class ${cls.name}:`)),
+      ).toHaveLength(1);
+    expect(r.out.join("\n")).toContain(
+      "ship class claude-code: ok, claude at /bin/claude; sign-in: not checked",
+    );
+    expect(r.out.join("\n")).toContain("ship class codex: codex not on PATH");
+    // Missing optional programs are information only.
+    expect(r.code).toBe(0);
+  }, 30000);
+
+  test("the essentials come before the Spacedock lines", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor([repo], probe().probe);
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toStartWith("herdr-core: ok");
+    expect(r.out[1]).toStartWith("herdr-app: ok");
+    expect(r.out[2]).toBe("fleetctl: ok, /bin/fleetctl 0.1.0 (test build)");
+    expect(r.out[3]).toBe("git: ok, git version 2.47.1");
+    const doctorOk = r.out.findIndex((l) => l.startsWith("doctor ok:"));
+    const watcher = r.out.findIndex((l) => l.startsWith("watcher: ok"));
+    expect(watcher).toBeGreaterThan(3);
+    expect(doctorOk).toBeGreaterThan(watcher);
+  }, 30000);
+
+  test("a missing herdr-app fails the run", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor([repo], probe({ herdrApp: () => undefined }).probe);
+    expect(r.code).toBe(1);
+    expect(r.out[1]).toContain("herdr-app: not found");
+  }, 30000);
+
+  test("a core that is not installed says so and fails the run", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo],
+      probe({
+        core: async () => ({ running: false, line: "no core" }),
+        hcProgram: () => undefined,
+      }).probe,
+    );
+    expect(r.code).toBe(1);
+    expect(r.out[0]).toContain("herdr-core: not installed");
+  }, 30000);
+
+  test("no Ship Class program at all fails the run", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo],
+      probe({ which: (x) => (x === "fleetctl" ? "/bin/fleetctl" : undefined) })
+        .probe,
+    );
+    expect(r.code).toBe(1);
+    expect(r.out.join("\n")).toContain("ship classes: none installed");
+  }, 30000);
+
+  test("a stopped watcher and an unlisted fleetctl are information only", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo],
+      probe({
+        watcher: () => undefined,
+        which: (x) => (x === "claude" ? "/bin/claude" : undefined),
+      }).probe,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out.join("\n")).toContain("watcher: not running");
+    expect(r.out.join("\n")).toContain("fleetctl: not on PATH");
+  }, 30000);
+
+  test("no agent program is started: only fleetctl and git are run", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const { probe: p, ran } = probe();
+    await doctor([repo], p);
+    expect(ran.sort()).toEqual(["/bin/fleetctl", "git"]);
+  }, 30000);
+
+  test("outside a git repository the machine checks still run", async () => {
+    const dir = join(base, `plain${n++}`);
+    mkdirSync(dir);
+    const r = await doctor([dir], probe().probe);
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toStartWith("herdr-core: ok");
+    expect(r.out.join("\n")).toContain(notSpacedockLine(dir));
+    const bad = await doctor([dir], probe({ herdrApp: () => undefined }).probe);
+    expect(bad.code).toBe(1);
+  }, 30000);
+
+  test("a too-old git fails the essentials line with the upgrade hint, even outside a Spacedock", async () => {
+    const old = probe({
+      version: (p) => (p === "git" ? "git version 2.19.2" : "0.1.0"),
+    }).probe;
+    const dir = join(base, `plain${n++}`);
+    mkdirSync(dir);
+    const r = await doctor([dir], old);
+    expect(r.code).toBe(1);
+    const line = r.out.find((l) => l.startsWith("git:"));
+    expect(line).toContain("unsupported git version 2.19");
+    expect(line).toContain("upgrade git to 2.20 or newer");
+    expect(line).not.toContain("git: ok");
+  }, 30000);
+
+  test("--json carries the essentials and the rea object", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo, "--json"],
+      probe({ herdrApp: () => undefined }).probe,
+    );
+    expect(r.code).toBe(1);
+    const j = JSON.parse(r.out.join("\n"));
+    expect(j.ok).toBe(false);
+    expect(
+      j.essentials.find((e: { name: string }) => e.name === "herdr-app").ok,
+    ).toBe(false);
+    expect(j).toHaveProperty("rea");
+  }, 30000);
 });

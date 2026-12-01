@@ -23,25 +23,25 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { closeAgent, launchAgent } from "./adapters.ts";
-import { scratchDir } from "./scratch.ts";
-import { readBridgeLog } from "./bridge-log.ts";
-import { ROLE_CAPTAIN, startCaptain } from "./captain.ts";
+import { closeAgent, launchAgent } from "../src/adapters.ts";
+import { scratchDir } from "../src/scratch.ts";
+import { readBridgeLog } from "../src/bridge-log.ts";
+import { ROLE_CAPTAIN, startCaptain } from "../src/captain.ts";
 import {
   firstLine,
   type GateCore,
   standInClass,
   startCore,
 } from "./dev-gate.ts";
-import { selfCommand } from "./dev-gate.ts";
-import { dispatchTask } from "./dispatch.ts";
-import { launchFighter } from "./fighter.ts";
-import { createHcClient, type HcClient } from "./herdr/client.ts";
-import { connectHc, type HcSession } from "./herdr/transport.ts";
-import { fsIsFile, type Platform, resolveProgram } from "./paths.ts";
-import { shipStatusRecords } from "./ship-report.ts";
-import { FIRST_MATE_ROLE, ROLE_LABEL } from "./wake-queue.ts";
-import { runWatcher } from "./watcher.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { dispatchTask } from "../src/dispatch.ts";
+import { launchFighter } from "../src/fighter.ts";
+import { createHcClient, type HcClient } from "../src/herdr/client.ts";
+import { connectHc, type HcSession } from "../src/herdr/transport.ts";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { shipStatusRecords } from "../src/ship-report.ts";
+import { FIRST_MATE_ROLE, ROLE_LABEL } from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 export const GATE2_USAGE = "Usage: fleetctl dev gate 2 [--window <seconds>]";
 
