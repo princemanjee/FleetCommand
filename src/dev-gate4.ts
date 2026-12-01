@@ -43,12 +43,8 @@ import {
 import { readBridgeLog } from "./bridge-log.ts";
 import { scratchDir } from "./scratch.ts";
 import { runBriefCommand } from "./brief.ts";
-import {
-  firstLine,
-  type GateCore,
-  selfCommand,
-  startCore,
-} from "./dev-gate.ts";
+import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
+import { selfCommand } from "./self-command.ts";
 import { dispatchTask } from "./dispatch.ts";
 import { readFleetSettings, writeFleetSettings } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
