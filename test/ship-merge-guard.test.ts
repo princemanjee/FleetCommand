@@ -679,6 +679,83 @@ describe("ship merge guards every ecosystem's checking rules", () => {
   });
 });
 
+describe("the charter's [verify] guarded files", () => {
+  /** Add `[verify] guarded = <list>` to the repository's charter. */
+  function guard(repo: string, list: string[]): void {
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\nguarded = ${JSON.stringify(list)}\n`,
+    );
+  }
+
+  test("a change to a charter-listed file the Task does not name is refused", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, ["lint/rules.cfg"]);
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "lint"));
+    work(repo, { "lint/rules.cfg": "strict = false\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "fleet/cmd/t1 adds lint/rules.cfg, which the Task's description does not name",
+    );
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(refusals(repo).join("\n")).toContain("adds lint/rules.cfg");
+  });
+
+  test("a bare name is guarded at any depth and a glob matches its files", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, ["rules.cfg", "config/*.ini"]);
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "sub"));
+    mkdirSync(join(berth.path, "config"));
+    work(repo, {
+      "sub/rules.cfg": "x\n",
+      "config/tox.ini": "x\n",
+      "notes.ini": "x\n",
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("adds sub/rules.cfg");
+    expect(text).toContain("adds config/tox.ini");
+    expect(text).not.toContain("notes.ini");
+  });
+
+  test("the same change merges when the Task names the file", async () => {
+    const repo = await repoWithCheck(
+      "Relax lint/rules.cfg for the new module.",
+    );
+    guard(repo, ["lint/rules.cfg"]);
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "lint"));
+    work(repo, { "lint/rules.cfg": "strict = false\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a charter list does not switch off the built-in guarded files", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, ["lint/rules.cfg"]);
+    work(repo, { "biome.json": null });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("deletes biome.json");
+  });
+
+  test("an empty list guards nothing beyond the built-in set", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, []);
+    work(repo, { "one.txt": "1\n" });
+    const ok = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(ok.err).toEqual([]);
+    expect(ok.code).toBe(0);
+  });
+});
+
 describe("checkSteps", () => {
   test("splits on && outside quotes", () => {
     expect(checkSteps('bun run a && echo "x && y" && bun run b')).toEqual([

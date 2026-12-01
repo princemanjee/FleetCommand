@@ -85,8 +85,13 @@ export interface Charter {
    * A Ship's own Tasks still start from and land on its `fleet/ship/...` branch.
    */
   spacedock: { base_branch?: string };
-  /** The repository's check command for pull request verification; absent means none. */
-  verify: { check?: string };
+  /**
+   * The repository's check command for pull request verification (absent means none), and
+   * `guarded`: extra files, by repository-relative name or glob, that the merge guard refuses
+   * a branch to change unless its Task names them. The list adds to the built-in guarded files
+   * and never replaces them (D19); absent means none beyond the built-in set.
+   */
+  verify: { check?: string; guarded?: string[] };
   /** Model route for each rank; a rank with no route uses the Ship Class's own. */
   routes: Partial<Record<RouteRank, string>>;
   /** `[routes] local_down`: `fallback` (the default) goes on to the next model in a route, `hold` holds the Ship. */
@@ -215,6 +220,19 @@ class Checker {
     }
     return v;
   }
+}
+
+/**
+ * A `[verify] guarded` entry, trimmed and with `/` separators, or undefined when it is not a
+ * one-line string naming a path inside the repository: no absolute path, drive or UNC path,
+ * and no `..` segment.
+ */
+function guardedEntry(v: unknown): string | undefined {
+  if (typeof v !== "string" || /[\r\n\0]/.test(v)) return undefined;
+  const g = v.trim().replaceAll("\\", "/");
+  if (g === "" || g.startsWith("/") || /^[A-Za-z]:/.test(g)) return undefined;
+  if (g.split("/").includes("..")) return undefined;
+  return g;
 }
 
 /** Check parsed TOML against the schema. Returns the charter with defaults applied. */
@@ -357,14 +375,38 @@ export function validateCharter(data: TomlTable): Charter {
 
   // [verify]
   let check: string | undefined;
+  let guarded: string[] | undefined;
   const verify = c.table(data, "verify", "verify");
   if (verify) {
-    c.unknownKeys(verify, ["check"], "verify.");
+    c.unknownKeys(verify, ["check", "guarded"], "verify.");
     const v = c.str(verify, "check", "verify.check");
     if (v !== undefined) {
       if (/[\r\n\0]/.test(v) || v.split("&&").some((x) => x.trim() === ""))
         c.bad("verify.check", "one line of commands joined by &&", v);
       else check = v.trim();
+    }
+    const list = verify.guarded;
+    if (list !== undefined) {
+      if (!Array.isArray(list))
+        c.bad(
+          "verify.guarded",
+          "an array of repository-relative file names or globs",
+          list,
+        );
+      else {
+        const entries: string[] = [];
+        list.forEach((e, i) => {
+          const g = guardedEntry(e);
+          if (g === undefined)
+            c.bad(
+              `verify.guarded[${i}]`,
+              "a repository-relative file name or glob",
+              e,
+            );
+          else entries.push(g);
+        });
+        guarded = entries;
+      }
     }
   }
 
@@ -430,7 +472,10 @@ export function validateCharter(data: TomlTable): Charter {
     vice_admiral: { default: viceDefault, planets, space_stations: stations },
     berth: { location },
     spacedock: baseBranch === undefined ? {} : { base_branch: baseBranch },
-    verify: check === undefined ? {} : { check },
+    verify: {
+      ...(check === undefined ? {} : { check }),
+      ...(guarded === undefined ? {} : { guarded }),
+    },
     routes,
     provider_routes: PROVIDER_ROUTES,
     owner_orders: ownerOrders,
