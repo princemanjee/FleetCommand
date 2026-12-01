@@ -70,12 +70,12 @@ One script per system installs everything else: Git, the GitHub command line (`g
 3. Run the setup script:
 
    ```sh
-   zsh new-machine.sh
+   zsh new-machine.sh --download
    ```
 
    It asks for your password once, to switch on Remote Login (SSH). It installs Homebrew first if it is missing.
 4. When the script asks, sign in to GitHub in the browser.
-5. The script puts FleetCommand in `~/Documents/GitHub/FleetCommand`, runs `bun install` and `bun run upgrade`, and prints the `fleetctl` version.
+5. The script downloads the newest release, checks it, installs `fleetctl` in `~/.local/bin`, and prints the `fleetctl` version. (With `--clone` instead, it puts FleetCommand in `~/Documents/GitHub/FleetCommand` and builds it with Bun.)
 6. Run `claude` once and sign in.
 
 FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application Support/FleetCommand`.
@@ -88,12 +88,12 @@ FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application 
 3. Run the setup script:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File new-machine.ps1
+   powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
    ```
 
-   It installs Git, the GitHub command line, Node and Bun with `winget`.
+   It installs Git, the GitHub command line and Node with `winget`.
 4. When the script asks, sign in to GitHub in the browser.
-5. The script puts FleetCommand in `~\Code\FleetCommand`, runs `bun install` and `bun run upgrade`, and prints the `fleetctl` version.
+5. The script downloads the newest release, checks it, installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl`, and prints the `fleetctl` version. (With `-Clone` instead, it puts FleetCommand in `~\Code\FleetCommand` and builds it with Bun, which it also installs.)
 6. Open a new PowerShell window, so it finds `fleetctl` on your path. Run `claude` once and sign in.
 
 FleetCommand keeps its own files (its **fleet home**) in `%LOCALAPPDATA%\FleetCommand`.
