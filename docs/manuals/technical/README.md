@@ -5,7 +5,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the [Development Manual](../development/README.md).
 
 Words such as Commander, Berth and Ship are defined in [the Glossary](../../glossary.md).
-The owner's recorded choices (D1 to D18) are in [`docs/decisions.md`](../../decisions.md).
+The owner's recorded choices (D1 to D23) are in [`docs/decisions.md`](../../decisions.md).
 
 This manual gathers the architecture parts of two older documents, which stay in place:
 [`docs/development.md`](../../development.md) has the full detail of every command and check, and
