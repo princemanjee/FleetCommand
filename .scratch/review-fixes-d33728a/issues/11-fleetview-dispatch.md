@@ -6,8 +6,8 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] In the FleetView stub harness, Start for an agent with a Task issues `fleetctl dispatch <task>`
-- [ ] No caller opens a terminal on the main checkout for a Task
-- [ ] The recipe note is removed
+- [x] In the FleetView stub harness, Start for an agent with a Task issues `fleetctl dispatch <task>`
+- [x] No caller opens a terminal on the main checkout for a Task
+- [x] The recipe note is removed
