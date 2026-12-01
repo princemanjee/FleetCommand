@@ -2900,13 +2900,33 @@ export function agentPrompt(project, agent, goal) {
     goal ? `Task from the human: ${goal}` : `Then: fleetctl agent list, and report progress with fleetctl report <state> <line>.`,
   ].filter(Boolean).join(" ");
 }
-export function startAgent(project, agent, goal) {
+// The Ship Class `fleetctl dispatch --class` takes for an agent's engine.
+const ENGINE_CLASS = { claude: "claude-code", codex: "codex", gemini: "gemini", antigravity: "antigravity" };
+// The Task an agent works when it is started: the one named by the caller, a Commander's own, else its current
+// one, else its next one; null when it has none.
+export function startTaskOf(project, agent, named) {
+  if (named != null && named !== "") return String(named);
+  if (agent?.task) return String(agent.task);
+  const t = currentTask(project, agent?.name) ?? nextTask(project, agent?.name);
+  return t?.id != null ? String(t.id) : null;
+}
+// `opts.task` names the Task to start the agent on. An agent with a Task is put on it by `fleetctl dispatch`, which
+// gives it a Berth on its task branch, a brief and a record; no terminal is opened on the main checkout for it.
+export function startAgent(project, agent, goal, opts = {}) {
   // Only the engine's own projects have a folder and a contract to start an agent in.
   if (!isEngineProject(project)) {
     toast(`Not started: ${agent?.name ?? "agent"}`, engineRefusal(project, project?.name ?? "This project"), "info");
     return false;
   }
   if (project?.local === false) return false;
+  const id = startTaskOf(project, agent, opts?.task);
+  if (id) {
+    const cls = ENGINE_CLASS[agent?.app];
+    fleetctlFor(project?.fleet, ["dispatch", id], { root: project?.path || projectDir(project.slug), ...(cls ? { class: cls } : {}) })
+      .then((r) => { if (!r?.ok) toast(`Not started: ${agent?.name ?? "agent"}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); })
+      .catch((e) => toast(`Not started: ${agent?.name ?? "agent"}`, String(e?.message ?? e), "error"));
+    return true;
+  }
   const argv = engineOf(agent.app).argv;
   const task = agentPrompt(project, agent, goal);
   const folder = project?.path || projectDir(project.slug);
