@@ -4,19 +4,28 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { type ExecResult, runCalls, setExecHandler } from "./herdr-mod-mock.ts";
+import {
+  type ExecResult,
+  notifyCalls,
+  runCalls,
+  setExecHandler,
+} from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
 const load = (f: string) => import(pathToFileURL(joinPath(p, modDir, f)).href);
 
 const calls: string[][] = [];
+let inboxAnswer: ExecResult = { code: 0, stdout: "", stderr: "" };
 beforeEach(() => {
   calls.length = 0;
   runCalls.length = 0;
+  notifyCalls.length = 0;
+  inboxAnswer = { code: 0, stdout: "", stderr: "" };
   setExecHandler(
     async (_command, args) => {
       calls.push(args ?? []);
+      if ((args ?? []).includes("inbox")) return inboxAnswer;
       return { code: 0, stdout: "{}", stderr: "" } as ExecResult;
     },
     { raw: true },
@@ -98,6 +107,64 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(a).toContain("P1.SS1.SH1.T6");
     expect(a).not.toContain("P1.SS1.SH1.T5");
     expect(opensTerminal()).toEqual([]);
+  });
+
+  // Chat, the dashboard and the Mailbox start a loose project's agent with the message just sent:
+  // startAgent(p, p.agents[0], text). An agent that already has a Task gets that message in its inbox.
+  async function inboxSends(): Promise<string[][]> {
+    for (let i = 0; i < 100; i++) {
+      const s = calls.filter((a) => a.includes("inbox"));
+      if (s.length) return s;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    return [];
+  }
+  const loose = () => ({
+    ...project([
+      { id: "P1.SS1.SH1.T7", title: "Fix it", status: "doing", agent: "ann" },
+    ]),
+    loose: true,
+    agents: [{ name: "ann" }],
+  });
+
+  it("a chat message to an agent with a Task is sent to its inbox after the dispatch", async () => {
+    const lib = await load("lib.js");
+    const p0 = loose();
+    expect(lib.startAgent(p0, p0.agents[0], "Make the header blue")).toBe(true);
+    const sent = (await inboxSends())[0] ?? [];
+    const at = sent.indexOf("inbox");
+    expect(sent.slice(at, at + 4)).toEqual([
+      "inbox",
+      "send",
+      "P1.SS1.SH1.T7",
+      "Make the header blue",
+    ]);
+    expect(sent[sent.indexOf("--root") + 1]).toBe(root);
+    const d = calls.findIndex((a) => a.includes("dispatch"));
+    expect(d).toBeGreaterThan(-1);
+    expect(d).toBeLessThan(calls.indexOf(sent));
+    expect(opensTerminal()).toEqual([]);
+  });
+
+  it("when the inbox cannot take the message, the user is told it was not sent", async () => {
+    const lib = await load("lib.js");
+    inboxAnswer = { code: 1, stdout: "", stderr: "no such task" };
+    const p0 = loose();
+    lib.startAgent(p0, p0.agents[0], "Make the header blue");
+    await inboxSends();
+    for (let i = 0; i < 50 && notifyCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 10));
+    const n = notifyCalls.find((c) => String(c.title).includes("not sent"));
+    expect(n?.level).toBe("error");
+    expect(String(n?.body)).toContain("no such task");
+  });
+
+  it("a plain Start with no message sends nothing to the inbox", async () => {
+    const lib = await load("lib.js");
+    lib.startAgent(loose(), { name: "ann" });
+    await dispatches();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(calls.some((a) => a.includes("inbox"))).toBe(false);
   });
 
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
