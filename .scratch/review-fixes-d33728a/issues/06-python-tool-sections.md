@@ -6,8 +6,8 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A dependency-only change to `pyproject.toml` merges
-- [ ] A change to a `[tool.ruff]` table is refused unless the Task names `pyproject.toml`
-- [ ] A change to `setup.cfg`'s `[flake8]` section is refused; a metadata-only change merges
+- [x] A dependency-only change to `pyproject.toml` merges
+- [x] A change to a `[tool.ruff]` table is refused unless the Task names `pyproject.toml`
+- [x] A change to `setup.cfg`'s `[flake8]` section is refused; a metadata-only change merges
