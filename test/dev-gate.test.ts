@@ -9,7 +9,7 @@
 // The same command on macOS and Windows: bun test --timeout 600000 test/dev-gate.test.ts
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { main } from "../src/cli.ts";
-import { selfCommand } from "../src/dev-gate.ts";
+import { selfCommand } from "../src/self-command.ts";
 import { findHc } from "./private-core.ts";
 
 setDefaultTimeout(600_000);

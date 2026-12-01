@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
-import { selfCommand } from "../src/dev-gate.ts";
+import { selfCommand } from "../src/self-command.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { startWatcherBackground } from "../src/watch-cli.ts";
 import { processAlive, processEnd } from "../src/proc.ts";

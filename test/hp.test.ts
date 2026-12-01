@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { selfCommand } from "../src/dev-gate.ts";
+import { selfCommand } from "../src/self-command.ts";
 import {
   installHp,
   invokedAsHp,
