@@ -254,3 +254,81 @@ Open.
     ).toBe(true);
   });
 });
+
+describe("a decision someone already held by hand", () => {
+  test("is not held a second time", async () => {
+    const repo2 = join(base, "repo2");
+    mkdirSync(join(repo2, "docs", "adr"), { recursive: true });
+    spawnSync("git", ["init", "-q"], { cwd: repo2 });
+    commission(repo2, { fleetHome });
+    writeFileSync(
+      join(repo2, "docs", "adr", "0002-berth.md"),
+      "# B\n\n## Decision 3: a boundary\n\nOpen. The options, none chosen:\n\n1. **None.** a\n2. **Mac.** b\n\n## Decision 4: another\n\nOpen.\n\n1. **X.** a\n2. **Y.** b\n",
+    );
+    const items: Plan["items"] = [
+      ...plan.items,
+      {
+        id: "P1.SS1",
+        level: "feature",
+        parent: "P1",
+        title: "f",
+        status: "doing",
+        desc: "",
+      },
+      {
+        id: "P1.SS1.SH1",
+        level: "sprint",
+        parent: "P1.SS1",
+        title: "s",
+        status: "doing",
+        desc: "",
+      },
+      {
+        id: "P1.SS1.SH1.T1",
+        level: "task",
+        parent: "P1.SS1.SH1",
+        title: "Decision 3: a boundary",
+        status: "blocked",
+        desc: "Evidence: docs/adr/0002-berth.md.",
+        ref: 1,
+        after: [],
+        priority: "normal",
+      },
+    ];
+    mkdirSync(join(repo2, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(
+      planPath(repo2),
+      `${JSON.stringify({ ...plan, items }, null, 1)}\n`,
+    );
+    const h = await run(
+      "hold",
+      "P1.SS1.SH1.T1",
+      "--root",
+      repo2,
+      "--prompt",
+      "Enforce the Berth?",
+      "--option",
+      "No",
+      "--reason",
+      "cheap",
+      "--option",
+      "Yes",
+      "--reason",
+      "safe",
+      "--recommend",
+      "1",
+      "--reasons",
+      "cheap",
+      "--no-suggest",
+    );
+    expect(h.code).toBe(0);
+    const b = await run("bearings", "--json", "--root", repo2);
+    const holds = JSON.parse(b.out).decisions.flatMap(
+      (d: { holds: Held[] }) => d.holds,
+    ) as Held[];
+    expect(holds.map((x) => x.source ?? x.prompt).sort()).toEqual([
+      "Enforce the Berth?",
+      "docs/adr/0002-berth.md#decision-4",
+    ]);
+  });
+});

@@ -6,7 +6,8 @@
 // the standing "Owner decisions" Ship, and `fleetctl bearings` (which the page reads) calls it, so
 // the page shows every open recorded decision with nobody holding it by hand. The hold keeps the
 // record's place in `source`, so an answered decision is not held again while the file still says
-// open; the answer releases its Task, whose work is to write the answer into the record.
+// open; the answer releases its Task, whose work is to write the answer into the record. A decision
+// already held by hand (a hold whose texts name the file and the decision's number) is left alone.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type DecisionOption, withFallback } from "./decision-options.ts";
@@ -202,7 +203,9 @@ export function findRecordedDecisions(root: string): RecordedDecision[] {
       continue;
     }
     const file = relative(root, path).split(/[\\/]/).join("/");
-    const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+    const lines = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).split(
+      /\r?\n/,
+    );
     const all = headingsOf(lines);
     let found = 0;
     for (const h of all) {
@@ -239,6 +242,42 @@ export function findRecordedDecisions(root: string): RecordedDecision[] {
   return out;
 }
 
+/**
+ * Whether a hold (open or answered) already covers a recorded decision: one made from it here (its
+ * `source`), or one held by hand whose texts (the hold's prompt and reasons, its origin's title and
+ * description) name the record's file and, for a numbered decision, "Decision <n>".
+ */
+export function alreadyHeld(plan: Plan, d: RecordedDecision): boolean {
+  const n = /#decision-(.+)$/.exec(d.source)?.[1];
+  const numbered =
+    n === undefined
+      ? undefined
+      : new RegExp(`\\bdecision\\s+${n.replace(/[^a-z0-9]/gi, "")}\\b`, "i");
+  for (const i of plan.items) {
+    const h = i.hold;
+    if (h === undefined) continue;
+    if (h.source !== undefined) {
+      if (h.source === d.source) return true;
+      continue;
+    }
+    const origin = plan.items.find((x) => x.id === h.origin);
+    const text = [
+      h.prompt,
+      h.reasons,
+      origin?.title,
+      origin?.desc,
+      i.title,
+      i.desc,
+    ]
+      .filter((x): x is string => typeof x === "string")
+      .join("\n")
+      .replace(/\\/g, "/");
+    if (!text.includes(d.file)) continue;
+    if (numbered === undefined || numbered.test(text)) return true;
+  }
+  return false;
+}
+
 function promptOf(d: RecordedDecision): string {
   return `${d.heading} (recorded open in ${d.file})`;
 }
@@ -256,10 +295,7 @@ export async function holdRecordedDecisions(
   if (found.length === 0) return [];
   return updatePlan(root, o, (current) => {
     if (current === undefined) return { plan: undefined, result: [] };
-    const have = new Set(
-      current.items.flatMap((i) => (i.hold?.source ? [i.hold.source] : [])),
-    );
-    const fresh = found.filter((d) => !have.has(d.source));
+    const fresh = found.filter((d) => !alreadyHeld(current, d));
     if (fresh.length === 0) return { plan: undefined, result: [] };
     const now = (o.planNow?.() ?? new Date()).toISOString();
     const made: PlanItem[] = [];
