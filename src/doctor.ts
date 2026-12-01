@@ -3,7 +3,8 @@
 // `.fleet/`, orphan berths (worktrees whose folders are gone), a missing or invalid charter,
 // a missing ledger, and an unsupported git version. `--fix` re-adds the exclude entry, prunes
 // the orphan worktree records, and restores the charter and the ledger from the spacedock's
-// mirror in the fleet home. Standard library only; every path goes through ./paths.ts.
+// mirror in the fleet home. The command prints the machine essentials first, from any folder
+// (./doctor-essentials.ts). Standard library only; every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -44,12 +45,23 @@ import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { installedFleetctl } from "./upgrade.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
+import {
+  checkEssentials,
+  type Essentials,
+  type EssentialsProbe,
+  machineProbe,
+} from "./doctor-essentials.ts";
+
+export type { EssentialsProbe } from "./doctor-essentials.ts";
 
 /** Everything below this git version is too old for the berth worktrees fleetctl builds. */
 export const MIN_GIT_MAJOR = 2;
 export const MIN_GIT_MINOR = 20;
 
 export class DoctorError extends Error {}
+
+/** The folder is not inside a git repository, so it holds no Spacedock to check. */
+export class NotASpacedockError extends DoctorError {}
 
 export type DoctorKind =
   | "git-version"
@@ -205,12 +217,11 @@ function spacedockOf(
     encoding: "utf8",
   });
   const top = r.status === 0 ? r.stdout.trim() : "";
-  if (top === "")
-    throw new DoctorError(
-      r.error !== undefined
-        ? `git failed: ${r.error.message}`
-        : `not inside a git repository: ${target}`,
-    );
+  if (top === "") {
+    if (r.error !== undefined)
+      throw new DoctorError(`git failed: ${r.error.message}`);
+    throw new NotASpacedockError(`not inside a git repository: ${target}`);
+  }
   // The worktree listing is only needed to find the main worktree; without it, the top level stands.
   let main: { path: string } | undefined;
   try {
@@ -563,13 +574,27 @@ export interface DoctorCommandOptions {
    * FLEETCTL_NO_SIGNING_CHECK=1 (the test preload sets it, so a test never reads the real install).
    */
   signing?: DoctorOptions["signing"];
+  /**
+   * How the machine essentials are looked at; tests pass stand-ins. Defaults to the real
+   * machine unless FLEETCTL_NO_ESSENTIALS_CHECK=1 (the test preload sets it, so a test that
+   * runs doctor through main() never looks at the real core, PATH, app or watcher).
+   */
+  essentials?: EssentialsProbe;
 }
 
-/** Run one `doctor` invocation; returns the exit code. */
+/** The line doctor prints for a folder that holds no Spacedock. */
+export function notSpacedockLine(target: string): string {
+  return `not a Spacedock: ${target} is not inside a git repository; run fleetctl commission in a repository to make one`;
+}
+
+/**
+ * Run one `doctor` invocation; returns the exit code. The machine essentials come first and
+ * need the core, so the run is asynchronous whenever they are checked.
+ */
 export function runDoctorCommand(
   args: string[],
   o: DoctorCommandOptions,
-): number {
+): number | Promise<number> {
   const fix = args.includes("--fix");
   const json = args.includes("--json");
   const wantRea = args.includes("--rea");
@@ -581,12 +606,33 @@ export function runDoctorCommand(
     o.err(DOCTOR_USAGE);
     return 1;
   }
-  const out = (line: string): void => o.out(line);
+  const probe =
+    o.essentials ??
+    (process.env.FLEETCTL_NO_ESSENTIALS_CHECK === "1"
+      ? undefined
+      : machineProbe({ platform: o.platform, home: o.home }));
+  if (probe === undefined)
+    return finishDoctor(rest, fix, json, wantRea, o, undefined);
+  return checkEssentials(probe).then((e) =>
+    finishDoctor(rest, fix, json, wantRea, o, e),
+  );
+}
+
+function finishDoctor(
+  rest: string[],
+  fix: boolean,
+  json: boolean,
+  wantRea: boolean,
+  o: DoctorCommandOptions,
+  essentials: Essentials | undefined,
+): number {
+  const target = rest[0] ?? ".";
   let res: DoctorResult | undefined;
   let failure: string | undefined;
+  let outside: string | undefined;
   try {
     const platform = o.platform ?? (process.platform as Platform);
-    res = runDoctor(rest[0] ?? ".", {
+    res = runDoctor(target, {
       platform: o.platform,
       home: o.home,
       fix,
@@ -600,20 +646,27 @@ export function runDoctorCommand(
           : undefined),
     });
   } catch (e) {
-    if (!(e instanceof DoctorError)) throw e;
-    failure = e.message;
+    if (e instanceof NotASpacedockError) outside = notSpacedockLine(target);
+    else if (e instanceof DoctorError) failure = e.message;
+    else throw e;
   }
   // REA's section is information: it never changes the exit code (a REA fault never fails the rest).
   // The text shows it only on request or when the plan holds an Assimilation; the JSON always has it.
   const showRea =
     json || wantRea || (res !== undefined && holdsAssimilation(res.root));
   const rea = showRea ? reaStatus(o.rea ?? makeRunner()) : undefined;
+  // D21: a missing core, a missing app or no Ship Class program at all fails the run.
+  const machineOk = essentials === undefined || essentials.fatal.length === 0;
+  const spacedockOk =
+    outside !== undefined || (res !== undefined && res.remaining.length === 0);
   if (json) {
-    out(
+    o.out(
       JSON.stringify(
         {
-          ok: res !== undefined && res.remaining.length === 0,
+          ok: machineOk && spacedockOk,
+          essentials: essentials?.lines ?? null,
           root: res?.root ?? null,
+          spacedock: outside === undefined,
           error: failure ?? null,
           findings: (res?.remaining ?? []).map((f) => f.line),
           fixed: res?.fixed ?? [],
@@ -624,10 +677,15 @@ export function runDoctorCommand(
         2,
       ),
     );
-    return res !== undefined && res.remaining.length === 0 ? 0 : 1;
+    return machineOk && spacedockOk ? 0 : 1;
   }
-  let code = 0;
-  if (res === undefined) {
+  for (const l of essentials?.lines ?? []) o.out(l.line);
+  // The essentials already said what git is; its finding is not printed twice.
+  const shown = (fs: DoctorFinding[]): DoctorFinding[] =>
+    essentials === undefined ? fs : fs.filter((f) => f.kind !== "git-version");
+  let code = machineOk ? 0 : 1;
+  if (outside !== undefined) o.out(outside);
+  else if (res === undefined) {
     o.err(`fleetctl doctor: ${failure}`);
     code = 1;
   } else if (res.findings.length === 0) o.out(`doctor ok: ${res.root}`);
@@ -635,9 +693,9 @@ export function runDoctorCommand(
     if (fix) {
       for (const line of res.fixed) o.out(line);
       if (res.remaining.length === 0) o.out(`doctor ok: ${res.root}`);
-      else for (const f of res.remaining) o.out(f.line);
-    } else for (const f of res.findings) o.out(f.line);
-    code = res.remaining.length === 0 ? 0 : 1;
+      else for (const f of shown(res.remaining)) o.out(f.line);
+    } else for (const f of shown(res.findings)) o.out(f.line);
+    if (res.remaining.length > 0) code = 1;
   }
   if (res !== undefined) o.out(baseLine(res.base));
   if (rea !== undefined) for (const line of reaLines(rea)) o.out(line);
