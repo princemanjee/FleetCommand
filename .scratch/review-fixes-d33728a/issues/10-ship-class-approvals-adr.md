@@ -6,9 +6,9 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The ADR covers all six Ship Classes, with sources in the code or the harness docs
-- [ ] It records that the Berth is not enforced by the operating system
-- [ ] Decision 3's options are laid out, unchosen
-- [ ] No source file changes
+- [x] The ADR covers all six Ship Classes, with sources in the code or the harness docs
+- [x] It records that the Berth is not enforced by the operating system
+- [x] Decision 3's options are laid out, unchosen
+- [x] No source file changes
