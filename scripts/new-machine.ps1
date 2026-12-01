@@ -95,7 +95,7 @@ if ($mode -eq 'clone') {
   Remove-Item -Recurse -Force $tmp
   $bin = "$env:LOCALAPPDATA\Programs\fleetctl"
   New-Item -ItemType Directory -Force $bin | Out-Null
-  & "$relleetctl-windows-x64.exe" upgrade --to "$binleetctl.exe"
+  & "$rel\fleetctl-windows-x64.exe" upgrade --to "$bin\fleetctl.exe"
   if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 Refresh-Path
