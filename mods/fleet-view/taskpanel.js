@@ -513,7 +513,7 @@ function terminalTab(host, t, p, x, w, live, events) {
           .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
       .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
       .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
-        if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`)) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
+        if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
       }, { small: true, iconName: "play" })))
       .when(!live && Boolean(agent) && !isEngineProject(p) && Boolean(p.fm), (el) => el.child(agent.startReq?.state === "pending"
         ? div().text_size(T.text.xs).text_color(t.dim).child(`Start requested ${reqTime(agent.startReq)}; waiting for firstmate.`)

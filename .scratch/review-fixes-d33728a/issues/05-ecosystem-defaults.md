@@ -6,9 +6,9 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A Python fixture whose branch deletes `ruff.toml` is refused when the Task does not name it, and merges when it does
-- [ ] Go and Rust fixtures are refused for their files
-- [ ] A change to `Makefile` is refused in any repository
-- [ ] TypeScript behaviour is unchanged
+- [x] A Python fixture whose branch deletes `ruff.toml` is refused when the Task does not name it, and merges when it does
+- [x] Go and Rust fixtures are refused for their files
+- [x] A change to `Makefile` is refused in any repository
+- [x] TypeScript behaviour is unchanged
