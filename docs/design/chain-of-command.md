@@ -26,7 +26,7 @@ What the code does today, read before writing this:
 | Lieutenant / Fighter | A child terminal in a Commander's berth, only when a Commander asks | `src/fighter.ts` |
 | Reports | `ship.report` (Commander), `ship.status` (a Ship's commanding officer); one ledger record each | `src/report.ts`, `src/ship-report.ts` |
 | Orders | `fleetctl inbox send`: a numbered file per message, survives a restart; Captain and First Mate have their own inboxes | `src/inbox.ts` |
-| Waking | The watcher classifies each event as wake, absorb or escalate; a healthy quiet agent costs no tokens | `src/wake.ts`, `src/zero-token.ts` |
+| Waking | The watcher classifies each event as wake, absorb or escalate; a healthy quiet agent costs no tokens | `src/wake.ts`, `dev/zero-token.ts` |
 | Other fleets | `fleetctl fleet ls`, `fleetctl --fleet <machine> <command>` over herdr-core exec; a fleet on a different build is listed but never commanded | `src/fleets.ts`, `src/screen-fleet.ts` |
 | Logs the owner can see | The ledger (all events, mirrored in the fleet home), Ship bridge logs, `say`/`thread` messages, screens that read them | `src/ledger.ts`, `src/mailbox.ts`, `mods/fleet-view/` |
 | Brief a worker gets | Rendered from the plan and charter, plus a 600 to 900 token Memory Alpha sitrep for the Planet | `src/brief.ts`, `src/sitrep.ts` |
