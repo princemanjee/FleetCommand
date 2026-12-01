@@ -6,11 +6,11 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A change to a charter-listed file is refused at `fleetctl ship merge` when the Task does not name it
-- [ ] The same change merges when the Task names it
-- [ ] A charter list does not switch off any default
-- [ ] Absolute paths, `..` and non-strings are charter errors
-- [ ] TypeScript merge-guard behaviour is unchanged
-- [ ] Docs updated
+- [x] A change to a charter-listed file is refused at `fleetctl ship merge` when the Task does not name it
+- [x] The same change merges when the Task names it
+- [x] A charter list does not switch off any default
+- [x] Absolute paths, `..` and non-strings are charter errors
+- [x] TypeScript merge-guard behaviour is unchanged
+- [x] Docs updated
