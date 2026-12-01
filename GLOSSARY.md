@@ -23,6 +23,10 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | sprint | Ship | Level 3 of the build plan. |
 | task | Task | Level 4 of the build plan: a discrete unit of work assigned to an agent. |
 | work item | Target | Level 5 of the build plan: an item or checklist step within a task. |
+| agent program | Ship Class | An agent program FleetCommand can launch for a Commander, such as claude-code or codex. |
+| ad hoc sprint | Ad hoc Ship | The standing Ship in a Spacedock's plan (Planet "Ad hoc" > Space Station "Ad hoc" > Ship "Ad hoc", created on first use) that holds a Task for each agent started from FleetView without one (decision D20). |
+| guarded file | guarded file | A lint, test or check config file a branch may change only when its Task names it; a Spacedock's charter can add to the defaults but never remove them (decision D19). |
+| dev gate | dev gate | An acceptance run for FleetCommand's own development, available only from a source checkout (`fleetctl dev gate <n>`). |
 | assimilation | Assimilation | The whole flow of analysis, grilling, spec and tickets for one Desired outcome, held as a Planet in the target project's plan: Ship 1 holds one Scan per Species, Ship 2 the grilling, spec and tickets, Ship 3 the build, which waits for the owner's Build (`fleetctl assimilation`). With no Desired outcome it stops after the findings. On the Agent map's REA area it is drawn as a Borg cube. |
 | bug | Bug | A fault the owner reports with `fleetctl bug add` (or the Bugs view): recorded beside the project's plan and linked to the fix Task made for it at once in the project's standing Bugs Ship. It closes when that Task is done. |
 | program studied | Species | One program at one path on one Sector that an Assimilation studies (`--species <path>@<sector>`). On the Agent map it is drawn as a Borg sphere. |
