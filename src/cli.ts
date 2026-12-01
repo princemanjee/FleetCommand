@@ -38,7 +38,8 @@ import {
   withFallback,
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
-import { runDevCommand, selfCommand } from "./dev-gate.ts";
+import { runDevCommand } from "./dev-gate.ts";
+import { selfCommand } from "./self-command.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
