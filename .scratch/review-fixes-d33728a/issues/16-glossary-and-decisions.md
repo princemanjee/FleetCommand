@@ -6,8 +6,8 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The four terms are defined as in the spec
-- [ ] D19-D23 are recorded with the date and the owner's words
+- [x] The four terms are defined as in the spec
+- [x] D19-D23 are recorded with the date and the owner's words
 - [ ] Doc lint and doc tests pass
