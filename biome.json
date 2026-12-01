@@ -8,6 +8,7 @@
   "files": {
     "includes": [
       "src/**",
+      "dev/**",
       "test/**",
       "scripts/**",
       "spikes/secret-store/**",

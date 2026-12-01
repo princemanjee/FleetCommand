@@ -1,5 +1,5 @@
 // The process tree: the parent of every process and whether a process descends from a root.
-// The phase 3 gate's PowerShell watch (src/dev-gate3.ts) counts only processes under its own
+// The phase 3 gate's PowerShell watch (dev/dev-gate3.ts) counts only processes under its own
 // run with these, and the test preload (test/preload.ts) finds the processes a test file
 // left behind with them. Nothing here starts a shell: `ps` is started directly, and Windows
 // reads the kernel32 process snapshot so no PowerShell is ever launched.
