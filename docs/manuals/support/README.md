@@ -448,7 +448,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 
 | The message names | Meaning | What to do |
 | --- | --- | --- |
-| A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
+| A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `pyproject.toml` or `setup.cfg` (tool sections), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
 | A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
