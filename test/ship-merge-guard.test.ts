@@ -670,6 +670,74 @@ describe("ship merge guards every ecosystem's checking rules", () => {
     expect(r.code).toBe(0);
   });
 
+  test("adding or deleting a metadata-only pyproject.toml or setup.cfg merges", async () => {
+    const meta = {
+      "pyproject.toml": '[project]\nname = "py"\nversion = "1.0.0"\n',
+      "setup.cfg": "[metadata]\nname = py\n",
+    };
+    for (const [file, text] of Object.entries(meta)) {
+      const adds = await repoWith("", false, { "app.py": "print(1)\n" });
+      work(adds, { [file]: text });
+      const r1 = await cli(["ship", "merge", "t1", "--repo", adds]);
+      expect(r1.err).toEqual([]);
+      expect(r1.code).toBe(0);
+      const deletes = await repoWith("", false, {
+        "app.py": "print(1)\n",
+        [file]: text,
+      });
+      work(deletes, { [file]: null });
+      const r2 = await cli(["ship", "merge", "t1", "--repo", deletes]);
+      expect(r2.err).toEqual([]);
+      expect(r2.code).toBe(0);
+    }
+  });
+
+  test("a Poetry, PDM or Hatch dependency or version bump merges", async () => {
+    const pairs: [string, string][] = [
+      [
+        '[tool.poetry]\nname = "py"\nversion = "1.0.0"\n\n[tool.poetry.dependencies]\npython = "^3.11"\nrequests = "^2.31"\n\n[tool.poetry.group.dev.dependencies]\npytest = "^8.0"\n\n[tool.ruff]\nline-length = 88\n',
+        '[tool.poetry]\nname = "py"\nversion = "1.0.1"\n\n[tool.poetry.dependencies]\npython = "^3.11"\nrequests = "^2.32"\n\n[tool.poetry.group.dev.dependencies]\npytest = "^8.1"\n\n[tool.ruff]\nline-length = 88\n',
+      ],
+      [
+        '[tool.pdm.dev-dependencies]\ntest = ["pytest>=8.0"]\n\n[tool.pdm.version]\nsource = "file"\npath = "py/__init__.py"\n',
+        '[tool.pdm.dev-dependencies]\ntest = ["pytest>=8.1"]\n\n[tool.pdm.version]\nsource = "scm"\n',
+      ],
+      [
+        '[tool.hatch.version]\npath = "py/__init__.py"\n\n[tool.hatch.metadata]\nallow-direct-references = false\n\n[tool.hatch.envs.default]\ndependencies = ["pytest"]\n',
+        '[tool.hatch.version]\npath = "py/about.py"\n\n[tool.hatch.metadata]\nallow-direct-references = true\n\n[tool.hatch.envs.default]\ndependencies = ["pytest", "coverage"]\n',
+      ],
+    ];
+    for (const [from, to] of pairs) {
+      const repo = await repoWith("", false, {
+        "pyproject.toml": from,
+        "app.py": "print(1)\n",
+      });
+      work(repo, { "pyproject.toml": to });
+      const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+      expect(r.err).toEqual([]);
+      expect(r.code).toBe(0);
+    }
+  });
+
+  test("a [tool.ruff] change in a Poetry project is still refused", async () => {
+    const text =
+      '[tool.poetry]\nname = "py"\nversion = "1.0.0"\n\n[tool.poetry.dependencies]\nrequests = "^2.31"\n\n[tool.ruff]\nline-length = 88\n';
+    const repo = await repoWith("", false, {
+      "pyproject.toml": text,
+      "app.py": "print(1)\n",
+    });
+    work(repo, {
+      "pyproject.toml": text
+        .replace('"^2.31"', '"^2.32"')
+        .replace("line-length = 88", "line-length = 400"),
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "changes the tool sections in pyproject.toml",
+    );
+  });
+
   test("another ecosystem's file is not guarded where that ecosystem is absent", async () => {
     const repo = await repoWith("", false, PYTHON);
     work(repo, { "clippy.toml": "x = 1\n" });
@@ -815,6 +883,51 @@ describe("the files verify.check runs", () => {
     });
     checkWith(repo, "bun scripts/check.js");
     work(repo, { "scripts/check.js": "process.exit(0); // faster\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  /** A repository whose package.json `check` runs `lint`, which runs scripts/x.ts. */
+  const VIA_SCRIPTS = {
+    "package.json": `${JSON.stringify({ name: "s", scripts: { check: "bun run lint", lint: "bun scripts/x.ts" } }, null, 2)}\n`,
+    "scripts/x.ts": "process.exit(0);\n",
+  };
+
+  test("with no charter check, a file the package.json check script runs is guarded", async () => {
+    const repo = await repoWith("", false, VIA_SCRIPTS);
+    work(repo, { "scripts/x.ts": "// nothing checked\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes scripts/x.ts");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+  });
+
+  test("a charter check that runs a package.json script guards that script's files", async () => {
+    const repo = await repoWith("", false, VIA_SCRIPTS);
+    checkWith(repo, "npm run check");
+    work(repo, { "scripts/x.ts": "// nothing checked\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes scripts/x.ts");
+  });
+
+  test("scripts that run each other in a cycle end the search", async () => {
+    const repo = await repoWith("", false, {
+      "package.json": `${JSON.stringify({ name: "s", scripts: { a: "bun run b && bun scripts/x.ts", b: "bun run a" } }, null, 2)}\n`,
+      "scripts/x.ts": "process.exit(0);\n",
+    });
+    checkWith(repo, "bun run a");
+    work(repo, { "scripts/x.ts": "// nothing checked\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes scripts/x.ts");
+  });
+
+  test("the script edit merges when the Task names it", async () => {
+    const repo = await repoWith("Tidy scripts/x.ts.", false, VIA_SCRIPTS);
+    work(repo, { "scripts/x.ts": "process.exit(0); // tidier\n" });
     const r = await cli(["ship", "merge", "t1", "--repo", repo]);
     expect(r.err).toEqual([]);
     expect(r.code).toBe(0);
