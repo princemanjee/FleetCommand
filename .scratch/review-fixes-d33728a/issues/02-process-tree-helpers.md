@@ -6,8 +6,8 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] The test preload imports no dev gate
-- [ ] The phase 3 gate and the preload share the new module
-- [ ] `bun run check` passes; the preload-dependent tests pass
+- [x] The test preload imports no dev gate
+- [x] The phase 3 gate and the preload share the new module
+- [x] `bun run check` passes; the preload-dependent tests pass

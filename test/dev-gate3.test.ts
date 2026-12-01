@@ -7,7 +7,7 @@
 // bun test --timeout 180000 test/dev-gate3.test.ts
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { main } from "../src/cli.ts";
-import { findHerdrApp, isDescendant, sampleParents } from "../src/dev-gate3.ts";
+import { findHerdrApp } from "../src/dev-gate3.ts";
 
 setDefaultTimeout(180_000);
 
@@ -56,29 +56,5 @@ describe.skipIf(
     // A PASS line names no machine-specific path, so the output is the same on both systems.
     for (const l of steps.filter((x) => x.startsWith("PASS")))
       expect(l).not.toMatch(/[A-Za-z]:\\|\/Users\/|\/tmp\//);
-  });
-});
-
-describe("the PowerShell watch counts only this run's processes", () => {
-  test("a process is this run's only when it descends from the root", () => {
-    const parents = new Map([
-      [10, 1],
-      [20, 10],
-      [30, 20],
-      [40, 1],
-      [50, 50],
-    ]);
-    expect(isDescendant(parents, 30, 10)).toBe(true);
-    expect(isDescendant(parents, 10, 10)).toBe(true);
-    expect(isDescendant(parents, 40, 10)).toBe(false);
-    expect(isDescendant(parents, 50, 10)).toBe(false);
-    expect(isDescendant(parents, 99, 10)).toBe(false);
-  });
-
-  test("the parent table of this machine knows this process and its parent", () => {
-    const parents = sampleParents();
-    if (parents === undefined) return; // a system that cannot tell: the watch counts all
-    expect(parents.get(process.pid)).toBe(process.ppid);
-    expect(isDescendant(parents, process.pid, process.pid)).toBe(true);
   });
 });

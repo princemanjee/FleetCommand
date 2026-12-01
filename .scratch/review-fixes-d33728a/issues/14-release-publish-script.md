@@ -6,9 +6,9 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Refuses an unclean tree and any branch other than `main`
-- [ ] Steps run in order; only macOS and Windows are packed
-- [ ] The dry run creates no tag and never calls `gh`
-- [ ] Tested with a stand-in runner; the test creates no tag and calls no `gh`
+- [x] Refuses an unclean tree and any branch other than `main`
+- [x] Steps run in order; only macOS and Windows are packed
+- [x] The dry run creates no tag and never calls `gh`
+- [x] Tested with a stand-in runner; the test creates no tag and calls no `gh`
