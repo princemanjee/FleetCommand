@@ -10,6 +10,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parseToml } from "./toml.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
 export const GUARDED_CONFIGS = ["biome.json", "biome.jsonc", "tsconfig.json"];
@@ -21,7 +22,8 @@ const ANY_ECOSYSTEM = ["Makefile", "justfile", ".pre-commit-config.yaml"];
  * The guarded defaults of each ecosystem (D19): an ecosystem's files are guarded when the merge
  * base holds one of its marker files or one of its guarded files, at any depth. Names match the
  * file name (not the folder), case aside; `*` stands for any run of characters.
- * `pyproject.toml` and `setup.cfg` mark Python here but are not guarded whole.
+ * `pyproject.toml` and `setup.cfg` mark Python here but are not guarded whole: only their
+ * tool sections are, wherever they sit (see `toolSectionsAt`).
  */
 export const ECOSYSTEMS: {
   name: string;
@@ -135,6 +137,72 @@ function sameScripts(
   return norm(a) === norm(b);
 }
 
+/** `value` as JSON with every table's keys sorted, so key order is not a change. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([x], [y]) =>
+            x < y ? -1 : x > y ? 1 : 0,
+          ),
+        )
+      : v,
+  );
+}
+
+/**
+ * The tool sections of a Python multi-purpose file at `rev:path`, as comparable text, or
+ * undefined where there is no such file (D19): the `[tool.*]` tables of pyproject.toml, and
+ * the `[flake8]`, `[tool:pytest]` and `[mypy*]` sections of setup.cfg. A file that no longer
+ * parses has lost its tool sections, so it reads as a change.
+ */
+function toolSectionsAt(
+  root: string,
+  rev: string,
+  path: string,
+): string | undefined {
+  const r = git(root, ["show", `${rev}:${path}`]);
+  if (r.status !== 0) return undefined;
+  if (basename(path).toLowerCase() === "pyproject.toml") {
+    try {
+      return canonical(parseToml(r.out).tool ?? {});
+    } catch {
+      return "(unreadable pyproject.toml)";
+    }
+  }
+  return canonical(setupCfgToolSections(r.out));
+}
+
+/** Whether a setup.cfg section (its name, lower case) configures a check tool. */
+function isToolSection(name: string): boolean {
+  return name === "flake8" || name === "tool:pytest" || name.startsWith("mypy");
+}
+
+/**
+ * The tool sections of setup.cfg text: each section name (lower case) to its non-blank,
+ * non-comment lines, trimmed, in order. Sections are read the way configparser reads them.
+ */
+function setupCfgToolSections(text: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  let current: string[] | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const header = raw.match(/^\[([^\]]+)\]/);
+    if (header) {
+      const name = (header[1] as string).trim().toLowerCase();
+      if (isToolSection(name) && out[name] === undefined) out[name] = [];
+      current = out[name];
+      continue;
+    }
+    const line = raw.trim();
+    if (current === undefined || line === "" || /^[#;]/.test(line)) continue;
+    current.push(line);
+  }
+  return out;
+}
+
+/** Files guarded only in their tool sections, not whole (D19). */
+const SECTION_GUARDED = ["pyproject.toml", "setup.cfg"];
+
 /**
  * Whether `path` (repository-relative, `/` separators) matches one of the charter's
  * `[verify] guarded` entries. An entry without a `/` is a file name or name glob matched at
@@ -199,6 +267,11 @@ export function configTampering(
       if (sameScripts(scriptsAt(root, from, path), scriptsAt(root, tip, path)))
         continue;
       if (!named(taskText, path)) found.push(`${verb} the scripts in ${path}`);
+    } else if (SECTION_GUARDED.includes(name)) {
+      if (toolSectionsAt(root, from, path) === toolSectionsAt(root, tip, path))
+        continue;
+      if (!named(taskText, path))
+        found.push(`${verb} the tool sections in ${path}`);
     }
   }
   return found;
