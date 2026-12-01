@@ -6,9 +6,9 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** 14
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Both installers offer download and clone
-- [ ] README and Installation Guide lead with Download
-- [ ] CHANGELOG has a 0.1.0 entry
-- [ ] The upgrade/sync report exists; those commands are unchanged
+- [x] Both installers offer download and clone
+- [x] README and Installation Guide lead with Download
+- [x] CHANGELOG has a 0.1.0 entry
+- [x] The upgrade/sync report exists; those commands are unchanged

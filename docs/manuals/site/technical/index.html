@@ -304,6 +304,7 @@ Running it twice changes nothing.</p>
 <tr><td><code>[owner_orders] orders</code></td><td>The owner's standing orders, one line each. <code>fleetctl hq</code> writes them as the last section of the First Mate's <code>AGENTS.md</code>; a charter that fails the check stops <code>fleetctl hq</code>.</td></tr>
 <tr><td><code>[routes] omlx</code>, <code>antigravity</code>, <code>perplexity</code></td><td>May restate the owner's fixed provider routes: <code>&quot;opencode&quot;</code>, <code>&quot;login&quot;</code>, <code>&quot;chrome&quot;</code>. Any other value is a charter error.</td></tr>
 <tr><td><code>[verify] check</code></td><td>Also the check the merge guard runs on the merged tree, when set.</td></tr>
+<tr><td><code>[verify] guarded</code></td><td>Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as <code>[&quot;ruff.toml&quot;, &quot;config/*.ini&quot;]</code>. An entry without a <code>/</code> matches that file name at any depth; an entry with a <code>/</code> matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a <code>..</code> segment is a charter error.</td></tr>
 <tr><td><code>[merge] policy</code></td><td><code>fast-forward</code>, <code>merge-commit</code>, <code>squash</code> or <code>pull-request</code> (refused by <code>ship merge</code> and <code>berth merge</code>).</td></tr>
 </tbody>
 </table>
@@ -397,6 +398,7 @@ Code: <code>src/berth.ts</code>. Commands: <code>fleetctl berth get|return|ls|di
   e -- no --&gt; no
   e -- yes --&gt; f[move the branch by merge.policy]
 </pre>
+<p>The guarded files are the built-in ones plus any the charter lists under <code>[verify] guarded</code> (section 6). The charter's list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same <code>ship.merge-refused</code> record, unless the Task names the file.</p>
 <p>A refusal writes <code>ship.merge-refused</code> with the reason. <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code> skips both checks, only on the owner's explicit word, and stores the words as <code>skip_check</code> on the <code>ship.merge</code> record.</p>
 <p><strong>Never lose work.</strong> Every <code>fleetctl report</code> from a berth pushes its <code>fleet/cmd/&lt;task&gt;</code> branch to <code>origin</code> (quiet, never prompts, 60-second limit; a failure is a warning, the report still lands). The brief tells every Commander to commit at each working step.</p>
 <h2 id="10-dispatch-how-a-commander-starts"><a href="#10-dispatch-how-a-commander-starts">10. Dispatch: how a Commander starts</a></h2>
