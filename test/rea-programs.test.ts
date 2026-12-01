@@ -160,7 +160,7 @@ describe("doctor lists every program", () => {
 
   it("says present or missing and free or paid, in text", () => {
     const { env } = fake({ present: ["frida"] });
-    const t = doctor([base], env);
+    const t = doctor([base, "--rea"], env);
     expect(t).toContain("REA program Frida: present (free)");
     expect(t).toContain("REA program JADX: missing (free)");
     expect(t).toContain("REA program Hopper: missing (paid)");

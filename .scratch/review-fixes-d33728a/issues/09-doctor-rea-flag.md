@@ -6,9 +6,9 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] No REA lines by default
-- [ ] `--rea` brings them back
-- [ ] A plan with an Assimilation shows them without the flag
-- [ ] `--json` still carries `rea`
+- [x] No REA lines by default
+- [x] `--rea` brings them back
+- [x] A plan with an Assimilation shows them without the flag
+- [x] `--json` still carries `rea`
