@@ -28,6 +28,13 @@ test("the Mac installer downloads the published macOS archive and its checksums"
   expect(mac).toContain("shasum -a 256 -c");
 });
 
+test("the Mac installer makes the unpacked binary executable before it runs it", () => {
+  const binary = '"$rel/fleetctl-macos-arm64"';
+  const chmod = mac.indexOf(`chmod +x ${binary}`);
+  expect(chmod).toBeGreaterThan(-1);
+  expect(chmod).toBeLessThan(mac.indexOf(`${binary} upgrade`));
+});
+
 test("the Windows installer downloads the published Windows archive and its checksums", () => {
   expect(win).toContain(published("bun-windows"));
   expect(win).toContain(checksums);
@@ -66,4 +73,20 @@ test("the Windows installer parses as PowerShell", () => {
   if (pwsh.error !== undefined) return; // no PowerShell on this machine
   expect(pwsh.stdout.trim()).toBe("");
   expect(pwsh.status).toBe(0);
+});
+
+test("neither installer holds a control character other than tab, newline or carriage return", () => {
+  // A "\f" typed into a path once became a form-feed byte and broke the Windows path.
+  for (const [name, text] of [
+    ["new-machine.sh", mac],
+    ["new-machine.ps1", win],
+  ] as const) {
+    const bad = [...text].filter((c) => {
+      const code = c.charCodeAt(0);
+      return (
+        (code < 32 && c !== "\t" && c !== "\n" && c !== "\r") || code === 127
+      );
+    });
+    expect({ name, bad }).toEqual({ name, bad: [] });
+  }
 });

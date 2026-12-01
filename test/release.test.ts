@@ -31,7 +31,14 @@ type Call = { cmd: string; args: readonly string[] };
 
 /** A stand-in for every program the publish starts: it records the call and runs nothing. */
 function standIn(
-  answers: { status?: string; branch?: string; tagExists?: boolean } = {},
+  answers: {
+    status?: string;
+    branch?: string;
+    tagExists?: boolean;
+    remoteTag?: boolean;
+    localMain?: string;
+    originMain?: string;
+  } = {},
   failOn?: string,
 ) {
   const calls: Call[] = [];
@@ -47,8 +54,20 @@ function standIn(
         return { status: 0, stdout: answers.status ?? "" };
       if (cmd === "git" && args[0] === "branch")
         return { status: 0, stdout: `${answers.branch ?? "main"}\n` };
-      if (cmd === "git" && args[0] === "rev-parse")
+      if (cmd === "git" && args[0] === "rev-parse" && args[1] === "--quiet")
         return { status: answers.tagExists ? 0 : 1, stdout: "" };
+      if (cmd === "git" && args[0] === "rev-parse")
+        return { status: 0, stdout: `${answers.localMain ?? "c0ffee"}\n` };
+      if (cmd === "git" && args[0] === "ls-remote" && args[1] === "--tags")
+        return {
+          status: 0,
+          stdout: answers.remoteTag ? "abc123\trefs/tags/v0.1.0\n" : "",
+        };
+      if (cmd === "git" && args[0] === "ls-remote")
+        return {
+          status: 0,
+          stdout: `${answers.originMain ?? "c0ffee"}\trefs/heads/main\n`,
+        };
       return { status: 0, stdout: "" };
     },
     sha256: (path) => `hash-of-${path}`,
@@ -81,17 +100,52 @@ test("publish refuses any branch other than main", () => {
   ]);
 });
 
+test("publish refuses a version whose tag already exists on origin", () => {
+  const s = standIn({ remoteTag: true });
+  expect(publishRelease({ version: "0.1.0", dryRun: false }, s.deps)).toBe(1);
+  expect(s.lines.join("\n")).toContain("v0.1.0 already exists on origin");
+  expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 4));
+});
+
+test("publish refuses when local main is not origin's main", () => {
+  const s = standIn({ localMain: "aaa111", originMain: "bbb222" });
+  expect(publishRelease({ version: "0.1.0", dryRun: false }, s.deps)).toBe(1);
+  expect(s.lines.join("\n")).toContain("main is not origin's main");
+  expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 6));
+});
+
+test("a failure after the tag deletes the local tag, so a rerun works", () => {
+  const s = standIn({}, "gh release");
+  expect(publishRelease({ version: "0.1.0", dryRun: false }, s.deps)).toBe(1);
+  expect(s.calls.map(s.line).slice(-2)).toEqual([
+    STEPS.at(-1) as string,
+    "git tag -d v0.1.0",
+  ]);
+  // The tag reached origin, so the owner is told how to remove it there.
+  expect(s.lines.join("\n")).toContain("git push origin :refs/tags/v0.1.0");
+});
+
+test("a failed tag push deletes the local tag and leaves origin alone", () => {
+  const s = standIn({}, "git push");
+  expect(publishRelease({ version: "0.1.0", dryRun: false }, s.deps)).toBe(1);
+  expect(s.calls.map(s.line).at(-1)).toBe("git tag -d v0.1.0");
+  expect(s.lines.join("\n")).not.toContain(":refs/tags/");
+});
+
 const UI = "layouts mods themes assets ui-history.json";
 const STEPS = [
   "git status --porcelain",
   "git branch --show-current",
   "git rev-parse --quiet --verify refs/tags/v0.1.0",
+  "git ls-remote --tags origin refs/tags/v0.1.0",
+  "git rev-parse refs/heads/main",
+  "git ls-remote origin refs/heads/main",
   "bun run check",
   "bun run verify:sectors",
   "bun run release",
   "bun run release:verify",
   `tar -a -c -f dist/fleetctl-windows-x64.zip -C dist fleetctl-windows-x64.exe ${UI}`,
-  `tar -a -c -f dist/fleetctl-macos-arm64.tar.gz -C dist fleetctl-macos-arm64 ${UI}`,
+  `tar -a -c -f dist/fleetctl-macos-arm64.tar.gz -C dist @fleetctl-macos-arm64.mtree ${UI}`,
   "git tag -a v0.1.0 -m FleetCommand v0.1.0",
   "git push origin refs/tags/v0.1.0",
   "gh release create v0.1.0 --verify-tag --prerelease --title FleetCommand v0.1.0 --notes-file dist/release-notes.md dist/fleetctl-windows-x64.zip dist/fleetctl-macos-arm64.tar.gz dist/SHA256SUMS",
@@ -117,7 +171,20 @@ test("publish writes a SHA-256 checksum line for each archive", () => {
 test("publish stops at the first failing step", () => {
   const s = standIn({}, "verify:sectors");
   expect(publishRelease({ version: "0.1.0", dryRun: false }, s.deps)).toBe(1);
-  expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 5));
+  expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 8));
+});
+
+test("the macOS binary is packed with mode 0755, whatever this machine's file modes", () => {
+  const s = standIn();
+  publishRelease({ version: "0.1.0", dryRun: false }, s.deps);
+  expect(s.written["dist/fleetctl-macos-arm64.mtree"]).toBe(
+    "#mtree\nfleetctl-macos-arm64 type=file mode=0755 contents=fleetctl-macos-arm64\n",
+  );
+  const tar = s.calls.find((c) =>
+    c.args.includes("dist/fleetctl-macos-arm64.tar.gz"),
+  );
+  expect(tar?.args).toContain("@fleetctl-macos-arm64.mtree");
+  expect(tar?.args).not.toContain("fleetctl-macos-arm64");
 });
 
 test("publish refuses a version whose tag already exists", () => {
@@ -130,11 +197,11 @@ test("publish refuses a version whose tag already exists", () => {
 test("the dry run prints every command, creates no tag and never calls gh", () => {
   const s = standIn();
   expect(publishRelease({ version: "0.1.0", dryRun: true }, s.deps)).toBe(0);
-  // Only the read-only questions about the tree are asked.
-  expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 3));
+  // Only the read-only questions about the tree, the tag and origin are asked.
+  expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 6));
   expect(s.written).toEqual({});
   const printed = s.lines.join("\n");
-  for (const step of STEPS.slice(3)) expect(printed).toContain(step);
+  for (const step of STEPS.slice(6)) expect(printed).toContain(step);
   expect(printed).toContain("dist/SHA256SUMS");
 });
 

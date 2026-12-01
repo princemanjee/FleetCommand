@@ -2,7 +2,7 @@
 
 Standing operating instructions for the **owner (Fleet Admiral)** and the **First Mate** (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.
 
-Every rule here matches `docs/supervisor-contract.md`, `AGENTS.md`, `docs/decisions.md` (decisions D1 to D18), and live `fleetctl` commands. Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.md`).
+Every rule here matches `docs/supervisor-contract.md`, `AGENTS.md`, `docs/decisions.md` (decisions D1 to D23), and live `fleetctl` commands. Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.md`).
 
 ## Table of Contents
 

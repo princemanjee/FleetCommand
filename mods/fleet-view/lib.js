@@ -2921,7 +2921,9 @@ export const adhocTitle = (message) => String(message ?? "").split(/\r?\n/).find
 // Every start goes through `fleetctl dispatch`, which gives the agent a Berth on its task branch, a brief and a
 // record; no terminal is ever opened on the main checkout. `opts.task` names the Task to start the agent on.
 // An agent with no Task first gets one in the Spacedock's standing Ad hoc Ship (D20): `fleetctl task add --adhoc`,
-// titled with the message's first line and described by the whole message; then that Task is dispatched.
+// titled with the message's first line and described by the whole message, and assigned to the agent so a later
+// Start or Restart finds and reuses it; then that Task is dispatched. A message (`goal`) for an agent that already
+// has a Task goes to that Task's inbox after the dispatch (`fleetctl inbox send`), or the user is told it was not sent.
 export function startAgent(project, agent, goal, opts = {}) {
   const who = agent?.name ?? "agent";
   // Only the engine's own projects have a folder and a contract to start an agent in.
@@ -2935,9 +2937,13 @@ export function startAgent(project, agent, goal, opts = {}) {
   const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
     .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
   const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
+  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text], { root })
+    .then((r) => { if (!r?.ok) toast(`Message not sent to ${who}`, r?.err || `fleetctl inbox send ${id} failed`, "error"); })
+    .catch((e) => toast(`Message not sent to ${who}`, String(e?.message ?? e), "error"));
   const id = startTaskOf(project, agent, opts?.task);
   if (id) {
-    dispatch(id).catch(failed);
+    const said = typeof goal === "string" && goal.trim() !== "" ? goal : "";
+    dispatch(id).catch(failed).then(() => (said ? deliver(id, said) : undefined));
     return true;
   }
   const message = adhocMessage(agent, goal);
@@ -2945,7 +2951,7 @@ export function startAgent(project, agent, goal, opts = {}) {
     toast(`Not started: ${who}`, `${who} has no Task. Give it one, or send it a message to work on.`, "info");
     return false;
   }
-  fleetctlFor(project?.fleet, ["task", "add"], { adhoc: true, title: adhocTitle(message), desc: message, root })
+  fleetctlFor(project?.fleet, ["task", "add"], { adhoc: true, title: adhocTitle(message), desc: message, root, ...(agent?.name ? { assignee: agent.name } : {}) })
     .then((r) => {
       const added = r?.ok ? String(r.out ?? "").match(/added\s+(\S+)/)?.[1] : undefined;
       if (!added) return toast(`Not started: ${who}`, r?.err || "fleetctl task add --adhoc failed", "error");

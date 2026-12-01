@@ -116,6 +116,33 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     expect(opensTerminal()).toEqual([]);
   });
 
+  it("the Ad hoc Task is the agent's, so a restart reuses it: one Ad hoc Task", async () => {
+    const lib = await load("lib.js");
+    const agent = { name: "ann", prompt: "Review every change for bugs." };
+    lib.startAgent(project(), agent);
+    await settle();
+    const add = calls.find((a) => a.includes("add")) ?? [];
+    expect(flag(add, "assignee")).toBe("ann");
+    // The next snapshot reads the plan's assignee as the task's agent (as projectOf does).
+    const after = {
+      ...project(),
+      tasks: [
+        {
+          id: "P2.SS1.SH1.T1",
+          title: "Review every change for bugs.",
+          status: "doing",
+          agent: "ann",
+        },
+      ],
+    };
+    calls.length = 0;
+    lib.startAgent(after, agent);
+    await settle();
+    expect(calls.filter((a) => a.includes("add"))).toEqual([]);
+    const disp = calls.find((a) => a.includes("dispatch")) ?? [];
+    expect(disp[disp.indexOf("dispatch") + 1]).toBe("P2.SS1.SH1.T1");
+  });
+
   it("when the Task cannot be added, nothing is dispatched or opened", async () => {
     const lib = await load("lib.js");
     addAnswer = { code: 1, stdout: "", stderr: "no plan" };
