@@ -19,7 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listAgents } from "../src/adapters.ts";
-import { standInClass } from "../src/dev-gate.ts";
+import { standInClass } from "../dev/dev-gate.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient } from "../src/herdr/client.ts";
