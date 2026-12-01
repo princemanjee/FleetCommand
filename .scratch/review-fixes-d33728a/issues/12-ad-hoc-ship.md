@@ -6,8 +6,8 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** 11
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A start with no Task adds a Task to the Ad hoc Ship and then dispatches it
-- [ ] The Ad hoc Planet, Space Station and Ship are created in one plan write on first use and reused after
-- [ ] Title = first line, description = whole message
+- [x] A start with no Task adds a Task to the Ad hoc Ship and then dispatches it
+- [x] The Ad hoc Planet, Space Station and Ship are created in one plan write on first use and reused after
+- [x] Title = first line, description = whole message
