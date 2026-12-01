@@ -1,6 +1,6 @@
 // `fleetctl watch` (plan task 48): the command line over src/watcher.ts.
 import { spawn } from "node:child_process";
-import { selfCommand } from "./dev-gate.ts";
+import { selfCommand } from "./self-command.ts";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";

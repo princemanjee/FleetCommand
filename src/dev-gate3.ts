@@ -43,7 +43,8 @@ import {
   resolveProgram,
   toForwardSlashes,
 } from "./paths.ts";
-import { firstLine, selfCommand } from "./dev-gate.ts";
+import { firstLine } from "./dev-gate.ts";
+import { selfCommand } from "./self-command.ts";
 import { scratchDir } from "./scratch.ts";
 
 export const GATE3_USAGE = "Usage: fleetctl dev gate 3 [--mod <folder>]";
