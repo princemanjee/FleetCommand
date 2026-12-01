@@ -465,7 +465,7 @@ async function suggestFor(
 export function suggestInBackground(root: string, id: string): boolean {
   if (process.env.FLEETCTL_NO_BG_SUGGEST) return false;
   try {
-    // This same program: the compiled binary, or `bun src/cli.ts` from a checkout (as dev-gate's selfCommand).
+    // This same program: the compiled binary, or `bun src/cli.ts` from a checkout (as selfCommand in self-command.ts).
     const entry = join(import.meta.dir, "cli.ts");
     const [program, ...lead] = existsSync(entry)
       ? [process.execPath, entry]

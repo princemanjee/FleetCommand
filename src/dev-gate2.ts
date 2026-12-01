@@ -33,7 +33,7 @@ import {
   standInClass,
   startCore,
 } from "./dev-gate.ts";
-import { selfCommand } from "./dev-gate.ts";
+import { selfCommand } from "./self-command.ts";
 import { dispatchTask } from "./dispatch.ts";
 import { launchFighter } from "./fighter.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
