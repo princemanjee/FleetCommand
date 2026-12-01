@@ -39,6 +39,7 @@ import {
 } from "./commission.ts";
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
 import { herdrHomeDir } from "./install.ts";
+import { readStore as readAssimilations } from "./assimilation.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
 import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
@@ -548,7 +549,17 @@ export function runDoctor(
 // ---------------------------------------------------------------------------
 // Command line
 
-export const DOCTOR_USAGE = "Usage: fleetctl doctor [path] [--fix] [--json]";
+export const DOCTOR_USAGE =
+  "Usage: fleetctl doctor [path] [--fix] [--json] [--rea]";
+
+/** True when the Spacedock at `root` holds an Assimilation, so its REA state matters. */
+function holdsAssimilation(root: string): boolean {
+  try {
+    return readAssimilations(root).length > 0;
+  } catch {
+    return false;
+  }
+}
 
 export interface DoctorCommandOptions {
   out: (line: string) => void;
@@ -586,7 +597,10 @@ export function runDoctorCommand(
 ): number | Promise<number> {
   const fix = args.includes("--fix");
   const json = args.includes("--json");
-  const rest = args.filter((a) => a !== "--fix" && a !== "--json");
+  const wantRea = args.includes("--rea");
+  const rest = args.filter(
+    (a) => a !== "--fix" && a !== "--json" && a !== "--rea",
+  );
   const unknown = rest.find((a) => a.startsWith("--"));
   if (unknown !== undefined || rest.length > 1) {
     o.err(DOCTOR_USAGE);
@@ -597,9 +611,10 @@ export function runDoctorCommand(
     (process.env.FLEETCTL_NO_ESSENTIALS_CHECK === "1"
       ? undefined
       : machineProbe({ platform: o.platform, home: o.home }));
-  if (probe === undefined) return finishDoctor(rest, fix, json, o, undefined);
+  if (probe === undefined)
+    return finishDoctor(rest, fix, json, wantRea, o, undefined);
   return checkEssentials(probe).then((e) =>
-    finishDoctor(rest, fix, json, o, e),
+    finishDoctor(rest, fix, json, wantRea, o, e),
   );
 }
 
@@ -607,11 +622,10 @@ function finishDoctor(
   rest: string[],
   fix: boolean,
   json: boolean,
+  wantRea: boolean,
   o: DoctorCommandOptions,
   essentials: Essentials | undefined,
 ): number {
-  // REA's section is information: it never changes the exit code (a REA fault never fails the rest).
-  const rea = reaStatus(o.rea ?? makeRunner());
   const target = rest[0] ?? ".";
   let res: DoctorResult | undefined;
   let failure: string | undefined;
@@ -636,6 +650,11 @@ function finishDoctor(
     else if (e instanceof DoctorError) failure = e.message;
     else throw e;
   }
+  // REA's section is information: it never changes the exit code (a REA fault never fails the rest).
+  // The text shows it only on request or when the plan holds an Assimilation; the JSON always has it.
+  const showRea =
+    json || wantRea || (res !== undefined && holdsAssimilation(res.root));
+  const rea = showRea ? reaStatus(o.rea ?? makeRunner()) : undefined;
   // D21: a missing core, a missing app or no Ship Class program at all fails the run.
   const machineOk = essentials === undefined || essentials.fatal.length === 0;
   const spacedockOk =
@@ -679,6 +698,6 @@ function finishDoctor(
     if (res.remaining.length > 0) code = 1;
   }
   if (res !== undefined) o.out(baseLine(res.base));
-  for (const line of reaLines(rea)) o.out(line);
+  if (rea !== undefined) for (const line of reaLines(rea)) o.out(line);
   return code;
 }

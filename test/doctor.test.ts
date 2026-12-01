@@ -85,13 +85,13 @@ describe("doctor checks", () => {
     expect(kinds(repo)).toEqual([]);
     const out: string[] = [];
     expect(main(["doctor", repo], (l) => out.push(l))).toBe(0);
-    // The REA section (REA ticket 01) follows the repository report; it has its own tests.
+    // The REA section prints only with --rea or an Assimilation in the plan; it has its own tests.
     const repoLines = out.filter((l) => !l.startsWith("REA"));
     expect(repoLines).toHaveLength(2);
     expect(repoLines[0]).toContain("doctor ok");
     // P10.SS1.SH1.T8: doctor shows the base branch and where it comes from.
     expect(repoLines[1]).toMatch(/^base branch: /);
-    expect(out.some((l) => l.startsWith("REA: pinned"))).toBe(true);
+    expect(out.some((l) => l.startsWith("REA"))).toBe(false);
   }, 30000);
 
   test("a missing exclude entry is reported and --fix re-adds it", () => {

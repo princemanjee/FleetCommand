@@ -545,11 +545,12 @@ flowchart LR
 
 ## fleetctl doctor
 
-`fleetctl doctor [path] [--fix] [--json]` checks this machine first, then one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.
+`fleetctl doctor [path] [--fix] [--json] [--rea]` checks this machine first, then one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with `--rea` or when the plan holds an Assimilation; `--json` always carries them as the `rea` object.
 
 The first lines are the machine essentials, one line each, saying `ok` or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one `not a Spacedock` line with the `fleetctl commission` hint instead of the repository checks.
 
 ```text
+$ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
 fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (<build>)
