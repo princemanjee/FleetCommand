@@ -545,9 +545,10 @@ flowchart LR
 
 ## fleetctl doctor
 
-`fleetctl doctor [path] [--fix] [--json]` checks one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.
+`fleetctl doctor [path] [--fix] [--json] [--rea]` checks one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with `--rea` or when the plan holds an Assimilation; `--json` always carries them as the `rea` object.
 
 ```text
+$ fleetctl doctor --rea
 doctor ok: <repo>
 REA: pinned 6.5.0, installed 6.5.0
 REA MCP server: answers
