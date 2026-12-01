@@ -425,7 +425,7 @@ orders = [
 <li><strong>Never touch another agent's Berth.</strong> Every Commander is isolated to its own copy.</li>
 <li><strong>Run the repo check before reporting done.</strong> For FleetCommand, run <code>bun run check</code> (lint, format check, typecheck, tests, and <code>fleetctl --version</code>) and run the Task's try-it steps before running <code>fleetctl report done</code>.</li>
 <li><strong>Discoveries stay out of scope.</strong> An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.</li>
-<li><strong>Never change the checking rules.</strong> Do not add, delete or change a guarded file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, and each present ecosystem's lint and test configs, such as <code>eslint.config.*</code>, <code>ruff.toml</code>, <code>.golangci.yml</code> or <code>clippy.toml</code>) or the <code>scripts</code> of a <code>package.json</code> unless the Task names that file. The merge guard refuses such a branch.</li>
+<li><strong>Never change the checking rules.</strong> Do not add, delete or change a guarded file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, and each present ecosystem's lint and test configs, such as <code>eslint.config.*</code>, <code>ruff.toml</code>, <code>.golangci.yml</code> or <code>clippy.toml</code>) or the <code>scripts</code> of a <code>package.json</code> or the tool sections of a <code>pyproject.toml</code> or <code>setup.cfg</code> unless the Task names that file. The merge guard refuses such a branch.</li>
 </ul>
 <h3 id="secrets-and-public-history-cleanliness"><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></h3>
 <p>Because FleetCommand will become a public repository (decision D6), every commit must stay clean (<code>docs/what-not-to-commit.md</code>):</p>
@@ -461,7 +461,7 @@ orders = [
 <h3 id="the-merge-guard"><a href="#the-merge-guard">The Merge Guard</a></h3>
 <p><code>fleetctl ship merge</code> and <code>fleetctl berth merge</code> refuse, moving nothing, when:</p>
 <ol>
-<li>the branch changes a checking-rules file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, or a present ecosystem's lint or test config) its Task does not name; or</li>
+<li>the branch changes a checking-rules file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts, the tool sections of <code>pyproject.toml</code> or <code>setup.cfg</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, or a present ecosystem's lint or test config) its Task does not name; or</li>
 <li>the repository's check (<code>[verify] check</code>, else the <code>check</code> script) fails on the merged tree, run in <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>.</li>
 </ol>
 <p>Only the owner's explicit word skips it: <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code>. The words are kept on the merge record.</p>

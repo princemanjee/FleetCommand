@@ -84,7 +84,7 @@
 <h2 id="overview-of-an-install"><a href="#overview-of-an-install">Overview of an Install</a></h2>
 <p>Setting up a machine follows five steps: install the required tools, put <code>fleetctl</code> on your <code>PATH</code>, start Herdr and check <code>herdr-core</code>, install the FleetView screens, and verify the install with <code>fleetctl doctor</code>.</p>
 <pre class="mermaid">flowchart TD
-    A[&quot;Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)&quot;] --&gt; B[&quot;Step 2: Install fleetctl (build from source or copy release binary)&quot;]
+    A[&quot;Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness; Bun only to build)&quot;] --&gt; B[&quot;Step 2: Install fleetctl (download a release, build from source or copy a release binary)&quot;]
     B --&gt; C[&quot;Step 3: Start Herdr and check herdr-core (fleetctl hc status)&quot;]
     C --&gt; D[&quot;Step 4: Install FleetView UI (fleetctl install ui)&quot;]
     D --&gt; E[&quot;Step 5: Commission a repository and check health (fleetctl doctor)&quot;]
@@ -104,7 +104,7 @@
 <tr><td><strong>Git</strong></td><td>Manages repositories and isolated agent worktrees (<strong>Berths</strong>)</td><td>Git 2.20 or newer</td><td><code>git --version</code></td></tr>
 <tr><td><strong>Herdr</strong> (<code>herdr-app</code> and <code>hc</code>)</td><td>Desktop window (<code>herdr-app</code>) and terminal server (<code>herdr-core</code>, controlled with <code>hc</code>)</td><td>Installed from <code>https://herdr.dev</code> with <code>hc</code> on <code>PATH</code></td><td><code>hc --version</code> and <code>herdr-app --version</code></td></tr>
 <tr><td><strong>Agent harness</strong></td><td>Runs your AI agents (<strong>Orchestrator</strong>, <strong>First Mate</strong>, <strong>Admiral</strong>, <strong>Captain</strong>, <strong>Commander</strong>, <strong>Fighter</strong>)</td><td>At least one supported harness, installed and signed in: Claude Code (<code>claude</code>, default), OpenAI Codex CLI (<code>codex</code>), Antigravity (<code>agy</code>), or OpenCode 2.x (<code>opencode</code>)</td><td><code>claude --version</code> (or <code>codex --version</code>, <code>agy --version</code>, <code>opencode --version</code>)</td></tr>
-<tr><td><strong><code>fleetctl</code></strong></td><td>FleetCommand command-line tool</td><td>Built from source with <strong>Bun</strong>, or copied as a prebuilt release binary</td><td><code>fleetctl --version</code></td></tr>
+<tr><td><strong><code>fleetctl</code></strong></td><td>FleetCommand command-line tool</td><td>Downloaded from the Releases page, built from source with <strong>Bun</strong>, or copied as a prebuilt release binary</td><td><code>fleetctl --version</code></td></tr>
 </tbody>
 </table>
 <blockquote>
@@ -155,14 +155,40 @@
 <h3 id="choosing-an-install-method"><a href="#choosing-an-install-method">Choosing an Install Method</a></h3>
 <p>Pick the method that fits your setup:</p>
 <ol>
-<li><strong>Setup script (fastest for a new machine):</strong> Run <code>scripts/new-machine.sh</code> on a Mac or <code>scripts/new-machine.ps1</code> on Windows. Each script installs missing tools, clones FleetCommand, builds the binary, and installs the FleetView UI. It is safe to run more than once because each step skips tools that are already installed.</li>
+<li><strong>Download (most people; no Bun needed):</strong> Run <code>scripts/new-machine.sh --download</code> on a Mac or <code>scripts/new-machine.ps1 -Download</code> on Windows. The script installs missing tools, downloads the latest release from the repository's Releases page, checks it against the release's <code>SHA256SUMS</code> file, installs <code>fleetctl</code> and the FleetView UI. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in <code>CHANGELOG.md</code>.</li>
+<li><strong>Setup script with a clone (for contributors):</strong> Run <code>scripts/new-machine.sh --clone</code> or <code>scripts/new-machine.ps1 -Clone</code>. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.</li>
 <li><strong>Manual build from source (recommended if you pull updates with Git):</strong> Clone the repository, run <code>bun install</code>, build with <code>bun run release</code>, place the binary on your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
 <li><strong>Prebuilt release folder (no Bun required on the target machine):</strong> Copy the release binary for your operating system together with the <code>layouts/</code>, <code>mods/</code>, <code>themes/</code>, and <code>assets/</code> folders from <code>dist/</code>, add the binary to your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
 </ol>
+<p>Both setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise it asks, with download as the default.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
 <p>These steps target Apple Silicon Macs (<code>macos-arm64</code>) using <code>zsh</code> in Terminal.</p>
-<h4 id="option-1-automated-setup-script-mac"><a href="#option-1-automated-setup-script-mac">Option 1: Automated Setup Script (Mac)</a></h4>
+<h4 id="option-1-download-a-release-mac"><a href="#option-1-download-a-release-mac">Option 1: Download a Release (Mac)</a></h4>
+<ol>
+<li>
+<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>herdr-app</code> and <code>hc</code> are registered on your Mac.</p>
+</li>
+<li>
+<p>Save a copy of <code>scripts/new-machine.sh</code> from the repository page, and open <strong>Terminal</strong> as the user who will run your agents.</p>
+</li>
+<li>
+<p>Run it with <code>--download</code>:</p>
+<pre><code class="language-zsh">zsh new-machine.sh --download
+</code></pre>
+<p>It installs the same tools as <a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2</a> except Bun, turns on Remote Login and signs you in to GitHub. Then it finds the newest release (<code>gh release list</code>), downloads <code>fleetctl-macos-arm64.tar.gz</code> and <code>SHA256SUMS</code> (<code>gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code>~/.local/share/fleetcommand/release</code> and runs the release's own <code>fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl</code>, which places <code>fleetctl</code> and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac use Option 2.</p>
+</li>
+<li>
+<p>When the script finishes, run <code>claude</code> once in Terminal and complete sign-in.</p>
+</li>
+</ol>
+<p>To install the download by hand instead: from the Releases page, download <code>fleetctl-macos-arm64.tar.gz</code> and <code>SHA256SUMS</code> into one folder, then:</p>
+<pre><code class="language-zsh">grep -F &quot;  fleetctl-macos-arm64.tar.gz&quot; SHA256SUMS | shasum -a 256 -c -
+mkdir -p ~/fleetctl-release ~/.local/bin
+tar -xzf fleetctl-macos-arm64.tar.gz -C ~/fleetctl-release
+~/fleetctl-release/fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl
+</code></pre>
+<h4 id="option-2-automated-setup-script-with-a-clone-mac"><a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2: Automated Setup Script with a Clone (Mac)</a></h4>
 <ol>
 <li>
 <p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>herdr-app</code> and <code>hc</code> are registered on your Mac.</p>
@@ -171,8 +197,8 @@
 <p>Open <strong>Terminal</strong> as the user who will run your agents.</p>
 </li>
 <li>
-<p>Run the Mac setup script from your copy of the repository (or a copy of <code>scripts/new-machine.sh</code>):</p>
-<pre><code class="language-zsh">zsh scripts/new-machine.sh
+<p>Run the Mac setup script from your copy of the repository (or a copy of <code>scripts/new-machine.sh</code>) with <code>--clone</code>:</p>
+<pre><code class="language-zsh">zsh scripts/new-machine.sh --clone
 </code></pre>
 <p><strong>What the script does, in order:</strong></p>
 <ul>
@@ -188,7 +214,7 @@
 <p>When the script finishes, run <code>claude</code> once in Terminal and complete sign-in.</p>
 </li>
 </ol>
-<h4 id="option-2-manual-install-from-source-mac"><a href="#option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</a></h4>
+<h4 id="option-3-manual-install-from-source-mac"><a href="#option-3-manual-install-from-source-mac">Option 3: Manual Install from Source (Mac)</a></h4>
 <ol>
 <li>
 <p>Install Homebrew if you do not have it, then install the required tools:</p>
@@ -228,7 +254,7 @@ chmod +x ~/.local/bin/fleetctl
 </code></pre>
 </li>
 </ol>
-<h4 id="option-3-install-from-a-prebuilt-release-folder-mac"><a href="#option-3-install-from-a-prebuilt-release-folder-mac">Option 3: Install from a Prebuilt Release Folder (Mac)</a></h4>
+<h4 id="option-4-install-from-a-prebuilt-release-folder-mac"><a href="#option-4-install-from-a-prebuilt-release-folder-mac">Option 4: Install from a Prebuilt Release Folder (Mac)</a></h4>
 <p>If another machine already ran <code>bun run release</code>, you do not need Bun on this Mac:</p>
 <ol>
 <li>
@@ -317,7 +343,30 @@ fleetctl install ui
 <blockquote>
 <p><strong>PowerShell environment variable syntax:</strong> In PowerShell, set environment variables with <code>$env:FLEET_HOME = 'D:\scratch\fleet'</code> on its own line rather than prefixing a command (<code>FLEET_HOME=... fleetctl ...</code>). For contributors, installing the repository pre-commit hook uses the same command as on a Mac: <code>git config core.hooksPath .githooks</code>.</p>
 </blockquote>
-<h4 id="option-1-automated-setup-script-windows"><a href="#option-1-automated-setup-script-windows">Option 1: Automated Setup Script (Windows)</a></h4>
+<h4 id="option-1-download-a-release-windows"><a href="#option-1-download-a-release-windows">Option 1: Download a Release (Windows)</a></h4>
+<ol>
+<li>
+<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> and <code>hc</code> are installed.</p>
+</li>
+<li>
+<p>Save a copy of <code>scripts\new-machine.ps1</code> from the repository page, and open <strong>PowerShell as Administrator</strong> as the user who will run your agents.</p>
+</li>
+<li>
+<p>Run it with <code>-Download</code>:</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+</code></pre>
+<p>It installs the same tools as <a href="#option-2-automated-setup-script-with-a-clone-windows">Option 2</a> except Bun, switches on the SSH server and signs you in to GitHub. Then it finds the newest release (<code>gh release list</code>), downloads <code>fleetctl-windows-x64.zip</code> and <code>SHA256SUMS</code> (<code>gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code>%LOCALAPPDATA%\Programs\fleetctl-release</code> and runs the release's own <code>fleetctl-windows-x64.exe upgrade --to &quot;%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe&quot;</code>, which places <code>fleetctl.exe</code>, adds its folder to your User <code>PATH</code> and installs the FleetView UI.</p>
+</li>
+<li>
+<p>When the script finishes, run <code>claude</code> once in PowerShell and complete sign-in.</p>
+</li>
+</ol>
+<p>To install the download by hand instead: from the Releases page, download <code>fleetctl-windows-x64.zip</code> and <code>SHA256SUMS</code> into one folder, compare <code>(Get-FileHash fleetctl-windows-x64.zip).Hash</code> with the archive's line in <code>SHA256SUMS</code>, then:</p>
+<pre><code class="language-powershell">Expand-Archive fleetctl-windows-x64.zip -DestinationPath $HOME\fleetctl-release
+New-Item -ItemType Directory -Force &quot;$env:LOCALAPPDATA\Programs\fleetctl&quot; | Out-Null
+&amp; &quot;$HOME\fleetctl-release\fleetctl-windows-x64.exe&quot; upgrade --to &quot;$env:LOCALAPPDATA\Programs\fleetctl\fleetctl.exe&quot;
+</code></pre>
+<h4 id="option-2-automated-setup-script-with-a-clone-windows"><a href="#option-2-automated-setup-script-with-a-clone-windows">Option 2: Automated Setup Script with a Clone (Windows)</a></h4>
 <ol>
 <li>
 <p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> and <code>hc</code> are installed.</p>
@@ -326,8 +375,8 @@ fleetctl install ui
 <p>Open <strong>PowerShell as Administrator</strong> (right-click PowerShell and choose <strong>Run as administrator</strong>) as the user who will run your agents. Administrator rights are needed so the script can install and start the Windows OpenSSH Server (<code>sshd</code>).</p>
 </li>
 <li>
-<p>Run the Windows setup script:</p>
-<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\new-machine.ps1
+<p>Run the Windows setup script with <code>-Clone</code>:</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\new-machine.ps1 -Clone
 </code></pre>
 <p><strong>What the script does, in order:</strong></p>
 <ul>
@@ -343,7 +392,7 @@ fleetctl install ui
 <p>When the script finishes, run <code>claude</code> once in PowerShell and complete sign-in.</p>
 </li>
 </ol>
-<h4 id="option-2-manual-install-from-source-windows"><a href="#option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</a></h4>
+<h4 id="option-3-manual-install-from-source-windows"><a href="#option-3-manual-install-from-source-windows">Option 3: Manual Install from Source (Windows)</a></h4>
 <ol>
 <li>
 <p>Install Git, GitHub CLI, Node.js, Bun, and Claude Code in PowerShell:</p>
@@ -382,7 +431,7 @@ Copy-Item dist\fleetctl-windows-x64.exe &quot;$binDir\fleetctl.exe&quot;
 <p>Then add <code>$binDir</code> to your User <code>PATH</code> in Windows Settings (or run <code>.\dist\fleetctl-windows-x64.exe upgrade --to &quot;$binDir\fleetctl.exe&quot;</code>, which adds the folder to your Windows User <code>PATH</code> automatically).</p>
 </li>
 </ol>
-<h4 id="option-3-install-from-a-prebuilt-release-folder-windows"><a href="#option-3-install-from-a-prebuilt-release-folder-windows">Option 3: Install from a Prebuilt Release Folder (Windows)</a></h4>
+<h4 id="option-4-install-from-a-prebuilt-release-folder-windows"><a href="#option-4-install-from-a-prebuilt-release-folder-windows">Option 4: Install from a Prebuilt Release Folder (Windows)</a></h4>
 <p>If another machine already built <code>dist/</code>, you do not need Bun on the Windows PC:</p>
 <ol>
 <li>
@@ -564,6 +613,7 @@ fleetctl fleet root W:\Code\Github        # on Windows (PC)
 </code></pre>
 <p>It asks for confirmation unless you pass <code>--yes</code>. It refuses to remove the local machine.</p>
 <h2 id="upgrading-fleetcommand-bun-run-upgrade"><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a></h2>
+<p><strong>Installed from a download?</strong> Run the setup script again with the same option (<code>zsh new-machine.sh --download</code> or <code>new-machine.ps1 -Download</code>). It fetches the newest release, checks it, and runs that release's <code>fleetctl upgrade</code>, which does everything described below except the build. <code>bun run upgrade</code> and <code>fleetctl sync</code> need a clone.</p>
 <p>Use one command from your registered FleetCommand checkout to upgrade <code>fleetctl</code>, the FleetView screens, the Starfleet insignia, pinned REA tools, and any stale background watcher together.</p>
 <pre class="mermaid">flowchart TD
     A[&quot;git pull in registered FleetCommand checkout&quot;] --&gt; B[&quot;bun run upgrade&quot;]
@@ -932,7 +982,7 @@ Remove-Item -Recurse -Force `
 <li><strong>Bugs view</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
 <li><strong>Berth</strong> (isolated git worktree) — <a href="#required-programs">Required Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
 <li><strong>Bun</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#on-a-mac">On a Mac</a>, <a href="#on-windows-pc">On Windows (PC)</a>, <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a></li>
-<li><strong><code>bun run release</code> / <code>bun run release:verify</code></strong> — <a href="#option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</a>, <a href="#option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</a></li>
+<li><strong><code>bun run release</code> / <code>bun run release:verify</code></strong> — <a href="#option-3-manual-install-from-source-mac">Option 3: Manual Install from Source (Mac)</a>, <a href="#option-3-manual-install-from-source-windows">Option 3: Manual Install from Source (Windows)</a></li>
 <li><strong><code>bun run upgrade</code></strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#on-a-mac-3">On a Mac</a>, <a href="#on-windows-pc-3">On Windows (PC)</a></li>
 <li><strong><code>bun run verify:sectors</code></strong> — <a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li>
 <li><strong>Charter (<code>.fleet/ops.toml</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a></li>
@@ -973,7 +1023,7 @@ Remove-Item -Recurse -Force `
 <li><strong><code>HERDR_APP_HOME</code> / <code>HERDR_APP_PATH</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#troubleshooting">Troubleshooting</a></li>
 <li><strong>Herdr Home (<code>~/.config/herdr-app</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li>
 <li><strong>Keychain (macOS)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#on-a-mac-4">On a Mac</a></li>
-<li><strong>Mac setup (<code>scripts/new-machine.sh</code>)</strong> — <a href="#option-1-automated-setup-script-mac">Option 1: Automated Setup Script (Mac)</a></li>
+<li><strong>Mac setup (<code>scripts/new-machine.sh</code>)</strong> — <a href="#option-1-download-a-release-mac">Option 1: Download a Release (Mac)</a>, <a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2: Automated Setup Script with a Clone (Mac)</a></li>
 <li><strong>Node.js (22.19+, 24.11+, 26+)</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#troubleshooting">Troubleshooting</a></li>
 <li><strong>oMLX local provider</strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code>fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a>, <a href="#on-a-mac-3">On a Mac</a></li>
 <li><strong>OpenSSH Server (<code>sshd</code>)</strong> — <a href="#on-windows-pc-1">On Windows (PC)</a>, <a href="#troubleshooting">Troubleshooting</a></li>
@@ -987,7 +1037,7 @@ Remove-Item -Recurse -Force `
 <li><strong>Stray clones</strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code>fleetctl doctor</code> Checks and Fixes</a>, <a href="#troubleshooting">Troubleshooting</a></li>
 <li><strong>Windows Credential Manager</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#on-windows-pc-4">On Windows (PC)</a></li>
 <li><strong>Windows paths and PowerShell syntax</strong> — <a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></li>
-<li><strong>Windows setup (<code>scripts/new-machine.ps1</code>)</strong> — <a href="#option-1-automated-setup-script-windows">Option 1: Automated Setup Script (Windows)</a></li>
+<li><strong>Windows setup (<code>scripts/new-machine.ps1</code>)</strong> — <a href="#option-1-download-a-release-windows">Option 1: Download a Release (Windows)</a>, <a href="#option-2-automated-setup-script-with-a-clone-windows">Option 2: Automated Setup Script with a Clone (Windows)</a></li>
 </ul>
 
 </div>
