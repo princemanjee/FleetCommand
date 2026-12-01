@@ -2910,31 +2910,48 @@ export function startTaskOf(project, agent, named) {
   const t = currentTask(project, agent?.name) ?? nextTask(project, agent?.name);
   return t?.id != null ? String(t.id) : null;
 }
-// `opts.task` names the Task to start the agent on. An agent with a Task is put on it by `fleetctl dispatch`, which
-// gives it a Berth on its task branch, a brief and a record; no terminal is opened on the main checkout for it.
+// The words an agent started with no Task gets its Ad hoc Task from: the caller's message (the first chat
+// message, the New Agent form's goal), else the agent's own instructions; "" when there are none.
+export function adhocMessage(agent, goal) {
+  for (const m of [goal, agent?.prompt]) if (typeof m === "string" && m.trim() !== "") return m;
+  return "";
+}
+// An Ad hoc Task's title: the message's first line with words in it.
+export const adhocTitle = (message) => String(message ?? "").split(/\r?\n/).find((l) => l.trim() !== "")?.trim() ?? "";
+// Every start goes through `fleetctl dispatch`, which gives the agent a Berth on its task branch, a brief and a
+// record; no terminal is ever opened on the main checkout. `opts.task` names the Task to start the agent on.
+// An agent with no Task first gets one in the Spacedock's standing Ad hoc Ship (D20): `fleetctl task add --adhoc`,
+// titled with the message's first line and described by the whole message; then that Task is dispatched.
 export function startAgent(project, agent, goal, opts = {}) {
+  const who = agent?.name ?? "agent";
   // Only the engine's own projects have a folder and a contract to start an agent in.
   if (!isEngineProject(project)) {
-    toast(`Not started: ${agent?.name ?? "agent"}`, engineRefusal(project, project?.name ?? "This project"), "info");
+    toast(`Not started: ${who}`, engineRefusal(project, project?.name ?? "This project"), "info");
     return false;
   }
   if (project?.local === false) return false;
+  const root = project?.path || projectDir(project.slug);
+  const cls = ENGINE_CLASS[agent?.app];
+  const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
+    .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
+  const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
   const id = startTaskOf(project, agent, opts?.task);
   if (id) {
-    const cls = ENGINE_CLASS[agent?.app];
-    fleetctlFor(project?.fleet, ["dispatch", id], { root: project?.path || projectDir(project.slug), ...(cls ? { class: cls } : {}) })
-      .then((r) => { if (!r?.ok) toast(`Not started: ${agent?.name ?? "agent"}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); })
-      .catch((e) => toast(`Not started: ${agent?.name ?? "agent"}`, String(e?.message ?? e), "error"));
+    dispatch(id).catch(failed);
     return true;
   }
-  const argv = engineOf(agent.app).argv;
-  const task = agentPrompt(project, agent, goal);
-  const folder = project?.path || projectDir(project.slug);
-  const sp = projectSpace(project);
-  if (sp) run("tab.new", { space: sp.id, name: agent.name, folder, argv, task });
-  // machine "" = this computer: from a click Herdr otherwise makes the space on the focused space's machine
-  // (a remote one when a remote space is shown), where this local folder does not exist.
-  else run("space.new", { name: project.name, folder, tab: agent.name, argv, task, ...(isLocalFleet(project?.fleet ?? "local") ? { machine: "" } : {}) });
+  const message = adhocMessage(agent, goal);
+  if (message === "") {
+    toast(`Not started: ${who}`, `${who} has no Task. Give it one, or send it a message to work on.`, "info");
+    return false;
+  }
+  fleetctlFor(project?.fleet, ["task", "add"], { adhoc: true, title: adhocTitle(message), desc: message, root })
+    .then((r) => {
+      const added = r?.ok ? String(r.out ?? "").match(/added\s+(\S+)/)?.[1] : undefined;
+      if (!added) return toast(`Not started: ${who}`, r?.err || "fleetctl task add --adhoc failed", "error");
+      return dispatch(added);
+    })
+    .catch(failed);
   return true;
 }
 // Opening a machine = its view, Editor tab (nvim + optional terminal underneath).
