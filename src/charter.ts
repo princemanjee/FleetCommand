@@ -223,13 +223,15 @@ class Checker {
 }
 
 /**
- * A `[verify] guarded` entry, trimmed and with `/` separators, or undefined when it is not a
+ * A `[verify] guarded` entry, trimmed, with `/` separators and no leading `./` segments (the
+ * merge guard matches repository paths, which have none), or undefined when it is not a
  * one-line string naming a path inside the repository: no absolute path, drive or UNC path,
  * and no `..` segment.
  */
 function guardedEntry(v: unknown): string | undefined {
   if (typeof v !== "string" || /[\r\n\0]/.test(v)) return undefined;
-  const g = v.trim().replaceAll("\\", "/");
+  let g = v.trim().replaceAll("\\", "/");
+  while (g.startsWith("./")) g = g.slice(2);
   if (g === "" || g.startsWith("/") || /^[A-Za-z]:/.test(g)) return undefined;
   if (g.split("/").includes("..")) return undefined;
   return g;
