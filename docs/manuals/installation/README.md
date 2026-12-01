@@ -707,17 +707,18 @@ Run a quick verification sequence after installing or upgrading to confirm every
 | Active Fleet Home | `fleetctl fleet home` | Prints your Fleet Home path |
 | Registered Spacedocks | `fleetctl spacedock ls` | Lists commissioned repos (no unexpected `(missing)` or stray clones) |
 | Charter file | `fleetctl charter check` | Prints `charter ok: ...`, exits `0` |
-| Spacedock & REA health | `fleetctl doctor` | Prints `doctor ok: <repo>` and REA summary, exits `0` |
+| Spacedock health | `fleetctl doctor` | Prints `doctor ok: <repo>`, exits `0` (add `--rea` for the REA summary) |
 | Background watcher | `fleetctl watch status` | Prints `running pid <pid> since ...` (if started with `fleetctl hq` or `fleetctl watch --terminal`) |
 
 ### What `fleetctl doctor` Checks and Fixes
 
-Run `fleetctl doctor [path]` inside any commissioned repository (or pass its path). Add `--fix` to repair everything the Fleet Home mirror can restore, or `--json` for machine-readable output.
+Run `fleetctl doctor [path]` inside any commissioned repository (or pass its path). Add `--fix` to repair everything the Fleet Home mirror can restore, `--json` for machine-readable output, or `--rea` for the REA section.
 
 ```sh
 fleetctl doctor
 fleetctl doctor --fix
 fleetctl doctor --json
+fleetctl doctor --rea
 ```
 
 | Check | Reported problem | Repaired by `--fix`? |
@@ -731,7 +732,7 @@ fleetctl doctor --json
 | **Not the registered copy** | `this checkout is a stray clone of <name>` or `this checkout is the home of <name>` | No (run `fleetctl consolidate` or work from the registered copy) |
 | **Stray clones** | Lists duplicate clones of the registered repository found on disk | No (removing a clone always requires your own action) |
 
-After the repository checks, `fleetctl doctor` also prints an **informational REA section**:
+After the repository checks, `fleetctl doctor --rea` also prints an **informational REA section**. Without `--rea` it appears only when the repository's plan holds an Assimilation; `--json` always carries it as the `rea` object:
 - Pinned REA version (`6.5.0`) beside the installed `rea --version`.
 - Whether `rea mcp doctor` answers (`answers`, `does not answer`, or `not installed`).
 - Whether the `mattpocock-skills` Claude plugin has all five REA stage skills (`grill-with-docs`, `to-spec`, `to-tickets`, `implement`, `retro`).
@@ -739,7 +740,7 @@ After the repository checks, `fleetctl doctor` also prints an **informational RE
 
 > **Exit code rule:** `fleetctl doctor` exits `0` when all repository checks pass and `1` when any repository finding remains. Informational REA lines never change the exit code.
 
-Example healthy output:
+Example healthy output of `fleetctl doctor --rea`:
 
 ```text
 doctor ok: <path-to-repo>
@@ -942,7 +943,7 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 | `version differs: not commanded` in `fleetctl fleet ls` | Mac and Windows run different `fleetctl` release versions | Run `git pull && bun run upgrade` on the older machine, then re-run `fleetctl fleet ls` |
 | Starfleet insignia or **FleetCommand** app name did not appear | Herdr was open during `install ui` or `upgrade`, so the swap waited | Quit Herdr completely and reopen it (or run `fleetctl icon apply` after closing Herdr). Set `FLEETCTL_NO_ICON=1` to disable icon swaps |
 | Windows SSH rejects key login for an admin user | Windows OpenSSH reads admin keys from `ProgramData`, not `%USERPROFILE%\.ssh` | Place the Mac's public key in `C:\ProgramData\ssh\administrators_authorized_keys` and restart `sshd` |
-| REA lines warn about Node version or missing tools in `fleetctl doctor` | Node is missing or not `22.19+`, `24.11+`, or `26+`, or a free tool is absent | Upgrade Node (e.g. `brew upgrade node` on Mac or `winget upgrade OpenJS.NodeJS` on Windows) and re-run `fleetctl upgrade`. REA warnings do not fail `fleetctl doctor` |
+| REA lines warn about Node version or missing tools in `fleetctl doctor --rea` | Node is missing or not `22.19+`, `24.11+`, or `26+`, or a free tool is absent | Upgrade Node (e.g. `brew upgrade node` on Mac or `winget upgrade OpenJS.NodeJS` on Windows) and re-run `fleetctl upgrade`. REA warnings do not fail `fleetctl doctor` |
 
 ## After Installing: New Screens and Settings
 

@@ -1,6 +1,7 @@
 // REA ticket 01: REA comes with the install. A fake `rea`, `node` and `npm` on PATH stand in for
 // the real ones; no test needs the real REA or the network.
 import { afterAll, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -218,9 +219,15 @@ describe("fleetctl doctor REA section", () => {
     return { code, out: out.join("\n"), err: err.join("\n") };
   };
 
-  it("shows pinned and installed versions and that the MCP server answers", () => {
+  it("prints no REA lines by default", () => {
     const { env } = fakePath({ node: "24.11.0", rea: REA_VERSION });
     const r = run([base], env);
+    expect(r.out).not.toContain("REA");
+  });
+
+  it("shows pinned and installed versions and that the MCP server answers with --rea", () => {
+    const { env } = fakePath({ node: "24.11.0", rea: REA_VERSION });
+    const r = run([base, "--rea"], env);
     expect(r.out).toContain(
       `REA: pinned ${REA_VERSION}, installed ${REA_VERSION}`,
     );
@@ -239,10 +246,52 @@ describe("fleetctl doctor REA section", () => {
 
   it("names a missing Node in text and json", () => {
     const { env } = fakePath({});
-    expect(run([base], env).out).toContain("Node.js is missing");
+    expect(run([base, "--rea"], env).out).toContain("Node.js is missing");
     const j = JSON.parse(run([base, "--json"], env).out);
     expect(j.rea.installed).toBeNull();
     expect(j.rea.problems.join(" ")).toContain("Node.js is missing");
+  });
+});
+
+describe("fleetctl doctor shows REA when the plan holds an Assimilation", () => {
+  const git = (cwd: string, ...args: string[]): void => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  };
+  const repo = (): string => {
+    const dir = join(base, `repo${n++}`);
+    mkdirSync(dir, { recursive: true });
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "config", "user.email", "t@example.com");
+    git(dir, "config", "user.name", "t");
+    writeFileSync(join(dir, "README.md"), "x\n");
+    git(dir, "add", "README.md");
+    git(dir, "commit", "-q", "-m", "init");
+    return dir;
+  };
+  const run = (args: string[], env: Record<string, string>) => {
+    const out: string[] = [];
+    runDoctorCommand(args, {
+      out: (l) => out.push(l),
+      err: () => {},
+      home: base,
+      rea: makeRunner(env),
+    });
+    return out.join("\n");
+  };
+
+  it("prints the REA lines without --rea once an Assimilation is in the plan", () => {
+    const { env } = fakePath({ node: "24.11.0", rea: REA_VERSION });
+    const dir = repo();
+    expect(run([dir], env)).not.toContain("REA:");
+    mkdirSync(join(dir, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(
+      join(dir, ".fleet", "ledger", "assimilations.json"),
+      JSON.stringify({ assimilations: [{ id: "a1", title: "t" }] }),
+    );
+    expect(run([dir], env)).toContain(
+      `REA: pinned ${REA_VERSION}, installed ${REA_VERSION}`,
+    );
   });
 });
 

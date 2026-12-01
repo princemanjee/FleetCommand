@@ -420,7 +420,7 @@ The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac'
 
 ### Why does the install say Ghidra or JADX is not installed?
 
-winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (`fleetctl doctor` lists them). The rest of the install completes either way.
+winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (`fleetctl doctor --rea` lists them). The rest of the install completes either way.
 
 ### Why does Codex on Windows run without its sandbox?
 
