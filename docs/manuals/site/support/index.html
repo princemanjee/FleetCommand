@@ -494,9 +494,10 @@ hc machine ls             # is the Mac connected?
 </pre>
 </section>
 <h2 id="fleetctl-doctor"><a href="#fleetctl-doctor">fleetctl doctor</a></h2>
-<p><code>fleetctl doctor [path] [--fix] [--json]</code> checks this machine first, then one commissioned repository. It prints <code>doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.</p>
+<p><code>fleetctl doctor [path] [--fix] [--json] [--rea]</code> checks this machine first, then one commissioned repository. It prints <code>doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with <code>--rea</code> or when the plan holds an Assimilation; <code>--json</code> always carries them as the <code>rea</code> object.</p>
 <p>The first lines are the machine essentials, one line each, saying <code>ok</code> or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one <code>not a Spacedock</code> line with the <code>fleetctl commission</code> hint instead of the repository checks.</p>
-<pre><code class="language-text">herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
+<pre><code class="language-text">$ fleetctl doctor --rea
+herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
 fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (&lt;build&gt;)
 git: ok, git version 2.47.1
