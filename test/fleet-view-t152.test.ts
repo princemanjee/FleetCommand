@@ -450,6 +450,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "task assign",
       "task add",
       "inbox send",
+      "dispatch",
       "spacedock set",
       "source set",
       "source add",
