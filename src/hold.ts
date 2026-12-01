@@ -44,6 +44,7 @@ import {
   stampStatus,
   updatePlan,
 } from "./plan-store.ts";
+import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { listShips } from "./ship.ts";
 
 export interface HoldInput {
@@ -84,53 +85,62 @@ export async function holdTask(
   if (new Set(texts).size !== texts.length)
     throw new PlanError("the options must differ");
   return updatePlan(root, o, (current) => {
-    const plan = requirePlanIn(current);
-    const origin = findItem(plan, input.origin);
-    if (origin.level !== "task")
-      throw new PlanError(
-        `${origin.id} is ${article(origin.level)} ${origin.level}, not a task`,
-      );
-    if (origin.status === "done")
-      throw new PlanError(`${origin.id} is already done; nothing to hold`);
-    const parent = origin.parent as string;
-    let n = 0;
-    for (const i of plan.items) {
-      const m = new RegExp(
-        `^${origin.id.replace(/\./g, "\\.")}\\.D(\\d+)$`,
-      ).exec(i.id);
-      if (m) n = Math.max(n, Number(m[1]));
-    }
-    // The id sits under the origin's own id, so it shows whose decision it is.
-    const id = `${origin.id}.D${n + 1}`;
-    const ref =
-      Math.max(
-        0,
-        ...plan.items.flatMap((i) => (i.ref === undefined ? [] : [i.ref])),
-      ) + 1;
-    const item: PlanItem = {
-      id,
-      level: "task",
-      parent,
-      title: cleanTitle(input.prompt),
-      status: "blocked",
-      desc: input.reasons,
-      ref,
-      after: [],
-      priority: "high",
-      hold: {
-        origin: origin.id,
-        prompt: input.prompt,
-        options: input.options,
-        ...(input.multi ? { multi: true } : {}),
-        reasons: input.reasons,
-        state: "open",
-      },
-    };
-    return {
-      plan: { ...plan, items: [...plan.items, item] },
-      result: item,
-    };
+    const { plan, item } = addHold(requirePlanIn(current), input);
+    return { plan, result: item };
   });
+}
+
+/** The plan with a decision task held on `input.origin` added (no write); the hold's `source` is kept. */
+export function addHold(
+  plan: import("./plan-store.ts").Plan,
+  input: HoldInput & { source?: string },
+): { plan: import("./plan-store.ts").Plan; item: PlanItem } {
+  const origin = findItem(plan, input.origin);
+  if (origin.level !== "task")
+    throw new PlanError(
+      `${origin.id} is ${article(origin.level)} ${origin.level}, not a task`,
+    );
+  if (origin.status === "done")
+    throw new PlanError(`${origin.id} is already done; nothing to hold`);
+  const parent = origin.parent as string;
+  let n = 0;
+  for (const i of plan.items) {
+    const m = new RegExp(`^${origin.id.replace(/\./g, "\\.")}\\.D(\\d+)$`).exec(
+      i.id,
+    );
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  // The id sits under the origin's own id, so it shows whose decision it is.
+  const id = `${origin.id}.D${n + 1}`;
+  const ref =
+    Math.max(
+      0,
+      ...plan.items.flatMap((i) => (i.ref === undefined ? [] : [i.ref])),
+    ) + 1;
+  const item: PlanItem = {
+    id,
+    level: "task",
+    parent,
+    title: cleanTitle(input.prompt),
+    status: "blocked",
+    desc: input.reasons,
+    ref,
+    after: [],
+    priority: "high",
+    hold: {
+      origin: origin.id,
+      prompt: input.prompt,
+      options: input.options,
+      ...(input.multi ? { multi: true } : {}),
+      reasons: input.reasons,
+      state: "open",
+      ...(input.source === undefined ? {} : { source: input.source }),
+    },
+  };
+  return {
+    plan: { ...plan, items: [...plan.items, item] },
+    item,
+  };
 }
 
 function heldItem(plan: import("./plan-store.ts").Plan, id: string): PlanItem {
@@ -287,6 +297,8 @@ export interface BearingHold {
   until?: string;
   /** The work this decision gates. */
   gates: { id: string; title: string; status: string };
+  /** Where the decision is recorded as open, for one held from a spec, ticket or ADR. */
+  source?: string;
 }
 
 export interface AnsweredHold {
@@ -367,6 +379,7 @@ export function openHolds(
         title: origin?.title ?? "",
         status: origin?.status ?? "",
       },
+      ...(h.source === undefined ? {} : { source: h.source }),
     });
   }
   return out;
@@ -819,6 +832,14 @@ export async function runBearingsCommand(
     for (const d of docks) {
       let holds: BearingHold[];
       try {
+        // An open decision recorded in a spec, ticket or ADR is held here, so the Decisions page shows
+        // it with nobody running fleetctl hold (P9.SS2.SH2.T2).
+        await holdRecordedDecisions(d.path, po).catch((e: unknown) => {
+          if (!(e instanceof PlanError) && !(e instanceof LedgerError)) throw e;
+          o.err(
+            `${d.name}: recorded decisions not held: ${(e as Error).message}`,
+          );
+        });
         holds = openHolds(d.path, po);
         const plan = readPlan(d.path, po);
         if (plan !== undefined) {

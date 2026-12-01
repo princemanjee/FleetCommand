@@ -169,6 +169,8 @@ export const BEARINGS_SCHEMA = {
                   additionalProperties: false,
                   properties: { id: str, title: str, status: str },
                 },
+                // Where a decision held from a spec, ticket or ADR is recorded (P9.SS2.SH2.T2).
+                source: str,
               },
             },
           },
