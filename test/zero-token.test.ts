@@ -3,8 +3,8 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { findShipClass } from "../src/adapters.ts";
-import { runZeroTokenCommand } from "../src/zero-token.ts";
-import { countTurns, measureZeroToken } from "../src/zero-token.ts";
+import { runZeroTokenCommand } from "../dev/zero-token.ts";
+import { countTurns, measureZeroToken } from "../dev/zero-token.ts";
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "fc-zt-"));

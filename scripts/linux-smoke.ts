@@ -17,7 +17,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
-import { SAMPLE_PLAN, SHIP, TASK } from "../src/dev-gate.ts";
+import { SAMPLE_PLAN, SHIP, TASK } from "../dev/dev-gate.ts";
 import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
 
 /** What the smoke test could not run on Linux, and why. Printed after the steps. */
