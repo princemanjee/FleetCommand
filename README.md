@@ -82,7 +82,7 @@ sequenceDiagram
 - **Agents never accept their own work.** Only you or the First Mate do.
 - **The First Mate decides and acts** on routine choices and tells you what it decided. It asks you only about something destructive, irreversible, security-sensitive, a credential or spending money, and it asks once. Your standing orders live in the charter's `[owner_orders]`.
 - **Work is never lost.** Agents commit at each step, every report pushes the agent's branch to `origin`, and the watcher pushes any branch that differs every 5 minutes.
-- **The merge guard** runs the repository's check on the merged tree before any merge, and refuses a branch that quietly changes the checking rules (`biome.json`, `tsconfig.json`, `package.json` scripts).
+- **The merge guard** runs the repository's check on the merged tree before any merge, and refuses a branch that quietly changes the checking rules (`biome.json`, `tsconfig.json`, `package.json` scripts, `Makefile`, and the lint and test configs of JavaScript, Python, Go and Rust).
 
 ## What you can do today
 

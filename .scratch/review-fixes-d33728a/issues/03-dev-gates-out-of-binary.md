@@ -6,11 +6,11 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] From source, `bun src/cli.ts dev gate 1` routes as before
-- [ ] A compiled binary answers `fleetctl dev gate 1` with the source-only message and a non-zero exit
-- [ ] Searching the compiled binary for `phase 5 gate` finds nothing
-- [ ] The report states the binary size before and after
-- [ ] The dev folder is type-checked and linted by `bun run check`
-- [ ] Migrate, import-firstmate and the no-mistakes gate stay in the product
+- [x] From source, `bun src/cli.ts dev gate 1` routes as before
+- [x] A compiled binary answers `fleetctl dev gate 1` with the source-only message and a non-zero exit
+- [x] Searching the compiled binary for `phase 5 gate` finds nothing
+- [x] The report states the binary size before and after
+- [x] The dev folder is type-checked and linted by `bun run check`
+- [x] Migrate, import-firstmate and the no-mistakes gate stay in the product
