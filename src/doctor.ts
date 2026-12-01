@@ -47,16 +47,19 @@ import { installedFleetctl } from "./upgrade.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 import {
   checkEssentials,
+  checkGitVersion,
   type Essentials,
   type EssentialsProbe,
   machineProbe,
 } from "./doctor-essentials.ts";
 
 export type { EssentialsProbe } from "./doctor-essentials.ts";
-
-/** Everything below this git version is too old for the berth worktrees fleetctl builds. */
-export const MIN_GIT_MAJOR = 2;
-export const MIN_GIT_MINOR = 20;
+export {
+  checkGitVersion,
+  MIN_GIT_MAJOR,
+  MIN_GIT_MINOR,
+  parseGitVersion,
+} from "./doctor-essentials.ts";
 
 export class DoctorError extends Error {}
 
@@ -139,31 +142,6 @@ interface Ctx {
 
 // ---------------------------------------------------------------------------
 // git version
-
-/** Parse a `git --version` line; null when it does not look like one. */
-export function parseGitVersion(
-  text: string,
-): { major: number; minor: number } | null {
-  const m = /^git version (\d+)\.(\d+)/.exec(text.trim());
-  if (m === null) return null;
-  return { major: Number(m[1]), minor: Number(m[2]) };
-}
-
-/** The report line for a `git --version` output that is missing, unparseable or too old. */
-export function checkGitVersion(text: string): string | null {
-  const min = `git ${MIN_GIT_MAJOR}.${MIN_GIT_MINOR} or newer`;
-  if (text.trim() === "")
-    return `cannot find git on the PATH (fleetctl needs ${min})`;
-  const v = parseGitVersion(text);
-  if (v === null)
-    return `cannot parse the git version "${text.trim()}" (fleetctl needs ${min})`;
-  if (
-    v.major < MIN_GIT_MAJOR ||
-    (v.major === MIN_GIT_MAJOR && v.minor < MIN_GIT_MINOR)
-  )
-    return `unsupported git version ${v.major}.${v.minor} (fleetctl needs ${min})`;
-  return null;
-}
 
 /** The `git --version` output, or "" when git cannot be run at all. */
 function gitVersionText(cwd: string): string {
