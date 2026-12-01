@@ -87,6 +87,17 @@ describe("schema", () => {
     expect(parseCharter(OPS_TOML).verify.guarded).toBeUndefined();
   });
 
+  test("a guarded entry's leading ./ segments are dropped, so it matches the repository path", () => {
+    const c = parseCharter(
+      'schema_version = 1\n[verify]\nguarded = ["./ci/run-tests.sh", "././tox.ini", ".\\\\lint.cfg"]\n',
+    );
+    expect(c.verify.guarded).toEqual([
+      "ci/run-tests.sh",
+      "tox.ini",
+      "lint.cfg",
+    ]);
+  });
+
   test("the sample charter is valid and every key is read", () => {
     const c = parseCharter(readFileSync(SAMPLE, "utf8"));
     expect(c.name).toBe("example-spacedock");
