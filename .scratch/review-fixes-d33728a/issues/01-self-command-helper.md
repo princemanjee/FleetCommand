@@ -6,9 +6,9 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] No product source file imports the self-command helper from a dev gate
-- [ ] Every former importer (product and tests) uses the new module
+- [x] No product source file imports the self-command helper from a dev gate
+- [x] Every former importer (product and tests) uses the new module
 - [ ] `bun run check` passes with no new lint warnings
 - [ ] Existing tests that cover the helper pass unchanged
