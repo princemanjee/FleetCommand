@@ -50,10 +50,11 @@ type Step =
   | { kind: "write"; path: string; text: () => string };
 
 /**
- * Publish a release and return the exit code. Refuses unless the tree is clean, on `main` and
- * the tag is new; then checks, builds, packs, writes checksums, tags and creates the GitHub
- * pre-release, stopping at the first failure. A dry run asks only the read-only questions and
- * prints every other command.
+ * Publish a release and return the exit code. Refuses unless the tree is clean, on `main`, the
+ * same as origin's `main`, and the tag is new here and on origin; then checks, builds, packs
+ * (the macOS binary with mode 0755), writes checksums, tags and creates the GitHub
+ * pre-release, stopping at the first failure. A failure after the tag deletes the local tag.
+ * A dry run asks only the read-only questions and prints every other command.
  */
 export function publishRelease(
   opts: PublishOptions,
@@ -79,6 +80,34 @@ export function publishRelease(
     deps.log(`publish refused: the tag ${tag} already exists`);
     return 1;
   }
+  // Origin is asked directly (ls-remote), so nothing is fetched and a dry run changes nothing.
+  const remoteTag = deps.run("git", ["ls-remote", "--tags", "origin", tagRef]);
+  if (remoteTag.status !== 0) {
+    deps.log("publish refused: could not ask origin for its tags");
+    return 1;
+  }
+  if (remoteTag.stdout.trim() !== "") {
+    deps.log(`publish refused: the tag ${tag} already exists on origin`);
+    return 1;
+  }
+  const localMain = deps.run("git", ["rev-parse", "refs/heads/main"]);
+  const originMain = deps.run("git", [
+    "ls-remote",
+    "origin",
+    "refs/heads/main",
+  ]);
+  const originSha = originMain.stdout.trim().split(/\s+/)[0] ?? "";
+  if (
+    localMain.status !== 0 ||
+    originMain.status !== 0 ||
+    originSha === "" ||
+    localMain.stdout.trim() !== originSha
+  ) {
+    deps.log(
+      "publish refused: local main is not origin's main; pull or push first",
+    );
+    return 1;
+  }
 
   const archives = PUBLISHED_TARGETS.map((t) => ({
     file: t.file,
@@ -90,8 +119,8 @@ export function publishRelease(
     { kind: "run", cmd: "bun", args: ["run", "verify:sectors"] },
     { kind: "run", cmd: "bun", args: ["run", "release"] },
     { kind: "run", cmd: "bun", args: ["run", "release:verify"] },
-    ...archives.map(
-      (a): Step => ({
+    ...archives.flatMap((a): Step[] => {
+      const tar = (entry: string): Step => ({
         kind: "run",
         cmd: "tar",
         args: [
@@ -101,11 +130,24 @@ export function publishRelease(
           `dist/${a.archive}`,
           "-C",
           "dist",
-          a.file,
+          entry,
           ...UI_PACKAGE,
         ],
-      }),
-    ),
+      });
+      if (a.file.endsWith(".exe")) return [tar(a.file)];
+      // A file packed on Windows carries no executable bit, so the macOS binary goes in through
+      // an mtree manifest that sets its mode to 0755 (bsdtar reads `@manifest` as entries).
+      const manifest = `${a.file}.mtree`;
+      return [
+        {
+          kind: "write",
+          path: `dist/${manifest}`,
+          text: () =>
+            `#mtree\n${a.file} type=file mode=0755 contents=${a.file}\n`,
+        },
+        tar(`@${manifest}`),
+      ];
+    }),
     {
       kind: "write",
       path: CHECKSUMS,
@@ -136,6 +178,8 @@ export function publishRelease(
     },
   ];
 
+  let tagged = false;
+  let pushed = false;
   for (const step of steps) {
     const shown =
       step.kind === "run"
@@ -152,8 +196,19 @@ export function publishRelease(
     }
     if (deps.run(step.cmd, step.args).status !== 0) {
       deps.log(`publish stopped: ${shown} failed`);
+      // A local tag left behind would refuse the rerun, so it goes; a pushed one is the owner's.
+      if (tagged) {
+        deps.run("git", ["tag", "-d", tag]);
+        deps.log(`deleted the local tag ${tag} so a rerun can make it again`);
+      }
+      if (pushed)
+        deps.log(
+          `the tag ${tag} is on origin; remove it there before a rerun: git push origin :${tagRef}`,
+        );
       return 1;
     }
+    if (step.cmd === "git" && step.args[0] === "tag") tagged = true;
+    if (step.cmd === "git" && step.args[0] === "push") pushed = true;
   }
   deps.log(
     opts.dryRun
@@ -195,7 +250,7 @@ if (import.meta.main) {
             : cmd;
       const query =
         cmd === "git" &&
-        ["status", "branch", "rev-parse"].includes(args[0] ?? "");
+        ["status", "branch", "rev-parse", "ls-remote"].includes(args[0] ?? "");
       const r = spawnSync(program, args, {
         encoding: "utf8",
         stdio: query ? ["ignore", "pipe", "inherit"] : "inherit",
