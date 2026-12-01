@@ -113,7 +113,7 @@
 </li>
 <li>
 <p>Run the setup script:</p>
-<pre><code class="language-sh">zsh new-machine.sh
+<pre><code class="language-sh">zsh new-machine.sh --download
 </code></pre>
 <p>It asks for your password once, to switch on Remote Login (SSH). It installs Homebrew first if it is missing.</p>
 </li>
@@ -121,7 +121,7 @@
 <p>When the script asks, sign in to GitHub in the browser.</p>
 </li>
 <li>
-<p>The script puts FleetCommand in <code>~/Documents/GitHub/FleetCommand</code>, runs <code>bun install</code> and <code>bun run upgrade</code>, and prints the <code>fleetctl</code> version.</p>
+<p>The script downloads the newest release, checks it, installs <code>fleetctl</code> in <code>~/.local/bin</code>, and prints the <code>fleetctl</code> version. (With <code>--clone</code> instead, it puts FleetCommand in <code>~/Documents/GitHub/FleetCommand</code> and builds it with Bun.)</p>
 </li>
 <li>
 <p>Run <code>claude</code> once and sign in.</p>
@@ -141,15 +141,15 @@ The installer puts <code>herdr-app.exe</code> in <code>%LOCALAPPDATA%\Programs\h
 </li>
 <li>
 <p>Run the setup script:</p>
-<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File new-machine.ps1
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
 </code></pre>
-<p>It installs Git, the GitHub command line, Node and Bun with <code>winget</code>.</p>
+<p>It installs Git, the GitHub command line and Node with <code>winget</code>.</p>
 </li>
 <li>
 <p>When the script asks, sign in to GitHub in the browser.</p>
 </li>
 <li>
-<p>The script puts FleetCommand in <code>~\Code\FleetCommand</code>, runs <code>bun install</code> and <code>bun run upgrade</code>, and prints the <code>fleetctl</code> version.</p>
+<p>The script downloads the newest release, checks it, installs <code>fleetctl.exe</code> in <code>%LOCALAPPDATA%\Programs\fleetctl</code>, and prints the <code>fleetctl</code> version. (With <code>-Clone</code> instead, it puts FleetCommand in <code>~\Code\FleetCommand</code> and builds it with Bun, which it also installs.)</p>
 </li>
 <li>
 <p>Open a new PowerShell window, so it finds <code>fleetctl</code> on your path. Run <code>claude</code> once and sign in.</p>
