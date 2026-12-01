@@ -35,12 +35,8 @@ import { type AlertCommand, handleRecord } from "./alerts.ts";
 import { scratchDir } from "./scratch.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { commission } from "./commission.ts";
-import {
-  firstLine,
-  type GateCore,
-  selfCommand,
-  startCore,
-} from "./dev-gate.ts";
+import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
+import { selfCommand } from "./self-command.ts";
 import {
   defaultFleetSettings,
   listSpacedocks,
