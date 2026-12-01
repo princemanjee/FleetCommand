@@ -27,6 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass, listAgents, type ShipClass } from "./adapters.ts";
 import { scratchDir } from "./scratch.ts";
+import { selfCommand } from "./self-command.ts";
 import { dispatchTask } from "./dispatch.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
@@ -84,16 +85,6 @@ export const SAMPLE_PLAN = {
     },
   ],
 };
-
-// ---------------------------------------------------------------------------
-// This program, as a command to run again
-
-/** The command that runs this same program: the compiled binary, or `bun src/cli.ts`. */
-export function selfCommand(): string[] {
-  // From source the entry point sits beside this file; in a compiled binary it is not on disk.
-  const entry = join(import.meta.dir, "cli.ts");
-  return existsSync(entry) ? [process.execPath, entry] : [process.execPath];
-}
 
 // ---------------------------------------------------------------------------
 // The stand-in harness: reports status to herdr-core the way a real one does (OSC 7501), so the
