@@ -604,6 +604,86 @@ describe("the charter's [verify] guarded files", () => {
   });
 });
 
+// The file a verify.check step runs inside the repository is guarded too, so a branch
+// cannot hollow out the check by editing the script it calls.
+describe("the files verify.check runs", () => {
+  /** Set the charter's `[verify] check` to `check`. */
+  function checkWith(repo: string, check: string): void {
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\ncheck = ${JSON.stringify(check)}\n`,
+    );
+  }
+
+  test("a branch that edits the script verify.check runs is refused", async () => {
+    const repo = await repoWith("", false, {
+      "scripts/check.js": "process.exit(0);\n",
+      "notes.txt": "x\n",
+    });
+    checkWith(repo, "bun scripts/check.js");
+    // The hollowed-out script still passes, so only the guard stops it.
+    work(repo, { "scripts/check.js": "// nothing checked\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "fleet/cmd/t1 changes scripts/check.js, which the Task's description does not name",
+    );
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(refusals(repo).join("\n")).toContain("changes scripts/check.js");
+  });
+
+  test("a later step's script, written with ./ and quotes, is guarded too", async () => {
+    const repo = await repoWith("", false, {
+      "ok.js": "process.exit(0);\n",
+      "tools/lint.js": "process.exit(0);\n",
+    });
+    checkWith(repo, 'bun ok.js && bun "./tools/lint.js"');
+    work(repo, { "tools/lint.js": "\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes tools/lint.js");
+  });
+
+  test("the makefile a make step names with -f is guarded", async () => {
+    const repo = await repoWith("", false, {
+      "build/ci.mk": "check:\n\techo ok\n",
+    });
+    checkWith(repo, "make -f build/ci.mk check");
+    work(repo, { "build/ci.mk": "check:\n\ttrue\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes build/ci.mk");
+  });
+
+  test("the same edit merges when the Task names the script", async () => {
+    const repo = await repoWith("Speed up scripts/check.js.", false, {
+      "scripts/check.js": "process.exit(0);\n",
+    });
+    checkWith(repo, "bun scripts/check.js");
+    work(repo, { "scripts/check.js": "process.exit(0); // faster\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a step that runs only an outside program guards nothing more", async () => {
+    const repo = await repoWith("", false, {
+      "ok.js": "process.exit(0);\n",
+      "version.txt": "1\n",
+    });
+    checkWith(repo, "bun --version && git --version");
+    work(repo, {
+      "ok.js": "process.exit(0); // edited\n",
+      "version.txt": "2\n",
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+});
+
 describe("checkSteps", () => {
   test("splits on && outside quotes", () => {
     expect(checkSteps('bun run a && echo "x && y" && bun run b')).toEqual([

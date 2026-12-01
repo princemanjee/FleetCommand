@@ -75,17 +75,19 @@ function nameMatches(name: string, pattern: string): boolean {
  * build files, and the defaults of each ecosystem whose files are present at `rev`.
  */
 function guardedPatterns(root: string, rev: string): string[] {
-  const ls = git(root, ["ls-tree", "-r", "--name-only", "-z", rev]);
-  const names = ls.out
-    .split("\0")
-    .filter((p) => p !== "")
-    .map((p) => basename(p));
+  const names = filesAt(root, rev).map((p) => basename(p));
   const present = (pattern: string) =>
     names.some((n) => nameMatches(n, pattern));
   const out = [...GUARDED_CONFIGS, ...ANY_ECOSYSTEM];
   for (const e of ECOSYSTEMS)
     if ([...e.markers, ...e.guarded].some(present)) out.push(...e.guarded);
   return out;
+}
+
+/** Every file at `rev`, repository-relative with `/` separators. */
+function filesAt(root: string, rev: string): string[] {
+  const ls = git(root, ["ls-tree", "-r", "--name-only", "-z", rev]);
+  return ls.out.split("\0").filter((p) => p !== "");
 }
 
 function git(
@@ -149,6 +151,64 @@ function charterGuarded(path: string, entries: readonly string[]): boolean {
   });
 }
 
+/** The words of one check step, quotes removed, split on spaces outside quotes. */
+function stepWords(step: string): string[] {
+  const words: string[] = [];
+  let cur = "";
+  let quote: string | undefined;
+  for (const c of step) {
+    if (quote !== undefined) {
+      if (c === quote) quote = undefined;
+      else cur += c;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (/\s/.test(c)) {
+      if (cur !== "") words.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  if (cur !== "") words.push(cur);
+  return words;
+}
+
+/** The make programs whose default makefile is a file at the repository root. */
+const MAKE_PROGRAMS = ["make", "gmake"];
+const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"];
+
+/**
+ * The repository files the charter's `verify.check` runs (`files` is every file at the merge
+ * base, repository-relative with `/` separators): each word of a step, or the value after a
+ * word's `=`, that names one of those files (a check script, `make -f build/ci.mk`), and the
+ * root makefile behind a `make` step. A step that runs only an outside program names none.
+ */
+export function checkScriptFiles(
+  script: string | undefined,
+  files: readonly string[],
+): string[] {
+  if (script === undefined || script.trim() === "") return [];
+  const byLower = new Map(files.map((f) => [f.toLowerCase(), f]));
+  const out = new Set<string>();
+  const add = (word: string) => {
+    let p = word.replaceAll("\\", "/");
+    while (p.startsWith("./")) p = p.slice(2);
+    const f = byLower.get(p.toLowerCase());
+    if (f !== undefined) out.add(f);
+  };
+  for (const step of checkSteps(script)) {
+    const words = stepWords(step);
+    for (const w of words) {
+      add(w);
+      const eq = w.indexOf("=");
+      if (eq >= 0) add(w.slice(eq + 1));
+    }
+    const program = basename((words[0] ?? "").replaceAll("\\", "/"))
+      .toLowerCase()
+      .replace(/\.exe$/, "");
+    if (MAKE_PROGRAMS.includes(program))
+      for (const m of MAKEFILES) if (files.includes(m)) out.add(m);
+  }
+  return [...out];
+}
+
 /** Whether the Task's description (or title) names `path` or its file name. */
 function named(text: string, path: string): boolean {
   const t = text.toLowerCase();
@@ -161,7 +221,8 @@ function named(text: string, path: string): boolean {
  * The guarded changes `tip` makes since it left `base`, one line each, leaving out those the
  * Task's text names. Empty when the branch leaves the checking rules alone. `charterList` is
  * the charter's `[verify] guarded` list, which adds to the built-in guarded files and never
- * replaces them (D19).
+ * replaces them (D19). `charterCheck` is the charter's `verify.check`: each repository file a
+ * step of it runs (see `checkScriptFiles`) is guarded too.
  */
 export function configTampering(
   root: string,
@@ -169,6 +230,7 @@ export function configTampering(
   tip: string,
   taskText: string,
   charterList: readonly string[] = [],
+  charterCheck?: string,
 ): string[] {
   const mb = git(root, ["merge-base", base, tip]);
   const from = mb.status === 0 ? mb.out.trim() : base;
@@ -183,6 +245,11 @@ export function configTampering(
   if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
   const parts = d.out.split("\0").filter((p) => p !== "");
   const guarded = guardedPatterns(root, from);
+  const runs = new Set(
+    checkScriptFiles(charterCheck, filesAt(root, from)).map((f) =>
+      f.toLowerCase(),
+    ),
+  );
   const found: string[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const status = parts[i] as string;
@@ -192,7 +259,8 @@ export function configTampering(
       status === "D" ? "deletes" : status === "A" ? "adds" : "changes";
     if (
       guarded.some((g) => nameMatches(name, g)) ||
-      charterGuarded(path, charterList)
+      charterGuarded(path, charterList) ||
+      runs.has(path.toLowerCase())
     ) {
       if (!named(taskText, path)) found.push(`${verb} ${path}`);
     } else if (name === "package.json") {
