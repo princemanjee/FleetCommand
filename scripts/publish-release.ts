@@ -185,8 +185,14 @@ if (import.meta.main) {
   };
   const deps: PublishDeps = {
     run(cmd, args) {
-      // Bun runs the scripts with the Bun that runs this one.
-      const program = cmd === "bun" ? process.execPath : cmd;
+      // Bun runs the scripts with the Bun that runs this one. On Windows the system tar (bsdtar)
+      // is named, since a GNU tar earlier on PATH (Git Bash) cannot write a zip.
+      const program =
+        cmd === "bun"
+          ? process.execPath
+          : cmd === "tar" && process.platform === "win32"
+            ? `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\tar.exe`
+            : cmd;
       const query =
         cmd === "git" &&
         ["status", "branch", "rev-parse"].includes(args[0] ?? "");
