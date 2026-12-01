@@ -1,6 +1,7 @@
 // The two guards `fleetctl ship merge` puts in front of a merge (plan task P8.SS1.SH1.T54):
-// a branch may not quietly change the rules it is checked by (biome.json, tsconfig.json or the
-// package.json scripts) unless its Task names the file, and the merged tree must pass the
+// a branch may not quietly change the rules it is checked by (biome.json, tsconfig.json, the
+// package.json scripts, and each present ecosystem's lint and test configs, decision D19) unless
+// its Task names the file, and the merged tree must pass the
 // repository's check (the charter's `verify.check`, else the package.json `check` script).
 // Workers had reported done after deleting biome.json or setting biome `root: false`; these
 // guards catch both before anything moves.
@@ -9,9 +10,87 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { parseToml } from "./toml.ts";
 
-/** Files whose change alters how a branch is checked. Matched by name at any depth. */
+/** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
 export const GUARDED_CONFIGS = ["biome.json", "biome.jsonc", "tsconfig.json"];
+
+/** Build and hook files every repository may have that run its check (D19). */
+const ANY_ECOSYSTEM = ["Makefile", "justfile", ".pre-commit-config.yaml"];
+
+/**
+ * The guarded defaults of each ecosystem (D19): an ecosystem's files are guarded when the merge
+ * base holds one of its marker files or one of its guarded files, at any depth. Names match the
+ * file name (not the folder), case aside; `*` stands for any run of characters.
+ * `pyproject.toml` and `setup.cfg` mark Python here but are not guarded whole: only their
+ * tool sections are, wherever they sit (see `toolSectionsAt`).
+ */
+export const ECOSYSTEMS: {
+  name: string;
+  markers: string[];
+  guarded: string[];
+}[] = [
+  {
+    name: "JavaScript and TypeScript",
+    markers: ["package.json"],
+    guarded: [
+      "eslint.config.*",
+      ".eslintrc*",
+      "vitest.config.*",
+      "jest.config.*",
+    ],
+  },
+  {
+    name: "Python",
+    markers: ["pyproject.toml", "setup.cfg", "setup.py", "requirements.txt"],
+    guarded: [
+      "ruff.toml",
+      ".ruff.toml",
+      "pytest.ini",
+      "tox.ini",
+      "mypy.ini",
+      ".flake8",
+    ],
+  },
+  {
+    name: "Go",
+    markers: ["go.mod"],
+    guarded: [".golangci.yml", ".golangci.yaml"],
+  },
+  {
+    name: "Rust",
+    markers: ["Cargo.toml"],
+    guarded: ["clippy.toml", "rustfmt.toml", ".rustfmt.toml"],
+  },
+];
+
+/** Whether file name `name` matches pattern `pattern` (`*` is any run of characters), case aside. */
+function nameMatches(name: string, pattern: string): boolean {
+  const re = [...pattern.toLowerCase()]
+    .map((c) => (c === "*" ? ".*" : /[a-z0-9]/.test(c) ? c : `\\${c}`))
+    .join("");
+  return new RegExp(`^${re}$`).test(name.toLowerCase());
+}
+
+/**
+ * The guarded file-name patterns at merge base `rev`: the built-in set, the any-ecosystem
+ * build files, and the defaults of each ecosystem whose files are present at `rev`.
+ */
+function guardedPatterns(root: string, rev: string): string[] {
+  const names = filesAt(root, rev).map((p) => basename(p));
+  const present = (pattern: string) =>
+    names.some((n) => nameMatches(n, pattern));
+  const out = [...GUARDED_CONFIGS, ...ANY_ECOSYSTEM];
+  for (const e of ECOSYSTEMS)
+    if ([...e.markers, ...e.guarded].some(present)) out.push(...e.guarded);
+  return out;
+}
+
+/** Every file at `rev`, repository-relative with `/` separators. */
+function filesAt(root: string, rev: string): string[] {
+  const ls = git(root, ["ls-tree", "-r", "--name-only", "-z", rev]);
+  return ls.out.split("\0").filter((p) => p !== "");
+}
 
 function git(
   cwd: string,
@@ -60,6 +139,253 @@ function sameScripts(
   return norm(a) === norm(b);
 }
 
+/** `value` as JSON with every table's keys sorted, so key order is not a change. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v as Record<string, unknown>).sort(([x], [y]) =>
+            x < y ? -1 : x > y ? 1 : 0,
+          ),
+        )
+      : v,
+  );
+}
+
+/**
+ * The keys of a packaging tool's table that hold dependencies, groups, the version or package
+ * metadata, not checking rules (D19): a dependency-only change in a Poetry, PDM or Hatch project
+ * merges. They are dropped from `[tool.poetry]`, `[tool.pdm]`, `[tool.hatch]` and from each
+ * Hatch environment; what is left (scripts, environment scripts, plugins) stays guarded.
+ */
+const PACKAGING_KEYS = new Set([
+  "name",
+  "version",
+  "description",
+  "authors",
+  "maintainers",
+  "license",
+  "license-files",
+  "readme",
+  "homepage",
+  "repository",
+  "documentation",
+  "keywords",
+  "classifiers",
+  "urls",
+  "packages",
+  "include",
+  "exclude",
+  "extras",
+  "source",
+  "package-mode",
+  "requires-poetry",
+  "requires-plugins",
+  "metadata",
+  "build",
+  "publish",
+  "resolution",
+  "distribution",
+  "dependencies",
+  "dev-dependencies",
+  "extra-dependencies",
+  "optional-dependencies",
+  "group",
+]);
+const PACKAGING_TOOLS = ["poetry", "pdm", "hatch"];
+
+/** `table` without its packaging keys, or undefined when it is not a table. */
+function withoutPackaging(table: unknown): Record<string, unknown> | undefined {
+  if (table === null || typeof table !== "object" || Array.isArray(table))
+    return undefined;
+  return Object.fromEntries(
+    Object.entries(table as Record<string, unknown>).filter(
+      ([k]) => !PACKAGING_KEYS.has(k),
+    ),
+  );
+}
+
+/** pyproject.toml's `[tool]` table with the packaging tools' dependency and metadata keys left out. */
+function checkingTools(tool: unknown): Record<string, unknown> {
+  const t =
+    withoutPackaging(tool) === undefined
+      ? {}
+      : { ...(tool as Record<string, unknown>) };
+  for (const name of PACKAGING_TOOLS) {
+    const kept = withoutPackaging(t[name]);
+    if (kept === undefined) continue;
+    if (name === "hatch") {
+      const envs = withoutPackaging(kept.envs);
+      if (envs !== undefined)
+        kept.envs = Object.fromEntries(
+          Object.entries(envs).map(([k, v]) => [k, withoutPackaging(v) ?? v]),
+        );
+    }
+    if (Object.keys(kept).length === 0) delete t[name];
+    else t[name] = kept;
+  }
+  return t;
+}
+
+/**
+ * The tool sections of a Python multi-purpose file at `rev:path`, as comparable text (D19):
+ * the `[tool.*]` tables of pyproject.toml, less the packaging tools' dependency and metadata
+ * keys, and the `[flake8]`, `[tool:pytest]` and `[mypy*]` sections of setup.cfg. A missing
+ * file has none, the way a missing package.json has no scripts, so adding or deleting a
+ * metadata-only file is not a change. A file that no longer parses has lost its tool
+ * sections, so it reads as a change.
+ */
+function toolSectionsAt(root: string, rev: string, path: string): string {
+  const r = git(root, ["show", `${rev}:${path}`]);
+  if (r.status !== 0) return canonical({});
+  if (basename(path).toLowerCase() === "pyproject.toml") {
+    try {
+      return canonical(checkingTools(parseToml(r.out).tool));
+    } catch {
+      return "(unreadable pyproject.toml)";
+    }
+  }
+  return canonical(setupCfgToolSections(r.out));
+}
+
+/** Whether a setup.cfg section (its name, lower case) configures a check tool. */
+function isToolSection(name: string): boolean {
+  return name === "flake8" || name === "tool:pytest" || name.startsWith("mypy");
+}
+
+/**
+ * The tool sections of setup.cfg text: each section name (lower case) to its non-blank,
+ * non-comment lines, trimmed, in order. Sections are read the way configparser reads them.
+ */
+function setupCfgToolSections(text: string): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  let current: string[] | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const header = raw.match(/^\[([^\]]+)\]/);
+    if (header) {
+      const name = (header[1] as string).trim().toLowerCase();
+      if (isToolSection(name) && out[name] === undefined) out[name] = [];
+      current = out[name];
+      continue;
+    }
+    const line = raw.trim();
+    if (current === undefined || line === "" || /^[#;]/.test(line)) continue;
+    current.push(line);
+  }
+  return out;
+}
+
+/** Files guarded only in their tool sections, not whole (D19). */
+const SECTION_GUARDED = ["pyproject.toml", "setup.cfg"];
+
+/**
+ * Whether `path` (repository-relative, `/` separators) matches one of the charter's
+ * `[verify] guarded` entries. An entry without a `/` is a file name or name glob matched at
+ * any depth, as the built-in names are; an entry with a `/` is matched against the whole path.
+ * Case is ignored, as it is for the built-in names.
+ */
+function charterGuarded(path: string, entries: readonly string[]): boolean {
+  const p = path.toLowerCase();
+  return entries.some((e) => {
+    const g = e.toLowerCase();
+    return new Bun.Glob(g).match(g.includes("/") ? p : basename(p));
+  });
+}
+
+/** The words of one check step, quotes removed, split on spaces outside quotes. */
+function stepWords(step: string): string[] {
+  const words: string[] = [];
+  let cur = "";
+  let quote: string | undefined;
+  for (const c of step) {
+    if (quote !== undefined) {
+      if (c === quote) quote = undefined;
+      else cur += c;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (/\s/.test(c)) {
+      if (cur !== "") words.push(cur);
+      cur = "";
+    } else cur += c;
+  }
+  if (cur !== "") words.push(cur);
+  return words;
+}
+
+/** The make programs whose default makefile is a file at the repository root. */
+const MAKE_PROGRAMS = ["make", "gmake"];
+const MAKEFILES = ["GNUmakefile", "makefile", "Makefile"];
+
+/**
+ * The repository files the charter's `verify.check` runs (`files` is every file at the merge
+ * base, repository-relative with `/` separators): each word of a step, or the value after a
+ * word's `=`, that names one of those files (a check script, `make -f build/ci.mk`), and the
+ * root makefile behind a `make` step. A step that runs only an outside program names none.
+ */
+export function checkScriptFiles(
+  script: string | undefined,
+  files: readonly string[],
+): string[] {
+  if (script === undefined || script.trim() === "") return [];
+  const byLower = new Map(files.map((f) => [f.toLowerCase(), f]));
+  const out = new Set<string>();
+  const add = (word: string) => {
+    let p = word.replaceAll("\\", "/");
+    while (p.startsWith("./")) p = p.slice(2);
+    const f = byLower.get(p.toLowerCase());
+    if (f !== undefined) out.add(f);
+  };
+  for (const step of checkSteps(script)) {
+    const words = stepWords(step);
+    for (const w of words) {
+      add(w);
+      const eq = w.indexOf("=");
+      if (eq >= 0) add(w.slice(eq + 1));
+    }
+    const program = basename((words[0] ?? "").replaceAll("\\", "/"))
+      .toLowerCase()
+      .replace(/\.exe$/, "");
+    if (MAKE_PROGRAMS.includes(program))
+      for (const m of MAKEFILES) if (files.includes(m)) out.add(m);
+  }
+  return [...out];
+}
+
+/** How deep `run <script>` references are followed through package.json scripts. */
+const MAX_SCRIPT_DEPTH = 8;
+
+/**
+ * The check and every package.json script body it reaches: a step that runs `<pm> run <name>`
+ * (bun, npm, pnpm or yarn) brings in that script's body, and so on to a depth limit, each
+ * script once, so scripts that run each other end the search.
+ */
+export function checkScriptBodies(
+  check: string | undefined,
+  scripts: Record<string, unknown>,
+): string[] {
+  if (check === undefined || check.trim() === "") return [];
+  const out = [check];
+  const seen = new Set<string>();
+  let level = [check];
+  for (let depth = 0; depth < MAX_SCRIPT_DEPTH && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const body of level)
+      for (const step of checkSteps(body)) {
+        const words = stepWords(step);
+        const at = words.indexOf("run");
+        if (at < 0) continue;
+        const name = words.slice(at + 1).find((w) => !w.startsWith("-"));
+        const target = name === undefined ? undefined : scripts[name];
+        if (name === undefined || seen.has(name) || typeof target !== "string")
+          continue;
+        seen.add(name);
+        out.push(target);
+        next.push(target);
+      }
+    level = next;
+  }
+  return out;
+}
+
 /** Whether the Task's description (or title) names `path` or its file name. */
 function named(text: string, path: string): boolean {
   const t = text.toLowerCase();
@@ -70,13 +396,18 @@ function named(text: string, path: string): boolean {
 
 /**
  * The guarded changes `tip` makes since it left `base`, one line each, leaving out those the
- * Task's text names. Empty when the branch leaves the checking rules alone.
+ * Task's text names. Empty when the branch leaves the checking rules alone. `charterList` is
+ * the charter's `[verify] guarded` list, which adds to the built-in guarded files and never
+ * replaces them (D19). `charterCheck` is the charter's `verify.check`: each repository file a
+ * step of it runs (see `checkScriptFiles`) is guarded too.
  */
 export function configTampering(
   root: string,
   base: string,
   tip: string,
   taskText: string,
+  charterList: readonly string[] = [],
+  charterCheck?: string,
 ): string[] {
   const mb = git(root, ["merge-base", base, tip]);
   const from = mb.status === 0 ? mb.out.trim() : base;
@@ -90,6 +421,22 @@ export function configTampering(
   ]);
   if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
   const parts = d.out.split("\0").filter((p) => p !== "");
+  const guarded = guardedPatterns(root, from);
+  // The check is the charter's `verify.check`, else the package.json `check` script, as
+  // runRepoCheck runs it; the files it runs through package.json scripts are guarded too.
+  const scripts = scriptsAt(root, from, "package.json") ?? {};
+  const check =
+    charterCheck !== undefined && charterCheck.trim() !== ""
+      ? charterCheck
+      : typeof scripts.check === "string"
+        ? scripts.check
+        : undefined;
+  const files = filesAt(root, from);
+  const runs = new Set(
+    checkScriptBodies(check, scripts)
+      .flatMap((body) => checkScriptFiles(body, files))
+      .map((f) => f.toLowerCase()),
+  );
   const found: string[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const status = parts[i] as string;
@@ -97,12 +444,21 @@ export function configTampering(
     const name = basename(path).toLowerCase();
     const verb =
       status === "D" ? "deletes" : status === "A" ? "adds" : "changes";
-    if (GUARDED_CONFIGS.includes(name)) {
+    if (
+      guarded.some((g) => nameMatches(name, g)) ||
+      charterGuarded(path, charterList) ||
+      runs.has(path.toLowerCase())
+    ) {
       if (!named(taskText, path)) found.push(`${verb} ${path}`);
     } else if (name === "package.json") {
       if (sameScripts(scriptsAt(root, from, path), scriptsAt(root, tip, path)))
         continue;
       if (!named(taskText, path)) found.push(`${verb} the scripts in ${path}`);
+    } else if (SECTION_GUARDED.includes(name)) {
+      if (toolSectionsAt(root, from, path) === toolSectionsAt(root, tip, path))
+        continue;
+      if (!named(taskText, path))
+        found.push(`${verb} the tool sections in ${path}`);
     }
   }
   return found;

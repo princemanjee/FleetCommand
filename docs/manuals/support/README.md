@@ -68,7 +68,7 @@ Run these before anything else. Each one rules out a whole class of fault.
 ```sh
 fleetctl --version     # the program answers, and which build it is
 fleetctl hc status     # herdr-core is running
-fleetctl doctor        # the repository's .fleet/ folder is healthy
+fleetctl doctor        # the machine essentials, then the repository's .fleet/ folder
 herdr-app status       # what the window shows, and any errors
 ```
 
@@ -448,7 +448,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 
 | The message names | Meaning | What to do |
 | --- | --- | --- |
-| A `biome.json`, `biome.jsonc`, `tsconfig.json` or `package.json` (scripts) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
+| A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `pyproject.toml` or `setup.cfg` (tool sections), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
 | A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
@@ -545,13 +545,34 @@ flowchart LR
 
 ## fleetctl doctor
 
-`fleetctl doctor [path] [--fix] [--json]` checks one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.
+`fleetctl doctor [path] [--fix] [--json] [--rea]` checks this machine first, then one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with `--rea` or when the plan holds an Assimilation; `--json` always carries them as the `rea` object.
+
+The first lines are the machine essentials, one line each, saying `ok` or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one `not a Spacedock` line with the `fleetctl commission` hint instead of the repository checks.
 
 ```text
+$ fleetctl doctor --rea
+herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
+herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
+fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (<build>)
+git: ok, git version 2.47.1
+ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
+ship class codex: codex not on PATH (optional; install it to use this class)
+...
+watcher: ok, running pid 4242 since <time>
 doctor ok: <repo>
+base branch: main (the repository's default branch)
 REA: pinned 6.5.0, installed 6.5.0
 REA MCP server: answers
 ```
+
+| Essential | Fails the run (exit 1) when |
+| --- | --- |
+| `herdr-core` | It is not installed, or not running (start it with `hc server start` or by opening Herdr) |
+| `herdr-app` | It is not found on PATH, at `HERDR_APP_PATH` or in the usual install folder |
+| `ship class <name>` | No Ship Class program is on PATH at all. One missing program is information only |
+| `fleetctl`, `git`, `watcher` | Never; they are information. Git's version is still checked inside a repository |
+
+Doctor never starts an agent program: it only looks each one up on PATH, so sign-in is shown as `sign-in: not checked`. With `--json` the essentials are in the `essentials` list.
 
 | It reports | Meaning | `--fix` does |
 | --- | --- | --- |

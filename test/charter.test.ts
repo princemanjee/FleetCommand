@@ -71,6 +71,33 @@ describe("schema", () => {
     ]);
   });
 
+  test("the charter's extra guarded files are read in order, and an empty list is allowed", () => {
+    const c = parseCharter(
+      'schema_version = 1\n[verify]\nguarded = [" ruff.toml ", "config/*.ini", "scripts\\\\check.sh"]\n',
+    );
+    expect(c.verify.guarded).toEqual([
+      "ruff.toml",
+      "config/*.ini",
+      "scripts/check.sh",
+    ]);
+    expect(
+      parseCharter("schema_version = 1\n[verify]\nguarded = []\n").verify
+        .guarded,
+    ).toEqual([]);
+    expect(parseCharter(OPS_TOML).verify.guarded).toBeUndefined();
+  });
+
+  test("a guarded entry's leading ./ segments are dropped, so it matches the repository path", () => {
+    const c = parseCharter(
+      'schema_version = 1\n[verify]\nguarded = ["./ci/run-tests.sh", "././tox.ini", ".\\\\lint.cfg"]\n',
+    );
+    expect(c.verify.guarded).toEqual([
+      "ci/run-tests.sh",
+      "tox.ini",
+      "lint.cfg",
+    ]);
+  });
+
   test("the sample charter is valid and every key is read", () => {
     const c = parseCharter(readFileSync(SAMPLE, "utf8"));
     expect(c.name).toBe("example-spacedock");
@@ -231,6 +258,36 @@ describe("errors name the bad key and what was expected", () => {
       "an owner order over two lines",
       'schema_version = 1\n[owner_orders]\norders = ["keep\\ngoing"]\n',
       "owner_orders.orders[0]: expected one non-empty line of text",
+    ],
+    [
+      "guarded files that are not a list",
+      'schema_version = 1\n[verify]\nguarded = "ruff.toml"\n',
+      'verify.guarded: expected an array of repository-relative file names or globs, got "ruff.toml"',
+    ],
+    [
+      "a guarded entry that is not a string",
+      'schema_version = 1\n[verify]\nguarded = ["ruff.toml", 7]\n',
+      "verify.guarded[1]: expected a repository-relative file name or glob, got 7",
+    ],
+    [
+      "a guarded entry that is an absolute path",
+      'schema_version = 1\n[verify]\nguarded = ["/etc/ruff.toml"]\n',
+      'verify.guarded[0]: expected a repository-relative file name or glob, got "/etc/ruff.toml"',
+    ],
+    [
+      "a guarded entry that is a Windows absolute path",
+      'schema_version = 1\n[verify]\nguarded = ["C:\\\\x\\\\ruff.toml"]\n',
+      "verify.guarded[0]: expected a repository-relative file name or glob",
+    ],
+    [
+      "a guarded entry that climbs out with ..",
+      'schema_version = 1\n[verify]\nguarded = ["config/../../ruff.toml"]\n',
+      'verify.guarded[0]: expected a repository-relative file name or glob, got "config/../../ruff.toml"',
+    ],
+    [
+      "an empty guarded entry",
+      'schema_version = 1\n[verify]\nguarded = [" "]\n',
+      "verify.guarded[0]: expected a repository-relative file name or glob",
     ],
     [
       "an unknown owner_orders key",

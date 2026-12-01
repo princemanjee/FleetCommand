@@ -164,6 +164,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   init: ["title", "project"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
+  add: ["adhoc"],
   import: ["replace"],
   health: ["json", "record"],
   list: ["json"],
@@ -186,6 +187,7 @@ export const PLAN_USAGE = [
   "       fleetctl task assign <id> (--for <agent> | --clear)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
+  "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -554,10 +556,30 @@ export async function runPlanCommand(
         return 0;
       }
       case "add": {
+        // `task add --adhoc`: a Task for an agent started from FleetView without one (D20), in the
+        // standing Ad hoc Ship. The description is the whole message; the title, unless given, is
+        // its first line with words in it.
+        const adhoc = p.flags.get("adhoc") === true;
+        if (adhoc) {
+          if (group !== "task")
+            throw new PlanError("--adhoc is for fleetctl task add");
+          if (str(p, "parent") !== undefined)
+            throw new PlanError(
+              "--adhoc puts the task in the Ad hoc Ship; leave out --parent",
+            );
+          if ((str(p, "desc") ?? "").trim() === "")
+            throw new PlanError("--adhoc needs --desc: the message");
+        }
         // The title is --title, or the words after the options.
         const title =
           str(p, "title") ??
-          (p.positional.length > 0 ? p.positional.join(" ") : undefined);
+          (p.positional.length > 0 ? p.positional.join(" ") : undefined) ??
+          (adhoc
+            ? (str(p, "desc") ?? "")
+                .split(/\r?\n/)
+                .find((l) => l.trim() !== "")
+                ?.trim()
+            : undefined);
         if (title === undefined || title.trim() === "")
           throw new PlanError("add needs --title");
         let level: Level | undefined;
@@ -579,7 +601,7 @@ export async function runPlanCommand(
             parent: str(p, "parent"),
             id: str(p, "id"),
             desc: str(p, "desc"),
-            status: pick(p, "status", STATUSES),
+            status: pick(p, "status", STATUSES) ?? (adhoc ? "todo" : undefined),
             ref: int(p, "ref"),
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
@@ -593,6 +615,7 @@ export async function runPlanCommand(
                 strictId: true,
                 newPlan: emptyPlan(repoName(root, platform)),
                 defaultSprint: true,
+                adhoc,
               }
             : { ...so, strictId: true },
         );

@@ -342,7 +342,7 @@ The First Mate accepts and merges a Commander's task itself once its check passe
 
 Commanders commit at each working step, and every `fleetctl report` from a berth pushes its `fleet/cmd/<task>` branch to `origin` (a failed push is a warning; the report still lands).
 
-**The merge guard.** `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, a branch that changes `biome.json`, `biome.jsonc`, `tsconfig.json` or `package.json` scripts its Task does not name, and a branch whose merged tree fails the repository's check (`[verify] check`, else the `check` script), run in `<repo>/.fleet/merge-check/<task>`. A refusal prints `nothing was merged` with the file or the failing step and its last 30 lines. `--skip-check "<the owner's words>"` skips both, only on your explicit word; the words are kept on the merge record.
+**The merge guard.** `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, a branch that changes a guarded file its Task does not name (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts, the tool sections of `pyproject.toml` and `setup.cfg`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`; the full list is in the Technical Manual), and a branch whose merged tree fails the repository's check (`[verify] check`, else the `check` script), run in `<repo>/.fleet/merge-check/<task>`. A refusal prints `nothing was merged` with the file or the failing step and its last 30 lines. `--skip-check "<the owner's words>"` skips both, only on your explicit word; the words are kept on the merge record.
 
 **Local Ship landing:**
 
