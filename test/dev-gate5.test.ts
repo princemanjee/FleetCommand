@@ -11,7 +11,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { main } from "../src/cli.ts";
-import { gate5Panels } from "../src/dev-gate5.ts";
+import { gate5Panels } from "../dev/dev-gate5.ts";
 import { findHerdrApp } from "../src/install.ts";
 import { OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import { joinPath, type Platform } from "../src/paths.ts";

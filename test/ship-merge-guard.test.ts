@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
@@ -61,19 +61,10 @@ const PACKAGE = {
 let n = 0;
 /** A repository with a check script and one accepted Task t1 (description `desc`). */
 async function repoWithCheck(desc = "", launch = false): Promise<string> {
-  const repo = join(base, `repo${n++}`);
-  mkdirSync(repo);
-  git(repo, "init", "-q", "-b", "main");
-  git(repo, "config", "user.email", "t@example.invalid");
-  git(repo, "config", "user.name", "t");
-  writeFileSync(
-    join(repo, "package.json"),
-    `${JSON.stringify(PACKAGE, null, 2)}\n`,
-  );
-  writeFileSync(join(repo, "ok.js"), "process.exit(0);\n");
-  writeFileSync(
-    join(repo, "gate.js"),
-    [
+  return repoWith(desc, launch, {
+    "package.json": `${JSON.stringify(PACKAGE, null, 2)}\n`,
+    "ok.js": "process.exit(0);\n",
+    "gate.js": [
       'const fs = require("node:fs");',
       'if (fs.existsSync("fail.txt")) { console.error("gate: fail.txt is present"); process.exit(4); }',
       // The repository's node_modules is found from the check worktree by walking up.
@@ -82,10 +73,27 @@ async function repoWithCheck(desc = "", launch = false): Promise<string> {
       "if (process.env.GUARD_WHERE) fs.writeFileSync(process.env.GUARD_WHERE, process.cwd());",
       "",
     ].join("\n"),
-  );
-  writeFileSync(join(repo, "biome.json"), '{ "root": true }\n');
-  writeFileSync(join(repo, "tsconfig.json"), "{}\n");
-  writeFileSync(join(repo, ".gitignore"), "node_modules\n");
+    "biome.json": '{ "root": true }\n',
+    "tsconfig.json": "{}\n",
+    ".gitignore": "node_modules\n",
+  });
+}
+
+/** A repository whose first commit holds `files`, with one accepted Task t1 (description `desc`). */
+async function repoWith(
+  desc: string,
+  launch: boolean,
+  files: Record<string, string>,
+): Promise<string> {
+  const repo = join(base, `repo${n++}`);
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "t@example.invalid");
+  git(repo, "config", "user.name", "t");
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(repo, f)), { recursive: true });
+    writeFileSync(join(repo, f), text);
+  }
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
   commission(repo);
@@ -398,6 +406,201 @@ describe("ship merge refuses changes to the checking rules", () => {
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("deletes biome.json");
     expect(existsSync(join(repo, "biome.json"))).toBe(true);
+  });
+});
+
+// D19: guarded defaults by ecosystem, chosen from the files present at the merge base.
+const PYTHON = {
+  "pyproject.toml": '[project]\nname = "py"\nversion = "1.0.0"\n',
+  "ruff.toml": "line-length = 88\n",
+  "app.py": "print(1)\n",
+};
+
+describe("ship merge guards every ecosystem's checking rules", () => {
+  test("a Python branch that deletes ruff.toml is refused", async () => {
+    const repo = await repoWith("", false, PYTHON);
+    work(repo, { "ruff.toml": null });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("deletes ruff.toml");
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(refusals(repo).join("\n")).toContain("deletes ruff.toml");
+  });
+
+  test("the same deletion merges when the Task names ruff.toml", async () => {
+    const repo = await repoWith("Drop ruff.toml; lint moves.", false, PYTHON);
+    work(repo, { "ruff.toml": null });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(existsSync(join(repo, "ruff.toml"))).toBe(false);
+  });
+
+  test("a Go branch that changes .golangci.yml is refused", async () => {
+    const repo = await repoWith("", false, {
+      "go.mod": "module example.com/g\n\ngo 1.22\n",
+      ".golangci.yml": "linters:\n  enable: [govet]\n",
+    });
+    work(repo, { ".golangci.yml": "linters:\n  disable-all: true\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes .golangci.yml");
+  });
+
+  test("a Go branch that adds .golangci.yaml is refused", async () => {
+    const repo = await repoWith("", false, {
+      "go.mod": "module example.com/g\n\ngo 1.22\n",
+    });
+    work(repo, { ".golangci.yaml": "linters:\n  disable-all: true\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("adds .golangci.yaml");
+  });
+
+  test("a Rust branch is refused for clippy.toml and rustfmt.toml", async () => {
+    const repo = await repoWith("", false, {
+      "Cargo.toml": '[package]\nname = "r"\nversion = "0.1.0"\n',
+      "clippy.toml": "too-many-arguments-threshold = 7\n",
+      "rustfmt.toml": "max_width = 100\n",
+    });
+    work(repo, {
+      "clippy.toml": null,
+      "rustfmt.toml": "max_width = 200\n",
+      ".rustfmt.toml": "edition = '2021'\n",
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("deletes clippy.toml");
+    expect(text).toContain("changes rustfmt.toml");
+    expect(text).toContain("adds .rustfmt.toml");
+  });
+
+  test("a change to Makefile is refused in any repository", async () => {
+    const repo = await repoWith("", false, {
+      Makefile: "check:\n\techo ok\n",
+      "notes.txt": "x\n",
+    });
+    work(repo, { Makefile: "check:\n\ttrue\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("changes Makefile");
+  });
+
+  test("justfile and .pre-commit-config.yaml are refused in any repository", async () => {
+    const repo = await repoWith("", false, { "notes.txt": "x\n" });
+    work(repo, {
+      justfile: "check:\n  true\n",
+      ".pre-commit-config.yaml": "repos: []\n",
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("adds justfile");
+    expect(text).toContain("adds .pre-commit-config.yaml");
+  });
+
+  test("a TypeScript branch is refused for eslint, vitest and jest configs", async () => {
+    const repo = await repoWithCheck();
+    work(repo, {
+      "eslint.config.js": "export default [];\n",
+      ".eslintrc.json": "{}\n",
+      "vitest.config.ts": "export default {};\n",
+      "jest.config.mjs": "export default {};\n",
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("adds eslint.config.js");
+    expect(text).toContain("adds .eslintrc.json");
+    expect(text).toContain("adds vitest.config.ts");
+    expect(text).toContain("adds jest.config.mjs");
+  });
+
+  test("another ecosystem's file is not guarded where that ecosystem is absent", async () => {
+    const repo = await repoWith("", false, PYTHON);
+    work(repo, { "clippy.toml": "x = 1\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+});
+
+describe("the charter's [verify] guarded files", () => {
+  /** Add `[verify] guarded = <list>` to the repository's charter. */
+  function guard(repo: string, list: string[]): void {
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\nguarded = ${JSON.stringify(list)}\n`,
+    );
+  }
+
+  test("a change to a charter-listed file the Task does not name is refused", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, ["lint/rules.cfg"]);
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "lint"));
+    work(repo, { "lint/rules.cfg": "strict = false\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "fleet/cmd/t1 adds lint/rules.cfg, which the Task's description does not name",
+    );
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(refusals(repo).join("\n")).toContain("adds lint/rules.cfg");
+  });
+
+  test("a bare name is guarded at any depth and a glob matches its files", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, ["rules.cfg", "config/*.ini"]);
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "sub"));
+    mkdirSync(join(berth.path, "config"));
+    work(repo, {
+      "sub/rules.cfg": "x\n",
+      "config/tox.ini": "x\n",
+      "notes.ini": "x\n",
+    });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("adds sub/rules.cfg");
+    expect(text).toContain("adds config/tox.ini");
+    expect(text).not.toContain("notes.ini");
+  });
+
+  test("the same change merges when the Task names the file", async () => {
+    const repo = await repoWithCheck(
+      "Relax lint/rules.cfg for the new module.",
+    );
+    guard(repo, ["lint/rules.cfg"]);
+    const { berth } = getBerth(repo, "t1", { ship: "s1" });
+    mkdirSync(join(berth.path, "lint"));
+    work(repo, { "lint/rules.cfg": "strict = false\n" });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.err).toEqual([]);
+    expect(r.code).toBe(0);
+  });
+
+  test("a charter list does not switch off the built-in guarded files", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, ["lint/rules.cfg"]);
+    work(repo, { "biome.json": null });
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("deletes biome.json");
+  });
+
+  test("an empty list guards nothing beyond the built-in set", async () => {
+    const repo = await repoWithCheck();
+    guard(repo, []);
+    work(repo, { "one.txt": "1\n" });
+    const ok = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(ok.err).toEqual([]);
+    expect(ok.code).toBe(0);
   });
 });
 
