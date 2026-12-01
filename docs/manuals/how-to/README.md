@@ -509,7 +509,7 @@ flowchart TD
 
    Before either command moves a branch, the **merge guard** runs two checks:
 
-   - **Checking rules.** A branch that adds, deletes or changes a `biome.json`, `biome.jsonc` or `tsconfig.json`, or changes the `scripts` of a `package.json`, is refused and each file is named, unless the Task's title or description names that file.
+   - **Checking rules.** A branch that adds, deletes or changes a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`), or changes the `scripts` of a `package.json`, is refused and each file is named, unless the Task's title or description names that file.
    - **The repository's check on the merged tree.** The check is the charter's `[verify] check` when set, else the `check` script of the merged tree's `package.json`. It runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>`, removed afterwards. A failing step refuses the merge and prints the step, its exit code and the last 30 lines of its output.
 
    A refusal moves nothing and says `nothing was merged`. Only on the owner's explicit word, skip both checks with the owner's words:
