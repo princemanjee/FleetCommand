@@ -67,3 +67,19 @@ test("the Windows installer parses as PowerShell", () => {
   expect(pwsh.stdout.trim()).toBe("");
   expect(pwsh.status).toBe(0);
 });
+
+test("neither installer holds a control character other than tab, newline or carriage return", () => {
+  // A "\f" typed into a path once became a form-feed byte and broke the Windows path.
+  for (const [name, text] of [
+    ["new-machine.sh", mac],
+    ["new-machine.ps1", win],
+  ] as const) {
+    const bad = [...text].filter((c) => {
+      const code = c.charCodeAt(0);
+      return (
+        (code < 32 && c !== "\t" && c !== "\n" && c !== "\r") || code === 127
+      );
+    });
+    expect({ name, bad }).toEqual({ name, bad: [] });
+  }
+});
