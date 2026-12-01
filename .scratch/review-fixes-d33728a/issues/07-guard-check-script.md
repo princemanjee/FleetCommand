@@ -6,7 +6,7 @@ Spec: `.scratch/review-fixes-d33728a/spec.md`
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A branch that edits the script `verify.check` runs is refused unless the Task names it
-- [ ] A check step that runs only an outside program adds nothing to the guarded set
+- [x] A branch that edits the script `verify.check` runs is refused unless the Task names it
+- [x] A check step that runs only an outside program adds nothing to the guarded set
