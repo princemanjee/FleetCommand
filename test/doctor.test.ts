@@ -506,6 +506,20 @@ describe("doctor essentials", () => {
     expect(bad.code).toBe(1);
   }, 30000);
 
+  test("a too-old git fails the essentials line with the upgrade hint, even outside a Spacedock", async () => {
+    const old = probe({
+      version: (p) => (p === "git" ? "git version 2.19.2" : "0.1.0"),
+    }).probe;
+    const dir = join(base, `plain${n++}`);
+    mkdirSync(dir);
+    const r = await doctor([dir], old);
+    expect(r.code).toBe(1);
+    const line = r.out.find((l) => l.startsWith("git:"));
+    expect(line).toContain("unsupported git version 2.19");
+    expect(line).toContain("upgrade git to 2.20 or newer");
+    expect(line).not.toContain("git: ok");
+  }, 30000);
+
   test("--json carries the essentials and the rea object", async () => {
     const repo = sampleRepo();
     commission(repo);
