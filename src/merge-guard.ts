@@ -153,21 +153,94 @@ function canonical(value: unknown): string {
 }
 
 /**
- * The tool sections of a Python multi-purpose file at `rev:path`, as comparable text, or
- * undefined where there is no such file (D19): the `[tool.*]` tables of pyproject.toml, and
- * the `[flake8]`, `[tool:pytest]` and `[mypy*]` sections of setup.cfg. A file that no longer
- * parses has lost its tool sections, so it reads as a change.
+ * The keys of a packaging tool's table that hold dependencies, groups, the version or package
+ * metadata, not checking rules (D19): a dependency-only change in a Poetry, PDM or Hatch project
+ * merges. They are dropped from `[tool.poetry]`, `[tool.pdm]`, `[tool.hatch]` and from each
+ * Hatch environment; what is left (scripts, environment scripts, plugins) stays guarded.
  */
-function toolSectionsAt(
-  root: string,
-  rev: string,
-  path: string,
-): string | undefined {
+const PACKAGING_KEYS = new Set([
+  "name",
+  "version",
+  "description",
+  "authors",
+  "maintainers",
+  "license",
+  "license-files",
+  "readme",
+  "homepage",
+  "repository",
+  "documentation",
+  "keywords",
+  "classifiers",
+  "urls",
+  "packages",
+  "include",
+  "exclude",
+  "extras",
+  "source",
+  "package-mode",
+  "requires-poetry",
+  "requires-plugins",
+  "metadata",
+  "build",
+  "publish",
+  "resolution",
+  "distribution",
+  "dependencies",
+  "dev-dependencies",
+  "extra-dependencies",
+  "optional-dependencies",
+  "group",
+]);
+const PACKAGING_TOOLS = ["poetry", "pdm", "hatch"];
+
+/** `table` without its packaging keys, or undefined when it is not a table. */
+function withoutPackaging(table: unknown): Record<string, unknown> | undefined {
+  if (table === null || typeof table !== "object" || Array.isArray(table))
+    return undefined;
+  return Object.fromEntries(
+    Object.entries(table as Record<string, unknown>).filter(
+      ([k]) => !PACKAGING_KEYS.has(k),
+    ),
+  );
+}
+
+/** pyproject.toml's `[tool]` table with the packaging tools' dependency and metadata keys left out. */
+function checkingTools(tool: unknown): Record<string, unknown> {
+  const t =
+    withoutPackaging(tool) === undefined
+      ? {}
+      : { ...(tool as Record<string, unknown>) };
+  for (const name of PACKAGING_TOOLS) {
+    const kept = withoutPackaging(t[name]);
+    if (kept === undefined) continue;
+    if (name === "hatch") {
+      const envs = withoutPackaging(kept.envs);
+      if (envs !== undefined)
+        kept.envs = Object.fromEntries(
+          Object.entries(envs).map(([k, v]) => [k, withoutPackaging(v) ?? v]),
+        );
+    }
+    if (Object.keys(kept).length === 0) delete t[name];
+    else t[name] = kept;
+  }
+  return t;
+}
+
+/**
+ * The tool sections of a Python multi-purpose file at `rev:path`, as comparable text (D19):
+ * the `[tool.*]` tables of pyproject.toml, less the packaging tools' dependency and metadata
+ * keys, and the `[flake8]`, `[tool:pytest]` and `[mypy*]` sections of setup.cfg. A missing
+ * file has none, the way a missing package.json has no scripts, so adding or deleting a
+ * metadata-only file is not a change. A file that no longer parses has lost its tool
+ * sections, so it reads as a change.
+ */
+function toolSectionsAt(root: string, rev: string, path: string): string {
   const r = git(root, ["show", `${rev}:${path}`]);
-  if (r.status !== 0) return undefined;
+  if (r.status !== 0) return canonical({});
   if (basename(path).toLowerCase() === "pyproject.toml") {
     try {
-      return canonical(parseToml(r.out).tool ?? {});
+      return canonical(checkingTools(parseToml(r.out).tool));
     } catch {
       return "(unreadable pyproject.toml)";
     }
@@ -277,6 +350,42 @@ export function checkScriptFiles(
   return [...out];
 }
 
+/** How deep `run <script>` references are followed through package.json scripts. */
+const MAX_SCRIPT_DEPTH = 8;
+
+/**
+ * The check and every package.json script body it reaches: a step that runs `<pm> run <name>`
+ * (bun, npm, pnpm or yarn) brings in that script's body, and so on to a depth limit, each
+ * script once, so scripts that run each other end the search.
+ */
+export function checkScriptBodies(
+  check: string | undefined,
+  scripts: Record<string, unknown>,
+): string[] {
+  if (check === undefined || check.trim() === "") return [];
+  const out = [check];
+  const seen = new Set<string>();
+  let level = [check];
+  for (let depth = 0; depth < MAX_SCRIPT_DEPTH && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const body of level)
+      for (const step of checkSteps(body)) {
+        const words = stepWords(step);
+        const at = words.indexOf("run");
+        if (at < 0) continue;
+        const name = words.slice(at + 1).find((w) => !w.startsWith("-"));
+        const target = name === undefined ? undefined : scripts[name];
+        if (name === undefined || seen.has(name) || typeof target !== "string")
+          continue;
+        seen.add(name);
+        out.push(target);
+        next.push(target);
+      }
+    level = next;
+  }
+  return out;
+}
+
 /** Whether the Task's description (or title) names `path` or its file name. */
 function named(text: string, path: string): boolean {
   const t = text.toLowerCase();
@@ -313,10 +422,20 @@ export function configTampering(
   if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
   const parts = d.out.split("\0").filter((p) => p !== "");
   const guarded = guardedPatterns(root, from);
+  // The check is the charter's `verify.check`, else the package.json `check` script, as
+  // runRepoCheck runs it; the files it runs through package.json scripts are guarded too.
+  const scripts = scriptsAt(root, from, "package.json") ?? {};
+  const check =
+    charterCheck !== undefined && charterCheck.trim() !== ""
+      ? charterCheck
+      : typeof scripts.check === "string"
+        ? scripts.check
+        : undefined;
+  const files = filesAt(root, from);
   const runs = new Set(
-    checkScriptFiles(charterCheck, filesAt(root, from)).map((f) =>
-      f.toLowerCase(),
-    ),
+    checkScriptBodies(check, scripts)
+      .flatMap((body) => checkScriptFiles(body, files))
+      .map((f) => f.toLowerCase()),
   );
   const found: string[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
