@@ -56,10 +56,11 @@ describe("tour form step (t156)", () => {
 });
 
 describe("starting an agent (t156)", () => {
-  it("a new space for a local agent is made on this computer, not the shown space's machine", () => {
-    // only for this fleet's spacedocks: another fleet's agent keeps Herdr's own choice of machine
-    expect(src("lib.js")).toContain(
-      'else run("space.new", { name: project.name, folder, tab: agent.name, argv, task, ...(isLocalFleet(project?.fleet ?? "local") ? { machine: "" } : {}) });',
+  it("no agent is started in a new space on the main checkout: every start goes through fleetctl dispatch", () => {
+    // Review fixes d33728a, tickets 11 and 12: the space made on the spacedock folder is gone; dispatch makes
+    // the agent's terminal in its isolated copy (test/fleet-view-adhoc-start.test.ts drives the start).
+    expect(src("lib.js")).not.toContain(
+      'run("space.new", { name: project.name, folder, tab: agent.name',
     );
   });
 });
