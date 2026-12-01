@@ -1,6 +1,7 @@
 // The two guards `fleetctl ship merge` puts in front of a merge (plan task P8.SS1.SH1.T54):
-// a branch may not quietly change the rules it is checked by (biome.json, tsconfig.json or the
-// package.json scripts) unless its Task names the file, and the merged tree must pass the
+// a branch may not quietly change the rules it is checked by (biome.json, tsconfig.json, the
+// package.json scripts, and each present ecosystem's lint and test configs, decision D19) unless
+// its Task names the file, and the merged tree must pass the
 // repository's check (the charter's `verify.check`, else the package.json `check` script).
 // Workers had reported done after deleting biome.json or setting biome `root: false`; these
 // guards catch both before anything moves.
@@ -10,8 +11,82 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
-/** Files whose change alters how a branch is checked. Matched by name at any depth. */
+/** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
 export const GUARDED_CONFIGS = ["biome.json", "biome.jsonc", "tsconfig.json"];
+
+/** Build and hook files every repository may have that run its check (D19). */
+const ANY_ECOSYSTEM = ["Makefile", "justfile", ".pre-commit-config.yaml"];
+
+/**
+ * The guarded defaults of each ecosystem (D19): an ecosystem's files are guarded when the merge
+ * base holds one of its marker files or one of its guarded files, at any depth. Names match the
+ * file name (not the folder), case aside; `*` stands for any run of characters.
+ * `pyproject.toml` and `setup.cfg` mark Python here but are not guarded whole.
+ */
+export const ECOSYSTEMS: {
+  name: string;
+  markers: string[];
+  guarded: string[];
+}[] = [
+  {
+    name: "JavaScript and TypeScript",
+    markers: ["package.json"],
+    guarded: [
+      "eslint.config.*",
+      ".eslintrc*",
+      "vitest.config.*",
+      "jest.config.*",
+    ],
+  },
+  {
+    name: "Python",
+    markers: ["pyproject.toml", "setup.cfg", "setup.py", "requirements.txt"],
+    guarded: [
+      "ruff.toml",
+      ".ruff.toml",
+      "pytest.ini",
+      "tox.ini",
+      "mypy.ini",
+      ".flake8",
+    ],
+  },
+  {
+    name: "Go",
+    markers: ["go.mod"],
+    guarded: [".golangci.yml", ".golangci.yaml"],
+  },
+  {
+    name: "Rust",
+    markers: ["Cargo.toml"],
+    guarded: ["clippy.toml", "rustfmt.toml", ".rustfmt.toml"],
+  },
+];
+
+/** Whether file name `name` matches pattern `pattern` (`*` is any run of characters), case aside. */
+function nameMatches(name: string, pattern: string): boolean {
+  const re = [...pattern.toLowerCase()]
+    .map((c) => (c === "*" ? ".*" : /[a-z0-9]/.test(c) ? c : `\\${c}`))
+    .join("");
+  return new RegExp(`^${re}$`).test(name.toLowerCase());
+}
+
+/**
+ * The guarded file-name patterns at merge base `rev`: the built-in set, the any-ecosystem
+ * build files, and the defaults of each ecosystem whose files are present at `rev`.
+ */
+function guardedPatterns(root: string, rev: string): string[] {
+  const ls = git(root, ["ls-tree", "-r", "--name-only", "-z", rev]);
+  const names = ls.out
+    .split("\0")
+    .filter((p) => p !== "")
+    .map((p) => basename(p));
+  const present = (pattern: string) =>
+    names.some((n) => nameMatches(n, pattern));
+  const out = [...GUARDED_CONFIGS, ...ANY_ECOSYSTEM];
+  for (const e of ECOSYSTEMS)
+    if ([...e.markers, ...e.guarded].some(present)) out.push(...e.guarded);
+  return out;
+}
 
 function git(
   cwd: string,
@@ -60,6 +135,20 @@ function sameScripts(
   return norm(a) === norm(b);
 }
 
+/**
+ * Whether `path` (repository-relative, `/` separators) matches one of the charter's
+ * `[verify] guarded` entries. An entry without a `/` is a file name or name glob matched at
+ * any depth, as the built-in names are; an entry with a `/` is matched against the whole path.
+ * Case is ignored, as it is for the built-in names.
+ */
+function charterGuarded(path: string, entries: readonly string[]): boolean {
+  const p = path.toLowerCase();
+  return entries.some((e) => {
+    const g = e.toLowerCase();
+    return new Bun.Glob(g).match(g.includes("/") ? p : basename(p));
+  });
+}
+
 /** Whether the Task's description (or title) names `path` or its file name. */
 function named(text: string, path: string): boolean {
   const t = text.toLowerCase();
@@ -70,13 +159,16 @@ function named(text: string, path: string): boolean {
 
 /**
  * The guarded changes `tip` makes since it left `base`, one line each, leaving out those the
- * Task's text names. Empty when the branch leaves the checking rules alone.
+ * Task's text names. Empty when the branch leaves the checking rules alone. `charterList` is
+ * the charter's `[verify] guarded` list, which adds to the built-in guarded files and never
+ * replaces them (D19).
  */
 export function configTampering(
   root: string,
   base: string,
   tip: string,
   taskText: string,
+  charterList: readonly string[] = [],
 ): string[] {
   const mb = git(root, ["merge-base", base, tip]);
   const from = mb.status === 0 ? mb.out.trim() : base;
@@ -90,6 +182,7 @@ export function configTampering(
   ]);
   if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
   const parts = d.out.split("\0").filter((p) => p !== "");
+  const guarded = guardedPatterns(root, from);
   const found: string[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const status = parts[i] as string;
@@ -97,7 +190,10 @@ export function configTampering(
     const name = basename(path).toLowerCase();
     const verb =
       status === "D" ? "deletes" : status === "A" ? "adds" : "changes";
-    if (GUARDED_CONFIGS.includes(name)) {
+    if (
+      guarded.some((g) => nameMatches(name, g)) ||
+      charterGuarded(path, charterList)
+    ) {
       if (!named(taskText, path)) found.push(`${verb} ${path}`);
     } else if (name === "package.json") {
       if (sameScripts(scriptsAt(root, from, path), scriptsAt(root, tip, path)))

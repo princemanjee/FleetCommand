@@ -14,8 +14,8 @@
 // window in a Herdr home of its own against a private core, shows each panel on the first fleet,
 // requires that the window reports no error, and saves one screenshot per panel in the folder.
 // A PASS line names no machine-specific path. Standard library only; paths go through ./paths.ts.
-import { holdForOwner } from "./owner-wait.ts";
-import { processAlive, processEnd } from "./proc.ts";
+import { holdForOwner } from "../src/owner-wait.ts";
+import { processAlive, processEnd } from "../src/proc.ts";
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -31,39 +31,44 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type AlertCommand, handleRecord } from "./alerts.ts";
-import { scratchDir } from "./scratch.ts";
-import { runBoardCommand } from "./board-cli.ts";
-import { commission } from "./commission.ts";
+import { type AlertCommand, handleRecord } from "../src/alerts.ts";
+import { scratchDir } from "../src/scratch.ts";
+import { runBoardCommand } from "../src/board-cli.ts";
+import { commission } from "../src/commission.ts";
 import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
-import { selfCommand } from "./self-command.ts";
+import { selfCommand } from "../src/self-command.ts";
 import {
   defaultFleetSettings,
   listSpacedocks,
   readFleetSettings,
   writeFleetSettings,
-} from "./fleet-home.ts";
-import { extractFleetFlag, runInFleet } from "./fleets.ts";
-import type { HcSession } from "./herdr/transport.ts";
-import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
-import { type AgentEnv, localEndpoint, runMigrate } from "./migrate.ts";
-import type { MemoryAgentEnv } from "./migrate-memory.ts";
-import { findHerdrApp, runInstallCommand } from "./install.ts";
-import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
-import { addItem, type Plan, readPlan } from "./plan-store.ts";
-import { main } from "./cli.ts";
-import { verifyItem } from "./pr-verify.ts";
-import { hardenDataFolder } from "./route-access.ts";
-import { type SecretBackend, storeSecret } from "./secret-store.ts";
-import { launchShip } from "./ship.ts";
-import { runSpendCommand } from "./spend.ts";
-import { buildSpendPanel, type SpendPanel } from "./spend-panel.ts";
-import { gatherLocalFleet, runTopologyCommand } from "./topology.ts";
-import type { TopologyFleet } from "./topology.ts";
+} from "../src/fleet-home.ts";
+import { extractFleetFlag, runInFleet } from "../src/fleets.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { type AgentEnv, localEndpoint, runMigrate } from "../src/migrate.ts";
+import type { MemoryAgentEnv } from "../src/migrate-memory.ts";
+import { findHerdrApp, runInstallCommand } from "../src/install.ts";
+import {
+  fsIsFile,
+  joinPath,
+  type Platform,
+  resolveProgram,
+} from "../src/paths.ts";
+import { addItem, type Plan, readPlan } from "../src/plan-store.ts";
+import { main } from "../src/cli.ts";
+import { verifyItem } from "../src/pr-verify.ts";
+import { hardenDataFolder } from "../src/route-access.ts";
+import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import { launchShip } from "../src/ship.ts";
+import { runSpendCommand } from "../src/spend.ts";
+import { buildSpendPanel, type SpendPanel } from "../src/spend-panel.ts";
+import { gatherLocalFleet, runTopologyCommand } from "../src/topology.ts";
+import type { TopologyFleet } from "../src/topology.ts";
 import { gateSlack } from "./dev-gate2.ts";
-import type { Exec } from "./verify-sectors.ts";
-import { getVersion } from "./version.ts";
-import { runWatcher } from "./watcher.ts";
+import type { Exec } from "../src/verify-sectors.ts";
+import { getVersion } from "../src/version.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 export const GATE5_USAGE = "Usage: fleetctl dev gate 5 [--shot <folder>]";
 
@@ -138,7 +143,7 @@ export async function shootGate5Window(o: {
       err: (l) => lines.push(l),
       herdrHome: appHome,
       env,
-      srcDir: import.meta.dir,
+      srcDir: resolvePath(import.meta.dir, "..", "src"),
       execPath: process.execPath,
       ask: () => false,
     });

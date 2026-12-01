@@ -7,8 +7,8 @@
 // own that. Standard library only.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { findShipClass, type TranscriptLocation } from "./adapters.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import { findShipClass, type TranscriptLocation } from "../src/adapters.ts";
+import { joinPath, type Platform } from "../src/paths.ts";
 
 export const ZERO_TOKEN_USAGE =
   "Usage: fleetctl dev zero-token [--class <ship class>] [--window <seconds>] [--cwd <path>] [--home <path>]";

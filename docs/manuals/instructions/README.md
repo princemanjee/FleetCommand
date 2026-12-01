@@ -343,7 +343,7 @@ Safety rules protect repositories, git history, secrets, and budgets. No agent m
 - **Never touch another agent's Berth.** Every Commander is isolated to its own copy.
 - **Run the repo check before reporting done.** For FleetCommand, run `bun run check` (lint, format check, typecheck, tests, and `fleetctl --version`) and run the Task's try-it steps before running `fleetctl report done`.
 - **Discoveries stay out of scope.** An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.
-- **Never change the checking rules.** Do not add, delete or change `biome.json`, `biome.jsonc`, `tsconfig.json` or the `scripts` of a `package.json` unless the Task names that file. The merge guard refuses such a branch.
+- **Never change the checking rules.** Do not add, delete or change a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) or the `scripts` of a `package.json` unless the Task names that file. The merge guard refuses such a branch.
 
 ### Secrets and Public-History Cleanliness
 
@@ -381,7 +381,7 @@ Because FleetCommand will become a public repository (decision D6), every commit
 
 `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, when:
 
-1. the branch changes a checking-rules file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts) its Task does not name; or
+1. the branch changes a checking-rules file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts, `Makefile`, `justfile`, `.pre-commit-config.yaml`, or a present ecosystem's lint or test config) its Task does not name; or
 2. the repository's check (`[verify] check`, else the `check` script) fails on the merged tree, run in `<repo>/.fleet/merge-check/<task>`.
 
 Only the owner's explicit word skips it: `--skip-check "<the owner's words>"`. The words are kept on the merge record.
