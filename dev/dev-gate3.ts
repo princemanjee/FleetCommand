@@ -42,11 +42,11 @@ import {
   type Platform,
   resolveProgram,
   toForwardSlashes,
-} from "./paths.ts";
+} from "../src/paths.ts";
 import { firstLine } from "./dev-gate.ts";
-import { isDescendant, sampleParents } from "./process-tree.ts";
-import { selfCommand } from "./self-command.ts";
-import { scratchDir } from "./scratch.ts";
+import { isDescendant, sampleParents } from "../src/process-tree.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { scratchDir } from "../src/scratch.ts";
 
 export const GATE3_USAGE = "Usage: fleetctl dev gate 3 [--mod <folder>]";
 
