@@ -83,6 +83,8 @@ else
   rm -rf "$rel"; mkdir -p "$rel" "$HOME/.local/bin"
   tar -xzf "$tmp/$archive" -C "$rel"
   rm -rf "$tmp"
+  # An archive packed on Windows may lose the executable bit; set it before running the binary.
+  chmod +x "$rel/fleetctl-macos-arm64"
   "$rel/fleetctl-macos-arm64" upgrade --to "$HOME/.local/bin/fleetctl"
 fi
 fleetctl --version

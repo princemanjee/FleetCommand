@@ -28,6 +28,13 @@ test("the Mac installer downloads the published macOS archive and its checksums"
   expect(mac).toContain("shasum -a 256 -c");
 });
 
+test("the Mac installer makes the unpacked binary executable before it runs it", () => {
+  const binary = '"$rel/fleetctl-macos-arm64"';
+  const chmod = mac.indexOf(`chmod +x ${binary}`);
+  expect(chmod).toBeGreaterThan(-1);
+  expect(chmod).toBeLessThan(mac.indexOf(`${binary} upgrade`));
+});
+
 test("the Windows installer downloads the published Windows archive and its checksums", () => {
   expect(win).toContain(published("bun-windows"));
   expect(win).toContain(checksums);
