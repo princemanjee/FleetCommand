@@ -14,7 +14,7 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskKey,
+  say as sayTo, taskCopies,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
@@ -91,13 +91,12 @@ export async function loadMailbox() {
   const doneSet = new Set(done);
   const snooze = live(snoozeAll);
   const items = [];
-  const seenTasks = new Set(); // plan task 159: a task of one project held by clones on several machines is one item
   const projs = [];
   for (const p0 of projects) {
     const slug = p0.slug;
     const full = await loadProject(slug);
     const events = await loadEvents(slug);
-    const proj = { ...p0, tasks: full?.tasks ?? [] };
+    const proj = { ...p0, tasks: full?.tasks ?? [], planAt: full?.planAt ?? null };
     projs.push(proj);
     events.forEach((e, i) => {
       // Daily report: a direct message from "herdr" in thread daily-<date> (written by the report agent).
@@ -119,15 +118,17 @@ export async function loadMailbox() {
       const answered = answeredLater(events, i);
       items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: asksSomething(e) ? "ask" : "msg", from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answered });
     });
-    for (const x of proj.tasks) {
-      if (x.status !== "blocked" && x.status !== "review") continue;
-      if (isPlanet(x)) continue; // a Planet is not a task: its blocked Task is the item (plan task 156)
-      if (seenTasks.has(taskKey(proj, x))) continue;
-      seenTasks.add(taskKey(proj, x));
-      const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;
-      items.push({ id: `${slug}:task:${x.id}:${x.status}`, slug, proj, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
-        text: `#${x.id} ${x.title}${x.status === "blocked" && x.blocked_reason ? " — " + x.blocked_reason : ""}`, ts: last, auto: false });
-    }
+  }
+  // Plan task 159: a task of one project held by clones on several machines is one item. Bug B19: the copy that
+  // counts is the same on every machine (lib.taskCopies), not the first one this machine lists; a task blocked in
+  // the Mac's older copy and done in the PC's was an item on both machines while the PC's tiles counted it done.
+  for (const { x, p: proj } of taskCopies(projs).values()) {
+    if (x.status !== "blocked" && x.status !== "review") continue;
+    if (isPlanet(x)) continue; // a Planet is not a task: its blocked Task is the item (plan task 156)
+    const slug = proj.slug;
+    const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;
+    items.push({ id: `${slug}:task:${x.id}:${x.status}`, slug, proj, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
+      text: `#${x.id} ${x.title}${x.status === "blocked" && x.blocked_reason ? " — " + x.blocked_reason : ""}`, ts: last, auto: false });
   }
   if (demo()) items.push(...demoExtras(projs));
   items.sort(compareMailboxItems);

@@ -10,7 +10,7 @@ import { T } from "./tokens.js";
 import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
-import { selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
+import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
@@ -19,6 +19,18 @@ const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: fa
 // panel and kept 10 minutes: fleetctl keeps its MemPalace read for days, so this never searches MemPalace.
 const H = (globalThis.__fvSpendHist ??= { hist: null, err: null, at: 0, loading: false, sel: null });
 export const HISTORY_TTL = 600000;
+// Bug B19: the money of the whole fleet, whatever the fleet selector says. The selector's choice is saved on each
+// machine (shared "mp.fleet"), and the Dashboard, the status line, a spacedock's Overview and the Machines page
+// have no selector of their own, yet their money followed it: the PC, left on "This fleet" on some other page,
+// showed ~$994 this week and ~$4,922 since 2023 while the Mac, on "All fleets", showed ~$1,124 and ~$8,703. Those
+// pages now read every fleet that can be reached. The Spend page, which has the selector on it, still follows it.
+// With the selector on "All fleets" the two reads are one (S and H); else the whole fleet has a read of its own.
+const SA = (globalThis.__fvSpendAll ??= { panel: null, err: null, at: 0, loading: false, sel: null, logs: null, logsWeek: null, logsMonth: null, outside: null, outsideWeek: null, outsideMonth: null });
+const HA = (globalThis.__fvSpendHistAll ??= { hist: null, err: null, at: 0, loading: false, sel: null });
+export const wholeSpend = () => (selectedFleet() === ALL ? S : SA);
+export const wholeHistory = () => (selectedFleet() === ALL ? H : HA);
+// The fleets a read is for: the whole fleet for SA and HA, the selector's choice for S and H.
+const wantOf = (st) => (st === SA || st === HA ? ALL : selectedFleet());
 
 export const usd = (n) => `$${(Number(n) || 0).toFixed(n >= 100 ? 0 : n >= 1 ? 2 : 4)}`;
 // Share of a shield used, 0..100 (a Ship with no shield has none to use).
@@ -130,9 +142,9 @@ function logCard(t, r) {
       .child(div().text_size(T.text.sm).text_color(t.dim).child(logSpendNote(r))));
 }
 
-function refresh(cx) {
+function refresh(cx, S) {
   S.loading = Date.now();
-  const sel = selectedFleet();
+  const sel = wantOf(S);
   cx.spawn(async (cx) => {
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
     const choices = await loadFleetChoices();
@@ -147,7 +159,7 @@ function refresh(cx) {
     }));
     S.loading = 0;
     S.at = Date.now();
-    if (sel !== selectedFleet()) { S.at = 0; cx.notify(); return; }
+    if (sel !== wantOf(S)) { S.at = 0; cx.notify(); return; }
     S.sel = sel;
     S.fleets = names; // the fleets this read covered (P8.SS1.SH1.T48: the Since tile checks its history read the same)
     const ok = got.filter((g) => g.ok);
@@ -260,8 +272,10 @@ export const OUTSIDE_EVERY = 5 * 60000;
 export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - Number(st.loading) < READ_STALE;
 // Reads the panel when it is older than 30 s or the fleet selector changed; the Spend page and the
 // Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
-export function ensureSpend(cx) {
-  if (!readBusy(S) && (Date.now() - S.at > 30000 || S.sel !== selectedFleet())) refresh(cx);
+// `whole`: the whole fleet's money, whatever the selector says (bug B19; every page but the Spend page).
+export function ensureSpend(cx, whole = false) {
+  const st = whole ? wholeSpend() : S;
+  if (!readBusy(st) && (Date.now() - st.at > 30000 || st.sel !== wantOf(st))) refresh(cx, st);
 }
 // The Dashboard tile: the same number the Spend page shows. Through StarFleet Command when it can be read,
 // else the session-log estimate, else why there is none. { value, sub, tone: "ok" | "dim" | "bad" | "wait" }.
@@ -359,9 +373,9 @@ export function mergeHistories(got) {
     notes: list.map((g) => g.json.palace_note).filter(Boolean),
   };
 }
-function refreshHistory(cx) {
+function refreshHistory(cx, H) {
   H.loading = Date.now();
-  const sel = selectedFleet();
+  const sel = wantOf(H);
   cx.spawn(async (cx) => {
     const names = targetFleets(sel, await loadFleetChoices());
     // Reading MemPalace the first time (or after a week) takes a while; after that fleetctl answers from its keep.
@@ -371,7 +385,7 @@ function refreshHistory(cx) {
     }));
     H.loading = 0;
     H.at = Date.now();
-    if (sel !== selectedFleet()) { H.at = 0; cx.notify(); return; }
+    if (sel !== wantOf(H)) { H.at = 0; cx.notify(); return; }
     H.sel = sel;
     H.fleets = names;
     H.hist = mergeHistories(got);
@@ -381,10 +395,11 @@ function refreshHistory(cx) {
     cx.notify();
   });
 }
-export function ensureHistory(cx) {
+export function ensureHistory(cx, whole = false) {
+  const h = whole ? wholeHistory() : H, st = whole ? wholeSpend() : S;
   // Read again at once when the month counted a fleet this history did not read (P8.SS1.SH1.T48).
-  const behind = H.fleets && S.fleets && S.sel === H.sel && S.fleets.some((f) => !H.fleets.includes(f));
-  if (!readBusy(H) && (Date.now() - H.at > HISTORY_TTL || H.sel !== selectedFleet() || (behind && Date.now() - H.at > 30000))) refreshHistory(cx);
+  const behind = h.fleets && st.fleets && st.sel === h.sel && st.fleets.some((f) => !h.fleets.includes(f));
+  if (!readBusy(h) && (Date.now() - h.at > HISTORY_TTL || h.sel !== wantOf(h) || (behind && Date.now() - h.at > 30000))) refreshHistory(cx, h);
 }
 // Since the first record (P8.SS1.SH1.T47): always an estimate, and it says from when, so it never passes for an
 // all-time figure. { label, value, sub, tone }.
@@ -415,7 +430,8 @@ export function spendSince(h = H, st = S) {
 // "SEP 2023": the start of the long-range total in the status line.
 const sinceShort = (d) => { const s = fmtDay(d).split(" "); return s.length === 3 ? `${s[1].toUpperCase()} ${s[2]}` : ""; };
 // One line for a narrow bar (the LCARS frame's status line, seen from every space, the First Mate's HQ included).
-export function moneyLine(st = S, h = H) {
+// The whole fleet's money, whatever the selector says (bug B19).
+export function moneyLine(st = wholeSpend(), h = wholeHistory()) {
   const d = spendTile(st), w = spendWeek(st), m = spendMonth(st), x = spendSince(h, st);
   return `${d.value} TODAY · ${w.value} THIS WEEK · ${m.value} THIS MONTH`
     + (h.hist?.since && !h.err && !historyMissing(h, st).length ? ` · ${x.value} SINCE ${sinceShort(h.hist.since)}` : "")
@@ -423,10 +439,13 @@ export function moneyLine(st = S, h = H) {
 }
 // Money spent in dollars, large and plain: today and this week, the Spend page's read (P8.SS1.SH1.T42). Shown on
 // the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
-export function moneyStrip(t, id, cx) {
-  ensureSpend(cx);
-  ensureHistory(cx);
-  const since = spendSince();
+// `whole` (the default): the whole fleet's money, whatever the selector says (bug B19). The Spend page passes
+// false: it has the selector on it, and its strip follows the choice made there.
+export function moneyStrip(t, id, cx, { whole = true } = {}) {
+  ensureSpend(cx, whole);
+  ensureHistory(cx, whole);
+  const st = whole ? wholeSpend() : S, h = whole ? wholeHistory() : H;
+  const since = spendSince(h, st);
   const cell = (cid, label, x) => v_flex().id(cid).flex_1().min_w(0).px(T.pad.card).py(T.sp.lg).gap(T.sp.xs)
     .child(div().text_size(T.text.sm).font_medium().text_color(t.muted).child(label))
     .child(div().text_size(T.text.display).line_height(`${T.lh.display}px`).font_semibold()
@@ -435,9 +454,9 @@ export function moneyStrip(t, id, cx) {
   return h_flex().id(id).w_full().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).overflow_hidden()
     .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open the Spend page")
     .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); })
-    .child(cell(`${id}-today`, "Spent today", spendTile()))
-    .child(cell(`${id}-week`, "Spent this week", spendWeek()).border_l_1().border_color(t.border))
-    .child(cell(`${id}-month`, "Spent this month", spendMonth()).border_l_1().border_color(t.border))
+    .child(cell(`${id}-today`, "Spent today", spendTile(st)))
+    .child(cell(`${id}-week`, "Spent this week", spendWeek(st)).border_l_1().border_color(t.border))
+    .child(cell(`${id}-month`, "Spent this month", spendMonth(st)).border_l_1().border_color(t.border))
     .child(cell(`${id}-since`, since.label, since).border_l_1().border_color(t.border));
 }
 
@@ -470,7 +489,7 @@ export function spendView(ws, t, cx) {
   if (!p) {
     const L = S.logs;
     return v_flex().gap(12).child(bar)
-      .child(moneyStrip(t, "mp-sp-money", cx))
+      .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
       .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
       .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(usageCard(t, L.agents)))
       .child(historyCard(t));
@@ -481,7 +500,7 @@ export function spendView(ws, t, cx) {
   const groups = p.by[S.by] ?? [];
   return v_flex().gap(12)
     .child(bar)
-    .child(moneyStrip(t, "mp-sp-money", cx))
+    .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
     .when(Boolean(S.err), (e) => e.child(spendBanner(t, S.err)))
     .when(Boolean(S.err && S.logs && S.logs.tokens), (e) => e.child(logCard(t, S.logs)))
     .child(card(t, "mp-sp-total").child(cardHeader(t, "Spend today", null, `${p.day} · through StarFleet Command`))
