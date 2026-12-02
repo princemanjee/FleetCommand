@@ -449,7 +449,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | The message names | Meaning | What to do |
 | --- | --- | --- |
 | A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `pyproject.toml` or `setup.cfg` (tool sections), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
-| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. |
+| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed, hit a `package.json` script cycle, or timed out (exit 124) on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
 The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.
