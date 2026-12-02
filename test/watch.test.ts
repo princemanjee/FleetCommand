@@ -140,7 +140,9 @@ describe("fleetctl watch", () => {
     expect(fleetctl("watch", "stop").status).toBe(0);
     expect(processAlive(thirdPid)).toBe(false);
     forgetBackground(thirdPid);
-  });
+    // Legitimately slow: eleven real fleetctl processes (each 0.2 to 1 s on Windows, where
+    // every pid check starts a process too) and 2.5 s of deliberate settling. About 7 s.
+  }, 30_000);
 
   test("stop ends the detached process, not just the lock", async () => {
     // Its own fleet home, so this start and stop touch no lock of the file's watcher.
@@ -162,6 +164,8 @@ describe("fleetctl watch", () => {
   });
 
   test("a spacedock registered later is followed too", async () => {
+    // A watcher an earlier failed test left holding the lock would keep this one's child out.
+    await stopWatcher(fleetHome);
     const before = handledIds().length;
     const child = spawn(
       selfCommand()[0] as string,
