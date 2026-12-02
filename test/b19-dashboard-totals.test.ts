@@ -34,7 +34,6 @@ import {
   type ExecResult,
   resetSharedStore,
   setExecHandler,
-  sharedStore,
 } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
@@ -263,12 +262,13 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
     forget(fleetsel);
   });
 
-  // The machine `viewer`, with the fleet selector's choice as that machine had it saved on 2 Dec 2026:
-  // "This fleet" on the PC, none on the Mac (which is "All fleets").
+  // The machine `viewer`, with the fleet selector's choice as that machine had it on 2 Dec 2026: "This fleet" on
+  // the PC, none on the Mac (which is "All fleets"). Since bug B27 a one-fleet choice lasts one session, so the PC's
+  // is chosen in this session here.
   const become = (viewer: Side, calls: string[] = []) => {
     resetSharedStore();
-    if (viewer === "pc") sharedStore.set("mp.fleet", "local");
     forget(fleetsel);
+    if (viewer === "pc") fleetsel.setSelectedFleet("local");
     setExecHandler(fleetOf(viewer, day, calls));
   };
   const moneyOf = async (viewer: Side) => {

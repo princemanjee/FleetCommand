@@ -317,6 +317,10 @@ export function resetWindowState(): void {
 
 export function resetSharedStore(): void {
   sharedStore.clear();
+  // A new app session too: the fleet choice made in this session (bug B27, lib.js sessionFleet) is forgotten.
+  const fs = (globalThis as { __fvFleetSession?: { chosen: string | null } })
+    .__fvFleetSession;
+  if (fs) fs.chosen = null;
 }
 
 // Opt-in element recording (P9.SS2.SH3.T3): while on, every element the mod builds keeps the

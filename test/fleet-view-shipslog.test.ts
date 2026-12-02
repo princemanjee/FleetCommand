@@ -824,7 +824,7 @@ describe("fleet-view: Ship's Log shows the whole fleet and names every scope hon
     expect(rendered).toBeTruthy();
 
     // Switching to "local" clears the unreachable remote fleet warning immediately on render.
-    sharedStore.set("mp.fleet", "local");
+    lib.chooseFleet("local"); // chosen in this session (bug B27)
     m.shipslogView({}, t, cx);
     expect(st.partial).toBe(false);
     expect(st.errors).toEqual([]);
