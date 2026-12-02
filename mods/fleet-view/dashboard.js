@@ -94,13 +94,14 @@ export const usageReadDue = (u, sel, now = Date.now()) =>
   !(u.busy && now - Number(u.busy) < USAGE_STALE) && !(u.sel === sel && now - u.at < USAGE_EVERY);
 // Bug B19: every reachable fleet, whatever the fleet selector says. The Dashboard has no selector, and the choice
 // saved on each machine made Tokens today the PC's alone on the PC and both machines' on the Mac.
+export const usageFleets = (choices) => targetFleets(ALL, choices);
 function refreshUsage(cx) {
   const sel = ALL;
   if (demo() || !usageReadDue(U, sel)) return;
   U.busy = Date.now();
   cx.spawn(async (cx) => {
     try {
-      const names = targetFleets(sel, await loadFleetChoices());
+      const names = usageFleets(await loadFleetChoices());
       const got = await Promise.all(names.map(async (fleet) => {
         const r = await hp(["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
         return r.ok && r.json ? r.json : null;
