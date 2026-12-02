@@ -153,17 +153,23 @@ xattr -d com.apple.quarantine ~/.local/bin/fleetctl
 
 Because the signature is ad hoc, the keychain may ask for your password after each release upgrade; answer **Always Allow**. A clone (below) signs `fleetctl` on your Mac so the answer lasts.
 
-On Windows, in PowerShell opened with **Run as administrator** (so it can switch on the SSH server):
+On Windows, in PowerShell (use **Run as administrator** if you also want it to switch on the SSH server; pass `--dry-run` to preview every step without changing anything):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Download
 ```
 
-It installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl` and adds that folder to your path.
+If security software blocks `irm | iex`, run the Command Prompt fallback instead:
+
+```cmd
+scripts\install.cmd --download
+```
+
+`install.ps1` installs Herdr's app and core via Herdr's official installers, missing base tools, `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl` (added to your path) with FleetView, and the agent programs (`claude`, `codex`, `opencode`, `agy`), ending with a sign-in checklist without signing in or storing keys. `scripts\new-machine.ps1` forwards to `scripts\install.ps1`.
 
 ### Clone (for contributors)
 
-To change FleetCommand itself, clone and build it with Bun instead: `zsh new-machine.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `new-machine.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The script installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option a script keeps a clone it finds; otherwise the Mac script downloads the release when one is published and clones when none is, and the Windows script asks, with download as the default.
+To change FleetCommand itself, clone and build it with Bun instead: `sh scripts/install.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `scripts\install.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The installer installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option an installer keeps a clone it finds, downloads the latest published release when one exists, and clones and builds when none is.
 
 ### Check it
 
