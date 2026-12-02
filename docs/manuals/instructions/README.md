@@ -388,7 +388,7 @@ Only the owner's explicit word skips it: `--skip-check "<the owner's words>"`. T
 
 ### On a Mac
 
-- **Secret store:** macOS Keychain (service `fleetctl`). Never store raw tokens in `~/.zshrc` or repo files.
+- **Secret store:** FleetCommand's own keychain file, `~/Library/Application Support/FleetCommand/secrets.keychain-db` (service `fleetctl`), which works from FleetView and over SSH. Never store raw tokens in `~/.zshrc` or repo files.
 - **Repos folder:** `~/Documents/GitHub/` (fleet home at `~/Documents/GitHub/FleetCommand/.fleet/home`).
 - **Pre-commit check:** Run `bun run check:secrets` and `bun run check` in `zsh`.
 

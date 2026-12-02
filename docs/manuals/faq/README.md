@@ -328,7 +328,7 @@ Run `fleetctl sync` from the repository, with `main` checked out and nothing unc
 
 ### Where are secrets stored?
 
-In the system's own secret store: Windows Credential Manager on a PC, the Keychain on a Mac. The fleet home keeps only each secret's name and who it is shared with, never the value.
+In the system's own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand's own keychain file (`~/Library/Application Support/FleetCommand/secrets.keychain-db`), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. The fleet home keeps only each secret's name and who it is shared with, never the value.
 
 ```sh
 fleetctl secret set github-token -

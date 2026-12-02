@@ -16,9 +16,10 @@ import {
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
-import { HcError, type HcClient } from "./herdr/client.ts";
+import { HcError, type HcClient, HcRpcError } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { type FoundProgram, findProgram } from "./program-path.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 import type { Terminal } from "./herdr/types.ts";
 
@@ -117,7 +118,10 @@ export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
   name: string;
   description: string;
-  /** The program, found through PATH by the core. */
+  /**
+   * The program, found through PATH by the core; when the core cannot start it there (its
+   * PATH is the system's), launchAgent finds it itself (src/program-path.ts, bug B21).
+   */
   program: string;
   /** Arguments that always go first. */
   args: string[];
@@ -639,6 +643,12 @@ export interface LaunchDeps {
   caEnv?: Record<string, string>;
   /** Windows Berth sandbox: how the launch file is written and programs are found. */
   sandboxLaunch?: WindowsLaunchDeps;
+  /**
+   * Finds a program the core could not start, on this PATH, the login shell's PATH and the
+   * install folders (bug B21). Default: findProgram. Also backs the `requireProgram` check
+   * when no `which` is given.
+   */
+  findProgram?: (program: string) => FoundProgram;
 }
 
 export interface Launched {
@@ -728,9 +738,19 @@ export async function launchAgent(
   const ops = createTerminalOps(client);
   if (cls.wrapBrief !== undefined && opts.message !== undefined)
     opts = { ...opts, message: cls.wrapBrief(opts.message) };
+  const find =
+    deps.findProgram ??
+    ((p: string) =>
+      findProgram(p, { platform: deps.platform ?? process.platform }));
   if (cls.requireProgram) {
     const program = opts.program ?? cls.program;
-    if ((deps.which ?? ((p) => Bun.which(p)))(program) === null)
+    // A shell reached over ssh may not have ~/.local/bin on its PATH: without a `which`
+    // given, the login shell's PATH and the install folders are searched too (bug B21).
+    const there =
+      deps.which !== undefined
+        ? deps.which(program) !== null
+        : Bun.which(program) !== null || find(program).path !== null;
+    if (!there)
       throw new AdapterError(
         "blocked",
         `the ${program} program was not found on PATH, so ${cls.name} cannot start; install it and sign in (no other class was tried)`,
@@ -777,15 +797,17 @@ export async function launchAgent(
       },
       deps.sandboxLaunch ?? {},
     );
-  const run = await ops.run(argv, {
+  const runEnv =
+    cls.env === undefined &&
+    opts.env === undefined &&
+    Object.keys(caEnv).length === 0
+      ? undefined
+      : { ...caEnv, ...cls.env, ...opts.env };
+  const runParams = (env: Record<string, string> | undefined) => ({
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
     // Every harness trusts the fleet's CA for StarFleet Command's https (task P8.SS1.SH1.T80).
-    ...(cls.env === undefined &&
-    opts.env === undefined &&
-    Object.keys(caEnv).length === 0
-      ? {}
-      : { env: { ...caEnv, ...cls.env, ...opts.env } }),
+    ...(env === undefined ? {} : { env }),
     labels: {
       ...opts.labels,
       [CLASS_LABEL]: cls.name,
@@ -796,6 +818,28 @@ export async function launchAgent(
       : { parent: opts.parent }),
     no_notify: true,
   });
+  let run: Awaited<ReturnType<typeof ops.run>>;
+  try {
+    run = await ops.run(argv, runParams(runEnv));
+  } catch (e) {
+    // The core could not start the program by name (bug B21: a Mac core started by launchd
+    // has only the system's PATH). Find it here, then start it by its full path with the
+    // PATH it was found on, so the harness finds fleetctl, bun and git as well.
+    const name = argv[0] as string;
+    if (
+      !(e instanceof HcRpcError && e.kind === "spawn_failed") ||
+      /[\\/]/.test(name)
+    )
+      throw e;
+    const found = find(name);
+    if (found.path === null)
+      throw new AdapterError(
+        "blocked",
+        `the ${name} program was not found, so ${cls.name} cannot start: the core could not start it by name, and it is not in ${found.searched.join(", ")}; install it and sign in (no other class was tried)`,
+      );
+    const full = [found.path, ...argv.slice(1)];
+    run = await ops.run(full, runParams({ ...runEnv, PATH: found.pathEnv }));
+  }
   const address = run.address;
   const deadline = now() + (opts.readyTimeoutMs ?? 60_000);
   const pollMs = opts.pollMs ?? 500;
