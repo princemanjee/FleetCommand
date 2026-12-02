@@ -338,7 +338,7 @@ fleetctl --version
 <h3 id="what-is-fleetctlexeold"><a href="#what-is-fleetctlexeold">What is fleetctl.exe.old?</a></h3>
 <p>The previous <code>fleetctl.exe</code>. Windows lets you rename a running program but not overwrite it, so the upgrade renames the old one to <code>fleetctl.exe.old</code> and puts the new one beside it. Delete it once nothing is using it.</p>
 <h3 id="how-do-i-let-the-mac-reach-my-pc"><a href="#how-do-i-let-the-mac-reach-my-pc">How do I let the Mac reach my PC?</a></h3>
-<p>Run <code>scripts/new-machine.ps1</code> as administrator. It installs and starts the OpenSSH server (<code>sshd</code>) and prints the <code>hc machine add</code> line to run on the Mac. If you sign in to the PC as an administrator, Windows reads SSH keys from <code>C:\ProgramData\ssh\administrators_authorized_keys</code>, not from your own folder. Put the Mac's public key there.</p>
+<p>Run <code>scripts/install.ps1</code> (or <code>scripts/new-machine.ps1</code>, which forwards to it) as administrator. It installs and starts the OpenSSH server (<code>sshd</code>). If you sign in to the PC as an administrator, Windows reads SSH keys from <code>C:\ProgramData\ssh\administrators_authorized_keys</code>, not from your own folder. Put the Mac's public key there.</p>
 <h3 id="ssh-to-the-mac-fails-with-exit-code-255-what-now"><a href="#ssh-to-the-mac-fails-with-exit-code-255-what-now">ssh to the Mac fails with exit code 255. What now?</a></h3>
 <p>The Mac's <code>.local</code> name often does not resolve from Windows. Use the host in your ssh config, which points at the Mac's LAN address, and check it:</p>
 <pre><code class="language-powershell">ssh macstudios-mac-studio &quot;echo ok&quot;
