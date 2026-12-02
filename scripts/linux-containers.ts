@@ -7,6 +7,12 @@
 //   bun run linux:containers -- --check      only check the running containers over SSH
 //   bun run linux:containers -- --dry-run    print every step and change nothing
 //   bun run linux:containers -- --only arch  limit any of the above to one container (repeatable)
+//   bun run linux:containers -- --no-join    build and check, but do not join them to the fleet
+//
+// Each passing container then joins this Mac's fleet as a Sector (Issue 08): its SSH host key (kept
+// under .fleet/linux/) goes into ~/.ssh/known_hosts, `hc machine add fleet@127.0.0.1:<port> --name
+// fc-<name>` adds it to this Mac's herdr-core, and `fleetctl sector ls --json` must show it
+// connected. Running it again adds nothing twice.
 //
 // Docker work runs on the Mac only (the owner's rule: Docker on the PC caused the 2026-11-29
 // kernel handle leak), so the script refuses to run anywhere but macOS. Nothing secret goes into
@@ -14,6 +20,7 @@
 // host key made here and kept under .fleet/linux/ so it survives rebuilds.
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -57,14 +64,22 @@ export type Options = {
   dryRun: boolean;
   checkOnly: boolean;
   only: string[];
+  /** Join each passing container to this Mac's fleet as a Sector (default on; --no-join). */
+  join: boolean;
 };
 
 export function parseArgs(argv: string[]): Options {
-  const o: Options = { dryRun: false, checkOnly: false, only: [] };
+  const o: Options = {
+    dryRun: false,
+    checkOnly: false,
+    only: [],
+    join: true,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") o.dryRun = true;
     else if (a === "--check") o.checkOnly = true;
+    else if (a === "--no-join") o.join = false;
     else if (a === "--only") {
       const name = argv[++i];
       if (!name || !CONTAINERS.some((c) => c.name === name))
@@ -119,7 +134,7 @@ export function collectPublicKeys(home: string): string[] {
 /** The command that runs on each container over SSH; its output is one `key=value` per line. */
 export const PROBE =
   'echo "arch=$(uname -m)"; echo "git=$(git --version)"; echo "bun=$(bun --version)"; ' +
-  'echo "repo=$(git -C ~/FleetCommand rev-parse --short HEAD)"';
+  'echo "repo=$(git -C ~/FleetCommand rev-parse --short HEAD)"; echo "hc=$(hc --version)"';
 
 export function parseProbe(stdout: string): Record<string, string> {
   const r: Record<string, string> = {};
@@ -141,6 +156,7 @@ export function probeProblems(
   if (!p.git?.startsWith("git version")) out.push("no git");
   if (!/^\d+\.\d+\.\d+/.test(p.bun ?? "")) out.push("no bun");
   if (!/^[0-9a-f]{7,}$/.test(p.repo ?? "")) out.push("no repository clone");
+  if (!/^hc \d+\.\d+\.\d+/.test(p.hc ?? "")) out.push("no herdr-core");
   return out;
 }
 
@@ -260,6 +276,7 @@ export function runLinuxContainers(o: Options, d: Deps): number {
   }
 
   let failed = 0;
+  const passed: Container[] = [];
   for (const c of chosen) {
     const args = sshArgs(c);
     if (o.dryRun) {
@@ -278,16 +295,21 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       d.sleep(5000);
     }
     const name = `fc-${c.name}`.padEnd(15);
-    if (problems.length === 0)
+    if (problems.length === 0) {
+      passed.push(c);
       d.out(
-        `${name} pass  ${c.distro}, ${probe.arch}, port ${c.port}, ${probe.git}, bun ${probe.bun}, repo ${probe.repo}`,
+        `${name} pass  ${c.distro}, ${probe.arch}, port ${c.port}, ${probe.git}, bun ${probe.bun}, repo ${probe.repo}, ${probe.hc}`,
       );
-    else {
+    } else {
       failed++;
       d.out(
         `${name} FAIL  ${c.distro}, port ${c.port}: ${problems.join("; ")}`,
       );
     }
+  }
+  if (o.join) {
+    const notJoined = joinSectors(o.dryRun ? chosen : passed, o, d, state);
+    failed += notJoined.length;
   }
   if (o.dryRun) d.out("dry run: nothing was changed");
   else
@@ -297,6 +319,164 @@ export function runLinuxContainers(o: Options, d: Deps): number {
         : `linux:containers: all ${chosen.length} pass`,
     );
   return failed ? 1 : 0;
+}
+
+/** The Sector name a container joins the fleet under: its container name. */
+export function sectorName(c: Container): string {
+  return `fc-${c.name}`;
+}
+
+/** How this Mac's herdr-core reaches a container over SSH. */
+export function sectorTarget(c: Container): string {
+  return `${SSH_USER}@127.0.0.1:${c.port}`;
+}
+
+/** The known_hosts host for a container's published port. */
+export function knownHostName(c: Container): string {
+  return `[127.0.0.1]:${c.port}`;
+}
+
+/**
+ * Put a container's SSH host key (the one kept under .fleet/linux/host-keys/) in ~/.ssh/known_hosts,
+ * so herdr-core's ssh, which asks nothing, trusts it. A stale entry for the same port (a host key
+ * from an older build) is replaced; nothing else in the file is touched. Returns a problem or null.
+ */
+export function trustHostKey(
+  c: Container,
+  state: string,
+  d: Deps,
+): string | null {
+  const host = knownHostName(c);
+  const knownHosts = join(d.home, ".ssh", "known_hosts");
+  const pubFile = join(state, "host-keys", c.name, "ssh_host_ed25519_key.pub");
+  const found = d.run("ssh-keygen", ["-F", host, "-f", knownHosts], {
+    quiet: true,
+  });
+  if (!existsSync(pubFile))
+    return found.code === 0
+      ? null
+      : `no host key for it in ${pubFile}; rebuild it from this checkout`;
+  const [type, blob] = readFileSync(pubFile, "utf8").trim().split(/\s+/);
+  if (!type || !blob) return `${pubFile} is not a public key`;
+  if (found.code === 0 && found.stdout.includes(blob)) return null;
+  if (found.code === 0) {
+    d.out(`known host: replace the old key for ${host}`);
+    d.run("ssh-keygen", ["-R", host, "-f", knownHosts], { quiet: true });
+  } else d.out(`known host: add ${host}`);
+  mkdirSync(join(d.home, ".ssh"), { recursive: true, mode: 0o700 });
+  appendFileSync(knownHosts, `${host} ${type} ${blob}\n`, { mode: 0o600 });
+  return null;
+}
+
+type Machine = { name: string; state: string; target: string };
+
+function machines(stdout: string): Machine[] | null {
+  try {
+    const parsed = JSON.parse(stdout) as { machines?: Machine[] };
+    return Array.isArray(parsed.machines) ? parsed.machines : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Join the chosen containers to this Mac's fleet as Sectors and prove each one is in
+ * `fleetctl sector ls`. A container already added is left as it is. Returns the names that failed.
+ */
+export function joinSectors(
+  chosen: Container[],
+  o: Options,
+  d: Deps,
+  state: string,
+): string[] {
+  const fleetctl = [
+    "bun",
+    join(d.repo, "src", "cli.ts"),
+    "sector",
+    "ls",
+    "--json",
+  ];
+  if (o.dryRun) {
+    for (const c of chosen) {
+      d.out(
+        `known host: ${knownHostName(c)} from ${join(state, "host-keys", c.name)}`,
+      );
+      d.out(
+        `join: hc machine add ${sectorTarget(c)} --name ${sectorName(c)} --json`,
+      );
+    }
+    d.out(`check: ${fleetctl.join(" ")}`);
+    return [];
+  }
+  if (chosen.length === 0) return [];
+  const failed: string[] = [];
+  const problem = (c: Container, why: string) => {
+    failed.push(c.name);
+    d.out(`${sectorName(c).padEnd(15)} FAIL  not joined: ${why}`);
+  };
+  const before = d.run("hc", ["machine", "ls", "--json"], { quiet: true });
+  const have = before.code === 0 ? machines(before.stdout) : null;
+  if (!have) {
+    for (const c of chosen)
+      problem(
+        c,
+        "this Mac's herdr-core did not answer `hc machine ls` (is hc installed and running?)",
+      );
+    return failed;
+  }
+  const toCheck: Container[] = [];
+  for (const c of chosen) {
+    const trust = trustHostKey(c, state, d);
+    if (trust) {
+      problem(c, trust);
+      continue;
+    }
+    if (have.some((m) => m.name === sectorName(c))) {
+      toCheck.push(c);
+      continue;
+    }
+    const args = [
+      "machine",
+      "add",
+      sectorTarget(c),
+      "--name",
+      sectorName(c),
+      "--json",
+    ];
+    d.out(`join: hc ${args.join(" ")}`);
+    const r = d.run("hc", args, { quiet: true });
+    if (r.code !== 0) {
+      problem(
+        c,
+        `hc machine add failed: ${r.stdout.trim() || `exit ${r.code}`}`,
+      );
+      continue;
+    }
+    toCheck.push(c);
+  }
+  // `fleetctl sector ls` is the proof; a machine just added may still be connecting, so wait a little.
+  let listed: Machine[] = [];
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const r = d.run(fleetctl[0] as string, fleetctl.slice(1), { quiet: true });
+    listed = (r.code === 0 ? machines(r.stdout) : null) ?? [];
+    const pending = toCheck.filter(
+      (c) =>
+        listed.find((m) => m.name === sectorName(c))?.state !== "connected",
+    );
+    if (pending.length === 0) break;
+    d.sleep(5000);
+  }
+  for (const c of toCheck) {
+    const m = listed.find((x) => x.name === sectorName(c));
+    if (!m) problem(c, "not in fleetctl sector ls");
+    else if (m.state !== "connected")
+      problem(c, `fleetctl sector ls shows it ${m.state}`);
+    else
+      d.out(
+        `${sectorName(c).padEnd(15)} joined  fleetctl sector ls: ${m.state}, ${m.target}`,
+      );
+  }
+  return failed;
 }
 
 if (import.meta.main) {
