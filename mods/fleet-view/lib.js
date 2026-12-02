@@ -3011,6 +3011,8 @@ export function startAgent(project, agent, goal, opts = {}) {
     return false;
   }
   if (project?.local === false) return false;
+  // Demo mode starts nothing and dispatches nothing (bug B12).
+  if (demo()) { toast(`Start: ${who}`, "Demo mode: nothing was sent.", "success"); return false; }
   const root = project?.path || projectDir(project.slug);
   const cls = ENGINE_CLASS[agent?.app];
   const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
