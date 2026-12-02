@@ -112,7 +112,7 @@ Set `FLEET_HOME` to use another fleet home. Tests do this so they never touch th
 
 ### Is anything built or tested on GitHub?
 
-No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. FleetCommand never runs it on its own: when merged work changes the manuals, it keeps one open decision, "The manuals changed: publish the docs update?", and publishes once when you choose to. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
 
 ### What is the Dollars wasted tile?
 
