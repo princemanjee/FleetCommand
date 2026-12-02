@@ -101,6 +101,7 @@ describe("Dashboard and status bar fixes (P1.SS2.SH1.T18 batch 3)", () => {
     expect(d).toContain("const needsMail = G.needs.filter((r) => !r.waiting);");
     expect(d).toContain("needsSub(needsMail)");
     expect(d).not.toContain("needsSub(G.needs)");
-    expect(d).toContain("targetFleets(sel, await loadFleetChoices())");
+    // Bug B19: every reachable fleet, whatever the saved fleet selector says (it read `targetFleets(sel, ...)`).
+    expect(d).toContain("usageFleets(await loadFleetChoices())");
   });
 });

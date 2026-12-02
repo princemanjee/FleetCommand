@@ -895,7 +895,7 @@ fleetctl usage --repo .
 <h3 id="on-a-mac-8"><a href="#on-a-mac-8">On a Mac</a></h3>
 <ul>
 <li>
-<p>Secrets are stored in <strong>macOS Keychain</strong> under service <code>fleetctl</code>. Pipe a token into <code>secret set</code> without leaving it in shell history:</p>
+<p>Secrets are stored in FleetCommand's own keychain file, <code>~/Library/Application Support/FleetCommand/secrets.keychain-db</code> (service <code>fleetctl</code>), readable only by your user. FleetCommand unlocks it itself, so saving and reading work from FleetView, from Terminal and over SSH. It is not the login keychain, so Keychain Access does not list it. If you saved secrets with an older build, run <code>fleetctl secret migrate</code> once in Terminal at the Mac to move them across; it names any it could not move. Pipe a token into <code>secret set</code> without leaving it in shell history:</p>
 <pre><code class="language-sh">pbpaste | fleetctl secret set starfleet-admin -
 </code></pre>
 </li>

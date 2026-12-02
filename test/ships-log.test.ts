@@ -19,7 +19,9 @@ import {
   agentRank,
   nameOf,
   ownerSend,
+  readAllShipsLogs,
   readShipsLog,
+  runShipsLogCommand,
 } from "../src/ships-log.ts";
 
 setDefaultTimeout(60_000);
@@ -251,5 +253,56 @@ describe("from a berth", () => {
     expect(parsed.entries.map((e: { text: string }) => e.text)).toContain(
       "hello from the berth",
     );
+  });
+});
+
+describe("fleet-wide log (--all)", () => {
+  test("reads every registered spacedock in one call and rejects --all with --root", async () => {
+    const fh = join(base, `fh-all-${n++}`);
+    const mk = (label: string) => {
+      const dir = join(base, `${label}-${n++}`);
+      mkdirSync(dir);
+      git(dir, "init", "-q");
+      commission(dir, { fleetHome: fh });
+      return dir;
+    };
+    const alpha = mk("alpha");
+    const beta = mk("beta");
+    await report(alpha, "cmd-P1.SS1.SH1.T1", "working", "from alpha");
+    await report(beta, "cmd-P1.SS1.SH1.T1", "done", "from beta");
+
+    const all = readAllShipsLogs({ ...o, fleetHome: fh });
+    const byPath = new Map(all.spacedocks.map((s) => [s.path, s]));
+    expect(byPath.get(alpha)?.entries.map((e) => e.text)).toContain(
+      "from alpha",
+    );
+    expect(byPath.get(beta)?.entries.map((e) => e.text)).toContain("from beta");
+
+    const jOut: string[] = [];
+    const jErr: string[] = [];
+    const code = await runShipsLogCommand(["--json", "--all"], {
+      out: (l) => jOut.push(l),
+      err: (l) => jErr.push(l),
+      fleetHome: fh,
+    });
+    expect(code).toBe(0);
+    expect(jErr).toEqual([]);
+    const parsed = JSON.parse(jOut.join("\n"));
+    expect(Array.isArray(parsed.spacedocks)).toBe(true);
+    expect(
+      parsed.spacedocks.some((s: { path: string }) => s.path === alpha),
+    ).toBe(true);
+    expect(
+      parsed.spacedocks.some((s: { path: string }) => s.path === beta),
+    ).toBe(true);
+
+    const badErr: string[] = [];
+    const badCode = await runShipsLogCommand(["--all", "--root", alpha], {
+      out: () => {},
+      err: (l) => badErr.push(l),
+      fleetHome: fh,
+    });
+    expect(badCode).toBe(1);
+    expect(badErr.join("\n")).toContain("cannot be used together");
   });
 });
