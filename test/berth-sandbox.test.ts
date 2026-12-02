@@ -1,4 +1,8 @@
 // Task P9.SS2.SH3.T1: the Berth sandbox as a fleet setting, off by default.
+// Task P9.SS2.SH3.T10: on Windows, the Commander account (`fleetctl sandbox setup`, and
+// dispatch starting the harness as that account). Never creates the account, changes a
+// permission or runs anything as administrator: the administrator check, the script run and
+// the account's readiness are all stand-ins.
 // Everything goes through the fleetctl command entry (`fleetctl sandbox`, `fleetctl dispatch`)
 // with a stand-in core: no harness and no real sandbox is ever started here. The macOS case is
 // checked on any system by naming darwin as the sandbox's platform; what reaches the core is
@@ -24,6 +28,12 @@ import {
   SANDBOX_EXEC,
   SANDBOX_LABEL,
 } from "../src/berth-sandbox.ts";
+import {
+  AUTHORIZED_KEYS,
+  COMMANDER_ACCOUNT,
+  WINDOWS_SSH,
+  winQuoteArg,
+} from "../src/berth-sandbox-windows.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { runDispatchCommand } from "../src/dispatch-cli.ts";
@@ -136,14 +146,23 @@ const STAND_IN: BerthBoundary = {
   files: ["/stand-in/home/.claude.json"],
 };
 
+const NOT_READY = () => "the FleetCommander account is not set up (stand-in)";
+const READY = () => null;
+
 async function dispatch(
   args: string[],
-  sandbox: { fleetHome: string; platform: Platform },
+  sandbox: {
+    fleetHome: string;
+    platform: Platform;
+    windowsReady?: () => string | null;
+    boundary?: BerthBoundary;
+  },
 ) {
   const core = fakeCore();
   const out: string[] = [];
   const err: string[] = [];
   const seen: { berth: string; className: string }[] = [];
+  const written: { path: string; text: string }[] = [];
   const code = await runDispatchCommand(args, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
@@ -151,18 +170,30 @@ async function dispatch(
     connect: async () => core.session,
     window: null,
     sandbox: {
-      ...sandbox,
+      fleetHome: sandbox.fleetHome,
+      platform: sandbox.platform,
+      windowsReady: sandbox.windowsReady ?? NOT_READY,
+      launch: {
+        writeFile: (path, text) => written.push({ path, text }),
+        which: (p) => `C:\\Programs\\${p}.exe`,
+        id: () => "launch-1",
+      },
       boundary: (i) => {
         seen.push({ berth: i.berth, className: i.className });
-        return STAND_IN;
+        return sandbox.boundary ?? STAND_IN;
       },
     },
   });
-  return { code, out, err, runs: core.runs(), seen };
+  return { code, out, err, runs: core.runs(), seen, written };
 }
 
 describe("fleetctl sandbox", () => {
-  function run(args: string[], fleetHome: string, platform: Platform) {
+  function run(
+    args: string[],
+    fleetHome: string,
+    platform: Platform,
+    windowsReady: () => string | null = NOT_READY,
+  ) {
     const out: string[] = [];
     const err: string[] = [];
     const code = runSandboxCommand(args, {
@@ -170,6 +201,7 @@ describe("fleetctl sandbox", () => {
       err: (l) => err.push(l),
       fleetHome,
       platform,
+      windowsReady,
     });
     return { code, out, err };
   }
@@ -193,11 +225,12 @@ describe("fleetctl sandbox", () => {
     expect(readFleetSettings(home)?.berth_sandbox).toBe("off");
   });
 
-  test("refuses to turn on on Windows and leaves it off", () => {
+  test("refuses to turn on on Windows until the Commander account is set up, and leaves it off", () => {
     const home = fleetHomeWith();
     const r = run(["on"], home, "win32");
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("Windows has no Berth sandbox yet");
+    expect(r.err.join("\n")).toContain("not set up");
     expect(readFleetSettings(home)?.berth_sandbox).toBeUndefined();
     const off = run(["off", "--json"], home, "win32");
     expect(off.code).toBe(0);
@@ -205,6 +238,19 @@ describe("fleetctl sandbox", () => {
       sandbox: "off",
       available: false,
     });
+  });
+
+  test("turns on on Windows once the Commander account is set up", () => {
+    const home = fleetHomeWith();
+    const r = run(["on", "--json"], home, "win32", READY);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out[0] as string)).toEqual({
+      sandbox: "on",
+      available: true,
+    });
+    expect(readFleetSettings(home)?.berth_sandbox).toBe("on");
+    expect(run(["off"], home, "win32", READY).code).toBe(0);
+    expect(readFleetSettings(home)?.berth_sandbox).toBe("off");
   });
 
   test("bad usage exits 1 with the usage line", () => {
@@ -290,11 +336,12 @@ describe("fleetctl dispatch with the Berth sandbox", () => {
     ]);
   });
 
-  test("on, Windows: refused before anything starts, never run unbounded", async () => {
+  test("on, Windows, account not set up: refused before anything starts, never run unbounded", async () => {
     const repo = await sampleRepo();
     const r = await dispatch([TASK, "--repo", repo], {
       fleetHome: fleetHomeWith("on"),
       platform: "win32",
+      windowsReady: NOT_READY,
     });
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("Windows has no Berth sandbox yet");
@@ -337,5 +384,210 @@ describe("the boundary", () => {
     expect(p).toContain("(deny file-write*)");
     expect(p).toContain('(subpath "/a \\"quoted\\"/b")');
     expect(p).toContain('(regex "^/h/\\\\.claude\\\\.json")');
+  });
+});
+
+const WIN_BOUNDARY: BerthBoundary = {
+  folders: [],
+  files: [],
+  windows: {
+    account: COMMANDER_ACCOUNT,
+    key: "C:\\Users\\owner\\.ssh\\fleet-commander_ed25519",
+    launchDir: "C:/r/.git/fleet-sandbox",
+    path: ["C:\\Users\\owner\\bin"],
+  },
+};
+
+/** The PowerShell an encoded command carries. */
+const decoded = (argv: string[]) =>
+  Buffer.from(
+    (argv.at(-1) as string).split(" ").at(-1) as string,
+    "base64",
+  ).toString("utf16le");
+
+describe("fleetctl dispatch with the Berth sandbox on Windows (the Commander account)", () => {
+  test("off (never set): the harness starts as the owner, exactly as before", async () => {
+    const repo = await sampleRepo();
+    const r = await dispatch([TASK, "--repo", repo], {
+      fleetHome: fleetHomeWith(),
+      platform: "win32",
+      windowsReady: READY,
+      boundary: WIN_BOUNDARY,
+    });
+    expect(r.code).toBe(0);
+    const argv = r.runs[0]?.params.argv as string[];
+    expect(argv[0]).not.toBe(WINDOWS_SSH);
+    expect(r.written).toEqual([]);
+    expect(r.seen).toEqual([]);
+  });
+
+  test("on: the harness starts as FleetCommander over loopback ssh, in its Berth", async () => {
+    const repo = await sampleRepo();
+    const r = await dispatch([TASK, "--repo", repo], {
+      fleetHome: fleetHomeWith("on"),
+      platform: "win32",
+      windowsReady: READY,
+      boundary: WIN_BOUNDARY,
+    });
+    expect(r.err.join(" ")).not.toContain("failed");
+    expect(r.code).toBe(0);
+    const argv = r.runs[0]?.params.argv as string[];
+    expect(argv[0]).toBe(WINDOWS_SSH);
+    expect(argv).toContain("-tt");
+    expect(argv).toContain("BatchMode=yes");
+    expect(argv[argv.indexOf("-i") + 1]).toBe(
+      WIN_BOUNDARY.windows?.key as string,
+    );
+    expect(argv).toContain(`${COMMANDER_ACCOUNT}@localhost`);
+    expect(
+      (r.runs[0]?.params.labels as Record<string, string>)[SANDBOX_LABEL],
+    ).toBe("on");
+    // The program, the Berth and the brief are in the launch file, in the git folder.
+    expect(r.written).toHaveLength(1);
+    const file = r.written[0] as { path: string; text: string };
+    expect(file.path).toBe("C:\\r\\.git\\fleet-sandbox\\launch-1.ps1");
+    expect(file.text).toContain("Remove-Item -LiteralPath $PSCommandPath");
+    expect(file.text).toContain("-FilePath 'C:\\Programs\\claude.exe'");
+    expect(file.text).toContain("\\.fleet\\spacedock\\");
+    expect(file.text).toContain(TASK);
+    expect(file.text).not.toContain("$env:");
+    // The environment rides the command line only, with git told to trust the owner's folders.
+    const ps = decoded(argv);
+    expect(ps).toContain("$env:GIT_CONFIG_KEY_0 = 'safe.directory'");
+    expect(ps).toContain("$env:PATH = 'C:\\Users\\owner\\bin;' + $env:PATH");
+    expect(ps).toContain("& 'C:\\r\\.git\\fleet-sandbox\\launch-1.ps1'");
+  });
+
+  test("the launch file quotes arguments the way Windows programs split them", () => {
+    expect(winQuoteArg("plain")).toBe("plain");
+    expect(winQuoteArg("")).toBe('""');
+    expect(winQuoteArg("two words")).toBe('"two words"');
+    expect(winQuoteArg('say "hi"')).toBe('"say \\"hi\\""');
+    expect(winQuoteArg("C:\\dir with space\\")).toBe(
+      '"C:\\dir with space\\\\"',
+    );
+  });
+});
+
+describe("fleetctl sandbox setup (the one-time Windows account setup)", () => {
+  function setup(
+    args: string[],
+    stand: { platform?: Platform; admin?: boolean; exit?: number } = {},
+  ) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const ran: string[] = [];
+    const code = runSandboxCommand(["setup", ...args], {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      fleetHome: fleetHomeWith(),
+      platform: stand.platform ?? "win32",
+      setup: {
+        isAdmin: () => stand.admin ?? false,
+        runScript: (s) => {
+          ran.push(s);
+          return stand.exit ?? 0;
+        },
+        owner: "owner",
+        home: "C:\\Users\\owner",
+        which: (p) =>
+          p === "claude"
+            ? "C:\\Users\\owner\\.local\\bin\\claude.exe"
+            : p === "git"
+              ? "C:\\Program Files\\Git\\cmd\\git.exe"
+              : null,
+      },
+    });
+    return { code, out: out.join("\n"), err: err.join("\n"), ran };
+  }
+
+  test("prints the script and changes nothing without --apply", () => {
+    const r = setup(["--repo", "W:\\Code\\Proj"]);
+    expect(r.code).toBe(0);
+    expect(r.ran).toEqual([]);
+    expect(r.out).toContain("Dry run: nothing on this PC has changed");
+    expect(r.out).toContain("New-LocalUser -Name $Account");
+    expect(r.out).toContain("$Account = 'FleetCommander'");
+    expect(r.out).toContain("$Repos = @(\n  'W:\\Code\\Proj'\n)");
+    expect(r.out).toContain("':(OI)(CI)(W,D,DC)'");
+    expect(r.out).toContain(
+      "foreach ($d in @('.git', '.fleet\\spacedock', '.fleet\\ledger'))",
+    );
+    expect(r.out).toContain("':(OI)(CI)M'");
+    expect(r.out).toContain(AUTHORIZED_KEYS);
+    expect(r.out).toContain('from="127.0.0.1,::1"');
+    expect(r.out).toContain("PasswordAuthentication no");
+    // The owner's own program folders are made readable; Program Files is left alone.
+    expect(r.out).toContain("'C:\\Users\\owner\\.local\\bin'");
+    expect(r.out).not.toContain("Program Files\\Git");
+    // No password is ever printed: it is made inside the script and kept by nobody.
+    expect(r.out).toContain("RandomNumberGenerator");
+  });
+
+  test("--apply without an administrator is refused and runs nothing", () => {
+    const r = setup(["--apply", "--repo", "W:\\Code\\Proj"], {
+      admin: false,
+    });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("needs an administrator");
+    expect(r.ran).toEqual([]);
+  });
+
+  test("--apply as administrator runs the same script once (stand-in run)", () => {
+    const dry = setup(["--repo", "W:\\Code\\Proj"]);
+    const r = setup(["--apply", "--repo", "W:\\Code\\Proj"], {
+      admin: true,
+    });
+    expect(r.code).toBe(0);
+    expect(r.ran).toHaveLength(1);
+    for (const line of (r.ran[0] as string).split("\r\n"))
+      expect(dry.out).toContain(line);
+    expect(r.out).toContain("Sign each harness in again as that account");
+  });
+
+  test("a failed script run is reported and exits 1", () => {
+    const r = setup(["--apply", "--repo", "W:\\Code\\Proj"], {
+      admin: true,
+      exit: 5,
+    });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("exit 5");
+  });
+
+  test("is refused on macOS, which needs no account", () => {
+    const r = setup(["--repo", "/r"], { platform: "darwin", admin: true });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("for Windows");
+    expect(r.ran).toEqual([]);
+  });
+
+  test("bad arguments print the usage line", () => {
+    const r = setup(["--now"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("fleetctl sandbox setup [--apply]");
+  });
+
+  test("is reached through the fleetctl command entry, as a dry run", async () => {
+    const saved = process.env[FLEET_HOME_ENV];
+    process.env[FLEET_HOME_ENV] = fleetHomeWith();
+    try {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await main(
+        ["sandbox", "setup", "--repo", "W:\\Code\\Proj"],
+        (l) => out.push(l),
+        (l) => err.push(l),
+      );
+      if (process.platform === "win32") {
+        expect(code).toBe(0);
+        expect(out.join("\n")).toContain("Dry run");
+      } else {
+        expect(code).toBe(1);
+        expect(err.join("\n")).toContain("for Windows");
+      }
+    } finally {
+      if (saved === undefined) delete process.env[FLEET_HOME_ENV];
+      else process.env[FLEET_HOME_ENV] = saved;
+    }
   });
 });
