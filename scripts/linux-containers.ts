@@ -144,7 +144,13 @@ export function probeProblems(
   return out;
 }
 
+/** The probe's SSH arguments: `sshOptions` and then the probe command. */
 export function sshArgs(c: Container, keyFile?: string): string[] {
+  return [...sshOptions(c, keyFile), PROBE];
+}
+
+/** How the Mac reaches a container over SSH, up to the remote command. */
+export function sshOptions(c: Container, keyFile?: string): string[] {
   return [
     ...(keyFile ? ["-i", keyFile] : []),
     "-p",
@@ -160,7 +166,6 @@ export function sshArgs(c: Container, keyFile?: string): string[] {
     "-o",
     "LogLevel=ERROR",
     `${SSH_USER}@127.0.0.1`,
-    PROBE,
   ];
 }
 
