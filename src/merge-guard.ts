@@ -653,8 +653,8 @@ export type CheckOutcome =
       timedOut?: boolean;
     };
 
-/** Default per-step time limit for `runRepoCheck` (15 minutes). */
-export const DEFAULT_CHECK_TIMEOUT_MS = 15 * 60 * 1000;
+/** Default per-step time limit for `runRepoCheck` (30 minutes). */
+export const DEFAULT_CHECK_TIMEOUT_MS = 30 * 60 * 1000;
 
 /** Maximum buffered output kept per stream (stdout / stderr) from one check step. */
 const MAX_STEP_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -892,7 +892,7 @@ function runStep(
  *
  * Before starting any process, package.json scripts reachable from the check are searched for
  * cycles (e.g. `a -> b -> a`); a cycle is refused immediately. Each step runs under a time
- * limit (`opts.timeoutMs`, default 15 minutes) and its whole process tree is killed on timeout
+ * limit (`opts.timeoutMs`, default 30 minutes) and its whole process tree is killed on timeout
  * or exit on Windows and macOS (bug B22). The worktree is removed afterwards, and a leftover
  * from an interrupted run is removed first.
  */
