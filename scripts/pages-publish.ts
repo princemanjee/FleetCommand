@@ -28,6 +28,7 @@ import {
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { buildSite, mermaidPath } from "./docs-site.ts";
+import { writePublished } from "../src/docs-publish.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
 
@@ -193,6 +194,7 @@ export function main(argv: string[]): number {
     return 1;
   }
   const sha = git(repo, "rev-parse", "--short", "HEAD");
+  const full = git(repo, "rev-parse", "HEAD");
   const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
 
   if (!opts.noBuild) build(repo, dirs);
@@ -226,6 +228,7 @@ export function main(argv: string[]): number {
   git(dirs.publish, "add", "--all");
   if (git(dirs.publish, "status", "--porcelain") === "") {
     log(`No changes: ${BRANCH} already matches this build.`);
+    if (!opts.dryRun) writePublished(repo, full);
     return 0;
   }
   git(
@@ -245,6 +248,8 @@ export function main(argv: string[]): number {
   }
   git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
   log(`Published ${branch}@${sha} to ${BRANCH} (${files.length} files).`);
+  // The docs update decision counts changes from here (P2.SS1.SH1.T20).
+  writePublished(repo, full);
   return 0;
 }
 
