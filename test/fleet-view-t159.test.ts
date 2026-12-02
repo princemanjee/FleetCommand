@@ -320,7 +320,8 @@ describe("every running agent in FleetView (plan task 159)", () => {
     ]);
     expect(lib.taskSets([mac]).blocked).toHaveLength(3);
     expect(src("mapview.js")).toContain("taskSets([fpB]).blocked");
-    expect(src("mailbox.js")).toContain("seenTasks.has(taskKey(proj, x))");
+    // Bug B19: the Mailbox counts the same copy of a task as every other screen.
+    expect(src("mailbox.js")).toContain("of taskCopies(projs).values()");
   });
 
   it("a terminal that ended or was removed leaves every list before fleetctl's next answer", async () => {
