@@ -655,7 +655,7 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
    fleetctl sector import
    ```
 
-   (You can also add a single machine directly with `hc machine add <name> <target>`.)
+   (You can also add a single machine directly with `hc machine add <name> <target>`, or install FleetCommand on a Mac or PC and join it in one step with `fleetctl sector add <user>@<host>`; it refuses a Linux machine as not ready yet.)
 4. Check connected Sectors and reachable fleets:
 
    ```sh
@@ -692,7 +692,7 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
    ```
 
 > [!NOTE]
-> The UI form for adding a machine with SSH or `sudo` passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and `fleetctl sector import` or `hc machine add`.
+> The UI form for adding a machine with SSH or `sudo` passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and `fleetctl sector add`, `fleetctl sector import` or `hc machine add`.
 
 ### On a Mac
 
