@@ -26,6 +26,7 @@ import {
   storeSecret,
   type SecretBackend,
 } from "../src/secret-store.ts";
+import { secretsKeychain } from "../src/mac-secrets.ts";
 import { type SecretKey } from "../spikes/secret-store/secret-store.ts";
 import { systemToolView } from "../spikes/secret-store/roundtrip.ts";
 
@@ -244,7 +245,7 @@ describe("fleetctl secret (command line)", () => {
     );
     expect(code).toBe(1);
     expect(out).toEqual([]);
-    expect(err).toHaveLength(6);
+    expect(err).toHaveLength(7);
     expect(await main(["secret", "nudge", "42"])).toBe(1);
     expect(await main(["secret", "set", "n"])).toBe(1);
     expect(await main(["secret", "set", "n", "v", "extra"])).toBe(1);
@@ -423,7 +424,12 @@ describe("the operating system's own store (opt-in)", () => {
         expect(r.code).toBe(0);
         expect(r.out).toEqual([`set ${name}`]);
         expect(
-          systemToolView(process.platform, secretKey(name)).output,
+          // On a Mac the value is in FleetCommand's own keychain file (B20).
+          systemToolView(
+            process.platform,
+            secretKey(name),
+            process.platform === "darwin" ? secretsKeychain() : undefined,
+          ).output,
         ).toContain(name);
         // Re-setting replaces the value.
         r = await fleetctl("set", name, `${value}-replaced`, "--agent", "test");
