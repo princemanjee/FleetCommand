@@ -63,6 +63,8 @@ export const RAIL = 48;   // activity bar width
 const CELL = 40;          // activity bar cell height
 const ROW = 24;           // tree row height
 const INDENT = 12;        // per tree level
+// A row's status text shrinks this many times harder than its name, so it gives way first (P9.SS2.SH3.T3).
+export const STATUS_SHRINK = 1000;
 const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "Agents"]];
 
 // Activity bar: one mode per icon (toolbar.js MODES). Keys: keys.json commands.
@@ -487,7 +489,9 @@ export class Sidebar {
   label(t, text, color) {
     const q = this.q, s = String(text);
     const i = q ? s.toLowerCase().indexOf(q) : -1;
-    const base = div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(color);
+    // Sized from the name itself (flex_auto, not flex_1's zero basis), so a row's status text
+    // gives way before the name is cut (P9.SS2.SH3.T3).
+    const base = div().flex_auto().min_w(0).truncate().text_size(T.text.sm).text_color(color);
     if (i < 0) return base.child(s);
     return base.child(h_flex().min_w(0).child(div().flex_none().child(s.slice(0, i)))
       .child(div().flex_none().text_color(t.accent).font_semibold().child(s.slice(i, i + q.length)))
@@ -518,7 +522,8 @@ export class Sidebar {
       .when(Boolean(r?.lead), (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")))
       .when(Boolean(r?.machOn), (e) => e.child(machineChip(t, r.mach)))
       .when(r?.count != null && r?.count !== 0, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(r.count))))
-      .when(r?.text != null, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(r.text)))
+      // Status text shrinks first and ends in "…" (the row's tooltip has it whole); the name keeps its width.
+      .when(r?.text != null, (e) => e.child(div().flex_shrink(STATUS_SHRINK).min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.text)))
       // Project badge (Agents section): the project's colour dot + its name, quiet.
       .when(Boolean(r?.tag), (e) => e.child(h_flex().flex_none().max_w(64).h(16).px(T.sp.xs).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(t.raised)
         .when(Boolean(r.tagColor), (x) => x.child(div().flex_none().size(T.dot).rounded(2).bg(r.tagColor)))
