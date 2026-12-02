@@ -1,6 +1,6 @@
 # How each Ship Class answers approvals, and the Berth is not an operating-system boundary
 
-Status: accepted. Decision 3 (an operating-system boundary around the Berth) was answered on 2026-12-01 and is D24 in `docs/decisions.md`: the boundary is a fleet setting, the Berth sandbox, off by default. What follows describes Commanders with the setting off, which is how they start unless the owner turns it on.
+Status: accepted. Decision 3 (an operating-system boundary around the Berth) was answered on 2026-12-01 and is D25 in `docs/decisions.md`: the boundary is a fleet setting, the Berth sandbox, off by default. What follows describes Commanders with the setting off, which is how they start unless the owner turns it on.
 
 A Commander works with nobody at the keyboard. When its harness stops to ask a person whether a command may run, the Task stalls until someone answers. Over time each Ship Class was given launch arguments that keep it from stopping, and some of those arguments also turn off the harness's own sandbox. This record writes down, for each Ship Class, how approvals are answered and what, if anything, stops a write outside the Berth.
 
@@ -29,7 +29,7 @@ Sources: `SHIP_CLASSES`, `CLAUDE_START_PROMPTS`, `codexRouting` and `launchAgent
 
 ## Decision 3: an operating-system boundary around the Berth
 
-Answered on 2026-12-01 (D24). The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
+Answered on 2026-12-01 (D25). The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
 
 The options that were put to him were: keep the convention; a sandbox wrapper on macOS first; both systems. His answer is a setting rather than one of them:
 

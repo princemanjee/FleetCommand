@@ -1,4 +1,4 @@
-// The Berth sandbox (task P9.SS2.SH3.T1; decision D24, ADR 0002 decision 3): a fleet
+// The Berth sandbox (task P9.SS2.SH3.T1; decision D25, ADR 0002 decision 3): a fleet
 // setting, `berth_sandbox` in the fleet home's settings.json, that puts an operating-system
 // boundary around each Berth. Off by default; off means a Commander starts exactly as before.
 // On, `fleetctl dispatch` starts the harness inside a boundary that lets it write only to

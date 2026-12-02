@@ -216,7 +216,7 @@ export interface FleetSettings {
   /** The owner's failure log, whose Est. cost lines `fleetctl waste` sums (P8.SS1.SH1.T68). */
   failure_log?: string;
   /**
-   * An operating-system boundary around each Berth (task P9.SS2.SH3.T1, decision D24;
+   * An operating-system boundary around each Berth (task P9.SS2.SH3.T1, decision D25;
    * src/berth-sandbox.ts). Unset or `off` (the default): Commanders start as before.
    */
   berth_sandbox?: "on" | "off";
