@@ -4,7 +4,7 @@
 // Standard library only.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
@@ -22,7 +22,13 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
-import { findItem, markReady, readPlan } from "./plan-store.ts";
+import {
+  deniedMessage,
+  findItem,
+  folderKind,
+  markReady,
+  readPlan,
+} from "./plan-store.ts";
 
 export const REPORT_KIND = "ship.report";
 
@@ -129,8 +135,13 @@ export function resolveSpacedock(
 ): { root: string; berth: string | undefined } {
   const p = { platform, home };
   const start = normalizePath(cwd, p);
-  if (!existsSync(start) || !statSync(start).isDirectory())
-    throw new ReportError(`not a folder: ${cwd}`);
+  const kind = folderKind(start);
+  if (kind !== "folder")
+    throw new ReportError(
+      kind === "missing"
+        ? `not a folder: ${cwd}`
+        : deniedMessage(cwd, kind, platform),
+    );
   const top =
     topLevelQuick(start) ?? git(start, ["rev-parse", "--show-toplevel"]);
   if (!top) throw new ReportError(`not inside a git repository: ${cwd}`);
