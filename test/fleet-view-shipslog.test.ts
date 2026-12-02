@@ -1,9 +1,13 @@
 // The Ship's Log screen: the pure parts (tree rows, one conversation, who a reply goes to).
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import "./herdr-mod-mock.ts";
+import {
+  resetSharedStore,
+  setExecHandler,
+  sharedStore,
+} from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
@@ -239,5 +243,600 @@ describe("fleet-view: the chain-of-command rows fit their two lines (P1.SS2.SH1.
     const row = sl.slice(at, sl.indexOf(".on_click", at));
     expect(row).toContain(".h(T.h.rowTall)");
     expect(row).not.toContain("rowDense");
+  });
+});
+
+describe("fleet-view: Ship's Log shows the whole fleet and names every scope honestly (bug B10)", () => {
+  let m: Mod;
+  let lib: Mod;
+  beforeAll(async () => {
+    m = await import(pathToFileURL(joinPath(p, modDir, "shipslog.js")).href);
+    lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+  });
+  afterEach(() => {
+    setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
+    resetSharedStore();
+    lib.resetStore();
+    lib.resetReads();
+    if ((globalThis as Mod).__fvFleetList) {
+      (globalThis as Mod).__fvFleetList.at = 0;
+      (globalThis as Mod).__fvFleetList.busy = 0;
+    }
+    m.resetShipsLogState();
+  });
+
+  const sdLocalClaire = {
+    slug: "local:Claire-s",
+    name: "Claire-s",
+    path: "C:/work/Claire-s",
+    fleet: "local",
+    fleetLabel: "This fleet",
+    local: true,
+  };
+  const sdLocalFc = {
+    slug: "local:FleetCommand",
+    name: "FleetCommand",
+    path: "C:/work/FleetCommand",
+    fleet: "local",
+    fleetLabel: "This fleet",
+    local: true,
+  };
+  const sdMacFc = {
+    slug: "macstudios-mac-studio:FleetCommand",
+    name: "FleetCommand",
+    path: "/work/repos/FleetCommand",
+    fleet: "macstudios-mac-studio",
+    fleetLabel: "macstudios-mac-studio",
+    local: false,
+  };
+
+  const mergedSample = () =>
+    m.mergeLogs([
+      {
+        sd: sdLocalClaire,
+        log: {
+          nodes: [
+            node("admiral", "fleet-admiral", null, 0),
+            node("first-mate", "first-mate", "admiral", 1),
+            node("P1.SS1.SH1.T1", "commander", "first-mate", 1),
+          ],
+          entries: [
+            {
+              id: "c1",
+              ts: "2026-12-01T08:00:00Z",
+              kind: "report",
+              from: "P1.SS1.SH1.T1",
+              to: "first-mate",
+              text: "claire line",
+            },
+          ],
+        },
+      },
+      {
+        sd: sdLocalFc,
+        log: {
+          nodes: [
+            node("admiral", "fleet-admiral", null, 1),
+            node("first-mate", "first-mate", "admiral", 1),
+            node("P1.SS1.SH1.T1", "commander", "first-mate", 2),
+          ],
+          entries: [
+            {
+              id: "f1",
+              ts: "2026-12-02T09:00:00Z",
+              kind: "say",
+              from: "P1.SS1.SH1.T1",
+              to: "admiral",
+              text: "local question",
+            },
+            {
+              id: "f2",
+              ts: "2026-12-02T09:05:00Z",
+              kind: "say",
+              from: "admiral",
+              to: "P1.SS1.SH1.T1",
+              text: "local answer",
+            },
+          ],
+        },
+      },
+      {
+        sd: sdMacFc,
+        log: {
+          nodes: [
+            node("admiral", "fleet-admiral", null, 1),
+            node("first-mate", "first-mate", "admiral", 0),
+            node("P1.SS1.SH1.T1", "commander", "first-mate", 1),
+          ],
+          entries: [
+            {
+              id: "m1",
+              ts: "2026-12-02T10:00:00Z",
+              kind: "say",
+              from: "P1.SS1.SH1.T1",
+              to: "admiral",
+              text: "mac question",
+            },
+          ],
+        },
+      },
+    ]);
+
+  it("merges multiple spacedocks across both fleets, keeps colliding task ids distinct, and routes replies to the right spacedock and fleet", () => {
+    const merged = mergedSample();
+    expect(merged.multi).toBe(true);
+    // Chronological oldest-first across all spacedocks and both fleets.
+    expect(merged.entries.map((e: Mod) => e.text)).toEqual([
+      "claire line",
+      "local question",
+      "local answer",
+      "mac question",
+    ]);
+
+    // Collapsed tree shows Fleet Admiral + spacedocks sorted newest-activity first (Mac FC -> Local FC -> Claire-s).
+    const collapsed = m.visibleTreeRows(merged.nodes, new Set());
+    expect(
+      collapsed.map((r: Mod) => [r.rank, r.spacedock ?? r.id, r.fleet ?? ""]),
+    ).toEqual([
+      ["fleet-admiral", "admiral", ""],
+      ["spacedock", "FleetCommand", "macstudios-mac-studio"],
+      ["spacedock", "FleetCommand", "local"],
+      ["spacedock", "Claire-s", "local"],
+    ]);
+
+    // Expanding Mac FleetCommand reveals its chain of command without mixing local FleetCommand's same-named T1.
+    const macSdNode = collapsed[1];
+    const expanded = m.visibleTreeRows(merged.nodes, new Set([macSdNode.id]));
+    const macCmdNode = expanded.find(
+      (r: Mod) =>
+        r.agentId === "P1.SS1.SH1.T1" && r.fleet === "macstudios-mac-studio",
+    );
+    expect(macCmdNode).toBeTruthy();
+    expect(
+      m.conversation(merged, macSdNode.id).map((e: Mod) => e.text),
+    ).toEqual(["mac question"]);
+    expect(
+      m.conversation(merged, macCmdNode.id).map((e: Mod) => e.text),
+    ).toEqual(["mac question"]);
+    expect(m.conversation(merged, "admiral")).toHaveLength(4);
+
+    // Local answer to P1.SS1.SH1.T1 does not clear Mac's P1.SS1.SH1.T1 waiting question.
+    const waiting = m.waitingOnOwner(merged);
+    expect(waiting.map((e: Mod) => `${e.fleet}:${e.text}`)).toEqual([
+      "macstudios-mac-studio:mac question",
+    ]);
+
+    // Replies route to the right spacedock & fleet.
+    const fromAll = m.replyDestination(merged, "admiral");
+    expect(fromAll.to).toBe("P1.SS1.SH1.T1");
+    expect(fromAll.sd.fleet).toBe("macstudios-mac-studio");
+    expect(fromAll.sd.path).toBe(sdMacFc.path);
+
+    const localSdNode = collapsed[2];
+    const fromLocalSd = m.replyDestination(merged, localSdNode.id);
+    expect(fromLocalSd.to).toBe("P1.SS1.SH1.T1");
+    expect(fromLocalSd.sd.fleet).toBe("local");
+    expect(fromLocalSd.sd.path).toBe(sdLocalFc.path);
+
+    const fromMacCmd = m.replyDestination(merged, macCmdNode.id);
+    expect(fromMacCmd.to).toBe("P1.SS1.SH1.T1");
+    expect(fromMacCmd.sd.fleet).toBe("macstudios-mac-studio");
+  });
+
+  it("shows 'Everything in the fleet' only when every fleet and spacedock is loaded without errors", () => {
+    const merged = mergedSample();
+    const choices = [
+      { value: "local", label: "This fleet", local: true, reachable: true },
+      {
+        value: "macstudios-mac-studio",
+        label: "macstudios-mac-studio",
+        local: false,
+        reachable: true,
+      },
+      { value: "all", label: "All fleets", all: true, reachable: true },
+    ];
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: "admiral",
+        fleetSel: "all",
+        pickedSd: null,
+        fleetChoices: choices,
+        partial: false,
+      }),
+    ).toBe("Everything in the fleet");
+
+    // Partial (unreachable or errored fleet) must never claim "Everything in the fleet".
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: "admiral",
+        fleetSel: "all",
+        pickedSd: null,
+        fleetChoices: choices,
+        partial: true,
+      }),
+    ).toBe("Partial fleet log");
+
+    // Narrowed to one fleet names that fleet, not the whole fleet.
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: "admiral",
+        fleetSel: "local",
+        pickedSd: null,
+        fleetChoices: choices,
+        partial: false,
+      }),
+    ).toBe("Everything in This fleet");
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: "admiral",
+        fleetSel: "macstudios-mac-studio",
+        pickedSd: null,
+        fleetChoices: choices,
+        partial: false,
+      }),
+    ).toBe("Everything in macstudios-mac-studio");
+
+    // Picked spacedock names both spacedock and fleet.
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: "admiral",
+        fleetSel: "all",
+        pickedSd: sdMacFc,
+        fleetChoices: choices,
+        partial: false,
+      }),
+    ).toBe("FleetCommand · macstudios-mac-studio");
+
+    // Selecting a spacedock or agent node names it with its spacedock and fleet.
+    const macSdNode = merged.nodes.find(
+      (n: Mod) => n.rank === "spacedock" && n.fleet === "macstudios-mac-studio",
+    );
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: macSdNode.id,
+        fleetSel: "all",
+        pickedSd: null,
+        fleetChoices: choices,
+      }),
+    ).toBe("FleetCommand · macstudios-mac-studio");
+
+    const macAgentNode = merged.nodes.find(
+      (n: Mod) =>
+        n.agentId === "P1.SS1.SH1.T1" && n.fleet === "macstudios-mac-studio",
+    );
+    expect(
+      m.conversationHeading({
+        log: merged,
+        selected: macAgentNode.id,
+        fleetSel: "all",
+        pickedSd: null,
+        fleetChoices: choices,
+      }),
+    ).toBe("P1.SS1.SH1.T1 · FleetCommand · macstudios-mac-studio");
+  });
+
+  it("loadShipsLog reads every spacedock on both fleets even with no spacedock open, falling back when a remote fleetctl lacks --all", async () => {
+    const calls: string[][] = [];
+    setExecHandler(async (_cmd, args = []) => {
+      const a = args.map(String);
+      calls.push(a);
+      if (a[0] === "fleet" && a[1] === "ls") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            fleets: [
+              {
+                name: "local",
+                local: true,
+                reachable: true,
+                compatible: true,
+              },
+              {
+                name: "macstudios-mac-studio",
+                local: false,
+                reachable: true,
+                compatible: true,
+              },
+            ],
+            unreachable: [],
+          }),
+          stderr: "",
+        };
+      }
+      if (a[0] === "spacedock" && a[1] === "ls") {
+        return {
+          code: 0,
+          stdout: JSON.stringify([
+            {
+              name: "Claire-s",
+              path: "C:/work/Claire-s",
+              exists: true,
+            },
+            {
+              name: "FleetCommand",
+              path: "C:/work/FleetCommand",
+              exists: true,
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (
+        a[0] === "--fleet" &&
+        a[1] === "macstudios-mac-studio" &&
+        a[2] === "spacedock" &&
+        a[3] === "ls"
+      ) {
+        return {
+          code: 0,
+          stdout: JSON.stringify([
+            {
+              name: "FleetCommand",
+              path: "/work/repos/FleetCommand",
+              exists: true,
+            },
+            {
+              name: "ToolManager",
+              path: "/work/repos/ToolManager",
+              exists: true,
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      // Local supports --all in one call.
+      if (a[0] === "shipslog" && a.includes("--all")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            spacedocks: [
+              {
+                spacedock: "Claire-s",
+                path: "C:/work/Claire-s",
+                nodes: [
+                  node("admiral", "fleet-admiral", null, 0),
+                  node("first-mate", "first-mate", "admiral", 1),
+                  node("P1.SS1.SH1.T1", "commander", "first-mate", 1),
+                ],
+                entries: [
+                  {
+                    id: "cl1",
+                    ts: "2026-12-01T08:00:00Z",
+                    kind: "report",
+                    from: "P1.SS1.SH1.T1",
+                    to: "first-mate",
+                    text: "claire report",
+                  },
+                ],
+              },
+              {
+                spacedock: "FleetCommand",
+                path: "C:/work/FleetCommand",
+                nodes: [
+                  node("admiral", "fleet-admiral", null, 1),
+                  node("first-mate", "first-mate", "admiral", 1),
+                  node("P10.SS1.SH1.T14", "commander", "first-mate", 1),
+                ],
+                entries: [
+                  {
+                    id: "fc1",
+                    ts: "2026-12-02T09:00:00Z",
+                    kind: "say",
+                    from: "P10.SS1.SH1.T14",
+                    to: "admiral",
+                    text: "local fc waiting",
+                  },
+                ],
+              },
+            ],
+          }),
+          stderr: "",
+        };
+      }
+      // Remote Mac runs an older fleetctl without --all -> rejects --all, answers per-spacedock --root.
+      if (
+        a[0] === "--fleet" &&
+        a[1] === "macstudios-mac-studio" &&
+        a[2] === "shipslog"
+      ) {
+        if (a.includes("--all")) {
+          return {
+            code: 1,
+            stdout: "",
+            stderr: "fleetctl shipslog: unknown option --all",
+          };
+        }
+        const rootIdx = a.indexOf("--root");
+        const root = rootIdx >= 0 ? a[rootIdx + 1] : "";
+        if (root === "/work/repos/FleetCommand") {
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              nodes: [
+                node("admiral", "fleet-admiral", null, 1),
+                node("first-mate", "first-mate", "admiral", 0),
+                node("P9.SS1.SH1.T2", "commander", "first-mate", 1),
+              ],
+              entries: [
+                {
+                  id: "mac1",
+                  ts: "2026-12-02T10:00:00Z",
+                  kind: "say",
+                  from: "P9.SS1.SH1.T2",
+                  to: "admiral",
+                  text: "mac fc waiting",
+                },
+              ],
+            }),
+            stderr: "",
+          };
+        }
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            nodes: [node("admiral", "fleet-admiral", null, 0)],
+            entries: [],
+          }),
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "[]", stderr: "" };
+    });
+
+    // No spacedock open (just Ship's Log from the activity bar).
+    sharedStore.set("mp.view", { kind: "shipslog" });
+    await m.loadShipsLog();
+
+    const st = m.shipslogState();
+    expect(st.failed).toBeNull();
+    expect(st.partial).toBe(false);
+    expect(st.errors).toEqual([]);
+    // Contains Claire-s, local FleetCommand, AND Mac FleetCommand (not Claire-s alone!).
+    expect(
+      st.log.entries.map((e: Mod) => `${e.fleet}:${e.spacedock}:${e.text}`),
+    ).toEqual([
+      "local:Claire-s:claire report",
+      "local:FleetCommand:local fc waiting",
+      "macstudios-mac-studio:FleetCommand:mac fc waiting",
+    ]);
+    // Both unanswered questions (local + Mac) count for the header.
+    expect(sharedStore.get("mp.shipslogN")).toBe(2);
+    // Remote fleet fell back from --all to per-spacedock --root reads.
+    expect(
+      calls.some(
+        (c) =>
+          c[0] === "--fleet" &&
+          c[1] === "macstudios-mac-studio" &&
+          c.includes("--root") &&
+          c.includes("/work/repos/FleetCommand"),
+      ),
+    ).toBe(true);
+  });
+
+  it("marks the log partial when a fleet is unreachable and renders scope controls cleanly", async () => {
+    setExecHandler(async (_cmd, args = []) => {
+      const a = args.map(String);
+      if (a[0] === "fleet" && a[1] === "ls") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            fleets: [
+              {
+                name: "local",
+                local: true,
+                reachable: true,
+                compatible: true,
+              },
+            ],
+            unreachable: [{ name: "macstudios-mac-studio", reason: "offline" }],
+          }),
+          stderr: "",
+        };
+      }
+      if (a[0] === "spacedock" && a[1] === "ls") {
+        return {
+          code: 0,
+          stdout: JSON.stringify([
+            {
+              name: "FleetCommand",
+              path: "C:/work/FleetCommand",
+              exists: true,
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (a[0] === "shipslog" && a.includes("--all")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            spacedocks: [
+              {
+                spacedock: "FleetCommand",
+                path: "C:/work/FleetCommand",
+                nodes: [
+                  node("admiral", "fleet-admiral", null, 0),
+                  node("first-mate", "first-mate", "admiral", 1),
+                  node("P10.SS1.SH1.T14", "commander", "first-mate", 1),
+                ],
+                entries: [
+                  {
+                    id: "fc1",
+                    ts: "2026-12-02T09:00:00Z",
+                    kind: "report",
+                    from: "P10.SS1.SH1.T14",
+                    to: "first-mate",
+                    text: "local working",
+                  },
+                ],
+              },
+            ],
+          }),
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "[]", stderr: "" };
+    });
+
+    sharedStore.set("mp.view", { kind: "shipslog" });
+    await m.loadShipsLog();
+    const st = m.shipslogState();
+    expect(st.partial).toBe(true);
+    expect(st.errors.join(" ")).toContain("macstudios-mac-studio");
+    expect(st.errors.join(" ")).toContain("offline");
+    expect(
+      m.conversationHeading({
+        log: st.log,
+        selected: st.selected,
+        fleetSel: "all",
+        pickedSd: st.pickedSd,
+        fleetChoices: st.choices,
+        partial: st.partial,
+      }),
+    ).toBe("Partial fleet log");
+
+    // Rendering the screen with the mock theme succeeds and mounts the scope bar.
+    const t = {
+      surface: "#111",
+      border: "#333",
+      foreground: "#fff",
+      muted: "#aaa",
+      dim: "#777",
+      accent: "#4af",
+      hover: "#222",
+      raised: "#1a1a1a",
+      popover: "#1c1c1c",
+      input: "#444",
+      background: "#000",
+    };
+    const cx = {
+      spawn: () => {},
+      notify: () => {},
+      timer: { after: () => {} },
+    };
+    const rendered = m.shipslogView({}, t, cx);
+    expect(rendered).toBeTruthy();
+
+    // Switching to "local" clears the unreachable remote fleet warning immediately on render.
+    sharedStore.set("mp.fleet", "local");
+    m.shipslogView({}, t, cx);
+    expect(st.partial).toBe(false);
+    expect(st.errors).toEqual([]);
+    expect(
+      m.conversationHeading({
+        log: st.log,
+        selected: st.selected,
+        fleetSel: "local",
+        pickedSd: st.pickedSd,
+        fleetChoices: st.choices,
+        partial: st.partial,
+      }),
+    ).toBe("Everything in This fleet");
   });
 });
