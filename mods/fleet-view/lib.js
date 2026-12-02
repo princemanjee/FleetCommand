@@ -653,7 +653,7 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
 export const READ_TTL = 4000;
 const RC = (globalThis.__fvReads ??= { cache: new Map(), flight: new Map(), last: new Map(), started: 0, changed: 0 });
 const READ_ONLY = [
-  ["screen", "snapshot"], ["screen", "fleet"], ["screen", "assimilations"], ["screen", "new-assimilation"], ["assimilation", "list"], ["assimilation", "show"], ["bug", "list"], ["bug", "show"], ["shipslog", "--json"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
+  ["screen", "snapshot"], ["screen", "fleet"], ["screen", "assimilations"], ["screen", "new-assimilation"], ["assimilation", "list"], ["assimilation", "show"], ["bug", "list"], ["bug", "show"], ["shipslog", "--json"], ["shipslog", "--all"], ["screen", "events"], ["spacedock", "ls"], ["spacedock", "list"], ["spacedock", "show"],
   ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
@@ -2210,6 +2210,8 @@ export async function loadProject(slug) {
     holds: holdRes.ok && Array.isArray(holdRes.json) ? holdRes.json : [],
     health: healthRes.ok && healthRes.json && typeof healthRes.json === "object" ? healthRes.json : null,
     tasks,
+    // When this copy's plan file was last written (bug B19, taskCopies): null from a fleetctl older than that.
+    planAt: typeof S?.planAt === "string" ? S.planAt : null,
     memory: null,
   };
   if (S) ST.built.set(S, { machine: fleet, view });
@@ -2225,6 +2227,8 @@ export function mapLedgerEvent(rec) {
   if (!rec || typeof rec !== "object") return null;
   const d = rec.data && typeof rec.data === "object" && !Array.isArray(rec.data) ? rec.data : {};
   const base = { id: rec.id, ts: rec.ts, kind: rec.kind };
+  // Another machine's older record, cut down to its time and kind (bug B19, `screen events --older-days`).
+  if (rec.brief) return { ...base, type: "system", from: "", to: "all", text: "", task: null, brief: true };
   const from = who(String(d.from ?? d.officer ?? rec.actor ?? ""));
   const task = d.task ?? null;
   if (rec.kind === "message.say") {
@@ -2245,7 +2249,9 @@ export function mapLedgerEvent(rec) {
 }
 export const mapLedgerEvents = (records) => arr(records).map(mapLedgerEvent).filter(Boolean);
 
-export async function loadEvents(slug) {
+// `brief`: also another machine's older records that came as a time and a kind only (bug B19): the Dashboard
+// counts them a day, as that machine counts them from its whole ledger; no list shows them.
+export async function loadEvents(slug, { brief = false } = {}) {
   if (!slug) return [];
   if (demo()) return slug === DEMO_PROJECT.slug ? DEMO_EVENTS : DEMO_LOOSE_EVENTS[slug] ?? [];
   if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
@@ -2254,7 +2260,8 @@ export async function loadEvents(slug) {
   if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd);
-  return Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
+  const all = Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
+  return brief ? all : all.filter((e) => !e.brief);
 }
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
@@ -2877,22 +2884,45 @@ export const taskKey = (p, x) => (demo() ? `${x.id}\t${x.title}` : `${projectBas
 export const isEpic = (x) => x?.kind === "epic";
 // Each project's task once, however many machines hold a clone of the project; `holders` names their fleets.
 export function taskSets(projects) {
-  const seen = new Map(), out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
+  const out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
+  for (const { x, p, holders } of taskCopies(projects).values()) {
+    if (x.status !== "done") out.open++;
+    if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
+  }
+  return out;
+}
+// Bug B19: which copy of a task counts when two machines each hold a clone of one project. Each clone has its own
+// plan file, and the two drift apart (the Mac's wipEout plan was last written 25 Nov, the PC's 2 Dec). The first
+// copy listed used to win, and each machine lists its own first: the PC counted 8 blocked tasks and the Mac 13,
+// 157 and 156 done in 7 days, 49 and 50 open. Now one rule, the same on every machine: the copy whose plan file was
+// written last (`planAt`, from the snapshot); with no such time or the same one, the task changed last (taskStamp);
+// then the status name, so the answer never depends on which machine lists first.
+const stampOf = (t) => { const n = t ? new Date(t).getTime() : 0; return Number.isFinite(n) ? n : 0; };
+export const taskStamp = (x) => { const h = arr(x?.history); return Math.max(0, ...[h[h.length - 1]?.ts, x?.completed, x?.accepted?.at, x?.started, x?.created].map(stampOf)); };
+export function newerCopy(a, b) {
+  const plan = stampOf(a.p?.planAt) - stampOf(b.p?.planAt);
+  if (plan) return plan > 0;
+  const task = taskStamp(a.x) - taskStamp(b.x);
+  if (task) return task > 0;
+  return String(a.x?.status ?? "") > String(b.x?.status ?? "");
+}
+// Each task once (Planets left out), as { x, p, holders }: the copy that counts, the spacedock that holds it and
+// the fleets holding any copy. In the order the tasks are first met.
+export function taskCopies(projects) {
+  const by = new Map();
   for (const p of projects ?? []) {
-    if (p.loose) continue;
+    if (!p || p.loose) continue;
     for (const x of p.tasks ?? []) {
       if (isEpic(x)) continue;
       const k = taskKey(p, x);
       const fleet = isLocalFleet(p.fleet) ? "local" : String(p.fleet);
-      const first = seen.get(k);
-      if (first) { if (!first.includes(fleet)) first.push(fleet); continue; }
-      const holders = [fleet];
-      seen.set(k, holders);
-      if (x.status !== "done") out.open++;
-      if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
+      const cur = by.get(k);
+      if (!cur) { by.set(k, { x, p, holders: [fleet] }); continue; }
+      if (!cur.holders.includes(fleet)) cur.holders.push(fleet);
+      if (newerCopy({ x, p }, cur)) { cur.x = x; cur.p = p; }
     }
   }
-  return out;
+  return by;
 }
 // Agents working right now, one definition (dashboard "Agents working", map header): the ships shipState puts in the
 // Neutral Zone, so the header's number is the ships drawn there (a firstmate worker whose turn ended while its task is in
@@ -2986,6 +3016,8 @@ export function startAgent(project, agent, goal, opts = {}) {
     return false;
   }
   if (project?.local === false) return false;
+  // Demo mode starts nothing and dispatches nothing (bug B12).
+  if (demo()) { toast(`Start: ${who}`, "Demo mode: nothing was sent.", "success"); return false; }
   const root = project?.path || projectDir(project.slug);
   const cls = ENGINE_CLASS[agent?.app];
   const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
