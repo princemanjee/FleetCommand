@@ -27,7 +27,9 @@ describe("Artifacts in demo mode (bug B14)", () => {
     expect(plan.spacedock).toBe(true);
     expect(plan.title).toBe("E-commerce Platform plan");
     expect(art().sel).toBe(plan.key);
-    const epics = plan.body.tree.filter((x: { level: string }) => x.level === "epic");
+    const epics = plan.body.tree.filter(
+      (x: { level: string }) => x.level === "epic",
+    );
     expect(epics.map((x: { title: string }) => x.title)).toEqual([
       "Deploy telecom v2.4",
       "Move billing to the EU region",
