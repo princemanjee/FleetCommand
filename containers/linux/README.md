@@ -31,7 +31,7 @@ It refuses to run anywhere but macOS. It ends with one `pass` or `FAIL` line per
 
 Every container that passes joins the Mac's fleet as a Sector named after it (`fc-ubuntu`, `fc-debian`, `fc-fedora`, `fc-rocky`, `fc-arch`, `fc-ubuntu-x64`):
 
-1. Its host key (kept in `.fleet/linux/host-keys/`) goes into the Mac's `~/.ssh/known_hosts` as `[127.0.0.1]:<port>`, because herdr-core's ssh asks nothing. A stale key for that port is replaced; no other line is touched.
+1. Its host key (kept in the fleet home's `linux/host-keys/`) goes into the Mac's `~/.ssh/known_hosts` as `[127.0.0.1]:<port>`, because herdr-core's ssh asks nothing. A stale key for that port is replaced; no other line is touched.
 2. `hc machine add fleet@127.0.0.1:<port> --name fc-<name>` adds it to the Mac's herdr-core. One already added and connected is left alone; one that is not connected (a rebuilt container starts a new herdr-core, which the old record refuses as "a different core") is removed with `hc machine rm` and added again.
 3. `fleetctl sector ls --json` must show it `connected`; the line is `fc-<name> joined ...` or `fc-<name> FAIL  not joined: <why>`.
 
@@ -53,7 +53,7 @@ Reach one with `ssh -p <port> fleet@10.0.0.214`.
 - `entrypoint.sh`: the shared start-up: host key, allowed keys, the first clone, then sshd.
 - `scripts/linux-containers.ts`: the command above; the check is `bun test test/linux-containers.test.ts`.
 
-State that is not committed lives in the checkout's `.fleet/linux/`: the `authorized_keys` file written at each run and one SSH host key per container, kept so a rebuilt container keeps its host key.
+State that is not committed lives in the fleet home's `linux/` folder (`~/Library/Application Support/FleetCommand/linux/` on the Mac, or wherever `FLEET_HOME` points): the `authorized_keys` file written at each run and one SSH host key per container, kept so a rebuilt container keeps its host key. The containers mount it, so it is never kept in a checkout: an agent's isolated copy is removed at clean-up, and its files with it. Host keys an earlier version kept in the checkout's `.fleet/linux/` are taken over once. After `fleetctl fleet move-home`, run `bun run linux:containers` again so the containers mount the new place.
 
 ## Under emulation
 
