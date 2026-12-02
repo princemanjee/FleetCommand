@@ -39,6 +39,7 @@ import {
 } from "./commission.ts";
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
 import { herdrHomeDir } from "./install.ts";
+import { isReleaseInstall } from "./release-install.ts";
 import { readStore as readAssimilations } from "./assimilation.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
 import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
@@ -97,6 +98,8 @@ export interface DoctorOptions {
   signing?: {
     programs: string[];
     read: (program: string) => CodeSignature | undefined;
+    /** A release install: no source checkout, so `bun run upgrade` is not the advice (D24). */
+    release?: boolean;
   };
 }
 
@@ -404,7 +407,12 @@ export function findDoctorFindings(
 
   // An ad-hoc signed fleetctl on a Mac: every upgrade makes the keychain ask again.
   for (const program of o.signing?.programs ?? []) {
-    const line = adhocLine(program, o.signing?.read(program));
+    const line = adhocLine(
+      program,
+      o.signing?.read(program),
+      undefined,
+      o.signing?.release === true,
+    );
     if (line !== null)
       findings.push({ kind: "adhoc-fleetctl", line, fixable: false });
   }
@@ -620,6 +628,7 @@ function finishDoctor(
           ? {
               programs: installedFleetctls(o.home),
               read: (program) => readSignature(program),
+              release: isReleaseInstall({ platform, home: o.home }),
             }
           : undefined),
     });
