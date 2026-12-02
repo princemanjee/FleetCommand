@@ -134,6 +134,7 @@ These were real, and are fixed in current builds. If you see one again, you are 
 | What was seen | Cause | Fixed |
 | --- | --- | --- |
 | Mac chat said `No messages yet`; a repo showed 0 tasks | macOS kept `~/Documents` from the window | 2026-11-28 |
+| Tasks page said `fleetctl task list failed: no plan in this repository yet` for a spacedock with no plan | A spacedock with no plan was read as a failure; it now says `No plan yet` with **Start a plan** | 2026-12-02 |
 | Mac Tasks page said `not inside a git repository` for every repo | Same; the error now names the Privacy setting | 2026-11-27 |
 | The Ship's Log said `fleetctl shipslog did not answer` | Another fleet's output was cut at 128 KiB in a pipe, so its JSON broke | 2026-11-27 |
 | The PC showed Offline and `Unknown OS` on the Mac's Machines page | The check ran `sh -c`, and Windows has no `sh` | 2026-11-27 |
