@@ -73,6 +73,11 @@ export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }
 // A blocked plan task that no recorded decision covers has no options on file, so its dialog shows the task's
 // question and everything the plan says about it, and takes the decision in the Fleet Admiral's own words.
 export const PLAN_OPTION = "Decide in my own words";
+// The fleet that owns a spacedock or a decision ("local" for this one). Bug B28: this PC's FleetCommand and the
+// Mac's share one group on the page (`projectBase` is the name), so the group's fleet is whichever came first;
+// a task or decision of the other fleet keeps its own, and its answer goes there, never to this machine.
+const fleetName = (f) => (isLocalFleet(f) ? "local" : String(f));
+export const itemFleet = (own, g) => (own != null ? fleetName(own) : fleetName(g?.fleet));
 export function planDecision(g, it, sug) {
   const { x, p } = it;
   // Plan task P8.SS1.SH1.T52: the suggested options, else the fixed blocked-task fallback; never none.
@@ -84,7 +89,7 @@ export function planDecision(g, it, sug) {
   return {
     project: g?.project ?? p?.name ?? "",
     path: p?.path ?? g?.path ?? "",
-    fleet: g?.fleet ?? "local",
+    fleet: itemFleet(p?.fleet, g),
     task: String(x.id),
     key: String(x.id),
     title: x.title,
@@ -269,8 +274,9 @@ export function build(projects) {
     const g = groupOf(key, r.project, r.path ?? mp?.path ?? "", r.fleet);
     for (const id of r.tasks ?? []) g.tasks.add(id);
     for (const it of r.items ?? []) {
-      let m = g.items.find((x) => x.key === it.key);
-      if (!m) { m = { ...it, path: it.path ?? g.path, fleet: g.fleet, answer: null, also: [] }; g.items.push(m); }
+      const fleet = itemFleet(it.fleet ?? r.fleet, g);
+      let m = g.items.find((x) => x.key === it.key && x.fleet === fleet);
+      if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); }
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
   }
@@ -279,7 +285,7 @@ export function build(projects) {
   for (const g of groups.values()) for (const m of g.items) {
     if (!m.answer && m.options.length >= 2 && (m.details ?? []).some((o) => o.fallback)) {
       // Only the fixed fallback on record: a model's answer (asked again later) replaces it on the screen too.
-      const sg = G.sug[sugKey(g.fleet, m.path ?? g.path, m.key)];
+      const sg = G.sug[sugKey(m.fleet, m.path ?? g.path, m.key)];
       if (sg?.options?.length >= 2 && !sg.fallback) {
         m.details = sg.options.map(optionDetail);
         m.options = m.details.map((o) => o.text);
@@ -289,7 +295,7 @@ export function build(projects) {
       continue;
     }
     if (m.answer || m.options.length >= 2) continue;
-    const sg = G.sug[sugKey(g.fleet, m.path ?? g.path, m.key)];
+    const sg = G.sug[sugKey(m.fleet, m.path ?? g.path, m.key)];
     const model = sg?.options?.length >= 2 ? sg.options.map(optionDetail) : null;
     m.details = model ?? withFallback(m.details ?? m.options, "hold", m.title);
     m.options = m.details.map((o) => o.text);
@@ -396,15 +402,15 @@ export async function ensureSuggestions(projects = G.projects) {
   if (demo()) return false;
   const want = [];
   const seen = new Set();
-  const add = (g, id, path) => {
-    const k = sugKey(g.fleet, path, id);
+  const add = (fleet, id, path) => {
+    const k = sugKey(fleet, path, id);
     if (seen.has(k) || !suggestionWanted(G.sug[k])) return;
     seen.add(k);
-    want.push({ k, fleet: g.fleet, id, path });
+    want.push({ k, fleet, id, path });
   };
   for (const g of build(projects)) {
-    for (const m of g.items) if (!m.answer && m.fallback && m.state !== "deferred") add(g, m.key, m.path ?? g.path);
-    for (const it of g.plan) add(g, String(it.x.id), it.p?.path ?? g.path);
+    for (const m of g.items) if (!m.answer && m.fallback && m.state !== "deferred") add(itemFleet(m.fleet, g), m.key, m.path ?? g.path);
+    for (const it of g.plan) add(itemFleet(it.p?.fleet, g), String(it.x.id), it.p?.path ?? g.path);
   }
   for (const w of want) G.sug[w.k] = { ...(G.sug[w.k] ?? { options: null, at: 0 }), pending: true };
   const learned = await Promise.all(want.map(async (w) => {
@@ -511,7 +517,7 @@ export function rowDecision(g, d) {
     ...(d.fallback ? { whyLabel: "About this decision" } : {}),
     filled: Boolean(d.filled),
     answer: d.answer,
-    fleet: g.fleet,
+    fleet: itemFleet(d.fleet, g),
   };
 }
 
@@ -523,7 +529,7 @@ export async function decisionById(id) {
     const d = g.items.find((x) => x.key === id && !x.answer);
     if (d) return rowDecision(g, d);
     const it = g.plan.find((x) => String(x.x.id) === id);
-    if (it) return planDecision(g, it, G.sug[sugKey(g.fleet, it.p?.path ?? g.path, it.x.id)]);
+    if (it) return planDecision(g, it, G.sug[sugKey(itemFleet(it.p?.fleet, g), it.p?.path ?? g.path, it.x.id)]);
   }
   return null;
 }
@@ -596,7 +602,9 @@ export function decisionsView(ws, t, cx, openForm) {
       openForm("decision", { decision: rowDecision(g, d) });
       cx.stop_propagation();
     };
-    return h_flex().id(`mp-dec-${safe(g.key)}-${safe(d.key)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
+    // A decision of another fleet in a shared group may carry the same id as one of this group's fleet (bug B28).
+    const rid = `${safe(g.key)}-${safe(d.key)}${d.fleet && d.fleet !== g.fleet ? `-${safe(d.fleet)}` : ""}`;
+    return h_flex().id(`mp-dec-${rid}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(shortKey(d.key)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
@@ -616,16 +624,16 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children((d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options).map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o}${reasonOf(d, o)}`))))))
         .when(d.also.length > 0, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("In the plan"))
-          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children(d.also.map((it) => div().id(`mp-dec-a-${safe(g.key)}-${safe(d.key)}-${safe(it.x.id)}`)
+          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children(d.also.map((it) => div().id(`mp-dec-a-${rid}-${safe(it.x.id)}`)
             .text_size(T.text.sm).text_color(t.accent).cursor_pointer().whitespace_normal().hover((s) => s.text_color(t.foreground))
             .tooltip("Open the task").on_click(openTask(it)).child(`#${it.x.id} ${it.x.title}`))))))
         .when(Boolean(a), (el) => el.child(h_flex().gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(OK)
           .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`Decided ${String(a.at).slice(0, 10)}: ${said}`)))))
-      .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${safe(g.key)}-${safe(d.key)}`, "Decide", open, { primary: true, small: true }))));
+      .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
   };
   const planRow = (g, it, review = false) => {
     const { x, p } = it;
-    const sg = G.sug[sugKey(g.fleet, p?.path ?? g.path, x.id)];
+    const sg = G.sug[sugKey(itemFleet(p?.fleet, g), p?.path ?? g.path, x.id)];
     // The suggested options, else the fixed blocked-task fallback (plan task P8.SS1.SH1.T52).
     const opts = sg?.options?.length >= 2 ? sg.options : fallbackOptions("task", x.title);
     const fixed = !(sg?.options?.length >= 2) || Boolean(sg?.fallback);
@@ -646,7 +654,7 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
       .child(h_flex().flex_none().gap(T.sp.sm).items_center()
         .child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true }))
-        .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it, G.sug[sugKey(g.fleet, it.p?.path ?? g.path, it.x.id)]) }); cx.stop_propagation(); }, { primary: true, small: true })));
+        .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it, G.sug[sugKey(itemFleet(it.p?.fleet, g), it.p?.path ?? g.path, it.x.id)]) }); cx.stop_propagation(); }, { primary: true, small: true })));
   };
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
