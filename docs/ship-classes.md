@@ -77,6 +77,25 @@ proof class dispatch antigravity win32: launched in 2.6s; working; report done "
 
 Found while proving it: agy opens on a folder-trust menu in every new berth (the core reports `blocked`, kind `permission`, message "Trust this folder?"), and nothing answered it, so every launch timed out as "still blocked after 60000 ms". With the trust menu answered, agy went straight to `working` on its `-i` brief, and the launch still waited for `idle`, that is for the whole brief. Then agy's auto mode stopped to ask a person before `fleetctl report done`. The fixes: the class answers the trust menu, a `messageFlag` class counts as launched once it reports `working`, and agy starts with `--dangerously-skip-permissions`. Not proven here: the Mac (same agy flags; not run from this PC).
 
+### On the Mac (bug B24, Task P2.SS1.SH1.T11)
+
+On 2 Dec every `fleetctl dispatch <task> --class antigravity` on the Mac failed as "antigravity was still blocked after 60000 ms". Read through the core, agy 1.5.22 in a FleetCommand terminal showed "Welcome to the Antigravity CLI. You are currently not signed in." with "Signing in..." while it tried a silent sign-in from the keychain, then a "Select login method" menu (1. Google OAuth, 2. Use a Google Cloud project); the core reported `blocked`, kind `auth`, message "Sign in required". agy was not signed in there: its log said "Failed to load stored token from keyring ... exit status 36", the keychain refusing a session that may not ask the owner. None of the class's login words matched, so the launch waited out its timeout and named nothing.
+
+The fixes (`src/adapters.ts`):
+
+- "select login method" is a login screen for the class: the launch ends at once as `blocked`. No key is ever sent to that menu, because either choice starts the owner's sign-in.
+- For every class, a core status of `blocked` with kind `auth` that holds for `AUTH_SETTLE_MS` (10 s) is a blocked launch too. agy shows that status during its silent sign-in, which may still succeed, so it is not acted on at once.
+- A blocked launch, and a launch that times out while blocked, names the prompt: the core's status message and the first lines of the screen (`promptNamed`). For example: `antigravity is not signed in (it says "Sign in required"; its screen shows "Welcome to the Antigravity CLI. You are currently not signed in. / Select login method: / 1. Google OAuth"); run agy in a terminal on this machine, sign in, and launch again`.
+
+When that message shows: at the Mac, open Terminal, run `agy`, choose "1. Google OAuth" and finish the sign-in in the browser. FleetCommand never signs in for the owner. Once agy was signed in on the Mac, the same proof passed there:
+
+```
+FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch antigravity darwin: launched in 2.5s; working; report done "proof ready" after 7.5s
+```
+
+The checks are the B24 tests in `test/adapters.test.ts`: the captured Mac screen, a bare `blocked`/`auth` status, a silent sign-in that succeeds, and a prompt nobody answers.
+
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
 
 Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
