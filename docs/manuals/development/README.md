@@ -362,6 +362,13 @@ Some files are made from other files. Never edit them by hand. Each generator wr
 | `docs/verb-map.md` | `docs/verb-map.json` and the screens' source | `bun run generate:verbs` |
 | `ui-history.json` | every committed version of the UI files | `bun scripts/generate-ui-history.ts` |
 
+### The manuals site is never committed
+
+`docs/manuals/site/` (the searchable manuals website, with its `search-index.js`) is built by `bun run docs:site` and ignored by git.
+A branch never carries it, so two branches that both edit a manual merge without a conflict (bug B25).
+`bun run pages:publish` builds it into the copy of `HEAD` it publishes, so GitHub Pages still serves it.
+Run `bun run docs:site` only to read the site on your own machine.
+
 ### The supervisor contract
 
 `docs/supervisor-contract.md` is the First Mate's contract.
@@ -405,7 +412,7 @@ flowchart LR
 - `fleetctl upgrade` replaces the `fleetctl` the installed mod runs and the one on `PATH`, then runs `fleetctl install ui`, then reads the new `--version`. From a source checkout it upgrades the UI only.
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
-- `bun run pages:publish` builds the Pages site here (the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
+- `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
 - `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
 - `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
 - `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
@@ -488,6 +495,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `generate:herdr`: [The herdr-core client](#the-herdr-core-client)
 - `generate:verbs`: [Generated files](#12-generated-files)
 - generated files: [Generated files](#12-generated-files)
+- manuals site: [The manuals site is never committed](#the-manuals-site-is-never-committed)
 - hang guard: [Tests that must not depend on machine speed](#7-tests-that-must-not-depend-on-machine-speed)
 - `holdForOwner`: [Tests on the PC](#tests-on-the-pc)
 - `herdr-app check`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
