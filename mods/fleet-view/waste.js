@@ -10,7 +10,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { T } from "./tokens.js";
-import { hp, iconEl, rememberFocus, BAD } from "./lib.js";
+import { hp, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
+import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { stat } from "./safefs.js";
 
 const MOD = "fleet-view";
@@ -18,6 +19,8 @@ export const WASTE_EVERY = 30000;
 export const WASTE_RETRY = 5000;
 export const WASTE_STAT = 3000;
 export const WASTE_BACKSTOP = 300000;
+// A failure log on another machine is read through that machine's fleetctl; no stat can watch it (bug B19).
+export const WASTE_REMOTE_EVERY = 60000;
 // A read in flight, as the time it started. A mod reload strands the read (it never settles) while W lives on
 // globalThis, so a plain true flag stayed set and the tile never read the log again (P10.SS1.SH1.T9, bug B7: the
 // Dashboard said $4,067.00 and 406 failures while the log held $4,124 and 416). A read older than this counts as gone.
@@ -47,22 +50,41 @@ async function fileMark(file) {
 // else after WASTE_BACKSTOP; every WASTE_EVERY when the file cannot be stat'ed. After a failed read: 5 s the
 // first time (the window's first calls can run before it has found its own fleetctl: an older one on the PATH
 // answered "not a fleetctl command" in the first screenshot), then 30 s doubling up to 5 minutes.
-export function nextWasteRead(now, { ok, fails, watched }) {
+export function nextWasteRead(now, { ok, fails, watched, remote }) {
+  if (ok && remote) return now + WASTE_REMOTE_EVERY;
   if (ok) return now + (watched ? WASTE_BACKSTOP : WASTE_EVERY);
   if (fails <= 1) return now + WASTE_RETRY;
   return now + Math.min(WASTE_BACKSTOP, WASTE_EVERY * 2 ** (fails - 2));
 }
 
+// Only fleetctl waste's own answer counts: an object with a count (an older fleetctl may answer otherwise).
+const wasteOk = (r) => Boolean(r?.ok && r.json && !Array.isArray(r.json) && typeof r.json === "object" && "count" in r.json);
+// Bug B19: the owner keeps one failure log, on one machine (the PC). The tile read this machine's own fleetctl
+// only, so the PC showed $4,268.90 and 445 failures while the Mac showed a dash, "no failure log on this machine".
+// A machine with no log of its own now asks each other fleet it can reach, in name order, and shows the first log
+// found, saying whose it is. `fleet` on the report names that fleet. null when no other fleet has one.
+export async function otherFleetWaste() {
+  const others = targetFleets(ALL, await loadFleetChoices()).filter((f) => !isLocalFleet(f)).sort();
+  for (const fleet of others) {
+    const r = await hp(["waste"], { fleet, json: true }, 60000);
+    if (wasteOk(r) && r.json.file != null) return { ...r.json, fleet };
+  }
+  return null;
+}
 async function readWaste() {
   const r = await hp(["waste"], { json: true }, 30000);
-  // Only fleetctl waste's own answer counts: an object with a count (an older fleetctl may answer otherwise).
-  const ok = Boolean(r.ok && r.json && !Array.isArray(r.json) && typeof r.json === "object" && "count" in r.json);
+  const ok = wasteOk(r);
   if (ok) { W.rep = r.json; W.err = null; W.fails = 0; }
   else { W.err = String(r.err || r.error?.message || "fleetctl waste gave no failure log report").trim(); W.fails = (W.fails ?? 0) + 1; }
-  W.mark = ok && W.rep?.file ? await fileMark(W.rep.file) : null;
+  let remote = false;
+  if (ok && W.rep.file == null) {
+    const other = await otherFleetWaste().catch(() => null);
+    if (other) { W.rep = other; remote = true; }
+  }
+  W.mark = ok && !remote && W.rep?.file ? await fileMark(W.rep.file) : null;
   W.at = Date.now();
-  // No failure log on this machine: nothing to watch, so only the backstop read.
-  W.next = nextWasteRead(W.at, { ok, fails: W.fails, watched: W.mark != null || (ok && W.rep.file == null) });
+  // No failure log on this machine or any other: nothing to watch, so only the backstop read.
+  W.next = nextWasteRead(W.at, { ok, fails: W.fails, remote, watched: W.mark != null || (ok && W.rep.file == null) });
 }
 
 // Read when the next read is due, or when a stat shows the log changed (and nothing is running).
@@ -95,7 +117,9 @@ export function wasteTile(st = W) {
     const n = Number(r.count) || 0;
     const nw = r.newest;
     const last = nw ? ` · newest ${nw.date ?? "undated"} ${amountText(nw.amount)}` : "";
-    return { value: wasteUsd(r.total), sub: `${n} failure${n === 1 ? "" : "s"}${last}`, tone: n ? "bad" : "dim" };
+    // A log read from another machine says whose it is (bug B19).
+    const from = r.fleet && !isLocalFleet(r.fleet) ? ` · log on ${machineShort(r.fleet)}` : "";
+    return { value: wasteUsd(r.total), sub: `${n} failure${n === 1 ? "" : "s"}${last}${from}`, tone: n ? "bad" : "dim" };
   }
   if (st.err) return { value: "—", sub: st.err, tone: "dim" };
   return { value: "…", sub: "reading the failure log", tone: "wait" };
