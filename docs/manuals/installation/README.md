@@ -519,7 +519,17 @@ Install FleetCommand on the second machine first using [Installing FleetCommand]
 
 ### Step 2: Connect the Second Machine in `herdr-core`
 
-You have two ways to add the second machine from your primary machine.
+You have three ways to add the second machine from your primary machine.
+
+**Method 0 — Install and join in one command (`fleetctl sector add`):**
+
+With SSH on (Step 1), this one command installs FleetCommand on the second machine and connects it, from any machine already in the fleet:
+
+```sh
+fleetctl sector add <user>@<host> [--name <name>]
+```
+
+It reaches the machine over SSH, tells whether it is a Mac or a PC, sends it the matching one-line installer (`install.sh` or `install.ps1`, the copy built into this `fleetctl`) and runs it there, then joins it with herdr-core's `machine.add` so it shows in `fleetctl sector ls`. The name defaults to the host part of the target. It refuses, changing nothing, when SSH cannot reach the machine without a password (and says how to turn SSH on and copy your key), and it refuses a Linux machine as not ready yet. Running it again on a machine already in the fleet repairs it: the installer runs again (it skips what is installed) and the machine is reconnected, never added twice. The installer never signs in for you; sign in on the new machine with the checklist it prints.
 
 **Method A — Add one machine directly (also installs `hc` on the other machine if needed):**
 
@@ -1030,6 +1040,7 @@ The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun
 - **`fleetctl icon apply` / `fleetctl icon restore`** — [Step 3: Restore Herdr's Original Icon, Name, and Shortcuts](#step-3-restore-herdrs-original-icon-name-and-shortcuts), [Troubleshooting](#troubleshooting)
 - **`fleetctl install ui`** — [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Mac)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac), [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Windows)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows)
 - **`fleetctl secret list` / `fleetctl secret remove`** — [On a Mac](#on-a-mac-4), [On Windows (PC)](#on-windows-pc-4), [Step 4: Remove Stored Secrets (Optional)](#step-4-remove-stored-secrets-optional)
+- **`fleetctl sector add`** — [Step 2: Connect the Second Machine in `herdr-core`](#step-2-connect-the-second-machine-in-herdr-core)
 - **`fleetctl sector here` / `ls` / `import` / `rm`** — [Step 2: Connect the Second Machine in `herdr-core`](#step-2-connect-the-second-machine-in-herdr-core), [Step 3: Verify Both Machines Can Talk](#step-3-verify-both-machines-can-talk), [Removing a Paired Machine](#removing-a-paired-machine)
 - **`fleetctl sync`** — [Keeping Both Machines in Sync](#keeping-both-machines-in-sync)
 - **`fleetctl spacedock ls` / `rm`** — [Quick Health Checklist](#quick-health-checklist), [Step 2: Decommission Each Spacedock](#step-2-decommission-each-spacedock)
