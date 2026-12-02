@@ -249,7 +249,7 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       });
       if (r.code !== 0) {
         d.out(
-          "linux:containers: PROBLEM: docker compose failed (is Docker Desktop running?)",
+          "linux:containers: PROBLEM: docker compose failed (its output is above; is Docker Desktop running?)",
         );
         return 1;
       }

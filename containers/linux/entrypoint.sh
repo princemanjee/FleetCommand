@@ -27,6 +27,14 @@ if [ ! -d /home/fleet/FleetCommand/.git ] && [ -d /srv/fleetcommand.git ]; then
     || echo "PROBLEM: the clone or bun install failed; sshd starts anyway"
 fi
 
+# Dropbear where OpenSSH's sshd cannot run (the emulated Arch container; see arch.Dockerfile):
+# keys only (-s), no root (-w), the same host key converted to Dropbear's format.
+if [ "${FLEET_SSHD:-openssh}" = dropbear ]; then
+  mkdir -p /etc/dropbear
+  dropbearconvert openssh dropbear /etc/ssh/fleet_host_ed25519_key /etc/dropbear/fleet_host_ed25519_key >/dev/null
+  exec /usr/bin/dropbear -F -E -s -w -p 22 -r /etc/dropbear/fleet_host_ed25519_key
+fi
+
 mkdir -p /run/sshd
 exec /usr/sbin/sshd -D -e \
   -o HostKey=/etc/ssh/fleet_host_ed25519_key \
