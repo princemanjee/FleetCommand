@@ -1,11 +1,21 @@
 // `bun run check:links` (P8.SS1.SH1.T73): every Markdown page git tracks must render on GitHub with
 // working relative links and pictures, heading links that reach a heading, and mermaid blocks of a
-// kind GitHub draws, and no Liquid markers Jekyll (GitHub Pages from the repo root) would eat; the
-// manuals site under docs/manuals/site must have no broken relative link. Prints one PROBLEM line each and exits 1 when there is any.
+// kind GitHub draws, and no Liquid markers Jekyll (GitHub Pages from the repo root) would eat. A
+// link into the manuals site (docs/manuals/site, not committed: bug B25) is sound when the site
+// build makes that page; `bun run pages:publish` checks the built site's own links
+// (checkSiteLinks). Prints one PROBLEM line each and exits 1 when there is any.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
-import { renderMarkdown } from "./docs-site.ts";
+import {
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
+import { renderMarkdown, siteOutputs } from "./docs-site.ts";
 
 /** The site's own pages at the repo root, which Jekyll builds beside docs/ (P8.SS1.SH1.T76). */
 export const SITE_PAGES = new Set(["index.md", "about.md", "creator.md"]);
@@ -107,6 +117,7 @@ export function checkLink(root: string, from: string, link: string): string {
   let target = pathPart ? resolve(dirname(from), pathPart) : from;
   if (!existsSync(target) && from.endsWith(".html"))
     target = jekyllSource(root, target) ?? target;
+  if (!existsSync(target) && isGeneratedSitePage(root, target)) return "";
   if (!existsSync(target)) return `link to missing file ${link}`;
   if (statSync(target).isDirectory()) {
     const index = ["README.md", "index.html", "index.md"].find((n) =>
@@ -122,6 +133,21 @@ export function checkLink(root: string, from: string, link: string): string {
       return `link to missing heading ${link}`;
   }
   return "";
+}
+
+/**
+ * Whether `target` is a file the manuals site build writes into docs/manuals/site. That folder is
+ * not committed (bug B25; `bun run pages:publish` builds it), so a link to one of its pages is
+ * sound before it is built.
+ */
+export function isGeneratedSitePage(root: string, target: string): boolean {
+  const src = join(root, "docs", "manuals");
+  const site = join(src, "site");
+  const inSite = relative(site, target).replace(/\\/g, "/");
+  if (inSite.startsWith("..") || isAbsolute(inSite)) return false;
+  const page = inSite === "" ? "index.html" : inSite;
+  const outputs = new Set(siteOutputs(src));
+  return outputs.has(page) || outputs.has(`${page}/index.html`);
 }
 
 /** Markdown files git tracks (or, outside git, every .md under root but node_modules and .fleet). */
@@ -177,7 +203,6 @@ export function checkRepo(root: string): string[] {
       if (p) problems.push(`${rel(file)}: ${p}`);
     }
   }
-  const docs = join(root, "docs");
   for (const file of trackedMarkdown(root)) {
     if (!rel(file).startsWith("docs/") && !SITE_PAGES.has(rel(file))) continue;
     if (/\{\{|\{%/.test(readFileSync(file, "utf8")))
@@ -185,8 +210,18 @@ export function checkRepo(root: string): string[] {
         `${rel(file)}: holds {{ or {% , which Jekyll (GitHub Pages) reads as Liquid; wrap it in {% raw %}...{% endraw %}`,
       );
   }
-  const site = join(docs, "manuals", "site");
-  if (existsSync(site) && !existsSync(join(site, "index.html")))
+  return problems;
+}
+
+/**
+ * Links in a built manuals site under `root`/docs/manuals/site. The site is not committed (bug
+ * B25), so `bun run pages:publish` runs this on the copy it builds and publishes.
+ */
+export function checkSiteLinks(root: string): string[] {
+  const rel = (f: string) => relative(root, f).replace(/\\/g, "/");
+  const site = join(root, "docs", "manuals", "site");
+  const problems: string[] = [];
+  if (!existsSync(join(site, "index.html")))
     problems.push("docs/manuals/site has no index.html");
   for (const file of htmlFiles(site)) {
     for (const link of linksOf(renderedFile(file))) {
