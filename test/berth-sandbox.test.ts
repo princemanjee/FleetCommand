@@ -31,6 +31,7 @@ import {
 import {
   AUTHORIZED_KEYS,
   COMMANDER_ACCOUNT,
+  programFolders,
   WINDOWS_SSH,
   winQuoteArg,
 } from "../src/berth-sandbox-windows.ts";
@@ -466,6 +467,18 @@ describe("fleetctl dispatch with the Berth sandbox on Windows (the Commander acc
     expect(winQuoteArg("C:\\dir with space\\")).toBe(
       '"C:\\dir with space\\\\"',
     );
+  });
+});
+
+describe("programFolders", () => {
+  test("splits Windows paths on any host (macOS too)", () => {
+    const which = (p: string) =>
+      p === "claude"
+        ? "C:\\Users\\owner\\.local\\bin\\claude.exe"
+        : p === "bun"
+          ? "C:\\Users\\owner\\.local\\bin\\bun.exe"
+          : null;
+    expect(programFolders(which)).toEqual(["C:\\Users\\owner\\.local\\bin"]);
   });
 });
 
