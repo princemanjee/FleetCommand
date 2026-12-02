@@ -155,8 +155,8 @@
 <h3 id="choosing-an-install-method"><a href="#choosing-an-install-method">Choosing an Install Method</a></h3>
 <p>Pick the method that fits your setup:</p>
 <ol>
-<li><strong>Download (most people; no Bun needed):</strong> Run <code>scripts/new-machine.sh --download</code> on a Mac or <code>scripts/new-machine.ps1 -Download</code> on Windows. The script installs missing tools, downloads the latest release from the repository's Releases page, checks it against the release's <code>SHA256SUMS</code> file, installs <code>fleetctl</code> and the FleetView UI. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in <code>CHANGELOG.md</code>.</li>
-<li><strong>Setup script with a clone (for contributors):</strong> Run <code>scripts/new-machine.sh --clone</code> or <code>scripts/new-machine.ps1 -Clone</code>. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.</li>
+<li><strong>Download (most people; no Bun needed):</strong> Run <code>scripts/new-machine.sh --download</code> on a Mac or <code>scripts/install.ps1 -Download</code> on Windows (or <code>scripts/install.cmd --download</code> from Command Prompt if security software blocks <code>irm | iex</code>; <code>scripts/new-machine.ps1</code> forwards to <code>install.ps1</code>). On Windows, <code>install.ps1</code> installs Herdr (app and core via Herdr's official Windows installers), missing base tools, <code>fleetctl</code> and the FleetView UI (checked against <code>SHA256SUMS</code>), and the agent programs (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>), ending with a sign-in checklist without signing in or storing keys. Pass <code>--dry-run</code> (<code>-DryRun</code>) to preview every step without changing anything. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in <code>CHANGELOG.md</code>.</li>
+<li><strong>Setup script with a clone (for contributors):</strong> Run <code>scripts/new-machine.sh --clone</code> or <code>scripts/install.ps1 -Clone</code>. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.</li>
 <li><strong>Manual build from source (recommended if you pull updates with Git):</strong> Clone the repository, run <code>bun install</code>, build with <code>bun run release</code>, place the binary on your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
 <li><strong>Prebuilt release folder (no Bun required on the target machine):</strong> Copy the release binary for your operating system together with the <code>layouts/</code>, <code>mods/</code>, <code>themes/</code>, and <code>assets/</code> folders from <code>dist/</code>, add the binary to your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
 </ol>
@@ -362,19 +362,19 @@ fleetctl install ui
 <h4 id="option-1-download-a-release-windows"><a href="#option-1-download-a-release-windows">Option 1: Download a Release (Windows)</a></h4>
 <ol>
 <li>
-<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> and <code>hc</code> are installed.</p>
+<p>Open <strong>PowerShell</strong> (or <strong>PowerShell as Administrator</strong> if you also want the script to switch on OpenSSH Server) as the user who will run your agents.</p>
 </li>
 <li>
-<p>Save a copy of <code>scripts\new-machine.ps1</code> from the repository page, and open <strong>PowerShell as Administrator</strong> as the user who will run your agents.</p>
-</li>
-<li>
-<p>Run it with <code>-Download</code>:</p>
-<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+<p>Run <code>scripts\install.ps1</code> with <code>-Download</code> (or pass <code>--dry-run</code> first to preview every step without changing anything; <code>scripts\new-machine.ps1</code> forwards to the same script):</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Download
 </code></pre>
-<p>It installs the same tools as <a href="#option-2-automated-setup-script-with-a-clone-windows">Option 2</a> except Bun, switches on the SSH server and signs you in to GitHub. Then it finds the newest release (<code>gh release list</code>), downloads <code>fleetctl-windows-x64.zip</code> and <code>SHA256SUMS</code> (<code>gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code>%LOCALAPPDATA%\Programs\fleetctl-release</code> and runs the release's own <code>fleetctl-windows-x64.exe upgrade --to &quot;%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe&quot;</code>, which places <code>fleetctl.exe</code>, adds its folder to your User <code>PATH</code> and installs the FleetView UI.</p>
+<p>If endpoint security blocks PowerShell <code>irm | iex</code>, run the Command Prompt fallback instead:</p>
+<pre><code class="language-cmd">scripts\install.cmd --download
+</code></pre>
+<p>It installs Herdr's app and core via Herdr's official Windows installers (<code>releases.herdr.dev</code>, skipped when already installed), installs missing base tools (<code>git</code>, <code>gh</code>, <code>node</code>) without Bun, finds the newest release (<code>gh release list</code>), downloads <code>fleetctl-windows-x64.zip</code> and <code>SHA256SUMS</code> (<code>gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code>%LOCALAPPDATA%\Programs\fleetctl-release</code> and runs the release's own <code>fleetctl-windows-x64.exe upgrade --to &quot;%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe&quot;</code>, which places <code>fleetctl.exe</code>, adds its folder to your User <code>PATH</code> and installs the FleetView UI. It then installs missing agent programs (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>) and switches on the SSH server when elevated. Run with no mode flag, it automatically uses the latest published release when one exists and falls back to cloning and building with Bun otherwise.</p>
 </li>
 <li>
-<p>When the script finishes, run <code>claude</code> once in PowerShell and complete sign-in.</p>
+<p>The installer never signs in or stores keys. When it finishes, follow the printed sign-in checklist (<code>gh</code>, <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>) in a new terminal window.</p>
 </li>
 </ol>
 <p>To install the download by hand instead: from the Releases page, download <code>fleetctl-windows-x64.zip</code> and <code>SHA256SUMS</code> into one folder, compare <code>(Get-FileHash fleetctl-windows-x64.zip).Hash</code> with the archive's line in <code>SHA256SUMS</code>, then:</p>
@@ -385,27 +385,24 @@ New-Item -ItemType Directory -Force &quot;$env:LOCALAPPDATA\Programs\fleetctl&qu
 <h4 id="option-2-automated-setup-script-with-a-clone-windows"><a href="#option-2-automated-setup-script-with-a-clone-windows">Option 2: Automated Setup Script with a Clone (Windows)</a></h4>
 <ol>
 <li>
-<p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once so <code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> and <code>hc</code> are installed.</p>
+<p>Open <strong>PowerShell as Administrator</strong> (right-click PowerShell and choose <strong>Run as administrator</strong>) as the user who will run your agents. Administrator rights are needed only so the script can install and start the Windows OpenSSH Server (<code>sshd</code>); without elevation the rest of the install still completes.</p>
 </li>
 <li>
-<p>Open <strong>PowerShell as Administrator</strong> (right-click PowerShell and choose <strong>Run as administrator</strong>) as the user who will run your agents. Administrator rights are needed so the script can install and start the Windows OpenSSH Server (<code>sshd</code>).</p>
-</li>
-<li>
-<p>Run the Windows setup script with <code>-Clone</code>:</p>
-<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\new-machine.ps1 -Clone
+<p>Run the Windows installer with <code>-Clone</code> (or <code>scripts\install.cmd --clone</code> from Command Prompt):</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Clone
 </code></pre>
 <p><strong>What the script does, in order:</strong></p>
 <ul>
-<li>Uses <code>winget</code> to install Git (<code>Git.Git</code>), GitHub CLI (<code>GitHub.cli</code>), Node.js (<code>OpenJS.NodeJS</code>), and Bun (<code>Oven-sh.Bun</code>), refreshing your <code>Path</code> after each install.</li>
-<li>Installs Claude Code via <code>https://claude.ai/install.ps1</code>.</li>
-<li>Checks that Herdr is installed (<code>%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> or <code>herdr-app</code> on <code>PATH</code>).</li>
-<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically (skipped with a warning if PowerShell is not elevated).</li>
-<li>Signs you in to GitHub (<code>gh auth login --web --git-protocol https</code>) and runs <code>gh auth setup-git</code>.</li>
+<li>Installs <strong>Herdr app</strong> (<code>https://releases.herdr.dev/app/install.ps1</code>) and <strong>herdr-core</strong> (<code>https://releases.herdr.dev/core/install.ps1</code>) when not already present.</li>
+<li>Uses <code>winget</code> to install Git (<code>Git.Git</code>), GitHub CLI (<code>GitHub.cli</code>), Node.js (<code>OpenJS.NodeJS</code>), and Bun (<code>Oven-sh.Bun</code>), skipping anything already installed and refreshing <code>Path</code>.</li>
 <li>Clones or updates FleetCommand into <code>$HOME\Code\FleetCommand</code>, runs <code>bun install</code>, runs <code>bun run upgrade</code>, and prints <code>fleetctl --version</code>.</li>
+<li>Installs missing agent programs: Claude Code (<code>https://claude.ai/install.ps1</code>), OpenAI Codex (<code>@openai/codex</code>), OpenCode (<code>opencode-ai</code>), and Antigravity (<code>https://antigravity.google/cli/install.ps1</code>).</li>
+<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically (skipped with a notice if PowerShell is not elevated).</li>
+<li>Prints a closing sign-in checklist without signing in or storing any keys.</li>
 </ul>
 </li>
 <li>
-<p>When the script finishes, run <code>claude</code> once in PowerShell and complete sign-in.</p>
+<p>When the script finishes, open a new terminal window and complete the sign-ins you need (<code>gh auth login</code>, <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>).</p>
 </li>
 </ol>
 <h4 id="option-3-manual-install-from-source-windows"><a href="#option-3-manual-install-from-source-windows">Option 3: Manual Install from Source (Windows)</a></h4>
