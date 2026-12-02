@@ -1624,6 +1624,10 @@ Herdr's `terminal.peek` resizes the terminal it shows. A terminal of another mac
 
 With demo mode on (shared `mp.demo`), a demo agent's page sent real fleetctl commands to the real fleet: Start ran `fleetctl watch reset-restarts`, the Careful / Balanced / Autonomous buttons and the Auto-restart switch ran `fleetctl agent set --risk|--autorestart`, and the machine access and sudo switches ran `agent set --machines --sudo`. Now `resetRestarts` and `markManualStop` (`mods/fleet-view/supervisor.js`), `startAgent` (`lib.js`), the agent page's `act` and its machine-access save (`workspace.js`) send nothing in demo mode: the change stays on the demo data on screen and a toast says "Demo mode: nothing was sent." The check is `bun test test/fleet-view-b12-demo-agent-page.test.ts`, which renders the demo agent pages through the stub harness, clicks each control and fails if any program is started.
 
+## Switching spacedocks quickly shows the last one opened (bug B17, P2.SS1.SH1.T9)
+
+Opening a slow spacedock (another machine's, about 2 s) and at once a fast one left the page on its loading skeleton until the next data refresh: the slow load finished last and set the project and `loadedKey` to the slow spacedock while `wanted` already named the fast one, so `render` started no new load. `Workspace.reload` (`mods/fleet-view/workspace.js`) now drops a load whose view is no longer on screen (its key differs from the current view's) before it writes the project, events or `loadedKey`; a spacedock opened by its plain name takes its full key first, so that load is kept. The check is `bun test test/fleet-view-b17-switch-race.test.ts`, which holds the slow spacedock's snapshot until the fast one has loaded and fails without the fix.
+
 ## Known flaky tests and Mac commands
 
 Isolated copies carry their own `FLEET_HOME`, and tests always run with a throwaway `FLEET_HOME` so they never touch the real fleet home.
