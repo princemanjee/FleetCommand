@@ -224,7 +224,7 @@ Agents never accept their own work. Only you, or the First Mate on your behalf, 
 | Command the other machine | `fleetctl --fleet <machine> <command>` | Topology, Machines |
 | Recover after a restart | `fleetctl recover`, `fleetctl doctor --fix` | |
 
-Install Herdr from [herdr.dev](https://herdr.dev), then run one script: `zsh new-machine.sh --download` on a Mac, or `new-machine.ps1 -Download` in PowerShell run as administrator on Windows, which installs the newest release without Bun (`--clone` / `-Clone` builds from a clone instead). The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
+Run one script: `sh install.sh` on a Mac, which installs Herdr too, or, on Windows, install Herdr from [herdr.dev](https://herdr.dev) and run `new-machine.ps1 -Download` in PowerShell as administrator. Both install the newest release without Bun (`--clone` / `-Clone` builds from a clone instead). The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
 
 </section>
 
