@@ -122,7 +122,7 @@ test("a failing distribution is named with its failing tests, and the run exits 
   );
   expect(text).toMatch(/fc-fedora +FAIL .*smoke FAIL \(3 of 12\)/);
   expect(text).toMatch(
-    /fc-debian +FAIL .*smoke PASS \(12 of 12\)  suite FAIL \(2477 pass, 123 skip, 2 fail\)/,
+    /fc-debian +FAIL .*smoke PASS \(12 of 12\) {2}suite FAIL \(2477 pass, 123 skip, 2 fail\)/,
   );
   expect(text).toMatch(/fc-ubuntu +pass /);
   expect(text).toContain(
