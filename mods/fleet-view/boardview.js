@@ -6,15 +6,18 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { emptyLine } from "./ide.js";
-import { card, iconEl, fleetctlFor, refreshPaused, ON_SCREEN_EVERY, OK, WARN, BAD, INFO } from "./lib.js";
+import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO } from "./lib.js";
+import { demoBoard } from "./demo.js";
 import { fleetBar } from "./fleetsel.js";
 
 const B = (globalThis.__fvBoard ??= { by: {} });
 const REFRESH_MS = ON_SCREEN_EVERY; // plan task 157: no faster than the spacedock on screen
 
 // Load (or reload) one project's board; the tab asks every render and this runs at most once per REFRESH_MS.
-function ensure(p, cx) {
+// A demo spacedock's board is drawn from its own tasks: its folder is made up, so fleetctl is never run (bug B15).
+export function boardState(p, cx) {
   const s = (B.by[p.slug] ??= { at: 0, busy: false, board: null, err: "" });
+  if (demo()) { s.board = demoBoard(p); s.err = ""; s.at = Date.now(); return s; }
   if (s.busy || (s.at && (refreshPaused() || Date.now() - s.at < REFRESH_MS))) return s;
   s.busy = true;
   fleetctlFor(p.fleet, ["board"], { json: true, root: p.dir ?? p.path }, 30000).then((r) => {
@@ -57,7 +60,7 @@ function shipBlock(t, s, level) {
 }
 
 export function boardTab(ws, t, p) {
-  const s = ensure(p, ws.rcx);
+  const s = boardState(p, ws.rcx);
   const b = s.board;
   const level = {
     planet: b?.labels?.epic ?? "Planet", station: b?.labels?.feature ?? "Space Station",
