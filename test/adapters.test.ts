@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   AdapterError,
+  AUTH_SETTLE_MS,
   agentState,
   buildArgv,
   CLASS_LABEL,
@@ -933,11 +934,34 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
     const e = await launchAgent(
       client,
       agy(),
-      { message: "the brief", readyTimeoutMs: 1000 },
-      { sleep: async () => {}, now: () => (t += 600), ...present },
+      { message: "the brief", readyTimeoutMs: 60_000 },
+      { sleep: async () => {}, now: () => (t += 1000), ...present },
     ).catch((x: unknown) => x);
     expect((e as AdapterError).kind).toBe("blocked");
     expect((e as AdapterError).message).toMatch(/Sign in required/);
+    expect(t).toBeGreaterThanOrEqual(AUTH_SETTLE_MS);
+  });
+
+  test("agy's silent sign-in (blocked/auth, Signing in...) that succeeds is a launch, not a block (bug B24)", async () => {
+    let t = 0;
+    const signing =
+      " Welcome to the Antigravity CLI. You are currently not signed in.\n ⡿  Signing in...";
+    const { client } = scripted(
+      [
+        authBlocked,
+        authBlocked,
+        authBlocked,
+        term({ status: { state: "working" } }),
+      ],
+      [signing],
+    );
+    const r = await launchAgent(
+      client,
+      agy(),
+      { message: "the brief" },
+      { sleep: async () => {}, now: () => (t += 1000), ...present },
+    );
+    expect(r.message).toEqual({ started: true });
   });
 
   test("a prompt it cannot answer is named when the launch gives up (bug B24)", async () => {
