@@ -167,4 +167,69 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
     expect(ans?.slice(0, 4)).toEqual(["--fleet", "mac", "answer", "Y.D2"]);
     expect(ans).toContain(MAC_PATH);
   });
+
+  // The supervisor's second sighting: on the Mac itself, `not a folder: /Users/macstudio/Documents/GitHub/wipEout`.
+  // The PC's wipEout reached the shared group first (a PC decision on record is read before the plans), so the
+  // Mac's own task went `--fleet pc ... --root /Users/macstudio/...`, a folder the PC does not have.
+  test("on the Mac: its own task stays local when the PC's copy made the group", async () => {
+    const WIP_MAC = "/Users/macstudio/Documents/GitHub/wipEout";
+    const WIP_PC = "C:\\Users\\owner\\Documents\\GitHub\\wipEout";
+    G.raw = mod.bearingsToRaw({
+      decisions: [
+        {
+          fleet: "pc",
+          spacedock: "wipEout",
+          path: WIP_PC,
+          holds: [
+            {
+              id: "Q.D1",
+              prompt: "A PC question",
+              options: ["Yes", "No"],
+              reasons: "because",
+              state: "open",
+            },
+          ],
+        },
+      ],
+      answered: [],
+    });
+    const wip = [
+      {
+        fleet: "local",
+        name: "wipEout",
+        slug: "wipeout",
+        path: WIP_MAC,
+        tasks: [task("P3.SS1.SH1.T4", "A Mac wipEout task", "blocked")],
+      },
+      {
+        fleet: "pc",
+        name: "wipEout",
+        slug: "pc/wipeout",
+        path: WIP_PC,
+        tasks: [],
+      },
+    ];
+    const gs = mod.build(wip);
+    expect(gs).toHaveLength(1);
+    expect(gs[0].fleet).toBe("pc");
+    const d = mod.planDecision(gs[0], gs[0].plan[0], null);
+    expect(d.fleet).toBe("local");
+    expect(d.path).toBe(WIP_MAC);
+    // This test's stand-in fails a Mac path sent to this machine, as the PC did; here it is this machine's own.
+    calls = [];
+    setExecHandler(async (_c, args = []) => {
+      calls.push([...args]);
+      const a = args[0] === "--fleet" ? args.slice(2) : args;
+      if (args[0] === "--fleet" && a.includes(WIP_MAC))
+        return { code: 1, stdout: "", stderr: `not a folder: ${WIP_MAC}` };
+      if (a[0] === "hold")
+        return { code: 0, stdout: `held ${a[1]}.D1: recorded\n`, stderr: "" };
+      return { code: 0, stdout: "answered\n", stderr: "" };
+    });
+    expect(await mod.saveDecision(d, "", "Unblock it")).toBeNull();
+    expect(recorded().map((c) => c.slice(0, 2))).toEqual([
+      ["hold", "P3.SS1.SH1.T4"],
+      ["answer", "P3.SS1.SH1.T4.D1"],
+    ]);
+  });
 });
