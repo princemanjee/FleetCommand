@@ -236,7 +236,8 @@ describe("agent map: a just-launched agent with no prompt (t156)", () => {
       "const tab = arr(sp?.tabs).find((x) => x.named && x.name === name);",
     );
     expect(lib).toContain(
-      "const pane = tab ? panes().find((x) => x.tab === tab.id && x.terminal) : null;",
+      // the first pane with a terminal in that tab, read from the render's lookup index (P9.SS2.SH3.T4)
+      "const pane = tab ? ix.paneInTab(tab.id) : null;",
     );
   });
 
