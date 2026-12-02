@@ -9,7 +9,7 @@
 // Zed / JetBrains project panel (dense 24 px rows, indent guides, speed search), Linear sidebar (counts dim,
 // status = dot), WAI-ARIA APG tree view keyboard: ↑↓ move, → opens a closed node / goes to the first child,
 // ← closes an open node / goes to the parent, Home/End, * expands siblings, type-ahead on letters.
-import { selectedFleet, filterByFleet, showsFleet } from "./fleetsel.js";
+import { selectedFleet, setSelectedFleet, filterByFleet, showsFleet, fleetFilterNote, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
 import { div, image } from "gpui-kit";
@@ -307,9 +307,18 @@ export class Sidebar {
     let count = 0;
     const dotOf = (la) => (la ? (la.status === "working" ? OK : la.status === "blocked" ? WARN : la.status === "done" ? INFO : "#9aa3ad") : null);
     if (sec === "projects") {
-      const list = filterByFleet(this.projects.filter((p) => !p.loose), selectedFleet());
+      const sel = selectedFleet();
+      const list = filterByFleet(this.projects.filter((p) => !p.loose), sel);
       count = list.length;
       const groups = buildSpacedockGroups(list, q);
+      // Bug B9: a fleet picked in the selector (saved, shared with the other panels) narrows this list. Say so on
+      // top, with how many spacedocks it hides, and one click back to every fleet; never hide machines silently.
+      const note = fleetFilterNote(sel, this.projects, fleetChoicesNow());
+      if (note) {
+        const showAll = () => setSelectedFleet(ALL_FLEETS);
+        rows.push({ key: "fl:filter", level: 1, label: note.label, sec, group: true, filter: true, fleet: note.fleet, local: note.fleet === "local", exp: null,
+          toggle: showAll, open: showAll, icon: () => iconEl("alert", WARN, 13), right: { dot: WARN, tip: note.tip } });
+      }
       // fleetctl cannot be started, or could not list a fleet's spacedocks: say so and how to fix it, never an empty list.
       const fp = fleetctlProblem();
       if (fp) {

@@ -56,7 +56,30 @@ export const showsFleet = (selection, fleet) => {
 /** The spacedocks of the chosen fleet or fleets. */
 export const filterByFleet = (items, selection) => arr(items).filter((x) => x?.loose || showsFleet(selection, x?.fleet));
 
-const sumKeys = ["requests", "input", "output", "cost_usd", "cost_cents", "local_requests", "local_tokens"];
+/**
+ * The line a filtered list shows at its top (bug B9): a saved "This fleet" choice hid the other machines'
+ * spacedocks with nothing on the page saying so. null when every fleet is shown; else { label, tip, shown,
+ * hidden, fleet }, where `label` names the fleet shown, how many spacedocks it hides and the one click back.
+ */
+export function fleetFilterNote(selection, items, choices = []) {
+  const sel = String(selection || ALL);
+  if (sel === ALL) return null;
+  const all = arr(items).filter((x) => x && !x.loose);
+  const shown = filterByFleet(all, sel).length;
+  const hidden = all.length - shown;
+  const c = arr(choices).find((x) => x?.value === sel);
+  const name = c?.label ?? (sel === "local" ? "This fleet" : sel);
+  const hid = hidden ? `${hidden} spacedock${hidden === 1 ? "" : "s"} on other machines hidden` : "no other machine's spacedocks hidden";
+  return {
+    fleet: sel,
+    shown,
+    hidden,
+    label: `Showing ${name} only · ${hid} · click to show all fleets`,
+    tip: `The fleet selector is set to ${name}, so this list shows ${name}'s spacedocks only. Click to show every fleet's spacedocks.`,
+  };
+}
+
+const sumKeys =["requests", "input", "output", "cost_usd", "cost_cents", "local_requests", "local_tokens"];
 const addTotals = (a, b) => { const o = { ...a }; for (const k of sumKeys) o[k] = (Number(a?.[k]) || 0) + (Number(b?.[k]) || 0); return o; };
 
 /** Add spend panels (`fleetctl spend panel --json`) of several fleets together. One panel is returned unchanged. */
