@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { theme, closeOverlay, exec, appHome, writeTextFile, setShared } from "herdr";
-import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, isLocalFleet, openPath } from "./lib.js";
+import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, listFleets, fleetctlFor, isLocalFleet, openPath } from "./lib.js";
 import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import { kbd } from "./ide.js";
 
@@ -46,12 +46,66 @@ export function localShareProjects(projects) {
   return [...local.filter((q) => !q.loose), ...local.filter((q) => q.loose)];
 }
 
+// Bug B18: a secret is saved on each fleet the owner picks, and the form says which saved it and which refused.
+// macOS answers -25308 (errSecInteractionNotAllowed) when the keychain is locked and it may not ask for the
+// password from the session fleetctl runs in; the form says so and what to do.
+export function refusalHint(err) {
+  const e = String(err ?? "");
+  if (/-25308|User interaction is not allowed/i.test(e))
+    return "The Mac keychain is locked, and macOS will not ask for its password from the session fleetctl runs in (code -25308). At the Mac, unlock the login keychain (open Keychain Access, or run security unlock-keychain in Terminal there), then press Save again: only the fleets that refused are tried.";
+  return "";
+}
+const fleetLabel = (f) => f.local ? f.label ?? "This fleet" : f.displayName ?? f.name;
+
+// Save one value on each fleet. Every fleet gets its own value file (fleetctl reads and deletes it; for another
+// fleet this machine's fleetctl carries it over on standard input). Returns one result per fleet, in order.
+export async function saveOnFleets(fleets, name, value, kind, io = {}) {
+  const run = io.run ?? ((fleet, pos, opts, timeout) => fleetctlFor(fleet, pos, opts, timeout));
+  const write = io.write ?? ((file, text) => writeTextFile(file, text, null));
+  const unlink = io.unlink ?? (async (file) => { await fs.unlink(file).catch(() => {}); });
+  const tmp = io.tmp ?? (() => `${appHome()}/secret-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
+  const out = [];
+  for (const f of fleets) {
+    const file = tmp();
+    try { await write(file, value); } catch (e) { out.push({ fleet: f, ok: false, err: `Could not hand the value to fleetctl: ${e?.message ?? e}` }); continue; }
+    let r;
+    try {
+      r = await run(f.name, ["secret", "set", name], { "value-file": file, kind }, 60000);
+    } catch (e) {
+      r = { ok: false, err: String(e?.message ?? e) };
+    } finally {
+      await Promise.resolve().then(() => unlink(file)).catch(() => {});
+    }
+    // fleetctl answers "set <name>"
+    if (r?.ok) out.push({ fleet: f, ok: true, real: String(r.out ?? "").split(/\r?\n/).pop().trim().replace(/^set /, "") || name });
+    else out.push({ fleet: f, ok: false, err: String(r?.err ?? "").trim() || "fleetctl gave no reason" });
+  }
+  return out;
+}
+
+// What the form and the toast say after a save: which fleets saved the secret and which refused it, and why.
+export function saveReport(results) {
+  const saved = results.filter((r) => r.ok).map((r) => fleetLabel(r.fleet));
+  const refused = results.filter((r) => !r.ok);
+  const lines = [];
+  if (saved.length) lines.push(`Saved on ${saved.join(", ")}.`);
+  for (const r of refused) {
+    lines.push(`Not saved on ${fleetLabel(r.fleet)}: ${r.err}`);
+    const hint = refusalHint(r.err);
+    if (hint) lines.push(hint);
+  }
+  return { saved, refused: refused.map((r) => fleetLabel(r.fleet)), text: lines.join("\n") };
+}
+
 export class SecretWizard {
   constructor(p) { this.p = p; }
 
   init(cx) {
     this.handle = cx.focus_handle();
     this.projects = []; this.secrets = [];
+    // The fleets this secret is saved on (bug B18): every fleet listed, chosen before Save; an edit stays on this fleet.
+    this.fleets = [{ name: "local", label: "This fleet", local: true }];
+    this.saveOn = new Set(["local"]); this.savedOn = []; this.fleetsPicked = false;
     this.error = ""; this.busy = false; this.focusedKey = null;
     this.share = new Set(this.p.edit?.projects ?? (this.p.project ? [this.p.project] : []));
     this.step = 1;
@@ -65,6 +119,10 @@ export class SecretWizard {
     cx.spawn(async (cx) => {
       this.projects = await listProjects();
       this.secrets = await loadSecrets();
+      if (!e) {
+        this.fleets = await listFleets().catch(() => this.fleets);
+        if (!this.fleetsPicked) this.saveOn = new Set(this.fleets.map((f) => f.name));
+      }
       if (!e && this.step === 3 && !this.nameTouched) this.inputs.name?.set_value(this.suggestName());
       cx.notify();
     });
@@ -133,7 +191,8 @@ export class SecretWizard {
     const edit = this.p.edit;
     const name = edit ? edit.name : v("name");
     let err = edit ? "" : secretNameProblem(name);
-    if (!err && !edit && this.secrets.some((s) => s.name === name)) err = `A secret named ${name} already exists.`;
+    if (!err && !edit && !this.savedOn.length && this.secrets.some((s) => s.name === name)) err = `A secret named ${name} already exists.`;
+    if (!err && !edit && !this.saveOn.size) err = "Pick at least one fleet to save the secret on.";
     if (!err) {
       // fleetctl keeps no type fields (host, env variable…), so an edit cannot show them filled in: only a new
       // secret has to name them.
@@ -165,28 +224,34 @@ export class SecretWizard {
     // input, so the value goes in a file of the app's own (never on a command line), which fleetctl reads and deletes.
     // Editing with the value left "unchanged": only the sharing changes, the stored value is not set again.
     let real = name;
-    if (!(this.p.edit && !value)) {
-      const file = `${appHome()}/secret-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`;
-      try { await writeTextFile(file, value, null); } catch (e) { return `Could not hand the value to fleetctl: ${e?.message ?? e}`; }
-      let r;
-      try {
-        r = await hp(["secret", "set", name], { "value-file": file, kind: this.prov.id }, 60000);
-      } finally {
-        await fs.unlink(file).catch(() => {});
+    let report = null;
+    if (this.p.edit && value) {
+      const [r] = await saveOnFleets([{ name: "local", local: true }], name, value, this.prov.id);
+      if (!r.ok) return [r.err, refusalHint(r.err)].filter(Boolean).join("\n");
+      real = r.real;
+    } else if (!this.p.edit) {
+      const chosen = this.fleets.filter((f) => this.saveOn.has(f.name));
+      const results = await saveOnFleets(chosen, name, value, this.prov.id);
+      report = saveReport(results);
+      for (const r of results) if (r.ok) { this.savedOn.push(r.fleet.name); this.saveOn.delete(r.fleet.name); real = r.real; }
+      // Sharing names spacedocks on this fleet only, so it follows the save on this fleet.
+      if (!results.some((r) => r.ok && r.fleet.local)) {
+        if (report.saved.length) { toast(`Secret ${real} saved on ${report.saved.join(", ")}`, `Not saved on ${report.refused.join(", ")}`, "error"); setShared("mp.secretsAt", Date.now()); }
+        return report.text;
       }
-      if (!r.ok) return r.err;
-      // fleetctl answers "set <name>"
-      real = r.out.split(/\r?\n/).pop().trim().replace(/^set /, "") || name;
     }
     const had = new Set(this.p.edit?.projects ?? []);
     const failed = [];
     for (const s of this.share) if (!had.has(s)) { const x = await hp(["secret", "share", real], { p: s }); if (!x.ok) failed.push(`${s}: ${x.err}`); }
     for (const s of had) if (!this.share.has(s)) { const x = await hp(["secret", "unshare", real], { p: s }); if (!x.ok) failed.push(`${s}: ${x.err}`); }
-    if (failed.length) toast(`Secret ${real} saved, sharing incomplete`, failed.join("\n"), "error");
+    const where = report ? ` on ${report.saved.join(", ")}` : "";
+    if (failed.length) toast(`Secret ${real} saved${where}, sharing incomplete`, failed.join("\n"), "error");
     const n = this.share.size;
-    if (!failed.length) toast(`Secret ${real} saved`, n ? `Shared with ${n} project${n > 1 ? "s" : ""}` : "Not shared with any project yet", "success");
+    if (report?.refused.length) toast(`Secret ${real} saved${where}`, `Not saved on ${report.refused.join(", ")}`, "error");
+    else if (!failed.length) toast(`Secret ${real} saved${where}`, n ? `Shared with ${n} project${n > 1 ? "s" : ""}` : "Not shared with any project yet", "success");
     setShared("mp.secretsAt", Date.now());
-    return null;
+    // A fleet refused: the form stays open saying which, and Save tries only those again.
+    return report?.refused.length ? report.text : null;
   }
 
   // ---------------------------------------------------------------- views
@@ -285,6 +350,15 @@ export class SecretWizard {
           .child(quick("never", "Never", ""))));
     }
     rows.push(v_flex().child(this.label(t, "Notes (optional)")).child(this.box(t, "desc")));
+    if (!edit && (this.fleets.length > 1 || this.savedOn.length)) {
+      const fleetChips = this.fleets.filter((f) => !this.savedOn.includes(f.name)).map((f) => this.chip(t, `mp-sw-fl-${f.name}`, fleetLabel(f), this.saveOn.has(f.name), () => {
+        this.fleetsPicked = true;
+        if (this.saveOn.has(f.name)) this.saveOn.delete(f.name); else this.saveOn.add(f.name);
+      }, { check: true }));
+      const done = this.fleets.filter((f) => this.savedOn.includes(f.name)).map((f) => div().text_size(T.text.xs).text_color(OK).child(`Saved on ${fleetLabel(f)}`));
+      rows.push(v_flex().child(this.label(t, "Save on fleets"))
+        .child(h_flex().flex_wrap().gap(6).items_center().children([...fleetChips, ...done])));
+    }
     const projs = localShareProjects(this.projects);
     rows.push(v_flex().child(this.label(t, "Shared with"))
       .child(projs.length
