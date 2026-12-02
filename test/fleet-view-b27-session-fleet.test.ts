@@ -10,7 +10,8 @@ import {
   expect,
   it,
 } from "bun:test";
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -110,14 +111,32 @@ describe("the PC shows both fleets: a saved one-fleet choice lasts one session (
     expect(spacedockRows()).toEqual(["local", "local", MAC, MAC]);
   });
 
-  it("a hot reload of the mod (the upgrade) puts a saved 'local' back to all on load", async () => {
-    sharedStore.set("mp.fleet", "local");
-    // The new build's files, loaded as new modules beside the old ones (globalThis is kept, as in a mod reload).
-    for (const f of readdirSync(modDir))
-      if (f.endsWith(".js"))
-        copyFileSync(joinPath(p, modDir, f), joinPath(p, reloadDir, f));
-    await import(pathToFileURL(joinPath(p, reloadDir, "lib.js")).href);
-    expect(sharedStore.get("mp.fleet")).toBe("all");
+  it("the mod loading (an upgrade's hot reload) puts a saved 'local' back to all, before any page reads it", () => {
+    // A fresh load of the mod needs its own process: a second copy of it in this one would end the first copy's
+    // loops as an older build (tasks 154, 161). The child has the same stand-in app (bunfig's preload).
+    const repo = joinPath(p, import.meta.dir, "..");
+    const file = joinPath(p, reloadDir, "reload.test.ts");
+    const url = (...f: string[]) => pathToFileURL(joinPath(p, repo, ...f)).href;
+    writeFileSync(
+      file,
+      [
+        'import { expect, it } from "bun:test";',
+        `import { sharedStore } from ${JSON.stringify(url("test", "herdr-mod-mock.ts"))};`,
+        'it("load", async () => {',
+        '  sharedStore.set("mp.fleet", "local");',
+        `  await import(${JSON.stringify(url("mods", "fleet-view", "lib.js"))});`,
+        '  expect(sharedStore.get("mp.fleet")).toBe("all");',
+        "});",
+        "",
+      ].join("\n"),
+    );
+    const r = spawnSync(process.execPath, ["test", file], {
+      cwd: repo,
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    expect(`${r.stdout}${r.stderr}`).toContain("1 pass");
+    expect(r.status).toBe(0);
   });
 
   it("the default with nothing saved is All fleets", () => {
