@@ -579,6 +579,9 @@ bun run check
 <p><strong>Check both machines from the PC:</strong> run <code>bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code>hc exec --on</code>, printing <code>windows: pass|fail</code> and <code>macos: pass|fail</code>. Pass <code>--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code>verify-sectors.example.json</code> to <code>.verify-sectors.json</code>.</p>
 </li>
 <li>
+<p><strong>Rebuild the Linux containers on the Mac:</strong> run <code>bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers and prints one <code>pass</code> or <code>FAIL</code> line each; reach one with <code>ssh -p &lt;port&gt; fleet@10.0.0.214</code> (ports 2221 to 2226, listed in <code>containers/linux/README.md</code>).</p>
+</li>
+<li>
 <p><strong>Run the Linux smoke test from Windows:</strong> run <code>bun run smoke:linux</code> (requires WSL with <code>git</code>, <code>sh</code>, and <code>node</code>; prints <code>linux smoke: SKIPPED (&lt;reason&gt;)</code> when WSL is absent).</p>
 </li>
 <li>
