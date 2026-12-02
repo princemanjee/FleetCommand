@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { theme, closeOverlay, exec, appHome, writeTextFile, setShared } from "herdr";
-import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, listFleets, fleetctlFor, isLocalFleet, openPath } from "./lib.js";
+import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, listFleets, isLocalFleet, openPath } from "./lib.js";
 import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import { kbd } from "./ide.js";
 
@@ -60,7 +60,8 @@ const fleetLabel = (f) => f.local ? f.label ?? "This fleet" : f.displayName ?? f
 // Save one value on each fleet. Every fleet gets its own value file (fleetctl reads and deletes it; for another
 // fleet this machine's fleetctl carries it over on standard input). Returns one result per fleet, in order.
 export async function saveOnFleets(fleets, name, value, kind, io = {}) {
-  const run = io.run ?? ((fleet, pos, opts, timeout) => fleetctlFor(fleet, pos, opts, timeout));
+  // Another fleet is named with --fleet: this machine's fleetctl runs the command there (src/fleets.ts).
+  const run = io.run ?? ((fleet, file) => hp(["secret", "set", name], { "value-file": file, kind, fleet: isLocalFleet(fleet) ? undefined : fleet }, 60000));
   const write = io.write ?? ((file, text) => writeTextFile(file, text, null));
   const unlink = io.unlink ?? (async (file) => { await fs.unlink(file).catch(() => {}); });
   const tmp = io.tmp ?? (() => `${appHome()}/secret-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
@@ -70,7 +71,7 @@ export async function saveOnFleets(fleets, name, value, kind, io = {}) {
     try { await write(file, value); } catch (e) { out.push({ fleet: f, ok: false, err: `Could not hand the value to fleetctl: ${e?.message ?? e}` }); continue; }
     let r;
     try {
-      r = await run(f.name, ["secret", "set", name], { "value-file": file, kind }, 60000);
+      r = await run(f.name, file);
     } catch (e) {
       r = { ok: false, err: String(e?.message ?? e) };
     } finally {
