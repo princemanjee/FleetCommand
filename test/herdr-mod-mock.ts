@@ -61,6 +61,8 @@ let currentWindowState: {
 };
 
 export const sharedStore = new Map<string, unknown>();
+/** How many times the mod read each of Herdr's lists (reset by the test that counts them). */
+export const herdrReads = { agents: 0, terminals: 0, spaces: 0, panes: 0 };
 export const notifyCalls: Array<Record<string, unknown>> = [];
 export const runCalls: Array<{ name: string; args: unknown }> = [];
 export const openOverlayCalls: Array<Record<string, unknown>> = [];
@@ -455,12 +457,24 @@ mock.module("herdr", () => ({
   setShared: (k: string, v: unknown) => {
     sharedStore.set(k, v);
   },
-  agents: () => currentAgentsList,
+  agents: () => {
+    herdrReads.agents++;
+    return currentAgentsList;
+  },
   setAgentOrder: () => null,
-  terminals: () => currentTerminalsList,
+  terminals: () => {
+    herdrReads.terminals++;
+    return currentTerminalsList;
+  },
   machines: () => [],
-  spaces: () => currentSpacesList,
-  panes: () => currentPanesList,
+  spaces: () => {
+    herdrReads.spaces++;
+    return currentSpacesList;
+  },
+  panes: () => {
+    herdrReads.panes++;
+    return currentPanesList;
+  },
   run: (name: string, args?: unknown) => {
     runCalls.push({ name, args });
   },
