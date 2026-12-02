@@ -59,8 +59,8 @@ mock.module("gpui-base", () => ({
 }));
 
 // ---------- fleetctl: real for reads, intercepted for everything else
-const READ2 = new Set(["fleet ls", "fleet home", "fleet root", "sector ls", "spacedock ls", "screen fleet", "screen snapshot", "screen events", "screen activity", "screen stats", "screen clipboard", "plan ls", "plan list", "plan export", "plan health", "ship ls", "berth ls", "hold list", "hold show", "task list", "task show", "agent ls", "agent list", "secret list", "secret uses", "spend panel", "pr list", "bug list", "bug ls", "bug show", "assimilation list", "assimilation show", "inbox list", "waste list", "waste show", "log list", "log show", "shipslog list", "decision list", "screen editor", "usage ", "screen read-tree", "screen read", "screen machines"]);
-const READ1 = new Set(["waste", "spend", "bearings", "topology", "--version", "version", "status", "fleet", "help", "--help"]);
+const READ2 = new Set(["screen assimilations", "fleet ls", "fleet home", "sector ls", "spacedock ls", "screen fleet", "screen snapshot", "screen events", "plan ls", "plan list", "plan export", "plan health", "ship ls", "berth ls", "hold list", "hold show", "task list", "task show", "agent ls", "agent list", "secret list", "secret uses", "spend panel", "pr list", "bug list", "bug ls", "bug show", "assimilation list", "assimilation show", "inbox list", "waste list", "waste show", "log list", "log show", "shipslog list", "decision list"]);
+const READ1 = new Set(["board", "shipslog", "waste", "spend", "bearings", "topology", "--version", "version", "status", "fleet", "help", "--help"]);
 const words = (args: string[]) => { let a = args.map(String); if (a[0] === "--fleet") a = a.slice(2); return a; };
 function isRead(args: string[]): boolean {
   const a = words(args).filter((w) => w !== "--json");
@@ -68,7 +68,7 @@ function isRead(args: string[]): boolean {
   if (READ2.has(two) || (READ1.has(a[0] ?? "") && (a[1] === undefined || a[1].startsWith("--")))) return true;
   if (a[0] === "screen" && a[1] === "editor" && a[2] === "list") return true;
   if ((a[0] === "sandbox" || a[0] === "colors" || a[0] === "editor") && a.length <= 1) return true;
-  if (a[0] === "usage") return true;
+  if (a[0] === "usage" && (a[1] === undefined || a[1].startsWith("--"))) return true; // usage reads only
   return false;
 }
 export const execLog: { cmd: string; args: string[]; read: boolean; code?: number; ms?: number }[] = [];
@@ -184,7 +184,7 @@ async function sweepView(name: string, setup: () => void, part: any, opts: { cli
   const { el: el2 } = await renderOnce(name, () => part.render(cx));
   const tx = texts(el2 ?? el);
   const ctls = controls(el2 ?? el);
-  const row: any = { view: name, renderError: err, unsettled: left, renderErrors: errors.slice(e0).map((x) => x.err.split("\n").slice(0, 4).join(" | ")), text: tx.join(" ¦ ").slice(0, 6000), controlCount: ctls.length, clicks: [] };
+  const row: any = { view: name, renderError: err, unsettled: left, renderErrors: errors.slice(e0).map((x) => x.err.split("\n").slice(0, 4).join(" | ")), text: tx.join(" ¦ ").slice(0, 6000), controlCount: ctls.length, clicks: [], viewAfter: M.sharedStore.get("mp.view"), projectSlug: part.project?.slug, loadedKey: part.loadedKey, wanted: part.wanted };
   if (opts.clicks !== false && !NOCLICK) {
     const base = snapshotShared();
     const seen = new Set<string>();
@@ -195,7 +195,7 @@ async function sweepView(name: string, setup: () => void, part: any, opts: { cli
       const v0 = JSON.stringify(M.sharedStore.get("mp.view") ?? null);
       where = `${name} click ${c.id || c.label}`;
       let threw: string | null = null;
-      try { await c.fn({ stop_propagation() {}, click_count: 1, modifiers: {}, position: { x: 0, y: 0 } }, cx); } catch (e) { threw = String((e as Error)?.stack ?? e).split("\n").slice(0, 3).join(" | "); }
+      try { await Promise.race([new Promise((r) => setTimeout(r, 5000)), (async () => c.fn({ stop_propagation() {}, click_count: 1, modifiers: {}, position: { x: 0, y: 0 } }, cx))()]); } catch (e) { threw = String((e as Error)?.stack ?? e).split("\n").slice(0, 3).join(" | "); }
       await settle(4000);
       let rerender: string | null = null;
       try { part.render(cx); } catch (e) { rerender = String(e).slice(0, 300); }
@@ -265,9 +265,10 @@ export async function overlays(mode: "real" | "demo") {
   for (const [name, props] of roles) {
     if (ONLY && !`${mode}:overlay ${name}`.includes(ONLY)) continue;
     M.setProps(props);
-    const v = new Main();
+    const v = name === "status" ? new (await load("status.js")).Status() : new Main();
     where = `${mode}:overlay ${name} init`;
-    try { v.init(props, cx); } catch (e) { errors.push({ where, err: String((e as Error)?.stack ?? e) }); }
+    try { name === "status" ? v.init(cx) : v.init(props, cx); } catch (e) { errors.push({ where, err: String((e as Error)?.stack ?? e) }); }
+    console.log(`overlay ${name}`);
     await settle(20000);
     await sweepView(`${mode}:overlay ${name}`, () => M.setProps(props), v, { clicks: !["status"].includes(name) });
   }
@@ -284,8 +285,38 @@ export async function probe() {
   return { sfArgs, rawFleets, fleets, groups: groups.map((g: any) => ({ fleet: g.fleet, ok: g.ok, err: g.err, n: g.spacedocks?.length })), all: all.map((p: any) => `${p.slug}|${p.fleet}|${p.loose ?? ""}`), machines, errs: lib.spacedockListErrors?.(), unreach: lib.unreachableFleets?.() };
 }
 
+export async function probe2() {
+  const lib = await load("lib.js");
+  M.resetSharedStore();
+  await lib.listAllProjects();
+  const out: any = {};
+  for (const slug of (process.env.SWEEP_PROJECTS ?? "").split(",")) {
+    const t0 = Date.now();
+    let p: any; let err = "";
+    try { p = await lib.loadProject(slug); } catch (e) { err = String((e as Error)?.stack ?? e); }
+    out[slug] = { ms: Date.now() - t0, err, isNull: p == null, keys: p ? Object.keys(p) : null, tasks: p?.tasks?.length, agents: p?.agents?.length, name: p?.name, path: p?.path };
+  }
+  out.exec = execLog.filter((x) => x.args.includes("--fleet")).map((x) => `${x.code} ${x.args.join(" ")}`);
+  return out;
+}
+
+// Repro: open a slow spacedock (A, on the Mac), then at once a fast one (B, on the PC).
+export async function race() {
+  const { Workspace } = await load("workspace.js");
+  M.resetSharedStore();
+  const ws = new Workspace(); ws.init(cx); await settle();
+  const [A, B] = (process.env.SWEEP_PROJECTS ?? "").split(",");
+  M.sharedStore.set("mp.view", { kind: "project", slug: A, tab: "overview" }); ws.render(cx);
+  await new Promise((r) => setTimeout(r, Number(process.env.SWEEP_GAP ?? 50)));
+  M.sharedStore.set("mp.view", { kind: "project", slug: B, tab: "overview" }); ws.render(cx);
+  await settle(30000); await new Promise((r) => setTimeout(r, 5000));
+  const states = [];
+  for (const tab of ["overview", "tasks", "plan"]) { M.sharedStore.set("mp.view", { kind: "project", slug: B, tab }); const el = ws.render(cx); await settle(3000); states.push({ tab, shown: ws.project?.slug, loadedKey: ws.loadedKey, wanted: ws.wanted, text: texts(ws.render(cx)).join(" ").slice(0, 120) }); }
+  return { A, B, states };
+}
+
 test("sweep", async () => {
   const mode = (process.env.SWEEP_MODE ?? "real") as "real" | "demo";
-  const info = process.env.SWEEP_PHASE === "probe" ? await probe() : process.env.SWEEP_PHASE === "overlays" ? await overlays(mode) : await main(mode);
+  const info = process.env.SWEEP_PHASE === "race" ? await race() : process.env.SWEEP_PHASE === "probe2" ? await probe2() : process.env.SWEEP_PHASE === "probe" ? await probe() : process.env.SWEEP_PHASE === "overlays" ? await overlays(mode) : await main(mode);
   writeFileSync(OUT, JSON.stringify({ info, report, errors, execLog: summarizeExec() }, null, 1));
 }, 60 * 60 * 1000);
