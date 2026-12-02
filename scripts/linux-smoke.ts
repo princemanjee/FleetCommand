@@ -1,6 +1,7 @@
 // Plan task 117 (decision D12): a smoke test of fleetctl on Linux, run through WSL from Windows.
 // `bun run smoke:linux` (scripts/linux-smoke-run.ts, which calls this module; this one has no
-// top-level await, so tests can import it) cross-compiles the Linux binary, copies it with a fake core into a
+// top-level await, so tests can import it) cross-compiles the Linux binary for the
+// distribution's machine (x64 or arm64, from `uname -m`), copies it with a fake core into a
 // temporary directory inside the WSL distribution, runs the phase 1 gate's commission, charter,
 // doctor, task, dispatch, agents, inbox, report, teardown and clean steps there, and removes the
 // directory. Nothing is installed or configured in the distribution.
@@ -18,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { SAMPLE_PLAN, SHIP, TASK } from "../dev/dev-gate.ts";
-import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
+import { buildArgs, buildLabel, linuxTargetFor } from "./release-targets.ts";
 
 /** What the smoke test could not run on Linux, and why. Printed after the steps. */
 export const NOT_TESTED = [
@@ -27,7 +28,7 @@ export const NOT_TESTED = [
   "The Herdr window naming of a dispatched Commander (needs the `herdr-app` program).",
   "A real Ship Class: no harness (claude-code, codex) was launched; the fake core never runs the class's program.",
   "The test suite (`bun run check`) on Linux: the distribution has no Bun, and the smoke test runs only the compiled binary.",
-  "Linux arm64: only the x64 binary is built.",
+  "Linux on the other machine type: the binary built and run is the one for the distribution's machine (x64 or arm64, from `uname -m`); the other Linux binary is built by `bun run release` but not run here.",
   "Every fleetctl command not named above, and the operating system secret store (needs a Linux secret service).",
 ];
 
@@ -99,10 +100,14 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
     return 0;
   }
 
-  // Build the Linux binary on this machine, in a temporary Windows folder.
-  const target = RELEASE_TARGETS.find((t) => t.target === "bun-linux-x64");
+  // Build the Linux binary for the distribution's machine (x64 or arm64) on this machine,
+  // in a temporary Windows folder.
+  const machine = wsl(["-e", "uname", "-m"]).out;
+  const target = linuxTargetFor(machine);
   if (target === undefined) {
-    o.out("linux smoke: FAIL (no bun-linux-x64 release target)");
+    o.out(
+      `linux smoke: FAIL (no Linux release target for machine ${machine || "unknown"})`,
+    );
     return 1;
   }
   const local = mkdtempSync(join(tmpdir(), "fleetsmoke-"));
