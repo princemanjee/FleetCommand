@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import {
   onBranchGuard,
+  onThisMachine,
   remoteShell,
   runSyncCommand,
   SYNC_REF,
@@ -478,9 +479,14 @@ function machines(name: string): Machines {
 /** A fake core whose one Sector, `mac`, has its checkout at `other`; records the remote steps. */
 function macCore(
   m: Machines,
-  o: { failUpgrade?: boolean; failPull?: boolean } = {},
+  o: {
+    failUpgrade?: boolean;
+    failPull?: boolean;
+    more?: { name: string; target?: string; state?: string }[];
+  } = {},
 ) {
-  return fakeCore([{ name: "mac", target: "mac-host" }], (_on, argv) => {
+  const sectors = [{ name: "mac", target: "mac-host" }, ...(o.more ?? [])];
+  return fakeCore(sectors, (_on, argv) => {
     if (argv[1] === "sector")
       return reply(JSON.stringify({ name: "mac", host: "m", os: "macOS" }));
     if (argv[1] === "spacedock")
@@ -671,6 +677,42 @@ describe("fleetctl sync", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Usage: fleetctl sync");
+  });
+
+  test("Sectors on this machine's loopback (the Mac's Linux containers) leave the other machine the default", async () => {
+    const m = machines("containers");
+    const theirs = commit(m.other, "merged on the mac");
+    const core = macCore(m, {
+      more: [
+        { name: "fc-ubuntu", target: "ssh://fleet@127.0.0.1:2221" },
+        { name: "fc-arch", target: "fleet@localhost:2225" },
+        { name: "fc-v6", target: "ssh://fleet@[::1]:2226" },
+      ],
+    });
+    const s = syncOpts(m, core, []);
+    const c = capture();
+    expect(await runSyncCommand([], { ...c.o, ...s.opts })).toBe(0);
+    expect(c.err).toEqual([]);
+    expect(s.fetched).toEqual(["mac-host"]);
+    expect(head(m.here)).toBe(theirs);
+    expect(core.execs.every((e) => e.on === "mac")).toBe(true);
+  });
+
+  test("a loopback target is this machine; any other host is not", () => {
+    for (const t of [
+      "ssh://fleet@127.0.0.1:2221",
+      "fleet@127.0.0.1:2224",
+      "localhost",
+      "fleet@[::1]:22",
+    ])
+      expect(onThisMachine(t)).toBe(true);
+    for (const t of [
+      "princ@PRINCE-Desktop.local",
+      "ssh://fleet@10.0.0.214:2221",
+      "mac-host",
+      "fleet@127.0.0.1.example.com",
+    ])
+      expect(onThisMachine(t)).toBe(false);
   });
 
   test("more than one connected Sector needs --on", async () => {
