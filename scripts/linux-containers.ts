@@ -431,9 +431,26 @@ export function joinSectors(
       problem(c, trust);
       continue;
     }
-    if (have.some((m) => m.name === sectorName(c))) {
+    const known = have.find((m) => m.name === sectorName(c));
+    if (known?.state === "connected") {
       toCheck.push(c);
       continue;
+    }
+    // A rebuilt container starts a new herdr-core, which the old record refuses ("a different core
+    // answers there"), so a Sector of that name that is not connected is forgotten and added again.
+    // Nothing is lost: a recreated container has no terminals left.
+    if (known) {
+      d.out(`rejoin: hc machine rm ${sectorName(c)} (it shows ${known.state})`);
+      const rm = d.run("hc", ["machine", "rm", sectorName(c), "--json"], {
+        quiet: true,
+      });
+      if (rm.code !== 0) {
+        problem(
+          c,
+          `hc machine rm failed: ${rm.stdout.trim() || `exit ${rm.code}`}`,
+        );
+        continue;
+      }
     }
     const args = [
       "machine",
