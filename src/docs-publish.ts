@@ -1,0 +1,370 @@
+// The docs update decision (task P2.SS1.SH1.T20, mirror of PC task P10.SS1.SH1.T34). The owner's
+// rule: FleetCommand never rebuilds or publishes the manuals site on its own. When merged work
+// changes what the site build reads, it keeps ONE open decision for the owner, "The manuals changed:
+// publish the docs update?", listing every such change since the last publish. A later change joins
+// that same decision; it never opens a second one. Choosing to publish runs `bun run pages:publish`
+// (built on this machine, no GitHub Actions) once for all of them; `pages:publish` records the commit
+// it published in `.fleet/pages/published.json`, and the list starts again from there.
+//
+// The decision is a hold on a Task in the standing "Owner decisions" Ship, the way recorded decisions
+// are (src/recorded-decisions.ts); its `source` is `docs-publish:<newest listed commit>`, so a
+// decision answered "Not now" is not raised again until another change lands.
+import { spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { defaultBase } from "./berth.ts";
+import type { DecisionOption } from "./decision-options.ts";
+import { addHold } from "./hold.ts";
+import {
+  nextId,
+  type Plan,
+  type PlanItem,
+  type PlanOptions,
+  stampStatus,
+  standingShip,
+  updatePlan,
+} from "./plan-store.ts";
+import { OWNER_DECISIONS_TITLE } from "./recorded-decisions.ts";
+
+export const DOCS_PROMPT = "The manuals changed: publish the docs update?";
+export const PUBLISH_OPTION = "Publish the docs update";
+export const LATER_OPTION = "Not now";
+/** The prefix of a docs update hold's `source`; the newest listed commit follows it. */
+export const DOCS_SOURCE = "docs-publish:";
+export const DOCS_TASK_TITLE = "Publish the docs update";
+const DOCS_TASK_DESC =
+  "The standing Task for the docs update decision. FleetCommand never publishes the manuals site on its own: when merged work changes the manuals' sources it holds this Task with one decision listing every change since the last publish, and once the owner chooses to publish, bun run pages:publish runs once, on this machine. Between decisions the Task waits in the backlog; there is nothing to dispatch.";
+
+/**
+ * What the Pages build reads (scripts/pages-publish.ts, scripts/docs-site.ts, scripts/pages-site.ts):
+ * the docs library with the manuals, the glossary, the root site's pages and theme, and the scripts
+ * that build them. The generated manuals site is left out: it is never committed (bug B25).
+ */
+export const DOCS_SOURCES = [
+  "docs",
+  "GLOSSARY.md",
+  "_config.yml",
+  "_layouts",
+  "_includes",
+  "_data",
+  "assets",
+  "index.md",
+  "about.md",
+  "creator.md",
+  "scripts/docs-site.ts",
+  "scripts/pages-site.ts",
+  "scripts/pages-publish.ts",
+  ":(exclude)docs/manuals/site",
+];
+
+const MAX_LISTED = 40;
+
+export interface DocsChange {
+  commit: string;
+  subject: string;
+}
+
+export interface PublishedRecord {
+  /** The full commit `pages:publish` built and published. */
+  commit: string;
+  at: string;
+}
+
+function git(root: string, args: string[]): { ok: boolean; out: string } {
+  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
+}
+
+/** `.fleet/pages/published.json`: the last commit published, kept beside the publish's own folders. */
+export function publishedPath(root: string): string {
+  return join(root, ".fleet", "pages", "published.json");
+}
+
+export function readPublished(root: string): PublishedRecord | undefined {
+  try {
+    const v = JSON.parse(readFileSync(publishedPath(root), "utf8"));
+    return typeof v?.commit === "string" && v.commit !== "" ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Record `commit` as published (pages:publish does this after a publish; the first sync sets a start). */
+export function writePublished(
+  root: string,
+  commit: string,
+  now = new Date(),
+): void {
+  mkdirSync(join(root, ".fleet", "pages"), { recursive: true });
+  writeFileSync(
+    publishedPath(root),
+    `${JSON.stringify({ commit, at: now.toISOString() }, null, 2)}\n`,
+  );
+}
+
+/** Whether the repository publishes a Pages site with `pages:publish` (FleetCommand does). */
+export function publishesDocs(root: string): boolean {
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    return typeof pkg?.scripts?.["pages:publish"] === "string";
+  } catch {
+    return false;
+  }
+}
+
+/** The commits from `base` (not included) to `tip` that change what the site build reads, newest first. */
+export function docsChanges(
+  root: string,
+  base: string,
+  tip: string,
+): DocsChange[] {
+  const r = git(root, [
+    "log",
+    "--no-merges",
+    "--format=%H%x09%s",
+    `${base}..${tip}`,
+    "--",
+    ...DOCS_SOURCES,
+  ]);
+  if (!r.ok || r.out === "") return [];
+  return r.out.split(/\r?\n/).map((l) => {
+    const [commit = "", ...rest] = l.split("\t");
+    return { commit, subject: rest.join("\t") };
+  });
+}
+
+/** The decision's reasons: every change since the last publish, one line each. */
+export function docsReasons(base: string, changes: DocsChange[]): string {
+  const shown = changes.slice(0, MAX_LISTED);
+  const lines = shown.map((c) => `- ${c.commit.slice(0, 7)} ${c.subject}`);
+  if (changes.length > shown.length)
+    lines.push(`- and ${changes.length - shown.length} more`);
+  return [
+    `${changes.length} merged change${changes.length === 1 ? "" : "s"} to the manuals' sources since the last publish (${base.slice(0, 7)}). Nothing is rebuilt or published until you choose to; publishing runs bun run pages:publish once, on this machine, for all of them (no GitHub Actions).`,
+    ...lines,
+  ].join("\n");
+}
+
+export function docsOptions(): DecisionOption[] {
+  return [
+    {
+      text: PUBLISH_OPTION,
+      recommended: true,
+      reason:
+        "Runs bun run pages:publish once for every change listed: the site is built on this machine and pushed to gh-pages; GitHub Actions is never used.",
+    },
+    {
+      text: LATER_OPTION,
+      recommended: false,
+      reason:
+        "Nothing is built or published. The changes stay counted, and the next manuals change brings this decision back listing all of them.",
+    },
+  ];
+}
+
+function isDocsHold(i: PlanItem): boolean {
+  return i.hold?.source?.startsWith(DOCS_SOURCE) === true;
+}
+
+export interface DocsSyncResult {
+  /** `opened` a new decision, `updated` the open one, or `none`. */
+  outcome: "opened" | "updated" | "none";
+  /** The decision's id, when one is open. */
+  id?: string;
+  changes: DocsChange[];
+}
+
+/**
+ * Keep the one docs update decision true to the default branch: list every change to the manuals'
+ * sources since the last publish on the open decision, or open it when there is none. Builds and
+ * publishes nothing. `start` is where counting begins when nothing was ever published (the commit a
+ * merge started from); without it the branch as it is now is the start.
+ */
+export async function syncDocsDecision(
+  root: string,
+  o: PlanOptions & { start?: string } = {},
+): Promise<DocsSyncResult> {
+  const none: DocsSyncResult = { outcome: "none", changes: [] };
+  if (!publishesDocs(root)) return none;
+  let branch: string;
+  try {
+    branch = defaultBase(root);
+  } catch {
+    return none;
+  }
+  if (branch.startsWith("origin/")) return none;
+  const tip = git(root, ["rev-parse", "--verify", `refs/heads/${branch}`]);
+  if (!tip.ok) return none;
+  let base = readPublished(root)?.commit;
+  if (base === undefined) {
+    base = o.start ?? tip.out;
+    writePublished(root, base, o.planNow?.());
+  }
+  const changes = docsChanges(root, base, tip.out);
+  if (changes.length === 0) return none;
+  const newest = changes[0]?.commit as string;
+  const source = `${DOCS_SOURCE}${newest}`;
+  const reasons = docsReasons(base, changes);
+  return updatePlan(root, o, (current) => {
+    if (current === undefined) return { plan: undefined, result: none };
+    const open = current.items.find(
+      (i) => isDocsHold(i) && i.hold?.state !== "answered",
+    );
+    if (open !== undefined) {
+      if (open.hold?.source === source && open.hold.reasons === reasons)
+        return {
+          plan: undefined,
+          result: { outcome: "updated", id: open.id, changes },
+        };
+      const next: PlanItem = {
+        ...open,
+        desc: reasons,
+        hold: {
+          ...(open.hold as NonNullable<PlanItem["hold"]>),
+          reasons,
+          source,
+        },
+      };
+      return {
+        plan: {
+          ...current,
+          items: current.items.map((i) => (i.id === open.id ? next : i)),
+        },
+        result: { outcome: "updated", id: open.id, changes },
+      };
+    }
+    // An answered decision that already listed the newest change is not asked again.
+    if (current.items.some((i) => isDocsHold(i) && i.hold?.source === source))
+      return { plan: undefined, result: none };
+    const now = (o.planNow?.() ?? new Date()).toISOString();
+    const made: PlanItem[] = [];
+    const ship = standingShip(
+      current,
+      made,
+      now,
+      OWNER_DECISIONS_TITLE,
+      "The standing Ship for owner decisions recorded as open in a spec, ticket or ADR: each gets a Task here, held for the owner, whose work once answered is to write the answer into the record.",
+    );
+    let plan: Plan = { ...current, items: [...current.items, ...made] };
+    // One standing Task carries every docs update decision; it waits in the backlog between them.
+    const standing = plan.items.find(
+      (i) =>
+        i.level === "task" &&
+        i.parent === ship &&
+        i.title === DOCS_TASK_TITLE &&
+        i.status !== "done",
+    );
+    let origin: PlanItem;
+    if (standing !== undefined) {
+      origin = {
+        ...stampStatus(standing, "blocked", now),
+        blocked_reason: "Waits on the owner's decision.",
+      };
+      plan = {
+        ...plan,
+        items: plan.items.map((i) => (i.id === origin.id ? origin : i)),
+      };
+    } else {
+      const refs = plan.items.flatMap((i) =>
+        i.ref === undefined ? [] : [i.ref],
+      );
+      origin = {
+        id: nextId(plan, "task", ship),
+        level: "task",
+        parent: ship,
+        title: DOCS_TASK_TITLE,
+        status: "blocked",
+        blocked_reason: "Waits on the owner's decision.",
+        desc: DOCS_TASK_DESC,
+        created: now,
+        ref: Math.max(0, ...refs) + 1,
+        after: [],
+        priority: "normal",
+      };
+      plan = { ...plan, items: [...plan.items, origin] };
+    }
+    const r = addHold(plan, {
+      origin: origin.id,
+      prompt: DOCS_PROMPT,
+      options: docsOptions(),
+      reasons,
+      source,
+    });
+    return {
+      plan: r.plan,
+      result: { outcome: "opened", id: r.item.id, changes },
+    };
+  });
+}
+
+/** Starts the one publish; returns where its output goes. */
+export type DocsPublisher = (root: string) => { log: string };
+
+/**
+ * The publish, started in the background so answering does not wait on the Docker build:
+ * `bun run pages:publish` in the repository, its output in `.fleet/pages/publish.log`, no window.
+ */
+export const spawnPublish: DocsPublisher = (root) => {
+  const dir = join(root, ".fleet", "pages");
+  mkdirSync(dir, { recursive: true });
+  const log = join(dir, "publish.log");
+  const fd = openSync(log, "w");
+  try {
+    const child = spawn("bun", ["run", "pages:publish"], {
+      cwd: root,
+      detached: true,
+      windowsHide: true,
+      stdio: ["ignore", fd, fd],
+    });
+    child.on("error", () => {});
+    child.unref();
+  } finally {
+    closeSync(fd);
+  }
+  return { log };
+};
+
+/**
+ * After a decision is answered: when it is the docs update decision, its standing Task goes back to
+ * the backlog (nothing to dispatch), and when
+ * the owner chose to publish, the one publish starts. Returns the line to show, or undefined for any
+ * other decision.
+ */
+export async function afterDocsAnswer(
+  root: string,
+  id: string,
+  o: PlanOptions & { publish?: DocsPublisher } = {},
+): Promise<string | undefined> {
+  const found = await updatePlan<PlanItem | undefined>(root, o, (current) => {
+    const item = current?.items.find((i) => i.id === id);
+    if (current === undefined || item === undefined || !isDocsHold(item))
+      return { plan: undefined, result: undefined };
+    const origin = item.hold?.origin;
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) =>
+          i.id === origin && i.status !== "backlog"
+            ? stampStatus(i, "backlog", at)
+            : i,
+        ),
+      },
+      result: item,
+    };
+  });
+  if (found === undefined) return undefined;
+  if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
+    return "docs update not published; the next manuals change asks again, listing every change since the last publish";
+  if (!existsSync(join(root, "package.json")))
+    return "docs update not published: no package.json here";
+  const { log } = (o.publish ?? spawnPublish)(root);
+  return `publishing the docs update (bun run pages:publish, on this machine); its output: ${log}`;
+}
