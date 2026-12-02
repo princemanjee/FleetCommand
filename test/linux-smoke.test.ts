@@ -18,8 +18,30 @@ setDefaultTimeout(600_000);
 
 const OPT_IN = process.env.FLEET_LINUX_SMOKE === "1";
 
-test("the Linux x64 release target exists", () => {
+test("the Linux x64 and arm64 release targets exist", () => {
   expect(RELEASE_TARGETS.map((t) => t.file)).toContain("fleetctl-linux-x64");
+  expect(RELEASE_TARGETS.map((t) => t.file)).toContain("fleetctl-linux-arm64");
+});
+
+test("the smoke test fails plainly, building nothing, on a machine with no Linux target", async () => {
+  const out: string[] = [];
+  const calls: string[][] = [];
+  const code = await runLinuxSmoke({
+    out: (l) => out.push(l),
+    platform: "win32",
+    wsl: (args) => {
+      calls.push(args);
+      return args.includes("uname")
+        ? { code: 0, out: "riscv64", err: "" }
+        : { code: 0, out: "ok", err: "" };
+    },
+  });
+  expect(code).toBe(1);
+  expect(out.join("\n")).toContain(
+    "linux smoke: FAIL (no Linux release target for machine riscv64)",
+  );
+  // Only the tool probe and `uname -m` ran: nothing was built or copied.
+  expect(calls).toHaveLength(2);
 });
 
 test("the smoke test is skipped, with exit 0, on macOS", async () => {
