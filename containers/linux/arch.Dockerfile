@@ -1,10 +1,18 @@
 # Arch Linux: the official image, amd64 only, so it runs under emulation (containers/linux/README.md). Built and run on the Mac only, never on the PC.
 FROM archlinux:latest
 ARG BUN_VERSION=1.4.2
-RUN pacman -Syu --noconfirm openssh git unzip && pacman -Scc --noconfirm
-# Bun, pinned to the version the repository is built with.
+# Under the Mac's amd64 emulation a process cannot install a seccomp filter ("prctl(PR_SET_SECCOMP):
+# Invalid argument"). pacman's download sandbox needs one, so it is switched off; OpenSSH 10's sshd
+# cannot run without one, so this container serves SSH with Dropbear (FLEET_SSHD below). OpenSSH
+# stays installed for the ssh client and ssh-keygen.
+RUN sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf \
+ && pacman -Syu --noconfirm openssh dropbear git unzip && pacman -Scc --noconfirm
+ENV FLEET_SSHD=dropbear
+# Bun, pinned to the version the repository is built with (also linked into /usr/bin, since Dropbear's
+# PATH for a command is /usr/bin:/bin).
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v${BUN_VERSION}" \
- && bun --version
+ && bun --version \
+ && ln -sf /usr/local/bin/bun /usr/bin/bun
 # The `fleet` user Commanders sign in as over SSH (key only; "*" is no password, not a locked account).
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
