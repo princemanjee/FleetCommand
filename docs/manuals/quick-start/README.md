@@ -61,22 +61,23 @@ flowchart LR
 
 ## Step 1: Set up the machine
 
-One script per system installs everything else: Git, the GitHub command line (`gh`), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. Both scripts are in the FleetCommand repository under `scripts/`.
+One script per system installs everything else: Git, the GitHub command line (`gh`), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. The scripts are in the FleetCommand repository under `scripts/`. On a Mac the script installs Herdr and the other agent programs (Codex, OpenCode, Antigravity) too.
 
 ### On a Mac
 
-1. Install Herdr from [herdr.dev](https://herdr.dev) and open it once.
-2. Open **Terminal** as the user who will run the agents.
-3. Run the setup script:
+1. Open **Terminal** as the user who will run the agents, in a folder that holds copies of `scripts/new-machine.sh` and `scripts/install.sh`.
+2. Run the setup script:
 
    ```sh
    zsh new-machine.sh --download
    ```
 
    It asks for your password once, to switch on Remote Login (SSH). It installs Homebrew first if it is missing.
-4. When the script asks, sign in to GitHub in the browser.
-5. The script downloads the newest release, checks it, installs `fleetctl` in `~/.local/bin`, and prints the `fleetctl` version. (With `--clone` instead, it puts FleetCommand in `~/Documents/GitHub/FleetCommand` and builds it with Bun.)
-6. Run `claude` once and sign in.
+3. When the script asks, sign in to GitHub in the browser.
+4. The script then runs `install.sh`, which installs Herdr's app and core, downloads the newest release, checks it, installs `fleetctl` in `~/.local/bin`, installs Claude Code, Codex, OpenCode and Antigravity, and prints the `fleetctl` version. (With `--clone` instead, it puts FleetCommand in `~/Documents/GitHub/FleetCommand` and builds it with Bun.)
+5. Work through the checklist it prints last: open Herdr once, then run `claude` (and any other agent program you use) once and sign in.
+
+On a Mac that already has the GitHub command line signed in, `sh install.sh` alone does the install; `sh install.sh --dry-run` prints every step and changes nothing.
 
 FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application Support/FleetCommand`.
 
