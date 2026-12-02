@@ -6,7 +6,7 @@
 // version differs from this one is listed but never commanded. Nothing here
 // creates, signals or removes a terminal. Standard library only.
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import {
   defaultFleetSettings,
@@ -303,6 +303,49 @@ export function extractFleetFlag(args: string[]): FleetFlag {
 }
 
 /**
+ * `secret set <name> --value-file <path>` names a file on this machine, which the
+ * other Sector cannot read (bug B18: the New Secret form saves on each fleet the
+ * owner picks). The value is read and the file deleted here, and it goes to the
+ * other fleetctl on its standard input as `secret set <name> -`, never on a
+ * command line. Any other command passes through unchanged.
+ */
+export function carryValueFile(
+  args: string[],
+): { args: string[]; input?: Uint8Array } | { error: string } {
+  if (args[0] !== "secret" || args[1] !== "set") return { args };
+  const out: string[] = [];
+  let file: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--value-file") file = args[++i];
+    else if (a.startsWith("--value-file=")) file = a.slice(13);
+    else out.push(a);
+  }
+  if (file === undefined) return { args };
+  if (file === "") return { error: "--value-file needs a path" };
+  let value: string;
+  try {
+    value = readFileSync(file, "utf8");
+  } catch {
+    return { error: `cannot read --value-file ${file}` };
+  } finally {
+    try {
+      rmSync(file, { force: true });
+    } catch {}
+  }
+  // The name stays where it was; "-" takes the value's place after it.
+  let at = -1;
+  for (let i = 2; i < out.length && at < 0; i++) {
+    const a = out[i] as string;
+    if (a === "--kind" || a === "--agent") i++;
+    else if (!a.startsWith("--")) at = i;
+  }
+  if (at < 0) return { error: "secret set needs a name" };
+  out.splice(at + 1, 0, "-");
+  return { args: out, input: new Uint8Array(Buffer.from(value, "utf8")) };
+}
+
+/**
  * Run a fleetctl command in another fleet: that Sector's own fleetctl runs it
  * through herdr-core, its output and exit code come back unchanged. Refuses a
  * fleet that does not answer or whose version differs from this one.
@@ -314,6 +357,11 @@ export async function runInFleet(
 ): Promise<number> {
   if (args.length === 0 || args[0] === "fleet") {
     o.err(FLEET_FLAG_USAGE);
+    return 1;
+  }
+  const carried = carryValueFile(args);
+  if ("error" in carried) {
+    o.err(`fleetctl secret set: ${carried.error}`);
     return 1;
   }
   const mine = o.version ?? getVersion();
@@ -333,8 +381,9 @@ export async function runInFleet(
         );
         return 1;
       }
-      const r = await execOnSector(client, [asked.program, ...args], {
+      const r = await execOnSector(client, [asked.program, ...carried.args], {
         on: fleet,
+        input: carried.input ?? null,
         cwd: o.cwd ?? null,
         timeout: o.commandTimeout ?? 600,
       });
