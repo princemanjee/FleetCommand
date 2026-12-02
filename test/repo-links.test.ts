@@ -1,13 +1,16 @@
 // Every Markdown page renders on GitHub with sound links, and the manuals site published from docs/
 // (GitHub Pages) has no broken relative link and is current (P8.SS1.SH1.T73).
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { join, sep } from "node:path";
 import {
   badMermaid,
   checkLink,
   checkRepo,
+  checkSiteLinks,
   idsOf,
+  isGeneratedSitePage,
+  SITE_PAGES,
   linksOf,
 } from "../scripts/check-links.ts";
 import {
@@ -15,10 +18,28 @@ import {
   linksOutOfManuals,
   renderMarkdown,
 } from "../scripts/docs-site.ts";
+import { buildManualsSite } from "../scripts/pages-publish.ts";
+import { scratchDir } from "../src/scratch.ts";
 
 const root = join(import.meta.dir, "..");
 
 describe("pieces", () => {
+  test("a link into the uncommitted manuals site is sound only for a page the build makes", () => {
+    const site = join(root, "docs", "manuals", "site");
+    expect(isGeneratedSitePage(root, site)).toBe(true);
+    expect(isGeneratedSitePage(root, join(site, "index.html"))).toBe(true);
+    expect(isGeneratedSitePage(root, join(site, "user"))).toBe(true);
+    expect(isGeneratedSitePage(root, join(site, "user", "index.html"))).toBe(
+      true,
+    );
+    expect(isGeneratedSitePage(root, join(site, "nope", "index.html"))).toBe(
+      false,
+    );
+    expect(isGeneratedSitePage(root, join(root, "docs", "nope.md"))).toBe(
+      false,
+    );
+  });
+
   test("links and ids come out of rendered HTML", () => {
     const html = renderMarkdown(
       "# A & B\n\n[x](b.md#c) ![p](img/p.png) [w](https://e.org)\n",
@@ -90,20 +111,31 @@ describe("the repository", () => {
     expect(checkRepo(root)).toEqual([]);
   });
 
-  test("the committed site has a page per manual with every heading of its README", () => {
-    const src = join(root, "docs", "manuals");
-    const site = join(src, "site");
-    expect(existsSync(join(site, "index.html"))).toBe(true);
-    for (const slug of findManuals(src)) {
-      const page = join(site, slug, "index.html");
-      expect(existsSync(page)).toBe(true);
-      const built = idsOf(readFileSync(page, "utf8"));
-      const wanted = idsOf(
-        renderMarkdown(readFileSync(join(src, slug, "README.md"), "utf8")),
-      );
-      const missing = [...wanted].filter((id) => !built.has(id));
-      // A failure here means the manuals changed after the site was built: run bun run docs:site.
-      expect({ slug, missing }).toEqual({ slug, missing: [] });
+  test("the built site has a page per manual with every heading of its README, and sound links", () => {
+    // The site is not committed (bug B25): build it into a copy the way pages:publish does.
+    const copy = scratchDir("repo-links-site-");
+    try {
+      cpSync(join(root, "docs"), join(copy, "docs"), {
+        recursive: true,
+        filter: (f) => !f.includes(`${sep}manuals${sep}site`),
+      });
+      for (const f of SITE_PAGES) cpSync(join(root, f), join(copy, f));
+      expect(buildManualsSite(copy)).toEqual([]);
+      const src = join(copy, "docs", "manuals");
+      const site = join(src, "site");
+      for (const slug of findManuals(src)) {
+        const page = join(site, slug, "index.html");
+        expect(existsSync(page)).toBe(true);
+        const built = idsOf(readFileSync(page, "utf8"));
+        const wanted = idsOf(
+          renderMarkdown(readFileSync(join(src, slug, "README.md"), "utf8")),
+        );
+        const missing = [...wanted].filter((id) => !built.has(id));
+        expect({ slug, missing }).toEqual({ slug, missing: [] });
+      }
+      expect(checkSiteLinks(copy)).toEqual([]);
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
     }
   });
 });
