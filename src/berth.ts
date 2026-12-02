@@ -34,6 +34,7 @@ import {
   toForwardSlashes,
   toLongPath,
 } from "./paths.ts";
+import { deniedMessage, folderKind } from "./plan-store.ts";
 import { enclosingRepo } from "./scratch.ts";
 
 export const BERTH_PREFIX = "cmd-";
@@ -456,8 +457,13 @@ function context(repo: string, opts: BerthOptions): Ctx {
   const home = opts.home ?? homedir();
   const p = { platform, home };
   const start = normalizePath(repo, p);
-  if (!existsSync(start) || !statSync(start).isDirectory())
-    throw new BerthError(`not a folder: ${repo}`);
+  const kind = folderKind(start);
+  if (kind !== "folder")
+    throw new BerthError(
+      kind === "missing"
+        ? `not a folder: ${repo}`
+        : deniedMessage(repo, kind, platform),
+    );
   const quickTop = topLevelQuick(start);
   const top =
     quickTop !== null
