@@ -85,3 +85,14 @@ export function isDescendant(
   }
   return false;
 }
+
+/** Every pid in `parents` that is `root` or descends from `root`. */
+export function descendantsOf(
+  parents: Map<number, number>,
+  root: number,
+): number[] {
+  const out: number[] = [];
+  for (const pid of parents.keys())
+    if (isDescendant(parents, pid, root)) out.push(pid);
+  return out;
+}
