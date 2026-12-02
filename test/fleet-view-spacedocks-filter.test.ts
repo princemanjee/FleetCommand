@@ -66,7 +66,7 @@ describe("Spacedocks list shows every machine, and says when it does not (bug B9
     expect(built.rows.some((r: Mod) => r.filter)).toBe(false);
     expect(
       built.rows
-        .filter((r: Mod) => r.level === 2)
+        .filter((r: Mod) => r.level === 2 && String(r.key).startsWith("p:"))
         .map((r: Mod) => `${r.fleet}:${r.label}`),
     ).toEqual([
       "local:FleetCommand",
@@ -86,14 +86,22 @@ describe("Spacedocks list shows every machine, and says when it does not (bug B9
       "Showing This fleet only · 2 spacedocks on other machines hidden · click to show all fleets",
     );
     expect(top.right.tip).toContain("Click to show every fleet's spacedocks");
-    expect(built.rows.filter((r: Mod) => r.level === 2)).toHaveLength(3);
+    expect(
+      built.rows.filter(
+        (r: Mod) => r.level === 2 && String(r.key).startsWith("p:"),
+      ),
+    ).toHaveLength(3);
 
     // The row is a group row: the sidebar's click runs toggle(); Enter runs toggle() too.
     top.toggle();
     expect(sharedStore.get("mp.fleet")).toBe("all");
     const after = build();
     expect(after.rows.some((r: Mod) => r.filter)).toBe(false);
-    expect(after.rows.filter((r: Mod) => r.level === 2)).toHaveLength(5);
+    expect(
+      after.rows.filter(
+        (r: Mod) => r.level === 2 && String(r.key).startsWith("p:"),
+      ),
+    ).toHaveLength(5);
   });
 
   it("another machine chosen names it and counts this PC's spacedocks as hidden", () => {
@@ -102,7 +110,11 @@ describe("Spacedocks list shows every machine, and says when it does not (bug B9
     expect(built.rows[0].label).toBe(
       "Showing macstudios-mac-studio only · 3 spacedocks on other machines hidden · click to show all fleets",
     );
-    expect(built.rows.filter((r: Mod) => r.level === 2)).toHaveLength(2);
+    expect(
+      built.rows.filter(
+        (r: Mod) => r.level === 2 && String(r.key).startsWith("p:"),
+      ),
+    ).toHaveLength(2);
   });
 
   it("the note is null for all fleets and says so even when nothing is hidden", () => {
