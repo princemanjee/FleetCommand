@@ -96,7 +96,8 @@ Line endings are LF everywhere (<code>.gitattributes</code>).</p>
 <tr><td><code>mods/fleet-view/</code></td><td>The FleetView mod for herdr-app: one <code>.js</code> file per screen or part, <code>main.js</code>, <code>mod.json</code>, <code>keys.json</code>, icons and fonts.</td></tr>
 <tr><td><code>layouts/</code></td><td><code>fleet-view.json</code>, the window layout that places the mod's parts.</td></tr>
 <tr><td><code>themes/</code></td><td>The window themes.</td></tr>
-<tr><td><code>scripts/</code></td><td>Release, upgrade, generators, the test runner and the Linux smoke run.</td></tr>
+<tr><td><code>scripts/</code></td><td>Release, upgrade, generators, the test runner, the Linux smoke run and the Linux containers command.</td></tr>
+<tr><td><code>containers/linux/</code></td><td>The Linux container definitions, built and run on the Mac only.</td></tr>
 <tr><td><code>docs/</code></td><td>Decisions, the supervisor contract, feature notes, and these manuals under <code>docs/manuals/</code>.</td></tr>
 <tr><td><code>docs/adr/</code></td><td>Architecture decision records.</td></tr>
 <tr><td><code>skills/</code></td><td>Agent skills shipped with FleetCommand.</td></tr>
@@ -404,6 +405,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li><code>bun run pages:publish</code> builds the Pages site here (the github-pages Jekyll in Docker, under <code>.fleet/pages/</code>) and pushes the built files to the <code>gh-pages</code> branch. <code>--dry-run</code> builds, lists the files and pushes nothing. Docker Desktop must be running.</li>
 <li><code>bun run verify:sectors</code> runs <code>bun install &amp;&amp; bun run check</code> here and on the paired machine (through <code>hc exec --on</code>), and prints one pass or fail line for each.</li>
 <li><code>bun run smoke:linux</code> runs a Linux smoke test through WSL on Windows. It is not part of <code>bun run check</code>.</li>
+<li><code>bun run linux:containers</code> rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See <code>containers/linux/README.md</code>.</li>
 </ul>
 <h2 id="14-what-never-to-commit"><a href="#14-what-never-to-commit">14. What never to commit</a></h2>
 <p>The repository will be public later (decision D6). The full rules are in <a href="../../../what-not-to-commit.html"><code>docs/what-not-to-commit.md</code></a>.</p>
@@ -424,6 +426,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li>A private herdr-core keeps its state folder under <code>/tmp</code>, so the socket path stays under macOS's 104-byte limit.</li>
 <li>macOS links <code>/var</code> to <code>/private/var</code>. Compare paths with <code>realpathSync</code> (the preload keeps both spellings of the temporary folder).</li>
 <li>Screenshots for the manuals come from the real window: <code>herdr-app shot docs/manuals/&lt;slug&gt;/img/mac-&lt;name&gt;.png</code>.</li>
+<li>The Linux containers run here and only here: <code>bun run linux:containers</code> rebuilds them and checks each over SSH (<code>containers/linux/README.md</code>). Never run Docker on the PC.</li>
 <li>zsh does not split <code>$files</code> into words. To run the test files that match a pattern, use <code>git grep -l &lt;pattern&gt; -- test | xargs bun test</code>.</li>
 </ul>
 <h2 id="16-on-windows-pc"><a href="#16-on-windows-pc">16. On Windows (PC)</a></h2>
@@ -485,6 +488,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 <li><code>core.hooksPath</code>: <a href="#1-set-up">Set up</a></li>
 <li><code>install ui</code>: <a href="#13-release-and-upgrade">Release and upgrade</a></li>
 <li><code>installStubs</code>: <a href="#10-adding-a-screen-to-fleetview">Adding a screen to FleetView</a></li>
+<li><code>linux:containers</code>: <a href="#13-release-and-upgrade">Release and upgrade</a>, <a href="#15-on-a-mac">On a Mac</a></li>
 <li>merge guard: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
 <li>Mac notes: <a href="#15-on-a-mac">On a Mac</a></li>
 <li>never lose work: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
