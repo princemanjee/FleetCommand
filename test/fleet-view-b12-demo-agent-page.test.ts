@@ -91,7 +91,8 @@ describe("demo mode: a demo agent's page changes nothing outside the screen (B12
     );
   });
 
-  async function page(project: Record<string, unknown>, name: string) {
+  // biome-ignore lint/suspicious/noExplicitAny: the mod is untyped JavaScript
+  async function page(project: any, name: string) {
     const machines = await lib.loadMachines();
     const w = Object.create(ws.Workspace.prototype);
     Object.assign(w, {
