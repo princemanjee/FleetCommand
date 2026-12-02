@@ -11,6 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS, rollUpStatuses } from "./planmodel.js";
+import { DEMO_PROJECT } from "./demo.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
 const EVERY = 60000;
@@ -80,8 +81,21 @@ async function spacedockPlans() {
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
+// Demo mode reads nothing: the demo project's epics and their Tasks, as one spacedock plan (bug B14: the
+// page stayed on "Loading plans…" because demo mode returned before marking the list read).
+export function demoArtifacts() {
+  const items = arr(DEMO_PROJECT.tasks).map((x) => ({ id: x.id, title: x.title, status: x.status,
+    level: x.kind === "epic" ? "epic" : "task", parent: x.epic ?? null }));
+  return [spacedockPlanEntry({ name: DEMO_PROJECT.name, slug: DEMO_PROJECT.slug, path: DEMO_PROJECT.dir, fleet: "local" }, items)];
+}
 export async function loadArtifacts(force = false) {
-  if (demo()) return;
+  if (demo()) {
+    A.list = demoArtifacts();
+    if (!A.list.some((x) => x.key === A.sel)) A.sel = A.list[0]?.key ?? null;
+    A.at = Date.now(); A.busy = 0; A.demo = true;
+    return;
+  }
+  if (A.demo) { A.demo = false; A.list = []; A.at = 0; force = true; } // leaving demo mode drops the demo plans
   if (!force && Date.now() - A.at < EVERY) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();

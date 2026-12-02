@@ -231,6 +231,7 @@ Open it with the blue cross, or Ctrl+Shift+D.
 From top to bottom:
 
 1. **Spend tiles.** Spent today, this week, this month, and since the first record. A "~" means the figure is an estimate from session logs. Click to open [Spend](#21-spend).
+   They count every machine that can be reached, whatever **Fleet** is picked on another page, so the PC and the Mac show the same money.
 2. **Duplicate clones.** Shown only when a spacedock has a stray clone on disk. It names the registered folder and each stray one. Nothing is removed for you; removing a clone needs your word each time.
 3. **Stat tiles,** each with a small chart:
    - Agents working
@@ -260,7 +261,7 @@ Each entry in the log carries an "Est. cost" line, and the tile sums them.
 - Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.
 - The palette has **Failures and dollars wasted**.
 - The tile reads the log again as soon as the file changes. Otherwise it reads it every 5 minutes.
-- The fleet setting `failure_log` names the file. Unset on Windows, it is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`. On a Mac with no setting the tile says there is no failure log on this machine.
+- The fleet setting `failure_log` names the file. Unset on Windows, it is `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`. A machine with no failure log of its own shows the log of the machine that has one, and the tile says "log on" and that machine's name. It reads that log again every minute. Only when no machine has a log does the tile say there is no failure log on this machine.
 
 Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows actions, A approves, Esc clears.
 
@@ -336,6 +337,7 @@ It lists every running agent and then every spacedock's tasks, each with its sta
 - Click an agent to open its terminal.
 - The page reads `fleetctl` again every few seconds while it is on screen.
 - If `fleetctl` cannot be read, the page says why instead of showing a list.
+- In demo mode the page shows only the demo project's agents and tasks, and reads nothing from `fleetctl`.
 
 ### A spacedock's Tasks tab
 
@@ -537,6 +539,9 @@ Open it with the key icon, or Ctrl+Shift+A.
 - **Add a secret** (or the **+** in the header) starts the secret wizard.
 - Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.
 - The page shows names, never values. Values live in the operating system's secret store, never in a file.
+- A new secret is saved on the fleets you tick under **Save on fleets** (every fleet is ticked at first). Each fleet keeps its own copy in its own machine's secret store.
+- After Save the form says which fleets saved the secret and which refused it, and why. When a fleet refused, the form stays open: press Save again to try only the fleets that refused.
+- When the Mac refuses with `User interaction is not allowed. (code: -25308)`, the Mac keychain is locked and macOS will not ask for its password from the session fleetctl runs in. At the Mac, unlock the login keychain (Keychain Access, or `security unlock-keychain` in Terminal), then press Save again.
 
 From a terminal, `fleetctl secret` does the same work.
 
@@ -690,7 +695,7 @@ Open it from the Dashboard's spend tiles, or the palette entry **Spend and usage
 ![Spend on the Mac](img/mac-spend.png)
 
 - **Fleet** picks This fleet, another machine's fleet, or All fleets.
-- The tiles show spend today, this week, this month and since the first record.
+- The tiles show spend today, this week, this month and since the first record. On this page they follow the **Fleet** picked here. The Dashboard and the status line always show every machine.
 - When spend cannot be read, a banner says why: the service is down, the read is not authorised, or something else. It says what to run to fix it.
 - **Spend today** explains the estimate: it is at list price, not what was paid.
 - **Claude Code and Codex** shows each tool's tokens today, and marks the part that did not pass through StarFleet Command.
