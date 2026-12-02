@@ -15,6 +15,7 @@ import {
   sandboxedArgv,
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
+import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
 import { HcError, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -636,6 +637,8 @@ export interface LaunchDeps {
   unwrapShim?: (path: string) => string[] | null;
   /** The CA environment every harness gets. Default: the fleet's (`caLaunchEnv`). */
   caEnv?: Record<string, string>;
+  /** Windows Berth sandbox: how the launch file is written and programs are found. */
+  sandboxLaunch?: WindowsLaunchDeps;
 }
 
 export interface Launched {
@@ -760,14 +763,20 @@ export async function launchAgent(
       found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
     if (real !== null) argv.splice(0, 1, ...real);
   }
-  // The Berth sandbox wraps the program last, so it bounds whatever the shim ran.
+  const caEnv = deps.caEnv ?? caLaunchEnv();
+  // The Berth sandbox wraps the program last, so it bounds whatever the shim ran. On Windows
+  // the program starts as the Commander account, which takes the folder and environment with it.
   if (opts.sandbox !== undefined)
     argv = sandboxedArgv(
       argv,
       opts.sandbox,
       (deps.platform ?? process.platform) as Platform,
+      {
+        cwd: opts.cwd ?? process.cwd(),
+        env: { ...caEnv, ...cls.env, ...opts.env },
+      },
+      deps.sandboxLaunch ?? {},
     );
-  const caEnv = deps.caEnv ?? caLaunchEnv();
   const run = await ops.run(argv, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
