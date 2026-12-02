@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the twenty-four decisions (D1 to D24) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`) and say how an answer was read or what it changed.
+This file records the twenty-five decisions (D1 to D25) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -182,3 +182,10 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Answered: 2026-12-01.
 - The Fleet Admiral's words: "Ad hoc signature (free), plus Gatekeeper instructions in the docs" (his answer to decision 5 of the d33728a review fixes).
 - Plan's reading: No Apple Developer ID and no notarization. The release keeps the ad hoc signature `bun build --compile` gives it. The README and the Installation Guide say how to run a browser-downloaded `fleetctl` (Open Anyway, or `xattr -d com.apple.quarantine`); the download scripts fetch with `gh release download`, which sets no quarantine mark. `fleetctl doctor` on a release install no longer tells the user to run `bun run upgrade`, which needs a source checkout.
+
+## D25. An operating-system boundary around the Berth
+
+- Choice: A setting the owner chooses, on the PC and the Mac, off by default.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
+- Plan's reading: This answers decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`. The setting is `berth_sandbox` in the fleet home's `settings.json`, set with `fleetctl sandbox on|off` or in FleetView's Settings; unset is off, and off leaves every Commander's launch as it was. On, a Commander can write only inside its Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own folders. macOS enforces it with `sandbox-exec`. Windows has no boundary yet: the setting cannot be turned on there, and how Windows enforces it is a separate question back to the Fleet Admiral.

@@ -1,12 +1,12 @@
 # How each Ship Class answers approvals, and the Berth is not an operating-system boundary
 
-Status: proposed. The facts below are recorded; decision 3 (an operating-system boundary around the Berth) is open and waits for the owner.
+Status: accepted. Decision 3 (an operating-system boundary around the Berth) was answered on 2026-12-01 and is D25 in `docs/decisions.md`: the boundary is a fleet setting, the Berth sandbox, off by default. What follows describes Commanders with the setting off, which is how they start unless the owner turns it on.
 
 A Commander works with nobody at the keyboard. When its harness stops to ask a person whether a command may run, the Task stalls until someone answers. Over time each Ship Class was given launch arguments that keep it from stopping, and some of those arguments also turn off the harness's own sandbox. This record writes down, for each Ship Class, how approvals are answered and what, if anything, stops a write outside the Berth.
 
 ## The Berth is a convention, not an operating-system boundary
 
-A Berth is a git worktree under `.fleet/spacedock/` on its own `fleet/cmd/<task>` branch. `fleetctl dispatch` starts the harness with the Berth as its working folder and the brief tells the Commander to work there. That is all. The Commander's processes run as the owner's own user account, with the owner's full file access, network and credentials. Nothing in FleetCommand, and nothing at the operating-system level, keeps a Commander from writing to the primary checkout, another Berth, the fleet home or any other folder the owner can write to. Where a harness's own sandbox is on, it is the only thing that narrows this, and FleetCommand neither turns it on nor checks it.
+A Berth is a git worktree under `.fleet/spacedock/` on its own `fleet/cmd/<task>` branch. `fleetctl dispatch` starts the harness with the Berth as its working folder and the brief tells the Commander to work there. That is all. The Commander's processes run as the owner's own user account, with the owner's full file access, network and credentials. Nothing in FleetCommand, and nothing at the operating-system level, keeps a Commander from writing to the primary checkout, another Berth, the fleet home or any other folder the owner can write to. Where a harness's own sandbox is on, it is the only thing that narrows this, and FleetCommand neither turns it on nor checks it. With the Berth sandbox on (`fleetctl sandbox on`, or Settings in FleetView), see "Decision 3" below.
 
 What FleetCommand does check comes afterwards: a Commander's work reaches the main branch only through the First Mate's check, `fleetctl task accept` and `fleetctl ship merge`. A write outside the Berth never goes through that path, so nothing catches it.
 
@@ -29,15 +29,17 @@ Sources: `SHIP_CLASSES`, `CLAUDE_START_PROMPTS`, `codexRouting` and `launchAgent
 
 ## Decision 3: an operating-system boundary around the Berth
 
-Open. The options, none chosen:
+Answered on 2026-12-01 (D25). The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
 
-1. **None: keep the convention.** The Berth stays a working folder the brief asks the Commander to keep to, and the merge check stays the only gate. Nothing is built. A write outside the Berth by any Ship Class is still possible and still unseen.
-2. **A sandbox wrapper on macOS first.** `fleetctl dispatch` starts the harness inside an operating-system sandbox on the Mac (for example `sandbox-exec` with a profile that allows writes only to the Berth, the temp folders and what `fleetctl report` and git need). Windows keeps the convention until a later decision. This covers the Ship Classes that skip their own approvals (`antigravity`, `opencode`, `gemini`) on one machine.
-3. **Both systems.** As option 2, plus a Windows equivalent (for example a restricted token or a separate low-rights account for Commanders), so both machines enforce the Berth.
+The options that were put to him were: keep the convention; a sandbox wrapper on macOS first; both systems. His answer is a setting rather than one of them:
 
-Whatever is chosen, the Berth's `gitdir:` target and the ledger and inbox under `.fleet/` sit outside the Berth's own folder, and a boundary has to leave them writable for a Commander to commit and report.
+- The setting is `berth_sandbox` in the fleet home's `settings.json`, set with `fleetctl sandbox on|off` or the Berth sandbox card in FleetView's Settings. Unset means off. Off, a Commander starts exactly as before.
+- On, on macOS, `fleetctl dispatch` (and the watcher's restart of a Commander) starts the harness under `sandbox-exec` with a profile that allows everything except writing files, and allows writing only inside the Berth, the repository's git folder (the Berth's `gitdir:` target), `.fleet/ledger` (the ledger and the inbox), the temp folders, the shared caches (`~/Library/Caches`, `~/.cache`, `~/.local/state`, bun's and npm's) and the Ship Class's own folders (`~/.claude` and `~/.claude.json`, `~/.codex`, `~/.gemini`, OpenCode's). The rest of the repository, the other Berths and the fleet home are outside it. The terminal carries the label `fleet.sandbox=on`. Source: `src/berth-sandbox.ts`.
+- Codex starts its own Seatbelt sandbox for each command, and macOS does not start a sandbox inside another, so inside the Berth sandbox Codex is started with `--sandbox danger-full-access` and the Berth's boundary takes the place of its own. With the setting off its launch arguments are unchanged.
+- On Windows there is no boundary yet: `fleetctl sandbox on` is refused there, and a dispatch with the setting on (a hand-edited `settings.json`) is refused before anything starts rather than run without one. How Windows gets its boundary was put back to the Fleet Admiral as a separate question, because each way found changes the PC beyond FleetCommand's own folders.
 
 ## Consequences
 
-- Until decision 3 is answered, nothing is built for it: no wrapper, no sandbox setting and no change to any class's launch arguments.
+- With the setting off (the default) nothing changes: no wrapper, and every class's launch arguments are as in the table.
 - A Ship Class's launch arguments that skip approvals or turn off a sandbox are changed only with this record updated in the same change.
+- Anything a sandboxed Commander needs to write outside its Berth has to be added to the boundary in `src/berth-sandbox.ts`, with this record updated in the same change.

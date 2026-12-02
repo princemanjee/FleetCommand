@@ -37,6 +37,12 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import { getBerth, listBerths } from "./berth.ts";
+import {
+  type BerthBoundary,
+  berthBoundary,
+  readSandboxSetting,
+  sandboxUnavailable,
+} from "./berth-sandbox.ts";
 import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -1477,11 +1483,24 @@ export async function runSupervisorPass(
             message,
           });
         } else {
+          // A restarted Commander keeps the Berth sandbox when it is on (task P9.SS2.SH3.T1).
+          let sandbox: BerthBoundary | undefined;
+          if (readSandboxSetting({ fleetHome }) === "on") {
+            const why = sandboxUnavailable(process.platform as Platform);
+            if (why !== null)
+              throw new Error(`the Berth sandbox is on but ${why}`);
+            sandbox = berthBoundary({
+              berth: c.cwd,
+              repo: dock.path,
+              className: shipClass.name,
+            });
+          }
           await launchAgent(client, shipClass, {
             cwd: c.cwd,
             name: termName,
             labels: c.labels,
             message,
+            ...(sandbox === undefined ? {} : { sandbox }),
           });
         }
         const act: SupervisorAction = {
