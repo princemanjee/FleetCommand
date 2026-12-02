@@ -8,6 +8,7 @@
 // core reports for the terminal (`status`, from the program's own OSC 7501
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
   type BerthBoundary,
@@ -150,6 +151,13 @@ export interface ShipClass {
   loginPrompts?: string[];
   /** Report a program that is not on PATH as a blocker, before anything is started. */
   requireProgram?: boolean;
+  /**
+   * Flags in `args` that only some versions of the program take: each is kept only when the
+   * installed program's answer to `probe` (its help) names it, so an older version is not
+   * ended at once by a flag it does not know. When the help cannot be read, `args` is used
+   * as it is. Bug B23: OpenCode 1.19 has no `run --standalone`; 2.4 needs it.
+   */
+  versionFlags?: { probe: string[]; flags: string[] };
   /** The most terminals of this class alive at once; a launch over it is refused. */
   maxLive?: number;
   /** What the class is called in the refusal message. */
@@ -434,6 +442,9 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     description: "OpenCode",
     program: "opencode",
     args: ["run", "--standalone", "--auto"],
+    // Bug B23: OpenCode 1.19 (npm, on the PC) has no `--standalone`: given it, `run` prints its
+    // help and exits 1 at once. Its `run` already starts a private server of its own.
+    versionFlags: { probe: ["run", "--help"], flags: ["--standalone"] },
     modelFlag: "--model",
     cheapModel: "opencode/big-pickle",
     trustPrompts: [],
@@ -648,12 +659,51 @@ export interface LaunchDeps {
   caEnv?: Record<string, string>;
   /** Windows Berth sandbox: how the launch file is written and programs are found. */
   sandboxLaunch?: WindowsLaunchDeps;
+  /** Runs the program with arguments and returns what it printed, or null. Default: probeProgram. */
+  probe?: (argv: string[]) => string | null;
   /**
    * Finds a program the core could not start, on this PATH, the login shell's PATH and the
    * install folders (bug B21). Default: findProgram. Also backs the `requireProgram` check
    * when no `which` is given.
    */
   findProgram?: (program: string) => FoundProgram;
+}
+
+const probed = new Map<string, string | null>();
+
+/**
+ * What a program prints for `argv` (standard output and error together), or null when it
+ * cannot be run. Each argument list is run once per process. A Windows npm shim is run
+ * through the program it starts, since a batch file cannot be run without a shell.
+ */
+export function probeProgram(argv: string[]): string | null {
+  const key = argv.join("\u0000");
+  if (probed.has(key)) return probed.get(key) ?? null;
+  const real = unwrapNpmShim(argv[0] as string) ?? [argv[0] as string];
+  const r = spawnSync(real[0] as string, [...real.slice(1), ...argv.slice(1)], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 20_000,
+  });
+  const out = r.error ? null : `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  probed.set(key, out);
+  return out;
+}
+
+/**
+ * The class's fixed arguments as the installed program takes them: a `versionFlags` flag the
+ * program's help does not name is left out. `program` is the path PATH finds.
+ */
+export function supportedArgs(
+  cls: ShipClass,
+  probe: (argv: string[]) => string | null,
+  program: string,
+): string[] {
+  if (cls.versionFlags === undefined) return cls.args;
+  const help = probe([program, ...cls.versionFlags.probe]);
+  if (help === null) return cls.args;
+  const missing = cls.versionFlags.flags.filter((f) => !help.includes(f));
+  return cls.args.filter((a) => !missing.includes(a));
 }
 
 export interface Launched {
@@ -785,6 +835,19 @@ export async function launchAgent(
         "blocked",
         `the ${program} program was not found on PATH, so ${cls.name} cannot start; install it and sign in (no other class was tried)`,
       );
+  }
+  if (cls.versionFlags !== undefined) {
+    // Found the way the requireProgram check finds it, login shell PATH included (bug B21).
+    const program = opts.program ?? cls.program;
+    const found =
+      deps.which !== undefined
+        ? deps.which(program)
+        : (Bun.which(program) ?? find(program).path);
+    if (found !== null)
+      cls = {
+        ...cls,
+        args: supportedArgs(cls, deps.probe ?? probeProgram, found),
+      };
   }
   if (cls.maxLive !== undefined) {
     const live = (await listAgents(client)).filter(
