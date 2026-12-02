@@ -8,3 +8,6 @@ coverage/
 .verify-sectors.json
 mods/fleet-view/fleetctl.json
 /.fleet/
+
+# The generated manuals site: built by bun run docs:site, published by bun run pages:publish (bug B25)
+docs/manuals/site/

@@ -1,6 +1,7 @@
 // The tasks page (tickets 17-19): every registered repo's tasks and every running agent, each with its state
 // in plain words. Every piece of data comes from fleetctl's JSON output (tasksmodel.js turns it into rows); the
 // page keeps only the last answer and reads fleetctl again every few seconds while it is on screen.
+// In demo mode (shared "mp.demo") it shows the demo project's tasks and agents only and runs no fleetctl (bug B13).
 // When fleetctl cannot be read it shows why, in plain words, instead of a list, and recovers at its next read.
 // A repo whose plan was never started reads "No plan yet" with a "Start a plan" action, not a failure (B16).
 // Clicking an agent opens its terminal. View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the
@@ -9,8 +10,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet } from "./lib.js";
-import { loadPage, taskRows, repoKey, splitFinished, startPlan } from "./tasksmodel.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo } from "./lib.js";
+import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan } from "./tasksmodel.js";
+import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
@@ -40,7 +42,9 @@ export async function otherMachineRepos() {
 export async function refreshTasksPage() {
   S.loading = Date.now();
   try {
-    const page = await loadPage(read, { bin: hpCmd(), others: otherMachineRepos });
+    // Demo mode shows the demo project only and runs no fleetctl, as the other demo screens do (bug B13).
+    const page = demo() ? demoPage(await loadProject(DEMO_PROJECT.slug), DEMO_LIVE)
+      : await loadPage(read, { bin: hpCmd(), others: otherMachineRepos });
     S.repos = page.repos;
     S.tasks = taskRows(page.repos);
     S.agents = page.agents;
@@ -68,7 +72,7 @@ export async function startRepoPlan(path) {
 
 /** Opens an agent's terminal: focuses it and brings the terminals to the centre, whatever page was shown before. */
 export function openAgentTerminal(address) {
-  run("agent.focus", { terminal: address });
+  if (!demo()) run("agent.focus", { terminal: address }); // a demo agent has no real terminal
   showCenter("mp-terms");
 }
 
