@@ -261,6 +261,23 @@ describe("doctor names an ad-hoc signed fleetctl", () => {
     expect(adhocLine("/x", parseCodesignInfo(SIGNED))).toBeNull();
   });
 
+  it("on a release install says what to do with no source checkout, not bun run upgrade", () => {
+    const line = adhocLine(
+      "/u/.local/bin/fleetctl",
+      parseCodesignInfo(ADHOC),
+      undefined,
+      true,
+    );
+    expect(line).toContain("/u/.local/bin/fleetctl is ad-hoc signed");
+    expect(line).not.toContain("bun run upgrade");
+    expect(line).toContain("Always Allow");
+    expect(line).toContain("zsh new-machine.sh --download");
+    expect(line).toContain("zsh new-machine.sh --clone");
+    expect(
+      adhocLine("/x", parseCodesignInfo(SIGNED), undefined, true),
+    ).toBeNull();
+  });
+
   it("fleetctl doctor reports it and exits 1; a signed one passes", () => {
     const repo = process.cwd();
     for (const [text, code] of [

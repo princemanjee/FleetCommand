@@ -2888,27 +2888,26 @@ export const ENGINES = {
 };
 export const engineOf = (app) => ENGINES[app] ?? ENGINES.claude;
 export const ENGINE_CHOICES = Object.entries(ENGINES).map(([k, e]) => [k, e.name]);
-// The instructions a started agent gets. Only real fleetctl commands: the agent runs in the spacedock
-// folder, so fleetctl finds the spacedock from the current folder and `--from`/`mailbox inbox` name the agent.
-export function agentPrompt(project, agent, goal) {
-  const risk = agent.risk ?? project.agents?.find((x) => x.name === agent.name)?.risk ?? "balanced";
-  return [
-    `You are agent "${agent.name}" in project "${project.name}".`,
-    agent.role ? `Your role: ${agent.role}.` : "",
-    `Read AGENTS.md in the current folder: it is your contract (sacred boundaries, principles, working loop). Your risk level: ${risk}. Use fleetctl for every fleet command; say who you are with --from ${agent.name} when you send a message.`,
-    `First run: fleetctl task list (your tasks), fleetctl mailbox inbox ${agent.name} (messages for you).`,
-    goal ? `Task from the human: ${goal}` : `Then: fleetctl agent list, and report progress with fleetctl report <state> <line>.`,
-  ].filter(Boolean).join(" ");
-}
 // The Ship Class `fleetctl dispatch --class` takes for an agent's engine.
 const ENGINE_CLASS = { claude: "claude-code", codex: "codex", gemini: "gemini", antigravity: "antigravity" };
 // The Task an agent works when it is started: the one named by the caller, a Commander's own, else its current
-// one, else its next one; null when it has none.
+// one, else its next one, else an open Task the plan assigns to it; null when it has none.
+// The last covers its Ad hoc Task once that Task's Berth is in use: the plan view then shows the Task's agent as
+// "Commander", but its assignee is still the agent, so a restart reuses it instead of adding a second one.
 export function startTaskOf(project, agent, named) {
   if (named != null && named !== "") return String(named);
   if (agent?.task) return String(agent.task);
-  const t = currentTask(project, agent?.name) ?? nextTask(project, agent?.name);
+  const t = currentTask(project, agent?.name) ?? nextTask(project, agent?.name) ?? assignedOpenTask(project, agent?.name);
   return t?.id != null ? String(t.id) : null;
+}
+// The open (not done) Task the plan assigns to `name` (`task add|set --assignee`), whatever the view shows as its
+// agent: in progress first, then blocked, review, to do, backlog.
+function assignedOpenTask(project, name) {
+  if (!name) return null;
+  const order = { doing: 0, blocked: 1, review: 2, todo: 3, backlog: 4 };
+  return arr(project?.tasks)
+    .filter((x) => x && String(x.assignee ?? "") === name && x.status !== "done" && (!x.level || x.level === "task"))
+    .sort((a, b) => (order[a.status] ?? 5) - (order[b.status] ?? 5))[0] ?? null;
 }
 // The words an agent started with no Task gets its Ad hoc Task from: the caller's message (the first chat
 // message, the New Agent form's goal), else the agent's own instructions; "" when there are none.
