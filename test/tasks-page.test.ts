@@ -170,23 +170,37 @@ describe("a spacedock with no plan yet is not a failure (B16, P2.SS1.SH1.T10)", 
     if (args[0] === "task")
       return args.includes("/r/firstmate")
         ? taskList
-        : { code: 1, stdout: "", stderr: "fleetctl task list: plan.json is not valid JSON\n" };
+        : {
+            code: 1,
+            stdout: "",
+            stderr: "fleetctl task list: plan.json is not valid JSON\n",
+          };
     return { code: 0, stdout: "[]", stderr: "" };
   };
 
   it("says 'No plan yet' for a repo whose plan was never started, and 'failed' only for a real failure", async () => {
-    const p1 = await model.loadPage(page({ code: 1, stdout: "", stderr: NO_PLAN }));
+    const p1 = await model.loadPage(
+      page({ code: 1, stdout: "", stderr: NO_PLAN }),
+    );
     expect(p1.error).toBeNull();
     const [none, broken] = p1.repos;
-    expect(none).toEqual({ name: "firstmate", path: "/r/firstmate", noPlan: true, tasks: [] });
+    expect(none).toEqual({
+      name: "firstmate",
+      path: "/r/firstmate",
+      noPlan: true,
+      tasks: [],
+    });
     expect(broken.noPlan).toBeUndefined();
-    expect(broken.error).toBe("fleetctl task list failed: plan.json is not valid JSON");
+    expect(broken.error).toBe(
+      "fleetctl task list failed: plan.json is not valid JSON",
+    );
     // The same answer as fleetctl's JSON error line.
     const json = await model.loadPage(
       page({
         code: 1,
         stdout: "",
-        stderr: '{"error":{"kind":"plan","message":"no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>"}}',
+        stderr:
+          '{"error":{"kind":"plan","message":"no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>"}}',
       }),
     );
     expect(json.repos[0].noPlan).toBe(true);
@@ -202,10 +216,17 @@ describe("a spacedock with no plan yet is not a failure (B16, P2.SS1.SH1.T10)", 
     expect(ok).toEqual({ ok: true });
     expect(calls).toEqual([["plan", "init", "--root", "/r/firstmate"]]);
     const bad = await model.startPlan(
-      async () => ({ code: 1, stdout: "", stderr: "fleetctl plan init: the repository is read-only\n" }),
+      async () => ({
+        code: 1,
+        stdout: "",
+        stderr: "fleetctl plan init: the repository is read-only\n",
+      }),
       "/r/firstmate",
     );
-    expect(bad).toEqual({ ok: false, message: "fleetctl plan init failed: the repository is read-only" });
+    expect(bad).toEqual({
+      ok: false,
+      message: "fleetctl plan init failed: the repository is read-only",
+    });
   });
 });
 
@@ -640,7 +661,9 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
   it("shows a registered repo with no plan as 'No plan yet', and Start a plan runs fleetctl plan init there (B16)", async () => {
     const bare = joinPath(p, base, "bare");
     mkdirSync(bare, { recursive: true });
-    const r = spawnSync("git", ["-C", bare, "init", "-q"], { encoding: "utf8" });
+    const r = spawnSync("git", ["-C", bare, "init", "-q"], {
+      encoding: "utf8",
+    });
     if (r.status !== 0) throw new Error(`git init: ${r.stderr}`);
     commission(bare, { fleetHome: home });
     await view.refreshTasksPage();
@@ -649,7 +672,9 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
     const none = page.repos.find((x: Mod) => x.path === bare);
     expect(none?.noPlan).toBe(true);
     expect(none?.error).toBeUndefined();
-    expect(page.repos.some((x: Mod) => /failed/.test(String(x.error ?? "")))).toBe(false);
+    expect(
+      page.repos.some((x: Mod) => /failed/.test(String(x.error ?? ""))),
+    ).toBe(false);
     expect(page.tasks.length).toBe(4);
     expect(() => view.tasksView({}, theme, cx)).not.toThrow();
     // Start a plan: the write is intercepted here; only the plan init call is recorded, nothing is written.
