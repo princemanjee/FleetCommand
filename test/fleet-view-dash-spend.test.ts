@@ -76,7 +76,8 @@ describe("Dashboard spend tile (P8.SS1.SH1.T39)", () => {
     const dash = readFileSync(joinPath(p, dir, "dashboard.js"), "utf8");
     expect(dash).toContain('label: "Spend today"');
     expect(dash).toContain('setShared("mp.view", { kind: "spend" })');
-    expect(dash).toContain("ensureSpend(cx)");
+    // Bug B19: the whole fleet's spend, whatever the fleet selector says.
+    expect(dash).toContain("ensureSpend(cx, true)");
     const side = readFileSync(joinPath(p, dir, "sidebar.js"), "utf8");
     expect(side).not.toMatch(/kind: "spend"/);
   });
