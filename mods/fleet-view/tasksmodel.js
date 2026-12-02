@@ -192,3 +192,21 @@ export function splitFinished(rows) {
   for (const x of arr(rows)) (isFinished(x.state) ? finished : open).push(x);
   return { open, finished };
 }
+
+/**
+ * The page's answer in demo mode (bug B13), built from the in-memory demo project alone, so the page runs no
+ * fleetctl and shows none of the real fleet. `project` is the demo project ({ name, dir, tasks, agents }),
+ * `live` its agents' states by name (demo.js DEMO_LIVE). Epics are left out, as `fleetctl task list` lists
+ * tasks only. Each agent's task is the first open one assigned to it.
+ */
+export function demoPage(project, live = {}) {
+  const tasks = arr(project?.tasks).filter((t) => t && t.kind !== "epic");
+  const repos = [{ name: String(project?.name ?? "demo"), path: String(project?.dir ?? ""), tasks }];
+  const open = (t) => t.status !== "done";
+  const agents = arr(project?.agents).filter(Boolean).map((a) => {
+    const mine = tasks.filter((t) => t.agent === a.name && open(t));
+    const t = mine.find((x) => x.status === "doing") ?? mine[0];
+    return { address: `demo:${a.name}`, name: a.name, state: live[a.name] ?? "idle", ...(t ? { task: t.id } : {}) };
+  });
+  return { error: null, repos, agents: agentRows(agents, repos), agentsError: null };
+}
