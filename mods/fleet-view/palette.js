@@ -263,12 +263,12 @@ export class Palette {
   async load() {
     const out = [];
     const projects = await listAllProjects();
-    for (const p of projects) {
-      if (isWatcherProject(p)) continue;
+    for (const raw of projects) {
+      if (isWatcherProject(raw)) continue;
+      const p = { ...raw, agents: (raw.agents ?? []).filter((a) => !isWatcher(a)) };
       // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
       const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
-      const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${pAgents.length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
       for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {
