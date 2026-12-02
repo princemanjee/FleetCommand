@@ -25,9 +25,10 @@ const KEYCHAIN = "/keys/Application Support/FleetCommand/secrets.keychain-db";
 const INTERACTION = "User interaction is not allowed. (code: -25308)";
 
 /** A stand-in for `security` that keeps one keychain file's items and records each call. */
-function fakeSecurity(opts: { exists?: boolean } = {}) {
+function fakeSecurity(opts: { exists?: boolean; refuses?: boolean } = {}) {
   const calls: { cmd: string; args: string[]; input?: string }[] = [];
   const items = new Map<string, string>();
+  const comments = new Map<string, string>();
   let exists = opts.exists ?? true;
   let unlocked = false;
   const ok = (stdout = "", stderr = ""): SecretRunResult => ({
@@ -62,15 +63,18 @@ function fakeSecurity(opts: { exists?: boolean } = {}) {
     if (!unlocked) return fail(36, `security: ${INTERACTION}`);
     const at = (flag: string) => args[args.indexOf(flag) + 1] as string;
     if (verb === "-i") {
-      const m =
-        /^add-generic-password -U -s "([^"]+)" -a "([^"]+)" -X ([0-9a-f]+) "([^"]+)"\n$/.exec(
-          input ?? "",
-        );
-      if (m === null || m[4] !== KEYCHAIN) return fail(2, "bad command");
-      items.set(
-        `${m[1]}/${m[2]}`,
-        Buffer.from(m[3] as string, "hex").toString("utf8"),
-      );
+      for (const line of (input ?? "").split("\n").filter((l) => l !== "")) {
+        // A line holds 4096 characters; security reads the rest as another command.
+        if (line.length > 4096 || opts.refuses === true) continue;
+        const m =
+          /^add-generic-password -U -s "([^"]+)" -a "([^"]+)"(?: -j "([^"]+)")? -X ([0-9a-f]+) "([^"]+)"$/.exec(
+            line,
+          );
+        if (m === null || m[5] !== KEYCHAIN) continue;
+        const id = `${m[1]}/${m[2]}`;
+        items.set(id, Buffer.from(m[4] as string, "hex").toString("utf8"));
+        if (m[3] !== undefined) comments.set(id, m[3]);
+      }
       return ok();
     }
     const id = `${at("-s")}/${at("-a")}`;
@@ -84,7 +88,7 @@ function fakeSecurity(opts: { exists?: boolean } = {}) {
       const v = items.get(id) as string;
       const plain = /^[\x20-\x7e]*$/.test(v) && !/["\\]/.test(v);
       return ok(
-        `keychain: "${KEYCHAIN}"\n`,
+        `keychain: "${KEYCHAIN}"\n    "icmt"<blob>=${comments.has(id) ? `"${comments.get(id)}"` : "<NULL>"}\n`,
         plain
           ? `password: "${v}"\n`
           : `password: 0x${Buffer.from(v, "utf8").toString("hex").toUpperCase()}  "x"\n`,
@@ -204,6 +208,50 @@ describe("the Mac keeps secret values in FleetCommand's own keychain (B20)", () 
       "café",
     );
     expect(parsePasswordLine("keychain: x\n")).toBeUndefined();
+  });
+
+  test("a long value is kept whole, in parts that each fit one line", async () => {
+    const mac = fakeSecurity();
+    const backend = macSecretBackend({
+      keychain: KEYCHAIN,
+      run: mac.run,
+      legacy: null,
+    });
+    const key = secretKey("tok");
+    // 9000 characters: as one `security -i` line it would be cut at 4096 (proved on the Mac).
+    const long = "k€y-".repeat(2250);
+    await backend.set(key, long);
+    for (const c of mac.calls)
+      for (const line of (c.input ?? "").split("\n"))
+        expect(line.length).toBeLessThan(4096);
+    expect(mac.items.size).toBeGreaterThan(1);
+    expect(await backend.get(key)).toBe(long);
+    // A shorter value afterwards leaves no part of the long one behind.
+    await backend.set(key, "short");
+    expect(await backend.get(key)).toBe("short");
+    expect([...mac.items.keys()]).toEqual(["fleetctl/tok"]);
+    await backend.set(key, long);
+    expect(await backend.remove(key)).toBe(true);
+    expect(mac.items.size).toBe(0);
+  });
+
+  test("a value the keychain did not keep is refused, with nothing of the value said", async () => {
+    const mac = fakeSecurity({ refuses: true });
+    const backend = macSecretBackend({
+      keychain: KEYCHAIN,
+      run: mac.run,
+      legacy: null,
+    });
+    const value = "s3cret-value";
+    let said = "";
+    try {
+      await backend.set(secretKey("tok"), value);
+    } catch (e) {
+      said = String(e);
+    }
+    expect(said).toContain("did not keep tok");
+    expect(said).not.toContain(value);
+    expect(said).not.toContain(Buffer.from(value).toString("hex"));
   });
 
   test("a value left in the login keychain is moved across on first read", async () => {

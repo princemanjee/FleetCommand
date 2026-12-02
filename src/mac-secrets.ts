@@ -7,7 +7,8 @@
 // signing key. It is not under ~/Library/Keychains, where a keychain stays closed to SSH even once
 // unlocked. A value still in the login keychain is moved across the first time it is read from a
 // session that can open the login keychain (`fleetctl secret migrate` does every one at once).
-// The value never sits on a command line: it reaches `security` as hexadecimal on standard input.
+// The value never sits on a command line: it reaches `security` as hexadecimal on standard input,
+// and nothing `security` prints is ever repeated in an error.
 // Every outside effect goes through a runner tests replace.
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
@@ -67,6 +68,8 @@ export function secretsKeychain(home: string = homedir()): string {
 
 /** `security` says 44 when the item is not in the keychain. */
 const NOT_FOUND = 44;
+/** The most bytes of a value kept in one keychain item. */
+export const PART_BYTES = 1024;
 
 function said(r: SecretRunResult): string {
   return (r.stderr || r.stdout).trim();
@@ -138,54 +141,120 @@ export function macSecretBackend(o: MacSecretOptions = {}): MacSecretBackend {
   const keychain = o.keychain ?? secretsKeychain();
   const run = o.run ?? realSecretRunner;
   const legacy = o.legacy === undefined ? loginKeychainStore : o.legacy;
-  const item = (key: SecretKey): string[] => [
-    "-s",
-    key.service,
-    "-a",
-    key.name,
-  ];
-
-  function own(key: SecretKey): string | null {
-    openSecretsKeychain(keychain, run);
+  /** One item of the keychain: its text and how many parts the value was saved in. */
+  function item1(
+    key: SecretKey,
+    account: string,
+  ): { text: string; parts: number } | null {
     const r = run("security", [
       "find-generic-password",
-      ...item(key),
+      "-s",
+      key.service,
+      "-a",
+      account,
       "-g",
       keychain,
     ]);
     if (r.status === NOT_FOUND) return null;
-    // Only the first line of what security said: the rest could hold the value.
+    // Nothing security said is repeated: its output could hold the value.
     if (r.status !== 0)
       throw new Error(
-        `the secrets keychain ${keychain} would not give ${key.name}: ${(said(r).split("\n")[0] ?? "").replace(/^password: .*/, "")}`,
+        `the secrets keychain ${keychain} would not give ${key.name} (security exit ${r.status})`,
       );
-    const value = parsePasswordLine(r.stderr);
-    if (value === undefined)
+    const text = parsePasswordLine(r.stderr);
+    if (text === undefined)
       throw new Error(
         `the secrets keychain ${keychain} gave no value for ${key.name}`,
       );
+    const parts = /"icmt"<blob>="parts=(\d+)"/.exec(r.stdout);
+    return { text, parts: parts === null ? 1 : Number(parts[1]) };
+  }
+
+  /** The account of one part of a value: the name itself, then `name#2`, `name#3`. */
+  const part = (key: SecretKey, n: number): string =>
+    n === 1 ? key.name : `${key.name}#${n}`;
+
+  function own(key: SecretKey): string | null {
+    openSecretsKeychain(keychain, run);
+    const first = item1(key, key.name);
+    if (first === null) return null;
+    let value = first.text;
+    for (let n = 2; n <= first.parts; n++) {
+      const next = item1(key, part(key, n));
+      if (next === null)
+        throw new Error(
+          `the secrets keychain ${keychain} holds only part of ${key.name}; save it again with fleetctl secret set ${key.name} -`,
+        );
+      value += next.text;
+    }
     return value;
+  }
+
+  function drop(key: SecretKey, from: number, to: number): boolean {
+    let any = false;
+    for (let n = from; n <= to; n++) {
+      const r = run("security", [
+        "delete-generic-password",
+        "-s",
+        key.service,
+        "-a",
+        part(key, n),
+        keychain,
+      ]);
+      if (r.status === 0) any = true;
+      else if (r.status !== NOT_FOUND)
+        throw new Error(
+          `the secrets keychain ${keychain} would not remove ${key.name} (security exit ${r.status})`,
+        );
+    }
+    return any;
   }
 
   function put(key: SecretKey, value: string): void {
     // `security -i` reads one command per line and splits it like a shell; a name or path that
     // could break out of its quotes is refused rather than escaped.
-    for (const part of [key.service, key.name, keychain])
-      if (/["\\\r\n]/.test(part))
+    for (const text of [key.service, key.name, keychain])
+      if (/["\\\r\n]/.test(text))
         throw new Error(
-          `cannot store under ${part}: it holds a quote, a backslash or a line break`,
+          `cannot store under ${text}: it holds a quote, a backslash or a line break`,
         );
     openSecretsKeychain(keychain, run);
-    const hex = Buffer.from(value, "utf8").toString("hex");
-    const r = run(
-      "security",
-      ["-i"],
-      `add-generic-password -U -s "${key.service}" -a "${key.name}" -X ${hex} "${keychain}"\n`,
-    );
-    if (r.status !== 0)
-      throw new Error(
-        `the secrets keychain ${keychain} refused ${key.name}: ${said(r).split(hex).join("***")}`,
+    const before = item1(key, key.name)?.parts ?? 0;
+    // A line of `security -i` holds 4096 characters and the rest is read as another command
+    // (proved on the Mac), so a long value is saved in parts, each well inside one line. The
+    // first item's comment says how many there are. Characters are never split across parts.
+    const chunks: string[] = [];
+    let chunk = "";
+    for (const ch of value) {
+      if (Buffer.byteLength(chunk + ch, "utf8") > PART_BYTES) {
+        chunks.push(chunk);
+        chunk = "";
+      }
+      chunk += ch;
+    }
+    chunks.push(chunk);
+    // The later parts first, so the first item never names parts that are not there yet.
+    const lines: string[] = [];
+    for (let n = chunks.length; n >= 1; n--)
+      lines.push(
+        `add-generic-password -U -s "${key.service}" -a "${part(key, n)}"${n === 1 ? ` -j "parts=${chunks.length}"` : ""} -X ${Buffer.from(chunks[n - 1] as string, "utf8").toString("hex")} "${keychain}"\n`,
       );
+    run("security", ["-i"], lines.join(""));
+    // `security -i` answers with the last command's status only and may repeat a command it
+    // could not read, so its status and words are not used: the value is read back instead.
+    let back: string | null = null;
+    try {
+      back = own(key);
+    } catch {}
+    if (back !== value) {
+      try {
+        drop(key, 1, Math.max(before, chunks.length));
+      } catch {}
+      throw new Error(
+        `the secrets keychain ${keychain} did not keep ${key.name}: what it holds is not what was saved`,
+      );
+    }
+    drop(key, chunks.length + 1, before);
   }
 
   async function migrate(key: SecretKey): Promise<MigrateOutcome> {
@@ -217,20 +286,13 @@ export function macSecretBackend(o: MacSecretOptions = {}): MacSecretBackend {
     },
     async remove(key) {
       openSecretsKeychain(keychain, run);
-      const r = run("security", [
-        "delete-generic-password",
-        ...item(key),
-        keychain,
-      ]);
-      if (r.status !== 0 && r.status !== NOT_FOUND)
-        throw new Error(
-          `the secrets keychain ${keychain} would not remove ${key.name}: ${said(r).split("\n")[0] ?? ""}`,
-        );
+      const parts = item1(key, key.name)?.parts ?? 1;
+      const gone = drop(key, 1, parts);
       // A copy left in the login keychain would come back on the next read; it goes too when
       // this session can reach it.
       const old =
         legacy === null ? false : await legacy.remove(key).catch(() => false);
-      return r.status === 0 || old;
+      return gone || old;
     },
     migrate,
   };
