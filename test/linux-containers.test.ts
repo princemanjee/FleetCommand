@@ -10,12 +10,13 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   type Container,
   CONTAINERS,
   collectPublicKeys,
   type Deps,
+  linuxStateDir,
   parseArgs,
   parseProbe,
   probeProblems,
@@ -50,6 +51,7 @@ function fakeDeps(over: Partial<Deps> = {}) {
     [];
   const lines: string[] = [];
   const work = scratchDir("linux-containers-repo-");
+  const state = linuxStateDir(scratchDir("linux-containers-fleet-home-"));
   // A stand-in for this Mac's herdr-core: `hc machine add` adds to the list that both
   // `hc machine ls --json` and `fleetctl sector ls --json` print.
   const sectors: { name: string; state: string; target: string }[] = [];
@@ -60,6 +62,7 @@ function fakeDeps(over: Partial<Deps> = {}) {
     home,
     out: (l) => lines.push(l),
     sleep: () => {},
+    state,
     run: (cmd, args, opts): RunResult => {
       calls.push({ cmd, args, env: opts?.env });
       if (cmd === "git") return { code: 0, stdout: "/mac/FleetCommand/.git\n" };
@@ -96,7 +99,7 @@ function fakeDeps(over: Partial<Deps> = {}) {
     },
     ...over,
   };
-  return { deps, calls, lines, work, sectors, knownHosts };
+  return { deps, calls, lines, work, sectors, knownHosts, state };
 }
 
 describe("the container definitions", () => {
@@ -211,7 +214,7 @@ describe("bun run linux:containers", () => {
   });
 
   test("one command rebuilds all six and checks each over SSH", () => {
-    const { deps, calls, lines, work } = fakeDeps();
+    const { deps, calls, lines, work, state } = fakeDeps();
     expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
     const docker = calls.find((c) => c.cmd === "docker");
     expect(docker?.args).toEqual([
@@ -228,15 +231,15 @@ describe("bun run linux:containers", () => {
     ]);
     expect(docker?.env).toEqual({
       FC_REPO_GIT: "/mac/FleetCommand/.git",
-      FC_LINUX_STATE: join(work, ".fleet", "linux"),
+      FC_LINUX_STATE: state,
     });
     expect(
       calls.filter((c) => c.cmd === "ssh-keygen" && c.args[0] === "-q"),
     ).toHaveLength(6);
     expect(calls.filter((c) => c.cmd === "ssh")).toHaveLength(6);
-    expect(
-      readFileSync(join(work, ".fleet", "linux", "authorized_keys"), "utf8"),
-    ).toBe("ssh-ed25519 AAAA mac\n");
+    expect(readFileSync(join(state, "authorized_keys"), "utf8")).toBe(
+      "ssh-ed25519 AAAA mac\n",
+    );
     expect(lines.at(-1)).toBe("linux:containers: all 6 pass");
   });
 
@@ -400,6 +403,51 @@ describe("bun run linux:containers", () => {
     expect(lines.join("\n")).toContain(
       "fc-debian       FAIL  Debian stable, port 2222: no repository clone",
     );
+  });
+
+  test("the state the containers mount lives in the fleet home, never in the checkout it was run from", () => {
+    const { deps, calls, work, state } = fakeDeps();
+    expect(state).toBe(join(dirname(state), "linux"));
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
+    expect(existsSync(join(state, "authorized_keys"))).toBe(true);
+    for (const c of CONTAINERS)
+      expect(
+        existsSync(
+          join(state, "host-keys", c.name, "ssh_host_ed25519_key.pub"),
+        ),
+      ).toBe(true);
+    // Removing the checkout (an agent's isolated copy at clean-up) loses nothing the containers use.
+    expect(existsSync(join(work, ".fleet", "linux"))).toBe(false);
+    const docker = calls.find((c) => c.cmd === "docker");
+    expect(docker?.env?.FC_LINUX_STATE?.startsWith(work)).toBe(false);
+    // The real command takes it from the fleet home.
+    const script = readFileSync(
+      join(repo, "scripts", "linux-containers.ts"),
+      "utf8",
+    );
+    expect(script).toContain("state: linuxStateDir(getFleetHome())");
+  });
+
+  test("host keys an earlier run kept in the checkout are taken over once, so known_hosts stays right", () => {
+    const { deps, calls, lines, work, state } = fakeDeps();
+    const old = join(work, ".fleet", "linux", "host-keys", "arch");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(join(old, "ssh_host_ed25519_key"), "OLD PRIVATE");
+    writeFileSync(
+      join(old, "ssh_host_ed25519_key.pub"),
+      "ssh-ed25519 OLDARCH fc\n",
+    );
+    expect(runLinuxContainers(parseArgs(["--only", "arch"]), deps)).toBe(0);
+    expect(
+      readFileSync(
+        join(state, "host-keys", "arch", "ssh_host_ed25519_key"),
+        "utf8",
+      ),
+    ).toBe("OLD PRIVATE");
+    expect(
+      calls.some((c) => c.cmd === "ssh-keygen" && c.args[0] === "-q"),
+    ).toBe(false);
+    expect(lines.join("\n")).toContain(`host key: take over ${old}`);
   });
 
   test("stops plainly when there is no public key to allow", () => {
