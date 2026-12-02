@@ -171,7 +171,7 @@ class LcarsPart {
       repeat(cx, 15000, (c) => { this.now = Date.now(); c.notify(); }, isCurrentBuild); // ends with its build (task 161)
     }
     // Money spent, seen from every space, the First Mate's HQ included (P8.SS1.SH1.T42): the Spend page's read.
-    if (this.part === "bottom") { try { ensureSpend(cx); ensureHistory(cx); } catch {} repeat(cx, 30000, (c) => { try { ensureSpend(c); ensureHistory(c); } catch {} }, isCurrentBuild); }
+    if (this.part === "bottom") { try { ensureSpend(cx, true); ensureHistory(cx, true); } catch {} repeat(cx, 30000, (c) => { try { ensureSpend(c, true); ensureHistory(c, true); } catch {} }, isCurrentBuild); }
     if (this.part === "side" || this.part === "bottom") {
       this.poll(cx);
       repeat(cx, POLL, (c) => this.poll(c), isCurrentBuild);
