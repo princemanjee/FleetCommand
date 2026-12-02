@@ -133,23 +133,34 @@ export function mergeBearings(docs) {
 export const topologyFleets = (fleets, selection) => arr(fleets).filter((f) => showsFleet(selection, f.name));
 
 // ------------------------------------------------------------ the shared choice and the listing
-const L = (globalThis.__fvFleetList ??= { at: 0, busy: 0, choices: fleetChoices(null) });
+const L = (globalThis.__fvFleetList ??= { at: 0, busy: 0, choices: fleetChoices(null), flight: null });
 
 export const selectedFleet = () => String(shared("mp.fleet") ?? ALL);
 export function setSelectedFleet(value) {
   try { setShared("mp.fleet", String(value || ALL)); } catch {}
 }
 
-/** The listing, read at most every ten seconds. */
+/**
+ * The listing, read at most every ten seconds.
+ * Bug B19: while the very first listing was being read, a second caller got the list the mod starts with, which
+ * names this fleet only. The Dashboard asks twice at once (tokens, then spend), so for its first 30 seconds "All
+ * fleets" spend was this machine's alone, with nothing saying so (the Mac showed ~$0.57 today where the two
+ * machines had spent ~$69). A caller now waits for that first listing. Once a listing has been read, a caller
+ * during a later read gets the last one, as before (after a mod reload a read in flight never settles).
+ */
 export async function loadFleetChoices(force = false) {
   if (demo()) return L.choices;
-  if (!force && (Date.now() - L.at < 10000 || (L.busy && Date.now() - L.busy < 30000))) return L.choices;
+  if (!force && Date.now() - L.at < 10000) return L.choices;
+  if (!force && L.busy && Date.now() - L.busy < 30000) return !L.at && L.flight ? L.flight : L.choices;
   L.busy = Date.now();
-  try {
-    const f = await fleetData(); // the fleet-wide refresh lists the fleets (plan task 157)
-    L.choices = fleetChoices(f?.fleets ?? null);
-  } catch {} finally { L.busy = 0; L.at = Date.now(); }
-  return L.choices;
+  L.flight = (async () => {
+    try {
+      const f = await fleetData(); // the fleet-wide refresh lists the fleets (plan task 157)
+      L.choices = fleetChoices(f?.fleets ?? null);
+    } catch {} finally { L.busy = 0; L.at = Date.now(); }
+    return L.choices;
+  })();
+  return L.flight;
 }
 export const fleetChoicesNow = () => L.choices;
 

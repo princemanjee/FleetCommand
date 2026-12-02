@@ -107,3 +107,16 @@ proof class dispatch perplexity win32: launched in 6.1s; working; report done "P
 ```
 
 Not proven: the Mac (not run there); several Perplexity workers driving one Chrome at once.
+
+## Dispatch on the Mac with a core on the system PATH (bug B21, task P10.SS1.SH1.T25)
+
+The Mac's herdr-core is started by launchd with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, so it could not start `claude` or `agy` (in `~/.local/bin`) or `opencode` (in `/opt/homebrew/bin`) by name: every dispatch there failed with `spawn_failed: cannot start "claude": No such file or directory`. The fix (`src/program-path.ts`, see `docs/development.md`, Ship Class adapters) finds the program itself when the core cannot and starts it by its full path. The core was not stopped, restarted or reconfigured.
+
+Proof on the real Mac, 2 Dec 2026, over ssh from a shell whose own PATH was also only the system's: the branch's build was installed with `bun run upgrade` (`fleetctl --version` answered `0.1.0 (f355676 2026-12-02)`), then
+
+```
+$ ~/.local/bin/fleetctl dispatch P2.SS1.SH1.T1 --class claude-code
+dispatched P2.SS1.SH1.T1 as t17b (claude-code) in .../FleetCommand/.fleet/spacedock/cmd-P2.SS1.SH1.T1; space FleetCommand, tab P2.SS1.SH1.T1
+```
+
+`hc get t17b --json` showed `argv` `["/Users/<owner>/.local/bin/claude"]`, `state` `live` and status `working` on the Task's brief, and the worker's `PATH` held `~/.local/bin`, `~/.bun/bin` and `/opt/homebrew/bin`, so it finds fleetctl and bun. Antigravity and OpenCode take the same path in the code and in `test/program-path.test.ts`; only Claude Code was dispatched for real.
