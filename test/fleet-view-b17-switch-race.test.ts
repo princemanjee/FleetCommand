@@ -24,7 +24,13 @@ const load = (f: string): Promise<any> =>
 const fleetAnswer = {
   fleets: {
     fleets: [
-      { name: "local", local: true, version: "0.1.0", reachable: true, compatible: true },
+      {
+        name: "local",
+        local: true,
+        version: "0.1.0",
+        reachable: true,
+        compatible: true,
+      },
     ],
     unreachable: [],
   },
@@ -103,7 +109,10 @@ describe("switching spacedocks quickly (B17)", () => {
     expect(fast?.slug).toBeTruthy();
     const w = Object.create(ws.Workspace.prototype);
     Object.assign(w, { usage: {}, projects: [], events: [] });
-    const cx = { notify: () => {}, spawn: (fn: (c: unknown) => unknown) => fn(cx) };
+    const cx = {
+      notify: () => {},
+      spawn: (fn: (c: unknown) => unknown) => fn(cx),
+    };
     const slowView = { kind: "project", slug: slow.slug, tab: "overview" };
     const fastView = { kind: "project", slug: fast.slug, tab: "overview" };
 
@@ -123,7 +132,10 @@ describe("switching spacedocks quickly (B17)", () => {
     expect(w.project?.slug).toBe(fast.slug);
     // Nothing the mod ran was a write: only reads of the fleet and snapshots.
     const reads = programs.filter(
-      (a) => a[0] === "screen" || a[0] === "usage" || (a[0] === "agent" && a[1] === "ls"),
+      (a) =>
+        a[0] === "screen" ||
+        a[0] === "usage" ||
+        (a[0] === "agent" && a[1] === "ls"),
     );
     expect(reads).toEqual(programs);
   });
