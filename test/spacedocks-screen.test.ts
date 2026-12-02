@@ -175,6 +175,11 @@ function runRealFleetctl(args: string[], fleetHome: string): ExecResult {
   };
 }
 
+// Bug B29: each test drives FleetView against the real fleetctl CLI, one spawned process per
+// call (about 45 ms each on the Mac). The macOS-perspective test alone makes about 100 such calls,
+// so it ran past Bun's 5 s default and timed out on the Mac. Every test here gets a minute.
+const REAL_CLI_TEST_TIMEOUT_MS = 60_000;
+
 describe("spacedocks screen (plan task 78)", () => {
   let base: string;
   let macFleetHome: string;
@@ -522,7 +527,7 @@ describe("spacedocks screen (plan task 78)", () => {
       loadedWin?.tasks?.some((t) => t.title === "Build Windows installer"),
     ).toBe(true);
     expect(loadedWin?.agents?.some((a) => a.name === "win-builder")).toBe(true);
-  });
+  }, REAL_CLI_TEST_TIMEOUT_MS);
 
   it("viewed from Windows: lists Windows fleet first then macOS fleet, and writes tasks & agents to the owning fleet", async () => {
     wirePerspective({
@@ -672,7 +677,7 @@ describe("spacedocks screen (plan task 78)", () => {
       class: "claude-code",
       risk: "medium",
     });
-  });
+  }, REAL_CLI_TEST_TIMEOUT_MS);
 
   it("falls back to this fleet's spacedocks when herdr-core is not running", async () => {
     wirePerspective({
@@ -688,7 +693,7 @@ describe("spacedocks screen (plan task 78)", () => {
       "mac-app",
       "shared-repo",
     ]);
-  });
+  }, REAL_CLI_TEST_TIMEOUT_MS);
 
   it("fleetctl plan init initializes an empty valid plan idempotently", () => {
     const freshRepo = makeGitRepo(joinPath(p, base, "fresh-repo"));
@@ -721,5 +726,5 @@ describe("spacedocks screen (plan task 78)", () => {
     );
     expect(list.code).toBe(0);
     expect(JSON.parse(list.stdout)).toEqual([]);
-  });
+  }, REAL_CLI_TEST_TIMEOUT_MS);
 });
