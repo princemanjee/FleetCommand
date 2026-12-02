@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the twenty-five decisions (D1 to D25) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D25, from task P9.SS2.SH3.T1) and say how an answer was read or what it changed.
+This file records the twenty-six decisions (D1 to D26) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -182,3 +182,10 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Answered: 2026-12-01.
 - The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
 - Plan's reading: This answers decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`. The setting is `berth_sandbox` in the fleet home's `settings.json`, set with `fleetctl sandbox on|off` or in FleetView's Settings; unset is off, and off leaves every Commander's launch as it was. On, a Commander can write only inside its Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own folders. macOS enforces it with `sandbox-exec`. Windows has no boundary yet: the setting cannot be turned on there, and how Windows enforces it is a separate question back to the Fleet Admiral.
+
+## D26. How Windows enforces the Berth sandbox
+
+- Choice: A separate Windows account for Commanders.
+- Answered: 2026-12-01 (question P9.SS2.SH3.T10.D1).
+- The Fleet Admiral's words: "A separate Windows account for Commanders".
+- Plan's reading: This completes D25 on the PC. With the setting on, the PC starts every Commander as one low-rights local account, `FleetCommander`, which may write only to the Berths (`.fleet\spacedock`), each repository's `.git` folder and the ledger (`.fleet\ledger`). An administrator sets the account up once with `fleetctl sandbox setup --apply`; without `--apply` the command only prints what it would run. Until it is set up, `fleetctl sandbox on` is refused on Windows and a dispatch with the setting on is refused. The setting stays off by default. Each harness has to be signed in again under that account. Source: `src/berth-sandbox-windows.ts`; the record is decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`.
