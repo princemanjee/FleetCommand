@@ -42,6 +42,10 @@ import {
   readSandboxSetting,
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
+import type {
+  WindowsLaunchDeps,
+  WindowsReadiness,
+} from "./berth-sandbox-windows.ts";
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
@@ -166,6 +170,10 @@ export interface DispatchDeps {
     /** The system the boundary is for; default the one dispatch runs on. */
     platform?: Platform;
     boundary?: (input: BoundaryInput) => BerthBoundary;
+    /** Windows: whether the Commander account is set up; default the real check. */
+    windowsReady?: WindowsReadiness;
+    /** Windows: how the launch file is written; default the file system. */
+    launch?: WindowsLaunchDeps;
   };
   /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
   routing?: RoutingResolver;
@@ -309,7 +317,7 @@ export async function dispatchTask(
         : { fleetHome: deps.sandbox.fleetHome }),
     }) === "on";
   if (sandboxOn) {
-    const why = sandboxUnavailable(sandboxPlatform);
+    const why = sandboxUnavailable(sandboxPlatform, deps.sandbox?.windowsReady);
     if (why !== null)
       throw new DispatchError(
         "sandbox",
@@ -525,6 +533,7 @@ export async function dispatchTask(
           berth: berth.path,
           repo,
           className: input.shipClass.name,
+          platform: sandboxPlatform,
           ...(deps.home === undefined ? {} : { home: deps.home }),
           ...(process.env.TMPDIR === undefined
             ? {}
@@ -582,6 +591,9 @@ export async function dispatchTask(
         sleep: deps.sleep,
         now: deps.now,
         ...(sandbox === undefined ? {} : { platform: sandboxPlatform }),
+        ...(deps.sandbox?.launch === undefined
+          ? {}
+          : { sandboxLaunch: deps.sandbox.launch }),
       },
     );
   } catch (e) {
