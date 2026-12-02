@@ -276,7 +276,15 @@ describe("--fleet", () => {
       args: ["dispatch", "--value-file", "x"],
     });
     expect(
-      carryValueFile(["secret", "set", "--kind", "x", "k", "--value-file", "/no/such/file"]),
+      carryValueFile([
+        "secret",
+        "set",
+        "--kind",
+        "x",
+        "k",
+        "--value-file",
+        "/no/such/file",
+      ]),
     ).toEqual({ error: "cannot read --value-file /no/such/file" });
   });
 

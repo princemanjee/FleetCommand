@@ -537,6 +537,9 @@ Open it with the key icon, or Ctrl+Shift+A.
 - **Add a secret** (or the **+** in the header) starts the secret wizard.
 - Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.
 - The page shows names, never values. Values live in the operating system's secret store, never in a file.
+- A new secret is saved on the fleets you tick under **Save on fleets** (every fleet is ticked at first). Each fleet keeps its own copy in its own machine's secret store.
+- After Save the form says which fleets saved the secret and which refused it, and why. When a fleet refused, the form stays open: press Save again to try only the fleets that refused.
+- When the Mac refuses with `User interaction is not allowed. (code: -25308)`, the Mac keychain is locked and macOS will not ask for its password from the session fleetctl runs in. At the Mac, unlock the login keychain (Keychain Access, or `security unlock-keychain` in Terminal), then press Save again.
 
 From a terminal, `fleetctl secret` does the same work.
 

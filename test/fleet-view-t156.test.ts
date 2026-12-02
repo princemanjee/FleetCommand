@@ -306,7 +306,9 @@ describe("secret wizard save (t156)", () => {
 
   it("editing with the value left unchanged only changes the sharing", () => {
     const wiz = src("secretwizard.js");
-    expect(wiz).toContain("if (!(this.p.edit && !value)) {");
+    // Bug B18: an edit sets the value again only when one was typed; a new secret is saved on the chosen fleets.
+    expect(wiz).toContain("if (this.p.edit && value) {");
+    expect(wiz).toContain("} else if (!this.p.edit) {");
     // the type fields fleetctl does not keep are not asked again on an edit
     expect(wiz).toContain(
       "const miss = edit ? null : this.visibleFields().find(",
@@ -348,8 +350,9 @@ describe("Machines search field (t156)", () => {
 describe("New Secret hands the value over without standard input (t156)", () => {
   it("writes it to a file of the app's own and passes --value-file", () => {
     const sw = src("secretwizard.js");
+    // Bug B18: per fleet, through fleetctlFor (another fleet gets the file's value on standard input).
     expect(sw).toContain(
-      'hp(["secret", "set", name], { "value-file": file, kind: this.prov.id }, 60000)',
+      'run(f.name, ["secret", "set", name], { "value-file": file, kind }, 60000)',
     );
     expect(sw).not.toContain('hp(["secret", "set", name, "-"]');
     expect(sw).toContain('.replace(/^set /, "")');
