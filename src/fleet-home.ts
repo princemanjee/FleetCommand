@@ -503,9 +503,97 @@ function portableOrPath(
   }
 }
 
+/**
+ * The FleetCommand repository this machine's fleet belongs to, or null when there is none here.
+ * A fleet home inside a FleetCommand checkout (`<repo>/.fleet/home`) names its repository. With the
+ * fleet home in its old place and no FLEET_HOME of the caller's own, it is the FleetCommand checkout
+ * in the fleet root (`findFleetRoot`). A git checkout only.
+ */
+export function fleetCommandRepo(
+  homeDir: string,
+  opts: FleetHomeOptions = {},
+): string | null {
+  const exists = opts.exists ?? existsSync;
+  const p = { platform: process.platform as Platform, home: opts.home };
+  const parts = normalizePath(homeDir, p).split(/[\\/]+/);
+  const tail = parts.slice(-REPO_FLEET_HOME.length);
+  const fold = (s: string) =>
+    process.platform === "win32" || process.platform === "darwin"
+      ? s.toLowerCase()
+      : s;
+  if (
+    tail.length === REPO_FLEET_HOME.length &&
+    tail.every((t, i) => fold(t) === fold(REPO_FLEET_HOME[i] as string))
+  ) {
+    const repo = parts
+      .slice(0, -2)
+      .join(process.platform === "win32" ? "\\" : "/");
+    return exists(joinPath(p, repo, ".git")) ? repo : null;
+  }
+  const env = opts.env ?? process.env;
+  const named = opts.fleetHome ?? env[FLEET_HOME_ENV];
+  if (named !== undefined && named.trim() !== "") return null;
+  const root = findFleetRoot(opts);
+  if (root === null) return null;
+  const repo = joinPath(p, root, "FleetCommand");
+  return exists(joinPath(p, repo, ".git")) ? repo : null;
+}
+
+/**
+ * Puts the FleetCommand repository in this fleet's registry when it is missing (task P9.SS2.SH2.T1):
+ * FleetCommand is a Spacedock on every Sector without a manual commission. Returns the entries.
+ */
+function withFleetCommand(
+  homeDir: string,
+  entries: SpacedockEntry[],
+  opts: FleetHomeOptions,
+): SpacedockEntry[] {
+  let repo: string | null = null;
+  try {
+    repo = fleetCommandRepo(homeDir, opts);
+  } catch {
+    return entries;
+  }
+  if (repo === null) return entries;
+  const p = { platform: process.platform as Platform, home: opts.home };
+  const fold = (s: string) => {
+    const t = s.replaceAll("\\", "/").replace(/\/+$/, "");
+    return process.platform === "win32" || process.platform === "darwin"
+      ? t.toLowerCase()
+      : t;
+  };
+  const want = fold(repo);
+  const has = entries.some((e) => {
+    try {
+      return fold(normalizePath(String(e.path), p)) === want;
+    } catch {
+      return false;
+    }
+  });
+  if (has) return entries;
+  const next = [
+    ...entries,
+    {
+      name: repoName(repo),
+      path: normalizePath(repo, p),
+      registered_at: new Date().toISOString(),
+    },
+  ];
+  try {
+    writeSpacedockRegistry(homeDir, next);
+  } catch {
+    // A registry that cannot be written still lists FleetCommand this time.
+  }
+  return next;
+}
+
 export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
   const homeDir = getFleetHome(opts);
-  const entries = readSpacedockRegistry(homeDir);
+  const entries = withFleetCommand(
+    homeDir,
+    readSpacedockRegistry(homeDir),
+    opts,
+  );
   // Entries were stored as real paths on this machine.
   const p = { platform: process.platform as Platform, home: opts.home };
 

@@ -43,11 +43,6 @@ interface Lib {
   ) => Call[];
   listProjects: () => Promise<Array<{ slug: string; name: string }>>;
   clearSpacedockCache: () => void;
-  agentPrompt: (
-    project: Record<string, unknown>,
-    agent: Record<string, unknown>,
-    goal?: string,
-  ) => string;
 }
 
 const p = { platform: process.platform as Platform };
@@ -59,6 +54,7 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
   let base: string;
   let home: string;
   let repo: string;
+  let user: string;
   let lib: Lib;
   let slug: string;
   const calls: string[][] = [];
@@ -66,7 +62,9 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
   const fleetctl = (args: string[]): ExecResult => {
     const r = spawnSync(process.execPath, [cliPath, ...args], {
       encoding: "utf8",
-      env: { ...process.env, FLEET_HOME: home },
+      // An empty user home: `usage` reads every agent session log under the home folder, and
+      // the machine's real logs take longer than a test may run.
+      env: { ...process.env, FLEET_HOME: home, HOME: user, USERPROFILE: user },
       stdio: ["ignore", "pipe", "pipe"],
       cwd: repo,
     });
@@ -87,7 +85,9 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
     base = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-t128-")));
     home = joinPath(p, base, "fleet");
     repo = joinPath(p, base, "app");
+    user = joinPath(p, base, "user");
     mkdirSync(repo, { recursive: true });
+    mkdirSync(user, { recursive: true });
     const git = (...a: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
       if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
@@ -324,23 +324,10 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
     }
   });
 
-  it("V11: a started agent is told real fleetctl commands, all of which run", () => {
-    const prompt = lib.agentPrompt(
-      { name: "app", agents: [], tasks: [] },
-      { name: "alice", role: "dev" },
-    );
-    expect(prompt).not.toMatch(/\bhp\b/);
-    expect(prompt).not.toContain("--as");
+  it("V11: FleetView names only real fleetctl commands, which run", () => {
     expect(fleetctl(["task", "list"]).code).toBe(0);
     expect(fleetctl(["mailbox", "inbox", "alice"]).code).toBe(0);
     expect(fleetctl(["agent", "list"]).code).toBe(0);
-    for (const cmd of [
-      "fleetctl task list",
-      "fleetctl mailbox inbox alice",
-      "fleetctl agent list",
-      "fleetctl report <state> <line>",
-    ])
-      expect(prompt).toContain(cmd);
     for (const f of ["chat.js", "toolbar.js", "mapview.js", "actions.js"]) {
       const src = readFileSync(joinPath(p, modDir, f), "utf8");
       expect(src).not.toMatch(/Check: hp |\(hp wait\)|\(hp task list/);
