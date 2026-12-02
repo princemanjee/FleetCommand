@@ -692,6 +692,23 @@ export function buildSite(o: {
   return { manuals: slugs, entries: entries.length, terms, problems };
 }
 
+/**
+ * The files buildSite writes into its `out` folder for the manuals in `src`, relative to `out`
+ * with forward slashes. The site is not committed (bug B25), so link checks use this list to
+ * know a link into it is sound before it is built.
+ */
+export function siteOutputs(src: string): string[] {
+  return [
+    "index.html",
+    "terms.html",
+    "search-index.js",
+    "assets/site.css",
+    "assets/site.js",
+    "assets/mermaid.min.js",
+    ...findManuals(src).map((slug) => `${slug}/index.html`),
+  ];
+}
+
 /** Where the mermaid browser build is, from the installed package. */
 export function mermaidPath(): string {
   const find = () =>
