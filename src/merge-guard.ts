@@ -7,9 +7,11 @@
 // guards catch both before anything moves.
 // The check worktree lives under the repository's own `.fleet/`, never in the system temp
 // folder (owner rule: nothing runs on C: or in the profile).
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
+import { processTreeEnd } from "./proc.ts";
+import { sampleParents } from "./process-tree.ts";
 import { parseToml } from "./toml.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
@@ -76,8 +78,8 @@ function nameMatches(name: string, pattern: string): boolean {
  * The guarded file-name patterns at merge base `rev`: the built-in set, the any-ecosystem
  * build files, and the defaults of each ecosystem whose files are present at `rev`.
  */
-function guardedPatterns(root: string, rev: string): string[] {
-  const names = filesAt(root, rev).map((p) => basename(p));
+function guardedPatterns(files: readonly string[]): string[] {
+  const names = files.map((p) => basename(p));
   const present = (pattern: string) =>
     names.some((n) => nameMatches(n, pattern));
   const out = [...GUARDED_CONFIGS, ...ANY_ECOSYSTEM];
@@ -86,10 +88,15 @@ function guardedPatterns(root: string, rev: string): string[] {
   return out;
 }
 
-/** Every file at `rev`, repository-relative with `/` separators. */
-function filesAt(root: string, rev: string): string[] {
+/** Every file at `rev`, repository-relative with `/` separators, or the git error. */
+function filesAt(
+  root: string,
+  rev: string,
+): { ok: true; files: string[] } | { ok: false; err: string } {
   const ls = git(root, ["ls-tree", "-r", "--name-only", "-z", rev]);
-  return ls.out.split("\0").filter((p) => p !== "");
+  if (ls.status !== 0)
+    return { ok: false, err: ls.err || `git ls-tree exited ${ls.status}` };
+  return { ok: true, files: ls.out.split("\0").filter((p) => p !== "") };
 }
 
 function git(
@@ -353,6 +360,112 @@ export function checkScriptFiles(
 /** How deep `run <script>` references are followed through package.json scripts. */
 const MAX_SCRIPT_DEPTH = 8;
 
+const PACKAGE_MANAGERS = new Set(["bun", "npm", "pnpm", "yarn"]);
+const BUN_BUILTINS = new Set([
+  "run",
+  "test",
+  "x",
+  "repl",
+  "exec",
+  "install",
+  "i",
+  "add",
+  "a",
+  "remove",
+  "rm",
+  "update",
+  "link",
+  "unlink",
+  "pm",
+  "build",
+  "init",
+  "create",
+  "upgrade",
+  "completions",
+  "discord",
+  "help",
+  "outdated",
+  "publish",
+  "patch",
+  "patch-commit",
+  "audit",
+  "why",
+  "info",
+  "ci",
+  "c",
+  "dev",
+]);
+
+/** Split a command line on shell control operators (`&&`, `||`, `;`, `|`, `&`) outside quotes. */
+function commandSegments(script: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quote: string | undefined;
+  for (let i = 0; i < script.length; i++) {
+    const c = script[i] as string;
+    if (quote !== undefined) {
+      if (c === quote) quote = undefined;
+      cur += c;
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      cur += c;
+    } else if (
+      (c === "&" && script[i + 1] === "&") ||
+      (c === "|" && script[i + 1] === "|")
+    ) {
+      out.push(cur.trim());
+      cur = "";
+      i++;
+    } else if (c === ";" || c === "|" || c === "&") {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += c;
+  }
+  out.push(cur.trim());
+  return out.filter((s) => s !== "");
+}
+
+/** Package.json script names invoked by `body` (via `<pm> run <name>`, `npm test`, etc.). */
+function referencedScripts(
+  body: string,
+  scripts: Record<string, unknown>,
+): string[] {
+  const out: string[] = [];
+  for (const seg of commandSegments(body)) {
+    const words = stepWords(seg);
+    let i = 0;
+    while (i < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i] ?? ""))
+      i++;
+    if (i >= words.length) continue;
+    const prog = basename((words[i] as string).replaceAll("\\", "/"))
+      .toLowerCase()
+      .replace(/\.(exe|cmd|bat)$/, "");
+    if (!PACKAGE_MANAGERS.has(prog)) continue;
+    const rest = words.slice(i + 1);
+    const dd = rest.indexOf("--");
+    const args = dd >= 0 ? rest.slice(0, dd) : rest;
+    const runAt = args.findIndex((w) => w === "run" || w === "run-script");
+    let name: string | undefined;
+    if (runAt >= 0) {
+      name = args.slice(runAt + 1).find((w) => !w.startsWith("-"));
+    } else {
+      const sub = args.find((w) => !w.startsWith("-"));
+      if (sub !== undefined) {
+        if (prog !== "bun" && (sub === "test" || sub === "start")) name = sub;
+        else if (
+          (prog === "yarn" ||
+            prog === "pnpm" ||
+            (prog === "bun" && !BUN_BUILTINS.has(sub))) &&
+          !/[/\\.]/.test(sub)
+        )
+          name = sub;
+      }
+    }
+    if (name !== undefined && typeof scripts[name] === "string") out.push(name);
+  }
+  return out;
+}
+
 /**
  * The check and every package.json script body it reaches: a step that runs `<pm> run <name>`
  * (bun, npm, pnpm or yarn) brings in that script's body, and so on to a depth limit, each
@@ -369,14 +482,9 @@ export function checkScriptBodies(
   for (let depth = 0; depth < MAX_SCRIPT_DEPTH && level.length > 0; depth++) {
     const next: string[] = [];
     for (const body of level)
-      for (const step of checkSteps(body)) {
-        const words = stepWords(step);
-        const at = words.indexOf("run");
-        if (at < 0) continue;
-        const name = words.slice(at + 1).find((w) => !w.startsWith("-"));
-        const target = name === undefined ? undefined : scripts[name];
-        if (name === undefined || seen.has(name) || typeof target !== "string")
-          continue;
+      for (const name of referencedScripts(body, scripts)) {
+        const target = scripts[name];
+        if (seen.has(name) || typeof target !== "string") continue;
         seen.add(name);
         out.push(target);
         next.push(target);
@@ -384,6 +492,68 @@ export function checkScriptBodies(
     level = next;
   }
   return out;
+}
+
+/**
+ * If `check` reaches a package.json script cycle (such as `a -> b -> a` or `check -> check`),
+ * return the cycle as an ordered list of script names ending where it repeats; otherwise
+ * return `undefined` (bug B22). `entryName` names the script `check` itself came from (such as
+ * `"check"` when reading `package.json`'s `scripts.check`).
+ */
+export function scriptCycle(
+  check: string | undefined,
+  scripts: Record<string, unknown>,
+  entryName?: string,
+): string[] | undefined {
+  if (check === undefined || check.trim() === "") return undefined;
+  const visited = new Set<string>();
+  const stack: string[] = entryName === undefined ? [] : [entryName];
+
+  const visitHook = (hookName: string): string[] | undefined => {
+    const hook = scripts[hookName];
+    if (typeof hook !== "string") return undefined;
+    const at = stack.indexOf(hookName);
+    if (at >= 0) return [...stack.slice(at), hookName];
+    if (visited.has(hookName)) return undefined;
+    stack.push(hookName);
+    const c = visit(hook);
+    stack.pop();
+    if (c !== undefined) return c;
+    visited.add(hookName);
+    return undefined;
+  };
+
+  const visit = (body: string): string[] | undefined => {
+    for (const name of referencedScripts(body, scripts)) {
+      const at = stack.indexOf(name);
+      if (at >= 0) return [...stack.slice(at), name];
+      if (visited.has(name)) continue;
+      const target = scripts[name];
+      if (typeof target !== "string") continue;
+      stack.push(name);
+      const pre = visitHook(`pre${name}`);
+      if (pre !== undefined) return pre;
+      const inner = visit(target);
+      if (inner !== undefined) return inner;
+      const post = visitHook(`post${name}`);
+      if (post !== undefined) return post;
+      stack.pop();
+      visited.add(name);
+    }
+    return undefined;
+  };
+
+  if (entryName !== undefined) {
+    const pre = visitHook(`pre${entryName}`);
+    if (pre !== undefined) return pre;
+  }
+  const inner = visit(check);
+  if (inner !== undefined) return inner;
+  if (entryName !== undefined) {
+    const post = visitHook(`post${entryName}`);
+    if (post !== undefined) return post;
+  }
+  return undefined;
 }
 
 /** Whether the Task's description (or title) names `path` or its file name. */
@@ -421,17 +591,24 @@ export function configTampering(
   ]);
   if (d.status !== 0) return [`could not read the branch's changes: ${d.err}`];
   const parts = d.out.split("\0").filter((p) => p !== "");
-  const guarded = guardedPatterns(root, from);
+  const filesRes = filesAt(root, from);
+  if (!filesRes.ok)
+    return [`could not read the repository's files: ${filesRes.err}`];
+  const files = filesRes.files;
+  const guarded = guardedPatterns(files);
   // The check is the charter's `verify.check`, else the package.json `check` script, as
   // runRepoCheck runs it; the files it runs through package.json scripts are guarded too.
-  const scripts = scriptsAt(root, from, "package.json") ?? {};
+  const hasPkg = files.some((f) => f.toLowerCase() === "package.json");
+  const pkgScripts = hasPkg ? scriptsAt(root, from, "package.json") : {};
+  if (hasPkg && pkgScripts === undefined)
+    return [`could not read package.json at ${from}`];
+  const scripts = pkgScripts ?? {};
   const check =
     charterCheck !== undefined && charterCheck.trim() !== ""
       ? charterCheck
       : typeof scripts.check === "string"
         ? scripts.check
         : undefined;
-  const files = filesAt(root, from);
   const runs = new Set(
     checkScriptBodies(check, scripts)
       .flatMap((body) => checkScriptFiles(body, files))
@@ -467,7 +644,25 @@ export function configTampering(
 export type CheckOutcome =
   | { ran: false }
   | { ran: true; ok: true; steps: string[] }
-  | { ran: true; ok: false; step: string; code: number; output: string };
+  | {
+      ran: true;
+      ok: false;
+      step: string;
+      code: number;
+      output: string;
+      timedOut?: boolean;
+    };
+
+/** Default per-step time limit for `runRepoCheck` (15 minutes). */
+export const DEFAULT_CHECK_TIMEOUT_MS = 15 * 60 * 1000;
+
+/** Maximum buffered output kept per stream (stdout / stderr) from one check step. */
+const MAX_STEP_OUTPUT_BYTES = 16 * 1024 * 1024;
+
+export interface RunCheckOptions {
+  /** Per-step time limit in milliseconds; defaults to `DEFAULT_CHECK_TIMEOUT_MS`. */
+  timeoutMs?: number;
+}
 
 /** Split a script on `&&` outside quotes, so each step can be named when it fails. */
 export function checkSteps(script: string): string[] {
@@ -568,8 +763,122 @@ export function checkDir(root: string, task: string): string {
 /** Remove a check worktree and its folder, and forget it in git. */
 function dropWorktree(root: string, dir: string): void {
   git(root, ["worktree", "remove", "--force", dir]);
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   git(root, ["worktree", "prune"]);
+}
+
+function formatTimeout(ms: number): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000}m`;
+  if (ms >= 1_000 && ms % 1_000 === 0) return `${ms / 1_000}s`;
+  return `${ms}ms`;
+}
+
+interface StepResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  error?: string;
+}
+
+/**
+ * Run one check step through Bun's shell with a hard time limit, killing the whole process
+ * tree on timeout, on normal exit (if a step left stray children behind), or if the parent
+ * process exits mid-step (bug B22).
+ */
+function runStep(
+  step: string,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<StepResult> {
+  return new Promise((resolve) => {
+    const posixGroup = process.platform !== "win32";
+    const beforePids = new Set(sampleParents()?.keys() ?? []);
+    const child = spawn("bun", ["exec", step], {
+      cwd,
+      env,
+      detached: posixGroup,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    const outChunks: Buffer[] = [];
+    const errChunks: Buffer[] = [];
+    let outBytes = 0;
+    let errBytes = 0;
+    const collect = (chunks: Buffer[], buf: Buffer, isErr: boolean) => {
+      chunks.push(buf);
+      if (isErr) {
+        errBytes += buf.length;
+        while (errBytes > MAX_STEP_OUTPUT_BYTES && chunks.length > 1)
+          errBytes -= (chunks.shift() as Buffer).length;
+      } else {
+        outBytes += buf.length;
+        while (outBytes > MAX_STEP_OUTPUT_BYTES && chunks.length > 1)
+          outBytes -= (chunks.shift() as Buffer).length;
+      }
+    };
+    child.stdout?.on("data", (d: Buffer) => collect(outChunks, d, false));
+    child.stderr?.on("data", (d: Buffer) => collect(errChunks, d, true));
+
+    const killTree = () => {
+      if (child.pid !== undefined)
+        processTreeEnd(child.pid, {
+          group: posixGroup,
+          ignorePids: beforePids,
+        });
+    };
+    process.once("exit", killTree);
+
+    let timedOut = false;
+    let settled = false;
+    let postKillTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (res: StepResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (postKillTimer !== undefined) clearTimeout(postKillTimer);
+      process.off("exit", killTree);
+      resolve(res);
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree();
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      postKillTimer = setTimeout(() => {
+        finish({
+          code: 124,
+          timedOut: true,
+          stdout: Buffer.concat(outChunks).toString("utf8"),
+          stderr: Buffer.concat(errChunks).toString("utf8"),
+        });
+      }, 3_000);
+    }, timeoutMs);
+
+    child.on("error", (err) => {
+      killTree();
+      finish({
+        code: 1,
+        timedOut: false,
+        stdout: "",
+        stderr: "",
+        error: err.message,
+      });
+    });
+
+    child.on("close", (code) => {
+      killTree();
+      finish({
+        code: timedOut ? 124 : (code ?? 1),
+        timedOut,
+        stdout: Buffer.concat(outChunks).toString("utf8"),
+        stderr: Buffer.concat(errChunks).toString("utf8"),
+      });
+    });
+  });
 }
 
 /**
@@ -579,33 +888,80 @@ function dropWorktree(root: string, dir: string): void {
  * when given (`charterCheck`), so a fleet can pick a faster one; otherwise the `check` script
  * of the tree's package.json. The worktree sits inside the repository, never in the system
  * temp folder or the profile, so its packages are found in the repository's own node_modules
- * by the usual walk up the folders. A tree with neither runs nothing. The worktree is removed
- * afterwards, and a leftover from an interrupted run is removed first.
+ * by the usual walk up the folders. A tree with neither runs nothing.
+ *
+ * Before starting any process, package.json scripts reachable from the check are searched for
+ * cycles (e.g. `a -> b -> a`); a cycle is refused immediately. Each step runs under a time
+ * limit (`opts.timeoutMs`, default 15 minutes) and its whole process tree is killed on timeout
+ * or exit on Windows and macOS (bug B22). The worktree is removed afterwards, and a leftover
+ * from an interrupted run is removed first.
  */
-export function runRepoCheck(
+export async function runRepoCheck(
   root: string,
   commit: string,
   task: string,
   charterCheck?: string,
-): CheckOutcome {
-  let script: unknown = charterCheck;
-  if (script === undefined || String(script).trim() === "") {
-    const pkg = git(root, ["show", `${commit}:package.json`]);
-    if (pkg.status !== 0) return { ran: false };
+  opts: RunCheckOptions = {},
+): Promise<CheckOutcome> {
+  let pkgScripts: Record<string, unknown> = {};
+  let pkgReadError: string | undefined;
+  const pkg = git(root, ["show", `${commit}:package.json`]);
+  if (pkg.status === 0) {
     try {
-      script = (JSON.parse(pkg.out) as { scripts?: Record<string, unknown> })
-        .scripts?.check;
+      const parsed = JSON.parse(pkg.out) as { scripts?: unknown };
+      if (parsed.scripts !== null && typeof parsed.scripts === "object")
+        pkgScripts = parsed.scripts as Record<string, unknown>;
     } catch {
+      pkgReadError = "package.json does not parse";
+    }
+  }
+
+  let script: unknown = charterCheck;
+  let fromPackageCheck = false;
+  if (script === undefined || String(script).trim() === "") {
+    if (pkg.status !== 0) return { ran: false };
+    if (pkgReadError !== undefined)
       return {
         ran: true,
         ok: false,
         step: "read package.json",
         code: 1,
-        output: "package.json does not parse",
+        output: pkgReadError,
       };
-    }
+    script = pkgScripts.check;
+    fromPackageCheck = true;
   }
   if (typeof script !== "string" || script.trim() === "") return { ran: false };
+
+  const steps = checkSteps(script);
+  const entryName = fromPackageCheck ? "check" : undefined;
+  for (const step of steps) {
+    const cycle = scriptCycle(step, pkgScripts, entryName);
+    if (cycle !== undefined)
+      return {
+        ran: true,
+        ok: false,
+        step,
+        code: 1,
+        output: `package.json scripts run each other in a cycle: ${cycle.join(" -> ")}`,
+      };
+  }
+  if (fromPackageCheck) {
+    const hookCycle = scriptCycle(script, pkgScripts, "check");
+    if (hookCycle !== undefined)
+      return {
+        ran: true,
+        ok: false,
+        step: script,
+        code: 1,
+        output: `package.json scripts run each other in a cycle: ${hookCycle.join(" -> ")}`,
+      };
+  }
+
+  const timeoutMs =
+    opts.timeoutMs !== undefined && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : DEFAULT_CHECK_TIMEOUT_MS;
 
   const dir = checkDir(root, task);
   if (existsSync(dir)) dropWorktree(root, dir);
@@ -629,32 +985,41 @@ export function runRepoCheck(
     };
   }
   try {
-    const steps = checkSteps(script);
     const env = { ...process.env };
     delete env.FLEET_UI_TESTS;
     for (const step of steps) {
-      const r = spawnSync("bun", ["exec", step], {
-        cwd: dir,
-        encoding: "utf8",
-        env,
-        windowsHide: true,
-        maxBuffer: 256 * 1024 * 1024,
-      });
+      const r = await runStep(step, dir, env, timeoutMs);
       if (r.error !== undefined)
         return {
           ran: true,
           ok: false,
           step,
           code: 1,
-          output: `could not start bun: ${r.error.message}`,
+          output: `could not start bun: ${r.error}`,
         };
-      if (r.status !== 0)
+      if (r.timedOut) {
+        const partial = failureOutput(`${r.stdout}\n${r.stderr}`).trim();
         return {
           ran: true,
           ok: false,
           step,
-          code: r.status ?? 1,
-          output: failureOutput(`${r.stdout ?? ""}\n${r.stderr ?? ""}`),
+          code: 124,
+          timedOut: true,
+          output: [
+            `step timed out after ${formatTimeout(timeoutMs)}; killed the process tree`,
+            partial,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+        };
+      }
+      if (r.code !== 0)
+        return {
+          ran: true,
+          ok: false,
+          step,
+          code: r.code,
+          output: failureOutput(`${r.stdout}\n${r.stderr}`),
         };
     }
     return { ran: true, ok: true, steps };
