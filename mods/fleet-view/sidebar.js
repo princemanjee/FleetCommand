@@ -14,11 +14,11 @@ import { T } from "./tokens.js";
 import { openTaskCount, openPlanetCount } from "./counts.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, shared, setShared, run, settings, keys, agents } from "herdr";
+import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
-  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst,
+  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst, isWatcher, isWatcherProject,
   agentMachine, machineChip, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
@@ -133,9 +133,11 @@ export function agentGroups(projects, all) {
 export const herdrAgents = (projects) => {
   let live = [];
   try { live = agents() ?? []; } catch { return []; }
+  let watcherAddrs = new Set();
+  try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const claimed = new Set();
   for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
-  return live.filter((a) => !claimed.has(a.address));
+  return live.filter((a) => !claimed.has(a.address) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
 };
 const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
 
@@ -156,7 +158,7 @@ export async function openMode(mode) {
   if (mode === "tasks-page") return go({ kind: "tasks-page" });
   if (mode === "settings") return run("app.settings", {});
   const projects = await listAllProjects();
-  globalThis.__fvLoose = new Set(projects.filter((p) => p.loose).map((p) => p.slug));
+  globalThis.__fvLoose = new Set(projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
   if (mode === "projects") {
     const list = projects.filter((p) => !p.loose);
     if (last?.kind === "project" && list.some((p) => p.slug === last.slug)) { setShared("mp.project", last.slug); return go(last); }
@@ -197,7 +199,7 @@ export function buildSpacedockGroups(projects, q = "") {
     const fleetHit = Boolean(query) && (hit(g.label) || hit(g.fleet));
     const spacedocks = [];
     for (const p of g.spacedocks) {
-      const agentHit = query ? (p.agents ?? []).filter((a) => hit(a.name)) : [];
+      const agentHit = query ? (p.agents ?? []).filter((a) => !isWatcher(a) && hit(a.name)) : [];
       if (query && !fleetHit && !hit(p.name) && !hit(p.path) && !hit(p.portable) && !agentHit.length) continue;
       spacedocks.push({ p, agentHit });
     }
@@ -245,7 +247,7 @@ export class Sidebar {
   reload(cx) {
     cx.spawn(async (cx) => {
       this.projects = await listAllProjects();
-      globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose).map((p) => p.slug));
+      globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
       import("./decisions.js").then((m) => m.loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
@@ -358,7 +360,8 @@ export class Sidebar {
           const key = `p:${p.slug}`;
           const open = this.expanded.has(p.slug) || agentHit.length > 0;
           const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
-          const live = (p.agents ?? []).map((a) => liveAgent(p, a.name)).filter(Boolean);
+          const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
+          const live = pAgents.map((a) => liveAgent(p, a.name)).filter(Boolean);
           const working = live.filter((a) => a.status === "working").length;
           const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
@@ -381,8 +384,8 @@ export class Sidebar {
             exp: null, sel: here && (tab === k || (k === "machines" && tab === "resources") || (k === "agents" && onAgent && !agOpen)), open: openP(k), right: c != null ? { count: c } : null, ...extra,
           });
           child("overview", "Overview", "compass");
-          child("agents", "Agents", "users", (p.agents ?? []).length, (p.agents ?? []).length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
-          if (agOpen) for (const a of q && agentHit.length ? agentHit : (p.agents ?? [])) {
+          child("agents", "Agents", "users", pAgents.length, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
+          if (agOpen) for (const a of q && agentHit.length ? agentHit : pAgents) {
             const la = liveAgent(p, a.name);
             rows.push({
               key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },

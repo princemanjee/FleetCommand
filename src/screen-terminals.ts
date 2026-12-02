@@ -55,6 +55,9 @@ export function within(folder: string, root: string): boolean {
 export function isAgentTerminal(t: Terminal): boolean {
   if (!t || t.state !== "live") return false;
   const labels = t.labels ?? {};
+  // The fleet watcher (`fleetctl watch`, fleet.role=watcher) is the fleet's own background
+  // process, not an agent (bugs B7, B11).
+  if (labels["fleet.role"] === "watcher") return false;
   if (labels["fleet.role"]) return true;
   // herdr-core: a plain program reports no status at all; a harness reports one (OSC 7501).
   return Boolean(

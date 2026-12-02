@@ -8,6 +8,7 @@ import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, ag
 import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
+import { isWatcher } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
 // Design preview mode (set by the dev bridge): in-memory demo data, nothing on disk.
@@ -1143,10 +1144,13 @@ export function herdrProjects(real = [], fm = []) {
   if (demo()) return [];
   let live = [], sps = [];
   try { live = agents() ?? []; sps = spaces() ?? []; } catch { return []; }
+  let watcherAddrs = new Set();
+  try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const owned = new Set(real.map((p) => p.name));
   const taken = new Set(fm.flatMap((p) => (p.agents ?? []).map((x) => `${x.machine ?? p.fmMachine ?? ""}|${x.address}`)));
   const out = [];
   for (const a of live) {
+    if (isWatcher(a) || watcherAddrs.has(String(a.address))) continue;
     const sp = sps.find((s) => s.id === a.space);
     if (sp?.named && owned.has(a.space_name)) continue; // a real project's space
     if (taken.has(`${sp?.machine ?? ""}|${a.address}`)) continue; // a firstmate worker: listed under its registered project
@@ -1414,8 +1418,9 @@ export function machineOnline(m, stats) {
 // `tasksKnown: false` leaves Commanders out of "waiting": they take no orders from the owner.
 // The fleet watcher (`fleetctl watch`, a terminal with role "watcher") is the fleet's own background process,
 // not an agent: fleetctl agent ls leaves it out, and counting it made Agents working read 3 of 6 beside agent ls's
-// 1 of 4 (P10.SS1.SH1.T9, bug B7: the PC's and the Mac's watchers, always working).
-export const isWatcher = (a) => a?.role === "watcher" || a?.term?.role === "watcher";
+// 1 of 4 (P10.SS1.SH1.T9, bug B7; bug B11 leaves it out of every list, ship, machine access list and loose list).
+export { isWatcher };
+export const isWatcherProject = (p) => Boolean(p?.loose && arr(p?.agents).length > 0 && arr(p.agents).every(isWatcher));
 // Agents in the fleet, watchers left out (the Agents working tile's "of N").
 export const agentCount = (projects) => fleetAgents(projects).filter(({ a }) => !isWatcher(a)).length;
 export function shipCounts(projects, { tasksKnown = true } = {}) {
@@ -1704,7 +1709,7 @@ export function commandersOf(fleet, spacedock, list) {
   if (all === undefined) { try { all = terminals(); } catch { all = []; } }
   const local = isLocalFleet(fleet);
   return arr(all)
-    .filter((t) => t && t.labels && t.labels["fleet.spacedock"] === spacedock && t.labels["fleet.role"] && String(t.state ?? "live") === "live")
+    .filter((t) => t && t.labels && t.labels["fleet.spacedock"] === spacedock && t.labels["fleet.role"] && !isWatcher(t) && String(t.state ?? "live") === "live")
     .filter((t) => { const addr = String(t.address ?? ""); return local ? !addr.includes("/") : addr.startsWith(`${fleet}/`); })
     .map((t) => normalizeAgent({
       name: String(t.name ?? t.address),
@@ -1757,7 +1762,7 @@ const sameFleet = (t, fleet) => (isLocalFleet(fleet) ? t.fleet === "local" : t.f
 // The agent terminals in one spacedock (from its own snapshot when it has them, else the fleet-wide list).
 export function terminalsIn(fleet, spacedock, own) {
   const list = Array.isArray(own) ? own : fleetTerminals() ?? [];
-  return list.filter((t) => t && t.spacedock === spacedock && sameFleet(t, fleet) && !terminalGone(t));
+  return list.filter((t) => t && !isWatcher(t) && t.spacedock === spacedock && sameFleet(t, fleet) && !terminalGone(t));
 }
 // The app's own terminal list (live, read with no program) shows the agent's terminal ended or removed. Plan task
 // 156: a torn-down Commander and a removed agent stayed listed as live until fleetctl's next answer. Only a list
@@ -1858,13 +1863,13 @@ export function withTerminals(agentList, fleet, spacedock, own) {
 export function withListed(agentList, listed) {
   const out = arr(agentList);
   const has = (a) => out.some((x) => (x.term && String(x.term.address) === String(a.term.address)) || x.name === a.name);
-  return [...out, ...arr(listed).filter((a) => a?.term && !terminalGone(a.term) && !has(a))];
+  return [...out, ...arr(listed).filter((a) => a?.term && !isWatcher(a) && !terminalGone(a.term) && !has(a))];
 }
 export const LOOSE_PREFIX = "loose-";
 export const looseSlugOf = (address) => `${LOOSE_PREFIX}${String(address).replace(/[^A-Za-z0-9]+/g, "-")}`;
 // Every agent terminal in no spacedock, one loose project each (the "Loose agents" group).
 export function looseProjects() {
-  return (fleetTerminals() ?? []).filter((t) => t && !t.spacedock && !terminalGone(t)).map((t) => {
+  return (fleetTerminals() ?? []).filter((t) => t && !t.spacedock && !isWatcher(t) && !terminalGone(t)).map((t) => {
     const a = terminalAgent(t);
     return { name: a.name, slug: looseSlugOf(t.address), loose: true, outside: a.outside, desc: `${a.outside ? "Launched outside FleetCommand" : "Dispatched by FleetCommand"} · in ${t.folder || "no folder"}`,
       status: "active", color: "#5f7f76", dir: t.folder ?? "", fleet: t.fleet ?? null, machines: [t.machine ?? hereName()], tasks: [], agents: [a], memory: null };
@@ -2894,7 +2899,7 @@ export function taskSets(projects) {
 // progress counts as working).
 export function workingAgents(projects) {
   let n = 0;
-  for (const p of projects ?? []) for (const a of p.agents ?? []) if (shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
+  for (const p of projects ?? []) for (const a of p.agents ?? []) if (!isWatcher(a) && shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
   return n;
 }
 
@@ -3225,6 +3230,7 @@ export function fleetAgents(projects) {
   const out = [];
   for (const p of projects ?? []) {
     for (const a of p?.agents ?? []) {
+      if (isWatcher(a)) continue;
       const k = a.term ? `term\0${a.term.address}` : p.loose ? `loose\0${p.slug}` : `${p.fleet ?? "local"}\0${a.name}`;
       if (seen.has(k)) continue;
       seen.add(k);
