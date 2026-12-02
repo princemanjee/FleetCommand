@@ -1,4 +1,4 @@
-// Settings › Berth sandbox (task P9.SS2.SH3.T1, decision D24): whether each Commander starts inside an
+// Settings › Berth sandbox (task P9.SS2.SH3.T1, decision D25): whether each Commander starts inside an
 // operating-system boundary that keeps its writes to its own Berth. Off by default. The setting lives in the
 // fleet home's settings.json (`berth_sandbox`) and is saved with `fleetctl sandbox on|off`, which refuses
 // to turn it on where this system has no boundary yet (Windows today).
