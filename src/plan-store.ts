@@ -168,6 +168,11 @@ export interface Hold {
   /** Why the recommended options are recommended. */
   reasons: string;
   state: HoldState;
+  /**
+   * Where the decision is recorded as open (`<path>#decision-<n>` or `<path>#status`), for a hold
+   * made from a spec, ticket or ADR (P9.SS2.SH2.T2); it is held once per source.
+   */
+  source?: string;
   /** Deferred holds: the date (YYYY-MM-DD) the question comes back. */
   until?: string;
   /** Answered holds: the option chosen and the Fleet Admiral's exact words. */
@@ -287,6 +292,7 @@ function validateHold(
     "state",
     "until",
     "answer",
+    "source",
   ];
   for (const k of Object.keys(h))
     if (!keys.includes(k)) out.push(`.${k}: unknown key`);
@@ -314,6 +320,11 @@ function validateHold(
     );
   if (h.multi !== undefined && typeof h.multi !== "boolean")
     out.push(".multi: expected true or false");
+  if (
+    h.source !== undefined &&
+    (typeof h.source !== "string" || h.source === "")
+  )
+    out.push(".source: expected a non-empty string");
   if (typeof h.reasons !== "string") out.push(".reasons: expected a string");
   if (!oneOf(HOLD_STATES, h.state))
     out.push(`.state: expected one of ${quoted(HOLD_STATES)}`);
@@ -1038,12 +1049,32 @@ export const ADHOC_TITLE = "Ad hoc";
  * and appended to `made`, so it is written with the Task in one plan write.
  */
 function adhocShip(plan: Plan, made: PlanItem[], now: string): string {
-  let items = plan.items;
+  return standingShip(
+    plan,
+    made,
+    now,
+    ADHOC_TITLE,
+    "The standing Ship for agents started from FleetView without a Task: each such start gets its Task here.",
+  );
+}
+
+/**
+ * The id of a standing Ship (Planet, Space Station and Ship all titled `title`), found by its
+ * titles. Whatever of it is not there yet is made and appended to `made`, for the caller to write
+ * with its own change in one plan write.
+ */
+export function standingShip(
+  plan: Plan,
+  made: PlanItem[],
+  now: string,
+  title: string,
+  desc: string,
+): string {
+  let items = [...plan.items, ...made];
   let parent: string | null = null;
   for (const level of ["epic", "feature", "sprint"] as const) {
     let id = items.find(
-      (i) =>
-        i.level === level && i.parent === parent && i.title === ADHOC_TITLE,
+      (i) => i.level === level && i.parent === parent && i.title === title,
     )?.id;
     if (id === undefined) {
       id = nextId({ ...plan, items }, level, parent);
@@ -1051,12 +1082,9 @@ function adhocShip(plan: Plan, made: PlanItem[], now: string): string {
         id,
         level,
         parent,
-        title: ADHOC_TITLE,
+        title,
         status: "todo",
-        desc:
-          level === "sprint"
-            ? "The standing Ship for agents started from FleetView without a Task: each such start gets its Task here."
-            : "",
+        desc: level === "sprint" ? desc : "",
         created: now,
       };
       made.push(item);
