@@ -313,418 +313,444 @@ describe("spacedocks screen (plan task 78)", () => {
     return { calls };
   }
 
-  it("viewed from macOS: lists macOS fleet first then Windows fleet, and writes tasks & agents to the owning fleet", async () => {
-    const { calls } = wirePerspective({
-      localHome: macFleetHome,
-      remoteName: "windows",
-      remoteHome: winFleetHome,
-      extraFleets: [
+  it(
+    "viewed from macOS: lists macOS fleet first then Windows fleet, and writes tasks & agents to the owning fleet",
+    async () => {
+      const { calls } = wirePerspective({
+        localHome: macFleetHome,
+        remoteName: "windows",
+        remoteHome: winFleetHome,
+        extraFleets: [
+          {
+            name: "stale-fleet",
+            local: false,
+            version: "0.0.1",
+            reachable: true,
+            compatible: false,
+          },
+        ],
+      });
+
+      const groups = await lib.listSpacedockGroups();
+      // This fleet first, then each other reachable compatible fleet; incompatible & unreachable skipped.
+      expect(groups.map((g) => g.fleet)).toEqual(["local", "windows"]);
+      expect(groups[0]?.local).toBe(true);
+      expect(groups[1]?.local).toBe(false);
+      expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
+        "mac-app",
+        "shared-repo",
+      ]);
+      expect(groups[1]?.spacedocks.map((s) => s.name)).toEqual([
+        "shared-repo",
+        "win-app",
+      ]);
+      // Incompatible fleet was never asked for spacedocks.
+      expect(calls.some((a) => a.includes("stale-fleet"))).toBe(false);
+      expect(calls.some((a) => a.includes("offline-box"))).toBe(false);
+
+      // Sidebar renders fleet group headers in the exact same order (this fleet first, then windows).
+      const sb = new sidebar.Sidebar();
+      sb.projects = await lib.listProjects();
+      sb.machines = [];
+      sb.detail = {};
+      sb.expanded = new Set();
+      sb.q = "";
+      const built = sb.build(
         {
-          name: "stale-fleet",
-          local: false,
-          version: "0.0.1",
-          reachable: true,
-          compatible: false,
+          muted: "#aaa",
+          dim: "#777",
+          foreground: "#fff",
+          border: "#333",
+          chrome: "#181818",
         },
-      ],
-    });
+        { kind: "dashboard" },
+        "projects",
+      );
+      expect(built.title).toBe("Spacedocks");
+      expect(built.rows.map((r) => [r.level, r.label, r.fleet])).toEqual([
+        [
+          1,
+          "sector offline-box unreachable: sector is disconnected",
+          "offline-box",
+        ],
+        [1, "This fleet", "local"],
+        [2, "mac-app", "local"],
+        [2, "shared-repo", "local"],
+        [1, "windows", "windows"],
+        [2, "shared-repo", "windows"],
+        [2, "win-app", "windows"],
+      ]);
 
-    const groups = await lib.listSpacedockGroups();
-    // This fleet first, then each other reachable compatible fleet; incompatible & unreachable skipped.
-    expect(groups.map((g) => g.fleet)).toEqual(["local", "windows"]);
-    expect(groups[0]?.local).toBe(true);
-    expect(groups[1]?.local).toBe(false);
-    expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
-      "mac-app",
-      "shared-repo",
-    ]);
-    expect(groups[1]?.spacedocks.map((s) => s.name)).toEqual([
-      "shared-repo",
-      "win-app",
-    ]);
-    // Incompatible fleet was never asked for spacedocks.
-    expect(calls.some((a) => a.includes("stale-fleet"))).toBe(false);
-    expect(calls.some((a) => a.includes("offline-box"))).toBe(false);
+      // Create a task in the Windows spacedock via the Form class.
+      const fWin = new form.Form();
+      fWin.p = { kind: "task-add", project: "windows:win-app" };
+      fWin.data = {
+        projects: sb.projects,
+        project: null,
+        machines: [],
+        secrets: [],
+      };
+      fWin.values = {
+        spacedock: "windows:win-app",
+        kind: "task",
+        title: "Build Windows installer",
+        desc: "Created from macOS Spacedocks screen",
+        priority: "high",
+        status: "todo",
+        after: "",
+      };
+      const winErr = await fWin.save();
+      expect(winErr).toBeNull();
 
-    // Sidebar renders fleet group headers in the exact same order (this fleet first, then windows).
-    const sb = new sidebar.Sidebar();
-    sb.projects = await lib.listProjects();
-    sb.machines = [];
-    sb.detail = {};
-    sb.expanded = new Set();
-    sb.q = "";
-    const built = sb.build(
-      {
-        muted: "#aaa",
-        dim: "#777",
-        foreground: "#fff",
-        border: "#333",
-        chrome: "#181818",
-      },
-      { kind: "dashboard" },
-      "projects",
-    );
-    expect(built.title).toBe("Spacedocks");
-    expect(built.rows.map((r) => [r.level, r.label, r.fleet])).toEqual([
-      [
-        1,
-        "sector offline-box unreachable: sector is disconnected",
-        "offline-box",
-      ],
-      [1, "This fleet", "local"],
-      [2, "mac-app", "local"],
-      [2, "shared-repo", "local"],
-      [1, "windows", "windows"],
-      [2, "shared-repo", "windows"],
-      [2, "win-app", "windows"],
-    ]);
-
-    // Create a task in the Windows spacedock via the Form class.
-    const fWin = new form.Form();
-    fWin.p = { kind: "task-add", project: "windows:win-app" };
-    fWin.data = {
-      projects: sb.projects,
-      project: null,
-      machines: [],
-      secrets: [],
-    };
-    fWin.values = {
-      spacedock: "windows:win-app",
-      kind: "task",
-      title: "Build Windows installer",
-      desc: "Created from macOS Spacedocks screen",
-      priority: "high",
-      status: "todo",
-      after: "",
-    };
-    const winErr = await fWin.save();
-    expect(winErr).toBeNull();
-
-    // Verify the task shows up in the Windows fleet's real `fleetctl task list --json`.
-    const winTasksRes = runRealFleetctl(
-      ["task", "list", "--json", "--root", winRepo],
-      winFleetHome,
-    );
-    expect(winTasksRes.code).toBe(0);
-    const winTasks = JSON.parse(winTasksRes.stdout) as Array<{
-      id: string;
-      title: string;
-      priority: string;
-      status: string;
-      desc: string;
-    }>;
-    expect(winTasks).toHaveLength(1);
-    expect(winTasks[0]).toMatchObject({
-      title: "Build Windows installer",
-      priority: "high",
-      status: "todo",
-      desc: "Created from macOS Spacedocks screen",
-    });
-
-    // Verify the macOS spacedock was NOT written to when targeting Windows.
-    const macBefore = runRealFleetctl(
-      ["task", "list", "--json", "--root", macRepo],
-      macFleetHome,
-    );
-    expect(macBefore.code).toBe(1); // still has no plan yet
-
-    // Now create a task in the local macOS spacedock via the Form class.
-    const fMac = new form.Form();
-    fMac.p = { kind: "task-add", project: "local:mac-app" };
-    fMac.data = {
-      projects: sb.projects,
-      project: null,
-      machines: [],
-      secrets: [],
-    };
-    fMac.values = {
-      spacedock: "local:mac-app",
-      kind: "task",
-      title: "Verify macOS build",
-      desc: "Created locally on macOS",
-      priority: "normal",
-      status: "backlog",
-      after: "",
-    };
-    expect(await fMac.save()).toBeNull();
-
-    const macTasksRes = runRealFleetctl(
-      ["task", "list", "--json", "--root", macRepo],
-      macFleetHome,
-    );
-    expect(macTasksRes.code).toBe(0);
-    const macTasks = JSON.parse(macTasksRes.stdout) as Array<{
-      title: string;
-      priority: string;
-      status: string;
-    }>;
-    expect(macTasks).toHaveLength(1);
-    expect(macTasks[0]).toMatchObject({
-      title: "Verify macOS build",
-      priority: "normal",
-      status: "backlog",
-    });
-
-    // Same-named spacedocks across fleets stay isolated: write only to windows:shared-repo.
-    const winShared = sb.projects.find((s) => s.slug === "windows:shared-repo");
-    expect(winShared).toBeDefined();
-    const sharedRes = await form.createTaskInSpacedock(
-      winShared as SpacedockItem,
-      { title: "Windows-only shared task", status: "todo", priority: "normal" },
-    );
-    expect(sharedRes.ok).toBe(true);
-    const winSharedTasks = JSON.parse(
-      runRealFleetctl(
-        ["task", "list", "--json", "--root", winSharedRepo],
-        winFleetHome,
-      ).stdout,
-    ) as Array<{ title: string }>;
-    expect(winSharedTasks.map((t) => t.title)).toEqual([
-      "Windows-only shared task",
-    ]);
-    expect(
-      runRealFleetctl(
-        ["task", "list", "--json", "--root", macSharedRepo],
-        macFleetHome,
-      ).code,
-    ).toBe(1);
-
-    // Create an agent in the Windows spacedock through the owning fleet.
-    const fWinAg = new form.Form();
-    fWinAg.p = { kind: "agent-new", project: "windows:win-app" };
-    fWinAg.data = {
-      projects: sb.projects,
-      project: null,
-      machines: [],
-      secrets: [],
-    };
-    fWinAg.teamAgents = [];
-    fWinAg.values = {
-      spacedock: "windows:win-app",
-      mode: "single",
-      name: "win-builder",
-      role: "Windows builds",
-      app: "codex",
-      risk: "careful",
-      goal: "",
-    };
-    expect(await fWinAg.save()).toBeNull();
-
-    const winAgents = JSON.parse(
-      runRealFleetctl(["agent", "list", "--json"], winFleetHome).stdout,
-    ) as Array<{ name: string; role: string; class: string; risk: string }>;
-    expect(winAgents).toHaveLength(1);
-    expect(winAgents[0]).toMatchObject({
-      name: "win-builder",
-      role: "Windows builds",
-      class: "codex",
-      risk: "low",
-    });
-
-    // Confirm loadProject reads back the remote spacedock's task and agent.
-    const loadedWin = await lib.loadProject("windows:win-app");
-    expect(
-      loadedWin?.tasks?.some((t) => t.title === "Build Windows installer"),
-    ).toBe(true);
-    expect(loadedWin?.agents?.some((a) => a.name === "win-builder")).toBe(true);
-  }, REAL_CLI_TEST_TIMEOUT_MS);
-
-  it("viewed from Windows: lists Windows fleet first then macOS fleet, and writes tasks & agents to the owning fleet", async () => {
-    wirePerspective({
-      localHome: winFleetHome,
-      remoteName: "macos",
-      remoteHome: macFleetHome,
-    });
-
-    const groups = await lib.listSpacedockGroups();
-    // From Windows, this fleet (Windows) is first, then macOS.
-    expect(groups.map((g) => g.fleet)).toEqual(["local", "macos"]);
-    expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
-      "shared-repo",
-      "win-app",
-    ]);
-    expect(groups[1]?.spacedocks.map((s) => s.name)).toEqual([
-      "mac-app",
-      "shared-repo",
-    ]);
-
-    const sb = new sidebar.Sidebar();
-    sb.projects = await lib.listProjects();
-    sb.machines = [];
-    sb.detail = {};
-    sb.expanded = new Set();
-    sb.q = "";
-    const built = sb.build(
-      {
-        muted: "#aaa",
-        dim: "#777",
-        foreground: "#fff",
-        border: "#333",
-        chrome: "#181818",
-      },
-      { kind: "dashboard" },
-      "projects",
-    );
-    expect(built.rows.map((r) => [r.level, r.label, r.fleet])).toEqual([
-      [
-        1,
-        "sector offline-box unreachable: sector is disconnected",
-        "offline-box",
-      ],
-      [1, "This fleet", "local"],
-      [2, "shared-repo", "local"],
-      [2, "win-app", "local"],
-      [1, "macos", "macos"],
-      [2, "mac-app", "macos"],
-      [2, "shared-repo", "macos"],
-    ]);
-
-    // Create a task in the macOS spacedock from Windows via the Form.
-    const fMac = new form.Form();
-    fMac.p = { kind: "task-add", project: "macos:mac-app" };
-    fMac.data = {
-      projects: sb.projects,
-      project: null,
-      machines: [],
-      secrets: [],
-    };
-    fMac.values = {
-      spacedock: "macos:mac-app",
-      kind: "task",
-      title: "Run Swift checks",
-      desc: "Created from Windows Spacedocks screen",
-      priority: "urgent",
-      status: "todo",
-      after: "",
-    };
-    expect(await fMac.save()).toBeNull();
-
-    // Verify it shows in the macOS fleet's real `fleetctl task list --json`.
-    const macTasksRes = runRealFleetctl(
-      ["task", "list", "--json", "--root", macRepo],
-      macFleetHome,
-    );
-    expect(macTasksRes.code).toBe(0);
-    const macTasks = JSON.parse(macTasksRes.stdout) as Array<{
-      title: string;
-      priority: string;
-      status: string;
-      desc: string;
-    }>;
-    expect(macTasks.map((t) => t.title)).toContain("Run Swift checks");
-    expect(macTasks.find((t) => t.title === "Run Swift checks")).toMatchObject({
-      priority: "urgent",
-      status: "todo",
-      desc: "Created from Windows Spacedocks screen",
-    });
-
-    // Create a task in the local Windows spacedock from Windows via the Form.
-    const fWin = new form.Form();
-    fWin.p = { kind: "task-add", project: "local:win-app" };
-    fWin.data = {
-      projects: sb.projects,
-      project: null,
-      machines: [],
-      secrets: [],
-    };
-    fWin.values = {
-      spacedock: "local:win-app",
-      kind: "task",
-      title: "Sign Windows binary",
-      desc: "Created locally on Windows",
-      priority: "normal",
-      status: "todo",
-      after: "",
-    };
-    expect(await fWin.save()).toBeNull();
-
-    const winTasks = JSON.parse(
-      runRealFleetctl(
+      // Verify the task shows up in the Windows fleet's real `fleetctl task list --json`.
+      const winTasksRes = runRealFleetctl(
         ["task", "list", "--json", "--root", winRepo],
         winFleetHome,
-      ).stdout,
-    ) as Array<{ title: string }>;
-    expect(winTasks.map((t) => t.title)).toContain("Sign Windows binary");
+      );
+      expect(winTasksRes.code).toBe(0);
+      const winTasks = JSON.parse(winTasksRes.stdout) as Array<{
+        id: string;
+        title: string;
+        priority: string;
+        status: string;
+        desc: string;
+      }>;
+      expect(winTasks).toHaveLength(1);
+      expect(winTasks[0]).toMatchObject({
+        title: "Build Windows installer",
+        priority: "high",
+        status: "todo",
+        desc: "Created from macOS Spacedocks screen",
+      });
 
-    // Create an agent in the macOS spacedock from Windows via the Form.
-    const fMacAg = new form.Form();
-    fMacAg.p = { kind: "agent-new", project: "macos:mac-app" };
-    fMacAg.data = {
-      projects: sb.projects,
-      project: null,
-      machines: [],
-      secrets: [],
-    };
-    fMacAg.teamAgents = [];
-    fMacAg.values = {
-      spacedock: "macos:mac-app",
-      mode: "single",
-      name: "mac-scout",
-      role: "macOS verifier",
-      app: "claude",
-      risk: "balanced",
-      goal: "",
-    };
-    expect(await fMacAg.save()).toBeNull();
+      // Verify the macOS spacedock was NOT written to when targeting Windows.
+      const macBefore = runRealFleetctl(
+        ["task", "list", "--json", "--root", macRepo],
+        macFleetHome,
+      );
+      expect(macBefore.code).toBe(1); // still has no plan yet
 
-    const macAgents = JSON.parse(
-      runRealFleetctl(["agent", "list", "--json"], macFleetHome).stdout,
-    ) as Array<{ name: string; role: string; class: string; risk: string }>;
-    expect(macAgents).toHaveLength(1);
-    expect(macAgents[0]).toMatchObject({
-      name: "mac-scout",
-      role: "macOS verifier",
-      class: "claude-code",
-      risk: "medium",
-    });
-  }, REAL_CLI_TEST_TIMEOUT_MS);
+      // Now create a task in the local macOS spacedock via the Form class.
+      const fMac = new form.Form();
+      fMac.p = { kind: "task-add", project: "local:mac-app" };
+      fMac.data = {
+        projects: sb.projects,
+        project: null,
+        machines: [],
+        secrets: [],
+      };
+      fMac.values = {
+        spacedock: "local:mac-app",
+        kind: "task",
+        title: "Verify macOS build",
+        desc: "Created locally on macOS",
+        priority: "normal",
+        status: "backlog",
+        after: "",
+      };
+      expect(await fMac.save()).toBeNull();
 
-  it("falls back to this fleet's spacedocks when herdr-core is not running", async () => {
-    wirePerspective({
-      localHome: macFleetHome,
-      remoteName: "windows",
-      remoteHome: winFleetHome,
-      coreDown: true,
-    });
+      const macTasksRes = runRealFleetctl(
+        ["task", "list", "--json", "--root", macRepo],
+        macFleetHome,
+      );
+      expect(macTasksRes.code).toBe(0);
+      const macTasks = JSON.parse(macTasksRes.stdout) as Array<{
+        title: string;
+        priority: string;
+        status: string;
+      }>;
+      expect(macTasks).toHaveLength(1);
+      expect(macTasks[0]).toMatchObject({
+        title: "Verify macOS build",
+        priority: "normal",
+        status: "backlog",
+      });
 
-    const groups = await lib.listSpacedockGroups();
-    expect(groups.map((g) => g.fleet)).toEqual(["local"]);
-    expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
-      "mac-app",
-      "shared-repo",
-    ]);
-  }, REAL_CLI_TEST_TIMEOUT_MS);
+      // Same-named spacedocks across fleets stay isolated: write only to windows:shared-repo.
+      const winShared = sb.projects.find(
+        (s) => s.slug === "windows:shared-repo",
+      );
+      expect(winShared).toBeDefined();
+      const sharedRes = await form.createTaskInSpacedock(
+        winShared as SpacedockItem,
+        {
+          title: "Windows-only shared task",
+          status: "todo",
+          priority: "normal",
+        },
+      );
+      expect(sharedRes.ok).toBe(true);
+      const winSharedTasks = JSON.parse(
+        runRealFleetctl(
+          ["task", "list", "--json", "--root", winSharedRepo],
+          winFleetHome,
+        ).stdout,
+      ) as Array<{ title: string }>;
+      expect(winSharedTasks.map((t) => t.title)).toEqual([
+        "Windows-only shared task",
+      ]);
+      expect(
+        runRealFleetctl(
+          ["task", "list", "--json", "--root", macSharedRepo],
+          macFleetHome,
+        ).code,
+      ).toBe(1);
 
-  it("fleetctl plan init initializes an empty valid plan idempotently", () => {
-    const freshRepo = makeGitRepo(joinPath(p, base, "fresh-repo"));
-    const freshHome = joinPath(p, base, "fleet-fresh");
-    // Uncommissioned repo is refused.
-    const uncomm = runRealFleetctl(
-      ["plan", "init", "--root", freshRepo],
-      freshHome,
-    );
-    expect(uncomm.code).toBe(1);
+      // Create an agent in the Windows spacedock through the owning fleet.
+      const fWinAg = new form.Form();
+      fWinAg.p = { kind: "agent-new", project: "windows:win-app" };
+      fWinAg.data = {
+        projects: sb.projects,
+        project: null,
+        machines: [],
+        secrets: [],
+      };
+      fWinAg.teamAgents = [];
+      fWinAg.values = {
+        spacedock: "windows:win-app",
+        mode: "single",
+        name: "win-builder",
+        role: "Windows builds",
+        app: "codex",
+        risk: "careful",
+        goal: "",
+      };
+      expect(await fWinAg.save()).toBeNull();
 
-    commission(freshRepo, { fleetHome: freshHome });
-    const first = runRealFleetctl(
-      ["plan", "init", "--root", freshRepo],
-      freshHome,
-    );
-    expect(first.code).toBe(0);
-    expect(first.stdout.trim()).toBe("initialized plan");
+      const winAgents = JSON.parse(
+        runRealFleetctl(["agent", "list", "--json"], winFleetHome).stdout,
+      ) as Array<{ name: string; role: string; class: string; risk: string }>;
+      expect(winAgents).toHaveLength(1);
+      expect(winAgents[0]).toMatchObject({
+        name: "win-builder",
+        role: "Windows builds",
+        class: "codex",
+        risk: "low",
+      });
 
-    const second = runRealFleetctl(
-      ["plan", "init", "--root", freshRepo],
-      freshHome,
-    );
-    expect(second.code).toBe(0);
-    expect(second.stdout.trim()).toBe("already initialized");
+      // Confirm loadProject reads back the remote spacedock's task and agent.
+      const loadedWin = await lib.loadProject("windows:win-app");
+      expect(
+        loadedWin?.tasks?.some((t) => t.title === "Build Windows installer"),
+      ).toBe(true);
+      expect(loadedWin?.agents?.some((a) => a.name === "win-builder")).toBe(
+        true,
+      );
+    },
+    REAL_CLI_TEST_TIMEOUT_MS,
+  );
 
-    const list = runRealFleetctl(
-      ["task", "list", "--json", "--root", freshRepo],
-      freshHome,
-    );
-    expect(list.code).toBe(0);
-    expect(JSON.parse(list.stdout)).toEqual([]);
-  }, REAL_CLI_TEST_TIMEOUT_MS);
+  it(
+    "viewed from Windows: lists Windows fleet first then macOS fleet, and writes tasks & agents to the owning fleet",
+    async () => {
+      wirePerspective({
+        localHome: winFleetHome,
+        remoteName: "macos",
+        remoteHome: macFleetHome,
+      });
+
+      const groups = await lib.listSpacedockGroups();
+      // From Windows, this fleet (Windows) is first, then macOS.
+      expect(groups.map((g) => g.fleet)).toEqual(["local", "macos"]);
+      expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
+        "shared-repo",
+        "win-app",
+      ]);
+      expect(groups[1]?.spacedocks.map((s) => s.name)).toEqual([
+        "mac-app",
+        "shared-repo",
+      ]);
+
+      const sb = new sidebar.Sidebar();
+      sb.projects = await lib.listProjects();
+      sb.machines = [];
+      sb.detail = {};
+      sb.expanded = new Set();
+      sb.q = "";
+      const built = sb.build(
+        {
+          muted: "#aaa",
+          dim: "#777",
+          foreground: "#fff",
+          border: "#333",
+          chrome: "#181818",
+        },
+        { kind: "dashboard" },
+        "projects",
+      );
+      expect(built.rows.map((r) => [r.level, r.label, r.fleet])).toEqual([
+        [
+          1,
+          "sector offline-box unreachable: sector is disconnected",
+          "offline-box",
+        ],
+        [1, "This fleet", "local"],
+        [2, "shared-repo", "local"],
+        [2, "win-app", "local"],
+        [1, "macos", "macos"],
+        [2, "mac-app", "macos"],
+        [2, "shared-repo", "macos"],
+      ]);
+
+      // Create a task in the macOS spacedock from Windows via the Form.
+      const fMac = new form.Form();
+      fMac.p = { kind: "task-add", project: "macos:mac-app" };
+      fMac.data = {
+        projects: sb.projects,
+        project: null,
+        machines: [],
+        secrets: [],
+      };
+      fMac.values = {
+        spacedock: "macos:mac-app",
+        kind: "task",
+        title: "Run Swift checks",
+        desc: "Created from Windows Spacedocks screen",
+        priority: "urgent",
+        status: "todo",
+        after: "",
+      };
+      expect(await fMac.save()).toBeNull();
+
+      // Verify it shows in the macOS fleet's real `fleetctl task list --json`.
+      const macTasksRes = runRealFleetctl(
+        ["task", "list", "--json", "--root", macRepo],
+        macFleetHome,
+      );
+      expect(macTasksRes.code).toBe(0);
+      const macTasks = JSON.parse(macTasksRes.stdout) as Array<{
+        title: string;
+        priority: string;
+        status: string;
+        desc: string;
+      }>;
+      expect(macTasks.map((t) => t.title)).toContain("Run Swift checks");
+      expect(
+        macTasks.find((t) => t.title === "Run Swift checks"),
+      ).toMatchObject({
+        priority: "urgent",
+        status: "todo",
+        desc: "Created from Windows Spacedocks screen",
+      });
+
+      // Create a task in the local Windows spacedock from Windows via the Form.
+      const fWin = new form.Form();
+      fWin.p = { kind: "task-add", project: "local:win-app" };
+      fWin.data = {
+        projects: sb.projects,
+        project: null,
+        machines: [],
+        secrets: [],
+      };
+      fWin.values = {
+        spacedock: "local:win-app",
+        kind: "task",
+        title: "Sign Windows binary",
+        desc: "Created locally on Windows",
+        priority: "normal",
+        status: "todo",
+        after: "",
+      };
+      expect(await fWin.save()).toBeNull();
+
+      const winTasks = JSON.parse(
+        runRealFleetctl(
+          ["task", "list", "--json", "--root", winRepo],
+          winFleetHome,
+        ).stdout,
+      ) as Array<{ title: string }>;
+      expect(winTasks.map((t) => t.title)).toContain("Sign Windows binary");
+
+      // Create an agent in the macOS spacedock from Windows via the Form.
+      const fMacAg = new form.Form();
+      fMacAg.p = { kind: "agent-new", project: "macos:mac-app" };
+      fMacAg.data = {
+        projects: sb.projects,
+        project: null,
+        machines: [],
+        secrets: [],
+      };
+      fMacAg.teamAgents = [];
+      fMacAg.values = {
+        spacedock: "macos:mac-app",
+        mode: "single",
+        name: "mac-scout",
+        role: "macOS verifier",
+        app: "claude",
+        risk: "balanced",
+        goal: "",
+      };
+      expect(await fMacAg.save()).toBeNull();
+
+      const macAgents = JSON.parse(
+        runRealFleetctl(["agent", "list", "--json"], macFleetHome).stdout,
+      ) as Array<{ name: string; role: string; class: string; risk: string }>;
+      expect(macAgents).toHaveLength(1);
+      expect(macAgents[0]).toMatchObject({
+        name: "mac-scout",
+        role: "macOS verifier",
+        class: "claude-code",
+        risk: "medium",
+      });
+    },
+    REAL_CLI_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "falls back to this fleet's spacedocks when herdr-core is not running",
+    async () => {
+      wirePerspective({
+        localHome: macFleetHome,
+        remoteName: "windows",
+        remoteHome: winFleetHome,
+        coreDown: true,
+      });
+
+      const groups = await lib.listSpacedockGroups();
+      expect(groups.map((g) => g.fleet)).toEqual(["local"]);
+      expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
+        "mac-app",
+        "shared-repo",
+      ]);
+    },
+    REAL_CLI_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "fleetctl plan init initializes an empty valid plan idempotently",
+    () => {
+      const freshRepo = makeGitRepo(joinPath(p, base, "fresh-repo"));
+      const freshHome = joinPath(p, base, "fleet-fresh");
+      // Uncommissioned repo is refused.
+      const uncomm = runRealFleetctl(
+        ["plan", "init", "--root", freshRepo],
+        freshHome,
+      );
+      expect(uncomm.code).toBe(1);
+
+      commission(freshRepo, { fleetHome: freshHome });
+      const first = runRealFleetctl(
+        ["plan", "init", "--root", freshRepo],
+        freshHome,
+      );
+      expect(first.code).toBe(0);
+      expect(first.stdout.trim()).toBe("initialized plan");
+
+      const second = runRealFleetctl(
+        ["plan", "init", "--root", freshRepo],
+        freshHome,
+      );
+      expect(second.code).toBe(0);
+      expect(second.stdout.trim()).toBe("already initialized");
+
+      const list = runRealFleetctl(
+        ["task", "list", "--json", "--root", freshRepo],
+        freshHome,
+      );
+      expect(list.code).toBe(0);
+      expect(JSON.parse(list.stdout)).toEqual([]);
+    },
+    REAL_CLI_TEST_TIMEOUT_MS,
+  );
 });
