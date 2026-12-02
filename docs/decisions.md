@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the twenty-three decisions (D1 to D23) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`) and say how an answer was read or what it changed.
+This file records the twenty-four decisions (D1 to D24) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from task P9.SS2.SH3.T1) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -175,3 +175,10 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Answered: 2026-12-01.
 - The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
 - Plan's reading: The dev gates, the zero-token check and the stand-in harness leave the product source for a dev folder with its own entry. From a source checkout `fleetctl dev ...` works as before; a compiled binary contains no gate code and says that dev commands need a source checkout.
+
+## D24. An operating-system boundary around the Berth
+
+- Choice: A setting the owner chooses, on the PC and the Mac, off by default.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
+- Plan's reading: This answers decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`. The setting is `berth_sandbox` in the fleet home's `settings.json`, set with `fleetctl sandbox on|off` or in FleetView's Settings; unset is off, and off leaves every Commander's launch as it was. On, a Commander can write only inside its Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own folders. macOS enforces it with `sandbox-exec`. Windows has no boundary yet: the setting cannot be turned on there, and how Windows enforces it is a separate question back to the Fleet Admiral.
