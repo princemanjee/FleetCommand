@@ -9,11 +9,11 @@ import { shared, setShared, run } from "herdr";
 import {
   demo, agentCount, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
-  say, taskSets, taskKey, isEpic,
+  say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
   machineOnline, shipCounts, liveSync, hms, fmDataAt, isLocalFleet,
 } from "./lib.js";
-import { selectedFleet, targetFleets, loadFleetChoices } from "./fleetsel.js";
+import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
@@ -21,7 +21,7 @@ import { openTaskPanel } from "./taskpanel.js";
 import { openDecisionCount } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
-import { ensureSpend, spendTile, moneyStrip } from "./spendview.js";
+import { ensureSpend, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
@@ -50,7 +50,7 @@ async function load(onPartial) {
   await Promise.all(list.map(async (p0, i) => {
     const full = await loadProject(p0.slug).catch(() => null);
     const since = Date.now() - 31 * DAY;
-    const events = arr(await loadEvents(p0.slug).catch(() => [])).filter((e) => ms(e.ts) >= since).map((e) => ({ ts: e.ts }));
+    const events = arr(await loadEvents(p0.slug, { brief: true }).catch(() => [])).filter((e) => ms(e.ts) >= since).map((e) => ({ ts: e.ts }));
     out[i] = { ...(full ?? {}), ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(full?.tasks), events };
     onPartial?.(out.slice());
   }));
@@ -92,8 +92,10 @@ export function mergeUsageDays(reports) {
 export const USAGE_STALE = 180000;
 export const usageReadDue = (u, sel, now = Date.now()) =>
   !(u.busy && now - Number(u.busy) < USAGE_STALE) && !(u.sel === sel && now - u.at < USAGE_EVERY);
+// Bug B19: every reachable fleet, whatever the fleet selector says. The Dashboard has no selector, and the choice
+// saved on each machine made Tokens today the PC's alone on the PC and both machines' on the Mac.
 function refreshUsage(cx) {
-  const sel = selectedFleet();
+  const sel = ALL;
   if (demo() || !usageReadDue(U, sel)) return;
   U.busy = Date.now();
   cx.spawn(async (cx) => {
@@ -112,7 +114,7 @@ function refreshUsage(cx) {
 function refresh(cx) {
   S.loading = Date.now();
   refreshUsage(cx);
-  if (!demo()) ensureSpend(cx); // the Spend page's read, kept 30 s (spendview.js)
+  if (!demo()) ensureSpend(cx, true); // the whole fleet's spend, kept 30 s (spendview.js; bug B19)
   cx.spawn(async (cx) => {
     const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
     try {
@@ -195,7 +197,7 @@ function rows() {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [], done = [];
   const RANK = { approval: 0, ask: 1, wait: 2, blocked: 3, review: 4, msg: 5 };
-  const asked = new Set(), seenT = new Set();
+  const asked = new Set();
   for (const it of S.mail) {
     if (S.gone.has(it.id)) continue;
     const p = bySlug.get(it.slug) ?? it.proj;
@@ -230,17 +232,16 @@ function rows() {
           text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: openAgent(p, a.name) });
       }
     }
-    for (const x of p.tasks) {
-      if (isEpic(x) || seenT.has(taskKey(p, x))) continue;
-      seenT.add(taskKey(p, x));
-      if (x.status === "todo") {
-        const live = x.agent ? liveAgent(p, x.agent) : null;
-        ready.push({ key: `t:${p.slug}:${x.id}`, dot: INFO, name: x.agent || "unassigned", p, live, ts: x.created, prio: x.priority,
-          text: `#${x.id} ${x.title}${live ? " · queued" : ""}`, act: ["Open", openTask(p.slug, x.id)] });
-      } else if (x.status === "done" && x.completed && Date.now() - ms(x.completed) < 7 * DAY) {
-        done.push({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
-          text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
-      }
+  }
+  // Each task once, the copy that counts when two machines hold the project (bug B19, lib.taskCopies).
+  for (const { x, p } of taskCopies(P).values()) {
+    if (x.status === "todo") {
+      const live = x.agent ? liveAgent(p, x.agent) : null;
+      ready.push({ key: `t:${p.slug}:${x.id}`, dot: INFO, name: x.agent || "unassigned", p, live, ts: x.created, prio: x.priority,
+        text: `#${x.id} ${x.title}${live ? " · queued" : ""}`, act: ["Open", openTask(p.slug, x.id)] });
+    } else if (x.status === "done" && x.completed && Date.now() - ms(x.completed) < 7 * DAY) {
+      done.push({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
+        text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
     }
   }
   const newest = (a, b) => ms(b.ts) - ms(a.ts);
@@ -411,13 +412,12 @@ function series() {
   const other = per.slice(5).reduce((acc, x) => acc.map((n, i) => n + x.v[i]), new Array(N).fill(0));
   if (other.some(Boolean)) act.push({ name: "Other", color: "#6b6b80", v: other });
   if (loose.some(Boolean)) act.push({ name: "Loose agents", color: "#5f7f76", v: loose });
-  const seen = new Set(), done = new Array(N).fill(0), created = new Array(N).fill(0);
+  const done = new Array(N).fill(0), created = new Array(N).fill(0);
   let openNow = 0, undated = 0;
   const tasks = [];
-  for (const p of real) for (const x of p.tasks) {
-    if (isEpic(x)) continue;
-    const k = taskKey(p, x);
-    if (seen.has(k)) continue; seen.add(k); tasks.push(x);
+  // Each task once, the copy that counts when two machines hold the project (bug B19, lib.taskCopies).
+  for (const { x } of taskCopies(real).values()) {
+    tasks.push(x);
     // A task finished before the plan kept dates (or imported finished) has no completion day: it is counted
     // apart, not as "not done this week" (plan task 156: 0 done in 7 days while 133 were done).
     if (x.status === "done") { if (!x.completed) undated++; const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
@@ -501,7 +501,7 @@ function tiles(t, G, X, cw) {
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.
     ...((sp) => [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
-      onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile()),
+      onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } }])(spendTile(wholeSpend())),
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
     ...((w) => [{ label: "Dollars wasted", value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
