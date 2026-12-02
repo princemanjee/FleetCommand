@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 
 /** The one local account every sandboxed Commander runs as. */
 export const COMMANDER_ACCOUNT = "FleetCommander";
@@ -199,7 +199,7 @@ export function programFolders(
   for (const p of COMMANDER_PROGRAMS) {
     const found = which(p);
     if (found === null) continue;
-    const d = winPath(dirname(found));
+    const d = winPath(win32.dirname(found));
     if (!out.some((o) => o.toLowerCase() === d.toLowerCase())) out.push(d);
   }
   return out;
