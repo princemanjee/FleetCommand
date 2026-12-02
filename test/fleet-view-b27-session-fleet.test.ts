@@ -2,7 +2,14 @@
 // in its shared.json), so every FleetView page showed the PC alone and the Mac stayed hidden. A one-fleet choice
 // now lasts only for the app session it was made in: a saved one from an earlier session, or one left from before
 // an upgrade's hot reload of the mod, reads as "All fleets" and is written back as "all", with no click.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { copyFileSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -22,7 +29,13 @@ const newSession = () => {
   if (g.__fvFleetSession) g.__fvFleetSession.chosen = null;
 };
 
-const theme = { muted: "#aaa", dim: "#777", foreground: "#fff", border: "#333", chrome: "#181818" };
+const theme = {
+  muted: "#aaa",
+  dim: "#777",
+  foreground: "#fff",
+  border: "#333",
+  chrome: "#181818",
+};
 const sd = (fleet: string, name: string) => ({
   slug: fleet === "local" ? name : `${fleet}:${name}`,
   name,
@@ -33,7 +46,12 @@ const sd = (fleet: string, name: string) => ({
   machines: [],
 });
 const MAC = "macstudios-mac-studio";
-const projects = [sd("local", "FleetCommand"), sd("local", "REA"), sd(MAC, "FleetCommand"), sd(MAC, "oMLX")];
+const projects = [
+  sd("local", "FleetCommand"),
+  sd("local", "REA"),
+  sd(MAC, "FleetCommand"),
+  sd(MAC, "oMLX"),
+];
 
 describe("the PC shows both fleets: a saved one-fleet choice lasts one session (bug B27)", () => {
   let sel: Mod;
@@ -58,7 +76,9 @@ describe("the PC shows both fleets: a saved one-fleet choice lasts one session (
     sb.detail = {};
     sb.expanded = new Set();
     const built = sb.build(theme, { kind: "dashboard" }, "projects");
-    return built.rows.filter((r: Mod) => r.level === 2 && String(r.key).startsWith("p:")).map((r: Mod) => r.fleet);
+    return built.rows
+      .filter((r: Mod) => r.level === 2 && String(r.key).startsWith("p:"))
+      .map((r: Mod) => r.fleet);
   };
 
   it("a saved 'local' from an earlier session shows All fleets and is written back as all", () => {
@@ -93,7 +113,9 @@ describe("the PC shows both fleets: a saved one-fleet choice lasts one session (
   it("a hot reload of the mod (the upgrade) puts a saved 'local' back to all on load", async () => {
     sharedStore.set("mp.fleet", "local");
     // The new build's files, loaded as new modules beside the old ones (globalThis is kept, as in a mod reload).
-    for (const f of readdirSync(modDir)) if (f.endsWith(".js")) copyFileSync(joinPath(p, modDir, f), joinPath(p, reloadDir, f));
+    for (const f of readdirSync(modDir))
+      if (f.endsWith(".js"))
+        copyFileSync(joinPath(p, modDir, f), joinPath(p, reloadDir, f));
     await import(pathToFileURL(joinPath(p, reloadDir, "lib.js")).href);
     expect(sharedStore.get("mp.fleet")).toBe("all");
   });
