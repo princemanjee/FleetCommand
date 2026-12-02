@@ -59,6 +59,7 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
   let base: string;
   let home: string;
   let repo: string;
+  let user: string;
   let lib: Lib;
   let slug: string;
   const calls: string[][] = [];
@@ -66,7 +67,9 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
   const fleetctl = (args: string[]): ExecResult => {
     const r = spawnSync(process.execPath, [cliPath, ...args], {
       encoding: "utf8",
-      env: { ...process.env, FLEET_HOME: home },
+      // An empty user home: `usage` reads every agent session log under the home folder, and
+      // the machine's real logs take longer than a test may run.
+      env: { ...process.env, FLEET_HOME: home, HOME: user, USERPROFILE: user },
       stdio: ["ignore", "pipe", "pipe"],
       cwd: repo,
     });
@@ -87,7 +90,9 @@ describe("fleet-view passes only options fleetctl accepts (plan task 128)", () =
     base = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-t128-")));
     home = joinPath(p, base, "fleet");
     repo = joinPath(p, base, "app");
+    user = joinPath(p, base, "user");
     mkdirSync(repo, { recursive: true });
+    mkdirSync(user, { recursive: true });
     const git = (...a: string[]) => {
       const r = spawnSync("git", ["-C", repo, ...a], { encoding: "utf8" });
       if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
