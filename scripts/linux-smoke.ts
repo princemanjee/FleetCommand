@@ -230,8 +230,7 @@ export async function smokeOn(
   let broken: string | undefined;
   const env: string[] = [];
   const at = (path: string): string => `${tmp}/${path}`;
-  const run = (cwd: string, ...argv: string[]) =>
-    host.exec(argv, { cwd, env });
+  const run = (cwd: string, ...argv: string[]) => host.exec(argv, { cwd, env });
   const fleetctl = (cwd: string, ...args: string[]) =>
     run(cwd, at("bin/fleetctl"), ...args);
   const must = (r: LinuxResult, what: string) => {

@@ -28,8 +28,7 @@ import {
 
 /** What the container run still does not test: NOT_TESTED without what the containers now cover. */
 export const NOT_TESTED_IN_CONTAINERS = NOT_TESTED.filter(
-  (l) =>
-    !l.startsWith("The test suite") && !l.startsWith("Linux on the other"),
+  (l) => !l.startsWith("The test suite") && !l.startsWith("Linux on the other"),
 );
 
 export type ContainerSmokeOptions = { only: string[]; suite: boolean };
