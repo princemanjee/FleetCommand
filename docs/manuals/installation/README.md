@@ -112,12 +112,12 @@ flowchart LR
 
 Pick the method that fits your setup:
 
-1. **Download (most people; no Bun needed):** Run `scripts/new-machine.sh --download` on a Mac or `scripts/new-machine.ps1 -Download` on Windows. The script installs missing tools, downloads the latest release from the repository's Releases page, checks it against the release's `SHA256SUMS` file, installs `fleetctl` and the FleetView UI. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in `CHANGELOG.md`.
+1. **Download (most people; no Bun needed):** Run `scripts/install.sh` (or `scripts/new-machine.sh --download`, which runs it) on a Mac or `scripts/new-machine.ps1 -Download` on Windows. The script installs missing tools, downloads the latest release from the repository's Releases page, checks it against the release's `SHA256SUMS` file, installs `fleetctl` and the FleetView UI. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in `CHANGELOG.md`.
 2. **Setup script with a clone (for contributors):** Run `scripts/new-machine.sh --clone` or `scripts/new-machine.ps1 -Clone`. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.
 3. **Manual build from source (recommended if you pull updates with Git):** Clone the repository, run `bun install`, build with `bun run release`, place the binary on your `PATH`, and run `fleetctl install ui`.
 4. **Prebuilt release folder (no Bun required on the target machine):** Copy the release binary for your operating system together with the `layouts/`, `mods/`, `themes/`, and `assets/` folders from `dist/`, add the binary to your `PATH`, and run `fleetctl install ui`.
 
-Both setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise it asks, with download as the default.
+The setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise the Mac scripts download the release when one is published and clone when none is, and the Windows script asks, with download as the default.
 
 ### On a Mac
 
@@ -125,16 +125,22 @@ These steps target Apple Silicon Macs (`macos-arm64`) using `zsh` in Terminal.
 
 #### Option 1: Download a Release (Mac)
 
-1. Install **Herdr** from `https://herdr.dev` and open it once so `herdr-app` and `hc` are registered on your Mac.
-2. Save a copy of `scripts/new-machine.sh` from the repository page, and open **Terminal** as the user who will run your agents.
-3. Run it with `--download`:
+1. Save copies of `scripts/new-machine.sh` and `scripts/install.sh` from the repository page into one folder, and open **Terminal** there as the user who will run your agents.
+2. Run it with `--download`:
 
    ```zsh
    zsh new-machine.sh --download
    ```
 
-   It installs the same tools as [Option 2](#option-2-automated-setup-script-with-a-clone-mac) except Bun, turns on Remote Login and signs you in to GitHub. Then it finds the newest release (`gh release list`), downloads `fleetctl-macos-arm64.tar.gz` and `SHA256SUMS` (`gh release download`), and stops without installing anything if the archive does not match its checksum. It unpacks the release into `~/.local/share/fleetcommand/release` and runs the release's own `fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl`, which places `fleetctl` and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac use Option 2.
-4. When the script finishes, run `claude` once in Terminal and complete sign-in.
+   It installs Homebrew, the GitHub command line and Node 26, turns on Remote Login and signs you in to GitHub. Then it runs `install.sh`, the installer for the whole suite, which does the rest in this order:
+   - **Herdr app** and **Herdr core**, through Herdr's own installers (`https://releases.herdr.dev/app/install.sh` and `.../core/install.sh`); each is skipped when it is already there.
+   - **Git**, when missing (Apple's Command Line Tools; finish the install window and run the script again).
+   - **`fleetctl` and FleetView.** It finds the newest release (`gh release list`), downloads `fleetctl-macos-arm64.tar.gz` and `SHA256SUMS` (`gh release download`), and stops without installing anything if the archive does not match its checksum. It unpacks the release into `~/.local/share/fleetcommand/release` and runs the release's own `fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl`, which places `fleetctl` and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac it clones and builds instead (Option 2).
+   - **The agent programs** Claude Code, Codex, OpenCode and Antigravity, each with its own installer and each skipped when already there.
+   - **A checklist** of what is left to sign in to. The installer never signs in for you and never reads or stores a key.
+3. Work through the checklist: open Herdr once, then run `claude` (and `codex` and `agy` if you use them) once and complete sign-in.
+
+`install.sh` also runs on its own, on a Mac where the GitHub command line is already signed in: `sh install.sh [--download | --clone]`. With neither option it keeps a clone it finds, downloads the release when one is published, and clones and builds when none is. `sh install.sh --dry-run` prints every step, with each command it would run, and changes nothing. A step that fails stops the install with a `STOPPED at step ...` line and a `What to do:` line; fix that and run it again.
 
 To install the download by hand instead: from the Releases page, download `fleetctl-macos-arm64.tar.gz` and `SHA256SUMS` into one folder, then:
 
@@ -165,9 +171,8 @@ Because the signature is ad hoc, the keychain knows `fleetctl` only by its code 
 
 #### Option 2: Automated Setup Script with a Clone (Mac)
 
-1. Install **Herdr** from `https://herdr.dev` and open it once so `herdr-app` and `hc` are registered on your Mac.
-2. Open **Terminal** as the user who will run your agents.
-3. Run the Mac setup script from your copy of the repository (or a copy of `scripts/new-machine.sh`) with `--clone`:
+1. Open **Terminal** as the user who will run your agents.
+2. Run the Mac setup script from your copy of the repository (or copies of `scripts/new-machine.sh` and `scripts/install.sh` in one folder) with `--clone`:
 
    ```zsh
    zsh scripts/new-machine.sh --clone
@@ -175,12 +180,11 @@ Because the signature is ad hoc, the keychain knows `fleetctl` only by its code 
 
    **What the script does, in order:**
    - Checks for Xcode Command Line Tools (`xcode-select -p`) and Homebrew (`brew`). If Command Line Tools are not installed yet, macOS opens the installer dialog; finish it and run the script again.
-   - Installs `git`, `gh`, and `node` (Node 26 via Homebrew), plus `bun` (`https://bun.sh/install`) and Claude Code (`https://claude.ai/install.sh`).
-   - Checks that Herdr is installed (`/Applications/Herdr.app`, `/Applications/FleetCommand.app`, or `herdr-app` on `PATH`).
+   - Installs `gh` and `node` (Node 26 via Homebrew).
    - Turns on **Remote Login (SSH)** so your other machines can connect (`sudo systemsetup -setremotelogin on`; asks for your Mac password once).
    - Signs you in to GitHub with `gh auth login --web --git-protocol https` and runs `gh auth setup-git`.
-   - Clones or updates FleetCommand in `~/Documents/GitHub/FleetCommand`, runs `bun install`, runs `bun run upgrade`, and prints `fleetctl --version`.
-4. When the script finishes, run `claude` once in Terminal and complete sign-in.
+   - Runs `install.sh --clone`, which installs Herdr's app and core when missing (`~/Applications/Herdr.app`, `/Applications/Herdr.app`, `/Applications/FleetCommand.app` or `herdr-app` on `PATH` counts as installed), installs `bun` when missing (`https://bun.sh/install`), clones or updates FleetCommand in `~/Documents/GitHub/FleetCommand`, runs `bun install`, runs `bun run upgrade`, prints `fleetctl --version`, installs Claude Code, Codex, OpenCode and Antigravity when missing, and prints the sign-in checklist.
+3. Work through the checklist: open Herdr once, then run `claude` once in Terminal and complete sign-in.
 
 #### Option 3: Manual Install from Source (Mac)
 
@@ -607,7 +611,7 @@ It asks for confirmation unless you pass `--yes`. It refuses to remove the local
 
 ## Upgrading FleetCommand (`bun run upgrade`)
 
-**Installed from a download?** Run the setup script again with the same option (`zsh new-machine.sh --download` or `new-machine.ps1 -Download`). It fetches the newest release, checks it, and runs that release's `fleetctl upgrade`, which does everything described below except the build. `bun run upgrade` and `fleetctl sync` need a clone.
+**Installed from a download?** Run the setup script again with the same option (`zsh new-machine.sh --download` or `sh install.sh` on a Mac, `new-machine.ps1 -Download` on Windows). It fetches the newest release, checks it, and runs that release's `fleetctl upgrade`, which does everything described below except the build. `bun run upgrade` and `fleetctl sync` need a clone.
 
 Use one command from your registered FleetCommand checkout to upgrade `fleetctl`, the FleetView screens, the Starfleet insignia, pinned REA tools, and any stale background watcher together.
 
@@ -1037,7 +1041,7 @@ The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun
 - **`HERDR_APP_HOME` / `HERDR_APP_PATH`** — [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files), [Troubleshooting](#troubleshooting)
 - **Herdr Home (`~/.config/herdr-app`)** — [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files), [Step 5: Remove FleetView Files from Herdr Home](#step-5-remove-fleetview-files-from-herdr-home)
 - **Keychain (macOS)** — [Where FleetCommand Stores Its Files](#where-fleetcommand-stores-its-files), [On a Mac](#on-a-mac-4)
-- **Mac setup (`scripts/new-machine.sh`)** — [Option 1: Download a Release (Mac)](#option-1-download-a-release-mac), [Option 2: Automated Setup Script with a Clone (Mac)](#option-2-automated-setup-script-with-a-clone-mac)
+- **Mac setup (`scripts/install.sh`, `scripts/new-machine.sh`)** — [Option 1: Download a Release (Mac)](#option-1-download-a-release-mac), [Option 2: Automated Setup Script with a Clone (Mac)](#option-2-automated-setup-script-with-a-clone-mac)
 - **Node.js (22.19+, 24.11+, 26+)** — [Optional Programs](#optional-programs), [Troubleshooting](#troubleshooting)
 - **oMLX local provider** — [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Mac)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac), [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Windows)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows), [On a Mac](#on-a-mac-3)
 - **OpenSSH Server (`sshd`)** — [On Windows (PC)](#on-windows-pc-1), [Troubleshooting](#troubleshooting)
