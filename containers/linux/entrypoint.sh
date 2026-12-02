@@ -27,6 +27,11 @@ if [ ! -d /home/fleet/FleetCommand/.git ] && [ -d /srv/fleetcommand.git ]; then
     || echo "PROBLEM: the clone or bun install failed; sshd starts anyway"
 fi
 
+# herdr-core for the `fleet` user, so the container is a running Sector from the start: this
+# Mac's core joins it with `hc machine add` (bun run linux:containers). Nothing is signed in.
+su -s /bin/sh fleet -c '/usr/local/bin/hc server start' >/dev/null 2>&1 \
+  || echo "PROBLEM: herdr-core did not start; hc starts it at the first connection"
+
 # Dropbear where OpenSSH's sshd cannot run (the emulated Arch container; see arch.Dockerfile):
 # keys only (-s), no root (-w), the same host key converted to Dropbear's format.
 if [ "${FLEET_SSHD:-openssh}" = dropbear ]; then
