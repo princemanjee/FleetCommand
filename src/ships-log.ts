@@ -8,6 +8,7 @@
 // The chain-of-command redesign (docs/design/chain-of-command.md) is not approved, so no agent
 // is invented for a rank that has none. Standard library only.
 import { listLoggedShips, readBridgeLog } from "./bridge-log.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import {
   defaultCore,
   inboxTasks,
@@ -105,6 +106,15 @@ export interface RankNode {
 export interface ShipsLog {
   nodes: RankNode[];
   entries: LogEntry[];
+}
+
+export interface SpacedockShipsLog extends ShipsLog {
+  spacedock: string;
+  path: string;
+}
+
+export interface FleetShipsLog {
+  spacedocks: SpacedockShipsLog[];
 }
 
 const shipOf = (task: string): string => task.split(".").slice(0, -1).join(".");
@@ -267,6 +277,23 @@ export function readShipsLog(root: string, o: MailboxOptions = {}): ShipsLog {
   return { nodes, entries };
 }
 
+/** The log of every registered spacedock that exists on this machine, in one read. */
+export function readAllShipsLogs(
+  o: MailboxOptions & { fleetHome?: string } = {},
+): FleetShipsLog {
+  const spacedocks: SpacedockShipsLog[] = [];
+  for (const sd of listSpacedocks({ home: o.home, fleetHome: o.fleetHome })) {
+    if (!sd.exists) continue;
+    try {
+      const log = readShipsLog(sd.path, o);
+      spacedocks.push({ spacedock: sd.name, path: sd.path, ...log });
+    } catch {
+      // A spacedock whose ledger cannot be read does not hide the rest of the fleet.
+    }
+  }
+  return { spacedocks };
+}
+
 export interface OwnerSendOptions extends MailboxOptions {
   /** How to reach herdr-core to type into the agent; tests pass a stand-in. */
   core?: () => Promise<InboxCore>;
@@ -311,7 +338,7 @@ export async function ownerSend(
 // Command line
 
 export const SHIPSLOG_USAGE = [
-  "Usage: fleetctl shipslog [--json] [--root <path>]",
+  "Usage: fleetctl shipslog [--json] [--all | --root <path>]",
   "       fleetctl shipslog send <to> <text> [--root <path>]",
 ];
 
@@ -319,6 +346,7 @@ export interface ShipsLogCommandOptions {
   out: (line: string) => void;
   err: (line: string) => void;
   home?: string;
+  fleetHome?: string;
   platform?: Platform;
   core?: () => Promise<InboxCore>;
 }
@@ -341,22 +369,45 @@ export async function runShipsLogCommand(
 ): Promise<number> {
   try {
     let json = false;
+    let all = false;
     let rootArg = ".";
+    let rootSet = false;
     const pos: string[] = [];
     for (let i = 0; i < args.length; i++) {
       const a = args[i] as string;
       if (a === "--json") json = true;
+      else if (a === "--all") all = true;
       else if (a === "--root") {
         const v = args[++i];
         if (v === undefined || v.startsWith("--"))
           throw new MailboxError("--root needs a value");
         rootArg = v;
+        rootSet = true;
       } else if (a.startsWith("--"))
         throw new MailboxError(`unknown option ${a}`);
       else pos.push(a);
     }
     const platform = o.platform ?? (process.platform as Platform);
     const opts: MailboxOptions = { platform, home: o.home };
+    if (all) {
+      if (pos.length !== 0) throw new MailboxError(SHIPSLOG_USAGE[0] as string);
+      if (rootSet)
+        throw new MailboxError("--all and --root cannot be used together");
+      const logs = readAllShipsLogs({ ...opts, fleetHome: o.fleetHome });
+      if (json) o.out(JSON.stringify(logs));
+      else {
+        const flat = logs.spacedocks
+          .flatMap((sd) =>
+            sd.entries.map((e) => ({ spacedock: sd.spacedock, e })),
+          )
+          .sort((a, b) => (a.e.ts < b.e.ts ? -1 : a.e.ts > b.e.ts ? 1 : 0));
+        if (flat.length === 0) o.out("the log is empty");
+        else
+          for (const { spacedock, e } of flat)
+            o.out(`[${spacedock}] ${lineOf(e)}`);
+      }
+      return 0;
+    }
     let root: string;
     try {
       root = findSpacedockRoot(rootArg, opts);
