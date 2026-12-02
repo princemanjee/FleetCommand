@@ -188,6 +188,22 @@ mkdir -p ~/fleetctl-release ~/.local/bin
 tar -xzf fleetctl-macos-arm64.tar.gz -C ~/fleetctl-release
 ~/fleetctl-release/fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl
 </code></pre>
+<h5 id="if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper"><a href="#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">If macOS Stops a Browser-Downloaded <code>fleetctl</code> (Gatekeeper)</a></h5>
+<p>The Mac release is ad hoc signed: it is not signed with an Apple Developer ID and not notarized (decision D24). Gatekeeper checks a program only when it carries the <code>com.apple.quarantine</code> mark, which a browser (Safari, Chrome) sets on what it downloads. <code>curl</code> and <code>gh release download</code> set no mark, so the setup script's download, which uses <code>gh release download</code>, runs without a prompt.</p>
+<p>If you downloaded the archive with a browser, the first run of <code>fleetctl-macos-arm64</code> (or of the <code>fleetctl</code> it placed) may be stopped with a message that macOS cannot verify it is free of malware, or may wait with no output. Use one of these, once:</p>
+<ul>
+<li>
+<p><strong>Open Anyway.</strong> Open <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll to <strong>Security</strong>, click <strong>Open Anyway</strong> next to the blocked <code>fleetctl</code>, and confirm when the message appears again. macOS keeps it as an exception.</p>
+</li>
+<li>
+<p><strong>Remove the mark in Terminal.</strong> Remove it from the archive before you unpack it, or from the unpacked program and the placed <code>fleetctl</code>:</p>
+<pre><code class="language-zsh">xattr -d com.apple.quarantine fleetctl-macos-arm64.tar.gz
+xattr -d com.apple.quarantine ~/fleetctl-release/fleetctl-macos-arm64 ~/.local/bin/fleetctl
+</code></pre>
+<p><code>xattr</code> says <code>No such xattr</code> for a file with no mark; that is fine.</p>
+</li>
+</ul>
+<p>Because the signature is ad hoc, the keychain knows <code>fleetctl</code> only by its code hash, so it may ask for your password after each release upgrade; answer <strong>Always Allow</strong>. <code>fleetctl doctor</code> names the ad hoc signature and says the same. To stop the prompts for good, install from a clone (<a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2</a>): <code>bun run upgrade</code> then signs <code>fleetctl</code> on your Mac with a local certificate, and one Always Allow lasts.</p>
 <h4 id="option-2-automated-setup-script-with-a-clone-mac"><a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2: Automated Setup Script with a Clone (Mac)</a></h4>
 <ol>
 <li>
@@ -939,6 +955,8 @@ Remove-Item -Recurse -Force `
 <tr><th>Symptom or message</th><th>Cause</th><th>Fix</th></tr>
 </thead>
 <tbody>
+<tr><td>macOS says it cannot verify <code>fleetctl</code> is free of malware, or <code>fleetctl</code> waits with no output on its first run</td><td>The release is ad hoc signed and was downloaded with a browser, which set the quarantine mark (decision D24)</td><td>Click <strong>Open Anyway</strong> in <strong>System Settings &gt; Privacy &amp; Security</strong>, or run <code>xattr -d com.apple.quarantine ~/.local/bin/fleetctl</code>; see <a href="#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Gatekeeper</a></td></tr>
+<tr><td><code>fleetctl doctor</code> says fleetctl <code>is ad-hoc signed, as every release download is</code></td><td>A release install keeps the ad hoc signature, so the keychain may ask for your password after each upgrade</td><td>Answer <strong>Always Allow</strong>; to upgrade, run <code>zsh new-machine.sh --download</code> again; to stop the prompts for good, install from a clone</td></tr>
 <tr><td><code>core_not_running</code></td><td><code>herdr-core</code> is not running (<code>fleetctl</code> never starts it automatically)</td><td>Open <strong>Herdr</strong> (<code>herdr-app</code>) or run <code>hc server start</code>, then check <code>fleetctl hc status</code></td></tr>
 <tr><td>Wrong <code>fleetctl</code> runs or command not found</td><td>Another <code>fleetctl</code> sits ahead on <code>PATH</code>, or the install folder is not on <code>PATH</code></td><td>Run <code>which -a fleetctl</code> (Mac) or <code>where.exe fleetctl</code> (Windows); place FleetCommand's binary earlier on <code>PATH</code> or run <code>fleetctl upgrade --to &lt;path&gt;</code></td></tr>
 <tr><td><code>fleetctl install ui: no herdr-app program</code></td><td><code>herdr-app</code> is not on <code>PATH</code> or in a standard install location</td><td>Install Herdr from <code>https://herdr.dev</code>, or set <code>HERDR_APP_PATH</code> to the <code>herdr-app</code> executable</td></tr>
