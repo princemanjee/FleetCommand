@@ -43,6 +43,8 @@ export interface DispatchCommandOptions {
   probe?: import("./providers.ts").ProbeDeps;
   /** Test hooks for a local route (secret store, finding Codex, the tunnel). */
   local?: DispatchDeps["local"];
+  /** Test hooks for the Berth sandbox: the fleet home read and the boundary. */
+  sandbox?: DispatchDeps["sandbox"];
 }
 
 const VALUE_FLAGS = new Set([
@@ -184,6 +186,7 @@ export async function runDispatchCommand(
         routeGate: commanderGate({ home: o.home, probe: o.probe }),
         routing: makeRouting({ client, home: o.home }),
         ...(o.local === undefined ? {} : { local: o.local }),
+        ...(o.sandbox === undefined ? {} : { sandbox: o.sandbox }),
       },
     );
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
