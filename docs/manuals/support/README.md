@@ -275,7 +275,7 @@ Four different things can wait for a yes or no. Find yours below.
 2. Click the agent in the Tasks page to open its terminal, and answer the prompt there.
 3. If it keeps asking for the same thing, change that program's own settings so an unattended agent may do it.
 
-**What dispatch answers for you:** while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's `Is this a project you created or one you trust`) and Claude Code's `Allow external CLAUDE.md file imports`. Some classes are started with flags that let them run tools unasked: Antigravity with `--dangerously-skip-permissions`, Gemini CLI with `--approval-mode yolo --skip-trust`, OpenCode with `run --standalone --auto`.
+**What dispatch answers for you:** while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's `Is this a project you created or one you trust`) and Claude Code's `Allow external CLAUDE.md file imports`. Some classes are started with flags that let them run tools unasked: Antigravity with `--dangerously-skip-permissions`, Gemini CLI with `--approval-mode yolo --skip-trust`, OpenCode with `run --auto` (plus `--standalone` on OpenCode 2.x).
 
 ### Dispatch failed: still blocked
 
