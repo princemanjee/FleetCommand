@@ -236,10 +236,18 @@ export function setExecHandler(
   const g = globalThis as {
     __fvReads?: { cache: Map<string, unknown> };
     __fvStoreReset?: () => void;
-    __fvSlots2?: { same?: Map<string, unknown> };
+    __fvSlots2?: {
+      same?: Map<string, unknown>;
+      held?: Map<unknown, number>;
+      queue?: unknown[];
+    };
   };
   g.__fvReads?.cache.clear();
   g.__fvSlots2?.same?.clear();
+  // The old program's calls never finish; their slots would stay held (a file on a 2031 clock holds
+  // them until 2031) and every later call would wait for ever (B25 round: fleet-view-t159 on the PC).
+  g.__fvSlots2?.held?.clear();
+  if (g.__fvSlots2?.queue) g.__fvSlots2.queue.length = 0;
   g.__fvStoreReset?.();
 }
 
