@@ -1620,6 +1620,10 @@ The environment overrides the setting: `FLEET_OWNER_WAIT=off|on`, `FLEET_OWNER_C
 
 Herdr's `terminal.peek` resizes the terminal it shows. A terminal of another machine is usually in a pane of that machine's window too, so the two windows took the size in turn and the Mac's peek of the PC supervisor (211×65 on the PC, 124×35 in the peek) showed a 211-column screen laid into a 124-column grid: garbled. A terminal that is not a pane of this window (the agent page's terminal control and Ctrl+`, the supervisor on another machine, a toast about one) now opens look-only: overlay role `termpeek` (`mods/fleet-view/termpeek.js`) shows the core's text of its screen (`hc read --json`) at the terminal's own size, rows clipped (scroll sideways) and read again every second, Nerd Font icons drawn in Herdr's bundled Symbols Nerd Font. It never resizes the terminal and has no colours or typing. A terminal this window owns keeps Herdr's live view. The check is `bun test test/fleet-view-t17-termpeek.test.ts`.
 
+## Demo mode writes nothing from an agent page (bug B12, P2.SS1.SH1.T4)
+
+With demo mode on (shared `mp.demo`), a demo agent's page sent real fleetctl commands to the real fleet: Start ran `fleetctl watch reset-restarts`, the Careful / Balanced / Autonomous buttons and the Auto-restart switch ran `fleetctl agent set --risk|--autorestart`, and the machine access and sudo switches ran `agent set --machines --sudo`. Now `resetRestarts` and `markManualStop` (`mods/fleet-view/supervisor.js`), `startAgent` (`lib.js`), the agent page's `act` and its machine-access save (`workspace.js`) send nothing in demo mode: the change stays on the demo data on screen and a toast says "Demo mode: nothing was sent." The check is `bun test test/fleet-view-b12-demo-agent-page.test.ts`, which renders the demo agent pages through the stub harness, clicks each control and fails if any program is started.
+
 ## Known flaky tests and Mac commands
 
 Isolated copies carry their own `FLEET_HOME`, and tests always run with a throwaway `FLEET_HOME` so they never touch the real fleet home.
