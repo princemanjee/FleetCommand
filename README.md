@@ -140,6 +140,14 @@ zsh new-machine.sh --download
 
 It installs `fleetctl` in `~/.local/bin`, keeps the unpacked release in `~/.local/share/fleetcommand/release`, and asks for your password once to switch on Remote Login (SSH).
 
+The Mac release is ad hoc signed, not signed by an Apple developer or notarized (decision D24). The script downloads it with `gh release download`, which sets no quarantine mark, so macOS runs it without asking. If you download the archive with a browser instead, macOS marks it, and Gatekeeper stops the first run of `fleetctl` with a message that it cannot check the program for malware. Either open **System Settings > Privacy & Security**, click **Open Anyway** next to `fleetctl` and confirm, or remove the mark in Terminal before you run it:
+
+```sh
+xattr -d com.apple.quarantine ~/.local/bin/fleetctl
+```
+
+Because the signature is ad hoc, the keychain may ask for your password after each release upgrade; answer **Always Allow**. A clone (below) signs `fleetctl` on your Mac so the answer lasts.
+
 On Windows, in PowerShell opened with **Run as administrator** (so it can switch on the SSH server):
 
 ```powershell
