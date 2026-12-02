@@ -33,6 +33,10 @@ function git(cwd: string, ...args: string[]) {
       "commit.gpgsign=false",
       "-c",
       "core.hooksPath=/dev/null",
+      // Git for Windows checks text out with CRLF by default; the PC's merge check failed here
+      // when the scratch repo lacked this repo's .gitattributes (eol=lf). Set it everywhere.
+      "-c",
+      "core.autocrlf=true",
       ...args,
     ],
     { cwd, stdout: "pipe", stderr: "pipe" },
@@ -65,7 +69,8 @@ describe("the generated manuals site", () => {
     const dir = scratchDir("b25-merge-");
     dirs.push(dir);
     expect(git(dir, "init", "-q", "-b", "main").code).toBe(0);
-    copyFileSync(join(repo, ".gitignore"), join(dir, ".gitignore"));
+    for (const f of [".gitignore", ".gitattributes"])
+      copyFileSync(join(repo, f), join(dir, f));
     const src = join(dir, "docs", "manuals");
     for (const slug of ["alpha", "beta"]) {
       mkdirSync(join(src, slug), { recursive: true });
