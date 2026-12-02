@@ -403,7 +403,7 @@ bun run upgrade
 </thead>
 <tbody>
 <tr><td>A <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> (scripts), <code>pyproject.toml</code> or <code>setup.cfg</code> (tool sections), <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code> or an ecosystem lint or test config (<code>ruff.toml</code>, <code>.golangci.yml</code>, <code>clippy.toml</code>, ...)</td><td>The branch changes a checking-rules file its Task does not name</td><td>Send the work back (<code>fleetctl task reject &lt;task&gt; &quot;&lt;why&gt;&quot;</code>) so the agent undoes that change. If the change is wanted, name the file in the Task's description first.</td></tr>
-<tr><td>A step, its exit code and the last 30 lines of output</td><td>The repository's check (<code>[verify] check</code>, else the <code>check</code> script) failed on the merged tree</td><td>Fix the branch so the check passes on the merged result, not only on the branch.</td></tr>
+<tr><td>A step, its exit code and the last 30 lines of output</td><td>The repository's check (<code>[verify] check</code>, else the <code>check</code> script) failed, hit a <code>package.json</code> script cycle, or timed out (exit 124) on the merged tree</td><td>Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing.</td></tr>
 <tr><td>A conflict and its files</td><td>The branch and its target changed the same lines</td><td>Rebase or merge the target into the task branch in its isolated copy.</td></tr>
 </tbody>
 </table>
