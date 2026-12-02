@@ -2888,18 +2888,6 @@ export const ENGINES = {
 };
 export const engineOf = (app) => ENGINES[app] ?? ENGINES.claude;
 export const ENGINE_CHOICES = Object.entries(ENGINES).map(([k, e]) => [k, e.name]);
-// The instructions a started agent gets. Only real fleetctl commands: the agent runs in the spacedock
-// folder, so fleetctl finds the spacedock from the current folder and `--from`/`mailbox inbox` name the agent.
-export function agentPrompt(project, agent, goal) {
-  const risk = agent.risk ?? project.agents?.find((x) => x.name === agent.name)?.risk ?? "balanced";
-  return [
-    `You are agent "${agent.name}" in project "${project.name}".`,
-    agent.role ? `Your role: ${agent.role}.` : "",
-    `Read AGENTS.md in the current folder: it is your contract (sacred boundaries, principles, working loop). Your risk level: ${risk}. Use fleetctl for every fleet command; say who you are with --from ${agent.name} when you send a message.`,
-    `First run: fleetctl task list (your tasks), fleetctl mailbox inbox ${agent.name} (messages for you).`,
-    goal ? `Task from the human: ${goal}` : `Then: fleetctl agent list, and report progress with fleetctl report <state> <line>.`,
-  ].filter(Boolean).join(" ");
-}
 // The Ship Class `fleetctl dispatch --class` takes for an agent's engine.
 const ENGINE_CLASS = { claude: "claude-code", codex: "codex", gemini: "gemini", antigravity: "antigravity" };
 // The Task an agent works when it is started: the one named by the caller, a Commander's own, else its current
