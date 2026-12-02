@@ -888,7 +888,7 @@ FleetCommand surfaces live status and spend from local files and StarFleet Comma
 
 ### On a Mac
 
-- Secrets are stored in **macOS Keychain** under service `fleetctl`. Pipe a token into `secret set` without leaving it in shell history:
+- Secrets are stored in FleetCommand's own keychain file, `~/Library/Application Support/FleetCommand/secrets.keychain-db` (service `fleetctl`), readable only by your user. FleetCommand unlocks it itself, so saving and reading work from FleetView, from Terminal and over SSH. It is not the login keychain, so Keychain Access does not list it. If you saved secrets with an older build, run `fleetctl secret migrate` once in Terminal at the Mac to move them across; it names any it could not move. Pipe a token into `secret set` without leaving it in shell history:
 
   ```sh
   pbpaste | fleetctl secret set starfleet-admin -

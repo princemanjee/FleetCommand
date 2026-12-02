@@ -138,7 +138,7 @@
         UI[&quot;layouts/fleet-view*.json&lt;br/&gt;mods/fleet-view/&lt;br/&gt;themes/&lt;br/&gt;keys.json, fleetcommand-ui.json&quot;]
     end
     subgraph OS[&quot;Operating System Secret Store&quot;]
-        Sec[&quot;macOS Keychain / Windows Credential Manager&lt;br/&gt;Actual secret values (service: fleetctl)&quot;]
+        Sec[&quot;FleetCommand keychain file (Mac) / Windows Credential Manager&lt;br/&gt;Actual secret values (service: fleetctl)&quot;]
     end
     FC -. mirrors charter and ledger .-&gt; Repo
     UI -. &quot;runs fleetctl.json&quot; .-&gt; FC
@@ -149,7 +149,7 @@
 <li><strong>Older Fleet Home locations (legacy fallback):</strong> If a Fleet Home already exists at <code>~/Library/Application Support/FleetCommand</code> (Mac) or <code>%LOCALAPPDATA%\FleetCommand</code> (Windows) and no Fleet Home exists inside the repository yet, <code>fleetctl</code> keeps reading the old folder until you run <code>fleetctl fleet move-home</code>.</li>
 <li><strong>Override for isolated testing:</strong> Set the <code>FLEET_HOME</code> environment variable to point <code>fleetctl</code> at any temporary folder. Run <code>fleetctl fleet home</code> at any time to see the active path.</li>
 <li><strong>Herdr Home:</strong> <code>~/.config/herdr-app</code> on a Mac and <code>%USERPROFILE%\.config\herdr-app</code> on Windows. Override it with <code>HERDR_APP_HOME</code> or <code>--home &lt;dir&gt;</code>.</li>
-<li><strong>OS Secret Store:</strong> Secret values stay in macOS Keychain or Windows Credential Manager under the service <code>fleetctl</code>. <code>secrets.json</code> in the Fleet Home holds metadata only, never secret values.</li>
+<li><strong>OS Secret Store:</strong> Secret values stay in Windows Credential Manager on a PC and, on a Mac, in FleetCommand's own keychain file (<code>~/Library/Application Support/FleetCommand/secrets.keychain-db</code>, readable only by your user), under the service <code>fleetctl</code>. After upgrading a Mac from a build that kept them in the login keychain, run <code>fleetctl secret migrate</code> once in Terminal at the Mac. <code>secrets.json</code> in the Fleet Home holds metadata only, never secret values.</li>
 </ul>
 <h2 id="installing-fleetcommand"><a href="#installing-fleetcommand">Installing FleetCommand</a></h2>
 <h3 id="choosing-an-install-method"><a href="#choosing-an-install-method">Choosing an Install Method</a></h3>

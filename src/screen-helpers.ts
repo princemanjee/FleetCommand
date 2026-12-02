@@ -11,9 +11,12 @@
 //         @@HVC {"p","cwd"}      a Codex rollout not seen before and its working folder
 //         @@HVU {"dir"}          a Claude folder of a herdr project that is not listed
 //         @@HVE {"more"}         end; more = some logs still have unread bytes
-//   screen events [--root <path>] [--limit N]
+//   screen events [--root <path>] [--limit N] [--older-days D]
 //       Prints the last N (default 2000) ledger records of the spacedock at root (default `.`) as a
-//       JSON array, so another fleet's screens read them through `--fleet`.
+//       JSON array, so another fleet's screens read them through `--fleet`. With --older-days D the
+//       records before those N come first, cut down (bug B19): a message or approval record whole, however
+//       old, and every other record of the last D days as { ts, kind, brief: true }, so the other machine
+//       counts the same mail and the same events a day as this machine does from the whole ledger.
 //   screen write-tree <bundle.json> <root>
 //       Writes the files of a JSON object {relative/path: text} under root (UTF-8, no BOM).
 import {
@@ -36,7 +39,7 @@ import {
   sshHost,
 } from "./editor-find.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
-import { ledgerPath, readLedger } from "./ledger.ts";
+import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { isReservedWindowsName, type Platform, stripBom } from "./paths.ts";
 import { claudeLogDir, codexLogDir } from "./session-logs.ts";
 
@@ -270,6 +273,40 @@ export function readActivity(req: Request, o: ActivityOptions = {}): string {
   return out.join("");
 }
 
+/** The record kinds the Mailbox reads: what was said to someone, an approval asked for and its answer. */
+export const MAIL_KINDS = new Set([
+  "message.say",
+  "approval.ask",
+  "approval.decide",
+]);
+
+/**
+ * The records `screen events` prints: the last `limit`, and with `olderDays` the records before
+ * them, cut down (bug B19). A machine reads its own ledger whole and another machine's through
+ * this command; with the last 300 records only, a message older than those needed the Fleet
+ * Admiral on its own machine and not on the other, and the other machine's Activity chart
+ * counted 300 of 927 events. Before the last `limit`: a mail record whole (MAIL_KINDS), and any
+ * other record of the last `olderDays` days as `{ ts, kind, brief: true }`.
+ */
+export function eventsForScreen(
+  records: LedgerRecord[],
+  limit: number,
+  olderDays = 0,
+  now: number = Date.now(),
+): unknown[] {
+  if (limit <= 0) return [];
+  const tail = records.slice(-limit);
+  if (olderDays <= 0 || records.length <= limit) return tail;
+  const since = now - olderDays * 86400000;
+  const older: unknown[] = [];
+  for (const r of records.slice(0, records.length - limit)) {
+    if (MAIL_KINDS.has(r.kind)) older.push(r);
+    else if (new Date(r.ts).getTime() >= since)
+      older.push({ ts: r.ts, kind: r.kind, brief: true });
+  }
+  return [...older, ...tail];
+}
+
 /** Write {relative/path: text} under root; a path that leaves root is refused. */
 export function writeTree(
   bundle: Record<string, string>,
@@ -340,6 +377,7 @@ export function runScreenCommand(
     if (args[0] === "events") {
       let root = ".";
       let limit = 2000;
+      let olderDays = 0;
       for (let i = 1; i < args.length; i += 2) {
         const v = args[i + 1];
         if (args[i] === "--json") {
@@ -347,10 +385,12 @@ export function runScreenCommand(
         } else if (args[i] === "--root" && v !== undefined) root = v;
         else if (args[i] === "--limit" && v !== undefined)
           limit = Math.max(0, Math.floor(Number(v)) || 0);
+        else if (args[i] === "--older-days" && v !== undefined)
+          olderDays = Math.max(0, Math.floor(Number(v)) || 0);
         else throw new Error(`unexpected argument: ${args[i]}`);
       }
       const { records } = readLedger(ledgerPath(resolve(root)));
-      out(JSON.stringify(limit > 0 ? records.slice(-limit) : []));
+      out(JSON.stringify(eventsForScreen(records, limit, olderDays)));
       return 0;
     }
     if (args[0] === "activity" && args.length === 3) {
@@ -372,7 +412,7 @@ export function runScreenCommand(
     return 1;
   }
   err(
-    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms>",
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] [--older-days D] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms>",
   );
   return 1;
 }
