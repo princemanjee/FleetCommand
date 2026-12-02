@@ -39,7 +39,6 @@ export const BRANCH = "gh-pages";
 export const IMAGE = "ruby:3.3";
 export const GEM_VOLUME = "fc-pages-gems";
 
-
 /**
  * Build the manuals site from `root`'s docs/manuals into `root`'s docs/manuals/site, the way the
  * Pages site serves it (pictures from the manuals' own folders). Returns the build's problems.
@@ -159,7 +158,9 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
   if (siteProblems.length) {
     for (const p of siteProblems) console.error(`PROBLEM: ${p}`);
     rmSync(dirs.src, { recursive: true, force: true });
-    throw new Error("the manuals site build found problems (bun run docs:site)");
+    throw new Error(
+      "the manuals site build found problems (bun run docs:site)",
+    );
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
