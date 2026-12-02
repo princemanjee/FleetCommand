@@ -294,7 +294,7 @@ fleetctl --fleet &lt;machine&gt; --fleet-cwd &lt;repo folder there&gt; dispatch 
 <p>Run <code>fleetctl sync</code> from the repository, with <code>main</code> checked out and nothing uncommitted. It fetches the other machine's <code>main</code> and origin's, moves all three to whichever holds the other two, and upgrades both machines. If they have moved apart it stops before changing anything and names the pair.</p>
 <h2 id="secrets"><a href="#secrets">Secrets</a></h2>
 <h3 id="where-are-secrets-stored"><a href="#where-are-secrets-stored">Where are secrets stored?</a></h3>
-<p>In the system's own secret store: Windows Credential Manager on a PC, the Keychain on a Mac. The fleet home keeps only each secret's name and who it is shared with, never the value.</p>
+<p>In the system's own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand's own keychain file (<code>~/Library/Application Support/FleetCommand/secrets.keychain-db</code>), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. The fleet home keeps only each secret's name and who it is shared with, never the value.</p>
 <pre><code class="language-sh">fleetctl secret set github-token -
 fleetctl secret list
 </code></pre>

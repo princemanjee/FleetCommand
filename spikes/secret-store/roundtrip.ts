@@ -8,6 +8,8 @@ import { getSecret, removeSecret, setSecret } from "./secret-store.ts";
 export function systemToolView(
   platform: string,
   key: { service: string; name: string },
+  /** On a Mac, the keychain file to look in; the default search list when absent. */
+  keychain?: string,
 ): { command: string; output: string } {
   if (platform === "win32") {
     const output = execFileSync("cmdkey", ["/list"], { encoding: "utf8" })
@@ -18,6 +20,7 @@ export function systemToolView(
   }
   if (platform === "darwin") {
     const args = ["find-generic-password", "-s", key.service, "-a", key.name];
+    if (keychain !== undefined) args.push(keychain);
     const output = execFileSync("security", args, {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
