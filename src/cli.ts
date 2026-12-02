@@ -30,6 +30,7 @@ import {
   sameFolder,
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
+import { runSandboxCommand } from "./berth-sandbox.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
 import {
@@ -133,8 +134,8 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
   "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
   "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator, owner,",
-  "  plan, pr, recall, reject, remember, route, run, say, screen, search, secret, sector, source,",
-  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  plan, pr, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector,",
+  "  source, spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -757,6 +758,8 @@ export function main(
   if (args[0] === "owner") return runOwnerCommand(args.slice(1), { out, err });
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "sandbox")
+    return runSandboxCommand(args.slice(1), { out, err });
   const target = helpRequested ? out : err;
   for (const line of HELP_LINES) target(line);
   return helpRequested ? 0 : 1;

@@ -35,6 +35,13 @@ import {
   getBerth,
   returnBerthWithRetry,
 } from "./berth.ts";
+import {
+  type BerthBoundary,
+  type BoundaryInput,
+  berthBoundary,
+  readSandboxSetting,
+  sandboxUnavailable,
+} from "./berth-sandbox.ts";
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
@@ -150,6 +157,16 @@ export interface DispatchDeps {
   };
   /** Runs `rea`, `node` and `npm` to check REA before a REA task starts; default the real ones. */
   rea?: Runner;
+  /**
+   * The Berth sandbox (task P9.SS2.SH3.T1): the fleet home whose setting is read (default
+   * the fleet home) and how the boundary is worked out (default `berthBoundary`).
+   */
+  sandbox?: {
+    fleetHome?: string;
+    /** The system the boundary is for; default the one dispatch runs on. */
+    platform?: Platform;
+    boundary?: (input: BoundaryInput) => BerthBoundary;
+  };
   /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
   routing?: RoutingResolver;
   platform?: Platform;
@@ -279,6 +296,25 @@ export async function dispatchTask(
     requireBriefTask(item);
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
+  }
+  // The Berth sandbox, when it is on, or no dispatch: a Commander never starts unbounded
+  // because this system has no boundary (task P9.SS2.SH3.T1).
+  const sandboxPlatform = deps.sandbox?.platform ?? platform;
+  const sandboxOn =
+    readSandboxSetting({
+      platform: sandboxPlatform,
+      ...(deps.home === undefined ? {} : { home: deps.home }),
+      ...(deps.sandbox?.fleetHome === undefined
+        ? {}
+        : { fleetHome: deps.sandbox.fleetHome }),
+    }) === "on";
+  if (sandboxOn) {
+    const why = sandboxUnavailable(sandboxPlatform);
+    if (why !== null)
+      throw new DispatchError(
+        "sandbox",
+        `the Berth sandbox is on but ${why}; turn it off with \`fleetctl sandbox off\` to dispatch here`,
+      );
   }
   const ship = shipOf(plan, item);
   if (ship !== null) {
@@ -484,12 +520,24 @@ export async function dispatchTask(
             task: item.id,
             ...(model === undefined ? {} : { model }),
           });
+    const sandbox = sandboxOn
+      ? (deps.sandbox?.boundary ?? berthBoundary)({
+          berth: berth.path,
+          repo,
+          className: input.shipClass.name,
+          ...(deps.home === undefined ? {} : { home: deps.home }),
+          ...(process.env.TMPDIR === undefined
+            ? {}
+            : { temp: [process.env.TMPDIR] }),
+        })
+      : undefined;
     launched = await launchAgent(
       client,
       input.shipClass,
       {
         cwd: berth.path,
         name,
+        ...(sandbox === undefined ? {} : { sandbox }),
         // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
         ...((routed?.model ?? model) === undefined
           ? {}
@@ -530,7 +578,11 @@ export async function dispatchTask(
           ? {}
           : { readyTimeoutMs: input.readyTimeoutMs }),
       },
-      { sleep: deps.sleep, now: deps.now },
+      {
+        sleep: deps.sleep,
+        now: deps.now,
+        ...(sandbox === undefined ? {} : { platform: sandboxPlatform }),
+      },
     );
   } catch (e) {
     return fail("launch", e);
