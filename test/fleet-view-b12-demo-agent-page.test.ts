@@ -3,7 +3,14 @@
 // `fleetctl agent set --risk / --autorestart`, and the machine access and sudo switches ran `agent set --machines
 // --sudo`. The page is rendered through FleetView's stub harness (herdr-mod-mock, element recording on), each
 // control's click handler is called, and every program the mod would start is caught: demo mode must start none.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
@@ -152,9 +159,17 @@ describe("demo mode: a demo agent's page changes nothing outside the screen (B12
     expect(programs).toEqual([]);
   });
 
-  it("Start in demo mode says so", async () => {
-    const proj = demo.DEMO_LOOSE[0];
-    expect(lib.startAgent(structuredClone(proj), proj.agents[0])).toBe(false);
+  it("Start dispatches nothing in demo mode, even for an agent with a Task", async () => {
+    const proj = structuredClone(demo.DEMO_LOOSE[0]);
+    proj.tasks = [
+      {
+        id: "P1.SS1.SH1.T1",
+        title: "Review",
+        status: "todo",
+        agent: "architect",
+      },
+    ];
+    expect(lib.startAgent(proj, proj.agents[0])).toBe(false);
     await settle();
     expect(programs).toEqual([]);
   });
