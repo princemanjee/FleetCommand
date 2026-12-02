@@ -917,7 +917,14 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       client,
       agy(),
       { message: "the brief", readyTimeoutMs: 1000 },
-      { sleep: async () => {}, now: () => (t += 600), ...present },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 600;
+          return t;
+        },
+        ...present,
+      },
     ).catch((x: unknown) => x);
     expect(e).toBeInstanceOf(AdapterError);
     expect((e as AdapterError).kind).toBe("blocked");
@@ -935,7 +942,14 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       client,
       agy(),
       { message: "the brief", readyTimeoutMs: 60_000 },
-      { sleep: async () => {}, now: () => (t += 1000), ...present },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 1000;
+          return t;
+        },
+        ...present,
+      },
     ).catch((x: unknown) => x);
     expect((e as AdapterError).kind).toBe("blocked");
     expect((e as AdapterError).message).toMatch(/Sign in required/);
@@ -959,7 +973,14 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       client,
       agy(),
       { message: "the brief" },
-      { sleep: async () => {}, now: () => (t += 1000), ...present },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 1000;
+          return t;
+        },
+        ...present,
+      },
     );
     expect(r.message).toEqual({ started: true });
   });
