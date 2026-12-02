@@ -30,12 +30,13 @@ import {
 
 /** What the smoke test could not run on Linux, and why. Printed after the steps. */
 export const NOT_TESTED = [
-  "A real herdr-core: the distribution has no `hc` program, so dispatch and teardown ran against scripts/linux-smoke/fake-core.mjs. It keeps terminals in memory and starts no program, so no real terminal was opened, no program ran in one, and herdr-core's own behaviour on Linux (sockets, labels, status reports) was not exercised.",
+  "A real herdr-core: no core runs in the distribution, so dispatch and teardown ran against scripts/linux-smoke/fake-core.mjs. It keeps terminals in memory and starts no program, so no real terminal was opened, no program ran in one, and herdr-core's own behaviour on Linux (sockets, labels, status reports) was not exercised.",
   "Gate 1 steps `core` (a private herdr-core), `sector`, `events` and `status`: each needs a real core (`hc machine ls`, the event stream, a harness that reports `working` then `idle`).",
   "The Herdr window naming of a dispatched Commander (needs the `herdr-app` program).",
   "A real Ship Class: no harness (claude-code, codex) was launched; the fake core never runs the class's program.",
   "The test suite (`bun run check`) on Linux: the distribution has no Bun, and the smoke test runs only the compiled binary.",
   "Linux on the other machine type: the binary built and run is the one for the distribution's machine (x64 or arm64, from `uname -m`); the other Linux binary is built by `bun run release` but not run here.",
+  "doctor's machine essentials: the distribution has no running herdr-core, no herdr-app and no agent program, so the doctor step runs with FLEETCTL_NO_ESSENTIALS_CHECK=1 and checks the repository only.",
   "Every fleetctl command not named above, and the operating system secret store (needs a Linux secret service).",
 ];
 
@@ -338,9 +339,21 @@ export async function smokeOn(
       },
     );
 
-    await step("doctor", "fleetctl doctor finds nothing wrong", () => {
-      must(fleetctl(repo, "doctor", repo), "fleetctl doctor");
-    });
+    // The machine essentials (a running herdr-core, herdr-app, an agent program) are not on
+    // the distribution, so doctor checks the repository only; see NOT_TESTED.
+    await step(
+      "doctor",
+      "fleetctl doctor finds nothing wrong in the repository",
+      () => {
+        must(
+          host.exec([at("bin/fleetctl"), "doctor", repo], {
+            cwd: repo,
+            env: [...env, "FLEETCTL_NO_ESSENTIALS_CHECK=1"],
+          }),
+          "fleetctl doctor",
+        );
+      },
+    );
 
     await step(
       "task",
