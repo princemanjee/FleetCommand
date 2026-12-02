@@ -101,15 +101,12 @@
 </tbody>
 </table>
 <h2 id="step-1-set-up-the-machine"><a href="#step-1-set-up-the-machine">Step 1: Set up the machine</a></h2>
-<p>One script per system installs everything else: Git, the GitHub command line (<code>gh</code>), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. Both scripts are in the FleetCommand repository under <code>scripts/</code>.</p>
+<p>One script per system installs everything else: Git, the GitHub command line (<code>gh</code>), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. The scripts are in the FleetCommand repository under <code>scripts/</code>. On a Mac the script installs Herdr and the other agent programs (Codex, OpenCode, Antigravity) too.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
 <ol>
 <li>
-<p>Install Herdr from <a href="https://herdr.dev">herdr.dev</a> and open it once.</p>
-</li>
-<li>
-<p>Open <strong>Terminal</strong> as the user who will run the agents.</p>
+<p>Open <strong>Terminal</strong> as the user who will run the agents, in a folder that holds copies of <code>scripts/new-machine.sh</code> and <code>scripts/install.sh</code>.</p>
 </li>
 <li>
 <p>Run the setup script:</p>
@@ -121,12 +118,13 @@
 <p>When the script asks, sign in to GitHub in the browser.</p>
 </li>
 <li>
-<p>The script downloads the newest release, checks it, installs <code>fleetctl</code> in <code>~/.local/bin</code>, and prints the <code>fleetctl</code> version. (With <code>--clone</code> instead, it puts FleetCommand in <code>~/Documents/GitHub/FleetCommand</code> and builds it with Bun.)</p>
+<p>The script then runs <code>install.sh</code>, which installs Herdr's app and core, downloads the newest release, checks it, installs <code>fleetctl</code> in <code>~/.local/bin</code>, installs Claude Code, Codex, OpenCode and Antigravity, and prints the <code>fleetctl</code> version. (With <code>--clone</code> instead, it puts FleetCommand in <code>~/Documents/GitHub/FleetCommand</code> and builds it with Bun.)</p>
 </li>
 <li>
-<p>Run <code>claude</code> once and sign in.</p>
+<p>Work through the checklist it prints last: open Herdr once, then run <code>claude</code> (and any other agent program you use) once and sign in.</p>
 </li>
 </ol>
+<p>On a Mac that already has the GitHub command line signed in, <code>sh install.sh</code> alone does the install; <code>sh install.sh --dry-run</code> prints every step and changes nothing.</p>
 <p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code>~/Library/Application Support/FleetCommand</code>.</p>
 </section>
 <section class="platform" data-platform="pc">
