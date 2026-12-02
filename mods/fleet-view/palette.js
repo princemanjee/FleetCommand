@@ -15,7 +15,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
   isEngineProject, toast, stopAgentTerminal, fmRefresh,
-  askFirstmateStart, engineHas, cachedSpacedock,
+  askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
 import { openForm } from "./form.js";
@@ -264,12 +264,14 @@ export class Palette {
     const out = [];
     const projects = await listAllProjects();
     for (const p of projects) {
+      if (isWatcherProject(p)) continue;
       // A project on another machine names it: FleetCommand on the Mac and on the PC were two rows alike (P1.SS2.SH1.T11).
       const on = (text) => [text, p.local === false ? p.fleetLabel || p.fleetName || p.fleet : null].filter(Boolean).join(" · ");
-      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${(p.agents ?? []).length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
+      const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
+      if (!p.loose) out.push({ id: `p:${p.slug}`, group: "Projects", title: p.name, sub: on(`${pAgents.length} agents`), tile: { name: p.name, color: p.color }, ref: { kind: "project", slug: p.slug, label: p.name },
         go: () => { selectProject(p.slug, "overview"); showCenter("mp-view"); } });
       const full = await loadProject(p.slug);
-      for (const a of full?.agents ?? p.agents ?? []) {
+      for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {
         const live = liveAgent(p, a.name);
         out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: on(p.loose ? "loose agent" : p.name), words: a.role ?? "", agent: { name: a.name, live },
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
