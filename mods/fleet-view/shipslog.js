@@ -1,19 +1,21 @@
 // Ship's Log: one screen of the conversation between agents, by rank, where the owner reads it and answers.
-// The left column is the rank tree of the agents that have spoken (Fleet Admiral > First Mate > Captain >
-// Commander > Fighter; a rank with nobody in it is left out). The right side is the conversation of the
-// selected agent: its reports up, the messages it sent and was sent, and the orders it was given, newest first
-// (P1.SS2.SH1.T11), with the reply field above them.
-// The Fleet Admiral row is the whole log. What you type goes to the selected agent (on the Fleet Admiral row,
-// to whoever wrote to you last): `fleetctl shipslog send <to> <text>` records it, puts it in the agent's inbox
-// and types it into its terminal. The data is `fleetctl shipslog --json` (src/ships-log.ts); nothing is kept here.
+// By default it shows the whole fleet's log — every spacedock across every reachable fleet — with a fleet
+// selector and spacedock picker at the top so the owner can narrow to one fleet or one spacedock at any time.
+// The heading says "Everything in the fleet" only when all fleets and all spacedocks are shown without errors;
+// otherwise it names the exact fleet, spacedock, or agent in view (bug B10).
+// The left column is the rank tree of the agents that have spoken (Fleet Admiral > spacedocks when showing
+// more than one > First Mate > Captain > Commander > Fighter; a rank with nobody in it is left out). The right
+// side is the conversation of the selected scope or agent, newest first (P1.SS2.SH1.T11), with the reply field
+// above them. Replies go to `fleetctl [--fleet <machine>] shipslog send <to> <text> --root <path>`.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
-  demo, arr, fleetctlFor, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
-  OK, WARN, INFO, BAD, currentSlug, cachedSpacedock, scrollY,
+  demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
+  OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath,
 } from "./lib.js";
+import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
@@ -21,6 +23,112 @@ import { relTime, emptyLine, skeleton } from "./ide.js";
 const OWNER = "admiral";
 const FIRST_MATE = "first-mate";
 const SHOW = 200;
+const REFRESH_MS = 12000;
+
+export const normFleet = (fleet) => (isLocalFleet(fleet) ? "local" : String(fleet));
+export const fleetLabelOf = (fleet, choices = []) => {
+  const f = normFleet(fleet);
+  const hit = arr(choices).find((c) => c?.value === f);
+  return hit?.label ?? (f === "local" ? "This fleet" : f);
+};
+export const sourceKeyOf = (sd) => `${normFleet(sd?.fleet)}:${String(sd?.path || sd?.name || "")}`;
+export const spacedockTitle = (sd) => {
+  const name = String(sd?.name ?? sd?.spacedock ?? "");
+  const fleet = sd?.fleetLabel ?? fleetLabelOf(sd?.fleet);
+  return name && fleet ? `${name} · ${fleet}` : name || fleet;
+};
+const entryKey = (e) => `${e?.sourceKey ?? ""}:${e?.id ?? ""}`;
+const sameSource = (a, b) => (!a?.sourceKey && !b?.sourceKey) || a?.sourceKey === b?.sourceKey;
+const nodeOf = (log, id) => arr(log?.nodes).find((n) => n.id === id) ?? null;
+
+// Combine one or more spacedocks' logs (`[{ sd, log }]`) into a single log document.
+// One spacedock keeps its flat rank tree; multiple spacedocks group each active spacedock under the Fleet
+// Admiral so identically named tasks across spacedocks or machines stay distinct and replies route accurately.
+export function mergeLogs(sources) {
+  const list = arr(sources).filter((s) => s?.sd);
+  if (list.length === 0) {
+    return {
+      nodes: [{ id: OWNER, rank: "fleet-admiral", label: "Fleet Admiral", parent: null, count: 0 }],
+      entries: [],
+      multi: false,
+      sources: [],
+    };
+  }
+  const tagEntry = (e, sd, key, fleet, fleetLabel) => ({
+    ...e,
+    sourceKey: key,
+    spacedock: sd.name,
+    fleet,
+    fleetLabel,
+    sd,
+  });
+  if (list.length === 1) {
+    const { sd, log } = list[0];
+    const fleet = normFleet(sd.fleet);
+    const fleetLabel = sd.fleetLabel ?? fleetLabelOf(fleet);
+    const key = sourceKeyOf(sd);
+    const entries = arr(log?.entries)
+      .map((e) => tagEntry(e, sd, key, fleet, fleetLabel))
+      .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    const rawNodes = arr(log?.nodes);
+    const nodes = rawNodes.length
+      ? rawNodes.map((n) => (n.id === OWNER ? { ...n } : { ...n, sourceKey: key, sd, spacedock: sd.name, fleet, fleetLabel }))
+      : [{ id: OWNER, rank: "fleet-admiral", label: "Fleet Admiral", parent: null, count: entries.length }];
+    return { nodes, entries, multi: false, sources: list };
+  }
+  const entries = [];
+  const groups = [];
+  for (const src of list) {
+    const { sd, log } = src;
+    const fleet = normFleet(sd.fleet);
+    const fleetLabel = sd.fleetLabel ?? fleetLabelOf(fleet);
+    const key = sourceKeyOf(sd);
+    const mine = arr(log?.entries)
+      .map((e) => tagEntry(e, sd, key, fleet, fleetLabel))
+      .sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    entries.push(...mine);
+    if (mine.length > 0) {
+      groups.push({ sd, log, fleet, fleetLabel, key, entries: mine, last: mine.at(-1)?.ts ?? "" });
+    }
+  }
+  entries.sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+  groups.sort((a, b) => String(b.last).localeCompare(String(a.last)) || a.sd.name.localeCompare(b.sd.name) || a.fleet.localeCompare(b.fleet));
+  const nodes = [
+    { id: OWNER, rank: "fleet-admiral", label: "Fleet Admiral", parent: null, count: entries.length, last: entries.at(-1)?.ts ?? null },
+  ];
+  for (const g of groups) {
+    const sdNodeId = `sd:${g.key}`;
+    nodes.push({
+      id: sdNodeId,
+      rank: "spacedock",
+      label: g.fleetLabel,
+      parent: OWNER,
+      count: g.entries.length,
+      last: g.last || null,
+      sourceKey: g.key,
+      sd: g.sd,
+      spacedock: g.sd.name,
+      fleet: g.fleet,
+      fleetLabel: g.fleetLabel,
+    });
+    for (const n of arr(g.log?.nodes)) {
+      if (n.id === OWNER) continue;
+      const parent = !n.parent || n.parent === OWNER ? sdNodeId : `ag:${g.key}:${n.parent}`;
+      nodes.push({
+        ...n,
+        id: `ag:${g.key}:${n.id}`,
+        agentId: n.id,
+        parent,
+        sourceKey: g.key,
+        sd: g.sd,
+        spacedock: g.sd.name,
+        fleet: g.fleet,
+        fleetLabel: g.fleetLabel,
+      });
+    }
+  }
+  return { nodes, entries, multi: true, sources: list };
+}
 
 // The tree as rows, depth first: a node under its parent, its children in the order the engine gave (by rank).
 export function treeRows(nodes) {
@@ -34,7 +142,14 @@ export function treeRows(nodes) {
   const rows = [];
   const walk = (parent, depth) => {
     for (const n of kids.get(parent) ?? []) {
-      rows.push({ id: n.id, rank: n.rank, label: n.label, depth, count: n.count ?? 0, last: n.last ?? null });
+      const row = { id: n.id, rank: n.rank, label: n.label, depth, count: n.count ?? 0, last: n.last ?? null };
+      if (n.agentId !== undefined) row.agentId = n.agentId;
+      if (n.sourceKey !== undefined) row.sourceKey = n.sourceKey;
+      if (n.sd !== undefined) row.sd = n.sd;
+      if (n.spacedock !== undefined) row.spacedock = n.spacedock;
+      if (n.fleet !== undefined) row.fleet = n.fleet;
+      if (n.fleetLabel !== undefined) row.fleetLabel = n.fleetLabel;
+      rows.push(row);
       walk(n.id, depth + 1);
     }
   };
@@ -42,29 +157,82 @@ export function treeRows(nodes) {
   return rows;
 }
 
-// The lines of one agent's conversation; the Fleet Admiral row is every line.
+// In a multi-spacedock tree, a spacedock's children show only while that spacedock is expanded.
+export function visibleTreeRows(nodes, expanded) {
+  const rows = treeRows(nodes);
+  if (!rows.some((r) => r.rank === "spacedock")) return rows;
+  const open = expanded instanceof Set ? expanded : new Set();
+  const out = [];
+  let showKids = false;
+  for (const r of rows) {
+    if (r.depth === 0) { out.push(r); showKids = true; }
+    else if (r.rank === "spacedock") { out.push(r); showKids = open.has(r.id); }
+    else if (showKids) out.push(r);
+  }
+  return out;
+}
+
+// The lines of one agent's (or spacedock's) conversation; the Fleet Admiral row is every line in scope.
 export function conversation(log, id) {
   const entries = arr(log?.entries);
   if (id === OWNER) return entries;
+  const n = nodeOf(log, id);
+  if (n?.rank === "spacedock" && n.sourceKey) return entries.filter((e) => e.sourceKey === n.sourceKey);
+  if (n?.agentId && n.sourceKey) return entries.filter((e) => e.sourceKey === n.sourceKey && (e.from === n.agentId || e.to === n.agentId));
   return entries.filter((e) => e.from === id || e.to === id);
 }
 
-// Who a reply goes to: the selected agent, or on the Fleet Admiral row whoever last wrote to the owner
-// (the First Mate when nobody has).
+// Who a reply goes to: the selected agent, or on the Fleet Admiral / spacedock row whoever last wrote to
+// the owner in that scope (the First Mate when nobody has).
 export function replyTarget(log, selected) {
-  if (selected && selected !== OWNER) return selected;
-  const last = [...arr(log?.entries)].reverse().find((e) => e.to === OWNER && e.from !== OWNER);
-  return last?.from ?? FIRST_MATE;
+  return replyDestination(log, selected).to;
 }
 
-// Lines to the owner that the owner has not answered (no later line from the owner to that agent).
+// Both the recipient and the spacedock (with fleet + path) a reply must be sent to.
+export function replyDestination(log, selected, fallbackSd = null) {
+  const entries = arr(log?.entries);
+  const n = nodeOf(log, selected);
+  if (n?.agentId) return { to: n.agentId, sd: n.sd ?? fallbackSd };
+  if (n?.rank === "spacedock" && n.sourceKey) {
+    const last = [...entries].reverse().find((e) => e.sourceKey === n.sourceKey && e.to === OWNER && e.from !== OWNER);
+    return { to: last?.from ?? FIRST_MATE, sd: n.sd ?? fallbackSd };
+  }
+  if (selected && selected !== OWNER) return { to: selected, sd: n?.sd ?? fallbackSd };
+  const last = [...entries].reverse().find((e) => e.to === OWNER && e.from !== OWNER);
+  if (last) return { to: last.from, sd: last.sd ?? fallbackSd };
+  const lastAny = entries.at(-1);
+  return { to: FIRST_MATE, sd: lastAny?.sd ?? fallbackSd };
+}
+
+// Lines to the owner that the owner has not answered (no later line from the owner to that agent in the same spacedock).
 export function waitingOnOwner(log) {
   const entries = arr(log?.entries);
-  return entries.filter((e, i) => e.to === OWNER && e.from !== OWNER && !entries.slice(i + 1).some((x) => x.from === OWNER && x.to === e.from));
+  return entries.filter((e, i) => e.to === OWNER && e.from !== OWNER && !entries.slice(i + 1).some((x) => x.from === OWNER && x.to === e.from && sameSource(x, e)));
+}
+
+// The heading over the conversation column. Says "Everything in the fleet" ONLY when every fleet and every
+// spacedock is in scope without errors; otherwise names the exact fleet, spacedock, or agent being shown.
+export function conversationHeading({ log, selected, fleetSel = ALL_FLEETS, pickedSd = null, fleetChoices = [], partial = false } = {}) {
+  if (selected && selected !== OWNER) {
+    const n = nodeOf(log, selected);
+    if (n?.rank === "spacedock") return spacedockTitle(n.sd ?? n);
+    if (n?.agentId) return `${n.agentId} · ${spacedockTitle(n.sd ?? n)}`;
+    const scope = pickedSd ?? n?.sd ?? null;
+    return scope ? `${selected} · ${spacedockTitle(scope)}` : String(selected);
+  }
+  if (pickedSd) return spacedockTitle(pickedSd);
+  const sel = String(fleetSel || ALL_FLEETS);
+  if (sel !== ALL_FLEETS) {
+    const label = fleetLabelOf(sel, fleetChoices);
+    return partial ? `${label} (partial)` : `Everything in ${label}`;
+  }
+  return partial ? "Partial fleet log" : "Everything in the fleet";
 }
 
 // The fleetctl calls, as [positional, options]; a reply that is empty or has two lines is not sent (null).
 export const readCall = (sd) => [["shipslog", "--json"], { root: sd.path }];
+export const readAllCall = () => [["shipslog", "--json", "--all"], {}];
+export const isMissingAllFlag = (r) => Boolean(!r?.ok && /unknown option --all|Usage: fleetctl shipslog/i.test(String(r?.err ?? "")));
 export function sendCall(sd, to, text) {
   const t = String(text ?? "");
   if (!t.trim() || /[\r\n]/.test(t)) return null;
@@ -73,29 +241,186 @@ export function sendCall(sd, to, text) {
 
 // ------------------------------------------------------------ the screen
 
-const S = { sd: null, log: { nodes: [], entries: [] }, selected: OWNER, input: null, scroll: null, shown: null, loading: false, at: 0, failed: null, sending: false };
+const NO_ALL = new Set(); // fleets whose fleetctl predates `shipslog --all` (fall back to per-spacedock reads)
+const freshState = () => ({
+  sd: null,
+  pickedSd: null,
+  sdKey: null, // null = all spacedocks in the selected fleet(s)
+  sdMenu: false,
+  projects: [],
+  choices: [],
+  fleetSources: new Map(), // fleet -> [{ sd, log }]
+  fleetErrors: new Map(), // fleet -> error line from last read
+  loadedFleet: null,
+  errors: [],
+  partial: false,
+  log: { nodes: [], entries: [], multi: false, sources: [] },
+  selected: OWNER,
+  expanded: new Set(),
+  input: null,
+  scroll: null,
+  shown: null,
+  loading: false,
+  at: 0,
+  failed: null,
+  sending: false,
+});
+const S = freshState();
 const now = () => Date.now();
+const firstLine = (s) => String(s ?? "").split(/\r?\n/)[0].trim();
+const safeId = (s) => String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
 
-// The spacedock whose log is shown: the open project, else the first real one on this fleet.
-async function pickSpacedock() {
-  const slug = currentSlug();
-  const open = slug ? cachedSpacedock(slug) : null;
-  if (open?.path) return open;
-  const all = (await listProjects().catch(() => [])).filter((x) => !x.loose && x.path);
-  return all.find((x) => x.fleet === "local" || !x.fleet) ?? all[0] ?? null;
+// Tests: reset screen state and cached --all capability between runs.
+export function resetShipsLogState() {
+  NO_ALL.clear();
+  const prevInput = S.input;
+  const prevScroll = S.scroll;
+  Object.assign(S, freshState(), { input: prevInput, scroll: prevScroll });
+}
+export const shipslogState = () => S;
+
+function normalizeSd(raw, choices) {
+  const fleet = normFleet(raw?.fleet);
+  return {
+    ...raw,
+    name: String(raw?.name ?? raw?.spacedock ?? ""),
+    path: String(raw?.path ?? ""),
+    fleet,
+    fleetLabel: raw?.fleetLabel || fleetLabelOf(fleet, choices),
+    local: fleet === "local",
+    sourceKey: sourceKeyOf({ ...raw, fleet }),
+  };
+}
+
+async function readFleetLogs(fleet, fleetProjects, choices) {
+  const label = fleetLabelOf(fleet, choices);
+  if (!NO_ALL.has(fleet)) {
+    const [pos, opts] = readAllCall();
+    const r = await fleetctlFor(fleet, pos, opts).catch((e) => ({ ok: false, json: null, err: String(e?.message ?? e) }));
+    if (r?.ok && Array.isArray(r.json?.spacedocks)) {
+      const sources = r.json.spacedocks.map((item) => {
+        const hit = fleetProjects.find((p) => (item.path && samePath(p.path, item.path)) || p.name === item.spacedock);
+        const sd = hit ?? normalizeSd({ name: item.spacedock, path: item.path, fleet, fleetLabel: label, slug: `${fleet}:${item.spacedock}` }, choices);
+        return { sd, log: { nodes: arr(item.nodes), entries: arr(item.entries) } };
+      });
+      return { fleet, ok: true, sources, err: "" };
+    }
+    if (!isMissingAllFlag(r)) {
+      return { fleet, ok: false, sources: null, err: r?.err || "fleetctl shipslog did not answer" };
+    }
+    NO_ALL.add(fleet);
+  }
+  if (fleetProjects.length === 0) return { fleet, ok: true, sources: [], err: "" };
+  const results = await Promise.all(fleetProjects.map(async (sd) => {
+    const [pos, opts] = readCall(sd);
+    const r = await fleetctlFor(fleet, pos, opts).catch((e) => ({ ok: false, json: null, err: String(e?.message ?? e) }));
+    return { sd, r };
+  }));
+  const sources = [];
+  let failed = 0;
+  let firstErr = "";
+  for (const { sd, r } of results) {
+    if (r?.ok && r.json) sources.push({ sd, log: { nodes: arr(r.json.nodes), entries: arr(r.json.entries) } });
+    else { failed++; if (!firstErr) firstErr = r?.err || "fleetctl shipslog did not answer"; }
+  }
+  if (failed === results.length) return { fleet, ok: false, sources: null, err: firstErr || "fleetctl shipslog did not answer" };
+  return {
+    fleet,
+    ok: true,
+    sources,
+    err: failed ? `${failed} spacedock${failed === 1 ? "" : "s"} could not be read` : "",
+  };
+}
+
+function applyScope() {
+  const fleetSel = selectedFleet();
+  const choices = S.choices.length ? S.choices : fleetChoicesNow();
+  const wantedFleets = targetFleets(fleetSel, choices);
+  const wantSet = new Set(wantedFleets);
+  const inFleetProjects = S.projects.filter((p) => wantSet.has(p.fleet));
+  const inFleetSources = [];
+  const seenKeys = new Set();
+  for (const f of wantedFleets) {
+    for (const src of arr(S.fleetSources.get(f))) {
+      inFleetSources.push(src);
+      seenKeys.add(src.sd.sourceKey);
+    }
+  }
+  // Keep pickable spacedocks from the project list even if they have no entries yet.
+  for (const p of inFleetProjects) {
+    if (!seenKeys.has(p.sourceKey)) {
+      inFleetSources.push({ sd: p, log: { nodes: [{ id: OWNER, rank: "fleet-admiral", label: "Fleet Admiral", parent: null, count: 0 }], entries: [] } });
+      seenKeys.add(p.sourceKey);
+    }
+  }
+  if (S.sdKey && !seenKeys.has(S.sdKey)) S.sdKey = null;
+  let activeSources = inFleetSources;
+  if (S.sdKey) {
+    const hit = inFleetSources.find((s) => s.sd.sourceKey === S.sdKey);
+    activeSources = hit ? [hit] : [];
+    S.pickedSd = hit?.sd ?? null;
+  } else {
+    S.pickedSd = null;
+  }
+  S.log = mergeLogs(activeSources);
+  S.sd = S.pickedSd ?? activeSources[0]?.sd ?? inFleetProjects[0] ?? null;
+  const scopeErrors = [];
+  for (const c of choices) {
+    if (c.all || c.reachable) continue;
+    if (fleetSel === ALL_FLEETS || c.value === fleetSel) {
+      scopeErrors.push(`${c.label}: ${c.reason || "unreachable"}`);
+    }
+  }
+  for (const f of wantedFleets) {
+    const err = S.fleetErrors.get(f);
+    if (err) scopeErrors.push(`${fleetLabelOf(f, choices)}: ${err}`);
+  }
+  S.errors = scopeErrors;
+  const anyLoaded = wantedFleets.some((f) => S.fleetSources.has(f));
+  S.failed = scopeErrors.length > 0 && !anyLoaded ? scopeErrors.join("; ") : null;
+  const missingFleet = wantedFleets.some((f) => !S.fleetSources.has(f));
+  S.partial = !S.pickedSd && (scopeErrors.length > 0 || missingFleet);
+  if (S.selected !== OWNER && !S.log.nodes.some((n) => n.id === S.selected)) S.selected = OWNER;
+  const n = waitingOnOwner(S.log).length;
+  if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
 
 async function readLog() {
-  if (demo()) { S.sd = { name: "demo", path: "demo", fleet: "local" }; S.log = DEMO_LOG; S.failed = null; S.at = now(); return; }
-  const sd = await pickSpacedock();
-  S.sd = sd;
-  if (!sd) { S.log = { nodes: [], entries: [] }; S.failed = null; S.at = now(); return; }
-  const [positional, options] = readCall(sd);
-  const r = await fleetctlFor(sd.fleet, positional, options);
-  if (r?.ok && r.json) { S.log = { nodes: arr(r.json.nodes), entries: arr(r.json.entries) }; S.failed = null; }
-  else S.failed = r?.err || "fleetctl shipslog did not answer";
+  if (demo()) {
+    const sd = normalizeSd({ slug: "demo", name: "demo", path: "demo", fleet: "local", fleetLabel: "This fleet" }, []);
+    S.projects = [sd];
+    S.choices = [{ value: "local", label: "This fleet", local: true, reachable: true }, { value: ALL_FLEETS, label: "All fleets", all: true, reachable: true }];
+    S.fleetSources = new Map([["local", [{ sd, log: DEMO_LOG }]]]);
+    S.fleetErrors = new Map();
+    S.loadedFleet = selectedFleet();
+    applyScope();
+    S.at = now();
+    return;
+  }
+  const fleetSel = selectedFleet();
+  const [choices, rawProjects] = await Promise.all([
+    loadFleetChoices().catch(() => fleetChoicesNow()),
+    listProjects().catch(() => []),
+  ]);
+  const projects = arr(rawProjects)
+    .filter((x) => x && !x.loose && x.path && !x.missing)
+    .map((x) => normalizeSd(x, choices));
+  S.projects = projects;
+  S.choices = choices;
+  const wantedFleets = targetFleets(fleetSel, choices);
+  const answers = await Promise.all(
+    wantedFleets.map((fleet) => readFleetLogs(fleet, projects.filter((p) => p.fleet === fleet), choices)),
+  );
+  for (const a of answers) {
+    if (a.ok && a.sources) S.fleetSources.set(a.fleet, a.sources);
+    if (a.err) S.fleetErrors.set(a.fleet, firstLine(a.err));
+    else S.fleetErrors.delete(a.fleet);
+  }
+  S.loadedFleet = fleetSel;
+  applyScope();
   S.at = now();
 }
+
 // The count of lines waiting on the owner is shared (shared "mp.shipslogN") for the header.
 export async function loadShipsLog() {
   await readLog();
@@ -125,16 +450,16 @@ export function shipslogInput() {
 
 function sendReply(cx) {
   const text = S.input?.value().trim() ?? "";
-  const to = replyTarget(S.log, S.selected);
+  const { to, sd } = replyDestination(S.log, S.selected, S.sd);
   if (!text) return;
   if (demo()) { toast(`Sent to ${to}`, "Demo mode: nothing was sent.", "success"); S.input.set_value(""); return; }
-  const call = S.sd ? sendCall(S.sd, to, text) : null;
+  const call = sd ? sendCall(sd, to, text) : null;
   if (!call) { toast("Not sent", "A reply is one line and needs a spacedock.", "error"); return; }
   S.input.set_value("");
   S.sending = true;
   cx.notify();
   cx.spawn(async (cx) => {
-    const r = await fleetctlFor(S.sd.fleet, call[0], call[1]);
+    const r = await fleetctlFor(sd.fleet, call[0], call[1]);
     S.sending = false;
     if (r?.ok) toast(`Sent to ${to}`, String(r.out ?? "").replace(/^sent;\s*/, "") || "It is in the log.", "success");
     else { toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (!S.input.value().trim()) S.input.set_value(text); }
@@ -143,33 +468,103 @@ function sendReply(cx) {
   });
 }
 
-const RANK_COLOR = { "fleet-admiral": WARN, "first-mate": INFO, captain: INFO, commander: OK, fighter: OK, agent: null };
+const RANK_COLOR = { "fleet-admiral": WARN, spacedock: INFO, "first-mate": INFO, captain: INFO, commander: OK, fighter: OK, agent: null };
 const STATE_COLOR = { working: OK, done: OK, blocked: BAD, failed: BAD, "needs-decision": WARN, paused: WARN };
 const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", order: "orders" };
 
+function spacedockPicker(t) {
+  const fleetSel = selectedFleet();
+  const choices = S.choices.length ? S.choices : fleetChoicesNow();
+  const wantedFleets = new Set(targetFleets(fleetSel, choices));
+  const counts = new Map();
+  const lasts = new Map();
+  const byKey = new Map();
+  for (const f of wantedFleets) {
+    for (const src of arr(S.fleetSources.get(f))) {
+      byKey.set(src.sd.sourceKey, src.sd);
+      counts.set(src.sd.sourceKey, arr(src.log?.entries).length);
+      lasts.set(src.sd.sourceKey, arr(src.log?.entries).at(-1)?.ts ?? "");
+    }
+  }
+  for (const p of S.projects) {
+    if (wantedFleets.has(p.fleet) && !byKey.has(p.sourceKey)) {
+      byKey.set(p.sourceKey, p);
+      counts.set(p.sourceKey, 0);
+      lasts.set(p.sourceKey, "");
+    }
+  }
+  const docks = [...byKey.values()].sort((a, b) => {
+    const ca = counts.get(a.sourceKey) ?? 0;
+    const cb = counts.get(b.sourceKey) ?? 0;
+    if ((cb > 0) !== (ca > 0)) return cb > 0 ? 1 : -1;
+    const la = lasts.get(a.sourceKey) ?? "";
+    const lb = lasts.get(b.sourceKey) ?? "";
+    return lb.localeCompare(la) || a.name.localeCompare(b.name) || a.fleet.localeCompare(b.fleet);
+  });
+  const totalLines = [...counts.values()].reduce((a, b) => a + b, 0);
+  const pick = (key) => (_e, cx) => {
+    S.sdKey = key;
+    S.sdMenu = false;
+    S.selected = OWNER;
+    restoreFocus("sl-sd-menu");
+    applyScope();
+    cx.notify();
+  };
+  const item = (key, label, n, on, go) => h_flex().id(`mp-sl-sd-${safeId(key)}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
+    .text_size(T.text.sm).hover((s) => s.bg(t.hover)).on_click(go)
+    .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(label))
+    .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(n)))
+    .child(on ? iconEl("check", t.accent, 12) : div().w(12));
+  const currentLabel = S.pickedSd ? spacedockTitle(S.pickedSd) : `All spacedocks (${docks.length})`;
+  return Popover.new("mp-sl-sd-pop").anchor("top_left").open(S.sdMenu)
+    .on_open_change((o, cx) => { S.sdMenu = o; popFocus(o, "sl-sd-menu"); cx.notify(); })
+    .trigger(h_flex().id("mp-sl-sd-t").flex_none().h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
+      .bg(t.raised).border_1().border_color(S.sdMenu || S.pickedSd ? t.accent : t.border).text_size(T.text.sm)
+      .child(div().text_color(t.dim).child("Spacedock"))
+      .child(div().max_w(220).truncate().font_medium().text_color(t.foreground).child(currentLabel))
+      .child(iconEl("chevron-down", t.dim, 11)))
+    .content(v_flex().id("mp-sl-sd-l").w(300).max_h(320).overflow_y_scroll().py(T.sp.xs).mt(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md()
+      .child(item("all", "All spacedocks", totalLines, !S.sdKey, pick(null)))
+      .children(docks.map((d) => item(d.sourceKey, spacedockTitle(d), counts.get(d.sourceKey) ?? 0, S.sdKey === d.sourceKey, pick(d.sourceKey)))));
+}
+
 function treeColumn(t) {
-  const rows = treeRows(S.log.nodes);
+  const rows = visibleTreeRows(S.log.nodes, S.expanded);
   return v_flex().flex_none().w(260).h_full().min_h(0).border_r_1().border_color(t.border)
     .child(div().flex_none().px(16).pt(8).pb(6).text_size(T.text.xs).text_color(t.dim).child("Chain of command"))
     .child(scrollY("mp-sl-tree", v_flex().gap(2).px(8).pb(8).children(rows.map((r) => {
       const on = S.selected === r.id;
-      const live = r.id === OWNER || r.id === FIRST_MATE ? null : S.sd?.agents ? liveAgent(S.sd, r.id) : null;
-      return h_flex().id(`mp-sl-n-${r.id}`).h(T.h.rowTall).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
+      const isSd = r.rank === "spacedock";
+      const isOpen = isSd && S.expanded.has(r.id);
+      const agentName = r.agentId ?? r.id;
+      const live = r.id === OWNER || isSd || agentName === FIRST_MATE ? null : r.sd?.agents ? liveAgent(r.sd, agentName) : null;
+      const title = r.id === OWNER ? "Fleet Admiral (all)" : isSd ? r.spacedock : agentName;
+      return h_flex().id(`mp-sl-n-${safeId(r.id)}`).h(T.h.rowTall).pl(8 + r.depth * 14).pr(8).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
         .bg(on ? `${t.accent}26` : clear).hover((s) => s.bg(on ? `${t.accent}26` : t.hover))
-        .on_click((_e, cx) => { S.selected = r.id; cx.notify(); })
-        .child(r.id === OWNER || r.id === FIRST_MATE
+        .on_click((_e, cx) => {
+          if (isSd) {
+            if (S.selected === r.id) { if (isOpen) S.expanded.delete(r.id); else S.expanded.add(r.id); }
+            else { S.selected = r.id; S.expanded.add(r.id); }
+          } else {
+            S.selected = r.id;
+          }
+          cx.notify();
+        })
+        .child(r.id === OWNER || agentName === FIRST_MATE
           ? h_flex().flex_none().size(18).rounded_full().items_center().justify_center().bg(t.raised).child(iconEl(r.id === OWNER ? "compass" : "users", t.muted, 11))
-          : agentAvatar(t, r.id, live, 18))
+          : isSd
+            ? h_flex().flex_none().size(18).rounded_full().items_center().justify_center().bg(t.raised).child(iconEl(isOpen ? "chevron-down" : "chevron-right", t.muted, 11))
+            : agentAvatar(t, agentName, live, 18))
         .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(r.id === OWNER ? "Fleet Admiral (all)" : r.id))
+          .child(div().truncate().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : t.muted).child(title))
           .child(div().truncate().text_size(T.text.xs).text_color(RANK_COLOR[r.rank] ?? t.dim).child(r.label)))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(r.count)));
     }))));
 }
 
-function line(t, e, i) {
+function line(t, e, i, waitingSet, showSource) {
   const mine = e.from === OWNER;
-  const waiting = waitingOnOwner(S.log).some((w) => w.id === e.id);
+  const waiting = waitingSet.has(entryKey(e));
   return v_flex().id(`mp-sl-l-${i}`).px(16).py(6).gap(2).border_b_1().border_color(t.border)
     .child(h_flex().gap(6).items_center()
       .child(div().text_size(T.text.xs).font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "You" : e.from))
@@ -178,6 +573,7 @@ function line(t, e, i) {
       .when(e.kind === "order" && e.handled, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("acknowledged")))
       .when(waiting, (el) => el.child(div().text_size(T.text.xs).text_color(WARN).child("waiting for you")))
       .child(div().flex_1())
+      .when(Boolean(showSource && e.spacedock), (el) => el.child(div().flex_none().max_w(220).truncate().text_size(T.text.xs).text_color(t.dim).child(spacedockTitle(e.sd ?? e))))
       .child(relTime(t, `mp-sl-ts-${i}`, e.ts)))
     .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(e.text));
 }
@@ -186,20 +582,32 @@ function conversationColumn(t, cx) {
   // Newest first, so the newest line is at the top under the reply field (P1.SS2.SH1.T11: the brief's "newest
   // first"; before, the oldest line was at the top and each conversation opened scrolled to the bottom).
   const lines = conversation(S.log, S.selected).slice(-SHOW).reverse();
-  const to = replyTarget(S.log, S.selected);
+  const dest = replyDestination(S.log, S.selected, S.sd);
+  const to = dest.to;
+  const waitingSet = new Set(waitingOnOwner(S.log).map(entryKey));
+  const heading = conversationHeading({
+    log: S.log,
+    selected: S.selected,
+    fleetSel: selectedFleet(),
+    pickedSd: S.pickedSd,
+    fleetChoices: S.choices.length ? S.choices : fleetChoicesNow(),
+    partial: S.partial,
+  });
+  const showSource = S.log.multi && S.selected === OWNER;
+  const replyLabel = S.log.multi && dest.sd ? `→ ${to} · ${spacedockTitle(dest.sd)}` : `→ ${to}`;
   // A conversation opened, or a new line arrived: back to the top, where the newest line is.
-  const key = `${S.selected}:${lines.length}:${lines[0]?.id ?? ""}`;
+  const key = `${S.sdKey ?? "all"}:${S.selected}:${lines.length}:${lines[0]?.id ?? ""}`;
   if (S.scroll && lines.length && S.shown !== key) {
     S.shown = key;
     cx.timer.after(1, (cx) => { try { S.scroll.scroll_to_item(0); } catch {} cx.notify(); }); // not during render
   }
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .child(h_flex().flex_none().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
-      .child(div().text_size(T.text.sm).font_semibold().child(S.selected === OWNER ? "Everything in the fleet" : S.selected))
+      .child(div().truncate().text_size(T.text.sm).font_semibold().child(heading))
       .child(div().flex_1())
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}, newest first`)))
+      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${lines.length} line${lines.length === 1 ? "" : "s"}, newest first`)))
     .child(h_flex().flex_none().px(12).py(8).gap(6).items_center().border_b_1().border_color(t.border)
-      .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`→ ${to}`))
+      .child(div().flex_none().max_w(260).truncate().text_size(T.text.xs).text_color(t.dim).child(replyLabel))
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         // The center view focuses itself on mouse down; without this the click never gave the field focus and the
         // letters typed ran as the view's shortcuts (task P8.SS1.SH1.T36, seen in his window).
@@ -208,17 +616,36 @@ function conversationColumn(t, cx) {
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
     .child(scrollY("mp-sl-lines", v_flex().when(Boolean(S.scroll), (el) => el.track_scroll(S.scroll))
       .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
-      .children(lines.map((e, i) => line(t, e, i)))));
+      .children(lines.map((e, i) => line(t, e, i, waitingSet, showSource)))));
 }
 
 export function shipslogView(ws, t, cx) {
-  if (!S.loading && now() - S.at > 3000) refresh(cx);
-  if (!S.sd && S.at && !S.failed)
-    return card(t, "mp-sl").child(emptyLine(t, "mp-sl-none", "No spacedock to read a log from."));
+  const fleetSel = selectedFleet();
+  if (S.at && S.loadedFleet !== fleetSel) {
+    S.loadedFleet = fleetSel;
+    applyScope();
+    const choices = S.choices.length ? S.choices : fleetChoicesNow();
+    const needsFetch = targetFleets(fleetSel, choices).some((f) => !S.fleetSources.has(f));
+    if (needsFetch && !S.loading) refresh(cx);
+  } else if (!S.loading && now() - S.at > REFRESH_MS) {
+    refresh(cx);
+  }
+  const scopeBar = h_flex().id("mp-sl-scope").flex_none().px(16).py(8).gap(T.sp.lg).items_center().flex_wrap().border_b_1().border_color(t.border)
+    .child(fleetBar(t, cx, "mp-sl-fleet"))
+    .child(spacedockPicker(t));
+  const warnBar = S.errors.length > 0
+    ? h_flex().id("mp-sl-warn").flex_none().px(16).py(6).gap(8).items_center().border_b_1().border_color(t.border)
+      .child(iconEl("alert", WARN, 12))
+      .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(WARN).whitespace_normal().child(`Could not read every fleet: ${S.errors.join(" · ")}`))
+    : null;
+  if (!S.sd && S.at && !S.failed && !S.log.entries.length)
+    return card(t, "mp-sl").child(scopeBar).when(Boolean(warnBar), (el) => el.child(warnBar)).child(emptyLine(t, "mp-sl-none", "No spacedock to read a log from."));
   if (S.failed && !S.log.entries.length)
-    return card(t, "mp-sl").child(emptyLine(t, "mp-sl-fail", `The log could not be read: ${S.failed}`));
+    return card(t, "mp-sl").child(scopeBar).child(emptyLine(t, "mp-sl-fail", `The log could not be read: ${S.failed}`));
   if (!S.at) return card(t, "mp-sl").child(skeleton(t, 6));
   return card(t, "mp-sl").flex_1().min_h(0).overflow_hidden()
+    .child(scopeBar)
+    .when(Boolean(warnBar), (el) => el.child(warnBar))
     .child(h_flex().flex_1().min_h(0).items_start().child(treeColumn(t)).child(conversationColumn(t, cx)));
 }
 
