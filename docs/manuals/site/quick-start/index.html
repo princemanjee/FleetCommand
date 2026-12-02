@@ -133,26 +133,19 @@
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
 <ol>
 <li>
-<p>Install Herdr from <a href="https://herdr.dev">herdr.dev</a> and open it once.
-The installer puts <code>herdr-app.exe</code> in <code>%LOCALAPPDATA%\Programs\herdr-app\</code> and <code>hc.exe</code> in <code>%LOCALAPPDATA%\Programs\herdr-core\</code>.</p>
+<p>Open <strong>PowerShell</strong> (use <strong>Run as administrator</strong> if you also want the installer to switch on OpenSSH Server) as the user who will run the agents.</p>
 </li>
 <li>
-<p>Open <strong>PowerShell</strong> with <strong>Run as administrator</strong>, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.</p>
-</li>
-<li>
-<p>Run the setup script:</p>
-<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+<p>Run the Windows installer (<code>--dry-run</code> previews every step without changing anything; <code>scripts\new-machine.ps1</code> forwards to the same script):</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 </code></pre>
-<p>It installs Git, the GitHub command line and Node with <code>winget</code>.</p>
+<p>If security software blocks <code>irm | iex</code>, run the Command Prompt fallback instead:</p>
+<pre><code class="language-cmd">scripts\install.cmd
+</code></pre>
+<p>It installs Herdr's app (<code>%LOCALAPPDATA%\Programs\herdr-app\</code>) and core (<code>%LOCALAPPDATA%\Programs\herdr-core\</code>) via Herdr's official installers, installs missing base tools (<code>git</code>, <code>gh</code>, <code>node</code>) with <code>winget</code>, downloads the latest published release into <code>%LOCALAPPDATA%\Programs\fleetctl</code> (or installs Bun and builds a clone in <code>~\Code\FleetCommand</code> when no release is published yet; pass <code>-Download</code> or <code>-Clone</code> to choose explicitly), and installs the agent programs (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>). Everything already installed is skipped.</p>
 </li>
 <li>
-<p>When the script asks, sign in to GitHub in the browser.</p>
-</li>
-<li>
-<p>The script downloads the newest release, checks it, installs <code>fleetctl.exe</code> in <code>%LOCALAPPDATA%\Programs\fleetctl</code>, and prints the <code>fleetctl</code> version. (With <code>-Clone</code> instead, it puts FleetCommand in <code>~\Code\FleetCommand</code> and builds it with Bun, which it also installs.)</p>
-</li>
-<li>
-<p>Open a new PowerShell window, so it finds <code>fleetctl</code> on your path. Run <code>claude</code> once and sign in.</p>
+<p>The installer never signs in or stores keys. Open a new PowerShell window so it finds <code>fleetctl</code> on your path, and follow the printed sign-in checklist (<code>gh</code>, <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>).</p>
 </li>
 </ol>
 <p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code>%LOCALAPPDATA%\FleetCommand</code>.</p>

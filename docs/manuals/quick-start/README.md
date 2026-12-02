@@ -82,19 +82,21 @@ FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application 
 
 ### On Windows (PC)
 
-1. Install Herdr from [herdr.dev](https://herdr.dev) and open it once.
-   The installer puts `herdr-app.exe` in `%LOCALAPPDATA%\Programs\herdr-app\` and `hc.exe` in `%LOCALAPPDATA%\Programs\herdr-core\`.
-2. Open **PowerShell** with **Run as administrator**, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.
-3. Run the setup script:
+1. Open **PowerShell** (use **Run as administrator** if you also want the installer to switch on OpenSSH Server) as the user who will run the agents.
+2. Run the Windows installer (`--dry-run` previews every step without changing anything; `scripts\new-machine.ps1` forwards to the same script):
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
    ```
 
-   It installs Git, the GitHub command line and Node with `winget`.
-4. When the script asks, sign in to GitHub in the browser.
-5. The script downloads the newest release, checks it, installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl`, and prints the `fleetctl` version. (With `-Clone` instead, it puts FleetCommand in `~\Code\FleetCommand` and builds it with Bun, which it also installs.)
-6. Open a new PowerShell window, so it finds `fleetctl` on your path. Run `claude` once and sign in.
+   If security software blocks `irm | iex`, run the Command Prompt fallback instead:
+
+   ```cmd
+   scripts\install.cmd
+   ```
+
+   It installs Herdr's app (`%LOCALAPPDATA%\Programs\herdr-app\`) and core (`%LOCALAPPDATA%\Programs\herdr-core\`) via Herdr's official installers, installs missing base tools (`git`, `gh`, `node`) with `winget`, downloads the latest published release into `%LOCALAPPDATA%\Programs\fleetctl` (or installs Bun and builds a clone in `~\Code\FleetCommand` when no release is published yet; pass `-Download` or `-Clone` to choose explicitly), and installs the agent programs (`claude`, `codex`, `opencode`, `agy`). Everything already installed is skipped.
+3. The installer never signs in or stores keys. Open a new PowerShell window so it finds `fleetctl` on your path, and follow the printed sign-in checklist (`gh`, `claude`, `codex`, `opencode`, `agy`).
 
 FleetCommand keeps its own files (its **fleet home**) in `%LOCALAPPDATA%\FleetCommand`.
 
