@@ -232,4 +232,67 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
       ["answer", "P3.SS1.SH1.T4.D1"],
     ]);
   });
+
+  // The supervisor's third sighting, on the Mac: answering the PC Task P10.SS1.SH1.T30 showed
+  // `not a folder: W:\\Code\\Github\\FleetCommand`. The Mac's own FleetCommand made the shared group, so the PC
+  // Task's hold and answer ran on the Mac with the PC's path. It now goes `--fleet pc`.
+  test("on the Mac: a PC Task (ready for you or blocked) is held and answered with --fleet pc", async () => {
+    const PC_W = "W:\\Code\\Github\\FleetCommand";
+    const onMac = [
+      {
+        fleet: "local",
+        name: "FleetCommand",
+        slug: "fleetcommand",
+        path: MAC_PATH,
+        tasks: [task("P2.SS1.SH1.T17", "A Mac task", "blocked")],
+      },
+      {
+        fleet: "pc",
+        name: "FleetCommand",
+        slug: "pc/fleetcommand",
+        path: PC_W,
+        tasks: [
+          task("P10.SS1.SH1.T30", "Fix bug B25", "review"),
+          task("P10.SS1.SH1.T31", "A blocked PC task", "blocked"),
+        ],
+      },
+    ];
+    // On the Mac a PC path does not exist: run here, it fails as it did on the owner's screen.
+    setExecHandler(async (_c, args = []) => {
+      calls.push([...args]);
+      const a = args[0] === "--fleet" ? args.slice(2) : args;
+      if (args[0] !== "--fleet" && a.includes(PC_W))
+        return { code: 1, stdout: "", stderr: `not a folder: ${PC_W}` };
+      if (a[0] === "hold")
+        return { code: 0, stdout: `held ${a[1]}.D1: recorded\n`, stderr: "" };
+      return { code: 0, stdout: "answered\n", stderr: "" };
+    });
+    const gs = mod.build(onMac);
+    expect(gs).toHaveLength(1);
+    expect(gs[0].fleet).toBe("local");
+    const review = mod.planDecision(
+      gs[0],
+      gs[0].review.find((x: Mod) => x.x.id === "P10.SS1.SH1.T30"),
+      null,
+    );
+    const blocked = mod.planDecision(
+      gs[0],
+      gs[0].plan.find((x: Mod) => x.x.id === "P10.SS1.SH1.T31"),
+      null,
+    );
+    expect([review.fleet, review.path]).toEqual(["pc", PC_W]);
+    expect([blocked.fleet, blocked.path]).toEqual(["pc", PC_W]);
+    expect(
+      await mod.saveDecision(review, review.options[0].text, ""),
+    ).toBeNull();
+    expect(await mod.saveDecision(blocked, "", "Unblock it")).toBeNull();
+    const done = recorded();
+    expect(done.map((c) => c.slice(0, 4))).toEqual([
+      ["--fleet", "pc", "hold", "P10.SS1.SH1.T30"],
+      ["--fleet", "pc", "answer", "P10.SS1.SH1.T30.D1"],
+      ["--fleet", "pc", "hold", "P10.SS1.SH1.T31"],
+      ["--fleet", "pc", "answer", "P10.SS1.SH1.T31.D1"],
+    ]);
+    for (const c of done) expect(c).toContain(PC_W);
+  });
 });
