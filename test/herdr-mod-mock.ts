@@ -317,16 +317,51 @@ export function resetSharedStore(): void {
   sharedStore.clear();
 }
 
-const chain = (): object =>
-  new Proxy(function chainStub() {}, {
+// Opt-in element recording (P9.SS2.SH3.T3): while on, every element the mod builds keeps the
+// calls made on it, in order, as `[name, args]` under `__ops`, `when(cond, fn)` applies `fn` when
+// `cond` holds, and `child(x)` keeps `x`, so a test can read the tree a render produced.
+// Off (the default), elements are the plain do-nothing stand-ins every other test uses.
+let recording = false;
+export function setRecordElements(on: boolean): void {
+  recording = on;
+}
+export type RecordedOp = [string, unknown[]];
+export interface RecordedElement {
+  __ops: RecordedOp[];
+}
+const recordedChain = (): object => {
+  const ops: RecordedOp[] = [];
+  const self: object = new Proxy(function recordedStub() {}, {
     get: (_t, prop) => {
+      if (prop === "__ops") return ops;
       if (prop === Symbol.toPrimitive) return () => "";
       if (prop === "then") return undefined;
-      return () => chain();
+      const name = String(prop);
+      return (...args: unknown[]) => {
+        ops.push([name, args]);
+        if (name === "when" && args[0] && typeof args[1] === "function")
+          return (args[1] as (e: object) => object)(self) ?? self;
+        return self;
+      };
     },
-    apply: () => chain(),
-    construct: () => chain(),
+    apply: () => self,
+    construct: () => self,
   });
+  return self;
+};
+
+const chain = (): object =>
+  recording
+    ? recordedChain()
+    : new Proxy(function chainStub() {}, {
+        get: (_t, prop) => {
+          if (prop === Symbol.toPrimitive) return () => "";
+          if (prop === "then") return undefined;
+          return () => chain();
+        },
+        apply: () => chain(),
+        construct: () => chain(),
+      });
 
 mock.module("gpui-kit", () => ({
   View: class {},
