@@ -406,7 +406,7 @@ The previous `fleetctl.exe`. Windows lets you rename a running program but not o
 
 ### How do I let the Mac reach my PC?
 
-Run `scripts/new-machine.ps1` as administrator. It installs and starts the OpenSSH server (`sshd`) and prints the `hc machine add` line to run on the Mac. If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own folder. Put the Mac's public key there.
+Run `scripts/install.ps1` (or `scripts/new-machine.ps1`, which forwards to it) as administrator. It installs and starts the OpenSSH server (`sshd`). If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own folder. Put the Mac's public key there.
 
 ### ssh to the Mac fails with exit code 255. What now?
 
