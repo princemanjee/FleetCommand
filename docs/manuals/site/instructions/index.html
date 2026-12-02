@@ -468,7 +468,7 @@ orders = [
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-3"><a href="#on-a-mac-3">On a Mac</a></h3>
 <ul>
-<li><strong>Secret store:</strong> macOS Keychain (service <code>fleetctl</code>). Never store raw tokens in <code>~/.zshrc</code> or repo files.</li>
+<li><strong>Secret store:</strong> FleetCommand's own keychain file, <code>~/Library/Application Support/FleetCommand/secrets.keychain-db</code> (service <code>fleetctl</code>), which works from FleetView and over SSH. Never store raw tokens in <code>~/.zshrc</code> or repo files.</li>
 <li><strong>Repos folder:</strong> <code>~/Documents/GitHub/</code> (fleet home at <code>~/Documents/GitHub/FleetCommand/.fleet/home</code>).</li>
 <li><strong>Pre-commit check:</strong> Run <code>bun run check:secrets</code> and <code>bun run check</code> in <code>zsh</code>.</li>
 </ul>
