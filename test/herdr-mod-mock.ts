@@ -236,10 +236,18 @@ export function setExecHandler(
   const g = globalThis as {
     __fvReads?: { cache: Map<string, unknown> };
     __fvStoreReset?: () => void;
-    __fvSlots2?: { same?: Map<string, unknown> };
+    __fvSlots2?: {
+      same?: Map<string, unknown>;
+      held?: Map<unknown, number>;
+      queue?: unknown[];
+    };
   };
   g.__fvReads?.cache.clear();
   g.__fvSlots2?.same?.clear();
+  // The old program's calls never finish; their slots would stay held (a file on a 2031 clock holds
+  // them until 2031) and every later call would wait for ever (B25 round: fleet-view-t159 on the PC).
+  g.__fvSlots2?.held?.clear();
+  if (g.__fvSlots2?.queue) g.__fvSlots2.queue.length = 0;
   g.__fvStoreReset?.();
 }
 
@@ -317,6 +325,10 @@ export function resetWindowState(): void {
 
 export function resetSharedStore(): void {
   sharedStore.clear();
+  // A new app session too: the fleet choice made in this session (bug B27, lib.js sessionFleet) is forgotten.
+  const fs = (globalThis as { __fvFleetSession?: { chosen: string | null } })
+    .__fvFleetSession;
+  if (fs) fs.chosen = null;
 }
 
 // Opt-in element recording (P9.SS2.SH3.T3): while on, every element the mod builds keeps the
