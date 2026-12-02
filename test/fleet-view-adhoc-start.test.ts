@@ -143,6 +143,81 @@ describe("an agent started with no Task gets one in the Ad hoc Ship, then dispat
     expect(disp[disp.indexOf("dispatch") + 1]).toBe("P2.SS1.SH1.T1");
   });
 
+  // P9.SS2.SH3.T7: once the dispatched Task's Berth is in use, the plan view shows its agent as
+  // "Commander"; a restart of the agent must still find its open Ad hoc Task and not add a second one.
+  it("start, dispatch, restart while its Berth is in use: one Ad hoc Task", async () => {
+    const lib = await load("lib.js");
+    const agent = { name: "ann", prompt: "Review every change for bugs." };
+    expect(lib.startAgent(project(), agent)).toBe(true);
+    await settle();
+    expect(calls.filter((a) => a.includes("add")).length).toBe(1);
+    const id = "P2.SS1.SH1.T1";
+    // The next snapshot, built the way FleetView builds it from the plan and the Berths.
+    const plan = [
+      { id: "P2", level: "epic", title: "Ad hoc", status: "doing" },
+      {
+        id: "P2.SS1",
+        level: "feature",
+        parent: "P2",
+        title: "Ad hoc",
+        status: "doing",
+      },
+      {
+        id: "P2.SS1.SH1",
+        level: "sprint",
+        parent: "P2.SS1",
+        title: "Ad hoc",
+        status: "doing",
+      },
+      {
+        id,
+        level: "task",
+        parent: "P2.SS1.SH1",
+        title: agent.prompt,
+        desc: agent.prompt,
+        status: "doing",
+        assignee: "ann",
+      },
+    ];
+    const tasks = lib.buildPlanView(plan, {
+      berths: [
+        { task: id, state: "in-use", branch: `fleet/cmd/${id}`, path: "berth" },
+      ],
+    }).tasks;
+    expect(tasks.find((t: { id: string }) => t.id === id)?.agent).toBe(
+      "Commander",
+    );
+    calls.length = 0;
+    expect(lib.startAgent({ ...project(), tasks }, agent)).toBe(true);
+    await settle();
+    expect(calls.filter((a) => a.includes("add"))).toEqual([]);
+    const disp = calls.find((a) => a.includes("dispatch")) ?? [];
+    expect(disp[disp.indexOf("dispatch") + 1]).toBe(id);
+  });
+
+  it("a finished Ad hoc Task is not reused: a restart with a message adds a new one", async () => {
+    const lib = await load("lib.js");
+    const tasks = lib.buildPlanView(
+      [
+        {
+          id: "P2.SS1.SH1.T1",
+          level: "task",
+          title: "Old",
+          status: "done",
+          assignee: "ann",
+        },
+      ],
+      {
+        berths: [
+          { task: "P2.SS1.SH1.T1", state: "in-use", branch: "b", path: "p" },
+        ],
+      },
+    ).tasks;
+    lib.startAgent({ ...project(), tasks }, { name: "ann" }, "Something new");
+    await settle();
+    expect(calls.filter((a) => a.includes("add")).length).toBe(1);
+  });
+
   it("when the Task cannot be added, nothing is dispatched or opened", async () => {
     const lib = await load("lib.js");
     addAnswer = { code: 1, stdout: "", stderr: "no plan" };
