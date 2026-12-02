@@ -79,9 +79,9 @@ describe("demo spacedock Plan and Board tabs (bug B15)", () => {
     expect(s.board.counts.doneTargets).toBe(
       tasks.filter((x: { status: string }) => x.status === "done").length,
     );
-    expect(
-      s.board.planets.map((x: { title: string }) => x.title),
-    ).toContain("Deploy telecom v2.4");
+    expect(s.board.planets.map((x: { title: string }) => x.title)).toContain(
+      "Deploy telecom v2.4",
+    );
     await new Promise((r) => setTimeout(r, 20));
     expect(ran).toEqual([]);
   });
