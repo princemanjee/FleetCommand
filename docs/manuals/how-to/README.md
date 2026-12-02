@@ -222,7 +222,7 @@ Every class below is defined in `src/adapters.ts`:
 | `claude-code` | `claude` | `haiku` | No | None | Supports StarFleet Command routing and MCP; auto-answers folder-trust prompts. |
 | `codex` | `codex` | `gpt-5.1-codex-mini` | No (refused) | None | Supports StarFleet Command routing and MCP. Never runs on oMLX. |
 | `antigravity` | `agy` | `gemini-3.8-flash-medium` | No | 5 live | Starts with `--dangerously-skip-permissions` and `-i <brief>`. |
-| `opencode` | `opencode` | `opencode/big-pickle` | Yes | 5 live | Runs `opencode run --standalone --auto <brief>` to completion. Needs OpenCode 2.x. |
+| `opencode` | `opencode` | `opencode/big-pickle` | Yes | 5 live | Runs `opencode run --auto <brief>` to completion (with `--standalone` on OpenCode 2.x). OpenCode 1.19 or 2.x. |
 | `perplexity` | `claude --chrome` | `haiku` | No | 5 live | Drives signed-in `perplexity.ai` in Chrome via Claude in Chrome. No API key. |
 | `gemini` | `gemini` | `gemini-2.5-flash` | No | 5 live | Set aside: Gemini CLI 0.56 blocks individual Google sign-in. |
 
@@ -273,7 +273,15 @@ The adapter passes `--dangerously-skip-permissions`, answers the folder-trust me
 
 ### OpenCode (`opencode`) and oMLX via OpenCode
 
-OpenCode runs as `opencode run --standalone --auto <brief>`. It works through the brief and exits when finished. OpenCode 2.x is required, and at most 5 OpenCode workers may run at once.
+OpenCode runs as `opencode run --auto <brief>`, with `--standalone` added when the installed OpenCode offers it (2.x does; 1.19, the npm release on Windows, does not and would end at once if given it). It works through the brief and exits when finished. At most 5 OpenCode workers may run at once.
+
+On a local model (OmniRoute's `omniroute/<model>`, or `--local`) the worker runs as the OpenCode agent `fleet_local`, which has the rea tools off: their definitions alone are larger than a local model's context window. For OmniRoute the key comes from the secret store, never from a file or the command line; put it there once:
+
+```sh
+fleetctl secret set OMNIROUTE_API_KEY -
+fleetctl dispatch P1.SS1.SH1.T1 --class opencode --model omniroute/local-coder
+fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://10.0.0.214:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
+```
 
 #### Hosted or default OpenCode worker
 
@@ -1104,7 +1112,7 @@ fleetctl waste show <id>
 | Leftovers | Old FleetCommand files outside the repos folder | [8. Move the Fleet Home](#8-move-the-fleet-home) |
 | Local route (`--local`) | Direct OpenAI-compatible local model route | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
 | oMLX | Local OpenAI-compatible model server on loopback | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode), [9. Read Status and Spend](#9-read-status-and-spend) |
-| OpenCode (`opencode`) | Ship Class using `opencode run --standalone --auto` | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
+| OpenCode (`opencode`) | Ship Class using `opencode run --auto` (and `--standalone` on 2.x) | [3. Dispatch a Worker with Each Ship Class](#opencode-opencode-and-omlx-via-opencode) |
 | Orchestrator | Top orchestrator above all First Mates | [4. Steer with the Inbox](#4-steer-with-the-inbox) |
 | Perplexity (`perplexity`) | Ship Class driving `perplexity.ai` via Claude in Chrome | [3. Dispatch a Worker with Each Ship Class](#perplexity-in-chrome-perplexity) |
 | Provider routes | oMLX via OpenCode, Antigravity login, Perplexity in Chrome | [3. Dispatch a Worker with Each Ship Class](#the-owners-provider-routes) |

@@ -79,7 +79,84 @@ export function opencodeRouteConfig(
         models: { [model]: { name: model } },
       },
     },
+    agent: LOCAL_AGENT_CONFIG,
   });
+}
+
+/**
+ * The OpenCode agent a worker on a local model runs as (bug B23): the limits of the owner's
+ * own `local` agent in their OpenCode settings, defined in this launch's settings so it is the
+ * same on every machine. The rea tools are off: their definitions alone are larger than the
+ * local model's context window, so the model could not answer at all.
+ */
+export const LOCAL_AGENT_ID = "fleet_local";
+export const LOCAL_AGENT_CONFIG = {
+  [LOCAL_AGENT_ID]: {
+    description:
+      "A FleetCommand worker on a local model. The rea tools are off: their definitions alone are larger than the local model's context window.",
+    mode: "primary",
+    tools: { "rea_*": false },
+  },
+};
+
+/** The OpenCode arguments that run a launch as the local agent. */
+export const LOCAL_AGENT_ARGS: readonly string[] = ["--agent", LOCAL_AGENT_ID];
+
+/**
+ * The secret that holds OmniRoute's key. It is also the environment variable the owner's
+ * OpenCode settings read it from (`{env:OMNIROUTE_API_KEY}`), so the value goes there only.
+ */
+export const OMNIROUTE_KEY_SECRET = "OMNIROUTE_API_KEY";
+
+/**
+ * The providers of the owner's OpenCode settings that serve a local model, and the secret
+ * that holds each one's key (bug B23: `--model omniroute/local-coder`).
+ */
+export const LOCAL_MODEL_PROVIDERS: Readonly<Record<string, string>> = {
+  omniroute: OMNIROUTE_KEY_SECRET,
+};
+
+/** The local-model provider a model is named under (`omniroute/<model>`), or null for any other. */
+export function localModelProvider(model: string | undefined): string | null {
+  const provider = model?.split("/")[0];
+  return provider !== undefined &&
+    model !== provider &&
+    Object.hasOwn(LOCAL_MODEL_PROVIDERS, provider)
+    ? provider
+    : null;
+}
+
+/**
+ * How OpenCode is started on a local model of the owner's own settings (`omniroute/<model>`):
+ * as the local agent, with the provider's key read from the secret store into the environment
+ * variable those settings read. Throws a LocalRouteError naming the secret when it is missing.
+ */
+export async function opencodeLocalModel(
+  model: string,
+  secrets: SecretOptions = {},
+): Promise<{ extraArgs: string[]; env: Record<string, string> }> {
+  const provider = localModelProvider(model);
+  if (provider === null)
+    throw new LocalRouteError(`${model} is not a local model`);
+  const secret = LOCAL_MODEL_PROVIDERS[provider] as string;
+  let key: string;
+  try {
+    key = (await readSecret(secret, secrets)).trim();
+  } catch (e) {
+    throw new LocalRouteError(
+      `the ${provider} key cannot be read from the secret store (${(e as Error).message}); put it there with: fleetctl secret set ${secret} -`,
+    );
+  }
+  return {
+    extraArgs: [...LOCAL_AGENT_ARGS],
+    env: {
+      [secret]: key,
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        $schema: "https://opencode.ai/config.json",
+        agent: LOCAL_AGENT_CONFIG,
+      }),
+    },
+  };
 }
 
 /** The classes that can take a local route, and how each is pointed at the server. */
@@ -99,7 +176,7 @@ export const LOCAL_ROUTES: Readonly<Record<string, LocalRouteLaunch>> = {
   }),
   opencode: (o) => ({
     model: `${LOCAL_PROVIDER_ID}/${o.model}`,
-    extraArgs: [],
+    extraArgs: [...LOCAL_AGENT_ARGS],
     env: {
       OPENCODE_CONFIG_CONTENT: opencodeRouteConfig(
         o.baseUrl,
