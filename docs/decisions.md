@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the twenty-three decisions (D1 to D23) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`) and say how an answer was read or what it changed.
+This file records the twenty-four decisions (D1 to D24) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -175,3 +175,10 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Answered: 2026-12-01.
 - The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
 - Plan's reading: The dev gates, the zero-token check and the stand-in harness leave the product source for a dev folder with its own entry. From a source checkout `fleetctl dev ...` works as before; a compiled binary contains no gate code and says that dev commands need a source checkout.
+
+## D24. How the macOS release download is signed
+
+- Choice: Ad hoc signature (free), with Gatekeeper instructions in the docs.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "Ad hoc signature (free), plus Gatekeeper instructions in the docs" (his answer to decision 5 of the d33728a review fixes).
+- Plan's reading: No Apple Developer ID and no notarization. The release keeps the ad hoc signature `bun build --compile` gives it. The README and the Installation Guide say how to run a browser-downloaded `fleetctl` (Open Anyway, or `xattr -d com.apple.quarantine`); the download scripts fetch with `gh release download`, which sets no quarantine mark. `fleetctl doctor` on a release install no longer tells the user to run `bun run upgrade`, which needs a source checkout.
