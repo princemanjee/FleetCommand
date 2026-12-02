@@ -56,7 +56,7 @@ export const TASK_BRANCH_PREFIX = "fleet/cmd/";
 export interface MergeOptions extends PlanOptions {
   /** The owner's explicit word to merge without the guards; recorded in the ledger. */
   skipCheck?: string;
-  /** Per-step time limit in milliseconds for the repository check; defaults to 15 minutes. */
+  /** Per-step time limit in milliseconds for the repository check; defaults to 30 minutes. */
   checkTimeoutMs?: number;
 }
 
