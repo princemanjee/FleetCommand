@@ -582,8 +582,13 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
   const p = { platform: plat(o), home: o.home };
   // A portable path (`~/REA`) names the same spacedock on every machine.
   const dir = fromPortable(start, p);
-  if (!existsSync(dir) || !statSync(dir).isDirectory())
-    throw new PlanError(`not a folder: ${start}`);
+  const kind = folderKind(dir);
+  if (kind !== "folder")
+    throw new PlanError(
+      kind === "missing"
+        ? `not a folder: ${start}`
+        : deniedMessage(start, kind, p.platform),
+    );
   const top =
     topLevelQuick(dir) ??
     (() => {
@@ -596,14 +601,7 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
     })();
   if (top === "") {
     const denied = folderDenied(dir);
-    if (denied)
-      throw new PlanError(
-        `cannot read ${start}: this program is not allowed into the folder (${denied})${
-          p.platform === "darwin"
-            ? "; macOS keeps Documents, Desktop and Downloads from an app until it is allowed: System Settings > Privacy & Security > Files and Folders, turn on the folder for the app that runs fleetctl (Herdr for FleetView)"
-            : ""
-        }`,
-      );
+    if (denied) throw new PlanError(deniedMessage(start, denied, p.platform));
     throw new PlanError(`not inside a git repository: ${start}`);
   }
   return normalizePath(top, p);
@@ -614,6 +612,34 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
  * On a Mac an app not allowed into Documents sees the folder but none of its files, so the repository
  * looked like no repository at all (task P1.SS2.SH1.T14: every Mac spacedock on FleetView's Tasks page).
  */
+/**
+ * Bug B28: what `dir` is to this process: a "folder", "missing" (absent or not a folder), or the error code
+ * (EPERM, EACCES) when it may not even look the path up. macOS privacy refuses the look-up itself for a GUI
+ * app not allowed into Documents, so `existsSync` said false and FleetView on the Mac read
+ * `not a folder: /Users/macstudio/Documents/GitHub/wipEout` for a repository that is there.
+ */
+export function folderKind(dir: string): "folder" | "missing" | string {
+  try {
+    return statSync(dir).isDirectory() ? "folder" : "missing";
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException)?.code;
+    return code === "EPERM" || code === "EACCES" ? code : "missing";
+  }
+}
+
+/** The line for a folder this program may not read, with where to allow it on a Mac. */
+export function deniedMessage(
+  start: string,
+  code: string,
+  platform: Platform,
+): string {
+  return `cannot read ${start}: this program is not allowed into the folder (${code})${
+    platform === "darwin"
+      ? "; macOS keeps Documents, Desktop and Downloads from an app until it is allowed: System Settings > Privacy & Security > Files and Folders, turn on the folder for the app that runs fleetctl (Herdr for FleetView)"
+      : ""
+  }`;
+}
+
 export function folderDenied(dir: string): string | null {
   try {
     readdirSync(dir);
