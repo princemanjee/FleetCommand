@@ -1,0 +1,97 @@
+# The six FleetCommand Linux containers (containers/linux/README.md). Run on the Mac only, never
+# on the PC: `bun run linux:containers` builds and starts them and sets the two paths below.
+#   FC_REPO_GIT     the Mac repository's git folder, mounted read-only and cloned at first start
+#   FC_LINUX_STATE  the folder holding authorized_keys and each container's SSH host key
+# Each container's SSH is published on the Mac at the port shown (ssh -p <port> fleet@10.0.0.214).
+name: fc-linux
+services:
+  ubuntu:
+    build:
+      context: .
+      dockerfile: ubuntu.Dockerfile
+    platform: linux/arm64
+    image: fleetcommand/linux-ubuntu
+    container_name: fc-ubuntu
+    hostname: fc-ubuntu
+    ports:
+      - "2221:22"
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu:/run/fleet/host-key:ro
+    restart: unless-stopped
+  debian:
+    build:
+      context: .
+      dockerfile: debian.Dockerfile
+    platform: linux/arm64
+    image: fleetcommand/linux-debian
+    container_name: fc-debian
+    hostname: fc-debian
+    ports:
+      - "2222:22"
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/debian:/run/fleet/host-key:ro
+    restart: unless-stopped
+  fedora:
+    build:
+      context: .
+      dockerfile: fedora.Dockerfile
+    platform: linux/arm64
+    image: fleetcommand/linux-fedora
+    container_name: fc-fedora
+    hostname: fc-fedora
+    ports:
+      - "2223:22"
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/fedora:/run/fleet/host-key:ro
+    restart: unless-stopped
+  rocky:
+    build:
+      context: .
+      dockerfile: rocky.Dockerfile
+    platform: linux/arm64
+    image: fleetcommand/linux-rocky
+    container_name: fc-rocky
+    hostname: fc-rocky
+    ports:
+      - "2224:22"
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/rocky:/run/fleet/host-key:ro
+    restart: unless-stopped
+  arch:
+    build:
+      context: .
+      dockerfile: arch.Dockerfile
+    platform: linux/amd64
+    image: fleetcommand/linux-arch
+    container_name: fc-arch
+    hostname: fc-arch
+    ports:
+      - "2225:22"
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/arch:/run/fleet/host-key:ro
+    restart: unless-stopped
+  ubuntu-x64:
+    build:
+      context: .
+      dockerfile: ubuntu.Dockerfile
+    platform: linux/amd64
+    image: fleetcommand/linux-ubuntu-x64
+    container_name: fc-ubuntu-x64
+    hostname: fc-ubuntu-x64
+    ports:
+      - "2226:22"
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu-x64:/run/fleet/host-key:ro
+    restart: unless-stopped
