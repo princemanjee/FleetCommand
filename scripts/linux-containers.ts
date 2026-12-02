@@ -10,17 +10,19 @@
 //   bun run linux:containers -- --no-join    build and check, but do not join them to the fleet
 //
 // Each passing container then joins this Mac's fleet as a Sector (Issue 08): its SSH host key (kept
-// under .fleet/linux/) goes into ~/.ssh/known_hosts, `hc machine add fleet@127.0.0.1:<port> --name
+// in the fleet home's linux/) goes into ~/.ssh/known_hosts, `hc machine add fleet@127.0.0.1:<port> --name
 // fc-<name>` adds it to this Mac's herdr-core, and `fleetctl sector ls --json` must show it
 // connected. Running it again adds nothing twice.
 //
 // Docker work runs on the Mac only (the owner's rule: Docker on the PC caused the 2026-11-29
 // kernel handle leak), so the script refuses to run anywhere but macOS. Nothing secret goes into
 // a container: only public keys (the Mac's ~/.ssh/authorized_keys and ~/.ssh/*.pub) and an SSH
-// host key made here and kept under .fleet/linux/ so it survives rebuilds.
+// host key made here and kept in the fleet home's linux/ folder so it survives rebuilds and the
+// removal of the checkout it was run from.
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -29,6 +31,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { getFleetHome } from "../src/fleet-home.ts";
 
 export type Container = {
   name: string;
@@ -107,7 +110,18 @@ export type Deps = {
   out: (line: string) => void;
   /** Wait between SSH tries while a container is still cloning. */
   sleep: (ms: number) => void;
+  /**
+   * Where the state that is not committed lives (authorized_keys and each container's SSH host
+   * key): the fleet home's `linux/` folder, which outlives any checkout. The containers mount it,
+   * so it must not sit in an agent's isolated copy, which is removed at clean-up.
+   */
+  state: string;
 };
+
+/** The state folder in a fleet home. */
+export function linuxStateDir(fleetHome: string): string {
+  return join(fleetHome, "linux");
+}
 
 /** The public keys a container accepts: the Mac's authorized_keys and its own *.pub, deduplicated. */
 export function collectPublicKeys(home: string): string[] {
@@ -209,7 +223,10 @@ export function runLinuxContainers(o: Options, d: Deps): number {
     : CONTAINERS;
   const names = chosen.map((c) => c.name);
   const composeFile = join(d.repo, "containers", "linux", "compose.yaml");
-  const state = join(d.repo, ".fleet", "linux");
+  const state = d.state;
+  // State an earlier version kept in the checkout (.fleet/linux/): its host keys are taken over
+  // once, so a container keeps the host key ~/.ssh/known_hosts already trusts.
+  const oldState = join(d.repo, ".fleet", "linux");
 
   if (!o.checkOnly) {
     const gitDir = d.run(
@@ -241,6 +258,19 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       const dir = join(state, "host-keys", c.name);
       const key = join(dir, "ssh_host_ed25519_key");
       if (existsSync(key)) continue;
+      const oldDir = join(oldState, "host-keys", c.name);
+      if (
+        oldState !== state &&
+        existsSync(join(oldDir, "ssh_host_ed25519_key"))
+      ) {
+        d.out(`host key: take over ${oldDir}`);
+        if (o.dryRun) continue;
+        mkdirSync(dir, { recursive: true });
+        for (const f of ["ssh_host_ed25519_key", "ssh_host_ed25519_key.pub"])
+          if (existsSync(join(oldDir, f)))
+            copyFileSync(join(oldDir, f), join(dir, f));
+        continue;
+      }
       d.out(`host key: make ${key}`);
       if (o.dryRun) continue;
       mkdirSync(dir, { recursive: true });
@@ -337,7 +367,7 @@ export function knownHostName(c: Container): string {
 }
 
 /**
- * Put a container's SSH host key (the one kept under .fleet/linux/host-keys/) in ~/.ssh/known_hosts,
+ * Put a container's SSH host key (kept in the state folder's host-keys/) in ~/.ssh/known_hosts,
  * so herdr-core's ssh, which asks nothing, trusts it. A stale entry for the same port (a host key
  * from an older build) is replaced; nothing else in the file is touched. Returns a problem or null.
  */
@@ -508,6 +538,7 @@ if (import.meta.main) {
     platform: process.platform,
     repo: resolve(dirname(import.meta.dir)),
     home: homedir(),
+    state: linuxStateDir(getFleetHome()),
     out: (l) => console.log(l),
     sleep: (ms) => Bun.sleepSync(ms),
     run: (cmd, args, opts) => {
