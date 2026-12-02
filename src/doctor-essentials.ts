@@ -12,6 +12,11 @@ import { getFleetHome } from "./fleet-home.ts";
 import { coreStatus, coreStatusLine } from "./hc-cli.ts";
 import { findHerdrApp } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import {
+  isReleaseInstall,
+  releaseBinFolder,
+  releaseUpgradeCommand,
+} from "./release-install.ts";
 import { getVersion } from "./version.ts";
 import { runningWatcher, watcherPaths } from "./watcher.ts";
 
@@ -58,6 +63,11 @@ export interface EssentialsProbe {
   version: (program: string) => string | undefined;
   /** The running watcher, or undefined. */
   watcher: () => { pid: number; started: string } | undefined;
+  /**
+   * Where a release install keeps fleetctl and how to install the latest release again, or
+   * undefined when this is not a release install (no source checkout for `bun run upgrade`, D24).
+   */
+  release?: () => { bin: string; upgrade: string } | undefined;
 }
 
 export interface EssentialLine {
@@ -122,6 +132,13 @@ export function machineProbe(
       return r.stdout.trim().split("\n")[0]?.trim() || undefined;
     },
     watcher: () => runningWatcher(watcherPaths(getFleetHome())),
+    release: () =>
+      isReleaseInstall({ platform, home, env })
+        ? {
+            bin: releaseBinFolder({ platform, home, env }),
+            upgrade: releaseUpgradeCommand(platform),
+          }
+        : undefined,
   };
 }
 
@@ -170,12 +187,17 @@ export async function checkEssentials(
       ok: true,
       line: `fleetctl: ok, ${fleetctl} ${v ?? "(version unknown)"}`,
     });
-  } else
+  } else {
+    const release = probe.release?.();
     lines.push({
       name: "fleetctl",
       ok: false,
-      line: `fleetctl: not on PATH (this one is ${getVersion()}); run bun run upgrade in the FleetCommand checkout`,
+      line:
+        release === undefined
+          ? `fleetctl: not on PATH (this one is ${getVersion()}); run bun run upgrade in the FleetCommand checkout`
+          : `fleetctl: not on PATH (this one is ${getVersion()}); add ${release.bin} to your PATH, or run ${release.upgrade} again`,
     });
+  }
 
   // git below the minimum cannot build berth worktrees, so a missing or too-old git fails the run.
   const git = probe.version("git");

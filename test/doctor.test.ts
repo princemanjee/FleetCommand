@@ -487,6 +487,26 @@ describe("doctor essentials", () => {
     expect(r.out.join("\n")).toContain("fleetctl: not on PATH");
   }, 30000);
 
+  test("a release install not on PATH is told its folder and the download script, not bun run upgrade", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo],
+      probe({
+        which: (x) => (x === "claude" ? "/bin/claude" : undefined),
+        release: () => ({
+          bin: "/u/.local/bin",
+          upgrade: "zsh new-machine.sh --download",
+        }),
+      }).probe,
+    );
+    const text = r.out.join("\n");
+    expect(text).toContain(
+      "add /u/.local/bin to your PATH, or run zsh new-machine.sh --download again",
+    );
+    expect(text).not.toContain("bun run upgrade");
+  }, 30000);
+
   test("no agent program is started: only fleetctl and git are run", async () => {
     const repo = sampleRepo();
     commission(repo);

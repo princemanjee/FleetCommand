@@ -19,6 +19,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { releaseUpgradeCommand } from "./release-install.ts";
 
 /** The common name of the local signing certificate. */
 export const SIGNING_IDENTITY = "FleetCommand Local Signing";
@@ -283,12 +284,19 @@ export function signFleetctl(
   }
 }
 
-/** The doctor line for an ad-hoc signed fleetctl; null when its signature is stable. */
+/**
+ * The doctor line for an ad-hoc signed fleetctl; null when its signature is stable. On a release
+ * install (`release`) there is no checkout for `bun run upgrade`, so the line says what to do
+ * there instead (D24).
+ */
 export function adhocLine(
   program: string,
   sig: CodeSignature | undefined,
   keychain: string = signingKeychain(),
+  release = false,
 ): string | null {
   if (sig === undefined || !sig.adhoc) return null;
+  if (release)
+    return `fleetctl ${program} is ad-hoc signed (Identifier=${sig.identifier ?? "?"}), as every release download is, so the keychain may ask for your password after each upgrade: answer Always Allow at the Mac. To upgrade, run ${releaseUpgradeCommand("darwin")} again. To stop the prompts for good, install from a clone instead (zsh new-machine.sh --clone), which signs fleetctl on this Mac as ${FLEETCTL_IDENTIFIER}`;
   return `fleetctl ${program} is ad-hoc signed (Identifier=${sig.identifier ?? "?"}), so the keychain asks for your password after every upgrade; run bun run upgrade on this Mac (Terminal or SSH) to sign it as ${FLEETCTL_IDENTIFIER}; if signing says the signing keychain is locked, run: ${unlockCommand(keychain)}`;
 }
