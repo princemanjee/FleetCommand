@@ -274,20 +274,22 @@ export function setupScript(input: SetupInput): string {
     "}",
     "",
     "# 5. Each repository: read all of it, write only the Berths, the git folder and the ledger.",
+    "$Repos = @(",
+    ...input.repos.map(
+      (r, i) =>
+        `  ${psQuote(winPath(r))}${i === input.repos.length - 1 ? "" : ","}`,
+    ),
+    ")",
+    "foreach ($Repo in $Repos) {",
+    "  Invoke-Icacls $Repo /grant ($Account + ':(OI)(CI)RX')",
+    "  Invoke-Icacls $Repo /deny ($Account + ':(OI)(CI)(W,D,DC)')",
+    "  foreach ($d in @('.git', '.fleet\\spacedock', '.fleet\\ledger')) {",
+    "    $p = Join-Path $Repo $d",
+    "    if ($d -ne '.git') { New-Item -ItemType Directory -Force -Path $p | Out-Null }",
+    "    if (Test-Path -LiteralPath $p) { Invoke-Icacls $p /grant ($Account + ':(OI)(CI)M') }",
+    "  }",
+    "}",
   ];
-  for (const repo of input.repos) {
-    const r = winPath(repo);
-    lines.push(
-      `$Repo = ${psQuote(r)}`,
-      "Invoke-Icacls $Repo /grant ($Account + ':(OI)(CI)RX')",
-      "Invoke-Icacls $Repo /deny ($Account + ':(OI)(CI)(W,D,DC)')",
-      "foreach ($d in @('.git', '.fleet\\spacedock', '.fleet\\ledger')) {",
-      "  $p = Join-Path $Repo $d",
-      "  if ($d -ne '.git') { New-Item -ItemType Directory -Force -Path $p | Out-Null }",
-      "  if (Test-Path -LiteralPath $p) { Invoke-Icacls $p /grant ($Account + ':(OI)(CI)M') }",
-      "}",
-    );
-  }
   // Only the owner's own folders need it: Program Files and the system are readable already.
   const programs = input.programs.filter((p) => inside(p, input.home));
   lines.push(
