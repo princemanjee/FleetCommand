@@ -288,6 +288,43 @@ describe("bun run linux:containers", () => {
     expect(readFileSync(knownHosts, "utf8").trim().split("\n")).toHaveLength(6);
   });
 
+  test("a rebuilt container whose Sector shows unreachable is forgotten and added again", () => {
+    const { deps, calls, lines, sectors } = fakeDeps();
+    sectors.push({
+      name: "fc-ubuntu",
+      state: "unreachable",
+      target: "ssh://fleet@127.0.0.1:2221",
+    });
+    const run = deps.run;
+    deps.run = (cmd, args, opts) => {
+      if (cmd === "hc" && args[1] === "rm") {
+        calls.push({ cmd, args });
+        sectors.splice(
+          sectors.findIndex((m) => m.name === args[2]),
+          1,
+        );
+        return { code: 0, stdout: "{}" };
+      }
+      return run(cmd, args, opts);
+    };
+    expect(runLinuxContainers(parseArgs(["--only", "ubuntu"]), deps)).toBe(0);
+    expect(
+      calls
+        .filter((c) => c.cmd === "hc" && c.args[1] !== "ls")
+        .map((c) => c.args.slice(0, 3).join(" ")),
+    ).toEqual(["machine rm fc-ubuntu", "machine add fleet@127.0.0.1:2221"]);
+    expect(sectors).toEqual([
+      {
+        name: "fc-ubuntu",
+        state: "connected",
+        target: "ssh://fleet@127.0.0.1:2221",
+      },
+    ]);
+    expect(lines.join("\n")).toContain(
+      "rejoin: hc machine rm fc-ubuntu (it shows unreachable)",
+    );
+  });
+
   test("a stale host key for a container's port is replaced, other known hosts are kept", () => {
     const { deps, calls, knownHosts } = fakeDeps();
     writeFileSync(

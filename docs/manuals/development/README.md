@@ -415,7 +415,7 @@ flowchart LR
 - `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
 - `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
 - `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
-- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
+- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac, checks each over SSH and joins each to the Mac's fleet as a Sector (`fc-ubuntu` and so on, shown by `fleetctl sector ls`). It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
 
 ## 14. What never to commit
 
@@ -438,7 +438,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
-- The Linux containers run here and only here: `bun run linux:containers` rebuilds them and checks each over SSH (`containers/linux/README.md`). Never run Docker on the PC.
+- The Linux containers run here and only here: `bun run linux:containers` rebuilds them, checks each over SSH and joins each to this Mac's fleet as a Sector (`containers/linux/README.md`). Never run Docker on the PC.
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
 
 ## 16. On Windows (PC)
