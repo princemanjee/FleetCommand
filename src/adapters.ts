@@ -408,11 +408,16 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       },
     ],
     messageFlag: "-i",
+    // agy 1.5.22 not signed in (bug B24, read from a core terminal on the Mac): "You are
+    // currently not signed in." with "Signing in..." while it tries a silent sign-in, then a
+    // "Select login method" menu. Only the menu is a login screen; choosing a method starts the
+    // owner's sign-in, so no key is ever sent to it.
     loginPrompts: [
       "please sign in",
       "please log in",
       "agy auth login",
       "not logged in",
+      "select login method",
     ],
     requireProgram: true,
     maxLive: 5,
@@ -676,6 +681,12 @@ export const PROMPT_SETTLE_MS = 400;
 /** How long a `runsToEnd` program must run without ending before it counts as launched, in ms. */
 export const RUN_SETTLE_MS = 3000;
 
+/**
+ * How long the core may report blocked/auth before the launch counts as not signed in, in ms:
+ * agy shows that status while it tries a silent sign-in that may still succeed (bug B24).
+ */
+export const AUTH_SETTLE_MS = 10_000;
+
 /** How many times a prompt's selection is moved and checked before the launch gives up. */
 const SELECT_ATTEMPTS = 8;
 
@@ -687,6 +698,25 @@ export function isSelected(screen: string, choice: string): boolean {
     if (/^\s*[❯›▶▸>]/.test(line)) return true;
   }
   return false;
+}
+
+/**
+ * Names the prompt a starting agent is stuck on, for a blocked launch: the core's status
+ * message and the screen's first lines of text (bug B24: "still blocked" said neither).
+ */
+export function promptNamed(t: Terminal, screen: string): string {
+  const said = t.status?.msg ? `it says "${t.status.msg}"` : "";
+  const lines = screen
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => /[a-z]{2}/i.test(l))
+    .slice(0, 3)
+    .join(" / ");
+  const shows =
+    lines === ""
+      ? ""
+      : `its screen shows "${lines.length > 200 ? `${lines.slice(0, 199)}…` : lines}"`;
+  return [said, shows].filter((x) => x !== "").join("; ") || "no prompt text";
 }
 
 const defaultSleep = (ms: number) =>
@@ -847,6 +877,8 @@ export async function launchAgent(
   const asked = new Set<string>();
   let terminal: Terminal | undefined;
   let state: AgentState = "starting";
+  let shown = "";
+  let authSince: number | undefined;
   const started = now();
   try {
     for (;;) {
@@ -876,11 +908,23 @@ export async function launchAgent(
             : `${cls.name} reported an error before it was ready${terminal.status?.msg ? `: ${terminal.status.msg}` : ""}`,
         );
       // Not idle yet: a trust prompt may be what it is waiting on.
-      const screen = (await ops.read(address)).text.toLowerCase();
-      if (cls.loginPrompts?.some((l) => screen.includes(l)))
+      shown = (await ops.read(address)).text;
+      const screen = shown.toLowerCase();
+      // The core's own blocked/auth status counts as a login screen too once it has held for
+      // AUTH_SETTLE_MS (bug B24: agy 1.5.22's sign-in menu matched no login words and the
+      // launch timed out instead). It also shows while agy tries a silent sign-in, so not at once.
+      if (
+        terminal.status?.state === "blocked" &&
+        terminal.status.kind === "auth"
+      )
+        authSince ??= now();
+      else authSince = undefined;
+      const auth =
+        authSince !== undefined && now() - authSince >= AUTH_SETTLE_MS;
+      if (auth || cls.loginPrompts?.some((l) => screen.includes(l)))
         throw new AdapterError(
           "blocked",
-          `${cls.name} is not signed in (its screen asks for a login); sign in with ${cls.program} and launch again (no other class was tried)`,
+          `${cls.name} is not signed in (${promptNamed(terminal, shown)}); run ${cls.program} in a terminal on this machine, sign in, and launch again (no other class was tried)`,
         );
       for (const p of cls.trustPrompts) {
         if (asked.has(p.text) || !screen.includes(p.text.toLowerCase()))
@@ -908,7 +952,7 @@ export async function launchAgent(
       if (now() >= deadline)
         throw new AdapterError(
           "not_ready",
-          `${cls.name} was still ${state} after ${opts.readyTimeoutMs ?? 60_000} ms`,
+          `${cls.name} was still ${state} after ${opts.readyTimeoutMs ?? 60_000} ms${state === "blocked" ? ` (${promptNamed(terminal, shown)})` : ""}`,
         );
       await sleep(pollMs);
     }

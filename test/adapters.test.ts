@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   AdapterError,
+  AUTH_SETTLE_MS,
   agentState,
   buildArgv,
   CLASS_LABEL,
@@ -887,6 +888,129 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       },
     );
     expect(r.message).toEqual({ started: true });
+  });
+
+  // Bug B24: what agy 1.5.22 drew in a FleetCommand terminal on the Mac, read through the core.
+  const MAC_SIGN_IN = [
+    " Welcome to the Antigravity CLI. You are currently not signed in.",
+    "",
+    " Select login method:",
+    " > 1. Google OAuth",
+    "   2. Use a Google Cloud project",
+    "",
+    "   ↑/↓ Navigate · enter Select",
+  ].join("\n");
+  const authBlocked = term({
+    labels: { [CLASS_LABEL]: "antigravity" },
+    status: {
+      app: "antigravity",
+      kind: "auth",
+      msg: "Sign in required",
+      state: "blocked",
+    },
+  });
+
+  test("agy's sign-in menu on the Mac is a blocked launch at once, naming the step, with no key sent (bug B24)", async () => {
+    let t = 0;
+    const { client, calls } = scripted([authBlocked], [MAC_SIGN_IN]);
+    const e = await launchAgent(
+      client,
+      agy(),
+      { message: "the brief", readyTimeoutMs: 1000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 600;
+          return t;
+        },
+        ...present,
+      },
+    ).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(AdapterError);
+    expect((e as AdapterError).kind).toBe("blocked");
+    expect((e as AdapterError).message).toMatch(/not signed in/);
+    expect((e as AdapterError).message).toMatch(/Select login method/);
+    expect((e as AdapterError).message).toMatch(/run agy/);
+    expect(calls.some((c) => c.method === "terminal.keys")).toBe(false);
+    expect(calls.map((c) => c.method)).toContain("terminal.kill");
+  });
+
+  test("a core status of blocked/auth is a blocked launch whatever the screen says (bug B24)", async () => {
+    let t = 0;
+    const { client } = scripted([authBlocked], ["Something we never saw"]);
+    const e = await launchAgent(
+      client,
+      agy(),
+      { message: "the brief", readyTimeoutMs: 60_000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 1000;
+          return t;
+        },
+        ...present,
+      },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("blocked");
+    expect((e as AdapterError).message).toMatch(/Sign in required/);
+    expect(t).toBeGreaterThanOrEqual(AUTH_SETTLE_MS);
+  });
+
+  test("agy's silent sign-in (blocked/auth, Signing in...) that succeeds is a launch, not a block (bug B24)", async () => {
+    let t = 0;
+    const signing =
+      " Welcome to the Antigravity CLI. You are currently not signed in.\n ⡿  Signing in...";
+    const { client } = scripted(
+      [
+        authBlocked,
+        authBlocked,
+        authBlocked,
+        term({ status: { state: "working" } }),
+      ],
+      [signing],
+    );
+    const r = await launchAgent(
+      client,
+      agy(),
+      { message: "the brief" },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 1000;
+          return t;
+        },
+        ...present,
+      },
+    );
+    expect(r.message).toEqual({ started: true });
+  });
+
+  test("a prompt it cannot answer is named when the launch gives up (bug B24)", async () => {
+    let t = 0;
+    const asked = term({
+      labels: { [CLASS_LABEL]: "antigravity" },
+      status: { state: "blocked", kind: "question", msg: "Pick a theme" },
+    });
+    const { client } = scripted(
+      [asked],
+      ["\n Pick a colour theme:\n > 1. Dark\n   2. Light\n"],
+    );
+    const e = await launchAgent(
+      client,
+      agy(),
+      { message: "the brief", readyTimeoutMs: 1000 },
+      {
+        sleep: async () => {},
+        now: () => {
+          t += 600;
+          return t;
+        },
+        ...present,
+      },
+    ).catch((x: unknown) => x);
+    expect((e as AdapterError).kind).toBe("not_ready");
+    expect((e as AdapterError).message).toMatch(/Pick a theme/);
+    expect((e as AdapterError).message).toMatch(/Pick a colour theme/);
   });
 
   test("a class that is sent its brief still waits for idle", async () => {
