@@ -131,7 +131,10 @@ export function parseProbe(stdout: string): Record<string, string> {
 }
 
 /** What a passing probe must show for a container: its own architecture, git, Bun and a clone. */
-export function probeProblems(c: Container, p: Record<string, string>): string[] {
+export function probeProblems(
+  c: Container,
+  p: Record<string, string>,
+): string[] {
   const want = c.platform === "linux/amd64" ? "x86_64" : "aarch64";
   const out: string[] = [];
   if (p.arch !== want) out.push(`arch ${p.arch || "?"} (expected ${want})`);
@@ -281,7 +284,9 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       );
     else {
       failed++;
-      d.out(`${name} FAIL  ${c.distro}, port ${c.port}: ${problems.join("; ")}`);
+      d.out(
+        `${name} FAIL  ${c.distro}, port ${c.port}: ${problems.join("; ")}`,
+      );
     }
   }
   if (o.dryRun) d.out("dry run: nothing was changed");
@@ -311,7 +316,9 @@ if (import.meta.main) {
     run: (cmd, args, opts) => {
       const r = spawnSync(cmd, args, {
         env: { ...process.env, ...(opts?.env ?? {}) },
-        stdio: opts?.quiet ? ["ignore", "pipe", "pipe"] : ["ignore", "pipe", "inherit"],
+        stdio: opts?.quiet
+          ? ["ignore", "pipe", "pipe"]
+          : ["ignore", "pipe", "inherit"],
         encoding: "utf8",
       });
       if (!opts?.quiet && r.stdout) process.stdout.write(r.stdout);

@@ -63,7 +63,8 @@ Line endings are LF everywhere (`.gitattributes`).
 | `mods/fleet-view/` | The FleetView mod for herdr-app: one `.js` file per screen or part, `main.js`, `mod.json`, `keys.json`, icons and fonts. |
 | `layouts/` | `fleet-view.json`, the window layout that places the mod's parts. |
 | `themes/` | The window themes. |
-| `scripts/` | Release, upgrade, generators, the test runner and the Linux smoke run. |
+| `scripts/` | Release, upgrade, generators, the test runner, the Linux smoke run and the Linux containers command. |
+| `containers/linux/` | The Linux container definitions, built and run on the Mac only. |
 | `docs/` | Decisions, the supervisor contract, feature notes, and these manuals under `docs/manuals/`. |
 | `docs/adr/` | Architecture decision records. |
 | `skills/` | Agent skills shipped with FleetCommand. |
@@ -407,6 +408,7 @@ flowchart LR
 - `bun run pages:publish` builds the Pages site here (the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
 - `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
 - `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
+- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
 
 ## 14. What never to commit
 
@@ -429,6 +431,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
+- The Linux containers run here and only here: `bun run linux:containers` rebuilds them and checks each over SSH (`containers/linux/README.md`). Never run Docker on the PC.
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
 
 ## 16. On Windows (PC)
@@ -492,6 +495,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `core.hooksPath`: [Set up](#1-set-up)
 - `install ui`: [Release and upgrade](#13-release-and-upgrade)
 - `installStubs`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
+- `linux:containers`: [Release and upgrade](#13-release-and-upgrade), [On a Mac](#15-on-a-mac)
 - merge guard: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - Mac notes: [On a Mac](#15-on-a-mac)
 - never lose work: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)

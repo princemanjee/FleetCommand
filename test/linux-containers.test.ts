@@ -1,10 +1,17 @@
 // `bun run linux:containers` (Issue 07, .scratch/install-and-linux): the container definitions and
 // the script, driven with a stand-in runner. No Docker, no SSH and no network: the real build is
 // `bun run linux:containers` on the Mac.
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  rmSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import {
+  type Container,
   CONTAINERS,
   collectPublicKeys,
   type Deps,
@@ -14,7 +21,17 @@ import {
   type RunResult,
   runLinuxContainers,
 } from "../scripts/linux-containers.ts";
-import { scratchDir } from "../src/scratch.ts";
+import { scratchDir as makeScratch } from "../src/scratch.ts";
+
+const made: string[] = [];
+const scratchDir = (prefix: string) => {
+  const d = makeScratch(prefix);
+  made.push(d);
+  return d;
+};
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
 
 const repo = resolve(import.meta.dir, "..");
 const defs = join(repo, "containers", "linux");
@@ -63,18 +80,13 @@ describe("the container definitions", () => {
       "arch",
       "ubuntu-x64",
     ]);
-    for (const c of CONTAINERS) {
-      const block = compose.split(`\n  ${c.name}:\n`)[1]?.split("\n  ")[0];
-      expect(compose).toContain(`\n  ${c.name}:\n`);
+    for (const c of CONTAINERS)
       expect(compose).toMatch(
         new RegExp(
-          `  ${c.name}:\\n[\\s\\S]*?platform: ${c.platform}[\\s\\S]*?"${c.port}:22"`,
+          `\\n  ${c.name}:\\n[\\s\\S]*?platform: ${c.platform}[\\s\\S]*?"${c.port}:22"`,
         ),
       );
-      expect(block).toBeDefined();
-    }
-    expect(compose.toLowerCase()).not.toContain("alpine");
-    for (const f of readdirSync(defs))
+    for (const f of readdirSync(defs).filter((n) => n !== "README.md"))
       expect(readFileSync(join(defs, f), "utf8").toLowerCase()).not.toContain(
         "alpine",
       );
@@ -92,7 +104,9 @@ describe("the container definitions", () => {
 
   test("every Dockerfile installs sshd and git, pins Bun to the repository's version and uses the shared start-up", () => {
     const bunVersion = Bun.version;
-    for (const f of readdirSync(defs).filter((n) => n.endsWith(".Dockerfile"))) {
+    for (const f of readdirSync(defs).filter((n) =>
+      n.endsWith(".Dockerfile"),
+    )) {
       const text = readFileSync(join(defs, f), "utf8");
       expect(text).toMatch(/openssh/);
       expect(text).toMatch(/\bgit\b/);
@@ -122,10 +136,14 @@ describe("the container definitions", () => {
 
 describe("bun run linux:containers", () => {
   test("reads its options and refuses an unknown one", () => {
-    expect(parseArgs([])).toEqual({ dryRun: false, checkOnly: false, only: [] });
-    expect(parseArgs(["--dry-run", "--only", "arch", "--only", "rocky"])).toEqual(
-      { dryRun: true, checkOnly: false, only: ["arch", "rocky"] },
-    );
+    expect(parseArgs([])).toEqual({
+      dryRun: false,
+      checkOnly: false,
+      only: [],
+    });
+    expect(
+      parseArgs(["--dry-run", "--only", "arch", "--only", "rocky"]),
+    ).toEqual({ dryRun: true, checkOnly: false, only: ["arch", "rocky"] });
     expect(() => parseArgs(["--only", "alpine"])).toThrow("--only takes");
     expect(() => parseArgs(["--pc"])).toThrow("unknown option --pc");
   });
@@ -204,7 +222,8 @@ describe("bun run linux:containers", () => {
 
 describe("the SSH probe", () => {
   test("passes the right architecture, git, Bun and a clone; names each gap", () => {
-    const [ubuntu, , , , arch] = CONTAINERS;
+    const ubuntu = CONTAINERS[0] as Container;
+    const arch = CONTAINERS[4] as Container;
     expect(probeProblems(ubuntu, parseProbe(GOOD_ARM))).toEqual([]);
     expect(probeProblems(arch, parseProbe(GOOD_X64))).toEqual([]);
     expect(probeProblems(arch, parseProbe(GOOD_ARM))).toEqual([
@@ -224,7 +243,10 @@ describe("the SSH probe", () => {
       join(home, ".ssh", "authorized_keys"),
       "# comment\nssh-ed25519 PC pc\nssh-ed25519 AAAA mac\n",
     );
-    writeFileSync(join(home, ".ssh", "id_ed25519.pub"), "ssh-ed25519 AAAA mac\n");
+    writeFileSync(
+      join(home, ".ssh", "id_ed25519.pub"),
+      "ssh-ed25519 AAAA mac\n",
+    );
     writeFileSync(join(home, ".ssh", "id_ed25519"), "PRIVATE");
     expect(collectPublicKeys(home)).toEqual([
       "ssh-ed25519 PC pc",
