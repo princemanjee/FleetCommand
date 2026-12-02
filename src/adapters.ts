@@ -9,6 +9,12 @@
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
 import { existsSync, readFileSync } from "node:fs";
+import {
+  type BerthBoundary,
+  SANDBOX_LABEL,
+  sandboxedArgv,
+  sandboxedClassArgs,
+} from "./berth-sandbox.ts";
 import { HcError, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -612,6 +618,11 @@ export interface LaunchOptions {
   readyTimeoutMs?: number;
   /** How often to look at the terminal. Default 500 ms. */
   pollMs?: number;
+  /**
+   * Start the harness inside the Berth sandbox with this boundary (task P9.SS2.SH3.T1;
+   * src/berth-sandbox.ts). Unset: no boundary, as before.
+   */
+  sandbox?: BerthBoundary;
 }
 
 export interface LaunchDeps {
@@ -732,7 +743,12 @@ export async function launchAgent(
         `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
       );
   }
-  const argv = buildArgv(cls, opts);
+  if (opts.sandbox !== undefined) {
+    const own = sandboxedClassArgs(cls.name);
+    if (own.length > 0)
+      opts = { ...opts, extraArgs: [...own, ...(opts.extraArgs ?? [])] };
+  }
+  let argv = buildArgv(cls, opts);
   // A brief in the argument list cannot pass through a Windows batch file (an npm shim).
   if (
     (deps.platform ?? process.platform) === "win32" &&
@@ -744,6 +760,13 @@ export async function launchAgent(
       found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
     if (real !== null) argv.splice(0, 1, ...real);
   }
+  // The Berth sandbox wraps the program last, so it bounds whatever the shim ran.
+  if (opts.sandbox !== undefined)
+    argv = sandboxedArgv(
+      argv,
+      opts.sandbox,
+      (deps.platform ?? process.platform) as Platform,
+    );
   const caEnv = deps.caEnv ?? caLaunchEnv();
   const run = await ops.run(argv, {
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
@@ -754,7 +777,11 @@ export async function launchAgent(
     Object.keys(caEnv).length === 0
       ? {}
       : { env: { ...caEnv, ...cls.env, ...opts.env } }),
-    labels: { ...opts.labels, [CLASS_LABEL]: cls.name },
+    labels: {
+      ...opts.labels,
+      [CLASS_LABEL]: cls.name,
+      ...(opts.sandbox === undefined ? {} : { [SANDBOX_LABEL]: "on" }),
+    },
     ...(opts.parent === undefined
       ? { no_parent: true }
       : { parent: opts.parent }),

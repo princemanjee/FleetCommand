@@ -484,6 +484,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "screen write-tree",
       "screen activity",
       "topology",
+      // The isolated-copy sandbox setting in Settings (task P9.SS2.SH3.T1): read and set by hand.
+      "sandbox",
     ]);
     const unknown: string[] = [];
     for (const f of readdirSync(modDir).filter((x) => x.endsWith(".js"))) {
