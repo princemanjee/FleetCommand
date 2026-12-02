@@ -26,8 +26,9 @@ function core(
 ) {
   const calls: Call[] = [];
   const transport: HcTransport = {
-    request: async (method, params) => {
-      calls.push({ method, params: params as Record<string, unknown> });
+    request: async (method, raw) => {
+      const params = raw as Record<string, unknown>;
+      calls.push({ method, params });
       if (method === "hello") return { generation: 1 };
       if (method === "machine.list")
         return {
