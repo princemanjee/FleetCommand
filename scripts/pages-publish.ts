@@ -27,11 +27,31 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { checkPagesSite } from "./pages-site.ts";
+import { buildSite, mermaidPath } from "./docs-site.ts";
+import { checkSiteLinks } from "./check-links.ts";
+import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
+
+// The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
+// into its copy of HEAD.
+export { MANUALS_SITE };
 
 export const BRANCH = "gh-pages";
 export const IMAGE = "ruby:3.3";
 export const GEM_VOLUME = "fc-pages-gems";
+
+/**
+ * Build the manuals site from `root`'s docs/manuals into `root`'s docs/manuals/site, the way the
+ * Pages site serves it (pictures from the manuals' own folders). Returns the build's problems.
+ */
+export function buildManualsSite(root: string): string[] {
+  const src = join(root, "docs", "manuals");
+  return buildSite({
+    src,
+    out: join(root, MANUALS_SITE),
+    mermaidJs: mermaidPath(),
+    copyPictures: false,
+  }).problems;
+}
 
 export type Options = {
   dryRun: boolean;
@@ -132,6 +152,17 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
   rmSync(archive, { force: true });
   if (tar.status !== 0)
     throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+  // The manuals site is not committed (bug B25): build it into the copy so Jekyll serves it.
+  const built = buildManualsSite(dirs.src);
+  const siteProblems = built.length ? built : checkSiteLinks(dirs.src);
+  if (siteProblems.length) {
+    for (const p of siteProblems) console.error(`PROBLEM: ${p}`);
+    rmSync(dirs.src, { recursive: true, force: true });
+    throw new Error(
+      "the manuals site build found problems (bun run docs:site)",
+    );
+  }
+  log(`built the manuals site into ${MANUALS_SITE} of the copy`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",

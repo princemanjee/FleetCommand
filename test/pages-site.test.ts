@@ -9,7 +9,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { buildSite, mermaidPath } from "../scripts/docs-site.ts";
 import {
   type Config,
   checkLiquid,
@@ -77,19 +78,33 @@ describe("the site in this repository", () => {
     expect(fm.data?.status).toBe("draft for owner review");
   });
 
-  test("serves the searchable manuals site and its pictures from their committed folders", () => {
+  test("serves the searchable manuals site, built at publish, and its pictures from their committed folders", () => {
     const config = Bun.YAML.parse(
       readFileSync(join(repo, "_config.yml"), "utf8"),
     ) as Config;
     const urls = siteUrls(repo, config);
     expect(urls.has("/docs/manuals/site/")).toBe(true);
+    expect(urls.has("/docs/manuals/site/user/")).toBe(true);
     expect(urls.has("/docs/manuals/site/assets/mermaid.min.js")).toBe(true);
-    const html = readFileSync(
-      join(docs, "manuals", "site", "user", "index.html"),
-      "utf8",
-    );
-    for (const m of html.matchAll(/<img src="\.\.\/\.\.\/([^"]+)"/g))
-      expect(urls.has(`/docs/manuals/${m[1]}`)).toBe(true);
+    // The site is not committed (bug B25): build it the way pages:publish does, pictures by path.
+    const out = mkdtempSync(join(tmpdir(), "pages-site-manuals-"));
+    try {
+      const src = join(docs, "manuals");
+      buildSite({ src, out, mermaidJs: mermaidPath(), copyPictures: false });
+      const page = join(out, "user");
+      const html = readFileSync(join(page, "index.html"), "utf8");
+      const pictures = [...html.matchAll(/<img src="([^"]+)"/g)];
+      expect(pictures.length).toBeGreaterThan(0);
+      for (const m of pictures) {
+        const rel = relative(repo, resolve(page, m[1] ?? "")).replace(
+          /\\/g,
+          "/",
+        );
+        expect(urls.has(`/${rel}`)).toBe(true);
+      }
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
   });
 });
 
