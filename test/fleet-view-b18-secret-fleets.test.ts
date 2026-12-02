@@ -24,8 +24,11 @@ const MAC_REFUSAL =
 const PC = { name: "local", label: "This fleet", local: true };
 const MAC = { name: "mac-studio", displayName: "mac-studio", local: false };
 
-function fakeIo(answers: Record<string, { ok: boolean; out?: string; err?: string }>) {
-  const runs: { fleet: string; pos: string[]; opts: Record<string, string> }[] = [];
+function fakeIo(
+  answers: Record<string, { ok: boolean; out?: string; err?: string }>,
+) {
+  const runs: { fleet: string; pos: string[]; opts: Record<string, string> }[] =
+    [];
   const writes: { file: string; text: string }[] = [];
   const unlinks: string[] = [];
   let n = 0;
@@ -41,7 +44,11 @@ function fakeIo(answers: Record<string, { ok: boolean; out?: string; err?: strin
       unlink: async (f: string) => {
         unlinks.push(f);
       },
-      run: async (fleet: string, pos: string[], opts: Record<string, string>) => {
+      run: async (
+        fleet: string,
+        pos: string[],
+        opts: Record<string, string>,
+      ) => {
         runs.push({ fleet, pos, opts });
         return answers[fleet] ?? { ok: false, err: "no answer" };
       },
@@ -55,7 +62,13 @@ describe("New Secret saves on each fleet the owner picks (B18)", () => {
       local: { ok: true, out: "set openai" },
       "mac-studio": { ok: true, out: "set openai" },
     });
-    const res = await m.saveOnFleets([PC, MAC], "openai", "sk-x", "openai", f.io);
+    const res = await m.saveOnFleets(
+      [PC, MAC],
+      "openai",
+      "sk-x",
+      "openai",
+      f.io,
+    );
     expect(res.map((r: { ok: boolean }) => r.ok)).toEqual([true, true]);
     expect(f.runs.map((r) => r.fleet)).toEqual(["local", "mac-studio"]);
     for (const r of f.runs) {
@@ -64,7 +77,9 @@ describe("New Secret saves on each fleet the owner picks (B18)", () => {
       // the value is never on a command line
       expect(JSON.stringify(r)).not.toContain("sk-x");
     }
-    expect(f.writes.map((w) => w.file)).toEqual(f.runs.map((r) => r.opts["value-file"]));
+    expect(f.writes.map((w) => w.file)).toEqual(
+      f.runs.map((r) => String(r.opts["value-file"])),
+    );
     expect(new Set(f.writes.map((w) => w.file)).size).toBe(2);
     expect(f.unlinks).toEqual(f.writes.map((w) => w.file));
     expect(m.saveReport(res).text).toBe("Saved on This fleet, mac-studio.");
@@ -75,7 +90,13 @@ describe("New Secret saves on each fleet the owner picks (B18)", () => {
       local: { ok: true, out: "set openai" },
       "mac-studio": { ok: false, err: MAC_REFUSAL },
     });
-    const res = await m.saveOnFleets([PC, MAC], "openai", "sk-x", "openai", f.io);
+    const res = await m.saveOnFleets(
+      [PC, MAC],
+      "openai",
+      "sk-x",
+      "openai",
+      f.io,
+    );
     const rep = m.saveReport(res);
     expect(rep.saved).toEqual(["This fleet"]);
     expect(rep.refused).toEqual(["mac-studio"]);
@@ -92,7 +113,9 @@ describe("New Secret saves on each fleet the owner picks (B18)", () => {
   });
 
   it("gives no keychain advice for other refusals", () => {
-    expect(m.refusalHint("fleet mac-studio is not reachable: offline")).toBe("");
+    expect(m.refusalHint("fleet mac-studio is not reachable: offline")).toBe(
+      "",
+    );
     expect(m.refusalHint(MAC_REFUSAL)).toContain("-25308");
   });
 
