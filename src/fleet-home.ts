@@ -215,6 +215,11 @@ export interface FleetSettings {
   owner_countdown_seconds?: number;
   /** The owner's failure log, whose Est. cost lines `fleetctl waste` sums (P8.SS1.SH1.T68). */
   failure_log?: string;
+  /**
+   * An operating-system boundary around each Berth (task P9.SS2.SH3.T1, decision D25;
+   * src/berth-sandbox.ts). Unset or `off` (the default): Commanders start as before.
+   */
+  berth_sandbox?: "on" | "off";
 }
 
 export function defaultFleetSettings(
@@ -307,6 +312,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(typeof parsed.failure_log === "string" &&
       parsed.failure_log.trim() !== ""
         ? { failure_log: parsed.failure_log }
+        : {}),
+      ...(parsed.berth_sandbox === "on" || parsed.berth_sandbox === "off"
+        ? { berth_sandbox: parsed.berth_sandbox }
         : {}),
       ...(typeof parsed.projects_root === "string" &&
       parsed.projects_root.trim() !== ""
