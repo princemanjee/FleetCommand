@@ -367,7 +367,7 @@ macOS keeps the Documents, Desktop and Downloads folders from an app until you a
 
 ### How do I let the PC reach my Mac?
 
-Turn on **System Settings > General > Sharing > Remote Login**. The setup script `scripts/new-machine.sh` tries to do this for you, and prints the `hc machine add` line to run on the other machine.
+Turn on **System Settings > General > Sharing > Remote Login**. The setup script `scripts/new-machine.sh` tries to do this for you, and prints the `hc machine add` line to run on the other machine. From a machine already in the fleet, `fleetctl sector add <user>@<host>` installs and joins the new Mac in one step once Remote Login is on.
 
 ### Why does the Dock still show the old Herdr icon?
 
