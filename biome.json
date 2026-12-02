@@ -13,7 +13,8 @@
       "scripts/**",
       "spikes/secret-store/**",
       "spikes/hc-rpc/**",
-      "*.json"
+      "*.json",
+      "!.fleet"
     ]
   },
   "overrides": [
