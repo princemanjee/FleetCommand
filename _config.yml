@@ -60,6 +60,7 @@ exclude:
   - CHANGELOG.md
   - src
   - dev
+  - containers
   - test
   - scripts
   - mods
