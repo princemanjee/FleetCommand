@@ -93,7 +93,7 @@ flowchart LR
         UI["layouts/fleet-view*.json<br/>mods/fleet-view/<br/>themes/<br/>keys.json, fleetcommand-ui.json"]
     end
     subgraph OS["Operating System Secret Store"]
-        Sec["macOS Keychain / Windows Credential Manager<br/>Actual secret values (service: fleetctl)"]
+        Sec["FleetCommand keychain file (Mac) / Windows Credential Manager<br/>Actual secret values (service: fleetctl)"]
     end
     FC -. mirrors charter and ledger .-> Repo
     UI -. "runs fleetctl.json" .-> FC
@@ -104,7 +104,7 @@ flowchart LR
 - **Older Fleet Home locations (legacy fallback):** If a Fleet Home already exists at `~/Library/Application Support/FleetCommand` (Mac) or `%LOCALAPPDATA%\FleetCommand` (Windows) and no Fleet Home exists inside the repository yet, `fleetctl` keeps reading the old folder until you run `fleetctl fleet move-home`.
 - **Override for isolated testing:** Set the `FLEET_HOME` environment variable to point `fleetctl` at any temporary folder. Run `fleetctl fleet home` at any time to see the active path.
 - **Herdr Home:** `~/.config/herdr-app` on a Mac and `%USERPROFILE%\.config\herdr-app` on Windows. Override it with `HERDR_APP_HOME` or `--home <dir>`.
-- **OS Secret Store:** Secret values stay in macOS Keychain or Windows Credential Manager under the service `fleetctl`. `secrets.json` in the Fleet Home holds metadata only, never secret values.
+- **OS Secret Store:** Secret values stay in Windows Credential Manager on a PC and, on a Mac, in FleetCommand's own keychain file (`~/Library/Application Support/FleetCommand/secrets.keychain-db`, readable only by your user), under the service `fleetctl`. After upgrading a Mac from a build that kept them in the login keychain, run `fleetctl secret migrate` once in Terminal at the Mac. `secrets.json` in the Fleet Home holds metadata only, never secret values.
 
 ## Installing FleetCommand
 

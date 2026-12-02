@@ -3,7 +3,7 @@
 // This module runs no timers and sends no nudges or restarts; it only reads what the watcher
 // did for display and forwards manual Stop / Start signals to the watcher.
 import { shared } from "herdr";
-import { fleetctl, setSharedIf, fleetData } from "./lib.js";
+import { fleetctl, setSharedIf, fleetData, demo } from "./lib.js";
 import { compareTasks } from "./counts.js";
 
 const isEpic = (x) => x?.kind === "epic";
@@ -52,12 +52,14 @@ export function supervisorStatusOf(slug, name) {
   return state?.status?.[slug]?.[name] ?? null;
 }
 
-// After a manual Start, let the watcher's auto-restart try again.
+// After a manual Start, let the watcher's auto-restart try again. Demo mode tells the real watcher nothing (bug B12).
 export function resetRestarts(slug, name) {
+  if (demo()) return;
   fleetctl(["watch", "reset-restarts", `${slug}/${name}`], {}, 15000).catch(() => {});
 }
 
 // A manual Stop tells the watcher to leave the agent stopped until it is started again by hand.
 export function markManualStop(slug, name) {
+  if (demo()) return;
   fleetctl(["watch", "manual-stop", `${slug}/${name}`], {}, 15000).catch(() => {});
 }

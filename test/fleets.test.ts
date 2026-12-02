@@ -4,11 +4,12 @@
 // The same command on macOS and Windows: bun test test/fleets.test.ts
 
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import {
+  carryValueFile,
   extractFleetFlag,
   runFleetCommand,
   runInFleet,
@@ -32,7 +33,8 @@ interface Sector {
 }
 
 function core(sectors: Sector[]) {
-  const execs: { on: string; argv: string[]; cwd: unknown }[] = [];
+  const execs: { on: string; argv: string[]; cwd: unknown; input?: unknown }[] =
+    [];
   const transport: HcTransport = {
     request: async (method, params) => {
       const p = params as Record<string, unknown>;
@@ -50,7 +52,7 @@ function core(sectors: Sector[]) {
       if (method === "machine.exec") {
         const argv = p.argv as string[];
         const s = sectors.find((x) => x.name === p.on) as Sector;
-        execs.push({ on: s.name, argv, cwd: p.cwd });
+        execs.push({ on: s.name, argv, cwd: p.cwd, input: p.input });
         const reply = (stdout: string, code: number) => ({
           code,
           signal: null,
@@ -228,6 +230,62 @@ describe("--fleet", () => {
     ).toBe(1);
     expect(cap.err[0]).toContain("refusing to command");
     expect(c.execs.every((e) => e.argv[1] === "--version")).toBe(true);
+  });
+
+  // Bug B18: the New Secret form saves on another fleet with `--fleet <sector> secret set <name> --value-file <path>`.
+  // The path is on this machine; the value goes to the other fleetctl on standard input, never on a command line.
+  test("carries a secret's value file to the other fleet on standard input", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fc-b18-"));
+    try {
+      const file = join(dir, "v.tmp");
+      writeFileSync(file, "sk-secret-value");
+      const c = core([{ name: "mac-studio", version: V, stdout: "set k\n" }]);
+      const cap = capture();
+      const code = await runInFleet(
+        "mac-studio",
+        ["secret", "set", "k", "--value-file", file, "--kind", "openai"],
+        { ...cap.opts, connect: c.connect },
+      );
+      expect(code).toBe(0);
+      const last = c.execs.at(-1);
+      expect(last?.argv).toEqual([
+        "fleetctl",
+        "secret",
+        "set",
+        "k",
+        "-",
+        "--kind",
+        "openai",
+      ]);
+      expect(JSON.stringify(last?.argv)).not.toContain("sk-secret-value");
+      expect(Buffer.from(String(last?.input), "base64").toString()).toBe(
+        "sk-secret-value",
+      );
+      // the file this machine made is gone
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("carryValueFile leaves other commands alone and names an unreadable file", () => {
+    expect(carryValueFile(["secret", "set", "k", "v"])).toEqual({
+      args: ["secret", "set", "k", "v"],
+    });
+    expect(carryValueFile(["dispatch", "--value-file", "x"])).toEqual({
+      args: ["dispatch", "--value-file", "x"],
+    });
+    expect(
+      carryValueFile([
+        "secret",
+        "set",
+        "--kind",
+        "x",
+        "k",
+        "--value-file",
+        "/no/such/file",
+      ]),
+    ).toEqual({ error: "cannot read --value-file /no/such/file" });
   });
 
   test("refuses a fleet that does not answer", async () => {

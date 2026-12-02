@@ -298,8 +298,9 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
     expect(sv).toContain('"Spent this week"');
     expect(sv).toContain('"Spent this month"');
     expect(sv).toContain("since.label");
-    expect(sv).toContain('moneyStrip(t, "mp-sp-money", cx)');
-    expect(src("lcars.js")).toContain("ensureHistory(cx)");
+    // Bug B19: the Spend page's strip alone follows the fleet selector.
+    expect(sv).toContain('moneyStrip(t, "mp-sp-money", cx, { whole: false })');
+    expect(src("lcars.js")).toContain("ensureHistory(cx, true)");
     expect(sv).toContain("T.text.display");
   });
 });
