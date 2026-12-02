@@ -16,12 +16,17 @@
 //
 // It refuses a dirty working tree by default, so every publish maps to a commit (the gh-pages
 // commit message records it).
+//
+// The one-line installers (scripts/install.sh, install.ps1, install.cmd) are copied into the built
+// site's root (P9.SS2.SH4.T3), so cv.princerehman.com/FleetCommand/install.sh and its siblings serve
+// the installers at HEAD. A publish whose site lacks any of them is refused.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -51,6 +56,33 @@ export function buildManualsSite(root: string): string[] {
     mermaidJs: mermaidPath(),
     copyPictures: false,
   }).problems;
+}
+
+/** The one-line installers, served from the site root at their own names. */
+export const INSTALLERS = ["install.sh", "install.ps1", "install.cmd"] as const;
+
+/**
+ * Copy the one-line installers from `src`'s scripts/ into the root of the built `site`. Command
+ * Prompt runs install.cmd, so it is served with CRLF line ends; the shell and PowerShell scripts are
+ * copied byte for byte (a carriage return would break `curl ... | sh`).
+ */
+export function addInstallers(src: string, site: string): void {
+  for (const name of INSTALLERS) {
+    const from = join(src, "scripts", name);
+    if (!existsSync(from))
+      throw new Error(
+        `scripts/${name} is missing; the installer cannot be published`,
+      );
+    const to = join(site, name);
+    if (name.endsWith(".cmd"))
+      writeFileSync(to, readFileSync(from, "utf8").replace(/\r?\n/g, "\r\n"));
+    else cpSync(from, to);
+  }
+}
+
+/** The installers missing from the root of the built `site`. */
+export function missingInstallers(site: string): string[] {
+  return INSTALLERS.filter((name) => !existsSync(join(site, name)));
 }
 
 export type Options = {
@@ -168,6 +200,9 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
     stdio: "inherit",
     env: { ...process.env, MSYS_NO_PATHCONV: "1" },
   });
+  // The installers come from the same copy of HEAD as the rest of the site.
+  if (r.error === undefined && r.status === 0)
+    addInstallers(dirs.src, dirs.site);
   // The source copy holds a second biome.json, which would stop `bun run lint` in this repository.
   rmSync(dirs.src, { recursive: true, force: true });
   if (r.error)
@@ -199,6 +234,11 @@ export function main(argv: string[]): number {
   if (!existsSync(join(dirs.site, "index.html")))
     throw new Error(
       `${join(dirs.site, "index.html")} is missing; the build did not produce a site`,
+    );
+  const missing = missingInstallers(dirs.site);
+  if (missing.length)
+    throw new Error(
+      `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
     );
   // The files are already built; GitHub Pages must serve them as they are, not run Jekyll again.
   writeFileSync(join(dirs.site, ".nojekyll"), "");
