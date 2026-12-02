@@ -23,7 +23,11 @@ export function artifactFor(
   arch: string,
 ): ReleaseTarget | undefined {
   const os =
-    platform === "win32" ? "windows" : platform === "darwin" ? "macos" : platform;
+    platform === "win32"
+      ? "windows"
+      : platform === "darwin"
+        ? "macos"
+        : platform;
   return RELEASE_TARGETS.find((t) =>
     t.file.replace(/\.exe$/, "").endsWith(`-${os}-${arch}`),
   );
