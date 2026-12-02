@@ -210,6 +210,7 @@ A release build is one file with no Bun needed on the machine that runs it.
 | `dist/fleetctl-macos-arm64` | macOS on Apple silicon |
 | `dist/fleetctl-windows-x64.exe` | Windows x64 |
 | `dist/fleetctl-linux-x64` | Linux x64 |
+| `dist/fleetctl-linux-arm64` | Linux arm64 |
 
 `fleetctl --version` prints the version, the commit and the date, for example `0.1.0 (abc1234 2026-11-24)`.
 A run from source prints `0.1.0 (source checkout)`.
