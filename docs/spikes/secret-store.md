@@ -2,6 +2,8 @@
 
 Plan task P1.SS2.SH2.T3. Store, read and delete one secret in Windows Credential Manager and in the macOS Keychain from the chosen runtime, without PowerShell.
 
+> Since bug B20 (task P10.SS1.SH1.T24) the Mac no longer uses `Bun.secrets` for the fleet's secrets: the login keychain it writes to is closed to FleetView's core and to SSH. The Mac's values are in FleetCommand's own keychain file; see `docs/development.md`, "The secret store on a Mac". Windows is unchanged.
+
 ## Mechanism chosen
 
 Bun's built-in `Bun.secrets` (`set`, `get`, `delete`) in Bun 1.4.2. It talks to Windows Credential Manager on Windows and to the Keychain on macOS, so one mechanism covers both. No package, no foreign-function call and no Rust helper is needed, and D1's last-resort Rust helper is not triggered.

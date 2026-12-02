@@ -1,8 +1,8 @@
 // Secret store (plan task 72): a secret's value lives in the operating system's
-// secret store — Windows Credential Manager on Windows, the Keychain on macOS —
-// through `Bun.secrets`, the one mechanism the spike chose
-// (`docs/spikes/secret-store.md`), so the whole thing stays behind the one Bun-only
-// module. Only the metadata — name, kind, owning agent and sharing — is written to
+// secret store. On Windows that is Windows Credential Manager, through `Bun.secrets`
+// (`docs/spikes/secret-store.md`). On macOS it is FleetCommand's own keychain file,
+// through `security` (`src/mac-secrets.ts`, bug B20): the login keychain `Bun.secrets`
+// uses is closed to FleetView's core, to SSH and to calls from another machine. Only the metadata — name, kind, owning agent and sharing — is written to
 // the fleet home as `secrets.json`, never the value, so a search of the fleet home
 // finds names but no value. Each secret is one entry in the OS store under the
 // service `fleetctl`. Standard library only.
@@ -20,6 +20,7 @@ import {
   setSecret,
 } from "../spikes/secret-store/secret-store.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
+import { macSecretBackend, type MigrateOutcome } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
@@ -53,14 +54,32 @@ export interface SecretBackend {
   get(key: SecretKey): Promise<string | null>;
   /** Resolves true if an entry was removed, false if there was none. */
   remove(key: SecretKey): Promise<boolean>;
+  /**
+   * Bring one value across from where an earlier build kept it (the Mac's login keychain).
+   * Absent where values never moved. Throws when the old place will not give the value.
+   */
+  migrate?(key: SecretKey): Promise<MigrateOutcome>;
 }
 
-/** The one that talks to the operating system, through the spike's module. */
-export const osSecretBackend: SecretBackend = {
+/** `Bun.secrets`, through the spike's module: Windows Credential Manager on Windows. */
+const bunSecretBackend: SecretBackend = {
   set: (key, value) => setSecret(key, value),
   get: (key) => getSecret(key),
   remove: (key) => removeSecret(key),
 };
+
+/**
+ * The value store of a platform. A Mac keeps its values in FleetCommand's own keychain file
+ * (bug B20): the login keychain is closed to everything outside the owner's screen session.
+ */
+export function osSecretBackendFor(platform: Platform): SecretBackend {
+  return platform === "darwin" ? macSecretBackend() : bunSecretBackend;
+}
+
+/** The one that talks to this machine's operating system. */
+export const osSecretBackend: SecretBackend = osSecretBackendFor(
+  process.platform as Platform,
+);
 
 export interface SecretOptions extends FleetHomeOptions {
   /** The value store; defaults to the operating system's own. */
@@ -217,7 +236,14 @@ export async function readSecret(
   checkSecretName(name);
   const rec = readSecretRegistry(getFleetHome(o)).find((r) => r.name === name);
   if (rec === undefined) throw new SecretError(`no secret ${name}`);
-  const value = await (o.backend ?? osSecretBackend).get(secretKey(name));
+  let value: string | null;
+  try {
+    value = await (o.backend ?? osSecretBackend).get(secretKey(name));
+  } catch (e) {
+    throw new SecretError(
+      `the OS store would not give the value: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
   if (value === null)
     throw new SecretError(
       `the value for ${name} is missing from the operating system's secret store`,
@@ -252,6 +278,42 @@ export async function dropSecret(
     records.splice(i, 1);
     writeSecretRegistry(homeDir, records);
   }
+}
+
+/** What `secret migrate` found for one secret. */
+export interface MigrateLine {
+  name: string;
+  outcome: MigrateOutcome | "failed";
+  /** Why it could not be moved; only with `failed`. */
+  reason?: string;
+}
+
+/**
+ * Bring every recorded secret's value across from where an earlier build kept it (on a Mac,
+ * the login keychain). A value that cannot be read there is named with the reason; nothing of
+ * any value is returned. Empty when this machine's store never moved.
+ */
+export async function migrateSecrets(
+  o: SecretOptions = {},
+): Promise<MigrateLine[] | undefined> {
+  const backend = o.backend ?? osSecretBackend;
+  if (backend.migrate === undefined) return undefined;
+  const lines: MigrateLine[] = [];
+  for (const rec of listSecrets(o)) {
+    try {
+      lines.push({
+        name: rec.name,
+        outcome: await backend.migrate(secretKey(rec.name)),
+      });
+    } catch (e) {
+      lines.push({
+        name: rec.name,
+        outcome: "failed",
+        reason: e instanceof Error ? e.message : String(e),
+      });
+    }
+  }
+  return lines;
 }
 
 /**
@@ -338,6 +400,7 @@ export const SECRET_USAGE = [
   "       fleetctl secret remove <name>",
   "       fleetctl secret share <name> [--with <agent>] [--spacedock <name>]",
   "       fleetctl secret unshare <name> [--with <agent>] [--spacedock <name>]",
+  "       fleetctl secret migrate  (on a Mac: move values an earlier build left in the login keychain)",
 ];
 
 export interface SecretCommandOptions {
@@ -428,7 +491,9 @@ export async function runSecretCommand(
               ? 4
               : verb === "unshare"
                 ? 5
-                : -1;
+                : verb === "migrate"
+                  ? 6
+                  : -1;
   if (usageIndex === -1) {
     for (const l of SECRET_USAGE) o.err(l);
     return 1;
@@ -501,6 +566,32 @@ export async function runSecretCommand(
         }
       }
       return 0;
+    }
+    if (verb === "migrate") {
+      if (parsed.positional.length !== 0)
+        throw new SecretError(SECRET_USAGE[6] as string);
+      const lines = await migrateSecrets(opts);
+      if (lines === undefined) {
+        o.out(
+          "nothing to move: this machine's secret store never changed place",
+        );
+        return 0;
+      }
+      if (lines.length === 0) o.out("no secrets");
+      const WORDS = {
+        present: "already in FleetCommand's keychain",
+        moved: "moved from the login keychain",
+        missing: "in neither keychain; save it again with fleetctl secret set",
+      } as const;
+      for (const l of lines)
+        if (l.outcome === "failed")
+          o.err(`${l.name}: not moved: ${l.reason ?? ""}`);
+        else o.out(`${l.name}: ${WORDS[l.outcome]}`);
+      return lines.some(
+        (l) => l.outcome === "failed" || l.outcome === "missing",
+      )
+        ? 1
+        : 0;
     }
     if (verb === "remove") {
       if (parsed.positional.length !== 1)

@@ -4,9 +4,13 @@
 // when that command failed:
 //   plan (plan list, falling back to task list), show (spacedock show <name>), agents (agent list),
 //   ships (ship ls), berths (berth ls), holds (hold list), health (plan health),
-//   reservations (fighter reservations), and with --events the last ledger records (screen events).
+//   reservations (fighter reservations), and with --events the last ledger records (screen events),
+//   with the older mail and a time and kind for the older records of the last 31 days before them.
+//   planAt is when the plan file was last written (bug B19).
 // The parts are read in this one process; the output is one JSON object.
+import { statSync } from "node:fs";
 import { resolve } from "node:path";
+import { planPath } from "./plan-store.ts";
 
 export type Run = (
   args: string[],
@@ -16,6 +20,11 @@ export type Run = (
 
 /** How many ledger records a snapshot carries with --events. */
 export const SNAPSHOT_EVENTS = 300;
+/**
+ * Before those, cut down (bug B19, `eventsForScreen`): mail records whole, and the other records of
+ * this many days as a time and a kind, which is what the Dashboard's 30-day Activity chart counts.
+ */
+export const SNAPSHOT_OLDER_DAYS = 31;
 
 /** The argument lists of every part, for a spacedock at `root` (a path) named `name`. */
 export function snapshotParts(
@@ -48,6 +57,8 @@ export function snapshotParts(
               root,
               "--limit",
               String(SNAPSHOT_EVENTS),
+              "--older-days",
+              String(SNAPSHOT_OLDER_DAYS),
             ],
           ] as [string, string[]],
         ]
@@ -142,6 +153,19 @@ export function parseSnapshotArgs(args: string[]): SnapshotArgs | null {
   return { root, name, events };
 }
 
+/**
+ * When the spacedock's plan file was last written (ISO), or null with no plan (bug B19). Two machines
+ * that each hold a copy of one project hold two plan files; the screens count the tasks of the copy
+ * written last, so both machines count the same copy.
+ */
+export function planWrittenAt(root: string): string | null {
+  try {
+    return statSync(planPath(root)).mtime.toISOString();
+  } catch {
+    return null;
+  }
+}
+
 export const SNAPSHOT_USAGE =
   "Usage: fleetctl screen snapshot --root <path> [--name <spacedock>] [--events]";
 
@@ -166,6 +190,7 @@ export async function runScreenSnapshot(
     a.name,
     a.events,
   );
+  out.planAt = planWrittenAt(resolve(a.root));
   if (io.terminals) {
     try {
       out.terminals = await io.terminals(resolve(a.root), a.name);

@@ -178,6 +178,8 @@ export class Workspace {
   key(v) { return v.kind === "project" ? `p:${v.slug}` : v.kind === "vm" ? `v:${v.name}` : v.kind; }
 
   act(cx, positional, options, ok) {
+    // Demo mode changes only the demo data on screen; the real fleet is never written to (bug B12).
+    if (demo()) { toast(ok ?? "Changed on screen", "Demo mode: nothing was sent.", "success"); cx.notify(); return; }
     cx.spawn(async (cx) => {
       const r = await hp(positional, options);
       if (!r.ok) toast(r.refused ? "Not available for this project" : ok ? `Failed: ${ok}` : "That did not work", r.err || "The engine gave no reason.", r.refused ? "info" : "error");
@@ -576,6 +578,7 @@ export class Workspace {
     }
     const saveAccess = (cx) => {
       if (!isEngineProject(p)) { toast("Machine access: not available here", engineRefusal(p, p.name), "info"); return; }
+      if (demo()) { toast("Machine access changed on screen", "Demo mode: nothing was sent.", "success"); return; }
       if (!p.loose) return this.act(cx, ["agent", "set", name], { p: p.slug, ...accessArgs(this.agentAccess) });
       const acc = this.agentAccess;
       const on = Object.keys(acc).filter((m) => acc[m].on);
