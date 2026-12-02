@@ -4,8 +4,11 @@
 // On, `fleetctl dispatch` starts the harness inside a boundary that lets it write only to
 // its Berth, the repository's git folder, the ledger and inbox, the temp folders and the
 // harness's own state folders. macOS uses `sandbox-exec` with a profile written here.
-// Windows has no boundary yet: the setting cannot be turned on there, and a dispatch with it
-// on is refused rather than started without one. Standard library only.
+// Windows (task P9.SS2.SH3.T10, decision D26) starts the Commander as a separate low-rights
+// account whose file rights an administrator sets once (`fleetctl sandbox setup --apply`;
+// src/berth-sandbox-windows.ts). Until that is done the setting cannot be turned on there,
+// and a dispatch with it on is refused rather than started without a boundary.
+// Standard library only.
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -16,11 +19,28 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import {
+  COMMANDER_ACCOUNT,
+  commanderKeyPath,
+  defaultIsAdmin,
+  defaultOwner,
+  defaultRunScript,
+  programFolders,
+  type SetupDeps,
+  setupScript,
+  type WindowsLaunch,
+  type WindowsLaunchDeps,
+  type WindowsReadiness,
+  windowsReadiness,
+  windowsSandboxedArgv,
+} from "./berth-sandbox-windows.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import type { Platform } from "./paths.ts";
 
 export type SandboxSetting = "on" | "off";
 
-export const SANDBOX_USAGE = "Usage: fleetctl sandbox [on|off] [--json]";
+export const SANDBOX_USAGE =
+  "Usage: fleetctl sandbox [on|off] [--json] | fleetctl sandbox setup [--apply] [--repo <path>]...";
 
 /** The program macOS sandboxes with. */
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
@@ -28,11 +48,19 @@ export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** The label a sandboxed Commander's terminal carries. */
 export const SANDBOX_LABEL = "fleet.sandbox";
 
-/** Why a system has no Berth sandbox yet; null where it has one. */
-export function sandboxUnavailable(platform: Platform): string | null {
+/**
+ * Why a system has no Berth sandbox now; null where it has one. On Windows it has one once
+ * the Commander account is set up (`ready`, default: the account and its key exist).
+ */
+export function sandboxUnavailable(
+  platform: Platform,
+  ready?: WindowsReadiness,
+): string | null {
   if (platform === "darwin") return null;
-  if (platform === "win32")
-    return "Windows has no Berth sandbox yet: FleetCommand cannot start a Commander inside an operating-system boundary on this PC (the choice of how is open with the Fleet Admiral)";
+  if (platform === "win32") {
+    const why = (ready ?? (() => windowsReadiness()))();
+    return why === null ? null : `Windows has no Berth sandbox yet: ${why}`;
+  }
   return `${platform} has no Berth sandbox`;
 }
 
@@ -48,10 +76,11 @@ export class SandboxError extends Error {}
 /** Save the setting. Turning it on where there is no sandbox is refused. */
 export function writeSandboxSetting(
   value: SandboxSetting,
-  o: FleetHomeOptions = {},
+  o: FleetHomeOptions & { windowsReady?: WindowsReadiness } = {},
 ): SandboxSetting {
   const platform = o.platform ?? (process.platform as Platform);
-  const why = sandboxUnavailable(platform);
+  const why =
+    value === "on" ? sandboxUnavailable(platform, o.windowsReady) : null;
   if (value === "on" && why !== null) throw new SandboxError(why);
   const { homeDir, settings } = ensureFleetHome(o);
   writeFleetSettings(homeDir, { ...settings, berth_sandbox: value });
@@ -64,6 +93,11 @@ export interface BerthBoundary {
   folders: string[];
   /** Single files (and their lock and backup files beside them). */
   files: string[];
+  /**
+   * Windows: how to start as the Commander account. The folders above are not used there;
+   * the account's own file rights, set once by `fleetctl sandbox setup`, are the boundary.
+   */
+  windows?: WindowsLaunch;
 }
 
 /** Each Ship Class's own state folders and files under the home folder. */
@@ -102,6 +136,10 @@ export interface BoundaryInput {
   gitCommonDir?: (berth: string) => string | null;
   /** Resolves a path's symbolic links where it exists; default realpath. */
   realpath?: (path: string) => string;
+  /** The system the boundary is for; default this one. */
+  platform?: Platform;
+  /** Finds a program on the owner's PATH (Windows); default Bun.which. */
+  which?: (program: string) => string | null;
 }
 
 function defaultGitCommonDir(berth: string): string | null {
@@ -153,7 +191,21 @@ export function berthBoundary(input: BoundaryInput): BerthBoundary {
     ...state.folders.map((s) => `${home}/${s}`),
   ].flatMap(both);
   const files = state.files.map((s) => `${home}/${s}`).flatMap(both);
-  return { folders: [...new Set(folders)], files: [...new Set(files)] };
+  const platform = input.platform ?? (process.platform as Platform);
+  return {
+    folders: [...new Set(folders)],
+    files: [...new Set(files)],
+    ...(platform === "win32"
+      ? {
+          windows: {
+            account: COMMANDER_ACCOUNT,
+            key: commanderKeyPath(input.home ?? homedir()),
+            launchDir: `${common ?? `${slash(input.repo)}/.git`}/fleet-sandbox`,
+            path: programFolders(input.which),
+          },
+        }
+      : {}),
+  };
 }
 
 /** A string as a sandbox profile literal. */
@@ -190,12 +242,24 @@ export function macProfile(b: BerthBoundary): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** The argument list that starts `argv` inside the boundary on `platform`. */
+/**
+ * The argument list that starts `argv` inside the boundary on `platform`. On Windows the
+ * folder and environment are needed too, because the program starts as another account.
+ */
 export function sandboxedArgv(
   argv: readonly string[],
   b: BerthBoundary,
   platform: Platform,
+  launch?: { cwd: string; env: Record<string, string> },
+  deps: WindowsLaunchDeps = {},
 ): string[] {
+  if (platform === "win32") {
+    if (b.windows === undefined || launch === undefined)
+      throw new SandboxError(
+        "Windows has no Berth sandbox for this start: no Commander account was given",
+      );
+    return windowsSandboxedArgv(argv, b.windows, launch, deps);
+  }
   const why = sandboxUnavailable(platform);
   if (why !== null) throw new SandboxError(why);
   return [SANDBOX_EXEC, "-p", macProfile(b), ...argv];
@@ -213,6 +277,79 @@ export function sandboxedClassArgs(className: string): string[] {
 export interface SandboxCommandOptions extends FleetHomeOptions {
   out: (line: string) => void;
   err: (line: string) => void;
+  /** Windows: whether the Commander account is ready; default the real check. */
+  windowsReady?: WindowsReadiness;
+  /** `fleetctl sandbox setup`: stand-ins for the administrator check and the script run. */
+  setup?: SetupDeps;
+}
+
+/**
+ * `fleetctl sandbox setup [--apply] [--repo <path>]...`: print (and with `--apply`, as
+ * administrator, run) the one-time Windows setup of the Commander account. Without `--apply`
+ * nothing on the PC changes. Repositories default to every registered Spacedock.
+ */
+export function runSandboxSetup(
+  args: string[],
+  o: SandboxCommandOptions,
+): number {
+  const platform = o.platform ?? (process.platform as Platform);
+  let apply = false;
+  const repos: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--apply") apply = true;
+    else if (a === "--repo" && args[i + 1] !== undefined)
+      repos.push(args[++i] as string);
+    else {
+      o.err(SANDBOX_USAGE);
+      return 1;
+    }
+  }
+  if (platform !== "win32") {
+    o.err(
+      "fleetctl sandbox setup: the Commander account is for Windows; on macOS the Berth sandbox needs no setup",
+    );
+    return 1;
+  }
+  const s = o.setup ?? {};
+  const home = s.home ?? o.home ?? homedir();
+  if (repos.length === 0)
+    for (const d of listSpacedocks(o)) if (d.exists) repos.push(d.path);
+  if (repos.length === 0) {
+    o.err(
+      "fleetctl sandbox setup: no Spacedock to set up; name one with --repo <path>",
+    );
+    return 1;
+  }
+  const script = setupScript({
+    repos,
+    home,
+    owner: s.owner ?? defaultOwner(),
+    programs: programFolders(s.which),
+  });
+  if (!apply) {
+    o.out(
+      "Dry run: nothing on this PC has changed. As administrator, `fleetctl sandbox setup --apply` runs this once (Windows PowerShell):",
+    );
+    o.out("");
+    for (const line of script.split("\r\n")) o.out(line);
+    return 0;
+  }
+  if (!(s.isAdmin ?? defaultIsAdmin)()) {
+    o.err(
+      'fleetctl sandbox setup: --apply needs an administrator; open PowerShell with "Run as administrator" and run it again (nothing was changed)',
+    );
+    return 1;
+  }
+  const code = (s.runScript ?? defaultRunScript)(script);
+  if (code !== 0) {
+    o.err(`fleetctl sandbox setup: the setup script failed (exit ${code})`);
+    return 1;
+  }
+  o.out(
+    `The ${COMMANDER_ACCOUNT} account is set up. Sign each harness in again as that account, then turn the sandbox on with \`fleetctl sandbox on\`.`,
+  );
+  return 0;
 }
 
 /** `fleetctl sandbox [on|off] [--json]`: show or set the Berth sandbox. */
@@ -220,6 +357,7 @@ export function runSandboxCommand(
   args: string[],
   o: SandboxCommandOptions,
 ): number {
+  if (args[0] === "setup") return runSandboxSetup(args.slice(1), o);
   const json = args.includes("--json");
   const rest = args.filter((a) => a !== "--json");
   const platform = o.platform ?? (process.platform as Platform);
@@ -243,7 +381,7 @@ export function runSandboxCommand(
     }
     throw e;
   }
-  const why = sandboxUnavailable(platform);
+  const why = sandboxUnavailable(platform, o.windowsReady);
   if (json) {
     o.out(
       JSON.stringify({

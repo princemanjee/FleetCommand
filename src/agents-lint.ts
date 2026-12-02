@@ -117,7 +117,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   upgrade: [],
   colors: [],
   owner: ["wait", "set", "show"],
-  sandbox: ["on", "off"],
+  sandbox: ["on", "off", "setup"],
 };
 
 export interface LintProblem {
