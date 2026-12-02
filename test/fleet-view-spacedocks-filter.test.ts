@@ -77,8 +77,8 @@ describe("Spacedocks list shows every machine, and says when it does not (bug B9
     ]);
   });
 
-  it("a saved 'This fleet' choice is said on top, with what it hides, and one click shows all", () => {
-    sharedStore.set("mp.fleet", "local");
+  it("a 'This fleet' choice is said on top, with what it hides, and one click shows all", () => {
+    sel.setSelectedFleet("local"); // chosen in this session (bug B27: a saved one from an earlier session is "all")
     const built = build();
     const top = built.rows[0];
     expect(top.filter).toBe(true);
@@ -105,7 +105,7 @@ describe("Spacedocks list shows every machine, and says when it does not (bug B9
   });
 
   it("another machine chosen names it and counts this PC's spacedocks as hidden", () => {
-    sharedStore.set("mp.fleet", "macstudios-mac-studio");
+    sel.setSelectedFleet("macstudios-mac-studio");
     const built = build();
     expect(built.rows[0].label).toBe(
       "Showing macstudios-mac-studio only · 3 spacedocks on other machines hidden · click to show all fleets",
