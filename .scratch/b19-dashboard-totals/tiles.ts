@@ -5,6 +5,8 @@
 //   pc:  every fleetctl read is this PC's installed fleetctl.
 //   mac: every fleetctl read is the Mac's installed fleetctl, started on the Mac through
 //        `hc exec --on macstudios-mac-studio` (the Mac's own view, its `--fleet prince-desktop` reads included).
+// B19_CLI=branch runs the PC's reads through this branch's fleetctl (src/cli.ts) in place of the installed one.
+// B19_DETAIL=1 adds every copy of every spacedock and the mailbox's open items. B19_TAG names the output file.
 // B19_FLEET sets the saved fleet selector (shared "mp.fleet"): "local", "all" or "" (none saved).
 // Reads only: every command that is not on the read list is intercepted, logged and answered with a fake success.
 import { mock, test } from "bun:test";
@@ -95,7 +97,10 @@ M.setExecHandler(async (command, args = [], options) => {
   execLog.push(row);
   if (!read) return { code: 0, stdout: "{}", stderr: "" };
   const t0 = Date.now();
-  const r = SIDE === "mac" ? await onMac("fleetctl", a, options?.timeout) : await realRun("fleetctl", a, options?.timeout);
+  // B19_CLI=branch: the PC's reads go to this branch's fleetctl (src/cli.ts), not the installed one.
+  const r = SIDE === "mac" ? await onMac("fleetctl", a, options?.timeout)
+    : process.env.B19_CLI === "branch" ? await realRun("bun", [`${import.meta.dir}/../../src/cli.ts`, ...a], options?.timeout)
+    : await realRun("fleetctl", a, options?.timeout);
   row.code = r.code; row.ms = Date.now() - t0; if (r.code) row.err = String(r.stderr).slice(0, 200);
   return r;
 }, { raw: true } as any);
