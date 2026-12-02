@@ -578,3 +578,89 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
     ]);
   });
 });
+
+// Bug B13: in demo mode the page listed the real fleet (real `fleetctl task list --json` calls mixed into a
+// demo session). It must show only the demo project's tasks and agents, and run no fleetctl at all.
+describe("demo mode shows only the demo project (bug B13)", () => {
+  let view: Mod;
+  let demoData: Mod;
+  const calls: string[][] = [];
+  const cx = {
+    spawn: () => {},
+    notify: () => {},
+    timer: { after: () => {} },
+  };
+  const theme = { foreground: "#fff", dim: "#777", border: "#333" };
+
+  beforeAll(async () => {
+    resetSharedStore();
+    sharedStore.set("mp.demo", true);
+    setReadTextFileHandler(async () => null);
+    // Every fleetctl call is recorded and answered with the "real fleet", which must never reach the page.
+    setExecHandler(async (_cmd: string, args: string[] = []) => {
+      calls.push(args);
+      if (args[0] === "spacedock")
+        return {
+          code: 0,
+          stdout: JSON.stringify([{ name: "FleetCommand", path: "/real" }]),
+          stderr: "",
+        };
+      if (args[0] === "agent")
+        return {
+          code: 0,
+          stdout: JSON.stringify([
+            { address: "w1:t1", name: "first-mate", state: "working" },
+          ]),
+          stderr: "",
+        };
+      return {
+        code: 0,
+        stdout: JSON.stringify([
+          { id: "P10.SS1.SH1.T12", title: "real task", status: "doing" },
+        ]),
+        stderr: "",
+      };
+    });
+    view = await load("tasksview.js");
+    demoData = await load("demo.js");
+  });
+
+  afterAll(() => {
+    resetSharedStore();
+    resetReadTextFileHandler();
+  });
+
+  it("lists the demo project's tasks and agents and runs no fleetctl", async () => {
+    calls.length = 0;
+    await view.refreshTasksPage();
+    const page = view.tasksPage();
+    expect(calls).toEqual([]);
+    expect(page.error).toBeNull();
+    expect(page.agentsError).toBeNull();
+    expect(page.repos.map((r: Mod) => r.name)).toEqual([
+      demoData.DEMO_PROJECT.name,
+    ]);
+    const demoTasks = demoData.DEMO_PROJECT.tasks.filter(
+      (t: Mod) => t.kind !== "epic",
+    );
+    expect(page.tasks.map((r: Mod) => [r.id, r.title])).toEqual(
+      demoTasks.map((t: Mod) => [String(t.id), t.title]),
+    );
+    expect(page.tasks.map((r: Mod) => r.title)).not.toContain("real task");
+    expect(page.agents.map((a: Mod) => a.name)).toEqual(
+      demoData.DEMO_PROJECT.agents.map((a: Mod) => a.name),
+    );
+    expect(page.agents.map((a: Mod) => a.name)).not.toContain("first-mate");
+    const deploy = page.agents.find((a: Mod) => a.name === "deploy-agent");
+    expect(deploy.state).toBe("working");
+    expect(deploy.task).toBe("1");
+    expect(deploy.title).toBe("Deploy to staging");
+    expect(() => view.tasksView({}, theme, cx, page.at + 1)).not.toThrow();
+  });
+
+  it("a click on a demo agent focuses no real terminal", () => {
+    runCalls.length = 0;
+    view.openAgentTerminal(view.tasksPage().agents[0].address);
+    expect(runCalls.filter((c) => c.name === "agent.focus")).toEqual([]);
+  });
+});

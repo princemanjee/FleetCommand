@@ -1,14 +1,13 @@
 // The fleet selector (plan task 120, decision D17): every panel shows one fleet or all fleets together.
 // The choices come from `fleetctl fleet ls --json`: this fleet first, then each other fleet (a mark on one that
 // cannot be reached), then "All fleets". The choice is shared("mp.fleet"): "local" (this fleet), a fleet's name,
-// or "all" (the default). The topology, spend, decisions, tactical board and pull request panels read through it, and an
+// or "all" (the default). A one-fleet choice lasts only for the app session it was made in (bug B27). The topology, spend, decisions, tactical board and pull request panels read through it, and an
 // action (answering a decision, creating a task, approving a merge, focusing a terminal) goes to the fleet that
 // owns the row it came from. The pure parts (choices, merging, filtering) import nothing from the GUI.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { shared, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD } from "./lib.js";
+import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet, chooseFleet } from "./lib.js";
 
 export const ALL = "all";
 
@@ -135,9 +134,11 @@ export const topologyFleets = (fleets, selection) => arr(fleets).filter((f) => s
 // ------------------------------------------------------------ the shared choice and the listing
 const L = (globalThis.__fvFleetList ??= { at: 0, busy: 0, choices: fleetChoices(null), flight: null });
 
-export const selectedFleet = () => String(shared("mp.fleet") ?? ALL);
+// Bug B27: a one-fleet choice lasts only for the app session it was made in; a saved one from an earlier session
+// (or from before a hot reload) reads as "all" (lib.js sessionFleet).
+export const selectedFleet = () => sessionFleet();
 export function setSelectedFleet(value) {
-  try { setShared("mp.fleet", String(value || ALL)); } catch {}
+  chooseFleet(value || ALL);
 }
 
 /**
