@@ -368,6 +368,13 @@ A branch never carries it, so two branches that both edit a manual merge without
 `bun run pages:publish` builds it into the copy of `HEAD` it publishes, so GitHub Pages still serves it.
 Run `bun run docs:site` only to read the site on your own machine.
 
+### The docs update is the owner's decision
+
+Merged work that changes the manuals never rebuilds or publishes the site on its own.
+FleetCommand keeps one open decision, "The manuals changed: publish the docs update?", listing every change since the last publish; later changes join that same decision.
+Choosing **Publish the docs update** runs `bun run pages:publish` once, on this machine, for all of them. **Not now** publishes nothing.
+Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).
+
 ### The supervisor contract
 
 `docs/supervisor-contract.md` is the First Mate's contract.
@@ -481,6 +488,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `bun run test`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - commit hooks: [What never to commit](#14-what-never-to-commit)
 - contract generation: [The supervisor contract](#the-supervisor-contract)
+- docs update decision: [The docs update is the owner's decision](#the-docs-update-is-the-owners-decision)
 - `.fleet/merge-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - `FLEET_GATE_SLACK`: [The test preload rules](#6-the-test-preload-rules)
 - `FLEET_HOME`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
