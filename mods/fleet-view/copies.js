@@ -86,8 +86,12 @@ export function projectsWithStrays(projects) {
 // registered copy and every stray clone.
 export function sidebarProjectRight(project, copy, { needN = 0, offline = false, working = 0, colors = {} } = {}) {
   const stray = straySummary(project);
+  const text = project.missing ? "missing" : stray ? (copy?.holdsWork ? `${stray.badge} · has the work` : stray.badge) : copy?.text ?? null;
+  // The row's status text gives way to the name when space is short (P9.SS2.SH3.T3), so the
+  // tooltip always carries it whole.
   const tip = [
     project.name,
+    text,
     project.fleetLabel,
     copy?.tip,
     stray?.tip,
@@ -105,7 +109,7 @@ export function sidebarProjectRight(project, copy, { needN = 0, offline = false,
   }
   return {
     dot: project.missing ? colors.WARN : offline ? colors.BAD : stray ? colors.WARN : working ? colors.OK : null,
-    text: project.missing ? "missing" : stray ? (copy?.holdsWork ? `${stray.badge} · has the work` : stray.badge) : copy?.text ?? null,
+    text,
     tip,
   };
 }
