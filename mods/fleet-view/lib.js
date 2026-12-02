@@ -2665,10 +2665,34 @@ export function firstMateTerminal() {
 }
 // The fleet of the page on screen: a spacedock page's own fleet, else the fleet picked in the sidebar; "local" for
 // this machine. A remote fleet is named after its machine.
+// The fleet selector's choice (shared "mp.fleet": "all", "local" or a fleet's name), read for this app session.
+// Bug B27: the PC had "local" saved in its shared.json from an earlier session, so every page showed the PC alone
+// and the Mac stayed hidden, however often the owner said so; editing shared.json did not help, since the running
+// app kept the value in memory and wrote it back. A one-fleet choice now lasts only for the session it was made in:
+// `chooseFleet` marks it on globalThis (kept across a mod reload, gone when the app restarts), and a saved one-fleet
+// value with no such mark (an earlier session's, or one from before an upgrade's hot reload) is read as "all" and
+// written back as "all", with no click by the owner.
+const FLEET_SESSION = (globalThis.__fvFleetSession ??= { chosen: null });
+export function sessionFleet() {
+  let f;
+  try { f = shared("mp.fleet"); } catch { return "all"; }
+  if (f == null || f === "" || f === "all") return "all";
+  if (FLEET_SESSION.chosen === String(f)) return String(f);
+  try { setShared("mp.fleet", "all"); } catch {}
+  return "all";
+}
+export function chooseFleet(value) {
+  const v = String(value || "all");
+  FLEET_SESSION.chosen = v === "all" ? null : v;
+  try { setShared("mp.fleet", v); } catch {}
+}
+// Load (and hot reload after an upgrade): put a saved one-fleet choice not made in this session back to "all".
+try { sessionFleet(); } catch {}
+
 export function pageFleet(v = view()) {
   if (v?.kind === "project" && v.slug && String(v.slug).includes(":")) return parseSpacedockSlug(v.slug).fleet;
-  const f = shared("mp.fleet");
-  return f && f !== "all" ? String(f) : "local";
+  const f = sessionFleet();
+  return f !== "all" ? f : "local";
 }
 // Every First Mate the fleet-wide list knows: this machine's first, then one per other machine (each fleet has its
 // own, decision D17). Each is { address, name, machine, remote, label }; a remote address is `machine/tN`.
@@ -2739,7 +2763,7 @@ export function showFirstMate(fm = null) {
 // `over` ({ fleet, project, task }) replaces what is read from the app's shared state (the tests use it).
 export function screenContext(v = view(), over = null) {
   const o = over ?? {};
-  const fleet = o.fleet ?? shared("mp.fleet");
+  const fleet = o.fleet ?? sessionFleet();
   // A page outside a spacedock can still be about one (a spacedock's Decisions: { kind: "decisions", slug }).
   const project = o.project ?? (v?.slug ?? null);
   const tp = shared("mp.taskPanel");
