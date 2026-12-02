@@ -13,6 +13,7 @@
 // builds. A github-pages Jekyll build of the repo root is the full check where Ruby is installed.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix } from "node:path";
+import { siteOutputs } from "./docs-site.ts";
 import { badMermaidLabels, mermaidParseProblems } from "./mermaid-labels.ts";
 
 /** The plugins GitHub Pages runs, from its list of supported plugins. */
@@ -187,9 +188,18 @@ const norm = (u: string) => {
   return p.endsWith("/index.html") ? p.slice(0, -"index.html".length) : p;
 };
 
-/** The pages and files the site builds, keyed by URL, each with its source path. */
+/** The manuals site, which `bun run pages:publish` builds into its copy (not committed: bug B25). */
+export const MANUALS_SITE = "docs/manuals/site";
+
+/**
+ * The pages and files the site builds, keyed by URL, each with its source path. The manuals site
+ * counts whether or not it is built here, since the publish always builds it.
+ */
 export function siteUrls(site: string, config: Config): Map<string, string> {
-  const all = siteFiles(site, config);
+  const generated = siteOutputs(join(site, "docs", "manuals")).map(
+    (f) => `${MANUALS_SITE}/${f}`,
+  );
+  const all = [...new Set([...siteFiles(site, config), ...generated])];
   const files = new Set(all);
   const urls = new Map<string, string>();
   for (const rel of all) {
