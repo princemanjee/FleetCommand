@@ -1762,15 +1762,64 @@ export function terminalsIn(fleet, spacedock, own) {
 // The app's own terminal list (live, read with no program) shows the agent's terminal ended or removed. Plan task
 // 156: a torn-down Commander and a removed agent stayed listed as live until fleetctl's next answer. Only a list
 // that holds terminals of the agent's machine can tell; with none of them, fleetctl's answer stands.
-export function terminalGone(t) {
-  let list;
-  try { list = terminals(); } catch { return false; }
-  if (!Array.isArray(list)) return false;
+// One render's view of the window's terminal lists (task P9.SS2.SH3.T4). A project with a long history drew
+// liveAgent for every run, and each call read and scanned terminals() and agents() again, so FleetCommand's
+// Activity ran past the render budget and the view was interrupted. A view that looks up many agents builds one
+// index and passes it on: each list is read at most once, on first use, and looked up by address and by
+// space/tab; a lookup returns what the list's first match was. A read that throws is not kept (the next use
+// throws again), so callers keep their own try / catch.
+export function liveIndex() {
+  const once = (read, build) => { let v, done = false; return () => { if (!done) { v = build(read()); done = true; } return v; }; };
+  const first = (m, k, x) => { if (!m.has(k)) m.set(k, x); };
+  const sub = (m, k) => { let x = m.get(k); if (!x) m.set(k, (x = new Map())); return x; };
+  const ag = once(() => agents(), (list) => {
+    const byAddr = new Map(), byTab = new Map(), byName = new Map();
+    for (const a of list) {
+      const all = byAddr.get(a.address); if (all) all.push(a); else byAddr.set(a.address, [a]);
+      first(sub(byTab, a.space), a.tab_name || String(a.tab_index ?? a.address), a);
+      first(sub(byName, a.space_name), a.tab_name, a);
+    }
+    return { byAddr, byTab, byName };
+  });
+  const tm = once(() => terminals(), (list) => {
+    if (!Array.isArray(list)) return { list: false, byAddr: new Map(), machines: new Set() };
+    const byAddr = new Map(), machines = new Set();
+    for (const y of list) {
+      first(byAddr, String(y?.address), y);
+      const a = String(y?.address ?? "");
+      machines.add(a.includes("/") ? a.slice(0, a.indexOf("/")) : null);
+    }
+    return { list: true, byAddr, machines };
+  });
+  const sp = once(() => spaces(), (list) => {
+    const byId = new Map(), byName = new Map();
+    for (const s of list) { first(byId, s.id, s); first(byName, s.name, s); }
+    return { byId, byName };
+  });
+  const pn = once(() => panes(), (list) => {
+    const byTab = new Map();
+    for (const x of list) if (x.terminal) first(byTab, x.tab, x);
+    return { byTab };
+  });
+  return {
+    agentsAt: (addr) => ag().byAddr.get(addr) ?? [],
+    agentAt: (addr) => ag().byAddr.get(addr)?.[0],
+    agentInTab: (space, tab) => ag().byTab.get(space)?.get(tab),
+    agentInNamedTab: (spaceName, tabName) => ag().byName.get(spaceName)?.get(tabName),
+    terminalsListed: () => tm().list,
+    terminalAt: (addr) => tm().byAddr.get(String(addr)),
+    terminalsOn: (mach) => tm().machines.has(mach),
+    spaceById: (id) => sp().byId.get(id),
+    spaceNamed: (name) => sp().byName.get(name),
+    paneInTab: (tab) => pn().byTab.get(tab),
+  };
+}
+export function terminalGone(t, ix = liveIndex()) {
+  try { if (!ix.terminalsListed()) return false; } catch { return false; }
   const addr = String(t.address);
   const mach = addr.includes("/") ? addr.slice(0, addr.indexOf("/")) : null;
-  const sameMachine = (y) => { const a = String(y?.address ?? ""); return mach ? a.startsWith(`${mach}/`) : !a.includes("/"); };
-  if (!list.some(sameMachine)) return false;
-  const x = list.find((y) => String(y?.address) === addr);
+  if (!ix.terminalsOn(mach)) return false;
+  const x = ix.terminalAt(addr);
   return !x || String(x.state ?? "live") !== "live";
 }
 // The name of the Herdr tab a terminal of this window sits in, when someone named it; else null.
@@ -1823,12 +1872,12 @@ export function looseProjects() {
 }
 // A live view of an agent terminal: the window's own agent when it shows it here, else the core's terminal list
 // (live, every machine), else what fleetctl read. null once the terminal is gone.
-export function terminalLive(t) {
+export function terminalLive(t, ix = liveIndex()) {
   const addr = String(t.address);
-  if (!t.machine) { try { const w = agents().find((a) => a.address === addr); if (w) return w; } catch {} }
-  if (terminalGone(t)) return null;
+  if (!t.machine) { try { const w = ix.agentAt(addr); if (w) return w; } catch {} }
+  if (terminalGone(t, ix)) return null;
   let x;
-  try { x = terminals().find((y) => String(y.address) === addr); } catch { x = undefined; }
+  try { x = ix.terminalAt(addr); } catch { x = undefined; }
   // No status reported yet (or "unknown"): the program is starting; a dispatched Commander is starting its Task.
   const raw = x ? String(x.status ?? "") : String(t.state ?? "");
   const starting = !raw || raw === "unknown";
@@ -2364,16 +2413,17 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
 }
 
 // ------------------------------------------------------------ agents in Herdr
-export function liveAgent(project, name) {
+// ix: a liveIndex() shared by the lookups of one render (a view that looks up many agents builds it once).
+export function liveAgent(project, name, ix = liveIndex()) {
   if (!project) return null;
   if (demo()) return DEMO_LIVE[name] && project.slug === DEMO_PROJECT.slug ? { address: `demo-${name}`, status: DEMO_LIVE[name] } : null;
   const byTerm = arr(project.agents).find((x) => x.name === name && x.term);
-  if (byTerm) return terminalLive(byTerm.term);
+  if (byTerm) return terminalLive(byTerm.term, ix);
   if (project.fm) {
     const ag = (project.agents ?? []).find((x) => x.name === name);
     const mach = ag?.machine ?? project.fmMachine ?? null;
     if (!ag) return null;
-    const inWindow = ag.address ? agents().find((a) => a.address === ag.address && (spaces().find((s) => s.id === a.space)?.machine ?? null) === mach) : null;
+    const inWindow = ag.address ? ix.agentsAt(ag.address).find((a) => (ix.spaceById(a.space)?.machine ?? null) === mach) : null;
     if (inWindow) return inWindow;
     const pool = FM.remoteLive ?? {};
     let live = ag.address ? pool[mach ? `${mach}/${ag.address}` : ag.address] : null;
@@ -2383,31 +2433,31 @@ export function liveAgent(project, name) {
     if (!live) live = Object.values(pool).find((x) => x.name === ag.name && machOfAddr(x.address) === (mach ?? null)) ?? null;
     return live ? { address: live.address, status: hcStatus(live), name: live.name, app: live.agent, remote: true, machine: mach } : null;
   }
-  if (project.herdr) return agents().find((a) => a.space === project.space && (a.tab_name || String(a.tab_index ?? a.address)) === name) ?? null;
+  if (project.herdr) return ix.agentInTab(project.space, name) ?? null;
   // A dispatched Commander is known by its terminal: its tab is named after its Task, not after it.
   const known = arr(project.agents).find((x) => x.name === name);
   if (known?.address) {
-    const w = agents().find((a) => a.address === known.address);
+    const w = ix.agentAt(known.address);
     if (w) return w;
     // Plan task 156: the window's agents() lists only terminals that reported a status, so a Commander that is
     // still starting was drawn in the Mothball Yard as "no terminal". The core's list knows it: live, starting.
     let x;
-    try { x = terminals().find((y) => String(y.address) === String(known.address)); } catch { x = undefined; }
+    try { x = ix.terminalAt(known.address); } catch { x = undefined; }
     if (x && String(x.state ?? "live") === "live") {
       const addr = String(x.address);
       return { address: addr, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : known.commander ? "working" : "idle",
         name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status };
     }
   }
-  const own = agents().find((a) => a.space_name === project.name && a.tab_name === name);
+  const own = ix.agentInNamedTab(project.name, name);
   if (own) return own;
   // An agent started from the New Agent form with no prompt waits at its prompt and has reported no status yet, so
   // agents() does not list it and it was drawn stopped ("no terminal") while its terminal ran. Its named tab in the
   // spacedock's space still holds the terminal: live, idle.
   try {
-    const sp = spaces().find((s) => s.name === project.name);
+    const sp = ix.spaceNamed(project.name);
     const tab = arr(sp?.tabs).find((x) => x.named && x.name === name);
-    const pane = tab ? panes().find((x) => x.tab === tab.id && x.terminal) : null;
+    const pane = tab ? ix.paneInTab(tab.id) : null;
     if (pane) {
       const addr = String(pane.terminal);
       return { address: addr, pane: pane.pane, space: sp.id, space_name: sp.name, tab: tab.id, tab_name: tab.name, status: "idle", app: pane.app ?? null,
@@ -2425,12 +2475,12 @@ export function hcStatus(t) {
   return SHELL_RE.test(String(t?.agent ?? "")) ? "working" : "idle";
 }
 // Which machine an agent runs on, shown next to it everywhere ("Mac", "PC", "Linux", or the machine's first word).
-export function agentMachine(p, a, live) {
+export function agentMachine(p, a, live, ix = liveIndex()) {
   let m = live?.machine ?? null;
   if (!m && live?.address && String(live.address).includes("/")) m = String(live.address).split("/")[0];
-  if (!m && live?.space) { try { m = spaces().find((s) => s.id === live.space)?.machine ?? null; } catch {} }
+  if (!m && live?.space) { try { m = ix.spaceById(live.space)?.machine ?? null; } catch {} }
   if (!m) m = a?.machine ?? p?.fmMachine ?? null;
-  if (!m && p?.herdr && p.space) { try { m = spaces().find((s) => s.id === p.space)?.machine ?? null; } catch {} }
+  if (!m && p?.herdr && p.space) { try { m = ix.spaceById(p.space)?.machine ?? null; } catch {} }
   return m || null;
 }
 // Compact label for hierarchical Commander names ("cmd-p1.ss2.sh1.t18" -> "cmd-p1…t18") in narrow rows where
@@ -2888,18 +2938,6 @@ export const ENGINES = {
 };
 export const engineOf = (app) => ENGINES[app] ?? ENGINES.claude;
 export const ENGINE_CHOICES = Object.entries(ENGINES).map(([k, e]) => [k, e.name]);
-// The instructions a started agent gets. Only real fleetctl commands: the agent runs in the spacedock
-// folder, so fleetctl finds the spacedock from the current folder and `--from`/`mailbox inbox` name the agent.
-export function agentPrompt(project, agent, goal) {
-  const risk = agent.risk ?? project.agents?.find((x) => x.name === agent.name)?.risk ?? "balanced";
-  return [
-    `You are agent "${agent.name}" in project "${project.name}".`,
-    agent.role ? `Your role: ${agent.role}.` : "",
-    `Read AGENTS.md in the current folder: it is your contract (sacred boundaries, principles, working loop). Your risk level: ${risk}. Use fleetctl for every fleet command; say who you are with --from ${agent.name} when you send a message.`,
-    `First run: fleetctl task list (your tasks), fleetctl mailbox inbox ${agent.name} (messages for you).`,
-    goal ? `Task from the human: ${goal}` : `Then: fleetctl agent list, and report progress with fleetctl report <state> <line>.`,
-  ].filter(Boolean).join(" ");
-}
 // The Ship Class `fleetctl dispatch --class` takes for an agent's engine.
 const ENGINE_CLASS = { claude: "claude-code", codex: "codex", gemini: "gemini", antigravity: "antigravity" };
 // The Task an agent works when it is started: the one named by the caller, a Commander's own, else its current

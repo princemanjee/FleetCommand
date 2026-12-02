@@ -19,6 +19,7 @@ import {
   type Priority,
   readPlan,
   type Status,
+  standingShip,
   updatePlan,
 } from "./plan-store.ts";
 
@@ -119,32 +120,9 @@ export function taskDescription(b: Omit<BugRecord, "task" | "ship">): string {
   return lines.join("\n");
 }
 
-/** The id of the standing Bugs Ship in `items`, adding what of it is missing to `items`. */
-function bugsShip(plan: Plan, items: PlanItem[], at: string): string {
-  let parent: string | null = null;
-  for (const level of ["epic", "feature", "sprint"] as const) {
-    let id = items.find(
-      (i) => i.level === level && i.parent === parent && i.title === BUGS_TITLE,
-    )?.id;
-    if (id === undefined) {
-      id = nextId({ ...plan, items }, level, parent);
-      items.push({
-        id,
-        level,
-        parent,
-        title: BUGS_TITLE,
-        status: "todo",
-        desc:
-          level === "sprint"
-            ? "The standing Ship for bug fixes: every bug reported with fleetctl bug add gets its fix Task here."
-            : "",
-        created: at,
-      });
-    }
-    parent = id;
-  }
-  return parent as string;
-}
+/** What the standing Bugs Ship says it is for. */
+const BUGS_SHIP_DESC =
+  "The standing Ship for bug fixes: every bug reported with fleetctl bug add gets its fix Task here.";
 
 export interface NewBug {
   root: string;
@@ -189,8 +167,9 @@ export async function addBug(
   };
   const link = await updatePlan(input.root, {}, (stored) => {
     const plan: Plan = stored ?? emptyPlan(input.project);
-    const items = [...plan.items];
-    const ship = bugsShip(plan, items, at);
+    const made: PlanItem[] = [];
+    const ship = standingShip(plan, made, at, BUGS_TITLE, BUGS_SHIP_DESC);
+    const items = [...plan.items, ...made];
     const ref = Math.max(0, ...items.map((i) => i.ref ?? 0)) + 1;
     const task: PlanItem = {
       id: nextId({ ...plan, items }, "task", ship),

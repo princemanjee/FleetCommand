@@ -145,6 +145,24 @@ tar -xzf fleetctl-macos-arm64.tar.gz -C ~/fleetctl-release
 ~/fleetctl-release/fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl
 ```
 
+##### If macOS Stops a Browser-Downloaded `fleetctl` (Gatekeeper)
+
+The Mac release is ad hoc signed: it is not signed with an Apple Developer ID and not notarized (decision D24). Gatekeeper checks a program only when it carries the `com.apple.quarantine` mark, which a browser (Safari, Chrome) sets on what it downloads. `curl` and `gh release download` set no mark, so the setup script's download, which uses `gh release download`, runs without a prompt.
+
+If you downloaded the archive with a browser, the first run of `fleetctl-macos-arm64` (or of the `fleetctl` it placed) may be stopped with a message that macOS cannot verify it is free of malware, or may wait with no output. Use one of these, once:
+
+- **Open Anyway.** Open **System Settings > Privacy & Security**, scroll to **Security**, click **Open Anyway** next to the blocked `fleetctl`, and confirm when the message appears again. macOS keeps it as an exception.
+- **Remove the mark in Terminal.** Remove it from the archive before you unpack it, or from the unpacked program and the placed `fleetctl`:
+
+  ```zsh
+  xattr -d com.apple.quarantine fleetctl-macos-arm64.tar.gz
+  xattr -d com.apple.quarantine ~/fleetctl-release/fleetctl-macos-arm64 ~/.local/bin/fleetctl
+  ```
+
+  `xattr` says `No such xattr` for a file with no mark; that is fine.
+
+Because the signature is ad hoc, the keychain knows `fleetctl` only by its code hash, so it may ask for your password after each release upgrade; answer **Always Allow**. `fleetctl doctor` names the ad hoc signature and says the same. To stop the prompts for good, install from a clone ([Option 2](#option-2-automated-setup-script-with-a-clone-mac)): `bun run upgrade` then signs `fleetctl` on your Mac with a local certificate, and one Always Allow lasts.
+
 #### Option 2: Automated Setup Script with a Clone (Mac)
 
 1. Install **Herdr** from `https://herdr.dev` and open it once so `herdr-app` and `hc` are registered on your Mac.
@@ -936,6 +954,8 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 
 | Symptom or message | Cause | Fix |
 | --- | --- | --- |
+| macOS says it cannot verify `fleetctl` is free of malware, or `fleetctl` waits with no output on its first run | The release is ad hoc signed and was downloaded with a browser, which set the quarantine mark (decision D24) | Click **Open Anyway** in **System Settings > Privacy & Security**, or run `xattr -d com.apple.quarantine ~/.local/bin/fleetctl`; see [Gatekeeper](#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper) |
+| `fleetctl doctor` says fleetctl `is ad-hoc signed, as every release download is` | A release install keeps the ad hoc signature, so the keychain may ask for your password after each upgrade | Answer **Always Allow**; to upgrade, run `zsh new-machine.sh --download` again; to stop the prompts for good, install from a clone |
 | `core_not_running` | `herdr-core` is not running (`fleetctl` never starts it automatically) | Open **Herdr** (`herdr-app`) or run `hc server start`, then check `fleetctl hc status` |
 | Wrong `fleetctl` runs or command not found | Another `fleetctl` sits ahead on `PATH`, or the install folder is not on `PATH` | Run `which -a fleetctl` (Mac) or `where.exe fleetctl` (Windows); place FleetCommand's binary earlier on `PATH` or run `fleetctl upgrade --to <path>` |
 | `fleetctl install ui: no herdr-app program` | `herdr-app` is not on `PATH` or in a standard install location | Install Herdr from `https://herdr.dev`, or set `HERDR_APP_PATH` to the `herdr-app` executable |
