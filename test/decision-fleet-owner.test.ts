@@ -68,8 +68,7 @@ beforeEach(() => {
       return { code: 0, stdout: "null", stderr: "" };
     if (a[0] === "hold")
       return { code: 0, stdout: `held ${a[1]}.D1: recorded\n`, stderr: "" };
-    if (a[0] === "answer")
-      return { code: 0, stdout: "answered\n", stderr: "" };
+    if (a[0] === "answer") return { code: 0, stdout: "answered\n", stderr: "" };
     if (a[0] === "fleet" && a[1] === "ls")
       return {
         code: 0,
@@ -154,15 +153,18 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
       answered: [],
     });
     const g = groupOf();
-    expect(
-      g.items.map((m: Mod) => `${m.fleet}:${m.key}`).sort(),
-    ).toEqual(["local:X.D1", "mac:X.D1", "mac:Y.D2"]);
+    expect(g.items.map((m: Mod) => `${m.fleet}:${m.key}`).sort()).toEqual([
+      "local:X.D1",
+      "mac:X.D1",
+      "mac:Y.D2",
+    ]);
     const m = g.items.find((x: Mod) => x.key === "Y.D2");
     const d = mod.rowDecision(g, m);
     expect(d.fleet).toBe("mac");
     expect(await mod.saveDecision(d, "Unblock it", "")).toBeNull();
-    const ans = recorded()[0];
-    expect(ans.slice(0, 4)).toEqual(["--fleet", "mac", "answer", "Y.D2"]);
+    const [ans] = recorded();
+    expect(ans).toBeDefined();
+    expect(ans?.slice(0, 4)).toEqual(["--fleet", "mac", "answer", "Y.D2"]);
     expect(ans).toContain(MAC_PATH);
   });
 });
