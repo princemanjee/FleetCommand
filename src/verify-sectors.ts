@@ -15,6 +15,7 @@ import {
   sectorOf,
   sectorOsOf,
 } from "./sector-names.ts";
+import { psFolder, psGuardedSteps, windowsShellArgv } from "./windows-path.ts";
 
 export type { Sector } from "./sector-names.ts";
 export { sectorOf };
@@ -109,17 +110,15 @@ export function remoteArgv(
     const shell = os === "macos" ? "zsh" : "sh";
     return { cmd: "hc", args: [...base, t, "--", shell, "-lc", script] };
   }
-  const quoted = `'${cfg.remotePath.replaceAll("'", "''")}'`;
-  const guarded = checkSteps
-    .map((step) => `${step}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`)
-    .join("; ");
+  // Windows PowerShell with the registry PATH loaded first (bug B41): see src/windows-path.ts.
   const guard = opts.guardUntracked
     ? `$u = @(${status} 2>$null | Where-Object { $_.StartsWith('??') }); if ($u.Count -gt 0) { '${UNTRACKED_MARK}'; $u; exit ${UNTRACKED_EXIT} }; `
     : "";
-  const script = `Set-Location -LiteralPath ${quoted}; ${guard}${guarded}; exit 0`;
+  const guarded = psGuardedSteps(checkSteps);
+  const script = `Set-Location -LiteralPath ${psFolder(cfg.remotePath)} -ErrorAction Stop; ${guard}${guarded === "" ? "" : `${guarded}; `}exit 0`;
   return {
     cmd: "hc",
-    args: [...base, t, "--", "pwsh", "-NoProfile", "-Command", script],
+    args: [...base, t, "--", ...windowsShellArgv(script)],
   };
 }
 
