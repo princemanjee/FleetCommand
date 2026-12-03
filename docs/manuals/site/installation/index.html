@@ -605,7 +605,7 @@ if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction Silentl
 fleetctl sector import
 </code></pre>
 <blockquote>
-<p><strong>Tip:</strong> Both machines can add each other so you can command either fleet from whichever keyboard you are sitting at.</p>
+<p><strong>Every machine gets the new machine.</strong> After <code>fleetctl sector add</code> (or a later <code>fleetctl sector sync</code>, which the watcher also runs every five minutes) every other machine in the fleet that can be reached adds the new machine too, by its address, and knows how to reach each machine the new one should see. You do not add it on each machine by hand; one that was off catches up when it is next on. A machine only one computer can reach (a container at <code>127.0.0.1</code> on the Mac) is listed on the others as reached through that computer and is commanded through it. A machine added with <code>hc machine add</code> or <code>sector import</code> is shared the same way at the next sync.</p>
 </blockquote>
 <h3 id="step-3-verify-both-machines-can-talk"><a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a></h3>
 <p>Run these checks on your primary machine:</p>
@@ -616,7 +616,7 @@ fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ship
 </code></pre>
 <p><strong>What you should see:</strong></p>
 <ul>
-<li><code>fleetctl sector ls</code> lists the remote Sector with state <code>connected</code>.</li>
+<li><code>fleetctl sector ls</code> lists every member of the fleet, the same on every machine: this machine (<code>this machine</code>), each one this machine reaches (<code>connected</code>), and each one reached through another machine (<code>through &lt;machine&gt;</code>).</li>
 <li><code>fleetctl fleet ls</code> lists <code>local</code> and the remote Sector as <code>reachable</code>. Both machines must run the same <code>fleetctl</code> release number (for example <code>0.7.3</code>); if one side is on a different release, <code>fleetctl fleet ls</code> prints <code>(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
 </ul>
 <p>Test a read-only command against the remote fleet:</p>
@@ -655,10 +655,11 @@ fleetctl fleet root W:\Code\Github        # on Windows (PC)
 </li>
 </ol>
 <h3 id="removing-a-paired-machine"><a href="#removing-a-paired-machine">Removing a Paired Machine</a></h3>
-<p>To remove a remote Sector from this machine's list without touching any files or terminals on the remote machine:</p>
+<p>To remove a machine from the fleet without touching any files or terminals on it:</p>
 <pre><code class="language-sh">fleetctl sector rm &lt;machine&gt;
 </code></pre>
-<p>It asks for confirmation unless you pass <code>--yes</code>. It refuses to remove the local machine.</p>
+<p>It asks for confirmation unless you pass <code>--yes</code>. It refuses to remove the local machine. The removal reaches every machine in the fleet, and a machine that was off removes it when it is next on. Use this, not <code>hc machine rm</code>: a machine removed from one core alone is added back at the next sync.</p>
+<p>To give a machine a new name on every machine: <code>fleetctl sector rename &lt;machine&gt; &lt;new-name&gt;</code>.</p>
 <h2 id="upgrading-fleetcommand-bun-run-upgrade"><a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code>bun run upgrade</code>)</a></h2>
 <p><strong>Installed from a download?</strong> Run the setup script again with the same option (<code>zsh new-machine.sh --download</code> or <code>sh install.sh</code> on a Mac, <code>new-machine.ps1 -Download</code> on Windows). It fetches the newest release, checks it, and runs that release's <code>fleetctl upgrade</code>, which does everything described below except the build. <code>bun run upgrade</code> and <code>fleetctl sync</code> need a clone.</p>
 <p>Use one command from your registered FleetCommand checkout to upgrade <code>fleetctl</code>, the FleetView screens, the Starfleet insignia, pinned REA tools, and any stale background watcher together.</p>

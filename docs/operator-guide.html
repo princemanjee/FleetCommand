@@ -719,6 +719,16 @@ fleetctl sector <span class="nb">ls</span>
 
 <p>It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr’s machine add. An unreachable host is refused with the fix to make. A Linux machine gets the same installer (sudo without a password is needed for its packages); a machine that cannot be reached or whose OS is unknown is refused before anything is installed. Running the command again repairs a join that stopped part way.</p>
 
+<p><strong>One member list for the whole fleet (decision D30).</strong> A machine added, renamed or removed on any machine reaches every other machine that can be reached; a machine that was offline catches up when it is next reachable (the watcher shares the list every five minutes). <code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> and <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> show the same members on every machine:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sector <span class="nb">ls</span>                       <span class="c"># every member: this machine, connected, through &lt;machine&gt;, or not added</span>
+fleetctl sector <span class="nb">sync</span>                     <span class="c"># share the list now with every reachable machine</span>
+fleetctl sector rename &lt;machine&gt; &lt;name&gt;  <span class="c"># a new name everywhere</span>
+fleetctl sector <span class="nb">rm</span> &lt;machine&gt; <span class="nt">--yes</span>       <span class="c"># removed everywhere</span>
+</code></pre></div></div>
+
+<p>Each machine keeps its own way of reaching the others. A machine reached at <code class="language-plaintext highlighter-rouge">127.0.0.1</code> from the Mac (the Linux containers) is shown on the others as <code class="language-plaintext highlighter-rouge">through &lt;mac&gt;</code> and is commanded through it, so <code class="language-plaintext highlighter-rouge">fleetctl --fleet fc-ubuntu ...</code> works from the PC too. Remove machines with <code class="language-plaintext highlighter-rouge">fleetctl sector rm</code>, not <code class="language-plaintext highlighter-rouge">hc machine rm</code>, or the next sync adds them back.</p>
+
 <h3 id="step-2-list-reachable-fleets">Step 2: List reachable fleets</h3>
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fleet <span class="nb">ls</span>
