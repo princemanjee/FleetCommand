@@ -92,7 +92,8 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
   let base: Any;
   const orig: Any = {};
   beforeAll(async () => {
-    base = await import("gpui-base");
+    const gpuiBase = "gpui-base"; // the stand-in from herdr-mod-mock.ts; no types for it here
+    base = await import(gpuiBase);
     orig.InputState = base.InputState.new;
     orig.ScrollHandle = base.ScrollHandle.new;
     orig.Input = base.Input.new;
