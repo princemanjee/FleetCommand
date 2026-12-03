@@ -10,7 +10,7 @@ import { skeleton, kbd, hoverAction, relTime } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle } from "gpui-base";
-import { hp, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN, engineHas } from "./lib.js";
+import { hp, toast, demo, button, iconButton, iconEl, arr, clear, OK, BAD, INFO, WARN, engineHas, liveHandle } from "./lib.js";
 import { DEMO_MRS, DEMO_PROJECT } from "./demo.js";
 
 const STEP = 400;     // diff lines shown at once
@@ -95,7 +95,9 @@ async function decide(host, cx, s, p, x, l, approve, text) {
   cx.notify();
 }
 
+// B31 (task P2.SS1.SH1.T54): kept in module state, so it can outlive the view that made it; a released one is made again.
 function commentInput(host, s, p, x, l) {
+  s.input = liveHandle(s.input);
   if (!s.input) {
     s.input = InputState.new({ placeholder: "What should change?" });
     s.input.on("submit", (_e, cx) => send(host, cx, s, p, x, l));
@@ -138,6 +140,7 @@ function setViewed(vk, f, on) { const m = (PREF.viewed[vk] ??= {}); if (on) m[f.
 // Focus handle (keys) and scroll handle (hunk navigation) are made in handlers, never during render.
 function ensure(s, cx) {
   if (!s.fh) { try { s.fh = cx.focus_handle(); } catch {} }
+  s.sh = liveHandle(s.sh); // B31: a handle from a closed view is made again
   if (!s.sh) { try { s.sh = ScrollHandle.new(); } catch {} }
 }
 const grab = (s, cx) => { ensure(s, cx); try { s.fh?.focus(); } catch {} };
@@ -303,7 +306,7 @@ function diffView(t, s, files, idp, ix, vk) {
       .border_t_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => ix.pick(f.path, b.d.no, b.j, cx))
       .child("Reply…")))
-    .when(b.at && Boolean(ix?.input), (el) => el.child(v_flex().px(8).py(8).gap(6).when(b.here.length > 0, (e) => e.border_t_1().border_color(t.border))
+    .when(b.at && Boolean(liveHandle(ix?.input)), (el) => el.child(v_flex().px(8).py(8).gap(6).when(b.here.length > 0, (e) => e.border_t_1().border_color(t.border))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // keep the focus in the comment box
       .on_key_down((e, cx) => {
         if (e.key === "enter" && !e.modifiers?.shift) { cx.stop_propagation(); ix.send(cx); }
@@ -330,7 +333,7 @@ function diffView(t, s, files, idp, ix, vk) {
       .child(iconEl("check", OK, 11)).child("Viewed · show the diff")))
     .when(!collapsed, (el) => el.child(f.diff
       ? v_flex().id(`${idp}-diff`).w_full().max_h(560).overflow_y_scrollbar().pb(6)
-        .when(Boolean(s.sh), (e) => e.track_scroll(s.sh))
+        .when(Boolean(liveHandle(s.sh)), (e) => e.track_scroll(s.sh))
         .font_family("JetBrains Mono").text_size(T.text.xs).line_height(1.45)
         .children(out.map((b, bi) => (b.thread ? thread(b) : codeBlock(b, bi))))
       : div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child(f.status === "untracked" ? "New file, not added to git yet (no diff until the agent stages or commits it)." : "No text diff (binary, renamed only, or too large).")))
@@ -373,7 +376,7 @@ export function reviewPanel(host, t, p, x, l, i) {
       .child(div().flex_none().text_color(OK).child(`+${sum("additions")}`))
       .child(div().flex_none().text_color(BAD).child(`−${sum("deletions")}`)));
 
-  const actions = s.asking && s.input   // the input is created in the click handler (not allowed during render)
+  const actions = s.asking && liveHandle(s.input)   // the input is created in the click handler (not allowed during render)
     ? h_flex().px(12).py(8).gap(6).items_center().border_t_1().border_color(t.border)
       .child(h_flex().flex_1().min_w(0).h(28).px(8).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.surface)
         .child(Input.new(s.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground)))
@@ -437,6 +440,7 @@ export function wtLoad(cx, p, x, scope) {
 // One comment input per task, bound once; it sends with the task's current state (s.ctx is set on pick).
 const WI = {};
 function wtInput(k) {
+  WI[k] = liveHandle(WI[k]); // B31: a box from a closed view is made again
   if (!WI[k]) {
     // Multi-line (Shift+Enter newline); Enter sends via the composer's key handler (diffView).
     WI[k] = TextareaState.new({ placeholder: "Comment for the agent…", rows: 2 });

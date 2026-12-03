@@ -532,14 +532,25 @@ export async function recordBudgetRefusal(
   const { log } = locked.result;
   let hold: BudgetHold = locked.result.hold;
 
-  // Interrupt working agents of this Ship through herdr-core and remember all live agents so
-  // resume can send each one a single message to continue.
+  // Remember all live agents of this Ship, so resume can send each one a single message to
+  // continue, then interrupt the working ones through herdr-core. The agents are written to the
+  // hold before any is interrupted: an idle agent under a hold is then always a held agent, never
+  // one the hold has yet to name (a race seen under load in the Linux containers, P2.SS1.SH1.T53),
+  // and a run that dies mid-interrupt still leaves resume the list.
   const spacedock = spacedockNameOf(i.root, o);
   const interrupted: string[] = [];
-  let heldAgents: string[] = [];
-  const core = await withOptionalCore(o, async (client) => {
+  await withOptionalCore(o, async (client) => {
     const agents = await listShipAgents(client, i.ship, spacedock);
-    heldAgents = agents.map((t) => t.address);
+    const heldAgents = agents.map((t) => t.address);
+    if (heldAgents.length > 0)
+      updateBridgeLog(i.root, i.ship, o, (cur) => {
+        if (cur.hold?.held_at !== hold.held_at)
+          return { write: false, result: null };
+        const merged = [...new Set([...cur.hold.held_agents, ...heldAgents])];
+        cur.hold = { ...cur.hold, held_agents: merged };
+        hold = cur.hold;
+        return { write: true, result: null };
+      });
     const ops = createTerminalOps(client);
     const working = agents.filter((t) => agentState(t) === "working");
     await Promise.all(
@@ -553,16 +564,6 @@ export async function recordBudgetRefusal(
       }),
     );
   });
-  if (core.ok && heldAgents.length > 0) {
-    const unique = [...new Set(heldAgents)];
-    updateBridgeLog(i.root, i.ship, o, (cur) => {
-      if (cur.hold?.held_at !== hold.held_at)
-        return { write: false, result: null };
-      cur.hold = { ...cur.hold, held_agents: unique };
-      hold = cur.hold;
-      return { write: true, result: null };
-    });
-  }
 
   const amount = hold.limit_usd === undefined ? "" : ` ($${hold.limit_usd})`;
   const line = `Ship ${i.ship}: held for budget (${hold.limit} limit${amount} reached on the ${i.rank} key, ${REFUSAL_CODE}); resets ${hold.resets_at}; agents paused until the limit is raised or resets`;

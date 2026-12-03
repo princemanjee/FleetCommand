@@ -14,7 +14,7 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies,
+  say as sayTo, taskCopies, liveHandle,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
@@ -256,7 +256,9 @@ function openItem(it) {
   else if (it.kind === "report" || it.epicPlan) S.openId = S.openId === it.id ? null : it.id;
   else reply(it);
 }
+// B31 (task P2.SS1.SH1.T54): kept in module state, so it can outlive the view that made it; a released one is made again.
 function replyInput() {
+  S.input = liveHandle(S.input);
   if (!S.input) {
     S.input = InputState.new({ placeholder: "Reply…" });
     S.input.on("submit", (_e, cx) => sendReply(cx));
@@ -333,8 +335,9 @@ function row(t, it, key) {
     .when(replying, (el) => el.child(h_flex().h(36).pl(38).pr(12).pb(T.sp.sm).gap(6).items_center()
       .when(S.reviseId === it.id, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(WARN).child("What to change")))
       .child(h_flex().id(`${k}-in`).flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(Input.new(replyInput()).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground)))
+        // A field whose view was closed is drawn empty; the click makes a new one (B31).
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (!liveHandle(S.input)) { try { replyInput().focus(); } catch {} cx.notify(); } })
+        .child(liveHandle(S.input) ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, `${k}-send`, "send", (_e, cx) => sendReply(cx), "Send (Enter)", { size: T.h.btn, color: t.accent }))
       .child(iconButton(t, `${k}-x`, "x", (_e, cx) => { S.replyId = null; cx.notify(); }, "Cancel (Esc)", { size: T.h.btn }))));
 }

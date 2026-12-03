@@ -341,7 +341,7 @@ fleetctl exec --on <machine> -- git --version   # can it run a program?
 
 | What you see | Likely cause | What to do |
 | --- | --- | --- |
-| The machine is not in `hc machine ls` | It was never added | `fleetctl sector add <user>@<host>` (installs and joins a Mac or PC), or `fleetctl sector import --dry-run` then `fleetctl sector import`, or `hc machine add <user>@<host> --install` |
+| The machine is not in `hc machine ls` | It was never added | `fleetctl sector add <user>@<host>` (installs and joins a Mac, a PC or a Linux machine), or `fleetctl sector import --dry-run` then `fleetctl sector import`, or `hc machine add <user>@<host> --install` |
 | `core_not_running` | herdr-core is not running here | Open Herdr, or `hc server start` |
 | Listed, but `fleet ls` does not show it | Its `fleetctl` is not on its PATH | Install it there; or set `FLEETCTL_REMOTE_PROGRAM` here to its path |
 | Listed as incompatible | Different release | [Build mismatch between machines](#build-mismatch-between-machines) |

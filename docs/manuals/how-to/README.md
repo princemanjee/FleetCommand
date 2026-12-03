@@ -690,7 +690,7 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
    fleetctl sector import
    ```
 
-   (You can also add a single machine directly with `hc machine add <name> <target>`, or install FleetCommand on a Mac or PC and join it in one step with `fleetctl sector add <user>@<host>`; it refuses a Linux machine as not ready yet.)
+   (You can also add a single machine directly with `hc machine add <name> <target>`, or install FleetCommand on a Mac, a PC or a Linux machine and join it in one step with `fleetctl sector add <user>@<host>`.)
 4. Check connected Sectors and reachable fleets:
 
    ```sh

@@ -156,7 +156,7 @@ On Linux it first installs, with `sudo` and the system's package manager (`apt-g
 
 Each installs Herdr's app and core (through Herdr's own installers), Git when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. Bun is installed too when the install builds from a clone. It skips anything already there, so running it again is safe and is how a machine is repaired or brought up to date. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. The same installers are in `scripts/` (`install.sh`, `install.ps1`, `install.cmd`) for a machine that has the repository; each takes `--dry-run`, which prints every step and changes nothing.
 
-`fleetctl sector add` refuses a Linux machine for now.
+`fleetctl sector add` takes a Linux machine too, as it does a Mac or a PC.
 
 ### Download
 

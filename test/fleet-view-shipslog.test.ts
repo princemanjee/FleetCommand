@@ -181,7 +181,7 @@ describe("fleet-view: the Ship's Log reply field (task P8.SS1.SH1.T36)", () => {
     expect(sl).not.toMatch(/function input\(\)/);
     const ws = src("workspace.js");
     const init = ws.slice(ws.indexOf("  init(cx) {"), ws.indexOf("  navPush("));
-    expect(init).toContain("shipslogInput()");
+    expect(init).toContain("shipslogInput(this)");
   });
 });
 
@@ -195,14 +195,14 @@ describe("fleet-view: the Ship's Log fits the window (task P8.SS1.SH1.T36)", () 
     const sl = src("shipslog.js");
     expect(sl).toContain('scrollY("mp-sl-tree"');
     expect(sl).toContain('scrollY("mp-sl-lines"');
-    expect(sl).toContain("track_scroll(S.scroll)");
+    expect(sl).toContain("track_scroll(scroll)");
     // The reply row is above the scrolling lines, not inside them (newest first, P1.SS2.SH1.T11).
     expect(sl.indexOf('id("mp-sl-in")')).toBeLessThan(
       sl.indexOf('scrollY("mp-sl-lines"'),
     );
     // Scrolled to the newest line, the first, from a timer, never during render.
     expect(sl).toMatch(
-      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(0\)/,
+      /cx\.timer\.after\(1, \(cx\) => \{ try \{ scroll\.scroll_to_item\(0\)/,
     );
   });
 });
@@ -227,11 +227,11 @@ describe("fleet-view: the Ship's Log reply field takes the click (task P8.SS1.SH
     const sl = src("shipslog.js");
     const field = sl.slice(
       sl.indexOf('id("mp-sl-in")'),
-      sl.indexOf("Input.new(S.input)"),
+      sl.indexOf("Input.new(input)"),
     );
-    expect(field).toContain(
-      '.on_mouse_down("left", (_e, cx) => cx.stop_propagation())',
-    );
+    // The handler also makes a released field again (bug B31), so it is a block; it still stops the press first.
+    expect(field).toContain('.on_mouse_down("left", (_e, cx) => {');
+    expect(field).toContain("cx.stop_propagation();");
   });
 });
 
