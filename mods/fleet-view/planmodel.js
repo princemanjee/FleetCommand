@@ -24,10 +24,22 @@ export const plural = (name, n) => (n === 1 ? name : /(s|x|ch|sh)$/i.test(name) 
 // counts, a Task by its own status and any other parent by the status its children give it. A parent is done
 // only when every child is done; all backlog or todo is not started (backlog); otherwise in progress (doing).
 // A parent with no child (or only Targets) keeps its own status, and so does a Task or Target.
+// A parent the plan itself marks done stays done (bug B33): only an open Task below it added or started after
+// the parent was completed reopens it, and a parent done with no completion time (imported history) stays done.
 export function rollUpStatuses(items) {
   const list = arr(items);
   const kids = new Map();
   for (const i of list) if (i?.parent != null) (kids.get(String(i.parent)) ?? kids.set(String(i.parent), []).get(String(i.parent))).push(i);
+  const openTaskSince = (item, since, seen) => {
+    if (since == null || seen.has(String(item.id))) return false;
+    seen.add(String(item.id));
+    for (const k of kids.get(String(item.id)) ?? []) {
+      if (k.level === "item") continue;
+      if (k.level !== "task") { if (openTaskSince(k, since, seen)) return true; continue; }
+      if (k.status !== "done" && (String(k.created ?? "") > since || String(k.started ?? "") > since)) return true;
+    }
+    return false;
+  };
   const rolled = (item, path) => {
     path.add(String(item.id));
     const statuses = [];
@@ -37,6 +49,7 @@ export function rollUpStatuses(items) {
     }
     if (!statuses.length) return item.status;
     if (statuses.every((s) => s === "done")) return "done";
+    if (item.status === "done" && !openTaskSince(item, item.completed, new Set())) return "done";
     if (statuses.every((s) => s === "backlog" || s === "todo" || s == null)) return "backlog";
     return "doing";
   };
