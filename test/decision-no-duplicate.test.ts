@@ -252,7 +252,9 @@ describe("deciding on the Decisions page: one record, the task released, the row
     const d = { ...(await planRowOf(6)), fleet: "other" };
     calls.length = 0;
     expect(await mod.saveDecision(d, "__custom", "Go")).toBeNull();
-    const sent = calls.filter((c) => (c[2] === "hold" && c[3] !== "list") || c[2] === "answer");
+    const sent = calls.filter(
+      (c) => (c[2] === "hold" && c[3] !== "list") || c[2] === "answer",
+    );
     expect(sent.map((c) => c.slice(0, 3))).toEqual([
       ["--fleet", "other", "hold"],
       ["--fleet", "other", "answer"],
