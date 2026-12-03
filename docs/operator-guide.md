@@ -488,13 +488,13 @@ fleetctl sector ls
 
 (Or add a machine directly with `hc machine add`.)
 
-To add a new Mac or PC in one step, run this from a machine already in the fleet:
+To add a new Mac, PC or Linux machine in one step, run this from a machine already in the fleet:
 
 ```sh
 fleetctl sector add <user@host> [--name <name>]
 ```
 
-It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr's machine add. An unreachable host is refused with the fix to make. A Linux machine is refused as not ready yet, and nothing is installed. Running the command again repairs a join that stopped part way.
+It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr's machine add. An unreachable host is refused with the fix to make. A Linux machine gets the same installer (sudo without a password is needed for its packages); a machine that cannot be reached or whose OS is unknown is refused before anything is installed. Running the command again repairs a join that stopped part way.
 
 ### Step 2: List reachable fleets
 

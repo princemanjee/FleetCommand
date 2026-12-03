@@ -11,7 +11,7 @@ import {
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
-  machineOnline, shipCounts, liveSync, hms, fmDataAt, isLocalFleet,
+  machineOnline, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -175,7 +175,9 @@ function approve(cx, it) {
     if (!r.ok) { S.gone.delete(it.id); toast("Not approved", r.err, "error"); cx.notify(); }
   });
 }
+// B31 (task P2.SS1.SH1.T54): kept in module state, so it can outlive the view that made it; a released one is made again.
 function replyInput() {
+  S.input = liveHandle(S.input);
   if (!S.input) {
     S.input = InputState.new({ placeholder: "Answer…" });
     S.input.on("submit", (_e, cx) => {
@@ -282,8 +284,9 @@ function row(t, r, i) {
   if (!(r.item && S.replyId === r.item.id)) return el;
   return v_flex().child(el).child(h_flex().pl(38).pr(T.sp.md).pb(T.sp.sm).gap(T.sp.sm).items_center()
     .child(h_flex().id(`${k}-in`).flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .child(Input.new(replyInput()).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground)))
+      // A field whose view was closed is drawn empty; the click makes a new one (B31).
+      .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); if (!liveHandle(S.input)) { try { replyInput().focus(); } catch {} cx.notify(); } })
+      .child(liveHandle(S.input) ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
     .when(Boolean(r.approve), (e) => e.child(ghost(t, `${k}-ok`, ["Approve", r.approve])))
     .child(hoverAction(t, `${k}-x`, "Cancel", () => { S.replyId = null; }, "Esc")));
 }
