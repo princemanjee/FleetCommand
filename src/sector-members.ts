@@ -34,7 +34,9 @@ import {
 const MERGE_TIMEOUT = 300;
 
 function firstLine(bytes: Uint8Array): string {
-  return (Buffer.from(bytes).toString("utf8").trim().split(/\r?\n/)[0] ?? "").trim();
+  return (
+    Buffer.from(bytes).toString("utf8").trim().split(/\r?\n/)[0] ?? ""
+  ).trim();
 }
 
 /** Sends the roster to another machine's own fleetctl (`sector merge --json`) through herdr-core. */
@@ -89,7 +91,9 @@ function syncLines(s: SyncResult): string[] {
   const lines = [...s.done, ...s.failed];
   if (s.shared.length > 0) lines.push(`shared with ${s.shared.join(", ")}`);
   for (const u of s.unreached)
-    lines.push(`not reached: ${u.name}: ${u.reason} (it catches up at its next sync)`);
+    lines.push(
+      `not reached: ${u.name}: ${u.reason} (it catches up at its next sync)`,
+    );
   return lines;
 }
 
@@ -135,7 +139,10 @@ export async function shareChange(
   const me = self === undefined ? await selfCore(client) : self;
   if (me === null) return;
   const now = (o.now ?? Date.now)();
-  writeRoster(recordChange(readRoster(o.fleetHome), change, me.name, now), o.fleetHome);
+  writeRoster(
+    recordChange(readRoster(o.fleetHome), change, me.name, now),
+    o.fleetHome,
+  );
   const s = await share(client, me, o);
   if (s === undefined) return;
   for (const l of syncLines(s)) o.out(l);
@@ -177,8 +184,10 @@ export function memberLine(r: MemberRow): string {
 }
 
 export const SYNC_MEMBERS_USAGE = "Usage: fleetctl sector sync [--json]";
-export const MERGE_USAGE = "Usage: fleetctl sector merge --json  (reads a member list on standard input)";
-export const RENAME_USAGE = "Usage: fleetctl sector rename <machine> <new-name> [--json]";
+export const MERGE_USAGE =
+  "Usage: fleetctl sector merge --json  (reads a member list on standard input)";
+export const RENAME_USAGE =
+  "Usage: fleetctl sector rename <machine> <new-name> [--json]";
 
 /** `fleetctl sector sync [--json]`: apply the member list here and share it with every reachable machine. */
 export async function runSectorSync(
@@ -196,8 +205,10 @@ export async function runSectorSync(
     async (client) => {
       const self = await selfCore(client);
       if (self === null) {
-        const message = "this machine's herdr-core does not give its id; update herdr-core";
-        if (json) o.err(JSON.stringify({ error: { kind: "no_core_id", message } }));
+        const message =
+          "this machine's herdr-core does not give its id; update herdr-core";
+        if (json)
+          o.err(JSON.stringify({ error: { kind: "no_core_id", message } }));
         else o.err(`fleetctl sector sync: no_core_id: ${message}`);
         return 1;
       }
@@ -208,7 +219,8 @@ export async function runSectorSync(
       if (json) o.out(JSON.stringify(syncJson(s)));
       else {
         const lines = syncLines(s);
-        if (lines.length === 0) o.out("nothing to share: no other machine is connected");
+        if (lines.length === 0)
+          o.out("nothing to share: no other machine is connected");
         for (const l of lines) o.out(l);
       }
       return s.failed.length > 0 ? 1 : 0;
@@ -238,7 +250,14 @@ export async function runSectorMerge(
   try {
     incoming = parseRoster(JSON.parse(await (o.readInput ?? readAllStdin)()));
   } catch {
-    o.err(JSON.stringify({ error: { kind: "bad_input", message: "standard input is not a member list" } }));
+    o.err(
+      JSON.stringify({
+        error: {
+          kind: "bad_input",
+          message: "standard input is not a member list",
+        },
+      }),
+    );
     return 1;
   }
   return withClient(
@@ -247,7 +266,14 @@ export async function runSectorMerge(
     async (client) => {
       const self = await selfCore(client);
       if (self === null) {
-        o.err(JSON.stringify({ error: { kind: "no_core_id", message: "this machine's herdr-core does not give its id" } }));
+        o.err(
+          JSON.stringify({
+            error: {
+              kind: "no_core_id",
+              message: "this machine's herdr-core does not give its id",
+            },
+          }),
+        );
         return 1;
       }
       const a = await applyRoster(client, self, {
@@ -255,7 +281,9 @@ export async function runSectorMerge(
         incoming,
         now: o.now,
       });
-      o.out(JSON.stringify({ roster: a.roster, done: a.done, failed: a.failed }));
+      o.out(
+        JSON.stringify({ roster: a.roster, done: a.done, failed: a.failed }),
+      );
       return 0;
     },
     "sector merge",
@@ -297,19 +325,36 @@ export async function runSectorRename(
     async (client) => {
       const self = await selfCore(client);
       if (self === null)
-        return fail("no_core_id", "this machine's herdr-core does not give its id; update herdr-core");
+        return fail(
+          "no_core_id",
+          "this machine's herdr-core does not give its id; update herdr-core",
+        );
       const machines = (await listSectors(client)).machines;
-      const roster = observeCore(readRoster(o.fleetHome), self, machines, Date.now());
+      const roster = observeCore(
+        readRoster(o.fleetHome),
+        self,
+        machines,
+        Date.now(),
+      );
       const id = idFor(from, machines, roster);
-      if (id === undefined) return fail("not_found", `no machine called ${from} in this fleet`);
+      if (id === undefined)
+        return fail("not_found", `no machine called ${from} in this fleet`);
       if (from !== to && idFor(to, machines, roster) !== undefined)
         return fail("name_taken", `a machine is already called ${to}`);
       const local = machines.find((m) => m.id === id);
       if (local !== undefined && local.name !== to)
-        await client.call("machine.rename", { machine: local.name, new_name: to });
+        await client.call("machine.rename", {
+          machine: local.name,
+          new_name: to,
+        });
       if (json) {
         const lines: string[] = [];
-        await shareChange(client, { ...o, out: (l) => lines.push(l) }, { id, name: to, removed: false }, self);
+        await shareChange(
+          client,
+          { ...o, out: (l) => lines.push(l) },
+          { id, name: to, removed: false },
+          self,
+        );
         o.out(JSON.stringify({ renamed: from, to, notes: lines }));
       } else {
         o.out(`renamed ${from} to ${to}`);
