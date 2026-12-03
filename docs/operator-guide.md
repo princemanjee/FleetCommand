@@ -518,6 +518,17 @@ fleetctl sector add <user@host> [--name <name>]
 
 It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr's machine add. An unreachable host is refused with the fix to make. A Linux machine gets the same installer (sudo without a password is needed for its packages); a machine that cannot be reached or whose OS is unknown is refused before anything is installed. Running the command again repairs a join that stopped part way.
 
+**One member list for the whole fleet (decision D30).** A machine added, renamed or removed on any machine reaches every other machine that can be reached; a machine that was offline catches up when it is next reachable (the watcher shares the list every five minutes). `fleetctl sector ls` and `fleetctl fleet ls` show the same members on every machine:
+
+```sh
+fleetctl sector ls                       # every member: this machine, connected, through <machine>, or not added
+fleetctl sector sync                     # share the list now with every reachable machine
+fleetctl sector rename <machine> <name>  # a new name everywhere
+fleetctl sector rm <machine> --yes       # removed everywhere
+```
+
+Each machine keeps its own way of reaching the others. A machine reached at `127.0.0.1` from the Mac (the Linux containers) is shown on the others as `through <mac>` and is commanded through it, so `fleetctl --fleet fc-ubuntu ...` works from the PC too. Remove machines with `fleetctl sector rm`, not `hc machine rm`, or the next sync adds them back.
+
 ### Step 2: List reachable fleets
 
 ```sh
