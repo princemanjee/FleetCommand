@@ -20,11 +20,18 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import {
   DOCS_PROMPT,
+  type DocsPublishJob,
   LATER_OPTION,
   PUBLISH_OPTION,
+  readPublished,
   writePublished,
 } from "../src/docs-publish.ts";
-import { runAnswerCommand, runBearingsCommand } from "../src/hold.ts";
+import { type PublishPlace, runPublishJob } from "../src/docs-publish-run.ts";
+import {
+  answeredHolds,
+  runAnswerCommand,
+  runBearingsCommand,
+} from "../src/hold.ts";
 import {
   acceptItem,
   addItem,
@@ -132,6 +139,7 @@ async function bearings() {
 }
 
 let published = 0;
+const jobs: DocsPublishJob[] = [];
 async function answer(id: string, option: string) {
   const out: string[] = [];
   const code = await runAnswerCommand(
@@ -139,8 +147,9 @@ async function answer(id: string, option: string) {
     {
       out: (l) => out.push(l),
       err: (l) => out.push(`ERR ${l}`),
-      publishDocs: () => {
+      publishDocs: (_root, job) => {
         published++;
+        jobs.push(job);
         return { log: join(repo, ".fleet", "pages", "publish.log") };
       },
     },
@@ -203,6 +212,65 @@ describe("the docs update decision", () => {
     expect(findItem(requirePlan(repo), origin).status).toBe("backlog");
     expect(openDocsHolds()).toEqual([]);
 
+    // Task P2.SS1.SH1.T42: the publish is told which decision and which commit (main's tip), and the
+    // decision says at once that it is running, so the Decisions page never shows a silent answer.
+    const tip = git(repo, "rev-parse", "main");
+    expect(jobs.at(-1)).toEqual({ id, commit: tip });
+    expect(findItem(requirePlan(repo), id).hold?.publish).toMatchObject({
+      state: "running",
+      commit: tip,
+    });
+
+    // The publish fails where Docker answers nowhere: the reason goes on the decision, nothing is recorded
+    // as published, and the Decisions page's read carries it under the answer.
+    const before = readPublished(repo)?.commit;
+    const noDocker: PublishPlace = {
+      where: "this machine (pc)",
+      docker: async () => ({
+        ok: false,
+        why: "Cannot connect to the Docker daemon",
+      }),
+      publish: async () => {
+        throw new Error("must not build without Docker");
+      },
+    };
+    const failed = await runPublishJob(repo, id, tip, {
+      places: { places: [noDocker], skipped: [] },
+    });
+    expect(failed.ok).toBe(false);
+    const hold = findItem(requirePlan(repo), id).hold;
+    expect(hold?.publish?.state).toBe("failed");
+    expect(hold?.publish?.line).toContain("Docker answered on no machine");
+    expect(hold?.publish?.line).toContain(
+      "Cannot connect to the Docker daemon",
+    );
+    expect(readPublished(repo)?.commit).toBe(before as string);
+    const shown = answeredHolds(repo).find((h) => h.id === id);
+    expect(shown?.publish?.state).toBe("failed");
+
+    // Tried again: this machine has no Docker, the Mac has; it builds and pushes there, and the
+    // commit is recorded as published here.
+    const built: string[] = [];
+    const mac: PublishPlace = {
+      where: "Sector macos (mac)",
+      docker: async () => ({ ok: true, why: "29.0.1" }),
+      publish: async (c) => {
+        built.push(c);
+        return { code: 0, output: "[pages] Published commit@abc to gh-pages" };
+      },
+    };
+    const ok = await runPublishJob(repo, id, tip, {
+      places: { places: [noDocker, mac], skipped: [] },
+    });
+    expect(ok.ok).toBe(true);
+    expect(built).toEqual([tip]);
+    expect(findItem(requirePlan(repo), id).hold?.publish).toMatchObject({
+      state: "published",
+      commit: tip,
+      where: "Sector macos (mac)",
+    });
+    expect(readPublished(repo)?.commit).toBe(tip);
+
     // pages:publish records what it published; with nothing new, no decision comes back.
     writePublished(repo, git(repo, "rev-parse", "main"));
     await bearings();
@@ -228,6 +296,9 @@ describe("the docs update decision", () => {
     const said = await answer(open[0]?.id as string, LATER_OPTION);
     expect(said).toContain("not published");
     expect(published).toBe(1);
+    expect(
+      findItem(requirePlan(repo), open[0]?.id as string).hold?.publish,
+    ).toBeUndefined();
     // Not asked again until another change lands.
     await bearings();
     expect(openDocsHolds()).toEqual([]);
