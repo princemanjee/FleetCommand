@@ -202,7 +202,7 @@ describe("fleet-view: the Ship's Log fits the window (task P8.SS1.SH1.T36)", () 
     );
     // Scrolled to the newest line, the first, from a timer, never during render.
     expect(sl).toMatch(
-      /cx\.timer\.after\(1, \(cx\) => \{ try \{ S\.scroll\.scroll_to_item\(0\)/,
+      /cx\.timer\.after\(1, \(cx\) => \{ try \{ scroll\.scroll_to_item\(0\)/,
     );
   });
 });
