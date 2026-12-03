@@ -77,3 +77,41 @@ export function sectorOsOf(sector: Sector, os?: string): SectorOs {
   if (sector === "macos") return "macos";
   return "linux";
 }
+
+/**
+ * Why this machine cannot be named `name` (`fleetctl sector set-name`), or null. A Sector's name is
+ * the name herdr-core gives it, so it must not be the name of another Sector herdr-core knows
+ * (compared without case, as two names that differ only by case would be confused).
+ */
+export function refuseSectorName(
+  name: string,
+  coreNames: readonly string[],
+): string | null {
+  if (!isSectorName(name))
+    return `${name} is not a valid Sector name (letters, digits, dot, underscore and dash; not starting with a dash)`;
+  const taken = coreNames.find((c) => c.toLowerCase() === name.toLowerCase());
+  if (taken !== undefined)
+    return `${taken} is already a machine herdr-core knows; pick another name (fleetctl sector ls lists them)`;
+  return null;
+}
+
+/**
+ * Why the paired Sectors cannot be `names` (`fleetctl sector pair`), or null. Each name is this
+ * machine's Sector or a machine herdr-core knows, and at least two different Sectors are named.
+ */
+export function refusePairedNames(
+  names: readonly string[],
+  local: Sector,
+  coreNames: readonly string[],
+): string | null {
+  const unique = [...new Set(names)];
+  if (unique.length < 2)
+    return "name at least two different Sectors, for example: fleetctl sector pair windows macos";
+  for (const n of unique) {
+    if (!isSectorName(n))
+      return `${n} is not a valid Sector name (letters, digits, dot, underscore and dash; not starting with a dash)`;
+    if (n !== local && !coreNames.includes(n))
+      return `${n} is not a machine herdr-core knows, and not this Sector (${local}); fleetctl sector ls lists them`;
+  }
+  return null;
+}

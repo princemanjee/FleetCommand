@@ -701,6 +701,17 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
    fleetctl sector rm <machine>
    ```
 
+9. To name this machine's Sector and choose which Sectors the merge guard needs a pass from. Run with no names to see the current values first (the Sector name is set by `sector`, the paired list by `paired_sectors`, in the fleet settings):
+
+   ```sh
+   fleetctl sector set-name
+   fleetctl sector pair
+   fleetctl sector set-name fc-ubuntu
+   fleetctl sector pair fc-ubuntu macos
+   ```
+
+   A name must be a machine herdr-core already knows (`fleetctl sector ls`), or this machine's own Sector for `pair`. `set-name` refuses a name another machine has, and both need the core running. `set-name` tells you when the paired list still names the old name.
+
 > [!NOTE]
 > The UI form for adding a machine with SSH or `sudo` passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and `fleetctl sector add`, `fleetctl sector import` or `hc machine add`.
 

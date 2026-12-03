@@ -16,6 +16,7 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | agent | Commander | The worker agent running in an isolated copy to complete a single task. |
 | sub agent | Fighter | A worker its Commander starts for one Target (a single work item). |
 | machine | Sector | A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003). |
+| paired Sectors | paired Sectors | The Sectors the merge guard needs a pass from before a merge: the fleet setting `paired_sectors`, default `windows` and `macos`, set with `fleetctl sector pair` (ADR 0003). |
 | repo | Spacedock | A git repository commissioned for FleetCommand. |
 | isolated copy | Berth | An isolated git worktree where an agent performs its work. |
 | epic | Planet | Level 1 of the build plan. |

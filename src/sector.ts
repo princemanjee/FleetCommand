@@ -8,7 +8,11 @@
 
 import { readSync } from "node:fs";
 import { hostname } from "node:os";
-import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import {
+  ensureFleetHome,
+  getFleetHome,
+  readFleetSettings,
+} from "./fleet-home.ts";
 import {
   createHcClient,
   type HcClient,
@@ -30,10 +34,22 @@ import type {
   RunResult,
 } from "./herdr/types.ts";
 import { runSectorAdd, type SshRunner } from "./sector-add.ts";
+import {
+  DEFAULT_PAIRED_SECTORS,
+  localSectorName,
+  pairedSectors,
+  refusePairedNames,
+  refuseSectorName,
+} from "./sector-names.ts";
+import { updateSettingsFile } from "./sector-settings.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
 export const SECTOR_USAGE =
-  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json]";
+  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json] | sector set-name [<name>] [--json] | sector pair [<a> <b> [...]] [--json]";
+export const SET_NAME_USAGE =
+  "Usage: fleetctl sector set-name [<name>] [--json]";
+export const PAIR_USAGE =
+  "Usage: fleetctl sector pair [<a> <b> [...]] [--json]";
 
 /** This machine, the one fleetctl runs on: the core's machine list (`sector ls`) never holds it. */
 /**
@@ -306,6 +322,10 @@ export async function runSectorCommand(
   if (args[0] === "import") return runSectorImport(args.slice(1), o);
   if (args[0] === "rm") return runSectorRm(args.slice(1), o);
   if (args[0] === "add") return runSectorAdd(args.slice(1), o);
+  if (args[0] === "set-name")
+    return runSectorSettingCommand("set-name", args.slice(1), o);
+  if (args[0] === "pair")
+    return runSectorSettingCommand("pair", args.slice(1), o);
   if (args[0] === "here") {
     const rest = args.slice(1);
     if (rest.some((a) => a !== "--json")) {
@@ -419,6 +439,106 @@ async function runSectorRm(
       return 0;
     },
     "sector rm",
+  );
+}
+
+/**
+ * `fleetctl sector set-name [<name>]` and `fleetctl sector pair [<a> <b> [...]]` (ADR 0003): set this
+ * machine's Sector name (the fleet setting `sector`) or the Sectors the merge guard needs a pass from
+ * (`paired_sectors`). With no names they show the current values and need no core. With names they
+ * check each against herdr-core's machine list (the Sector name must not be one of its machines; each
+ * paired name must be this Sector or one of its machines), then write settings.json atomically.
+ */
+async function runSectorSettingCommand(
+  which: "set-name" | "pair",
+  args: string[],
+  o: SectorCommandOptions,
+): Promise<number> {
+  const usage = which === "pair" ? PAIR_USAGE : SET_NAME_USAGE;
+  const json = args.includes("--json");
+  const names: string[] = [];
+  for (const a of args) {
+    if (a === "--json") continue;
+    if (a.startsWith("-")) {
+      o.err(`unknown option ${a}`);
+      o.err(usage);
+      return 1;
+    }
+    names.push(a);
+  }
+  const fail = (kind: string, message: string): number => {
+    if (json) o.err(JSON.stringify({ error: { kind, message } }));
+    else o.err(`fleetctl sector ${which}: ${kind}: ${message}`);
+    return 1;
+  };
+  const homeDir = getFleetHome({ fleetHome: o.fleetHome });
+  if (names.length === 0) {
+    const settings = readFleetSettings(homeDir);
+    const local = localSectorName({ settings });
+    const paired = pairedSectors(settings);
+    const pairedSet = settings?.paired_sectors !== undefined;
+    const sectorSet = settings?.sector !== undefined;
+    if (json)
+      o.out(
+        JSON.stringify({
+          sector: local,
+          sector_set: sectorSet,
+          paired_sectors: paired,
+          paired_sectors_set: pairedSet,
+        }),
+      );
+    else if (which === "set-name")
+      o.out(
+        `${local}  (${sectorSet ? "set in the fleet settings" : "default for this system"})`,
+      );
+    else
+      o.out(
+        `${paired.join(", ")}  (${pairedSet ? "set in the fleet settings" : `default ${DEFAULT_PAIRED_SECTORS.join(", ")}`})`,
+      );
+    return 0;
+  }
+  if (which === "set-name" && names.length !== 1) {
+    o.err(SET_NAME_USAGE);
+    return 1;
+  }
+  if (which === "set-name" && names[0] === "") {
+    o.err(SET_NAME_USAGE);
+    return 1;
+  }
+  return withClient(
+    o,
+    json,
+    async (client) => {
+      ensureFleetHome({ fleetHome: o.fleetHome });
+      const coreNames = (await listSectors(client)).machines.map((m) => m.name);
+      const before = readFleetSettings(homeDir);
+      const local = localSectorName({ settings: before });
+      if (which === "set-name") {
+        const name = names[0] as string;
+        const refusal = refuseSectorName(name, coreNames);
+        if (refusal !== null) return fail("refused", refusal);
+        updateSettingsFile(homeDir, { sector: name });
+        // The paired list names Sectors by name: one that named this machine no longer does.
+        const stale = local !== name && pairedSectors(before).includes(local);
+        const note = stale
+          ? `; paired Sectors still name ${local}: run fleetctl sector pair to list ${name} instead`
+          : "";
+        if (json)
+          o.out(
+            JSON.stringify({ sector: name, was: local, note: note || null }),
+          );
+        else o.out(`sector set to ${name} (was ${local})${note}`);
+        return 0;
+      }
+      const refusal = refusePairedNames(names, local, coreNames);
+      if (refusal !== null) return fail("refused", refusal);
+      const list = [...new Set(names)];
+      updateSettingsFile(homeDir, { paired_sectors: list });
+      if (json) o.out(JSON.stringify({ paired_sectors: list }));
+      else o.out(`paired Sectors set to ${list.join(", ")}`);
+      return 0;
+    },
+    `sector ${which}`,
   );
 }
 
