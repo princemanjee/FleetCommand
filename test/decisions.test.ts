@@ -479,3 +479,76 @@ describe("a decision's id names its task (P1.SS2.SH1.T13)", () => {
     expect(m.shortPlanId("12")).toBe("12");
   });
 });
+
+// Task P2.SS1.SH1.T42: on 3 Dec "Publish the docs update" was recorded and nothing was published, and the
+// page never said so. The answered docs decision now carries its publish's outcome, shown under the answer.
+describe("the docs update decision's publish on the Decisions page", () => {
+  const answered = (publish?: Record<string, unknown>) => ({
+    schema: 1,
+    answered: [
+      {
+        spacedock: "FleetCommand",
+        path: "/x/FleetCommand",
+        holds: [
+          {
+            id: "P12.SS1.SH1.T1.D2",
+            prompt: "The manuals changed: publish the docs update?",
+            option: "Publish the docs update",
+            words: "Publish the docs update",
+            at: "2026-12-03T00:20:00.000Z",
+            ...(publish === undefined ? {} : { publish }),
+          },
+        ],
+      },
+    ],
+  });
+
+  test("the bearings carry the publish and the page tells running, published and failed apart", async () => {
+    const m = (await import(modUrl)) as Mod & {
+      publishNote: (
+        p: unknown,
+      ) => { tone: string; icon: string; text: string } | null;
+    };
+    const failed = {
+      state: "failed",
+      line: "Not published: Docker answered on no machine (this machine (pc): no daemon).",
+      at: "2026-12-03T00:21:00.000Z",
+      commit: "6b935d1b862be95d0faac4ac7a92d4add5ede942",
+    };
+    const doc = answered(failed);
+    const problems = validateBearings(doc).filter((p) =>
+      p.includes("answered"),
+    );
+    expect(problems).toEqual([]);
+    expect(
+      validateBearings(answered({ ...failed, state: "maybe" })).some((p) =>
+        p.includes("publish"),
+      ),
+    ).toBe(true);
+    const item = m.bearingsToRaw(doc)[0]?.items[0] as unknown as {
+      publish: unknown;
+    };
+    expect(item.publish).toEqual(failed);
+    expect(m.publishNote(item.publish)).toEqual({
+      tone: "bad",
+      icon: "alert",
+      text: `${failed.line} (2026-12-03 00:21)`,
+    });
+    expect(
+      m.publishNote({ ...failed, state: "running", line: "Publishing 6b935d1." })
+        ?.tone,
+    ).toBe("info");
+    expect(
+      m.publishNote({
+        ...failed,
+        state: "published",
+        line: "Published 6b935d1 to gh-pages from Sector macos (mac).",
+      }),
+    ).toMatchObject({ tone: "ok", icon: "check-circle" });
+    // Any other answered decision shows nothing more.
+    const plain = m.bearingsToRaw(answered())[0]?.items[0] as unknown as {
+      publish: unknown;
+    };
+    expect(m.publishNote(plain.publish)).toBeNull();
+  });
+});
