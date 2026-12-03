@@ -9,7 +9,10 @@
 // folder (owner rule: nothing runs on C: or in the profile).
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { type Platform, resolveProgram } from "./paths.ts";
+import { installFolders } from "./program-path.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
 import { parseToml } from "./toml.ts";
@@ -662,6 +665,8 @@ const MAX_STEP_OUTPUT_BYTES = 16 * 1024 * 1024;
 export interface RunCheckOptions {
   /** Per-step time limit in milliseconds; defaults to `DEFAULT_CHECK_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /** The owner's home folder for the install folders on the step's PATH; default os.homedir(). */
+  home?: string;
 }
 
 /** Split a script on `&&` outside quotes, so each step can be named when it fails. */
@@ -686,6 +691,20 @@ export function checkSteps(script: string): string[] {
   steps.push(cur.trim());
   return steps.filter((s) => s !== "");
 }
+
+/** The lines of a failed step that name an error, so a refusal shows them even when the last lines do not (B35). */
+export function errorLines(text: string, max = 40): string[] {
+  const out: string[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line !== "" && ERROR_LINE.test(line) && !out.includes(line))
+      out.push(line);
+  }
+  return out.slice(0, max);
+}
+
+const ERROR_LINE =
+  /\b(error|fatal|exception|unhandled|could not|cannot|not found|no such file|enoent)\b/i;
 
 /** The last `n` lines of `text`. */
 function tail(text: string, n: number): string {
@@ -751,8 +770,45 @@ export function testFailures(text: string): string[] {
 export function failureOutput(text: string, n = 30): string {
   const fails = testFailures(text);
   const end = tail(text, n);
-  if (fails.length === 0) return end;
-  return `failing tests:\n${fails.join("\n")}\n\n${end}`;
+  const errors = errorLines(text).filter(
+    (l) => !end.includes(l) && !fails.some((f) => f.includes(l)),
+  );
+  const blocks: string[] = [];
+  if (fails.length > 0) blocks.push(`failing tests:\n${fails.join("\n")}`);
+  if (errors.length > 0) blocks.push(`error lines:\n${errors.join("\n")}`);
+  if (blocks.length === 0) return end;
+  blocks.push(end);
+  return blocks.join("\n\n");
+}
+
+/**
+ * The environment a check step runs in (B35). A merge started over ssh, or by a service, gets a
+ * PATH of only `/usr/bin:/bin:/usr/sbin:/sbin`, where bun and node are not, so the folders an
+ * interactive shell adds (Homebrew, `~/.bun/bin`, `/usr/local/bin`, see `installFolders`) are
+ * appended on POSIX. Windows keeps its PATH as it is.
+ */
+export function checkEnv(
+  base: NodeJS.ProcessEnv,
+  platform: string = process.platform,
+  home: string = homedir(),
+): NodeJS.ProcessEnv {
+  const env = { ...base };
+  if (platform === "win32") return env;
+  const dirs = (env.PATH ?? "").split(":").filter((d) => d !== "");
+  for (const d of installFolders(home)) if (!dirs.includes(d)) dirs.push(d);
+  env.PATH = dirs.join(":");
+  return env;
+}
+
+/** The program a check step starts bun with: its full path on POSIX, found on the step's PATH. */
+function bunProgram(env: NodeJS.ProcessEnv): string {
+  if (process.platform === "win32") return "bun";
+  return (
+    resolveProgram("bun", {
+      platform: process.platform as Platform,
+      pathEnv: env.PATH ?? "",
+    }) ?? "bun"
+  );
 }
 
 /** The folder a Task's check worktree lives in: under the repository's own `.fleet/`. */
@@ -795,7 +851,7 @@ function runStep(
   return new Promise((resolve) => {
     const posixGroup = process.platform !== "win32";
     const beforePids = new Set(sampleParents()?.keys() ?? []);
-    const child = spawn("bun", ["exec", step], {
+    const child = spawn(bunProgram(env), ["exec", step], {
       cwd,
       env,
       detached: posixGroup,
@@ -985,7 +1041,7 @@ export async function runRepoCheck(
     };
   }
   try {
-    const env = { ...process.env };
+    const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
     for (const step of steps) {
       const r = await runStep(step, dir, env, timeoutMs);
