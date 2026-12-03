@@ -14,9 +14,8 @@ import { resetSharedStore, setExecHandler } from "./herdr-mod-mock.ts";
 type Mod = any;
 const p = { platform: process.platform as Platform };
 const modUrl = (name: string) =>
-  pathToFileURL(
-    joinPath(p, import.meta.dir, "..", "mods", "fleet-view", name),
-  ).href;
+  pathToFileURL(joinPath(p, import.meta.dir, "..", "mods", "fleet-view", name))
+    .href;
 const mod: Mod = await import(modUrl("decisions.js"));
 const fleetsel: Mod = await import(modUrl("fleetsel.js"));
 // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
@@ -31,7 +30,11 @@ const hold = {
   options: ["Keep both", "Paid bulk load", "Stop the move"],
   choices: [
     { text: "Keep both", recommended: true, reason: "No spend." },
-    { text: "Paid bulk load", recommended: false, reason: "A few hundred dollars." },
+    {
+      text: "Paid bulk load",
+      recommended: false,
+      reason: "A few hundred dollars.",
+    },
     { text: "Stop the move", recommended: false, reason: "Stay on MemPalace." },
   ],
   multi: false,
@@ -40,7 +43,8 @@ const hold = {
   state: "open",
   gates: {
     id: "P2.SS1.SH1.T4",
-    title: "Decision: move memory to Hindsight - keep both, paid bulk load, or stop?",
+    title:
+      "Decision: move memory to Hindsight - keep both, paid bulk load, or stop?",
     status: "blocked",
   },
 };
@@ -56,14 +60,23 @@ const projects = (fleet: string) => [
     slug: fleet === "local" ? "mempalace" : `${fleet}/mempalace`,
     path: MP,
     tasks: [
-      { id: "P2.SS1.SH1.T4", level: "task", title: hold.gates.title, status: "blocked" },
+      {
+        id: "P2.SS1.SH1.T4",
+        level: "task",
+        title: hold.gates.title,
+        status: "blocked",
+      },
     ],
   },
 ];
 
 let calls: string[][] = [];
 // What the fake fleetctl does with `answer` and what `hold list` says afterwards.
-let answerResult = { code: 0, stdout: `answered ${ID}: Keep both\n`, stderr: "" };
+let answerResult = {
+  code: 0,
+  stdout: `answered ${ID}: Keep both\n`,
+  stderr: "",
+};
 let listAfter: unknown[] = [];
 let answered = false;
 // `bearings --json` answers with this document (the page's reload).
@@ -92,13 +105,21 @@ beforeEach(() => {
       return answerResult;
     }
     if (a[0] === "hold" && a[1] === "list")
-      return { code: 0, stdout: JSON.stringify(answered ? listAfter : [hold]), stderr: "" };
+      return {
+        code: 0,
+        stdout: JSON.stringify(answered ? listAfter : [hold]),
+        stderr: "",
+      };
     if (a[0] === "hold" && a[1] === "suggest")
       return { code: 0, stdout: "null", stderr: "" };
     if (a[0] === "fleet" && a[1] === "ls")
       return {
         code: 0,
-        stdout: JSON.stringify({ fleets: [{ name: "local", local: true, reachable: true, compatible: true }] }),
+        stdout: JSON.stringify({
+          fleets: [
+            { name: "local", local: true, reachable: true, compatible: true },
+          ],
+        }),
         stderr: "",
       };
     // The page's reload (the test fake builds `screen fleet` from this).
@@ -109,8 +130,12 @@ beforeEach(() => {
 });
 
 const decisionOf = (fleet: string) => {
-  G.raw = mod.bearingsToRaw(fleetsel.mergeBearings([{ fleet, json: openBearings }]));
-  const g = mod.build(projects(fleet)).find((x: Mod) => x.project === "mempalace");
+  G.raw = mod.bearingsToRaw(
+    fleetsel.mergeBearings([{ fleet, json: openBearings }]),
+  );
+  const g = mod
+    .build(projects(fleet))
+    .find((x: Mod) => x.project === "mempalace");
   const m = g.items.find((x: Mod) => x.key === ID);
   return { g, d: mod.filledDecision(mod.rowDecision(g, m)) };
 };
@@ -121,7 +146,9 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
   test("the page sends the chosen option to the decision's own spacedock", async () => {
     const { d } = decisionOf("local");
     expect(await mod.saveDecision(d, "Keep both", "")).toBeNull();
-    expect(answerCalls()).toEqual([["answer", ID, "--root", MP, "--option", "1"]]);
+    expect(answerCalls()).toEqual([
+      ["answer", ID, "--root", MP, "--option", "1"],
+    ]);
   });
 
   test("fleetctl says answered but the spacedock still lists it open: the dialog shows why, never closes as saved", async () => {
@@ -135,7 +162,11 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
 
   test("a failing fleetctl answer shows its own error in the dialog", async () => {
     const { d } = decisionOf("local");
-    answerResult = { code: 1, stdout: "", stderr: `fleetctl answer: not a folder: ${MP}` };
+    answerResult = {
+      code: 1,
+      stdout: "",
+      stderr: `fleetctl answer: not a folder: ${MP}`,
+    };
     const err = await mod.saveDecision(d, "Keep both", "");
     expect(err).toContain(`not a folder: ${MP}`);
   });
@@ -145,7 +176,9 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
     // The reload after the answer reads a bearings document from before it (a load that was already running).
     screenBearings = openBearings;
     expect(await mod.saveDecision(d, "Keep both", "")).toBeNull();
-    const g = mod.build(projects("local")).find((x: Mod) => x.project === "mempalace");
+    const g = mod
+      .build(projects("local"))
+      .find((x: Mod) => x.project === "mempalace");
     const m = g.items.find((x: Mod) => x.key === ID);
     expect(m.answer).toBeTruthy();
     expect(g.waiting).toBe(0);
