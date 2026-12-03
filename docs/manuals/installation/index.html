@@ -936,7 +936,7 @@ fleetctl sector import
 </code></pre></div></div>
 
 <blockquote>
-  <p><strong>Tip:</strong> Both machines can add each other so you can command either fleet from whichever keyboard you are sitting at.</p>
+  <p><strong>Every machine gets the new machine.</strong> After <code class="language-plaintext highlighter-rouge">fleetctl sector add</code> (or a later <code class="language-plaintext highlighter-rouge">fleetctl sector sync</code>, which the watcher also runs every five minutes) every other machine in the fleet that can be reached adds the new machine too, by its address, and knows how to reach each machine the new one should see. You do not add it on each machine by hand; one that was off catches up when it is next on. A machine only one computer can reach (a container at <code class="language-plaintext highlighter-rouge">127.0.0.1</code> on the Mac) is listed on the others as reached through that computer and is commanded through it. A machine added with <code class="language-plaintext highlighter-rouge">hc machine add</code> or <code class="language-plaintext highlighter-rouge">sector import</code> is shared the same way at the next sync.</p>
 </blockquote>
 
 <h3 id="step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</h3>
@@ -952,7 +952,7 @@ fleetctl topology             <span class="c"># shows both fleets, First Mates, 
 <p><strong>What you should see:</strong></p>
 
 <ul>
-  <li><code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> lists the remote Sector with state <code class="language-plaintext highlighter-rouge">connected</code>.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> lists every member of the fleet, the same on every machine: this machine (<code class="language-plaintext highlighter-rouge">this machine</code>), each one this machine reaches (<code class="language-plaintext highlighter-rouge">connected</code>), and each one reached through another machine (<code class="language-plaintext highlighter-rouge">through &lt;machine&gt;</code>).</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and the remote Sector as <code class="language-plaintext highlighter-rouge">reachable</code>. Both machines must run the same <code class="language-plaintext highlighter-rouge">fleetctl</code> release number (for example <code class="language-plaintext highlighter-rouge">0.7.3</code>); if one side is on a different release, <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> prints <code class="language-plaintext highlighter-rouge">(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
 </ul>
 
@@ -1008,12 +1008,14 @@ fleetctl fleet root W:<span class="se">\C</span>ode<span class="se">\G</span>ith
 
 <h3 id="removing-a-paired-machine">Removing a Paired Machine</h3>
 
-<p>To remove a remote Sector from this machine’s list without touching any files or terminals on the remote machine:</p>
+<p>To remove a machine from the fleet without touching any files or terminals on it:</p>
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sector <span class="nb">rm</span> &lt;machine&gt;
 </code></pre></div></div>
 
-<p>It asks for confirmation unless you pass <code class="language-plaintext highlighter-rouge">--yes</code>. It refuses to remove the local machine.</p>
+<p>It asks for confirmation unless you pass <code class="language-plaintext highlighter-rouge">--yes</code>. It refuses to remove the local machine. The removal reaches every machine in the fleet, and a machine that was off removes it when it is next on. Use this, not <code class="language-plaintext highlighter-rouge">hc machine rm</code>: a machine removed from one core alone is added back at the next sync.</p>
+
+<p>To give a machine a new name on every machine: <code class="language-plaintext highlighter-rouge">fleetctl sector rename &lt;machine&gt; &lt;new-name&gt;</code>.</p>
 
 <h2 id="upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>)</h2>
 
