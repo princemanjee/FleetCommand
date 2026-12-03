@@ -418,10 +418,14 @@ describe("verification results on Ship rows (plan task 99)", () => {
       mark: "pass",
       label: "pass",
       color: libMod.OK,
-      windows: "pass",
-      macos: "pass",
+      ...Object.fromEntries(pair.sectors.map((s) => [s, "pass"])),
     });
-    expect(passRow?.note).toContain("Windows pass · macOS pass");
+    const labels = [
+      ...(pair.sectors.includes("windows") ? ["Windows"] : []),
+      ...(pair.sectors.includes("macos") ? ["macOS"] : []),
+      ...pair.sectors.filter((s) => s !== "windows" && s !== "macos"),
+    ];
+    expect(passRow?.note).toContain(labels.map((l) => `${l} pass`).join(" · "));
   });
 
   test("the watcher stores pr.verify ledger records onto tasks and nothing is read from GitHub", async () => {
