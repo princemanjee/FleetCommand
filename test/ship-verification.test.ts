@@ -257,6 +257,7 @@ describe("verification results on Ship rows (plan task 99)", () => {
   test("running, failed and passed verifications of a scratch PR show on its Ship row", async () => {
     const fh = joinPath(p, base, `fh-${++seq}`);
     mkdirSync(fh, { recursive: true });
+    pairThisMachine(fh);
     const repo = await scratchSpacedock(fh);
     const item = findItem(readPlan(repo) as Plan, TASK_ID);
     const head = git(repo, "rev-parse", `refs/heads/fleet/cmd/${TASK_ID}`);
@@ -424,6 +425,7 @@ describe("verification results on Ship rows (plan task 99)", () => {
   test("the watcher stores pr.verify ledger records onto tasks and nothing is read from GitHub", async () => {
     const fh = joinPath(p, base, `fh-${++seq}`);
     mkdirSync(fh, { recursive: true });
+    pairThisMachine(fh);
     const repo = await scratchSpacedock(fh);
     const head = git(repo, "rev-parse", `refs/heads/fleet/cmd/${TASK_ID}`);
 
