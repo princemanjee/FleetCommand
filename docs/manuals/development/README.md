@@ -63,7 +63,8 @@ Line endings are LF everywhere (`.gitattributes`).
 | `mods/fleet-view/` | The FleetView mod for herdr-app: one `.js` file per screen or part, `main.js`, `mod.json`, `keys.json`, icons and fonts. |
 | `layouts/` | `fleet-view.json`, the window layout that places the mod's parts. |
 | `themes/` | The window themes. |
-| `scripts/` | Release, upgrade, generators, the test runner and the Linux smoke run. |
+| `scripts/` | Release, upgrade, generators, the test runner, the Linux smoke run and the Linux containers command. |
+| `containers/linux/` | The Linux container definitions, built and run on the Mac only. |
 | `docs/` | Decisions, the supervisor contract, feature notes, and these manuals under `docs/manuals/`. |
 | `docs/adr/` | Architecture decision records. |
 | `skills/` | Agent skills shipped with FleetCommand. |
@@ -245,6 +246,16 @@ The rule (plan task 151): a test waits for the event it needs, or polls with a g
 - The product's real limits (wake within 10 s, alert within 5 s) are checked by the acceptance gates, not by unit tests.
 - A sleep that only checks that nothing happens is fine. A slower machine only gives it more time.
 
+### Tests that must not depend on the owner's machine
+
+The suite passes on a clean machine, a Linux container included (task P2.SS1.SH1.T32).
+
+- **The home folder.** Bun's `os.homedir()` keeps the home the process started with, so setting `process.env.HOME` in a test does not move it. Pass `home` to the code, or run `fleetctl` in a child process with `HOME` and `USERPROFILE` set (`test/reports.test.ts`). Give the child the test's time zone (`TZ`): `bun test` runs in UTC.
+- **Agent programs.** Never rely on a real `claude`, `codex` or `opencode` on `PATH`. Pass a `which` stand-in (`local: { which }` for dispatch) or a fake harness.
+- **`node`.** Start a script with `process.execPath` (Bun), not `node`.
+- **`ps`.** Some Linux images (Fedora, Rocky) have no `ps`. `src/process-tree.ts` reads `/proc` on Linux; a test that lists processes does the same.
+- **Compiled builds.** Build for this machine (`bun-<platform>-<arch>`), not a fixed release target, so the copy can run here (`test/version.test.ts`).
+
 ## 8. Tests that need herdr-core
 
 Most tests use a fake transport or a fake `hc`, and need no core.
@@ -368,6 +379,13 @@ A branch never carries it, so two branches that both edit a manual merge without
 `bun run pages:publish` builds it into the copy of `HEAD` it publishes, so GitHub Pages still serves it.
 Run `bun run docs:site` only to read the site on your own machine.
 
+### The docs update is the owner's decision
+
+Merged work that changes the manuals never rebuilds or publishes the site on its own.
+FleetCommand keeps one open decision, "The manuals changed: publish the docs update?", listing every change since the last publish; later changes join that same decision.
+Choosing **Publish the docs update** runs `bun run pages:publish` once, on this machine, for all of them. **Not now** publishes nothing.
+Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).
+
 ### The supervisor contract
 
 `docs/supervisor-contract.md` is the First Mate's contract.
@@ -412,8 +430,9 @@ flowchart LR
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
 - `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
-- `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
-- `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
+- `bun run verify:sectors` runs `bun install && bun run check` on every paired Sector (the fleet setting `paired_sectors`, by default `windows` and `macos`): here, and on the others through `hc exec --on`. It prints one pass or fail line for each. A Linux Sector takes part once it is in the list (ADR 0003).
+- `bun run smoke:linux` runs a Linux smoke test: on the Mac, the smoke steps and the test suite in each of the six Linux containers over SSH, with one pass or FAIL line per distribution (`--only <name>`, `--no-suite`); on Windows, the smoke steps through WSL. It is not part of `bun run check`.
+- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac, checks each over SSH and joins each to the Mac's fleet as a Sector (`fc-ubuntu` and so on, shown by `fleetctl sector ls`). It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
 
 ## 14. What never to commit
 
@@ -436,6 +455,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
+- The Linux containers run here and only here: `bun run linux:containers` rebuilds them, checks each over SSH and joins each to this Mac's fleet as a Sector (`containers/linux/README.md`). Never run Docker on the PC.
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
 
 ## 16. On Windows (PC)
@@ -466,7 +486,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - A program that was just closed can hold its folder for a moment. Retry folder removal for a few seconds instead of failing at once.
 - `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` before it places the new one, because a running program cannot be overwritten. If the `.old` file is still in use, the old copy gets a dated name.
 - A test that checks "no PowerShell process started" counts only processes that come from its own process, not every PowerShell on the machine.
-- `bun run smoke:linux` needs WSL with git, sh and node. Without WSL it prints `linux smoke: SKIPPED` and exits 0.
+- `bun run smoke:linux` on Windows needs WSL with git, sh and node. Without WSL it prints `linux smoke: SKIPPED` and exits 0. On the Mac it needs the containers running (`bun run linux:containers`); one SSH does not reach is a `FAIL`. Its test suite runs the last commit, not uncommitted changes.
 - `test/pre-commit-hook.test.ts` links the repository's `node_modules` into a scratch repo. In a berth without its own `node_modules` it finds them by walking up the folders; if it still fails with "command not found" for Biome or tsc, run `bun install` in the berth.
 
 ## Index
@@ -481,6 +501,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `bun run test`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - commit hooks: [What never to commit](#14-what-never-to-commit)
 - contract generation: [The supervisor contract](#the-supervisor-contract)
+- docs update decision: [The docs update is the owner's decision](#the-docs-update-is-the-owners-decision)
 - `.fleet/merge-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - `FLEET_GATE_SLACK`: [The test preload rules](#6-the-test-preload-rules)
 - `FLEET_HOME`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
@@ -500,6 +521,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `core.hooksPath`: [Set up](#1-set-up)
 - `install ui`: [Release and upgrade](#13-release-and-upgrade)
 - `installStubs`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
+- `linux:containers`: [Release and upgrade](#13-release-and-upgrade), [On a Mac](#15-on-a-mac)
 - merge guard: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - Mac notes: [On a Mac](#15-on-a-mac)
 - never lose work: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)

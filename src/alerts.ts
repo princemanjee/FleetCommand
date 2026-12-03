@@ -5,11 +5,13 @@
 // id is saved in `<fleet home>/watcher/alerts.json` before the notification is sent, so a
 // watcher restart never repeats one. The same file keeps the open alerts, whose count is the
 // dock badge; a `resolved` report with the same key, or a later report from the same
-// Commander that is not blocked, closes one. Linux raises nothing. Standard library only.
+// Commander that is not blocked, closes one. On Linux the alert is `notify-send` (libnotify)
+// when it is on PATH; when it is not, the watcher logs one plain skip line per alert instead.
+// Standard library only.
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { joinPath, type Platform } from "./paths.ts";
+import { joinPath, type Platform, resolveProgram } from "./paths.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { SHIP_STATUS_KIND } from "./ship-report.ts";
@@ -123,7 +125,39 @@ export function alertCommands(
       },
     ];
   }
+  if (platform === "linux")
+    // Critical urgency keeps it on screen until dismissed, and most desktops sound it.
+    return [
+      {
+        program: LINUX_NOTIFIER,
+        args: [
+          "--app-name=FleetCommand",
+          "--urgency=critical",
+          "--",
+          title,
+          body,
+        ],
+      },
+    ];
   return [];
+}
+
+/** The Linux notifier (libnotify). */
+export const LINUX_NOTIFIER = "notify-send";
+
+/** Whether `program` is on this process's PATH. */
+export function onPath(program: string): boolean {
+  return (
+    resolveProgram(program, {
+      platform: process.platform as Platform,
+      pathEnv: process.env.PATH ?? "",
+    }) !== undefined
+  );
+}
+
+/** The plain line logged when Linux has no notifier for an alert. */
+export function skipLine(a: Alert): string {
+  return `${LINUX_NOTIFIER} not found, alert skipped: ${alertTitle(a)}: ${oneLine(`${a.spacedock}: ${a.line}`)}`;
 }
 
 export type CommandRunner = (c: AlertCommand) => void;
@@ -179,6 +213,10 @@ export interface AlertOptions {
   fleetHome: string;
   platform?: Platform | string;
   run?: CommandRunner;
+  /** Linux only: whether a notifier program is present. Default: it is on PATH. */
+  has?: (program: string) => boolean;
+  /** Where the skip line goes when Linux has no notifier. */
+  log?: (line: string) => void;
 }
 
 /**
@@ -219,12 +257,18 @@ export function handleRecord(
   state.open[alert.key] = `${spacedock}:${alert.actor ?? alert.id}`;
   // Saved before it is sent: a repeat after a crash is lost rather than doubled.
   writeState(file, state);
+  const has = o.has ?? onPath;
   for (const c of alertCommands(
     alert,
     platform,
     Object.keys(state.open).length,
-  ))
+  )) {
+    if (platform === "linux" && !has(c.program)) {
+      o.log?.(skipLine(alert));
+      continue;
+    }
     run(c);
+  }
   return alert;
 }
 

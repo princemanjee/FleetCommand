@@ -1,5 +1,5 @@
 // The machine-level essentials `fleetctl doctor` prints first (review fix 08, decision D21):
-// herdr-core found and running, herdr-app found, the installed fleetctl and its version, git,
+// herdr-core found and running (and, on Linux, whether it outlives the login that started it), herdr-app found, the installed fleetctl and its version, git,
 // each Ship Class program on PATH, the watcher, and where secret values are kept (gap G3). They
 // need no Spacedock, so they run from any folder. A missing core, a missing app, a missing or too-old git, or no Ship Class program at
 // all fails the run; anything else is information. No agent program is ever started: Ship Class
@@ -57,8 +57,19 @@ export function checkGitVersion(text: string): string | null {
 
 /** How doctor looks at the machine; tests pass stand-ins for every probe. */
 export interface EssentialsProbe {
-  /** Whether herdr-core answers, by the read-only check `hc status` makes. */
-  core: () => Promise<{ running: boolean; line: string }>;
+  /**
+   * Whether herdr-core answers, by the read-only check `hc status` makes. A running core also
+   * says whether systemd keeps it alive after logout (null: no systemd user manager, or unknown)
+   * and the account `loginctl enable-linger` would name.
+   */
+  core: () => Promise<{
+    running: boolean;
+    line: string;
+    keepsRunningAfterLogout?: boolean | null;
+    lingerUser?: string | null;
+  }>;
+  /** The machine's OS; the core-lifetime line is printed only on Linux. */
+  platform?: Platform;
   /** The `hc` program, or undefined when it is not installed. */
   hcProgram: () => string | undefined;
   /** The `herdr-app` program, or undefined when it is not installed. */
@@ -82,7 +93,7 @@ export interface EssentialsProbe {
 }
 
 export interface EssentialLine {
-  /** What was checked: `herdr-core`, `herdr-app`, `fleetctl`, `git`, `watcher` or a Ship Class name. */
+  /** What was checked: `herdr-core`, `herdr-core lifetime`, `herdr-app`, `fleetctl`, `git`, `watcher` or a Ship Class name. */
   name: string;
   ok: boolean;
   /** The line doctor prints. */
@@ -118,9 +129,16 @@ export function machineProbe(
     core: async () => {
       const r = await coreStatus();
       return r.ok
-        ? { running: true, line: coreStatusLine(r.status) }
+        ? {
+            running: true,
+            line: coreStatusLine(r.status),
+            keepsRunningAfterLogout:
+              r.status.keeps_running_after_logout ?? null,
+            lingerUser: r.status.logout_linger_user ?? null,
+          }
         : { running: false, line: r.error.message };
     },
+    platform,
     hcProgram: () => {
       const fallback = joinPath(
         { platform, home },
@@ -162,6 +180,23 @@ export function machineProbe(
   };
 }
 
+/**
+ * The Linux line on how long herdr-core lives (gap G14). Without a systemd user manager, or with
+ * one that does not linger, the core ends with whatever started it: fine for a machine a remote
+ * `hc` serves over SSH, not for one that should keep agents alive on its own. Information only.
+ */
+export function coreLifetimeLine(
+  keeps: boolean | null | undefined,
+  user: string | null | undefined,
+): string {
+  const linger = `sudo loginctl enable-linger ${user ?? "$USER"}`;
+  if (keeps === true)
+    return "herdr-core lifetime: ok, systemd keeps it running after logout (lingering on)";
+  if (keeps === false)
+    return `herdr-core lifetime: it stops at your last logout; to keep agents alive on their own, run: ${linger}`;
+  return `herdr-core lifetime: no systemd user manager here, so herdr-core ends with whatever started it; fine when a remote hc serves this machine over SSH, but to keep agents alive on their own use a systemd host and run: ${linger}`;
+}
+
 /** Look at the machine and say, one line each, what FleetCommand has and lacks. */
 export async function checkEssentials(
   probe: EssentialsProbe,
@@ -178,6 +213,12 @@ export async function checkEssentials(
       ok: true,
       line: `herdr-core: ok, ${core.line}`,
     });
+    if (probe.platform === "linux")
+      lines.push({
+        name: "herdr-core lifetime",
+        ok: core.keepsRunningAfterLogout === true,
+        line: coreLifetimeLine(core.keepsRunningAfterLogout, core.lingerUser),
+      });
   } else if (hc === undefined) {
     const line =
       "herdr-core: not installed; install Herdr from https://herdr.dev and open it once";

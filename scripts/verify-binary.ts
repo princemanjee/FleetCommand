@@ -1,20 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { arch, platform } from "node:os";
-import { RELEASE_TARGETS } from "./release-targets.ts";
+import { artifactFor } from "./release-targets.ts";
 import pkg from "../package.json" with { type: "json" };
 
 // Run the release artifact for this machine and require `--version` to print
 // the package.json version. Works unchanged in PowerShell, Git Bash and zsh.
-const os =
-  platform() === "win32"
-    ? "windows"
-    : platform() === "linux"
-      ? "linux"
-      : "macos";
-const file = RELEASE_TARGETS.map((t) => t.file).find((f) =>
-  f.includes(`${os}-${arch()}`),
-);
+const file = artifactFor(platform(), arch())?.file;
 if (!file) {
   console.error(`no release artifact for ${platform()} ${arch()}`);
   process.exit(1);

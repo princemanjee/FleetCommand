@@ -1,33 +1,42 @@
 // Plan task 117 (decision D12): a smoke test of fleetctl on Linux, run through WSL from Windows.
 // `bun run smoke:linux` (scripts/linux-smoke-run.ts, which calls this module; this one has no
-// top-level await, so tests can import it) cross-compiles the Linux binary, copies it with a fake core into a
+// top-level await, so tests can import it) cross-compiles the Linux binary for the
+// distribution's machine (x64 or arm64, from `uname -m`), copies it with a fake core into a
 // temporary directory inside the WSL distribution, runs the phase 1 gate's commission, charter,
 // doctor, task, dispatch, agents, inbox, report, teardown and clean steps there, and removes the
 // directory. Nothing is installed or configured in the distribution.
 //
-// It is skipped, with exit 0 and the reason printed, wherever WSL is not available: macOS, or
-// Windows without WSL or without a distribution holding git, sh and node. The distribution is
-// the default one, or the one named in FLEET_SMOKE_WSL_DISTRO.
+// It is skipped, with exit 0 and the reason printed, wherever WSL is not available: Windows
+// without WSL or without a distribution holding git, sh and node. The distribution is the default
+// one, or the one named in FLEET_SMOKE_WSL_DISTRO. On macOS `bun run smoke:linux` runs the same
+// steps over SSH in the Mac's Linux containers instead (scripts/linux-smoke-containers.ts): the
+// steps only see a `LinuxHost`, which is WSL here and one container there.
 //
 // The distribution has no herdr-core (`hc`), so the terminal core is scripts/linux-smoke/
 // fake-core.mjs, which keeps terminals in memory and runs no program. Steps that need a real
 // core are listed under "Not tested on Linux", never faked.
-import { spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { SAMPLE_PLAN, SHIP, TASK } from "../dev/dev-gate.ts";
-import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
+import {
+  buildArgs,
+  buildLabel,
+  linuxTargetFor,
+  type ReleaseTarget,
+} from "./release-targets.ts";
 
 /** What the smoke test could not run on Linux, and why. Printed after the steps. */
 export const NOT_TESTED = [
-  "A real herdr-core: the distribution has no `hc` program, so dispatch and teardown ran against scripts/linux-smoke/fake-core.mjs. It keeps terminals in memory and starts no program, so no real terminal was opened, no program ran in one, and herdr-core's own behaviour on Linux (sockets, labels, status reports) was not exercised.",
+  "A real herdr-core: no core runs in the distribution, so dispatch and teardown ran against scripts/linux-smoke/fake-core.mjs. It keeps terminals in memory and starts no program, so no real terminal was opened, no program ran in one, and herdr-core's own behaviour on Linux (sockets, labels, status reports) was not exercised.",
   "Gate 1 steps `core` (a private herdr-core), `sector`, `events` and `status`: each needs a real core (`hc machine ls`, the event stream, a harness that reports `working` then `idle`).",
   "The Herdr window naming of a dispatched Commander (needs the `herdr-app` program).",
   "A real Ship Class: no harness (claude-code, codex) was launched; the fake core never runs the class's program.",
   "The test suite (`bun run check`) on Linux: the distribution has no Bun, and the smoke test runs only the compiled binary.",
-  "Linux arm64: only the x64 binary is built.",
+  "Linux on the other machine type: the binary built and run is the one for the distribution's machine (x64 or arm64, from `uname -m`); the other Linux binary is built by `bun run release` but not run here.",
+  "doctor's machine essentials: the distribution has no running herdr-core, no herdr-app and no agent program, so the doctor step runs with FLEETCTL_NO_ESSENTIALS_CHECK=1 and checks the repository only.",
   "Every fleetctl command not named above, and the operating system secret store (needs a Linux secret service).",
 ];
 
@@ -54,6 +63,88 @@ export function realWsl(distro: string | undefined): Wsl {
       out: (r.stdout ?? "").trim(),
       err: (r.stderr ?? "").trim(),
     };
+  };
+}
+
+/** What the steps need from a Linux machine: run a program, copy a file in, start the fake core. */
+export type LinuxResult = { code: number; out: string; err: string };
+export interface LinuxHost {
+  /** How Linux is reached, for the heading: "through WSL", "in fc-debian over SSH". */
+  how: string;
+  /** Run a program; `cwd` and `env` (NAME=value entries) apply when given. */
+  exec(argv: string[], opts?: { cwd?: string; env?: string[] }): LinuxResult;
+  /** Copy a file from this machine to a path on the Linux side. */
+  copy(local: string, remote: string): LinuxResult;
+  /** Start the fake core on the Linux side; it stops when its standard input ends. */
+  startCore(script: string, socket: string): ChildProcess;
+}
+
+/** The Linux host behind `wsl.exe`. */
+export function wslHost(wsl: Wsl, distro: string | undefined): LinuxHost {
+  return {
+    how: "through WSL",
+    exec: (argv, opts = {}) =>
+      wsl([
+        ...(opts.cwd === undefined ? [] : ["--cd", opts.cwd]),
+        "-e",
+        ...(opts.env?.length ? ["env", ...opts.env] : []),
+        ...argv,
+      ]),
+    // Copy through the Windows drive mount: wslpath turns the Windows path into the Linux one.
+    // Each program gets an argument list with no quote character in it, because wsl.exe re-quotes
+    // arguments for the Linux side and mangles embedded quotes.
+    copy: (from, to) => {
+      const linux = wsl(["-e", "wslpath", "-a", from]);
+      return linux.code !== 0 ? linux : wsl(["-e", "cp", linux.out, to]);
+    },
+    startCore: (script, socket) =>
+      spawn(
+        "wsl.exe",
+        [
+          ...(distro === undefined ? [] : ["-d", distro]),
+          "-e",
+          "node",
+          script,
+          socket,
+        ],
+        { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
+      ),
+  };
+}
+
+/** Builds each Linux binary once per run, in one temporary folder on this machine. */
+export type Builder = {
+  binaryFor(target: ReleaseTarget): string;
+  dispose(): void;
+};
+
+export function makeBuilder(): Builder {
+  const dir = mkdtempSync(join(tmpdir(), "fleetsmoke-build-"));
+  const built = new Map<string, string>();
+  return {
+    binaryFor(target) {
+      const have = built.get(target.file);
+      if (have !== undefined) return have;
+      const r = spawnSync(
+        process.execPath,
+        buildArgs(target, dir, buildLabel()),
+        { encoding: "utf8", windowsHide: true },
+      );
+      if (r.status !== 0)
+        throw new Error(
+          `building ${target.file} failed: ${firstLine(r.stderr ?? "")}`,
+        );
+      const bin = join(dir, target.file);
+      built.set(target.file, bin);
+      return bin;
+    },
+    dispose() {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      } catch {
+        // the temporary folder is left for the system's cleanup
+      }
+    },
   };
 }
 
@@ -88,7 +179,7 @@ export interface SmokeOptions {
   distro?: string;
 }
 
-/** Run the smoke test; returns the exit code (0 when skipped or when every step passed). */
+/** Run the smoke test through WSL; returns the exit code (0 when skipped or when every step passed). */
 export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
   const platform = o.platform ?? process.platform;
   const wsl =
@@ -98,26 +189,51 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
     o.out(`linux smoke: SKIPPED (${skip ?? "no WSL"})`);
     return 0;
   }
+  const builder = makeBuilder();
+  try {
+    const r = await smokeOn(wslHost(wsl, o.distro), o.out, builder);
+    if (r.total > 0) {
+      o.out("Not tested on Linux:");
+      for (const line of NOT_TESTED) o.out(`- ${line}`);
+    }
+    return r.ok ? 0 : 1;
+  } finally {
+    builder.dispose();
+  }
+}
 
-  // Build the Linux binary on this machine, in a temporary Windows folder.
-  const target = RELEASE_TARGETS.find((t) => t.target === "bun-linux-x64");
+export type SmokeResult = { ok: boolean; passed: number; total: number };
+
+/**
+ * Run the smoke steps on one Linux host and print a PASS or FAIL line for each, then
+ * `linux smoke: PASS|FAIL (...)`. Builds (through `builder`) the binary for the host's machine.
+ */
+export async function smokeOn(
+  host: LinuxHost,
+  out: (line: string) => void,
+  builder: Builder,
+): Promise<SmokeResult> {
+  // The Linux binary for the host's machine (x64 or arm64), built on this machine.
+  const machine = host.exec(["uname", "-m"]).out;
+  const target = linuxTargetFor(machine);
   if (target === undefined) {
-    o.out("linux smoke: FAIL (no bun-linux-x64 release target)");
-    return 1;
+    out(
+      `linux smoke: FAIL (no Linux release target for machine ${machine || "unknown"})`,
+    );
+    return { ok: false, passed: 0, total: 0 };
   }
   const local = mkdtempSync(join(tmpdir(), "fleetsmoke-"));
-  let tmp = ""; // the temporary directory inside the distribution
-  let core: ReturnType<typeof spawn> | undefined;
+  let tmp = ""; // the temporary directory on the Linux side
+  let core: ChildProcess | undefined;
   let passed = 0;
   let total = 0;
   let broken: string | undefined;
   const env: string[] = [];
   const at = (path: string): string => `${tmp}/${path}`;
-  const run = (cwd: string, ...argv: string[]) =>
-    wsl(["--cd", cwd, "-e", "env", ...env, ...argv]);
+  const run = (cwd: string, ...argv: string[]) => host.exec(argv, { cwd, env });
   const fleetctl = (cwd: string, ...args: string[]) =>
     run(cwd, at("bin/fleetctl"), ...args);
-  const must = (r: ReturnType<Wsl>, what: string) => {
+  const must = (r: LinuxResult, what: string) => {
     if (r.code !== 0)
       throw new Error(`${what} exited ${r.code}: ${firstLine(r.err || r.out)}`);
     return r;
@@ -129,57 +245,40 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
   ): Promise<void> => {
     total++;
     if (broken !== undefined) {
-      o.out(`FAIL ${name}: not run, ${broken} failed`);
+      out(`FAIL ${name}: not run, ${broken} failed`);
       return;
     }
     try {
       await fn();
       passed++;
-      o.out(`PASS ${name}: ${detail}`);
+      out(`PASS ${name}: ${detail}`);
     } catch (e) {
-      o.out(
+      out(
         `FAIL ${name}: ${firstLine(e instanceof Error ? e.message : String(e))}`,
       );
       broken ??= name;
     }
   };
 
-  o.out("fleetctl linux smoke (through WSL)");
+  out(`fleetctl linux smoke (${host.how})`);
   try {
-    const bin = join(local, target.file);
-    const built = spawnSync(
-      process.execPath,
-      buildArgs(target, local, buildLabel()),
-      {
-        encoding: "utf8",
-        windowsHide: true,
-      },
-    );
-    if (built.status !== 0)
-      throw new Error(
-        `building ${target.file} failed: ${firstLine(built.stderr ?? "")}`,
-      );
-    const kernel = must(wsl(["-e", "uname", "-sr"]), "uname").out;
-    o.out(`distribution: ${kernel}`);
+    const bin = builder.binaryFor(target);
+    const kernel = must(host.exec(["uname", "-sr"]), "uname").out;
+    out(`distribution: ${kernel}`);
     tmp = must(
-      wsl(["-e", "mktemp", "-d", "/tmp/fleetsmoke-XXXXXX"]),
+      host.exec(["mktemp", "-d", "/tmp/fleetsmoke-XXXXXX"]),
       "mktemp",
     ).out;
     for (const dir of ["bin", "home", "fleet-home", "dock"])
-      must(wsl(["-e", "mkdir", at(dir)]), "mkdir");
-    // Copy through the Windows drive mount: wslpath turns the Windows path into the Linux one.
-    // Each program gets an argument list with no quote character in it, because wsl.exe re-quotes
-    // arguments for the Linux side and mangles embedded quotes.
-    const copy = (from: string, to: string) => {
-      const linux = must(wsl(["-e", "wslpath", "-a", from]), `wslpath ${to}`);
-      return must(wsl(["-e", "cp", linux.out, to]), `copy ${to}`);
-    };
+      must(host.exec(["mkdir", at(dir)]), "mkdir");
+    const copy = (from: string, to: string) =>
+      must(host.copy(from, to), `copy ${to}`);
     copy(bin, at("bin/fleetctl"));
     copy(
       resolve(import.meta.dir, "linux-smoke", "fake-core.mjs"),
       at("fake-core.mjs"),
     );
-    must(wsl(["-e", "chmod", "+x", at("bin/fleetctl")]), "chmod");
+    must(host.exec(["chmod", "+x", at("bin/fleetctl")]), "chmod");
     env.push(
       `HOME=${at("home")}`,
       `FLEET_HOME=${at("fleet-home")}`,
@@ -239,9 +338,21 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
       },
     );
 
-    await step("doctor", "fleetctl doctor finds nothing wrong", () => {
-      must(fleetctl(repo, "doctor", repo), "fleetctl doctor");
-    });
+    // The machine essentials (a running herdr-core, herdr-app, an agent program) are not on
+    // the distribution, so doctor checks the repository only; see NOT_TESTED.
+    await step(
+      "doctor",
+      "fleetctl doctor finds nothing wrong in the repository",
+      () => {
+        must(
+          host.exec([at("bin/fleetctl"), "doctor", repo], {
+            cwd: repo,
+            env: [...env, "FLEETCTL_NO_ESSENTIALS_CHECK=1"],
+          }),
+          "fleetctl doctor",
+        );
+      },
+    );
 
     await step(
       "task",
@@ -283,17 +394,7 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
       "fake-core",
       "the fake core is listening on its socket",
       async () => {
-        core = spawn(
-          "wsl.exe",
-          [
-            ...(o.distro === undefined ? [] : ["-d", o.distro]),
-            "-e",
-            "node",
-            at("fake-core.mjs"),
-            at("core.sock"),
-          ],
-          { stdio: ["pipe", "pipe", "pipe"], windowsHide: true },
-        );
+        core = host.startCore(at("fake-core.mjs"), at("core.sock"));
         const ready = await new Promise<boolean>((done) => {
           const timer = setTimeout(() => done(false), 30_000);
           core?.stdout?.on("data", (d: Buffer) => {
@@ -442,18 +543,16 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
     );
   } catch (e) {
     total++;
-    o.out(
-      `FAIL setup: ${firstLine(e instanceof Error ? e.message : String(e))}`,
-    );
+    out(`FAIL setup: ${firstLine(e instanceof Error ? e.message : String(e))}`);
   } finally {
     // Stop the fake core (its standard input ends), then remove the temporary directory.
     core?.stdin?.end();
     await new Promise((r) => setTimeout(r, 500));
     core?.kill();
     if (tmp.startsWith("/tmp/fleetsmoke-")) {
-      const rm = wsl(["-e", "rm", "-rf", tmp]);
-      const left = wsl(["-e", "test", "-e", tmp]);
-      o.out(
+      const rm = host.exec(["rm", "-rf", tmp]);
+      const left = host.exec(["test", "-e", tmp]);
+      out(
         rm.code === 0 && left.code !== 0
           ? `cleanup: removed ${tmp} in the distribution`
           : `cleanup: FAILED to remove ${tmp} in the distribution`,
@@ -462,15 +561,14 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
     try {
       rmSync(local, { recursive: true, force: true, maxRetries: 5 });
     } catch {
-      // the temporary Windows folder is left for the system's cleanup
+      // the temporary folder is left for the system's cleanup
     }
   }
-  o.out(
-    passed === total && total > 0
+  const ok = passed === total && total > 0;
+  out(
+    ok
       ? `linux smoke: PASS (${passed} of ${total} steps)`
       : `linux smoke: FAIL (${passed} of ${total} steps passed)`,
   );
-  o.out("Not tested on Linux:");
-  for (const line of NOT_TESTED) o.out(`- ${line}`);
-  return passed === total && total > 0 ? 0 : 1;
+  return { ok, passed, total };
 }

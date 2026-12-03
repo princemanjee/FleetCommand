@@ -99,7 +99,7 @@ import {
   resolveProgram,
 } from "./paths.ts";
 import { readSecret, type SecretOptions, storeSecret } from "./secret-store.ts";
-import { sectorOf } from "./verify-sectors.ts";
+import { localSectorName } from "./sector-names.ts";
 
 export const MEMORY_SERVICE = "memory-alpha";
 /** Size of the owner's real Memory Alpha archive used for move-time estimates (32 GiB). */
@@ -553,9 +553,10 @@ function fleetHomeOf(a: MemoryAgentEnv): string {
 function ownNames(a: MemoryAgentEnv): string[] {
   if (a.names !== undefined) return a.names;
   const s = readFleetSettings(fleetHomeOf(a));
-  return [sectorOf(a.platform ?? process.platform), s?.fleet_name].filter(
-    (x): x is string => typeof x === "string",
-  );
+  return [
+    localSectorName({ platform: a.platform ?? process.platform, settings: s }),
+    s?.fleet_name,
+  ].filter((x): x is string => typeof x === "string");
 }
 
 function archiveInfoOf(a: MemoryAgentEnv): {
