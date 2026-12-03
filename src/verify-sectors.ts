@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import { findCheckouts } from "./sector-checkout.ts";
 import {
   localSectorName,
   pairedSectors,
@@ -57,12 +58,17 @@ export interface SectorResult {
   sector: Sector;
   pass: boolean;
   output: string;
+  /** Why it failed when the check never ran, such as untracked files in the checkout (bug B34). */
+  cause?: string;
 }
 
 export const DEFAULT_CONFIG_FILE = ".verify-sectors.json";
 export const CHECK_STEPS = ["bun install", "bun run check"];
 /** herdr-core caps a single exec at 600 seconds. */
 export const REMOTE_TIMEOUT_SECONDS = 600;
+/** The exit code and first line of a remote checkout that has untracked files (bug B34). */
+export const UNTRACKED_EXIT = 86;
+export const UNTRACKED_MARK = "verify-sectors: untracked files";
 
 /** The other of the two built-in Sectors: `macos` for `windows`, else `windows`. */
 export function otherSector(s: Sector): Sector {
@@ -87,13 +93,19 @@ export function remoteArgv(
   remote: Sector,
   cfg: Config,
   checkSteps: string[] = CHECK_STEPS,
+  opts: { guardUntracked?: boolean } = {},
 ): { cmd: string; args: string[] } {
   const steps = checkSteps.join(" && ");
   const base = ["exec", "--on", cfg.machine, "--timeout"];
   const t = String(REMOTE_TIMEOUT_SECONDS);
   const os = sectorOsOf(remote, cfg.os);
+  const status = "git status --porcelain --untracked-files=normal";
   if (os !== "windows") {
-    const script = `export PATH="$HOME/.bun/bin:$PATH"; cd ${posixQuote(cfg.remotePath)} && ${steps}`;
+    // Untracked files stop the run before the check, named as the cause (bug B34).
+    const guard = opts.guardUntracked
+      ? `u=$(${status} 2>/dev/null | grep '^??'); if [ -n "$u" ]; then printf '%s\n%s\n' '${UNTRACKED_MARK}' "$u"; exit ${UNTRACKED_EXIT}; fi; `
+      : "";
+    const script = `export PATH="$HOME/.bun/bin:$PATH"; cd ${posixQuote(cfg.remotePath)} && ${guard}${steps}`;
     const shell = os === "macos" ? "zsh" : "sh";
     return { cmd: "hc", args: [...base, t, "--", shell, "-lc", script] };
   }
@@ -101,11 +113,27 @@ export function remoteArgv(
   const guarded = checkSteps
     .map((step) => `${step}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`)
     .join("; ");
-  const script = `Set-Location -LiteralPath ${quoted}; ${guarded}; exit 0`;
+  const guard = opts.guardUntracked
+    ? `$u = @(${status} 2>$null | Where-Object { $_.StartsWith('??') }); if ($u.Count -gt 0) { '${UNTRACKED_MARK}'; $u; exit ${UNTRACKED_EXIT} }; `
+    : "";
+  const script = `Set-Location -LiteralPath ${quoted}; ${guard}${guarded}; exit 0`;
   return {
     cmd: "hc",
     args: [...base, t, "--", "pwsh", "-NoProfile", "-Command", script],
   };
+}
+
+/** The untracked paths a guarded remote run named, or null when it did not stop for them. */
+export function untrackedIn(r: RunResult): string[] | null {
+  if (r.code !== UNTRACKED_EXIT) return null;
+  const lines = r.output.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === UNTRACKED_MARK);
+  if (at < 0) return null;
+  return lines
+    .slice(at + 1)
+    .map((l) => l.trim())
+    .filter((l) => l.startsWith("??"))
+    .map((l) => l.slice(2).trim());
 }
 
 /** Run the check steps here, in the repository root. */
@@ -136,9 +164,13 @@ export async function verifySectors(opts: {
   source: ConfigSource;
   repoRoot: string;
   exec: Exec;
+  /** Configs already found (from the fleet); a Sector named here skips the flags and file. */
+  found?: Record<Sector, Config>;
 }): Promise<SectorResult[]> {
   const remotes = opts.sectors.filter((s) => s !== opts.local);
-  const configs = remotes.map((s) => configFor(opts.source, s, remotes));
+  const configs = remotes.map(
+    (s) => opts.found?.[s] ?? configFor(opts.source, s, remotes),
+  );
   return Promise.all(
     opts.sectors.map(async (sector): Promise<SectorResult> => {
       if (sector === opts.local) {
@@ -146,15 +178,25 @@ export async function verifySectors(opts: {
         return { sector, pass: l.code === 0, output: l.output };
       }
       const cfg = configs[remotes.indexOf(sector)] as Config;
-      const { cmd, args } = remoteArgv(sector, cfg);
+      const { cmd, args } = remoteArgv(sector, cfg, CHECK_STEPS, {
+        guardUntracked: true,
+      });
       const r = await opts.exec(cmd, args);
+      const untracked = untrackedIn(r);
+      if (untracked !== null) {
+        const cause = `untracked files in ${cfg.remotePath} on ${cfg.machine}: ${untracked.join(", ")}; move or delete them, then run again`;
+        return { sector, pass: false, output: r.output, cause };
+      }
       return { sector, pass: r.code === 0, output: r.output };
     }),
   );
 }
 
 export function formatLines(results: SectorResult[]): string[] {
-  return results.map((r) => `${r.sector}: ${r.pass ? "pass" : "fail"}`);
+  return results.map(
+    (r) =>
+      `${r.sector}: ${r.pass ? "pass" : "fail"}${r.cause === undefined ? "" : ` (${r.cause})`}`,
+  );
 }
 
 function flagOf(args: string[], name: string): string | undefined {
@@ -248,6 +290,62 @@ const realExec: Exec = (cmd, args, opts) =>
   });
 
 /**
+ * The paired Sectors the flags and `.verify-sectors.json` do not name, found from the fleet
+ * (bug B34): each one's machine and its registered FleetCommand Spacedock. Throws, naming why,
+ * when one cannot be found.
+ */
+export async function fromFleet(o: {
+  local: Sector;
+  sectors: Sector[];
+  source: ConfigSource;
+  repoRoot: string;
+  exec: Exec;
+  err: (text: string) => void;
+}): Promise<Record<Sector, Config>> {
+  const remotes = o.sectors.filter((s) => s !== o.local);
+  const missing = remotes.filter((s) => {
+    try {
+      configFor(o.source, s, remotes);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  const found: Record<Sector, Config> = {};
+  if (missing.length === 0) return found;
+  const origin = await o.exec("git", [
+    "-C",
+    o.repoRoot,
+    "remote",
+    "get-url",
+    "origin",
+  ]);
+  const repoRemote =
+    origin.code === 0 ? (origin.output.trim().split(/\r?\n/)[0] ?? "") : "";
+  const map = await findCheckouts(missing, { exec: o.exec, repoRemote });
+  const why: string[] = [];
+  for (const s of missing) {
+    const f = map.get(s);
+    if (f !== undefined && typeof f !== "string") {
+      found[s] = f;
+      o.err(
+        `verify:sectors: ${s} is machine ${f.machine}, checkout ${f.remotePath} (from the fleet)\n`,
+      );
+    } else {
+      why.push(
+        `need the ${s} Sector's machine and its repository path, and the fleet did not say (${f ?? "not found"})`,
+      );
+    }
+  }
+  if (why.length > 0) {
+    throw new Error(
+      `${why.join("; ")}: pass --machine and --remote-path, or create ${DEFAULT_CONFIG_FILE} from verify-sectors.example.json`,
+    );
+  }
+  return found;
+}
+
+/**
  * Entry point; returns the exit code. `--sectors a,b` overrides the fleet setting
  * `paired_sectors` and `--sector <name>` this machine's Sector name (ADR 0003).
  */
@@ -271,7 +369,22 @@ export async function main(
   let results: SectorResult[];
   try {
     const source = loadConfigSource(args, readConfig);
-    results = await verifySectors({ local, sectors, source, repoRoot, exec });
+    const found = await fromFleet({
+      local,
+      sectors,
+      source,
+      repoRoot,
+      exec,
+      err,
+    });
+    results = await verifySectors({
+      local,
+      sectors,
+      source,
+      repoRoot,
+      exec,
+      found,
+    });
   } catch (e) {
     err(`verify:sectors: ${(e as Error).message}\n`);
     return 2;
