@@ -1,0 +1,132 @@
+{
+  "title": "A small plan for the version count",
+  "project": "Sample",
+  "items": [
+    {
+      "id": "P1",
+      "level": "epic",
+      "parent": null,
+      "title": "Phase 0: Proofs",
+      "status": "done"
+    },
+    {
+      "id": "P1.SS1",
+      "level": "feature",
+      "parent": "P1",
+      "title": "Spikes",
+      "status": "done"
+    },
+    {
+      "id": "P2",
+      "level": "epic",
+      "parent": null,
+      "title": "Phase 1: Core",
+      "status": "doing"
+    },
+    {
+      "id": "P2.SS1",
+      "level": "feature",
+      "parent": "P2",
+      "title": "Client",
+      "status": "doing"
+    },
+    {
+      "id": "P2.SS1.SH1",
+      "level": "sprint",
+      "parent": "P2.SS1",
+      "title": "Ship",
+      "status": "doing"
+    },
+    {
+      "id": "P2.SS1.SH1.T1",
+      "level": "task",
+      "parent": "P2.SS1.SH1",
+      "title": "One",
+      "status": "done"
+    },
+    {
+      "id": "P2.SS1.SH1.T2",
+      "level": "task",
+      "parent": "P2.SS1.SH1",
+      "title": "Two",
+      "status": "done"
+    },
+    {
+      "id": "P3",
+      "level": "epic",
+      "parent": null,
+      "title": "Delivery",
+      "status": "doing"
+    },
+    {
+      "id": "P3.SS1",
+      "level": "feature",
+      "parent": "P3",
+      "title": "On the PC",
+      "status": "backlog"
+    },
+    {
+      "id": "P3.SS1.SH1",
+      "level": "sprint",
+      "parent": "P3.SS1",
+      "title": "Ship",
+      "status": "backlog"
+    },
+    {
+      "id": "P3.SS1.SH1.T1",
+      "level": "task",
+      "parent": "P3.SS1.SH1",
+      "title": "Done",
+      "status": "done"
+    },
+    {
+      "id": "P3.SS1.SH1.T2",
+      "level": "task",
+      "parent": "P3.SS1.SH1",
+      "title": "Open",
+      "status": "doing"
+    },
+    {
+      "id": "P3.SS2",
+      "level": "feature",
+      "parent": "P3",
+      "title": "On the Mac",
+      "status": "done"
+    },
+    {
+      "id": "P3.SS3",
+      "level": "feature",
+      "parent": "P3",
+      "title": "Linux",
+      "status": "doing"
+    },
+    {
+      "id": "P4",
+      "level": "epic",
+      "parent": null,
+      "title": "Bugs",
+      "status": "todo"
+    },
+    {
+      "id": "P4.SS1",
+      "level": "feature",
+      "parent": "P4",
+      "title": "Bugs",
+      "status": "done"
+    },
+    {
+      "id": "P5",
+      "level": "epic",
+      "parent": null,
+      "title": "Default epic",
+      "status": "done"
+    },
+    {
+      "id": "P6",
+      "level": "epic",
+      "parent": null,
+      "title": "Owner decisions",
+      "status": "todo"
+    }
+  ]
+}

@@ -75,6 +75,8 @@ The installer installs Herdr's app and core through Herdr's own installers, Git 
 
 These are the same files as `scripts/install.sh`, `scripts/install.ps1` and `scripts/install.cmd` in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.
 
+The one-line installers are for a Mac and a PC. The Mac installer stops on Linux and says that Linux is not ready yet; nothing is changed.
+
 ## Overview of an Install
 
 Setting up a machine follows five steps: install the required tools, put `fleetctl` on your `PATH`, start Herdr and check `herdr-core`, install the FleetView screens, and verify the install with `fleetctl doctor`.
@@ -295,7 +297,7 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
    fleetctl --version
    ```
 
-   You should see one version line such as `0.1.0 (abc1234 2026-11-28)`.
+   You should see one version line such as `0.7.3 (abc1234 2026-12-03)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from Terminal, then confirm `fleetctl` can reach it:
 
    ```zsh
@@ -466,7 +468,7 @@ If another machine already built `dist/`, you do not need Bun on the Windows PC:
    fleetctl --version
    ```
 
-   You should see one path ending in `fleetctl.exe` and a version line such as `0.1.0 (abc1234 2026-11-28)`.
+   You should see one path ending in `fleetctl.exe` and a version line such as `0.7.3 (abc1234 2026-12-03)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from PowerShell, then confirm `fleetctl` can reach it:
 
    ```powershell
@@ -605,7 +607,7 @@ fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ship
 **What you should see:**
 
 - `fleetctl sector ls` lists the remote Sector with state `connected`.
-- `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.1.0`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
+- `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.7.3`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
 
 Test a read-only command against the remote fleet:
 
@@ -1015,6 +1017,8 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 | --- | --- | --- |
 | macOS says it cannot verify `fleetctl` is free of malware, or `fleetctl` waits with no output on its first run | The release is ad hoc signed and was downloaded with a browser, which set the quarantine mark (decision D24) | Click **Open Anyway** in **System Settings > Privacy & Security**, or run `xattr -d com.apple.quarantine ~/.local/bin/fleetctl`; see [Gatekeeper](#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper) |
 | `fleetctl doctor` says fleetctl `is ad-hoc signed, as every release download is` | A release install keeps the ad hoc signature, so the keychain may ask for your password after each upgrade | Answer **Always Allow**; to upgrade, run `zsh new-machine.sh --download` again; to stop the prompts for good, install from a clone |
+| `fleetctl sandbox on` says `Windows has no Berth sandbox yet` | The `FleetCommander` account is not set up on this PC | In PowerShell as administrator, run `fleetctl sandbox setup --apply` once, sign the agent programs in as `FleetCommander`, then run `fleetctl sandbox on` |
+| `fleetctl sector add` says the machine `runs Linux; adding a Linux machine is not ready yet` | `sector add` does not join Linux machines yet | Nothing was installed. Add a Mac or a PC this way; Linux waits for its own work |
 | `core_not_running` | `herdr-core` is not running (`fleetctl` never starts it automatically) | Open **Herdr** (`herdr-app`) or run `hc server start`, then check `fleetctl hc status` |
 | Wrong `fleetctl` runs or command not found | Another `fleetctl` sits ahead on `PATH`, or the install folder is not on `PATH` | Run `which -a fleetctl` (Mac) or `where.exe fleetctl` (Windows); place FleetCommand's binary earlier on `PATH` or run `fleetctl upgrade --to <path>` |
 | `fleetctl install ui: no herdr-app program` | `herdr-app` is not on `PATH` or in a standard install location | Install Herdr from `https://herdr.dev`, or set `HERDR_APP_PATH` to the `herdr-app` executable |
@@ -1040,6 +1044,21 @@ The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun
 
 - `failure_log` defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`.
 
+### The Berth Sandbox
+
+The Berth sandbox puts an operating-system boundary around each agent's **Berth** (its own copy of the repository). It is off by default, so an agent starts as it always has. It is decision D25. Show or change it in Terminal or PowerShell:
+
+```sh
+fleetctl sandbox          # shows on or off
+fleetctl sandbox on
+fleetctl sandbox off
+```
+
+In FleetView, the **Berth sandbox** card in Settings does the same. The choice is saved in the fleet home's `settings.json`.
+
+- **On a Mac** the boundary needs no setup. `fleetctl sandbox on` takes effect for the next dispatch.
+- **On Windows (PC)** the boundary is a separate low-rights account named `FleetCommander` (decision D26). Until an administrator has set it up, `fleetctl sandbox on` is refused, and a dispatch with the setting on is refused too; the setting stays off. Open PowerShell as administrator and run `fleetctl sandbox setup --apply` once. Without `--apply` the command only prints the script and changes nothing. Afterwards, sign each agent program in again as `FleetCommander`, then run `fleetctl sandbox on`.
+
 ## Next Steps
 
 - Start your first repository and dispatch a Commander: [Quick Start Guide](../quick-start/README.md)
@@ -1053,6 +1072,7 @@ The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun
 - **Agent harness** (`claude`, `codex`, `agy`, `opencode`) — [Required Programs](#required-programs)
 - **Assimilation (REA)** — [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings), [Optional Programs](#optional-programs), [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes)
 - **Bugs view** — [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
+- **Berth sandbox** — [The Berth Sandbox](#the-berth-sandbox)
 - **Berth** (isolated git worktree) — [Required Programs](#required-programs), [What `fleetctl doctor` Checks and Fixes](#what-fleetctl-doctor-checks-and-fixes), [Step 2: Decommission Each Spacedock](#step-2-decommission-each-spacedock)
 - **Bun** — [Optional Programs](#optional-programs), [On a Mac](#on-a-mac), [On Windows (PC)](#on-windows-pc), [Upgrading FleetCommand (`bun run upgrade`)](#upgrading-fleetcommand-bun-run-upgrade)
 - **`bun run release` / `bun run release:verify`** — [Option 3: Manual Install from Source (Mac)](#option-3-manual-install-from-source-mac), [Option 3: Manual Install from Source (Windows)](#option-3-manual-install-from-source-windows)
@@ -1081,6 +1101,7 @@ The release of 2026-11-28 adds two activity-bar pages and a Dashboard tile; `bun
 - **`fleetctl icon apply` / `fleetctl icon restore`** — [Step 3: Restore Herdr's Original Icon, Name, and Shortcuts](#step-3-restore-herdrs-original-icon-name-and-shortcuts), [Troubleshooting](#troubleshooting)
 - **`fleetctl install ui`** — [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Mac)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac), [Verify `fleetctl`, Start Herdr, and Install the FleetView UI (Windows)](#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows)
 - **`fleetctl secret list` / `fleetctl secret remove`** — [On a Mac](#on-a-mac-4), [On Windows (PC)](#on-windows-pc-4), [Step 4: Remove Stored Secrets (Optional)](#step-4-remove-stored-secrets-optional)
+- **`fleetctl sandbox`** — [The Berth Sandbox](#the-berth-sandbox)
 - **`fleetctl sector add`** — [Step 2: Connect the Second Machine in `herdr-core`](#step-2-connect-the-second-machine-in-herdr-core)
 - **`fleetctl sector here` / `ls` / `import` / `rm`** — [Step 2: Connect the Second Machine in `herdr-core`](#step-2-connect-the-second-machine-in-herdr-core), [Step 3: Verify Both Machines Can Talk](#step-3-verify-both-machines-can-talk), [Removing a Paired Machine](#removing-a-paired-machine)
 - **`fleetctl sync`** — [Keeping Both Machines in Sync](#keeping-both-machines-in-sync)

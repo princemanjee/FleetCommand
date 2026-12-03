@@ -181,16 +181,17 @@ const STEPS = [
   "bun run release:verify",
   `tar -a -c -f dist/fleetctl-windows-x64.zip -C dist fleetctl-windows-x64.exe ${UI}`,
   `tar -a -c -f dist/fleetctl-macos-arm64.tar.gz -C dist @fleetctl-macos-arm64.mtree ${UI}`,
+  `tar -a -c -f dist/fleetctl-linux-x64.tar.gz -C dist @fleetctl-linux-x64.mtree ${UI}`,
+  `tar -a -c -f dist/fleetctl-linux-arm64.tar.gz -C dist @fleetctl-linux-arm64.mtree ${UI}`,
   "git tag -a v0.1.0 -m FleetCommand v0.1.0",
   "git push origin refs/tags/v0.1.0",
-  "gh release create v0.1.0 --verify-tag --prerelease --title FleetCommand v0.1.0 --notes-file dist/release-notes.md dist/fleetctl-windows-x64.zip dist/fleetctl-macos-arm64.tar.gz dist/SHA256SUMS",
+  "gh release create v0.1.0 --verify-tag --prerelease --title FleetCommand v0.1.0 --notes-file dist/release-notes.md dist/fleetctl-windows-x64.zip dist/fleetctl-macos-arm64.tar.gz dist/fleetctl-linux-x64.tar.gz dist/fleetctl-linux-arm64.tar.gz dist/SHA256SUMS",
 ];
 
-test("publish runs every step in order and packs macOS and Windows only", () => {
+test("publish runs every step in order and packs macOS, Windows and Linux", () => {
   const s = standIn();
   expect(publishRelease({ version: "0.1.0", dryRun: false }, s.deps)).toBe(0);
   expect(s.calls.map(s.line)).toEqual(STEPS);
-  expect(s.calls.map(s.line).join("\n")).not.toContain("linux");
 });
 
 test("publish writes a SHA-256 checksum line for each archive", () => {
@@ -198,7 +199,9 @@ test("publish writes a SHA-256 checksum line for each archive", () => {
   publishRelease({ version: "0.1.0", dryRun: false }, s.deps);
   expect(s.written["dist/SHA256SUMS"]).toBe(
     "hash-of-dist/fleetctl-windows-x64.zip  fleetctl-windows-x64.zip\n" +
-      "hash-of-dist/fleetctl-macos-arm64.tar.gz  fleetctl-macos-arm64.tar.gz\n",
+      "hash-of-dist/fleetctl-macos-arm64.tar.gz  fleetctl-macos-arm64.tar.gz\n" +
+      "hash-of-dist/fleetctl-linux-x64.tar.gz  fleetctl-linux-x64.tar.gz\n" +
+      "hash-of-dist/fleetctl-linux-arm64.tar.gz  fleetctl-linux-arm64.tar.gz\n",
   );
   expect(s.written["dist/release-notes.md"]).toBe("notes");
 });
@@ -209,17 +212,21 @@ test("publish stops at the first failing step", () => {
   expect(s.calls.map(s.line)).toEqual(STEPS.slice(0, 8));
 });
 
-test("the macOS binary is packed with mode 0755, whatever this machine's file modes", () => {
+test("the macOS and Linux binaries are packed with mode 0755, whatever this machine's file modes", () => {
   const s = standIn();
   publishRelease({ version: "0.1.0", dryRun: false }, s.deps);
-  expect(s.written["dist/fleetctl-macos-arm64.mtree"]).toBe(
-    "#mtree\nfleetctl-macos-arm64 type=file mode=0755 contents=fleetctl-macos-arm64\n",
-  );
-  const tar = s.calls.find((c) =>
-    c.args.includes("dist/fleetctl-macos-arm64.tar.gz"),
-  );
-  expect(tar?.args).toContain("@fleetctl-macos-arm64.mtree");
-  expect(tar?.args).not.toContain("fleetctl-macos-arm64");
+  for (const bin of [
+    "fleetctl-macos-arm64",
+    "fleetctl-linux-x64",
+    "fleetctl-linux-arm64",
+  ]) {
+    expect(s.written[`dist/${bin}.mtree`]).toBe(
+      `#mtree\n${bin} type=file mode=0755 contents=${bin}\n`,
+    );
+    const tar = s.calls.find((c) => c.args.includes(`dist/${bin}.tar.gz`));
+    expect(tar?.args).toContain(`@${bin}.mtree`);
+    expect(tar?.args).not.toContain(bin);
+  }
 });
 
 test("publish refuses a version whose tag already exists", () => {
