@@ -74,9 +74,7 @@ export function guardSectors(
 }
 
 /** This machine's Sector name (ADR 0003). */
-export function hereSector(
-  o: PrOptions & { fleetHome?: string } = {},
-): Sector {
+export function hereSector(o: PrOptions & { fleetHome?: string } = {}): Sector {
   return localSectorName({
     platform: o.platform ?? process.platform,
     settings: settingsOf(o),
@@ -424,7 +422,11 @@ export async function runBothSectors(
       if (source === null) throw new Error(sourceError);
       c = configFor(source, remote, remotes);
     } catch (e) {
-      return { sector: remote, result: "not-run", detail: (e as Error).message };
+      return {
+        sector: remote,
+        result: "not-run",
+        detail: (e as Error).message,
+      };
     }
     // A probe first: a machine that cannot be reached is "not run", not a failed check.
     const probe = await exec("hc", [
@@ -695,10 +697,7 @@ export async function mergeItem(
   const item = resolveItem(root, t, o);
   const pr = item.pr as string;
   const head = headCommit(root, item);
-  const refusal = mergeRefusal(
-    readFacts(root, pr, head, o),
-    guardSectors(o),
-  );
+  const refusal = mergeRefusal(readFacts(root, pr, head, o), guardSectors(o));
   if (refusal !== undefined)
     throw new PrVerifyError(`refusing to merge ${pr}: ${refusal}`);
   const { charter } = loadCharter(root, { platform: o.platform, home: o.home });
