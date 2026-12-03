@@ -24,6 +24,24 @@ export interface SpacedockHeldShips {
   ships: HeldShip[];
 }
 
+/** A Task accepted and not landed yet (task P2.SS1.SH1.T57), as `fleetctl land status` shows it. */
+export interface WaitingLanding {
+  task: string;
+  state: string;
+  accepted_at: string;
+  waited_ms: number;
+  /** One line: the Task, how long it waited, and where it stands. */
+  line: string;
+  step?: string;
+  reason?: string;
+}
+
+export interface SpacedockLanding {
+  spacedock: string;
+  path: string;
+  waiting: WaitingLanding[];
+}
+
 export interface WorkItem {
   id: string;
   title: string;
@@ -228,6 +246,36 @@ export const BEARINGS_SCHEMA = {
                     pushed: str,
                   },
                 },
+              },
+            },
+          },
+        },
+      },
+    },
+    // Accepted work not landed yet (task P2.SS1.SH1.T57): the Dashboard's "Not landed" tile.
+    landing: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["spacedock", "path", "waiting"],
+        additionalProperties: false,
+        properties: {
+          spacedock: str,
+          path: str,
+          waiting: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["task", "state", "accepted_at", "waited_ms", "line"],
+              additionalProperties: false,
+              properties: {
+                task: str,
+                state: str,
+                accepted_at: str,
+                waited_ms: { type: "number" },
+                line: str,
+                step: str,
+                reason: str,
               },
             },
           },
