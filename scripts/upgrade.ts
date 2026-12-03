@@ -9,7 +9,7 @@ import {
 } from "../src/clones.ts";
 import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
 import { FLEETCTL_IDENTIFIER, signFleetctl } from "../src/mac-signing.ts";
-import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
+import { artifactFor, buildArgs, buildLabel } from "./release-targets.ts";
 
 // `bun run upgrade [-- <fleetctl upgrade flags>]`: the one command that updates an installed
 // FleetCommand from this checkout. It refuses immediately from a checkout that is not the
@@ -29,13 +29,8 @@ if (registered !== null) {
   );
   process.exit(1);
 }
-const wanted =
-  process.platform === "win32"
-    ? "bun-windows-x64"
-    : process.platform === "darwin"
-      ? "bun-darwin-arm64"
-      : undefined;
-const target = RELEASE_TARGETS.find((t) => t.target === wanted);
+// This system's build: Windows x64, Apple silicon, or Linux on x86_64 or arm64.
+const target = artifactFor(process.platform, process.arch);
 if (target === undefined) {
   console.error(
     `no release binary for ${process.platform}; run \`bun src/cli.ts upgrade\` to upgrade the UI from this checkout`,

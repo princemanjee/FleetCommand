@@ -743,9 +743,7 @@ describe.skipIf(shell === undefined)("the Linux installer's dry run", () => {
     const r = linux(["--dry-run", "--download"], { tag: "v0.1.0" });
     expect(r.code).toBe(1);
     expect(r.err).toContain("STOPPED at step 4 (fleetctl and FleetView)");
-    expect(r.err).toContain(
-      "No FleetCommand download is published for Linux.",
-    );
+    expect(r.err).toContain("No FleetCommand download is published for Linux.");
     expect(r.err).toContain("What to do: Run this again without --download");
   });
 
