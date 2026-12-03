@@ -188,7 +188,21 @@ export interface Hold {
     /** The Fleet Admiral's own words, when given. */
     own?: string;
   };
+  /**
+   * The docs update decision only (task P2.SS1.SH1.T42): how the publish its answer started went, so the
+   * Decisions page can say it is running, published, or why it failed.
+   */
+  publish?: {
+    state: (typeof PUBLISH_STATES)[number];
+    line: string;
+    at: string;
+    commit?: string;
+    where?: string;
+  };
 }
+
+/** The states of a docs publish kept on its decision (src/docs-publish-run.ts). */
+export const PUBLISH_STATES = ["running", "published", "failed"] as const;
 
 export interface Plan {
   title: string;
@@ -296,6 +310,7 @@ function validateHold(
     "until",
     "answer",
     "source",
+    "publish",
   ];
   for (const k of Object.keys(h))
     if (!keys.includes(k)) out.push(`.${k}: unknown key`);
@@ -356,6 +371,20 @@ function validateHold(
       out.push(".answer: chosen must be a list of texts and own a string");
   } else if (h.answer !== undefined)
     out.push(".answer: only an answered hold has one");
+  if (h.publish !== undefined) {
+    const p = h.publish;
+    if (
+      !isObject(p) ||
+      !oneOf(PUBLISH_STATES, p.state) ||
+      typeof p.line !== "string" ||
+      typeof p.at !== "string" ||
+      (p.commit !== undefined && typeof p.commit !== "string") ||
+      (p.where !== undefined && typeof p.where !== "string")
+    )
+      out.push(
+        `.publish: expected state (${quoted(PUBLISH_STATES)}), line and at`,
+      );
+  }
   return out;
 }
 

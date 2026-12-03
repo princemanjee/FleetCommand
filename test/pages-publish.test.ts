@@ -12,6 +12,7 @@ import {
   missingInstallers,
   pagesDirs,
   parseArgs,
+  uncommitted,
 } from "../scripts/pages-publish.ts";
 import { scratchDir } from "../src/scratch.ts";
 
@@ -37,6 +38,53 @@ describe("pages:publish", () => {
       allowDirty: true,
     });
     expect(() => parseArgs(["--push"])).toThrow("unknown option --push");
+  });
+
+  // Task P2.SS1.SH1.T42: the owner's publish stopped on stray untracked files in the checkout.
+  test("--commit names the commit to build and needs a commit id", () => {
+    expect(parseArgs(["--commit", "abc1234"])).toEqual({
+      dryRun: false,
+      noBuild: false,
+      allowDirty: false,
+      commit: "abc1234",
+    });
+    expect(() => parseArgs(["--commit"])).toThrow("--commit needs a commit");
+    expect(() => parseArgs(["--commit", "--dry-run"])).toThrow(
+      "--commit needs a commit",
+    );
+    expect(() => parseArgs(["--commit", "main; rm"])).toThrow(
+      "is not a commit id",
+    );
+  });
+
+  test("a stray untracked file stops a publish of HEAD but never a publish of a named commit", () => {
+    const dir = scratchDir("pages-publish-dirty-");
+    try {
+      const run = (...a: string[]) =>
+        expect(
+          Bun.spawnSync(["git", ...a], { cwd: dir, stdout: "ignore" }).exitCode,
+        ).toBe(0);
+      run("init", "-q");
+      writeFileSync(join(dir, "a.txt"), "a\n");
+      run("add", "a.txt");
+      run(
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "user.name=t",
+        "commit",
+        "-q",
+        "-m",
+        "a",
+      );
+      expect(uncommitted(dir, parseArgs([]))).toBe("");
+      // Like the leftovers a test once wrote into the Mac checkout (test/fleet-home.test.ts).
+      writeFileSync(join(dir, "fleetctl-fleethome-x"), "");
+      expect(uncommitted(dir, parseArgs([]))).toContain("fleetctl-fleethome-x");
+      expect(uncommitted(dir, parseArgs(["--commit", "abc1234"]))).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("works only under the repository's .fleet/pages folder", () => {
