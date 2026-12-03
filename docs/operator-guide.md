@@ -529,6 +529,10 @@ fleetctl sector rm <machine> --yes       # removed everywhere
 
 Each machine keeps its own way of reaching the others. A machine reached at `127.0.0.1` from the Mac (the Linux containers) is shown on the others as `through <mac>` and is commanded through it, so `fleetctl --fleet fc-ubuntu ...` works from the PC too. Remove machines with `fleetctl sector rm`, not `hc machine rm`, or the next sync adds them back.
 
+An address one machine uses may not work from another: the Mac knows the PC as `PRINCE-Desktop.local`, a name the ROG laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays `not added` is one no address worked for; `fleetctl sector sync` prints `could not add <machine>: tried ...` with each address and why.
+
+`fleetctl sector add` and `fleetctl sector sync` never hang: an ssh or Herdr call that does not answer in time is stopped, and the command says which one and why (`timed_out`).
+
 ### Step 2: List reachable fleets
 
 ```sh
