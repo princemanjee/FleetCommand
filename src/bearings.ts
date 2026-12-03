@@ -214,6 +214,20 @@ export const BEARINGS_SCHEMA = {
                 option: str,
                 words: str,
                 at: str,
+                // The docs update decision: how its publish went (task P2.SS1.SH1.T42).
+                publish: {
+                  type: "object",
+                  required: ["state", "line", "at"],
+                  additionalProperties: false,
+                  properties: {
+                    state: { enum: ["running", "published", "failed"] },
+                    line: str,
+                    at: str,
+                    commit: str,
+                    where: str,
+                    pushed: str,
+                  },
+                },
               },
             },
           },

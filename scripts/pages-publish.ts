@@ -13,9 +13,11 @@
 //   bun run pages:publish -- --dry-run     check, build and stage the commit; list the files; no push
 //   bun run pages:publish -- --no-build    publish the last build in .fleet/pages/site as it is
 //   bun run pages:publish -- --allow-dirty run with uncommitted changes (only HEAD is built)
+//   bun run pages:publish -- --commit <sha> build and push that commit; the working tree is not looked at
 //
 // It refuses a dirty working tree by default, so every publish maps to a commit (the gh-pages
-// commit message records it).
+// commit message records it). `--commit` is what the docs update decision runs (task P2.SS1.SH1.T42):
+// the commit is named, so a stray untracked file in the checkout can no longer stop the owner's publish.
 //
 // The one-line installers (scripts/install.sh, install.ps1, install.cmd) are copied into the built
 // site's root (P9.SS2.SH4.T3), so cv.princerehman.com/FleetCommand/install.sh and its siblings serve
@@ -42,6 +44,9 @@ import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
 export { MANUALS_SITE };
 
 export const BRANCH = "gh-pages";
+/** What a publish prints, and the code it exits with, when it built and staged but could not push. */
+export const PUSH_FAILED = "[pages] push failed:";
+export const PUSH_FAILED_EXIT = 3;
 export const IMAGE = "ruby:3.3";
 export const GEM_VOLUME = "fc-pages-gems";
 
@@ -90,16 +95,30 @@ export type Options = {
   dryRun: boolean;
   noBuild: boolean;
   allowDirty: boolean;
+  /** Build and publish this commit instead of HEAD; the working tree is then not checked. */
+  commit?: string;
 };
 
 export function parseArgs(argv: string[]): Options {
   const known = new Set(["--dry-run", "--no-build", "--allow-dirty"]);
-  for (const a of argv)
-    if (!known.has(a)) throw new Error(`pages:publish: unknown option ${a}`);
+  let commit: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (a === "--commit") {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("--"))
+        throw new Error("pages:publish: --commit needs a commit");
+      if (!/^[0-9a-f]{4,40}$/i.test(v))
+        throw new Error(`pages:publish: --commit ${v} is not a commit id`);
+      commit = v;
+    } else if (!known.has(a))
+      throw new Error(`pages:publish: unknown option ${a}`);
+  }
   return {
     dryRun: argv.includes("--dry-run"),
     noBuild: argv.includes("--no-build"),
     allowDirty: argv.includes("--allow-dirty"),
+    ...(commit === undefined ? {} : { commit }),
   };
 }
 
@@ -164,20 +183,13 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.trim();
 }
 
-function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
-  const problems = checkPagesSite(repo);
-  if (problems.length) {
-    for (const p of problems) console.error(`PROBLEM: ${p}`);
-    throw new Error(
-      "the site check found problems; fix them (bun run docs:pages)",
-    );
-  }
+function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   rmSync(dirs.src, { recursive: true, force: true });
   rmSync(dirs.site, { recursive: true, force: true });
   mkdirSync(dirs.src, { recursive: true });
-  // The committed tree only, so the build matches HEAD exactly.
+  // The committed tree only, so the build matches the commit exactly.
   const archive = join(dirs.work, "src.tar");
-  git(repo, "archive", "--format=tar", "-o", archive, "HEAD");
+  git(repo, "archive", "--format=tar", "-o", archive, ref);
   const tar = spawnSync("tar", ["-xf", "src.tar", "-C", "src"], {
     cwd: dirs.work,
     encoding: "utf8",
@@ -185,6 +197,15 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
   rmSync(archive, { force: true });
   if (tar.status !== 0)
     throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+  // The site check reads the copy, so a file only in this checkout (committed nowhere) never counts.
+  const problems = checkPagesSite(dirs.src);
+  if (problems.length) {
+    for (const p of problems) console.error(`PROBLEM: ${p}`);
+    rmSync(dirs.src, { recursive: true, force: true });
+    throw new Error(
+      "the site check found problems; fix them (bun run docs:pages)",
+    );
+  }
   // The manuals site is not committed (bug B25): build it into the copy so Jekyll serves it.
   const built = buildManualsSite(dirs.src);
   const siteProblems = built.length ? built : checkSiteLinks(dirs.src);
@@ -214,13 +235,21 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>) {
     throw new Error(`the Jekyll build failed (exit ${r.status})`);
 }
 
+/**
+ * The uncommitted changes that stop a publish of HEAD (`git status --porcelain`), or "" when there are
+ * none. A named commit (`--commit`) is built from git alone, so its working tree never stops it.
+ */
+export function uncommitted(repo: string, opts: Options): string {
+  return opts.commit === undefined ? git(repo, "status", "--porcelain") : "";
+}
+
 export function main(argv: string[]): number {
   const opts = parseArgs(argv);
   const repo = resolve(import.meta.dir, "..");
   const dirs = pagesDirs(repo);
   mkdirSync(dirs.work, { recursive: true });
 
-  const dirty = git(repo, "status", "--porcelain");
+  const dirty = uncommitted(repo, opts);
   if (dirty && !opts.allowDirty) {
     console.error(
       "[pages] The working tree has uncommitted changes. Commit first, or pass --allow-dirty (only HEAD is built).",
@@ -228,11 +257,15 @@ export function main(argv: string[]): number {
     console.error(dirty);
     return 1;
   }
-  const sha = git(repo, "rev-parse", "--short", "HEAD");
-  const full = git(repo, "rev-parse", "HEAD");
-  const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+  const ref = opts.commit === undefined ? "HEAD" : `${opts.commit}^{commit}`;
+  const full = git(repo, "rev-parse", "--verify", ref);
+  const sha = full.slice(0, 7);
+  const branch =
+    opts.commit === undefined
+      ? git(repo, "rev-parse", "--abbrev-ref", "HEAD")
+      : "commit";
 
-  if (!opts.noBuild) build(repo, dirs);
+  if (!opts.noBuild) build(repo, dirs, full);
   if (!existsSync(join(dirs.site, "index.html")))
     throw new Error(
       `${join(dirs.site, "index.html")} is missing; the build did not produce a site`,
@@ -252,7 +285,19 @@ export function main(argv: string[]): number {
   git(dirs.publish, "init", "--quiet");
   git(dirs.publish, "config", "core.autocrlf", "false");
   git(dirs.publish, "remote", "add", "origin", remote);
-  if (git(dirs.publish, "ls-remote", "--heads", "origin", BRANCH) !== "") {
+  // A machine that cannot reach origin (no GitHub credentials, as on the Mac) still stages the build, on a
+  // new branch; the machine that took the owner's answer brings it back and pushes it (P2.SS1.SH1.T42).
+  let heads: string | undefined;
+  try {
+    heads = git(dirs.publish, "ls-remote", "--heads", "origin", BRANCH);
+  } catch (e) {
+    log(
+      `cannot reach origin from here (${(e as Error).message.split("\n")[0]}); staging the build on a new ${BRANCH} branch`,
+    );
+  }
+  if (heads === undefined)
+    git(dirs.publish, "checkout", "--quiet", "--orphan", BRANCH);
+  else if (heads !== "") {
     git(dirs.publish, "fetch", "--quiet", "--depth", "1", "origin", BRANCH);
     git(dirs.publish, "checkout", "--quiet", "-b", BRANCH, "FETCH_HEAD");
   } else {
@@ -286,7 +331,16 @@ export function main(argv: string[]): number {
     );
     return 0;
   }
-  git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
+  try {
+    git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
+  } catch (e) {
+    // The built commit stays staged; another machine can fetch it from here and push it.
+    console.error(`[pages] ${(e as Error).message.split("\n")[0]}`);
+    console.log(
+      `${PUSH_FAILED} the built ${BRANCH} commit stays staged in ${dirs.publish} (${BRANCH}); a machine with GitHub credentials can fetch it from there and push it.`,
+    );
+    return PUSH_FAILED_EXIT;
+  }
   log(`Published ${branch}@${sha} to ${BRANCH} (${files.length} files).`);
   // The docs update decision counts changes from here (P2.SS1.SH1.T20).
   writePublished(repo, full);
