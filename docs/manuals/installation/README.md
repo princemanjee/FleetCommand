@@ -71,11 +71,15 @@ It works on Ubuntu and Debian (`apt-get`), Fedora and Rocky Linux (`dnf`), and A
 
 Its checklist also names how to let other machines reach this one (start the SSH server) and, on a systemd machine, `sudo loginctl enable-linger <user>` so herdr-core keeps agents running after you log out. Afterwards `fleetctl doctor` checks the install.
 
+Without `sudo`, have the desktop libraries installed first (or run the line as root): every other step installs into your home folder. `fleetctl` goes to `~/.local/bin/fleetctl`; add `~/.local/bin` to your `PATH`, as the checklist says. To update later, run the same line again: it pulls the clone at `~/Documents/GitHub/FleetCommand`, builds it and installs the new `fleetctl`.
+
+This Linux line is what FleetCommand's own Linux test machines run. Six containers on the project's Mac (Ubuntu LTS on arm64 and x86_64, Debian stable, Fedora, Rocky Linux and Arch) install FleetCommand with it at first start, as a user `fleet` without `sudo`, run it again whenever the project's `main` moves, and run the test suite on each with `bun run linux:test`, which prints one pass or fail line per distribution. See `containers/linux/README.md` in the repository.
+
 The installer installs Herdr's app and core through Herdr's own installers, Git and Bun when they are missing, `fleetctl` and the FleetView UI, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It downloads the newest published release when there is one, and otherwise clones the repository and builds it with Bun. Anything already installed is skipped, so running the line again is safe and is how you repair or update a machine. It never signs in for you and never stores a key: it ends with a checklist of what is left to sign in to.
 
 These are the same files as `scripts/install.sh`, `scripts/install.ps1` and `scripts/install.cmd` in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.
 
-The one-line installers are for a Mac and a PC. The Mac installer stops on Linux and says that Linux is not ready yet; nothing is changed.
+The Mac's line (`install.sh`) serves a Mac and Linux; the PC has its own two.
 
 ## Overview of an Install
 
