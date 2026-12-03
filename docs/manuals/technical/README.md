@@ -554,7 +554,7 @@ flowchart LR
   fc2 -- stdout, stderr, exit code --> core1
 ```
 
-1. `fleetctl sector import` reads `~/.ssh/config` and adds each host to herdr-core as a machine. `--dry-run` only lists.
+1. `fleetctl sector import` reads `~/.ssh/config` and adds each host to herdr-core as a machine. `--dry-run` only lists. `fleetctl sector add <user>@<host>` instead installs FleetCommand on one new Mac or PC over SSH and then adds it (a Linux machine is refused as not ready yet).
 2. `fleetctl sector ls` lists the machines herdr-core knows.
 3. `fleetctl fleet ls` lists `local` and every machine whose own `fleetctl --version` answers. A machine with another version is shown as incompatible and is not commanded.
 4. `fleetctl --fleet <machine> <command>` runs the command with that machine's own `fleetctl`. Add `--fleet-cwd <path>` when the command needs a folder there. The output and exit code come back unchanged.
