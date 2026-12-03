@@ -535,9 +535,7 @@ describe("the landing queue", () => {
       expect.stringContaining("worker reported done, landing"),
     ]);
     expect(landStatus(dir)).toEqual([]);
-    expect(events(dir, "land.landed").map((e) => e.data?.task)).toEqual([
-      "T1",
-    ]);
+    expect(events(dir, "land.landed").map((e) => e.data?.task)).toEqual(["T1"]);
     expect(head(origin)).toBe(head(dir));
     expect(
       readFileSync(join(dir, "shared.txt"), "utf8").replace(/\r\n/g, "\n"),
@@ -617,7 +615,9 @@ describe("the landing queue", () => {
     const until = Date.now() + 60_000;
     while (
       Date.now() < until &&
-      !(existsSync(log) && readFileSync(log, "utf8").includes("nothing to land"))
+      !(
+        existsSync(log) && readFileSync(log, "utf8").includes("nothing to land")
+      )
     )
       await new Promise((r) => setTimeout(r, 200));
     expect(readFileSync(log, "utf8")).toContain("nothing to land");
