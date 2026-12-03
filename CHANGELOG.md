@@ -34,7 +34,6 @@ The version now comes from the plan (decision D27): 0.7.3 is seven finished phas
 - A Mac's secrets are kept in FleetCommand's own keychain file, which works from FleetView and over SSH. Run `fleetctl secret migrate` once on a Mac that saved secrets with an older build.
 - A branch that changes a guarded file (a lint, test or check config) is refused at merge unless its Task names that file. The charter can add to the list but cannot remove the defaults.
 
-
 ## 0.1.0
 
 The first published release, marked as a pre-release.
