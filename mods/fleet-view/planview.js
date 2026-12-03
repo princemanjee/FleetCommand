@@ -4,10 +4,11 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
+import { demoPlanItems } from "./demo.js";
 import {
-  STATUSES, buildPlanModel, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
+  STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
 } from "./planmodel.js";
 
@@ -23,8 +24,13 @@ const state = (host, p) => {
 const fc = (p, [positional, options], timeout) => fleetctlFor(p?.fleet, positional, options, timeout);
 
 // Read the plan: the rows (the spacedock's snapshot already holds them: no program; else `plan ls --json`) and
-// the level names (`plan export`, once per spacedock).
+// the level names (`plan export`, once per spacedock). A demo spacedock's plan is laid out from its own tasks
+// with the default names: its folder is made up, so fleetctl is never run (bug B15).
 export async function loadPlan(p, s = {}) {
+  if (demo()) {
+    const rows = demoPlanItems(p), labels = levelNames(null);
+    return { error: null, model: buildPlanModel(rows, labels), labels, rows };
+  }
   let rows = Array.isArray(p?.planItems) ? p.planItems : null;
   if (!rows) {
     const r = await fc(p, planListCall(rootOf(p)));

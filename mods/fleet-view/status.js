@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents } from "./lib.js";
+import { demo, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -230,7 +230,7 @@ export class Status {
       const ps = panes().filter((x) => sp?.tabs?.some((tb) => tb.id === x.tab));
       branch = (ps.find((x) => x.focused) ?? ps.find((x) => x.branch))?.branch ?? null;
     } catch {}
-    const working = p ? p.agents.map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
+    const working = p ? p.agents.filter((a) => !isWatcher(a)).map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
     // The map counts with every Task loaded; while it has done so lately its number is the one shown here.
     const mapped = shared("mp.mapCounts");
     const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(this.projects ?? [], { tasksKnown: false }).waiting;

@@ -21,9 +21,17 @@ import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
-import { checkSteps, failureOutput } from "../src/merge-guard.ts";
+import {
+  checkScriptBodies,
+  checkSteps,
+  failureOutput,
+  runRepoCheck,
+  scriptCycle,
+} from "../src/merge-guard.ts";
 import { acceptItem, addItem } from "../src/plan-store.ts";
+import { processAlive, processTreeEnd } from "../src/proc.ts";
 import { launchShip } from "../src/ship.ts";
+import { mergeTask } from "../src/ship-merge.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-guard-")));
@@ -914,8 +922,12 @@ describe("the files verify.check runs", () => {
   });
 
   test("scripts that run each other in a cycle end the search", async () => {
+    const marker = join(base, `cycle-guard-${n}.txt`);
+    // Even if both configTampering and scriptCycle were broken, never-run.js exits
+    // immediately before `bun run b` can execute, so this test can never start a chain (B22).
     const repo = await repoWith("", false, {
-      "package.json": `${JSON.stringify({ name: "s", scripts: { a: "bun run b && bun scripts/x.ts", b: "bun run a" } }, null, 2)}\n`,
+      "package.json": `${JSON.stringify({ name: "s", scripts: { a: "bun never-run.js && bun run b && bun scripts/x.ts", b: "bun never-run.js && bun run a" } }, null, 2)}\n`,
+      "never-run.js": `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran"); process.exit(99);\n`,
       "scripts/x.ts": "process.exit(0);\n",
     });
     checkWith(repo, "bun run a");
@@ -923,6 +935,7 @@ describe("the files verify.check runs", () => {
     const r = await cli(["ship", "merge", "t1", "--repo", repo]);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("changes scripts/x.ts");
+    expect(existsSync(marker)).toBe(false);
   });
 
   test("the script edit merges when the Task names it", async () => {
@@ -956,6 +969,231 @@ describe("checkSteps", () => {
       'echo "x && y"',
       "bun run b",
     ]);
+  });
+});
+
+describe("scriptCycle and checkScriptBodies (B22)", () => {
+  test("checkScriptBodies visits cyclic scripts once and stops", () => {
+    const bodies = checkScriptBodies("bun run a", {
+      a: "bun run b && bun scripts/x.ts",
+      b: "bun run a",
+    });
+    expect(bodies).toEqual([
+      "bun run a",
+      "bun run b && bun scripts/x.ts",
+      "bun run a",
+    ]);
+  });
+
+  test("scriptCycle catches direct, mutual, three-way, check self-loop and lifecycle cycles", () => {
+    expect(
+      scriptCycle("bun run a", {
+        a: "bun run b && bun scripts/x.ts",
+        b: "bun run a",
+      }),
+    ).toEqual(["a", "b", "a"]);
+    expect(scriptCycle("bun run a", { a: "bun run a" })).toEqual(["a", "a"]);
+    expect(
+      scriptCycle("bun run check", { check: "bun run check" }, "check"),
+    ).toEqual(["check", "check"]);
+    expect(
+      scriptCycle(
+        "bun run a",
+        { check: "bun run a", a: "bun run check" },
+        "check",
+      ),
+    ).toEqual(["check", "a", "check"]);
+    expect(
+      scriptCycle("npm run a", {
+        a: "pnpm run b; echo done",
+        b: "yarn run c || true",
+        c: "bun run a",
+      }),
+    ).toEqual(["a", "b", "c", "a"]);
+    expect(
+      scriptCycle("bun run a", { a: "echo ok", prea: "bun run a" }),
+    ).toEqual(["a", "prea", "a"]);
+  });
+
+  test("scriptCycle allows diamond DAGs and bun built-in subcommands like `bun test`", () => {
+    expect(
+      scriptCycle(
+        "bun run a && bun run b",
+        {
+          check: "bun run a && bun run b",
+          a: "bun run c",
+          b: "bun run c",
+          c: "bun ok.js",
+        },
+        "check",
+      ),
+    ).toBeUndefined();
+    expect(
+      scriptCycle(
+        "bun run test",
+        { check: "bun run test", test: "bun test" },
+        "check",
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("merge check refuses script cycles and kills timed-out process trees (B22)", () => {
+  function checkWith(repo: string, check: string): void {
+    const ops = join(repo, ".fleet", "ops.toml");
+    writeFileSync(
+      ops,
+      `${readFileSync(ops, "utf8")}\n[verify]\ncheck = ${JSON.stringify(check)}\n`,
+    );
+  }
+
+  test("ship merge refuses a cyclic charter verify.check before running any process", async () => {
+    const marker = join(base, `cycle-verify-${n}.txt`);
+    const repo = await repoWith("", false, {
+      "package.json": `${JSON.stringify({ name: "s", scripts: { a: "bun marker.js && bun run b", b: "bun marker.js && bun run a" } }, null, 2)}\n`,
+      "marker.js": `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran"); process.exit(99);\n`,
+      "one.txt": "0\n",
+    });
+    checkWith(repo, "bun run a");
+    work(repo, { "one.txt": "1\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("package.json scripts run each other in a cycle");
+    expect(text).toContain("a -> b -> a");
+    expect(text).toContain("nothing was merged");
+    expect(existsSync(marker)).toBe(false);
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(worktrees(repo)).toBe(2);
+    expect(refusals(repo).join("\n")).toContain("a -> b -> a");
+  });
+
+  test("ship merge refuses a cyclic package.json check script before running any process", async () => {
+    const marker = join(base, `cycle-pkg-${n}.txt`);
+    const repo = await repoWith("", false, {
+      "package.json": `${JSON.stringify({ name: "s", scripts: { check: "bun marker.js && bun run helper", helper: "bun marker.js && bun run check" } }, null, 2)}\n`,
+      "marker.js": `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran"); process.exit(99);\n`,
+      "one.txt": "0\n",
+    });
+    work(repo, { "one.txt": "1\n" });
+    const before = git(repo, "rev-parse", "main");
+    const r = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r.code).toBe(1);
+    const text = r.err.join("\n");
+    expect(text).toContain("package.json scripts run each other in a cycle");
+    expect(text).toContain("check -> helper -> check");
+    expect(existsSync(marker)).toBe(false);
+    expect(git(repo, "rev-parse", "main")).toBe(before);
+    expect(worktrees(repo)).toBe(2);
+  });
+
+  test("a check that runs too long is stopped and its whole process tree is killed", async () => {
+    const pidFile = join(base, `hang-pids-${n}.txt`);
+    const repo = await repoWith("", false, {
+      "package.json": `${JSON.stringify({ name: "hang", scripts: { check: "bun hang.js" } }, null, 2)}\n`,
+      "grandchild.js": [
+        'const fs = require("node:fs");',
+        `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+      "child.js": [
+        'const fs = require("node:fs");',
+        'const { spawn } = require("node:child_process");',
+        `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+        'spawn(process.execPath, ["grandchild.js"], { stdio: "inherit", windowsHide: true });',
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+      "hang.js": [
+        'const fs = require("node:fs");',
+        'const { spawn } = require("node:child_process");',
+        `fs.appendFileSync(${JSON.stringify(pidFile)}, process.pid + "\\n");`,
+        'spawn(process.execPath, ["child.js"], { stdio: "inherit", windowsHide: true });',
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+      "one.txt": "0\n",
+    });
+    work(repo, { "one.txt": "1\n" });
+    const before = git(repo, "rev-parse", "main");
+    const readPids = (): number[] =>
+      existsSync(pidFile)
+        ? readFileSync(pidFile, "utf8")
+            .trim()
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map(Number)
+        : [];
+    try {
+      let err: Error | undefined;
+      try {
+        await mergeTask(repo, "t1", { checkTimeoutMs: 3_000 });
+      } catch (e) {
+        err = e as Error;
+      }
+      expect(err).toBeDefined();
+      expect(err?.message).toContain("timed out");
+      expect(err?.message).toContain("killed the process tree");
+      expect(err?.message).toContain("nothing was merged");
+      expect(git(repo, "rev-parse", "main")).toBe(before);
+      expect(worktrees(repo)).toBe(2);
+      expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
+
+      const pids = readPids();
+      expect(pids.length).toBeGreaterThanOrEqual(3);
+      for (const pid of pids) expect(processAlive(pid)).toBe(false);
+    } finally {
+      for (const pid of readPids()) processTreeEnd(pid);
+    }
+  });
+
+  test("a check step that leaves a background child behind has that child killed when it ends", async () => {
+    const pidFile = join(base, `stray-pid-${n}.txt`);
+    const repo = await repoWith("", false, {
+      "sleeper.js": [
+        'const fs = require("node:fs");',
+        `fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`,
+        "setInterval(() => {}, 1000);",
+        "",
+      ].join("\n"),
+      "spawn-stray.js": [
+        'const fs = require("node:fs");',
+        'const { spawn } = require("node:child_process");',
+        'const child = spawn(process.execPath, ["sleeper.js"], { stdio: "ignore", windowsHide: true });',
+        "child.unref();",
+        `const deadline = Date.now() + 5000; while (!fs.existsSync(${JSON.stringify(pidFile)}) && Date.now() < deadline) {}`,
+        "process.exit(0);",
+        "",
+      ].join("\n"),
+    });
+    const head = git(repo, "rev-parse", "HEAD");
+    try {
+      const outcome = await runRepoCheck(
+        repo,
+        head,
+        "t1",
+        "bun spawn-stray.js",
+        {
+          timeoutMs: 10_000,
+        },
+      );
+      expect(outcome).toEqual({
+        ran: true,
+        ok: true,
+        steps: ["bun spawn-stray.js"],
+      });
+      expect(existsSync(pidFile)).toBe(true);
+      const strayPid = Number(readFileSync(pidFile, "utf8").trim());
+      expect(strayPid).toBeGreaterThan(0);
+      expect(processAlive(strayPid)).toBe(false);
+    } finally {
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, "utf8").trim());
+        if (pid > 0) processTreeEnd(pid);
+      }
+    }
   });
 });
 

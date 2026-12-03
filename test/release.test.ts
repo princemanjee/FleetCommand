@@ -4,14 +4,49 @@ import {
   type PublishDeps,
   publishRelease,
 } from "../scripts/publish-release.ts";
-import { buildArgs, RELEASE_TARGETS } from "../scripts/release-targets.ts";
+import {
+  artifactFor,
+  buildArgs,
+  linuxTargetFor,
+  RELEASE_TARGETS,
+} from "../scripts/release-targets.ts";
 
-test("release targets cover Windows x64, macOS arm64 and Linux x64", () => {
+test("release targets cover Windows x64, macOS arm64, Linux x64 and Linux arm64", () => {
   expect(RELEASE_TARGETS.map((t) => t.target)).toEqual([
     "bun-windows-x64",
     "bun-darwin-arm64",
     "bun-linux-x64",
+    "bun-linux-arm64",
   ]);
+});
+
+test("the release build compiles the Linux arm64 binary into dist", () => {
+  const t = RELEASE_TARGETS.find((x) => x.target === "bun-linux-arm64");
+  if (!t) throw new Error("no Linux arm64 target");
+  expect(buildArgs(t)).toEqual([
+    "build",
+    "--compile",
+    "--target=bun-linux-arm64",
+    "src/cli.ts",
+    "--outfile",
+    "dist/fleetctl-linux-arm64",
+  ]);
+});
+
+test("release:verify picks the artifact for the system it runs on", () => {
+  expect(artifactFor("win32", "x64")?.file).toBe("fleetctl-windows-x64.exe");
+  expect(artifactFor("darwin", "arm64")?.file).toBe("fleetctl-macos-arm64");
+  expect(artifactFor("linux", "x64")?.file).toBe("fleetctl-linux-x64");
+  expect(artifactFor("linux", "arm64")?.file).toBe("fleetctl-linux-arm64");
+  expect(artifactFor("darwin", "x64")).toBeUndefined();
+  expect(artifactFor("win32", "arm64")).toBeUndefined();
+});
+
+test("a Linux machine name from uname -m picks its Linux binary", () => {
+  expect(linuxTargetFor("x86_64")?.file).toBe("fleetctl-linux-x64");
+  expect(linuxTargetFor("aarch64")?.file).toBe("fleetctl-linux-arm64");
+  expect(linuxTargetFor("arm64\n")?.file).toBe("fleetctl-linux-arm64");
+  expect(linuxTargetFor("riscv64")).toBeUndefined();
 });
 
 test("build args compile one target into dist", () => {
