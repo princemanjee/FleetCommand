@@ -8,6 +8,7 @@ import { normalizeRemote } from "./clones.ts";
 import { FLEETCTL_INSTALL_PATHS } from "./fleets.ts";
 import type { Sector, SectorOs } from "./sector-names.ts";
 import type { Exec } from "./verify-sectors.ts";
+import { windowsShellArgv } from "./windows-path.ts";
 
 /** How to reach one Sector's FleetCommand checkout. */
 export interface FoundCheckout {
@@ -42,7 +43,8 @@ export function osOfHere(os: unknown): SectorOs {
 
 /**
  * The ways to start fleetctl on a machine, tried in order: the bare name (on herdr-core's PATH),
- * the install paths in `sh` (a Mac's core starts with launchd's short PATH), then PowerShell.
+ * the install paths in `sh` (a Mac's core starts with launchd's short PATH), then Windows
+ * PowerShell with the registry PATH loaded first (bug B41).
  */
 export function fleetctlArgvs(machine: string, args: string[]): string[][] {
   const base = [
@@ -58,7 +60,7 @@ export function fleetctlArgvs(machine: string, args: string[]): string[][] {
   return [
     [...base, "fleetctl", ...args],
     [...base, "sh", "-c", find],
-    [...base, "pwsh", "-NoProfile", "-Command", `fleetctl ${words}`],
+    [...base, ...windowsShellArgv(`fleetctl ${words}; exit $LASTEXITCODE`)],
   ];
 }
 
