@@ -84,6 +84,7 @@ Suite totals (T24 run): Ubuntu arm64 2507 pass / 24 fail · Debian 2505 / 26 · 
 **G7. The owner-wait pop-up and idle check do nothing on Linux.** All distributions. Found by reading the code.
 - Cause: `src/owner-wait.ts:173` and `:238` handle only Windows (PowerShell) and the Mac (`ioreg`, `osascript`). On Linux the idle check returns `undefined` and no prompt is shown.
 - Fix direction: belongs to the FleetView-on-Linux wave (a desktop is needed). On a headless Sector, fall back to a report.
+- Fixed (task P2.SS1.SH1.T45): on a Linux desktop the idle time comes from GNOME's or KDE's idle monitor over D-Bus or `xprintidle`, and the pop-up is `zenity`; on a headless machine the step runs at once and prints one line saying so (`fleetctl owner wait` prints `headless`). See "Waiting for the owner" in `docs/development.md`.
 
 ### Tests and container images
 
