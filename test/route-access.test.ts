@@ -272,6 +272,37 @@ describe("a shared StarFleet Command", () => {
     expect(on.code).toBe(1);
   });
 
+  test("a shared start binds where route harden wrote it, not the core's HOSTNAME", async () => {
+    const data = join(tmp, "data-b");
+    mkdirSync(data);
+    hardenDataFolder(data, { listen: "0.0.0.0" });
+    const runs: Record<string, unknown>[] = [];
+    const connect = async () =>
+      ({
+        request: async (method: string, params: Record<string, unknown>) => {
+          if (method === "hello") return { generation: 1 };
+          if (method === "terminal.list") return { terminals: [] };
+          if (method === "terminal.run") {
+            runs.push(params);
+            return { address: `t${runs.length}` };
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+        close() {},
+      }) as never;
+    const o = { dataDir: data, connect, startWaitMs: 0 };
+    const shared = await route(
+      ["start", "--shared", "--program", "omni-x"],
+      tmp,
+      o,
+    );
+    expect(shared.code).toBe(0);
+    expect(runs[0]?.env).toEqual({ HOSTNAME: "0.0.0.0" });
+    // --listen names the address for this start.
+    await route(["start", "--listen", "10.0.0.5", "--program", "omni-x"], tmp, o);
+    expect(runs[1]?.env).toEqual({ HOSTNAME: "10.0.0.5" });
+  });
+
   test("through the ssh forward a valid key succeeds, no key is refused, the default password is refused", async () => {
     const data = join(tmp, "data-f");
     mkdirSync(data);
