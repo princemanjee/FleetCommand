@@ -729,6 +729,10 @@ fleetctl sector <span class="nb">rm</span> &lt;machine&gt; <span class="nt">--ye
 
 <p>Each machine keeps its own way of reaching the others. A machine reached at <code class="language-plaintext highlighter-rouge">127.0.0.1</code> from the Mac (the Linux containers) is shown on the others as <code class="language-plaintext highlighter-rouge">through &lt;mac&gt;</code> and is commanded through it, so <code class="language-plaintext highlighter-rouge">fleetctl --fleet fc-ubuntu ...</code> works from the PC too. Remove machines with <code class="language-plaintext highlighter-rouge">fleetctl sector rm</code>, not <code class="language-plaintext highlighter-rouge">hc machine rm</code>, or the next sync adds them back.</p>
 
+<p>An address one machine uses may not work from another: the Mac knows the PC as <code class="language-plaintext highlighter-rouge">PRINCE-Desktop.local</code>, a name the ROG laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays <code class="language-plaintext highlighter-rouge">not added</code> is one no address worked for; <code class="language-plaintext highlighter-rouge">fleetctl sector sync</code> prints <code class="language-plaintext highlighter-rouge">could not add &lt;machine&gt;: tried ...</code> with each address and why.</p>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl sector add</code> and <code class="language-plaintext highlighter-rouge">fleetctl sector sync</code> never hang: an ssh or Herdr call that does not answer in time is stopped, and the command says which one and why (<code class="language-plaintext highlighter-rouge">timed_out</code>).</p>
+
 <h3 id="step-2-list-reachable-fleets">Step 2: List reachable fleets</h3>
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fleet <span class="nb">ls</span>
