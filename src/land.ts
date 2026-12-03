@@ -49,6 +49,7 @@ import {
 import { processAlive } from "./proc.ts";
 import type { MergeResult } from "./ship-merge.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
+import type { WakeEntry } from "./wake-queue.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -916,4 +917,48 @@ export function waitingLine(w: Waiting): string {
         ? `catch-up worker ${w.catchups} of ${MAX_CATCHUPS} working (${(w.reason ?? "").split(/\r?\n/)[0]})`
         : w.state;
   return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
+}
+
+/**
+ * The First Mate's wakes for a spacedock's overdue landings (more than `LAND_OVERDUE_MS` accepted
+ * and not landed): one per Task and acceptance, so a wake is queued once however often it is asked.
+ */
+export function landingWakes(
+  spacedock: string,
+  waiting: Waiting[],
+  limitMs = LAND_OVERDUE_MS,
+): WakeEntry[] {
+  return overdueLandings(waiting, limitMs).map((w) => ({
+    id: `land-${spacedock}-${w.task}-${w.accepted_at}`,
+    ts: w.updated_at,
+    spacedock,
+    state: "blocked",
+    line: `accepted work not landed: ${waitingLine(w)}; fleetctl land status, fleetctl land retry ${w.task}`,
+    reason: "landing-overdue",
+  }));
+}
+
+/**
+ * The watcher's landing pass for one spacedock (every minute): with `[land] auto = true`, run the
+ * queue when it has work (a catch-up worker that reported done lands here), then name the overdue
+ * Tasks. Never throws.
+ */
+export async function landPass(
+  root: string,
+  spacedock: string,
+  o: LandOptions = {},
+): Promise<WakeEntry[]> {
+  if (!autoLandOn(root, o)) return [];
+  const q = readLandQueue(root);
+  if (q.some((e) => e.state === "queued" || e.state === "catching-up"))
+    try {
+      await runLandQueue(root, o);
+    } catch (e) {
+      o.log?.(`${spacedock}: landing: ${problem(e)}`);
+    }
+  try {
+    return landingWakes(spacedock, landStatus(root, o));
+  } catch {
+    return [];
+  }
 }
