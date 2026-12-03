@@ -156,6 +156,7 @@ Key settings in `.fleet/ops.toml`:
 - `[ship]`: `default_class` (`claude-code` or `codex`), `default_shell`, `big_task_threshold` (default `3`; kept for older charters: since decision D18 every Ship gets a Captain), `default_budget_usd`.
 - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
 - `[berth]`: `location` (default `.fleet/spacedock`, where Commander git worktrees live).
+- `[spacedock]`: `base_branch`, the branch new isolated copies start from and `ship merge` lands on, for a fork whose hub runs from a branch other than the one `origin/HEAD` names (for example `base_branch = "fix/extract-mode-honors-project-config"`). Absent means the repository default branch. A launched Ship still starts its Tasks from, and merges them into, its own `fleet/ship/...` branch. `fleetctl charter check` names a branch that does not exist, and `fleetctl doctor` shows the base and where it comes from.
 - `[verify]`: `check` (optional one-line verification command for pull requests; when set, also the check the merge guard runs on the merged tree).
 - `[owner_orders]`: `orders`, the owner's standing orders, one line each. `fleetctl hq` writes them as the last section of the First Mate's `AGENTS.md`, where they count as the owner's explicit instructions (they never lift a safety boundary).
 - `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`) and `local_down` (`fallback` or `hold`). It may also restate the owner's fixed provider routes, `omlx = "opencode"` (oMLX only through OpenCode, never Codex), `antigravity = "login"` and `perplexity = "chrome"`; any other value for these is refused, and `fleetctl dispatch` refuses a class/route pair that breaks them (for example `--class codex --local-server ...`).
@@ -341,7 +342,7 @@ The First Mate accepts and merges a Commander's task itself once its check passe
 
 Commanders commit at each working step, and every `fleetctl report` from a berth pushes its `fleet/cmd/<task>` branch to `origin` (a failed push is a warning; the report still lands).
 
-**The merge guard.** `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, a branch that changes `biome.json`, `biome.jsonc`, `tsconfig.json` or `package.json` scripts its Task does not name, and a branch whose merged tree fails the repository's check (`[verify] check`, else the `check` script), run in `<repo>/.fleet/merge-check/<task>`. A refusal prints `nothing was merged` with the file or the failing step and its last 30 lines. `--skip-check "<the owner's words>"` skips both, only on your explicit word; the words are kept on the merge record.
+**The merge guard.** `fleetctl ship merge` and `fleetctl berth merge` refuse, moving nothing, a branch that changes a guarded file its Task does not name (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts, the tool sections of `pyproject.toml` and `setup.cfg`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`; the full list is in the Technical Manual), and a branch whose merged tree fails the repository's check (`[verify] check`, else the `check` script), run in `<repo>/.fleet/merge-check/<task>`. A refusal prints `nothing was merged` with the file or the failing step and its last 30 lines. `--skip-check "<the owner's words>"` skips both, only on your explicit word; the words are kept on the merge record.
 
 **Local Ship landing:**
 
@@ -371,7 +372,7 @@ Teardown saves the Commander's report to `.fleet/reports/<task>.json`, files it 
 
 ### Secrets without command-line exposure
 
-Secrets live in the OS secret store (Windows Credential Manager / macOS Keychain); the fleet home stores metadata only:
+Secrets live in the OS secret store (Windows Credential Manager; on a Mac, FleetCommand's own keychain file `~/Library/Application Support/FleetCommand/secrets.keychain-db`, which works from FleetView and over SSH; on Linux, the Secret Service where one answers, otherwise the owner-only file `~/.local/share/FleetCommand/secret-values.json`, and `fleetctl doctor` says which). On a Mac that saved secrets with an older build, run `fleetctl secret migrate` once in Terminal at the Mac. The fleet home stores metadata only:
 
 ```sh
 fleetctl secret set github-token -          # reads value from stdin
@@ -429,7 +430,7 @@ fleetctl sector import
 fleetctl sector ls
 ```
 
-(Or add a machine directly with `hc machine add`.)
+(Or add a machine directly with `hc machine add`, or install FleetCommand on a new Mac or PC and join it in one step with `fleetctl sector add <user>@<host>`; a Linux machine is refused as not ready yet.)
 
 ### Step 2: List reachable fleets
 

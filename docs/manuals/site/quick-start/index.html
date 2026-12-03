@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quick Start Guide</title>
@@ -95,19 +101,34 @@
 </tbody>
 </table>
 <h2 id="step-1-set-up-the-machine"><a href="#step-1-set-up-the-machine">Step 1: Set up the machine</a></h2>
-<p>One script per system installs everything else: Git, the GitHub command line (<code>gh</code>), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. Both scripts are in the FleetCommand repository under <code>scripts/</code>.</p>
+<p>One line installs everything: Herdr's app and core, Git and Bun when missing, <code>fleetctl</code> and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It skips anything already there, so it is safe to run again. Open the terminal as the user who will run the agents and run the line for your system:</p>
+<ul>
+<li>
+<p><strong>Mac</strong> (Terminal):</p>
+<pre><code class="language-sh">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+</code></pre>
+</li>
+<li>
+<p><strong>PC</strong> (PowerShell):</p>
+<pre><code class="language-powershell">irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex
+</code></pre>
+</li>
+<li>
+<p><strong>PC whose security software blocks <code>irm | iex</code></strong> (Command Prompt):</p>
+<pre><code class="language-cmd">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd
+</code></pre>
+</li>
+</ul>
+<p>The installer never signs in for you and never stores a key; work through the sign-in checklist it prints last. The sections below are the same installers run from a copy of the repository's <code>scripts/</code> folder, with the steps they take.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
 <ol>
 <li>
-<p>Install Herdr from <a href="https://herdr.dev">herdr.dev</a> and open it once.</p>
-</li>
-<li>
-<p>Open <strong>Terminal</strong> as the user who will run the agents.</p>
+<p>Open <strong>Terminal</strong> as the user who will run the agents, in a folder that holds copies of <code>scripts/new-machine.sh</code> and <code>scripts/install.sh</code>.</p>
 </li>
 <li>
 <p>Run the setup script:</p>
-<pre><code class="language-sh">zsh new-machine.sh
+<pre><code class="language-sh">zsh new-machine.sh --download
 </code></pre>
 <p>It asks for your password once, to switch on Remote Login (SSH). It installs Homebrew first if it is missing.</p>
 </li>
@@ -115,50 +136,44 @@
 <p>When the script asks, sign in to GitHub in the browser.</p>
 </li>
 <li>
-<p>The script puts FleetCommand in <code>~/Documents/GitHub/FleetCommand</code>, runs <code>bun install</code> and <code>bun run upgrade</code>, and prints the <code>fleetctl</code> version.</p>
+<p>The script then runs <code>install.sh</code>, which installs Herdr's app and core, downloads the newest release, checks it, installs <code>fleetctl</code> in <code>~/.local/bin</code>, installs Claude Code, Codex, OpenCode and Antigravity, and prints the <code>fleetctl</code> version. (With <code>--clone</code> instead, it puts FleetCommand in <code>~/Documents/GitHub/FleetCommand</code> and builds it with Bun.)</p>
 </li>
 <li>
-<p>Run <code>claude</code> once and sign in.</p>
+<p>Work through the checklist it prints last: open Herdr once, then run <code>claude</code> (and any other agent program you use) once and sign in.</p>
 </li>
 </ol>
+<p>On a Mac that already has the GitHub command line signed in, <code>sh install.sh</code> alone does the install; <code>sh install.sh --dry-run</code> prints every step and changes nothing.</p>
 <p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code>~/Library/Application Support/FleetCommand</code>.</p>
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
 <ol>
 <li>
-<p>Install Herdr from <a href="https://herdr.dev">herdr.dev</a> and open it once.
-The installer puts <code>herdr-app.exe</code> in <code>%LOCALAPPDATA%\Programs\herdr-app\</code> and <code>hc.exe</code> in <code>%LOCALAPPDATA%\Programs\herdr-core\</code>.</p>
+<p>Open <strong>PowerShell</strong> (use <strong>Run as administrator</strong> if you also want the installer to switch on OpenSSH Server) as the user who will run the agents.</p>
 </li>
 <li>
-<p>Open <strong>PowerShell</strong> with <strong>Run as administrator</strong>, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.</p>
-</li>
-<li>
-<p>Run the setup script:</p>
-<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File new-machine.ps1
+<p>Run the Windows installer (<code>--dry-run</code> previews every step without changing anything; <code>scripts\new-machine.ps1</code> forwards to the same script):</p>
+<pre><code class="language-powershell">powershell -ExecutionPolicy Bypass -File scripts\install.ps1
 </code></pre>
-<p>It installs Git, the GitHub command line, Node and Bun with <code>winget</code>.</p>
+<p>If security software blocks <code>irm | iex</code>, run the Command Prompt fallback instead:</p>
+<pre><code class="language-cmd">scripts\install.cmd
+</code></pre>
+<p>It installs Herdr's app (<code>%LOCALAPPDATA%\Programs\herdr-app\</code>) and core (<code>%LOCALAPPDATA%\Programs\herdr-core\</code>) via Herdr's official installers, installs missing base tools (<code>git</code>, <code>gh</code>, <code>node</code>) with <code>winget</code>, downloads the latest published release into <code>%LOCALAPPDATA%\Programs\fleetctl</code> (or installs Bun and builds a clone in <code>~\Code\FleetCommand</code> when no release is published yet; pass <code>-Download</code> or <code>-Clone</code> to choose explicitly), and installs the agent programs (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>). Everything already installed is skipped.</p>
 </li>
 <li>
-<p>When the script asks, sign in to GitHub in the browser.</p>
-</li>
-<li>
-<p>The script puts FleetCommand in <code>~\Code\FleetCommand</code>, runs <code>bun install</code> and <code>bun run upgrade</code>, and prints the <code>fleetctl</code> version.</p>
-</li>
-<li>
-<p>Open a new PowerShell window, so it finds <code>fleetctl</code> on your path. Run <code>claude</code> once and sign in.</p>
+<p>The installer never signs in or stores keys. Open a new PowerShell window so it finds <code>fleetctl</code> on your path, and follow the printed sign-in checklist (<code>gh</code>, <code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>).</p>
 </li>
 </ol>
 <p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code>%LOCALAPPDATA%\FleetCommand</code>.</p>
 </section>
 <h2 id="step-2-check-the-install"><a href="#step-2-check-the-install">Step 2: Check the install</a></h2>
-<p><code>bun run upgrade</code> builds <code>fleetctl</code>, puts it on your path and installs the FleetView screens into Herdr (<code>fleetctl install ui</code>). Check that the right <code>fleetctl</code> answers and that Herdr's core is running.</p>
+<p><code>bun run upgrade</code> builds <code>fleetctl</code>, puts it on your path and installs the FleetView screens into Herdr (<code>fleetctl install ui</code>). Check that the right <code>fleetctl</code> answers, then run <code>fleetctl doctor</code>. Its first lines check the machine, one line each: herdr-core found and running (on Linux, also whether it keeps running after you log out; it names <code>sudo loginctl enable-linger &lt;user&gt;</code> when it would not), herdr-app found, the installed <code>fleetctl</code> and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says <code>ok</code> or what is missing and how to fix it. It exits 1 when the core is missing or stopped, Herdr's app is missing, or no agent program is installed at all; one missing agent program is only information. It runs from any folder; before you commission a repository it says <code>not a Spacedock</code> and points at <code>fleetctl commission</code>.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h3>
 <pre><code class="language-sh">which -a fleetctl
 fleetctl --version
 fleetctl fleet home
-fleetctl hc status
+fleetctl doctor
 </code></pre>
 </section>
 <section class="platform" data-platform="pc">
@@ -166,9 +181,7 @@ fleetctl hc status
 <pre><code class="language-powershell">where.exe fleetctl
 fleetctl --version
 fleetctl fleet home
-herdr-app --version
-hc --version
-fleetctl hc status
+fleetctl doctor
 </code></pre>
 <p>If the screens are missing from Herdr, run <code>fleetctl install ui</code> again. In a release folder, run it from the folder that holds <code>fleetctl.exe</code> and its <code>layouts</code>, <code>mods</code> and <code>themes</code> folders: <code>.\fleetctl.exe install ui</code>.</p>
 <p>To try FleetCommand without touching a real fleet, point it at throwaway folders first, in the same PowerShell window:</p>

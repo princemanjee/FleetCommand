@@ -62,3 +62,21 @@ Dispatch and teardown need a terminal core, and the distribution has none. The s
 ## Re-run
 
 After the test was made opt-in, `FLEET_LINUX_SMOKE=1 bun test test/linux-smoke.test.ts` (7 pass, including the fake core and a real run) and `bun run smoke:linux` were run again: 12 of 12 steps passed, with the same output as above.
+
+## Against the Mac's Linux containers (Issue 09, install-and-linux, 2 Dec 2026)
+
+On the Mac, `bun run smoke:linux` now runs the same steps over SSH in the six containers from `bun run linux:containers`, then `bun run test` in each, and prints one line per distribution (see "Linux smoke test" in `docs/development.md`). Two things had to change in the steps for it. The containers have no node, so the fake core runs under Bun. And since 1 Dec `fleetctl doctor` exits 1 when the machine has no running herdr-core, no herdr-app or no agent program, which no WSL distribution or container has, so the doctor step now runs with `FLEETCTL_NO_ESSENTIALS_CHECK=1` and checks the repository only. The machine check is listed under "Not tested on Linux". Without that change the doctor step failed on every container (`herdr-core: not running (/usr/local/bin/hc)`) and every later step was not run. The WSL run on Windows has not been repeated since then.
+
+First run, on commit `6a33fc5`: the smoke steps passed in all six containers, 12 of 12 each. The suites in the two emulated containers were cut off when another task recreated the containers mid-run (`Connection to 127.0.0.1 closed by remote host`). They were run again with `--only arch --only ubuntu-x64`:
+
+```
+Result per distribution:
+fc-ubuntu       FAIL  Ubuntu LTS           aarch64  smoke PASS (12 of 12)  suite FAIL (2507 pass, 64 skip, 24 fail)
+fc-debian       FAIL  Debian stable        aarch64  smoke PASS (12 of 12)  suite FAIL (2505 pass, 64 skip, 26 fail)
+fc-fedora       FAIL  Fedora               aarch64  smoke PASS (12 of 12)  suite FAIL (2498 pass, 70 skip, 27 fail)
+fc-rocky        FAIL  Rocky Linux          aarch64  smoke PASS (12 of 12)  suite FAIL (2499 pass, 70 skip, 26 fail)
+fc-arch         FAIL  Arch Linux           x86_64   smoke PASS (12 of 12)  suite FAIL (2521 pass, 64 skip, 23 fail)
+fc-ubuntu-x64   FAIL  Ubuntu LTS (x86_64)  x86_64   smoke PASS (12 of 12)  suite FAIL (2520 pass, 64 skip, 24 fail)
+```
+
+The failing tests are much the same in every distribution. They are the Linux parity gaps for Issue 10 (the parity inventory) to file as Tasks: Memory Alpha and filing; the two-machine verification, `pr list`, `pr approve` and Ship-row verification; `dispatch --local` and `dispatchTask` with a local route; Subspace Conduits; `dev gate 5`; `usage --json` and `report daily --json`; `secret get` and `secret remove` (no Linux secret store); and the compiled-build version test. Fedora and Rocky also fail `fleetctl git` (the token check) and `route` in a private core. Debian fails the two-process event stream. Ubuntu x86_64 fails the budget hold in a private core, and Fedora fails the Scan pause. The full output of each container's suite is in `.fleet/linux/smoke/<container>-suite.log` on the Mac.

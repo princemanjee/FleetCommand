@@ -1,9 +1,15 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>P0.8 retrieval test set (draft) · FleetCommand</title>
+<title>P0.8 retrieval test set (reviewed) · FleetCommand</title>
 <meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
 <link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/qpu/p0.8-test-set.html">
 <link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
@@ -14,7 +20,7 @@
 <header class="lcars-top">
   <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
   <div class="bar">
-    <span class="bar-title">P0.8 retrieval test set (draft)</span>
+    <span class="bar-title">P0.8 retrieval test set (reviewed)</span>
     <a class="pill" href="/FleetCommand/docs/">Docs library</a>
     <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
     <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
@@ -142,20 +148,19 @@
 </nav>
 
   <main id="content" class="page ">
-<h1 id="p08-retrieval-test-set-draft">P0.8 retrieval test set (draft)</h1>
+<h1 id="p08-retrieval-test-set-reviewed">P0.8 retrieval test set (reviewed)</h1>
 
-<p>Date: 2026-11-29. Task P8.SS1.SH1.T79. Status: draft for the owner to review once. No baseline was run and no recall was computed.</p>
+<p>Date: 2026-11-29. Task P8.SS1.SH1.T79. Status: reviewed by the owner 2026-12-02. His words: “yes to the draft”. The set is accepted as drafted; no row was added, dropped or rewritten. The 8 open points below carry their answers. The baseline is run by MemPalace Task P1.SS1.SH1.T1 (<code class="language-plaintext highlighter-rouge">mempalace recall-eval</code>).</p>
 
 <h2 id="how-this-was-built">How this was built</h2>
 
 <ul>
   <li><strong>Sources scanned:</strong> 2,506 session transcripts (JSONL). 2,350 were under <code class="language-plaintext highlighter-rouge">~/.claude/projects/...</code>, including subagent transcripts, and 156 were under <code class="language-plaintext highlighter-rouge">W:\TRANSCRIPTS</code>. I also searched the non-JSONL files under <code class="language-plaintext highlighter-rouge">W:\TRANSCRIPTS</code> (the claude.ai export, the converted chats from Gemini, LMArena, Perplexity, Discord and others) and <code class="language-plaintext highlighter-rouge">~/.codex/sessions</code>. None of them held a palace search.</li>
-  <li><strong>What counted as a search:</strong> a tool call whose name contains <code class="language-plaintext highlighter-rouge">mempalace_search</code> (the <code class="language-plaintext highlighter-rouge">query</code> input), or a Bash/PowerShell call running <code class="language-plaintext highlighter-rouge">mempalace search "&lt;query&gt;"</code>. A script parsed every JSONL line and kept the file, timestamp, query, the result that came back and the owner’s message just before the call.</li>
-  <li><strong>Searches found: 6.</strong> 5 were CLI calls and 1 was an MCP call. Most of the 534 files that mention <code class="language-plaintext highlighter-rouge">mempalace_search</code> only list it among the tools available, with no call. An agent issued all 6. In 3 cases the owner had just asked in his own words for a palace search (shown below). The owner ran no search himself.</li>
-  <li><strong>Distinct queries: 6.</strong> They fall into 3 intents (Kay Vicious episode, podcast prompts, AI usage history).</li>
-  <li><strong>Dropped:</strong> two owner requests (“search mempalace for (any) phone numbers in my discord chats”, 2026-11-06 and 2026-11-08). The agent answered them with a script, not a palace search, and the answer would be personal contact details.</li>
-  <li><strong>In the set: 8 rows.</strong> These are the 6 real agent queries plus 2 owner phrasings of the same requests (his words, with the instruction part dropped). The 50 asked for cannot be reached from real searches. See open points.</li>
-  <li><strong>How the expected IDs were found:</strong> (1) the files the agent cited in its answer after each search, (2) my own read-only searches with reworded queries, <code class="language-plaintext highlighter-rouge">source_file</code> filters and <code class="language-plaintext highlighter-rouge">candidate_strategy: union</code>, and (3) a <code class="language-plaintext highlighter-rouge">mempalace_get_drawers</code> read of every listed ID to confirm that it exists and that its content answers the query. The expected IDs were not copied from the current top results of the exact query. All 20 listed IDs resolved on 2026-11-29 while the mine was running.</li>
+  <li><strong>Agent searches:</strong> a tool call whose name contains <code class="language-plaintext highlighter-rouge">mempalace_search</code> (the <code class="language-plaintext highlighter-rouge">query</code> input), or a Bash/PowerShell call running <code class="language-plaintext highlighter-rouge">mempalace search "&lt;query&gt;"</code>. 6 were found, all issued by an agent; in 3 cases the owner had just asked for a palace search in his own words. They give rows 1 to 6.</li>
+  <li><strong>Owner questions:</strong> user turns marked as typed by a human (<code class="language-plaintext highlighter-rouge">promptSource: typed</code>, <code class="language-plaintext highlighter-rouge">turnOrigin: human</code> where present), not subagent files, not tool results, not supervisor messages, wake notices or injected reminders, that ask what, when, why, where or which about earlier work. Each was rewritten as a palace search query, keeping his wording where possible; his original line is in its own column.</li>
+  <li><strong>Counts:</strong> 6 agent searches (6 distinct queries). Owner questions: a narrow past-event filter (when was/did, what did/was, why did, where is/did, which one, last time) matched 57 typed lines, and a broader question filter matched 325 typed lines, which I read by hand. About 55 were shortlisted as past-event questions about earlier work and 42 were kept (rows 9 to 50). Rows 7 and 8 are owner phrasings of agent searches. The set has 50 rows: 6 marked “agent search” and 44 marked “owner question”.</li>
+  <li><strong>Dropped:</strong> questions carrying secrets or contact details, legal, family or health matters, and questions about sessions the palace does not hold yet (most sessions after about 2026-11-16 are not mined yet, and neither is the FleetCommand repo, so FleetCommand-era questions were dropped). Near-duplicates were merged (for example two Actions-minutes questions and two “where are we” questions).</li>
+  <li><strong>How the expected IDs were found:</strong> reworded searches (<code class="language-plaintext highlighter-rouge">candidate_strategy: union</code>, <code class="language-plaintext highlighter-rouge">source_file</code> filters), never the current top results of the row’s own query, plus the answer the agent gave in the transcript.</li>
 </ul>
 
 <h2 id="test-set">Test set</h2>
@@ -164,9 +169,11 @@
   <thead>
     <tr>
       <th>#</th>
-      <th>Query (verbatim)</th>
+      <th>Query</th>
       <th>Source</th>
+      <th>Transcript</th>
       <th>Issued by</th>
+      <th>Owner’s original line</th>
       <th>Expected drawer IDs</th>
       <th>Confidence</th>
       <th>How confirmed</th>
@@ -176,62 +183,76 @@
     <tr>
       <td>1</td>
       <td>Kay Vicious Sophuckit podcast episode</td>
+      <td>agent search</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>agent (owner asked: “ask mempalace which episode was kay vicious from sophuckit podcast”)</td>
+      <td> </td>
       <td>drawer_pc_code_github_d2adb0d984af27e4b30d647f; drawer_pc_code_general_1a43a34b32f80caaef9ef9e5; drawer_pc_code_github_d5babf8c1966074f96710266; drawer_lmarena_architecture_d353489f6b13e344681cda83</td>
       <td>high</td>
-      <td>The agent answered “Season 2, Episode 20” from s2ep20.md and cited the Kay Vicious prep package. The first two IDs are the front matter of s2ep20.md (site repo copy and OVERLAYS copy): season 2, episode 20, guest Kay Vicious, air date. The third is the episode description. The fourth is the prep package heading. I found them with a <code class="language-plaintext highlighter-rouge">source_file</code> filter and read all four with get_drawers.</td>
+      <td>The agent answered “Season 2, Episode 20” from s2ep20.md and cited the Kay Vicious prep package. The first two IDs are the front matter of s2ep20.md (site repo copy and OVERLAYS copy). The third is the episode description. The fourth is the prep package heading. Found with a <code class="language-plaintext highlighter-rouge">source_file</code> filter; all four read with get_drawers.</td>
     </tr>
     <tr>
       <td>2</td>
       <td>Kay Vicious season 2 episode 1 sophuckit</td>
+      <td>agent search</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>agent (follow-up to row 1)</td>
+      <td> </td>
       <td>drawer_pc_code_general_10cf4aa0b899411a65ac0cbf; drawer_pc_code_github_d5babf8c1966074f96710266; drawer_pc_code_general_4b7c4d4e3039b56bd565cde6; drawer_pc_code_github_9338090e11cc1b2fe02b1603</td>
       <td>medium</td>
-      <td>The intent was to check whether he was on S2E1. The first two IDs say he “returns from episode 1 of season 2”. The last two are the s2ep01.md front matter (“The Return of Sophuckit”, no guest listed). At the time this search returned only CHANGELOG.md, and the agent fell back to <code class="language-plaintext highlighter-rouge">find</code>. I found these IDs with a reworded union search and read all four.</td>
+      <td>The intent was to check whether he was on S2E1. The first two IDs say he “returns from episode 1 of season 2”. The last two are the s2ep01.md front matter (no guest listed). At the time this search returned only CHANGELOG.md. Found with a reworded union search; all four read.</td>
     </tr>
     <tr>
       <td>3</td>
       <td>podcast prompt</td>
+      <td>agent search</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>agent (owner asked: “run a mem palace search for prompts about podcsts and give me file locations”)</td>
+      <td> </td>
       <td>drawer_perplexity_architecture_972400e563201de91c1af9b5; drawer_lmarena_architecture_aa38ba8199f9a31fb8367570; drawer_lmarena_architecture_c9f9ab198de48a6f28527b49; drawer_lmarena_architecture_ecc9e6795a71991ece0e22ae</td>
       <td>medium</td>
-      <td>The intent is broad. The agent’s answer listed three groups: the episode-generator master prompt, the website prompt template and the producer persona prompt. I gave one or two drawers per group, found with reworded and <code class="language-plaintext highlighter-rouge">source_file</code>-filtered searches and read by content. Many copies of the same prompt exist (see open points).</td>
+      <td>Broad intent. The agent’s answer listed the episode-generator master prompt, the website prompt template and the producer persona prompt. One or two drawers per group, found with reworded and <code class="language-plaintext highlighter-rouge">source_file</code>-filtered searches and read by content.</td>
     </tr>
     <tr>
       <td>4</td>
       <td>podcast episode script prompt template</td>
+      <td>agent search</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>agent (same request as row 3)</td>
+      <td> </td>
       <td>drawer_perplexity_architecture_719ab0f56b80bc4de78a4ae7; drawer_perplexity_architecture_972400e563201de91c1af9b5; drawer_lmarena_architecture_2acabbb10505e524eda0af6e</td>
       <td>high</td>
-      <td>The agent cited the Perplexity master prompt template (63f988a933da). The first ID is that file’s template header. The other two hold the full “SOPHUCKIT Writers’ Room AI” persona and goal of the same template. Found with a reworded union search and read by content.</td>
+      <td>The agent cited the Perplexity master prompt template. The first ID is that file’s template header; the other two hold the full persona and goal of the same template. Read by content.</td>
     </tr>
     <tr>
       <td>5</td>
       <td>podcast producer persona prompt</td>
+      <td>agent search</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>agent (same request as row 3)</td>
+      <td> </td>
       <td>drawer_lmarena_architecture_025e42fdf059becbdbc47089; drawer_lmarena_architecture_b7993f5a4339d261624806e7; drawer_lmarena_architecture_ecc9e6795a71991ece0e22ae; drawer_lmarena_architecture_e862d638da5cdac9d8c6211d</td>
       <td>high</td>
-      <td>The agent cited 4 LMArena files named “persona-you-are-the-producer-for-a-podcast-magazine-news-sho”. Each ID is the <code class="language-plaintext highlighter-rouge">&lt;PERSONA&gt; You are the producer for a podcast magazine news show&lt;/PERSONA&gt;</code> drawer of one of those files (1e227cfdb2b6, 1332433eaad4, be03fdb1b7c4, 556af6d9f6a1). Found with a reworded search and read by content.</td>
+      <td>The agent cited 4 LMArena “persona-you-are-the-producer” files. Each ID is the <code class="language-plaintext highlighter-rouge">&lt;PERSONA&gt;</code> drawer of one of them. Read by content.</td>
     </tr>
     <tr>
       <td>6</td>
       <td>AI usage history spend cost tokens export ChatGPT Claude conversations</td>
+      <td>agent search</td>
       <td>89472bcb-ef92-4eea-9bbb-9865b3facfe9.jsonl, 2026-11-28</td>
-      <td>agent (owner asked it to “check mem palace”, where he has “output histories” from Claude and other AIs, to estimate spend totals)</td>
+      <td>agent (owner asked it to “check mem palace” for his AI histories to estimate spend totals)</td>
+      <td> </td>
       <td>drawer_pc_code_github_318b04ca5733a53d31d380b0; drawer_pc_code_github_44bfb29433b442559a1c0aac; drawer_claude_code_technical_5fc0aab8487210988705c372</td>
       <td>low</td>
-      <td>This search timed out and was stopped, so the transcript shows nothing useful. The agent answered from list_wings instead. The intent read here is which AI chat histories the palace holds and where. These drawers are the source map, the wing table and the session note listing the ChatGPT, claude.ai, Grok, LMArena and other exports. I found them with reworded union searches and read them. None of them holds spend figures, so the owner should say whether this intent is right.</td>
+      <td>The search timed out and was stopped. Intent read as which AI chat histories the palace holds. Source map, wing table and session note listing the exports; found with reworded union searches and read. None holds spend figures.</td>
     </tr>
     <tr>
       <td>7</td>
       <td>which episode was kay vicious from sophuckit podcast</td>
+      <td>owner question</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>owner (his words; “ask mempalace” dropped; never sent as a search)</td>
+      <td>ask mempalace which episode was kay vicious from sophuckit podcast</td>
       <td>drawer_pc_code_github_d2adb0d984af27e4b30d647f; drawer_pc_code_general_1a43a34b32f80caaef9ef9e5; drawer_pc_code_github_d5babf8c1966074f96710266</td>
       <td>high</td>
       <td>Same intent as row 1. Same content reads.</td>
@@ -239,26 +260,507 @@
     <tr>
       <td>8</td>
       <td>prompts about podcsts</td>
+      <td>owner question</td>
       <td>4aa15c67-7062-4d94-bf89-1f4984007cb1.jsonl, 2026-11-18</td>
       <td>owner (his words, typo kept; “run a mem palace search for” dropped; never sent as a search)</td>
+      <td>run a mem palace search for prompts about podcsts and give me file locations</td>
       <td>drawer_perplexity_architecture_972400e563201de91c1af9b5; drawer_lmarena_architecture_aa38ba8199f9a31fb8367570; drawer_lmarena_architecture_ecc9e6795a71991ece0e22ae</td>
       <td>medium</td>
       <td>Same intent as row 3. Same content reads.</td>
     </tr>
+    <tr>
+      <td>9</td>
+      <td>when was the last mine</td>
+      <td>owner question</td>
+      <td>1d9cb7f0-6454-4dd1-9fdf-92bb5d331824.jsonl, 2026-11-14</td>
+      <td>owner</td>
+      <td>when was the last mine and if i mount my mac’s profile folder to my PC as a network drive can I have it mien tat folder for chats?</td>
+      <td>drawer_claude_code_technical_0293485649058d75e91e8dc4; drawer_claude_code_technical_e1df371accd88203dc777745</td>
+      <td>medium</td>
+      <td>Answer “around Nov 8, 2026 at 4:18 AM”, plus the mine-log listing of 11-14. Time-relative: the true answer changes with every mine. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>10</td>
+      <td>why is mempalace refusing connections</td>
+      <td>owner question</td>
+      <td>1d9cb7f0-6454-4dd1-9fdf-92bb5d331824.jsonl, 2026-11-15</td>
+      <td>owner</td>
+      <td>is it done yet?  why ismempalace refusing connections?</td>
+      <td>drawer_claude_code_technical_a036fb440a9f1b00a3d38018; drawer_claude_code_technical_3d1e79c6eee1b5e9f0628cd6; drawer_prm_library_general_0b89fb08416b987946cd1d72; drawer_claude_code_technical_7f15c5ea828e529a5db0f9b6</td>
+      <td>high</td>
+      <td>The answer drawer (hub hung, a second program on port 8765); hub hung at 23:13 and queued jobs failed; failure-log entry; later cause (PC address changed from 10.0.0.12 to 10.0.0.11). Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>11</td>
+      <td>where are the mempalace memories stored</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-10-30</td>
+      <td>owner</td>
+      <td>where are the memories stored?</td>
+      <td>drawer_claude_code_technical_d1b8d637a22dba208ed46626; drawer_claude_code_technical_1d9ba35333c48ea53e83fea8</td>
+      <td>high</td>
+      <td>The agent’s three-place answer (project memory, transcripts, .remember notes) and the move summary. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>12</td>
+      <td>why is the folder called root</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-10-30</td>
+      <td>owner</td>
+      <td>why is the foloder called root ? why does that make more sense then where they are now?</td>
+      <td>drawer_claude_code_technical_3fc86fb30ff67809d716fff1; drawer_claude_code_technical_7ffb6baff1e075f397461d6d</td>
+      <td>high</td>
+      <td>Both answers: the name came from his own decision text, and the follow-up admitting there was no reason. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>13</td>
+      <td>what is not in mempalace yet</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-11-06</td>
+      <td>owner</td>
+      <td>what is not in  mempalace yet?</td>
+      <td>drawer_claude_code_technical_dc5a5a7bbc3ed31dcbf89271</td>
+      <td>medium</td>
+      <td>The list of sources left out on purpose and file types MemPalace does not read. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>14</td>
+      <td>where is StartupGenerator stage 1</td>
+      <td>owner question</td>
+      <td>4587ee71-f188-42b6-a713-cfe2a80e372d.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>where is stage 1?</td>
+      <td>drawer_claude_code_technical_7b6e5f0e2705a704164dfbc0; drawer_claude_code_technical_f100a8db8ff63c9c4c364a6d</td>
+      <td>high</td>
+      <td>Stage 1 running on the Mac Studio, files in firstmate/data/sg-stage1-run-r1. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>15</td>
+      <td>why did stage 1 burn through a week of tokens</td>
+      <td>owner question</td>
+      <td>4587ee71-f188-42b6-a713-cfe2a80e372d.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>how the hell did stage 1 burn through a week of tokens ans d still not finsh? last time i barely burned a 5 hour limit and finished??</td>
+      <td>drawer_claude_code_technical_984cab7e5f0652962585ed44</td>
+      <td>high</td>
+      <td>The three causes (review fixes, fan-out, launch on Opus with no limit). Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>16</td>
+      <td>where is the Discord dev portal</td>
+      <td>owner question</td>
+      <td>54bdfbfa-4ced-4f7f-8358-ef0b5e780a19.jsonl, 2026-11-04</td>
+      <td>owner</td>
+      <td>where is the dev portal?</td>
+      <td>drawer_claude_code_architecture_58f6318a4fdd041187d02f48</td>
+      <td>high</td>
+      <td>The answer drawer (discord.com/developers/applications, APEX NULL, OAuth2 page). Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>17</td>
+      <td>wipEout music works now, what was broken before</td>
+      <td>owner question</td>
+      <td>f8b8f263-fbbb-461e-b115-a3e7601f404e.jsonl, 2026-11-09</td>
+      <td>owner</td>
+      <td>music works now  what was broken before?</td>
+      <td>drawer_claude_code_technical_6921172130768cc82247c58f</td>
+      <td>high</td>
+      <td>Two causes: sound paused until a click, and Godot’s Sample audio mode. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>18</td>
+      <td>what did we do differently to get wipEout to a steady 60 fps</td>
+      <td>owner question</td>
+      <td>f8b8f263-fbbb-461e-b115-a3e7601f404e.jsonl, 2026-11-08</td>
+      <td>owner (context added from the session: the frame-rate work)</td>
+      <td>so what did we do differantly this time?</td>
+      <td>drawer_claude_code_technical_42f9a32fd3a1815c1ca9023d</td>
+      <td>medium</td>
+      <td>Profile on the Lenovo, HUD drawn into one image, state copy field by field. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>19</td>
+      <td>where are the new CHITOWN files located</td>
+      <td>owner question</td>
+      <td>53078f8c-cc65-4449-a668-da7180cd8454.jsonl, 2026-10-22</td>
+      <td>owner</td>
+      <td>where are the new CHITOWN files located?</td>
+      <td>drawer_claude_code_technical_644df195685da0744cd131e5; drawer_claude_code_technical_529b81f6f6b311013e18dfde</td>
+      <td>medium</td>
+      <td>The CHI-TOWN red-team output folder and its variants. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>20</td>
+      <td>where are the two Coco books</td>
+      <td>owner question</td>
+      <td>a0cc0ac5-c052-4cb3-bb3e-0773afcf7b77.jsonl, 2026-09-16</td>
+      <td>owner</td>
+      <td>where are the two booooks?</td>
+      <td>drawer_claude_code_technical_f35c568e9d7ef1142e991105; drawer_claude_code_technical_5b22ba25fe507f1422a06f37</td>
+      <td>high</td>
+      <td>Both books under Coco\Publish, plus the final_draft note. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>21</td>
+      <td>where are the prism controls</td>
+      <td>owner question</td>
+      <td>a0cc0ac5-c052-4cb3-bb3e-0773afcf7b77.jsonl, 2026-09-16</td>
+      <td>owner</td>
+      <td>where are the prism controls?</td>
+      <td>drawer_claude_code_technical_d89371a2a6335a12396053d8; drawer_claude_code_technical_3116eb8ccf9b48efb5a44f6f</td>
+      <td>high</td>
+      <td>The Settings link in the left sidebar, and the note that the full Prism panel was not built. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>22</td>
+      <td>where are we at on the LTD WebTiles project, what’s left</td>
+      <td>owner question</td>
+      <td>05d092c5-73b1-42fb-9021-56f084cbdb16.jsonl, 2026-09-28</td>
+      <td>owner (context added: project name)</td>
+      <td>where are we at on this project? whats left?</td>
+      <td>drawer_claude_code_technical_aa859085e279eaad657ef5eb</td>
+      <td>medium</td>
+      <td>“WebTiles is feature-complete for Phases 1a and 1b… what’s left”. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>23</td>
+      <td>how were all 2000 GitHub Actions minutes used up</td>
+      <td>owner question</td>
+      <td>5b3e7c7c-6f55-4cab-bd28-fe345c360505.jsonl, 2026-10-09</td>
+      <td>owner</td>
+      <td>some how all 2000 of my github action minutes were used p… how is that posible?</td>
+      <td>drawer_claude_code_planning_860d3ef1d5884a47445728ae; drawer_claude_code_technical_9b21a54598a22572a7d9e6c5; drawer_prm_library_general_ab72b5440fb837ce80e9ed3b</td>
+      <td>high</td>
+      <td>ui-aesthetics inherited 11 workflows and Dependabot; failure-log entry. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>24</td>
+      <td>why can’t I see my PowerShell history anymore</td>
+      <td>owner question</td>
+      <td>8d4aa453-fde5-4089-855a-8893709dc108.jsonl, 2026-10-07</td>
+      <td>owner</td>
+      <td>first i want to fix powershell   itis slow using arrow keys to recall history but also   i no lonoger see my powershell history  what happened?</td>
+      <td>drawer_prm_library_general_0dac08f4d282c87648984ead; drawer_claude_code_architecture_597ee0cc79a02740a5539d6d</td>
+      <td>low</td>
+      <td>The palace holds the diagnosis and its two failure-log corrections, not a confirmed cause. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>25</td>
+      <td>what fixes had to be made to the Deep-Live-Cam original source</td>
+      <td>owner question</td>
+      <td>b3d17aec-9c65-41e1-b470-4219083a74ac.jsonl, 2026-10-10</td>
+      <td>owner</td>
+      <td>what fixes had ot be made from the original source?</td>
+      <td>drawer_claude_code_technical_13fe2166f7c9fa185bf4b24a</td>
+      <td>high</td>
+      <td>Four fixes in ui.py and face_analyser.py. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>26</td>
+      <td>is there a web gui for mempalace</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>is there a web gui for mempalace?</td>
+      <td>drawer_claude_code_technical_b41a17df6b634aa5f49067d6</td>
+      <td>high</td>
+      <td>“No, MemPalace has no web GUI” with the hub endpoints. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>27</td>
+      <td>how do I connect another computer on the network to the mempalace MCP</td>
+      <td>owner question</td>
+      <td>574ec82f-7682-4cf7-92ae-6c6a8cd61d4c.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>mempalace is running how do i connect a computer on the network to the mempalace MCP on this machine?</td>
+      <td>drawer_claude_code_technical_23b3de7f93ae1d5fe408989b; drawer_claude_code_technical_c999798c9cf14e333d72dde8</td>
+      <td>high</td>
+      <td>Option A SSH tunnel and Option B serve on the LAN; the hub design note. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>28</td>
+      <td>how do we set up the mcp-remote bridge for Claude Desktop on the Mac</td>
+      <td>owner question</td>
+      <td>574ec82f-7682-4cf7-92ae-6c6a8cd61d4c.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>Claude Desktop on the Mac: it needs the third-party mcp-remote bridge, which your notes mark as untested.   How do we set that up?</td>
+      <td>drawer_claude_code_technical_a96879874eb0de66c0b3ea59; drawer_pc_code_github_e33efd7a5d29512309c61ac6</td>
+      <td>high</td>
+      <td>The config entry steps, and the hub-remote.md doc section. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>29</td>
+      <td>is mempalace mining current chats</td>
+      <td>owner question</td>
+      <td>1d9cb7f0-6454-4dd1-9fdf-92bb5d331824.jsonl, 2026-11-14</td>
+      <td>owner</td>
+      <td>is mempalace mining current chas?</td>
+      <td>drawer_claude_code_technical_7b664920b0b12c5789b47140</td>
+      <td>medium</td>
+      <td>“No, nothing is mining right now”, with the hub and MCP processes listed. Time-relative. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>30</td>
+      <td>why is pwsh.exe still running minimized</td>
+      <td>owner question</td>
+      <td>a9c84899-6b89-4b35-af60-9dc2b757eb00.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>why is C:\Program Files\WindowsApps\Microsoft.PowerShell_7.6.9.0_x64__8wekyb3d8bbwe\pwsh.exe still running minimized?</td>
+      <td>drawer_claude_code_technical_ac0f505935f92acb8cd3486d; drawer_claude_code_technical_d0b7a6fde2a27a3830e34b0c</td>
+      <td>high</td>
+      <td>The process table naming the MemPalace hub launcher (start-hub.ps1 from Task Scheduler), and the hub setup note saying it starts hidden at logon. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>31</td>
+      <td>what does a mempalace drawer look like</td>
+      <td>owner question</td>
+      <td>1d9cb7f0-6454-4dd1-9fdf-92bb5d331824.jsonl, 2026-11-15</td>
+      <td>owner</td>
+      <td>what does a drawer  look like?</td>
+      <td>drawer_claude_code_technical_624e7032671ac25b04e9ed75</td>
+      <td>high</td>
+      <td>The worked example of one drawer with its text and metadata. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>32</td>
+      <td>is AI-Inbox where everything ends up, should I move files there</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-10-30</td>
+      <td>owner</td>
+      <td>AI-Inbox is where everything is suppsoe to  end up right?  so does that mean i should move files to AI inbox then?</td>
+      <td>drawer_claude_code_technical_88e1dbbe01762687770bf274; drawer_claude_code_technical_e5430d26aacd7a8b4cbf48ed</td>
+      <td>high</td>
+      <td>“No. The AI inbox isn’t where everything ends up”, and the follow-up on where mined data goes. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>33</td>
+      <td>when we mine, where will the mempalace data be stored</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-11-04</td>
+      <td>owner</td>
+      <td>we still are not ready to start mining already?  jesus  do th dry run and hurry  when we mine, where wil lthe mem palace data be stored?</td>
+      <td>drawer_claude_code_technical_995df5702a3738c1dcdbc4cf; drawer_claude_code_technical_e5430d26aacd7a8b4cbf48ed</td>
+      <td>high</td>
+      <td>The host memory note: palace at W:\Mempalace\palace, set by palace_path before any mine. Found with a date-filtered union search. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>34</td>
+      <td>did startup generator get committed and pushed</td>
+      <td>owner question</td>
+      <td>f1ed0f88-e02f-42e6-bbf5-d7e1a97112a9.jsonl, 2026-11-13</td>
+      <td>owner</td>
+      <td>ok did startup generator get commited and pushed?</td>
+      <td>drawer_claude_code_technical_6b99bab36e3098aaeced398e</td>
+      <td>high</td>
+      <td>The 13 fixes merged via PR 1, main at 7c01f78. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>35</td>
+      <td>what are the LyriaGUI spec open questions</td>
+      <td>owner question</td>
+      <td>6aa7a90f-89ba-4419-ac13-fc5459197010.jsonl, 2026-10-20</td>
+      <td>owner (context added: project)</td>
+      <td>what are theopen quetions?</td>
+      <td>drawer_claude_code_architecture_772e99cc207254cb24415c78; drawer_prm_library_general_e67efc58916f3e0989a6cbdd</td>
+      <td>high</td>
+      <td>The six open questions in section 8 of the spec, and the failure-log entry about them. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>36</td>
+      <td>is LyriaGUI task 16 done</td>
+      <td>owner question</td>
+      <td>6aa7a90f-89ba-4419-ac13-fc5459197010.jsonl, 2026-10-20</td>
+      <td>owner (context added: project)</td>
+      <td>SO TASK 16 IS DONE?</td>
+      <td>drawer_claude_code_architecture_88242a6edbf26826b8709941</td>
+      <td>high</td>
+      <td>“Yes, Task 16 is done”, commit d05035e on feat/v1-build. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>37</td>
+      <td>when do we do wipEout race track and wall textures</td>
+      <td>owner question</td>
+      <td>6680e115-5c9f-4933-8389-1ed8c8e1f203.jsonl, 2026-10-21</td>
+      <td>owner</td>
+      <td>whats next? when d o we do race track and wall textures?</td>
+      <td>drawer_claude_code_technical_4c7dc7207b7682f1431afdef; drawer_claude_code_technical_389182825463ba8b676ff13c</td>
+      <td>high</td>
+      <td>“The track and wall textures are already in”, and the pass-1 report. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>38</td>
+      <td>does the PRMLLMLibrary need to be updated</td>
+      <td>owner question</td>
+      <td>dbe7f6a2-2e40-4939-b749-17f6960f2d18.jsonl, 2026-10-29</td>
+      <td>owner</td>
+      <td>yes push that too    Does the PRMLLMLibrary need to be updated as well?  Its been a while i think since i did so</td>
+      <td>drawer_claude_code_technical_9bd2e69ece40ea7aa734d6d4</td>
+      <td>high</td>
+      <td>“Yes. The project pages haven’t changed since 2026-08-06”. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>39</td>
+      <td>does the mempalace MCP stop when mining is happening</td>
+      <td>owner question</td>
+      <td>a8ac84aa-aece-4dd0-b55e-45a46f20367b.jsonl, 2026-11-06</td>
+      <td>owner</td>
+      <td>is mempalace MCP running?  does it stop when mining is happening?</td>
+      <td>drawer_claude_code_technical_3ab2307b4844f9b5e2c735df; drawer_claude_code_technical_c5afc3ba8396ffc4f07b90eb</td>
+      <td>high</td>
+      <td>Search keeps working during a mine and saves are refused; the MCP is not an always-on service. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>40</td>
+      <td>which button deploys the shield in wipEout single player</td>
+      <td>owner question</td>
+      <td>f8b8f263-fbbb-461e-b115-a3e7601f404e.jsonl, 2026-11-06</td>
+      <td>owner</td>
+      <td>when i got the shield pressing A did not deploy it in single player should i be using another button ?</td>
+      <td>drawer_claude_code_technical_cc251cdafa53f35d86aff0e4; drawer_pc_code_github_fd280ff88d8877a2d25b9335</td>
+      <td>high</td>
+      <td>The fire-button answer, and the controls table in GAME_SPEC.md. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>41</td>
+      <td>how do I run wipEout myself</td>
+      <td>owner question</td>
+      <td>6680e115-5c9f-4933-8389-1ed8c8e1f203.jsonl, 2026-10-17</td>
+      <td>owner (context added: project)</td>
+      <td>how do i run it myself ?</td>
+      <td>drawer_claude_code_technical_e4205bd37869832311360ed6</td>
+      <td>high</td>
+      <td>tools/run_game.ps1 and its options. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>42</td>
+      <td>can wipEout be played in a web browser without Discord</td>
+      <td>owner question</td>
+      <td>54bdfbfa-4ced-4f7f-8358-ef0b5e780a19.jsonl, 2026-11-06</td>
+      <td>owner</td>
+      <td>is it possible to play via web browser without discord too?</td>
+      <td>drawer_claude_code_technical_e02c7c3d410f413e497c2114; drawer_claude_code_architecture_dc7fe8905aa5c551f6a1910a</td>
+      <td>high</td>
+      <td>“Yes for single player, but not yet for online races” (the same answer mined from two sessions). Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>43</td>
+      <td>are both C and W the same filesystem type</td>
+      <td>owner question</td>
+      <td>f6935878-ee30-4341-b4db-63468b108d96.jsonl, 2026-10-29</td>
+      <td>owner</td>
+      <td>are both C and W the same filesystem type?</td>
+      <td>drawer_claude_code_technical_496a7453225e590fe2dafd7a</td>
+      <td>high</td>
+      <td>Both NTFS, local fixed drives, with sizes. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>44</td>
+      <td>where is the newest version of the Prince’s Prose book</td>
+      <td>owner question</td>
+      <td>a0cc0ac5-c052-4cb3-bb3e-0773afcf7b77.jsonl, 2026-09-16</td>
+      <td>owner (context added: which book)</td>
+      <td>so where is the newest version i asked for?</td>
+      <td>drawer_claude_code_technical_5b22ba25fe507f1422a06f37</td>
+      <td>medium</td>
+      <td>The final_draft path and what the page shows. Shares a drawer with row 20. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>45</td>
+      <td>what was the SessionEnd hook “Hook cancelled” error last time I exited</td>
+      <td>owner question</td>
+      <td>3cc04281-d1f3-4288-aebf-a8e2850d1461.jsonl, 2026-09-11</td>
+      <td>owner</td>
+      <td>last time i exited I got the following error:       SessionEnd hook [bash “${CLAUDE_PLUGIN_ROOT}/scripts/session-end-hook.sh”] failed: Hook cancelled   repair whats broken.</td>
+      <td>drawer_claude_code_technical_59cf23b33dd3417478e702cf; drawer_claude_code_technical_9752c075e4107638f5281a9d</td>
+      <td>medium</td>
+      <td>The remember doctor report (verdict: capture is working; SessionEnd had not fired yet). The palace holds the diagnosis, not a named root cause. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>46</td>
+      <td>where is mempalace installed</td>
+      <td>owner question</td>
+      <td>e16eff5a-9577-47e1-b80d-f04ce7ace593.jsonl, 2026-10-11</td>
+      <td>owner</td>
+      <td>where is it installed? i dont remembe rinstalling it</td>
+      <td>drawer_claude_code_technical_20e9af569cde5d538ae3f4e5; drawer_claude_code_technical_46054c1331dbbe829b63e245</td>
+      <td>medium</td>
+      <td>At that date it was not installed: only the repo’s .mcp.json pointed at a missing mempalace-mcp. Time-relative, since it was installed later. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>47</td>
+      <td>where are the latest wipEout screenshots</td>
+      <td>owner question</td>
+      <td>6680e115-5c9f-4933-8389-1ed8c8e1f203.jsonl, 2026-10-21</td>
+      <td>owner</td>
+      <td>where are the ;latest screen shots</td>
+      <td>drawer_claude_code_technical_604565407b8ee2f84f7493a5</td>
+      <td>high</td>
+      <td>Pass 2 screenshots, one per generation, with pass 1 and base for comparison. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>48</td>
+      <td>how do we add a join box for multiplayer in game instead of command line</td>
+      <td>owner question</td>
+      <td>54bdfbfa-4ced-4f7f-8358-ef0b5e780a19.jsonl, 2026-10-30</td>
+      <td>owner</td>
+      <td>how do we add a join box or create for multiplayer in game instead of command line?</td>
+      <td>drawer_claude_code_architecture_b3f65cdf1a64787f344beff1</td>
+      <td>high</td>
+      <td>Option 1, a token field on the JOIN screen. Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>49</td>
+      <td>is GitHub Desktop enough for git in the terminal</td>
+      <td>owner question</td>
+      <td>6680e115-5c9f-4933-8389-1ed8c8e1f203.jsonl, 2026-10-19</td>
+      <td>owner</td>
+      <td>i have GH desktop ninstall ed isnt that enough?</td>
+      <td>drawer_claude_code_technical_fc7da003b6f8e027ae18c60c; drawer_claude_code_technical_68c34773a8da6e1be947b651</td>
+      <td>high</td>
+      <td>Desktop keeps its login to itself; the second ID is the same answer to a later, similar question (2026-11-09). Read with get_drawers.</td>
+    </tr>
+    <tr>
+      <td>50</td>
+      <td>how do I turn off don’t ask mode and switch to auto approve</td>
+      <td>owner question</td>
+      <td>5f37c9bd-dd1e-4e8e-ad92-ef3c83fa6d43.jsonl, 2026-08-12</td>
+      <td>owner</td>
+      <td>how do i shut off dont ask and goto auto approve?</td>
+      <td>drawer_claude_code_technical_2bc82192bb34c3f01f0dd50b; drawer_claude_code_technical_15166594d3297df344923086</td>
+      <td>high</td>
+      <td>defaultMode changed from dontAsk to auto in user settings, and the notes on it. Read with get_drawers.</td>
+    </tr>
   </tbody>
 </table>
 
-<p>Confidence split: high 4 (rows 1, 4, 5, 7), medium 3 (rows 2, 3, 8), low 1 (row 6). Every expected ID was confirmed by a content read.</p>
+<p>Confidence split: high 36, medium 12 (rows 2, 3, 8, 9, 13, 18, 19, 22, 29, 44, 45, 46), low 2 (rows 6, 24). Every expected ID resolved and was read with <code class="language-plaintext highlighter-rouge">mempalace_get_drawers</code> on 2026-11-29 (67 distinct IDs for rows 9 to 50, plus the 20 for rows 1 to 8), with 0 errors.</p>
 
 <h2 id="open-points-for-the-owner">Open points for the owner</h2>
 
+<p>The owner answered the review with “yes to the draft” and did not answer the points one by one. Each <strong>Answer</strong> below is the supervisor’s reading of “the draft as it stands” (supervisor message to P1.SS1.SH1.T1, 2026-12-02), not the owner’s own words.</p>
+
 <ol>
-  <li><strong>The 50 cannot come from real searches.</strong> The transcripts hold only 6 real palace searches, all from 2 sessions and on 2 topics: the Sophuckit podcast and AI history. Choices: (a) accept a small real set, (b) let me add queries written from your real recall-style requests in other sessions, labelled as not real searches, or (c) collect real searches from now on, for example by having the MCP server log each query to a file, and build the 50 later.</li>
-  <li><strong>Duplicates across wings.</strong> The same file is often mined several times: the s2ep20.md copies in the site repo and OVERLAYS, the master prompt in over 10 LMArena, Perplexity and arena.ai_OUTPUTS copies, and the producer persona in 4 files. Should a hit on any copy of the right content count, or only the listed IDs? Scoring by source file plus content would avoid marking a correct copy as a miss.</li>
-  <li><strong>Row 6 intent.</strong> Please confirm or reword it. The search wanted spend history, but the palace answer is really “which AI histories exist”.</li>
-  <li><strong>Owner phrasings (rows 7 and 8).</strong> These are your words, never sent as searches. Keep them, since they test how you would phrase a search, or drop them so that only real searches remain?</li>
-  <li><strong>A risk to note before the baseline (not a measurement).</strong> While I was finding IDs, a <code class="language-plaintext highlighter-rouge">wing: pc_code</code> filtered search and one plain search returned unrelated OmniRoute translation pages, and <code class="language-plaintext highlighter-rouge">total_before_filter</code> stayed near 18 to 32. The same intents found the right drawers with <code class="language-plaintext highlighter-rouge">candidate_strategy: union</code>. This happened while a mine was running. The baseline should record which strategy it uses and whether a mine is in progress.</li>
-  <li><strong>IDs can change.</strong> All 20 IDs resolved on 2026-11-29 during the mine. If the mine re-chunks these sources, re-check them with <code class="language-plaintext highlighter-rouge">mempalace_get_drawers</code> before the baseline.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> a hit on any copy of the right content counts. Two drawers are the same content when their text matches after whitespace is normalised.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> row 6 stands as written.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the how-to rows (27, 28, 31, 41, 48, 50) stay.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the time-relative rows (9, 29, 46) stay and are scored against the listed drawers.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the context added in the rewrite (rows 18, 22, 35, 36, 41, 44) stays.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> answers stored beside the owner’s quoted question are accepted. Those rows are flagged and their recall is also reported apart.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> the report records the search strategy and whether the hub and a mine were running.</li>
+  <li><strong>Answer (supervisor’s reading):</strong> every expected ID is re-checked before the baseline; an ID that no longer exists is reported as missing and is not counted as a miss.</li>
+</ol>
+
+<p>The questions as drafted:</p>
+
+<ol>
+  <li><strong>Duplicates across wings.</strong> The same file is often mined several times (s2ep20.md twice, the master prompt in over 10 copies). Should a hit on any copy of the right content count, or only the listed IDs?</li>
+  <li><strong>Row 6 intent.</strong> Please confirm or reword it.</li>
+  <li><strong>Some owner rows are how-to questions about earlier setup rather than strict past-event questions</strong> (rows 27, 28, 31, 41, 48, 50). They were kept because the palace answers them from earlier sessions. Swap them out if you want only strict past-event rows.</li>
+  <li><strong>Time-relative answers.</strong> Rows 9, 29 and 46 were true when asked and are not true now. Score them against the listed drawers, or drop them.</li>
+  <li><strong>Context added in the rewrite.</strong> Rows 18, 22, 35, 36, 41 and 44 add a project or topic name that the owner’s line left out, because the line only made sense inside its session.</li>
+  <li><strong>Owner-question answers mostly live in session transcripts.</strong> Many expected drawers are the agent’s reply in the mined session, and some begin with the owner’s own question quoted (<code class="language-plaintext highlighter-rouge">&gt; where are the two booooks?</code>). A search that uses his exact words can then find the answer by matching the question. Decide whether that is acceptable.</li>
+  <li><strong>A risk to note before the baseline (not a measurement).</strong> While finding IDs, some default and wing-filtered searches returned unrelated OmniRoute translation pages, while <code class="language-plaintext highlighter-rouge">candidate_strategy: union</code> found the right drawers. During this work the MCP server also reported that the shared hub was down and it was serving the palace directly. The baseline should record the strategy and whether the hub and a mine are running.</li>
+  <li><strong>IDs can change.</strong> If the running mine re-chunks these sources, re-check every ID with <code class="language-plaintext highlighter-rouge">mempalace_get_drawers</code> before the baseline.</li>
 </ol>
 
   </main>

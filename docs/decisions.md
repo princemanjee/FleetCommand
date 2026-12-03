@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the eighteen decisions (D1 to D18) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan and say how an answer was read or what it changed.
+This file records the twenty-six decisions (D1 to D26) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -140,3 +140,59 @@ Where a decision was answered more than once, the newest answer is the one recor
   - The Vice Admiral's watcher checks stay as checks; they are not an agent and not a rank.
   - The Orchestrator is one agent (`fleetctl orchestrator start`) in its own folder of the fleet home, on whichever machine starts it first; a start anywhere else is refused while it runs. Its orders reach a First Mate, and a First Mate's reports reach it, through the team chat each machine's watcher already delivers (`fleetctl orchestrator order <fleet> <line>`, `fleetctl orchestrator report <line>`). The plan does not fix which machine hosts it.
   - Each Captain reports to its Planet's Admiral (`fleetctl captain send <ship> <line> --to admiral`), and each Admiral to its fleet's First Mate (`fleetctl admiral send <planet> <line> --to first-mate`).
+
+## D19. Which files the merge guard protects
+
+- Choice: The recommended guarded defaults for every supported ecosystem, which a charter can add to but never switch off.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
+- Plan's reading: A branch that changes a guarded file is refused unless its Task names that file. The defaults are JavaScript and TypeScript (`biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` scripts, `eslint.config.*`, `.eslintrc*`, `vitest.config.*`, `jest.config.*`), Python (`ruff.toml`, `.ruff.toml`, `pytest.ini`, `tox.ini`, `mypy.ini`, `.flake8`, plus the tool sections of `setup.cfg` and `pyproject.toml`), Go (`.golangci.yml`, `.golangci.yaml`), Rust (`clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`) and any ecosystem (`Makefile`, `justfile`, `.pre-commit-config.yaml`). `pyproject.toml` and `setup.cfg` are guarded by tool section only (`[tool.*]` tables; `[flake8]`, `[tool:pytest]`, `[mypy*]` sections), the way only `package.json` scripts are guarded. The charter's `guarded` list always adds to the defaults and never replaces them.
+
+## D20. An agent started from FleetView without a Task
+
+- Choice: Give it a Task in a standing Ad hoc Ship and dispatch it like any other.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
+- Plan's reading: The Task goes in the Spacedock's Ad hoc Ship (Planet "Ad hoc" > Space Station "Ad hoc" > Ship "Ad hoc", created on first use, mirroring the standing Bugs Ship), titled with the message's first line and described by the whole message, then dispatched with `fleetctl dispatch` into its own Berth. Its work follows the normal check, accept and merge flow; no agent started from FleetView runs in the main checkout.
+
+## D21. When `fleetctl doctor` fails
+
+- Choice: Exit 1 only when FleetCommand cannot run.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
+- Plan's reading: `doctor` exits 1 for a missing herdr-core, a missing herdr-app, or no Ship Class program at all. One missing optional Ship Class program is reported as information only and does not fail the exit code.
+
+## D22. What the first release ships
+
+- Choice: v0.1.0 with macOS and Windows binaries only, marked pre-release.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
+- Plan's reading: `package.json` already says 0.1.0. macOS signing, a spending decision, stays open until the owner has read the unsigned-binary report.
+
+## D23. Where the stand-in harness lives
+
+- Choice: It moves out of the product with the dev gates.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "yes to all" (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).
+- Plan's reading: The dev gates, the zero-token check and the stand-in harness leave the product source for a dev folder with its own entry. From a source checkout `fleetctl dev ...` works as before; a compiled binary contains no gate code and says that dev commands need a source checkout.
+
+## D24. How the macOS release download is signed
+
+- Choice: Ad hoc signature (free), with Gatekeeper instructions in the docs.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "Ad hoc signature (free), plus Gatekeeper instructions in the docs" (his answer to decision 5 of the d33728a review fixes).
+- Plan's reading: No Apple Developer ID and no notarization. The release keeps the ad hoc signature `bun build --compile` gives it. The README and the Installation Guide say how to run a browser-downloaded `fleetctl` (Open Anyway, or `xattr -d com.apple.quarantine`); the download scripts fetch with `gh release download`, which sets no quarantine mark. `fleetctl doctor` on a release install no longer tells the user to run `bun run upgrade`, which needs a source checkout.
+
+## D25. An operating-system boundary around the Berth
+
+- Choice: A setting the owner chooses, on the PC and the Mac, off by default.
+- Answered: 2026-12-01.
+- The Fleet Admiral's words: "Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default."
+- Plan's reading: This answers decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`. The setting is `berth_sandbox` in the fleet home's `settings.json`, set with `fleetctl sandbox on|off` or in FleetView's Settings; unset is off, and off leaves every Commander's launch as it was. On, a Commander can write only inside its Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own folders. macOS enforces it with `sandbox-exec`. Windows has no boundary yet: the setting cannot be turned on there, and how Windows enforces it is a separate question back to the Fleet Admiral.
+
+## D26. How Windows enforces the Berth sandbox
+
+- Choice: A separate Windows account for Commanders.
+- Answered: 2026-12-01 (question P9.SS2.SH3.T10.D1).
+- The Fleet Admiral's words: "A separate Windows account for Commanders".
+- Plan's reading: This completes D25 on the PC. With the setting on, the PC starts every Commander as one low-rights local account, `FleetCommander`, which may write only to the Berths (`.fleet\spacedock`), each repository's `.git` folder and the ledger (`.fleet\ledger`). An administrator sets the account up once with `fleetctl sandbox setup --apply`; without `--apply` the command only prints what it would run. Until it is set up, `fleetctl sandbox on` is refused on Windows and a dispatch with the setting on is refused. The setting stays off by default. Each harness has to be signed in again under that account. Source: `src/berth-sandbox-windows.ts`; the record is decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`.

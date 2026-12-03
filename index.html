@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand</title>
@@ -490,7 +496,7 @@
     </tbody>
   </table>
 
-  <p>Install Herdr from <a href="https://herdr.dev">herdr.dev</a>, then run one script: <code class="language-plaintext highlighter-rouge">zsh new-machine.sh</code> on a Mac, or <code class="language-plaintext highlighter-rouge">new-machine.ps1</code> in PowerShell run as administrator on Windows. The <a href="docs/manuals/installation/README.md">Installation Guide</a> gives every step for both, and the <a href="docs/operator-guide.md">Operator Guide</a> is the full command reference.</p>
+  <p>Install in one line. On a Mac, in Terminal: <code class="language-plaintext highlighter-rouge">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</code>. On a PC, in PowerShell: <code class="language-plaintext highlighter-rouge">irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex</code> (or, where security software blocks that, <code class="language-plaintext highlighter-rouge">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code> in Command Prompt). Each installs Herdr, <code class="language-plaintext highlighter-rouge">fleetctl</code>, FleetView and the agent programs, and ends with a checklist of what to sign in to. The <a href="docs/manuals/installation/README.md">Installation Guide</a> gives every step for both, and the <a href="docs/operator-guide.md">Operator Guide</a> is the full command reference.</p>
 
 </section>
 
