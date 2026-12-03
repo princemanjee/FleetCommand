@@ -12,11 +12,12 @@
 // The commit published is the default branch's tip when the owner answered, passed to
 // `pages:publish --commit`, so the build never depends on the working tree of the machine that builds.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { readFleetSettings, getFleetHome } from "./fleet-home.ts";
 import { setPublishStatus, writePublished } from "./docs-publish.ts";
+import { PAGES_BRANCH } from "./pages-source.ts";
 import type { Hold, PlanOptions } from "./plan-store.ts";
 import {
   localSectorName,
@@ -84,6 +85,73 @@ export interface PublishPlace {
   docker: () => Promise<{ ok: boolean; why: string }>;
   /** Build `commit` there and push it to gh-pages. */
   publish: (commit: string) => Promise<{ code: number; output: string }>;
+  /** Another machine: hand it `commit` before the build (best effort; it may have no GitHub access). */
+  send?: (commit: string) => Promise<{ code: number; output: string }>;
+  /** Another machine: the git URL of its publish copy, where a build it could not push stays staged. */
+  staged?: string;
+}
+
+/** What pages:publish prints when it built and staged but could not push (scripts/pages-publish.ts). */
+export const PUSH_FAILED_MARK = "[pages] push failed:";
+
+/** The gh-pages commit a build machine staged, pushed from the machine that took the answer. */
+export type PushHere = (
+  stagedUrl: string,
+) => Promise<{ code: number; output: string }>;
+
+/**
+ * Bring the gh-pages commit staged at `stagedUrl` (the build machine's publish copy, over ssh) to this
+ * machine and push it, in `.fleet/pages/bring-back`. Its tree goes on top of origin's gh-pages as it is now,
+ * so a build machine that could not read origin (and staged on a new branch) still pushes as a fast-forward.
+ */
+export function pushStagedHere(root: string, run: Run = realRun): PushHere {
+  return async (stagedUrl) => {
+    const dir = join(root, ".fleet", "pages", "bring-back");
+    let output = "";
+    const g = async (...args: string[]) => {
+      const r = await run("git", args, { cwd: dir });
+      output += r.output;
+      if (r.code !== 0)
+        throw new Error(`git ${args[0]} failed: ${failureLine(r.output)}`);
+      return r.output.trim();
+    };
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      const origin = await run("git", ["remote", "get-url", "origin"], {
+        cwd: root,
+      });
+      if (origin.code !== 0) throw new Error("this repository has no origin");
+      await g("init", "--quiet");
+      await g("remote", "add", "origin", origin.output.trim());
+      await g("fetch", "--quiet", stagedUrl, `${PAGES_BRANCH}:refs/staged`);
+      const tree = await g("rev-parse", "refs/staged^{tree}");
+      const message = await g("log", "-1", "--format=%B", "refs/staged");
+      const heads = await g("ls-remote", "--heads", "origin", PAGES_BRANCH);
+      let parent: string[] = [];
+      if (heads !== "") {
+        await g("fetch", "--quiet", "--depth", "1", "origin", PAGES_BRANCH);
+        if ((await g("rev-parse", "FETCH_HEAD^{tree}")) === tree)
+          return {
+            code: 0,
+            output: `${output}${PAGES_BRANCH} already matches\n`,
+          };
+        parent = ["-p", await g("rev-parse", "FETCH_HEAD")];
+      }
+      const made = await g("commit-tree", tree, ...parent, "-m", message);
+      await g(
+        "push",
+        "--quiet",
+        "origin",
+        `${made}:refs/heads/${PAGES_BRANCH}`,
+      );
+      return { code: 0, output };
+    } catch (e) {
+      return { code: 1, output: `${output}${(e as Error).message}\n` };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
 }
 
 /** The last lines that say what went wrong, for the Decisions page (at most 300 characters). */
@@ -113,9 +181,16 @@ function firstLine(output: string): string {
 /** `bun run pages:publish -- --commit <commit>`: the arguments the build runs with everywhere. */
 export function publishSteps(commit: string): string[] {
   return [
-    "git fetch --quiet origin",
+    // A machine with no GitHub access goes on with the commit it was sent.
+    "git fetch --quiet origin || echo could not fetch origin",
     `bun run pages:publish -- --commit ${commit}`,
   ];
+}
+
+/** The scp-style git URL of `path` (`~/` for home) under the ssh host `host`. */
+export function sshGitUrl(host: string, path: string): string {
+  const rel = path === "~" ? "." : path.startsWith("~/") ? path.slice(2) : path;
+  return `${host}:${rel}`;
 }
 
 /** This machine: Docker through `docker info`, the publish in the repository itself. */
@@ -144,8 +219,29 @@ export function sectorPlace(
   sector: string,
   cfg: Config,
   run: Run = realRun,
+  o: { root?: string; ssh?: string } = {},
 ): PublishPlace {
+  // The ssh host that reaches it: its `ssh` entry in .verify-sectors.json, else its machine name.
+  const host = o.ssh ?? cfg.machine;
+  const repoUrl = sshGitUrl(host, cfg.remotePath);
+  const root = o.root;
   return {
+    staged: `${repoUrl.replace(/\/$/, "")}/.fleet/pages/publish`,
+    ...(root === undefined
+      ? {}
+      : {
+          send: (commit: string) =>
+            run(
+              "git",
+              [
+                "push",
+                "--quiet",
+                repoUrl,
+                `${commit}:refs/fleet/pages-publish`,
+              ],
+              { cwd: root },
+            ),
+        }),
     where: `Sector ${sector} (${cfg.machine})`,
     docker: async () => {
       const { cmd, args } = remoteArgv(sector, cfg, ["docker info"]);
@@ -196,7 +292,13 @@ export function publishPlaces(
     .sort((a, b) => Number(b === "macos") - Number(a === "macos"));
   for (const s of remotes) {
     try {
-      places.push(sectorPlace(s, configFor(source, s, remotes), run));
+      const ssh = (source.sectors?.[s] as { ssh?: unknown } | undefined)?.ssh;
+      places.push(
+        sectorPlace(s, configFor(source, s, remotes), run, {
+          root,
+          ...(typeof ssh === "string" && ssh !== "" ? { ssh } : {}),
+        }),
+      );
     } catch {
       skipped.push(s);
     }
@@ -216,7 +318,14 @@ export interface PublishOutcome {
 export async function publishWhereDockerAnswers(
   places: PublishPlace[],
   commit: string,
-  o: { skipped?: string[]; now?: () => Date; note?: (l: string) => void } = {},
+  o: {
+    skipped?: string[];
+    now?: () => Date;
+    note?: (l: string) => void;
+    /** Pushes a commit another machine staged but could not push; with `here`, this machine's name. */
+    pushHere?: PushHere;
+    here?: string;
+  } = {},
 ): Promise<PublishOutcome> {
   const at = () => (o.now?.() ?? new Date()).toISOString();
   const note = o.note ?? (() => {});
@@ -229,8 +338,50 @@ export async function publishWhereDockerAnswers(
       note(`Docker does not answer on ${p.where}: ${d.why}`);
       continue;
     }
+    if (p.send !== undefined) {
+      const sent = await p.send(commit);
+      note(
+        sent.code === 0
+          ? `sent ${short} to ${p.where}`
+          : `could not send ${short} to ${p.where} (${failureLine(sent.output)}); it builds from its own copy`,
+      );
+    }
     note(`building ${short} on ${p.where}`);
     const r = await p.publish(commit);
+    // Built and staged there, but that machine cannot push (no GitHub credentials, as on the Mac): bring
+    // the staged commit here and push it from this machine, which took the owner's answer.
+    if (
+      r.code !== 0 &&
+      r.output.includes(PUSH_FAILED_MARK) &&
+      p.staged !== undefined &&
+      o.pushHere !== undefined
+    ) {
+      const here = o.here ?? `this machine (${hostname()})`;
+      note(`${p.where} cannot push; pushing its staged commit from ${here}`);
+      const pushed = await o.pushHere(p.staged);
+      if (pushed.code === 0)
+        return {
+          ok: true,
+          status: {
+            state: "published",
+            line: `Published ${short} to gh-pages: built on ${p.where}, pushed from ${here} (${p.where} cannot push).`,
+            at: at(),
+            commit,
+            where: p.where,
+            pushed: here,
+          },
+        };
+      return {
+        ok: false,
+        status: {
+          state: "failed",
+          line: `The publish of ${short} was built on ${p.where}, which cannot push, and the push from ${here} failed: ${failureLine(pushed.output)}`,
+          at: at(),
+          commit,
+          where: p.where,
+        },
+      };
+    }
     if (r.code === 0)
       return {
         ok: true,
@@ -240,6 +391,7 @@ export async function publishWhereDockerAnswers(
           at: at(),
           commit,
           where: p.where,
+          pushed: p.where,
         },
       };
     return {
@@ -269,6 +421,8 @@ export async function publishWhereDockerAnswers(
 
 export interface PublishJobDeps extends PlanOptions {
   places?: { places: PublishPlace[]; skipped: string[] };
+  /** Pushes a staged commit brought back from the build machine (tests); git over ssh by default. */
+  pushHere?: PushHere;
   note?: (l: string) => void;
   now?: () => Date;
 }
@@ -300,6 +454,7 @@ export async function runPublishJob(
   const r = await publishWhereDockerAnswers(places, commit, {
     skipped,
     now,
+    pushHere: o.pushHere ?? pushStagedHere(root),
     ...(o.note === undefined ? {} : { note: o.note }),
   });
   if (r.ok) writePublished(root, commit, now());

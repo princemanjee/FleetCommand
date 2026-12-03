@@ -225,6 +225,7 @@ export const BEARINGS_SCHEMA = {
                     at: str,
                     commit: str,
                     where: str,
+                    pushed: str,
                   },
                 },
               },
