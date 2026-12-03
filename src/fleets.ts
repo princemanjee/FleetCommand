@@ -275,6 +275,8 @@ async function addMembersThrough(
     if (r.how === "waiting")
       unreachable.push({ name: r.name, reason: r.why ?? "not added here" });
     if (r.how !== "through" || r.through === undefined) continue;
+    // B43: a member this core already lists (a direct machine) is one row, not two.
+    if (fleets.some((f) => f.name === r.name)) continue;
     relays.set(r.through, [...(relays.get(r.through) ?? []), r.name]);
   }
   await Promise.all(

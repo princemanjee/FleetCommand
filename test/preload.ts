@@ -46,7 +46,12 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
 // P2.SS1.SH1.T65: a watcher started by a test never shares the fleet's member list with real machines.
-process.env.FLEETCTL_NO_ROSTER_SYNC ??= "1";
+// B43: a test that replaces process.env with a snapshot taken before this line would drop it, so
+// keepRosterSyncOff() puts it back before every test as well.
+function keepRosterSyncOff(): void {
+  process.env.FLEETCTL_NO_ROSTER_SYNC ??= "1";
+}
+keepRosterSyncOff();
 // 6. No test reaches the real herdr-core (bug B2). A run started from a Commander's or the
 //    supervisor's terminal inherits HC_TERMINAL_SOCKET (and on this account the default session
 //    is the real core), so fleetctl run in-process by a test read the real fleet's live
@@ -330,7 +335,10 @@ export function ourSpawnedHerdrPids(): number[] {
 }
 
 wrapEnv();
-beforeEach(wrapEnv);
+beforeEach(() => {
+  wrapEnv();
+  keepRosterSyncOff();
+});
 
 // The run-wide temporary fleet home (noted above, so it is removed at the end too).
 process.env[FLEET_HOME_ENV] = join(
