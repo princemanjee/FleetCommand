@@ -17,6 +17,7 @@ Plain words and FleetCommand screen names are paired throughout (see `GLOSSARY.m
   - [OpenCode (`opencode`) and oMLX via OpenCode](#opencode-opencode-and-omlx-via-opencode)
   - [Perplexity in Chrome (`perplexity`)](#perplexity-in-chrome-perplexity)
   - [Gemini CLI (`gemini`)](#gemini-cli-gemini)
+  - [The Berth sandbox](#the-berth-sandbox)
 - [4. Steer with the Inbox](#4-steer-with-the-inbox)
 - [5. Review and Merge](#5-review-and-merge)
 - [6. Tear Down](#6-tear-down)
@@ -80,7 +81,7 @@ Commissioning registers a git repository as a **Spacedock** in your machine's fl
    - `[merge]`: `policy` (`fast-forward`, `squash`, `merge-commit`, or `pull-request`).
    - `[berth]`: `location` (defaults to `.fleet/spacedock`).
    - `[spacedock]`: `base_branch` (the branch isolated copies start from and `ship merge` lands on; defaults to the branch `origin/HEAD` names).
-   - `[verify]`: `check` (optional one-line verification command joined by `&&`).
+   - `[verify]`: `check` (optional one-line verification command joined by `&&`) and `guarded` (optional repository-relative names or globs the merge guard refuses to change unless the Task names them).
    - `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`).
 4. Run the health check and confirm the Spacedock appears in the registry:
 
@@ -271,6 +272,8 @@ The adapter automatically answers Claude Code's folder-trust prompt and external
 
 The adapter passes `--dangerously-skip-permissions`, answers the folder-trust menu in the new Berth, and passes the brief via `-i`.
 
+If `agy` is not signed in, it shows its sign-in screen. FleetCommand names that as a blocked launch: it stops, names the sign-in, and does not retry or move the Task to another Ship Class. Sign in with `agy` in a terminal on that machine, then dispatch again.
+
 ### OpenCode (`opencode`) and oMLX via OpenCode
 
 OpenCode runs as `opencode run --auto <brief>`, with `--standalone` added when the installed OpenCode offers it (2.x does; 1.19, the npm release on Windows, does not and would end at once if given it). It works through the brief and exits when finished. At most 5 OpenCode workers may run at once.
@@ -385,8 +388,30 @@ The `gemini` adapter exists (`gemini --approval-mode yolo --skip-trust -i <brief
 
 ![Tasks and running agents screen in FleetView on Windows (PC)](../user/img/pc-tasks.png)
 
+### The Berth sandbox
+
+The Berth sandbox is off by default. It is a fleet setting that puts an operating-system boundary around each Berth. With it on, a Commander started by `fleetctl dispatch` can write only inside its own Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own state folders.
+
+```sh
+fleetctl sandbox            # show the setting
+fleetctl sandbox on         # or: fleetctl sandbox off
+```
+
+- **On a Mac** the Commander runs inside `sandbox-exec` with a profile FleetCommand writes. No setup is needed.
+- **On Windows** the Commander runs as a separate low-rights account. Its file rights are set once. Run the dry run first (it changes nothing), then apply it from an administrator PowerShell:
+
+  ```powershell
+  fleetctl sandbox setup
+  fleetctl sandbox setup --apply
+  ```
+
+  Until setup is done the setting cannot be turned on, and a dispatch with it on is refused rather than started without a boundary.
+
+FleetView's **Settings** page has the same switch in its **Berth sandbox** card. See [Settings](../user/README.md#23-settings).
+
 ### How to verify
 
+- `fleetctl sandbox` prints the setting; after `fleetctl sandbox on`, a new dispatch starts its Commander inside the boundary.
 - `fleetctl agent ls` lists the Commander terminal as `working` or `idle`.
 - `fleetctl berth ls` lists the Task's Berth as `in-use` on branch `fleet/cmd/<task>`.
 - `git status --porcelain` in the main repository checkout stays empty.
@@ -517,7 +542,7 @@ flowchart TD
 
    Before either command moves a branch, the **merge guard** runs two checks:
 
-   - **Checking rules.** A branch that adds, deletes or changes a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`), or changes the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg`, is refused and each file is named, unless the Task's title or description names that file.
+   - **Checking rules.** A branch that adds, deletes or changes a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`), or changes the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg`, is refused and each file is named, unless the Task's title or description names that file. The charter's `[verify] guarded` list adds to these built-in files.
    - **The repository's check on the merged tree.** The check is the charter's `[verify] check` when set, else the `check` script of the merged tree's `package.json`. It runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>`, removed afterwards. A failing step refuses the merge and prints the step, its exit code and the last 30 lines of its output.
 
    A refusal moves nothing and says `nothing was merged`. Only on the owner's explicit word, skip both checks with the owner's words:
@@ -1093,6 +1118,7 @@ fleetctl waste show <id>
 | Assimilation | Study programs, then grill, spec, ticket and build | [10. Run an Assimilation](#10-run-an-assimilation) |
 | Admiral | Epic orchestrator (holds one Planet) | [2. Plan a Ship](#2-plan-a-ship), [4. Steer with the Inbox](#4-steer-with-the-inbox) |
 | Antigravity (`antigravity`) | Ship Class using `agy` | [3. Dispatch a Worker with Each Ship Class](#antigravity-antigravity) |
+| Berth sandbox | Operating-system boundary around each Berth (off by default; `fleetctl sandbox`) | [3. Dispatch a Worker with Each Ship Class](#the-berth-sandbox) |
 | Berth | Agent isolated copy (git worktree) | [1. Commission a Project](#1-commission-a-project), [3. Dispatch a Worker with Each Ship Class](#3-dispatch-a-worker-with-each-ship-class), [5. Review and Merge](#5-review-and-merge), [6. Tear Down](#6-tear-down) |
 | Bug | A fault the owner reports; a fix Task is made at once | [11. Report a Bug](#11-report-a-bug) |
 | Bridge log | Per-Ship TOML record in `.fleet/ships/` | [2. Plan a Ship](#2-plan-a-ship) |

@@ -23,6 +23,8 @@ Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything
   - [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout)
   - [What is the difference between teardown and recover?](#what-is-the-difference-between-teardown-and-recover)
   - [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
+  - [What does Start do for an agent with no task?](#what-does-start-do-for-an-agent-with-no-task)
+  - [What is the Berth sandbox?](#what-is-the-berth-sandbox)
   - [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
   - [Why can Codex not run on oMLX?](#why-can-codex-not-run-on-omlx)
   - [Why was a merge refused?](#why-was-a-merge-refused)
@@ -43,11 +45,13 @@ Answers for one system sit under **On a Mac** or **On Windows (PC)**. Everything
   - [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)
   - [How do I wait until something changes on either machine?](#how-do-i-wait-until-something-changes-on-either-machine)
   - [How do I bring both machines' main into line?](#how-do-i-bring-both-machines-main-into-line)
+  - [Can I add a Linux machine?](#can-i-add-a-linux-machine)
 - [Secrets](#secrets)
   - [Where are secrets stored?](#where-are-secrets-stored)
   - [How do I give a secret to a command?](#how-do-i-give-a-secret-to-a-command)
 - [On a Mac](#on-a-mac)
   - [Where is fleetctl installed on a Mac?](#where-is-fleetctl-installed-on-a-mac)
+  - [Why does macOS block fleetctl?](#why-does-macos-block-fleetctl)
   - [Where is the fleet home on a Mac?](#where-is-the-fleet-home-on-a-mac)
   - [Why are my repositories empty in FleetView on a Mac?](#why-are-my-repositories-empty-in-fleetview-on-a-mac)
   - [How do I let the PC reach my Mac?](#how-do-i-let-the-pc-reach-my-mac)
@@ -129,6 +133,8 @@ bun run upgrade
 
 This builds the program, puts it in place of the installed `fleetctl`, and updates the FleetView screens. Herdr picks up the new screens without a restart. Run it again and it reports that everything is up to date.
 
+A release install has no clone and no `bun run upgrade`. Run the setup script again with the same option instead: `zsh new-machine.sh --download` on a Mac, or `powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download` on a PC. `fleetctl doctor` names the command that fits your install.
+
 Upgrade **both** machines. A fleet only commands another fleet on the same release (see [Why is the other machine listed as incompatible?](#why-is-the-other-machine-listed-as-incompatible)).
 
 ## Tasks and agents
@@ -205,6 +211,14 @@ Teardown refuses when work would be lost: uncommitted changes, commits on no oth
 ### Why will dispatch not start a task again?
 
 A task's terminal name stays taken after a restart, even when its program has stopped. Run `fleetctl teardown <task>` first (add `--force` if the agent never reported `done`), then `fleetctl dispatch <task>`. The new agent picks up the same branch where it stood.
+
+### What does Start do for an agent with no task?
+
+In FleetView, **Start** on an agent runs `fleetctl dispatch` on that agent's task. An agent with no task first gets one in the repository's standing **Ad hoc** Ship. The task is titled with the first line of your message and described by the whole message. Later Starts reuse it. A message for an agent that already has a task goes to that task's inbox after the start.
+
+### What is the Berth sandbox?
+
+It is an operating-system boundary around each agent's Berth, the agent's own copy of the repository. It is off by default. Turn it on or off with `fleetctl sandbox on` or `fleetctl sandbox off`, or with the **Berth sandbox** card in FleetView's Settings. A Mac needs no set-up. On Windows the sandbox runs agents as the low-rights `FleetCommander` account, so `fleetctl sandbox on` is refused until an administrator runs `fleetctl sandbox setup --apply` once. The [Installation Guide](../installation/README.md#the-berth-sandbox) has the steps.
 
 ### Which agent programs can work a task?
 
@@ -324,11 +338,15 @@ It runs `bun install && bun run check` here and on the paired machine, then prin
 
 Run `fleetctl sync` from the repository, with `main` checked out and nothing uncommitted. It fetches the other machine's `main` and origin's, moves all three to whichever holds the other two, and upgrades both machines. If they have moved apart it stops before changing anything and names the pair.
 
+### Can I add a Linux machine?
+
+Not yet. `fleetctl sector add` stops on a Linux machine and says it is not ready, and the Mac installer stops on Linux too. Some Linux parts already exist: the secret store (see [Where are secrets stored?](#where-are-secrets-stored)), the `herdr-core lifetime` line in `fleetctl doctor`, and `notify-send` for watcher alerts. The [Development Guide](../development/README.md) describes the Linux containers.
+
 ## Secrets
 
 ### Where are secrets stored?
 
-In the system's own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand's own keychain file (`~/Library/Application Support/FleetCommand/secrets.keychain-db`), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. The fleet home keeps only each secret's name and who it is shared with, never the value.
+In the system's own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand's own keychain file (`~/Library/Application Support/FleetCommand/secrets.keychain-db`), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. On Linux, the Secret Service (through libsecret) holds the values when one answers. Where none answers, FleetCommand keeps them in an owner-only file, `secret-values.json` under `~/.local/share/FleetCommand` (or under `$XDG_DATA_HOME`), and `fleetctl doctor` says which store it uses. The fleet home keeps only each secret's name and who it is shared with, never the value.
 
 ```sh
 fleetctl secret set github-token -
@@ -376,6 +394,10 @@ The upgrade swaps in the Starfleet insignia, but it never closes Herdr. It waits
 ### Why does Dollars wasted say there is no failure log on the Mac?
 
 Only the PC has a default failure log. On the Mac, set the fleet setting `failure_log` in the fleet home's `settings.json` to the log's path.
+
+### Why does macOS block fleetctl?
+
+A browser marks a file it downloads, and the Mac release is ad hoc signed, not notarized (decision D24). macOS may then stop `fleetctl` the first time it runs. Click **Open Anyway** in System Settings > Privacy & Security, or remove the mark in Terminal. The [Installation Guide](../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper) shows both.
 
 ## On Windows (PC)
 
@@ -448,13 +470,17 @@ Bun sometimes crashed with a segmentation fault part way through a long run on W
 - **alerts** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
 - **Approve / Reject** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up), [Why do some messages have no Approve button?](#why-do-some-messages-have-no-approve-button)
 - **berth (isolated copy)** — [Does an agent ever touch my main checkout?](#does-an-agent-ever-touch-my-main-checkout), [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
+- **Berth sandbox** — [What is the Berth sandbox?](#what-is-the-berth-sandbox)
 - **berth diff** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged)
 - **bug** — [How do I report a bug?](#how-do-i-report-a-bug)
+- **Gatekeeper** — [Why does macOS block fleetctl?](#why-does-macos-block-fleetctl)
+- **Linux** — [Can I add a Linux machine?](#can-i-add-a-linux-machine), [Where are secrets stored?](#where-are-secrets-stored)
 - **GitHub Actions** — [Is anything built or tested on GitHub?](#is-anything-built-or-tested-on-github)
 - **chain of command** — [What do the Starfleet words mean?](#what-do-the-starfleet-words-mean)
 - **Codex sandbox (PC)** — [Why does Codex on Windows run without its sandbox?](#why-does-codex-on-windows-run-without-its-sandbox)
 - **class (agent program)** — [Which agent programs can work a task?](#which-agent-programs-can-work-a-task)
 - **decide and act** — [Why does the First Mate not ask me before each choice?](#why-does-the-first-mate-not-ask-me-before-each-choice)
+- **Start (FleetView)** — [What does Start do for an agent with no task?](#what-does-start-do-for-an-agent-with-no-task)
 - **Decisions page** — [Where do the questions for me show up?](#where-do-the-questions-for-me-show-up)
 - **dispatch** — [How does a task go from idea to merged?](#how-does-a-task-go-from-idea-to-merged), [Why will dispatch not start a task again?](#why-will-dispatch-not-start-a-task-again)
 - **Dollars wasted** — [What is the Dollars wasted tile?](#what-is-the-dollars-wasted-tile), [Why does Dollars wasted say there is no failure log on the Mac?](#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac)

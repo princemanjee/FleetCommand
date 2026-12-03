@@ -16,6 +16,7 @@ Steps for one system sit under **On a Mac** or **On Windows (PC)**. Everything e
   - [A form's dropdowns stay empty](#a-forms-dropdowns-stay-empty)
   - [Past blank-screen faults](#past-blank-screen-faults)
 - [macOS will not let FleetView read Documents](#macos-will-not-let-fleetview-read-documents)
+- [A Mac blocks fleetctl](#a-mac-blocks-fleetctl)
 - [A stuck or silent worker](#a-stuck-or-silent-worker)
   - [Read the agent's state](#read-the-agents-state)
   - [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
@@ -32,6 +33,7 @@ Steps for one system sit under **On a Mac** or **On Windows (PC)**. Everything e
 - [Tests touched the real fleet home](#tests-touched-the-real-fleet-home)
 - [A merge was refused](#a-merge-was-refused)
 - [Dispatch refused: provider_route](#dispatch-refused-provider_route)
+- [Dispatch refused: the Berth sandbox is on](#dispatch-refused-the-berth-sandbox-is-on)
 - [A report warns that the push failed](#a-report-warns-that-the-push-failed)
 - [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
 - [Logs and where to look](#logs-and-where-to-look)
@@ -166,6 +168,14 @@ cannot read <folder>: this program is not allowed into the folder (<reason>); ma
 ### On Windows (PC)
 
 Windows has no such block. A `cannot read` error on a PC is an ordinary file permission problem on that folder.
+
+## A Mac blocks fleetctl
+
+**What you see:** macOS says it cannot verify that `fleetctl` is free of malware, or `fleetctl` waits with no output on its first run. This happens to a release downloaded in a browser.
+
+**Why:** the browser marks the download. The Mac release is ad hoc signed and not notarized (decision D24), so macOS stops it once.
+
+**What to do:** click **Open Anyway** next to the blocked `fleetctl` in **System Settings > Privacy & Security**. Or, in Terminal, run `xattr -d com.apple.quarantine ~/.local/bin/fleetctl` (`No such xattr` means the mark is already gone). The [Installation Guide](../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper) explains both.
 
 ## A stuck or silent worker
 
@@ -473,6 +483,14 @@ The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp fold
 
 **What to do:** use `--local --class opencode` (or `--local` alone) for oMLX. A charter whose `[routes]` gives `omlx`, `antigravity` or `perplexity` any value other than `"opencode"`, `"login"` or `"chrome"` fails `fleetctl charter check`; correct it.
 
+## Dispatch refused: the Berth sandbox is on
+
+**What you see:** `fleetctl dispatch` fails with `the Berth sandbox is on but Windows has no Berth sandbox yet: ...`. Nothing was started.
+
+**Why:** the Berth sandbox setting is on, but this system cannot give the boundary yet. On Windows the boundary is the `FleetCommander` account, which an administrator sets up once. Linux has no sandbox.
+
+**What to do:** on Windows, open PowerShell as administrator and run `fleetctl sandbox setup --apply` once; the [Installation Guide](../installation/README.md#the-berth-sandbox) has the steps. To dispatch without the boundary instead, run `fleetctl sandbox off`, and know the agent then runs without it.
+
 ## A report warns that the push failed
 
 **What you see:** `fleetctl report ...` prints `fleetctl report: warning:` about a push.
@@ -546,7 +564,7 @@ flowchart LR
 
 ## fleetctl doctor
 
-`fleetctl doctor [path] [--fix] [--json] [--rea]` checks this machine first, then one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with `--rea` or when the plan holds an Assimilation; `--json` always carries them as the `rea` object.
+`fleetctl doctor [path] [--fix] [--json] [--rea]` checks this machine first, then one commissioned repository. It prints `doctor ok: <repo>` and exits 0 when healthy, and exits non-zero while it finds a problem. It exits 1 at once when FleetCommand cannot run on this machine: herdr-core missing or stopped, herdr-app missing, git missing or older than 2.20, or no agent program installed. It also lists any other copies of the repository. The REA tools are listed only with `--rea` or when the plan holds an Assimilation; `--json` always carries them as the `rea` object.
 
 The first lines are the machine essentials, one line each, saying `ok` or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one `not a Spacedock` line with the `fleetctl commission` hint instead of the repository checks.
 
@@ -651,6 +669,8 @@ flowchart TD
 - **Antigravity** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked), [The agent program is asking a person](#the-agent-program-is-asking-a-person)
 - **approve / reject** — [An approval request waits for you](#an-approval-request-waits-for-you)
 - **Assimilation** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)
+- **Berth sandbox** — [Dispatch refused: the Berth sandbox is on](#dispatch-refused-the-berth-sandbox-is-on)
+- **Gatekeeper** — [A Mac blocks fleetctl](#a-mac-blocks-fleetctl)
 - **blank page** — [Blank or empty screens](#blank-or-empty-screens), [Past blank-screen faults](#past-blank-screen-faults)
 - **blocked** — [Read the agent's state](#read-the-agents-state), [The agent program is asking a person](#the-agent-program-is-asking-a-person)
 - **bug** — [Assimilations, Bugs and Dollars wasted](#assimilations-bugs-and-dollars-wasted)

@@ -99,6 +99,8 @@ The installer never signs in for you and never stores a key; work through the si
 
 On a Mac that already has the GitHub command line signed in, `sh install.sh` alone does the install; `sh install.sh --dry-run` prints every step and changes nothing.
 
+If you downloaded the release archive in a browser instead, macOS may stop `fleetctl` the first time it runs. See [Gatekeeper in the Installation Guide](../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper).
+
 FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application Support/FleetCommand`.
 
 ### On Windows (PC)
@@ -123,7 +125,7 @@ FleetCommand keeps its own files (its **fleet home**) in `%LOCALAPPDATA%\FleetCo
 
 ## Step 2: Check the install
 
-`bun run upgrade` builds `fleetctl`, puts it on your path and installs the FleetView screens into Herdr (`fleetctl install ui`). Check that the right `fleetctl` answers, then run `fleetctl doctor`. Its first lines check the machine, one line each: herdr-core found and running (on Linux, also whether it keeps running after you log out; it names `sudo loginctl enable-linger <user>` when it would not), herdr-app found, the installed `fleetctl` and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says `ok` or what is missing and how to fix it. It exits 1 when the core is missing or stopped, Herdr's app is missing, or no agent program is installed at all; one missing agent program is only information. It runs from any folder; before you commission a repository it says `not a Spacedock` and points at `fleetctl commission`.
+On a clone, `bun run upgrade` builds `fleetctl`, puts it on your path and installs the FleetView screens into Herdr (`fleetctl install ui`). On a release install the setup script already did this; to upgrade later, run the same setup script again with the same option. Check that the right `fleetctl` answers, then run `fleetctl doctor`. Its first lines check the machine, one line each: herdr-core found and running (on Linux, also whether it keeps running after you log out; it names `sudo loginctl enable-linger <user>` when it would not), herdr-app found, the installed `fleetctl` and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says `ok` or what is missing and how to fix it. It exits 1 when FleetCommand cannot run: the core is missing or stopped, Herdr's app is missing, git is missing or older than 2.20, or no agent program is installed at all. One missing agent program is only information. The REA lines appear only with `fleetctl doctor --rea`. It runs from any folder; before you commission a repository it says `not a Spacedock` and points at `fleetctl commission`.
 
 ### On a Mac
 
@@ -253,6 +255,8 @@ git status --porcelain
 ```
 
 `git status --porcelain` prints nothing.
+
+You can also start an agent from FleetView. **Start** on an agent that has a Task runs `fleetctl dispatch` on that Task. An agent with no Task first gets one in the standing **Ad hoc** Ship, titled with your message's first line, and that Task is dispatched.
 
 ## Step 8: Watch the work
 

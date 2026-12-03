@@ -5,7 +5,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the [Development Manual](../development/README.md).
 
 Words such as Commander, Berth and Ship are defined in [the Glossary](../../glossary.md).
-The owner's recorded choices (D1 to D23) are in [`docs/decisions.md`](../../decisions.md).
+The owner's recorded choices (D1 to D26) are in [`docs/decisions.md`](../../decisions.md).
 
 This manual gathers the architecture parts of two older documents, which stay in place:
 [`docs/development.md`](../../development.md) has the full detail of every command and check, and
@@ -176,6 +176,7 @@ The screens do not keep their own state.
 They run `fleetctl ... --json` and draw the answer.
 For example, the Board tab runs `fleetctl board --json --root <spacedock folder>` every few seconds while it is open.
 For another machine, the screen runs the same command in that fleet (see [Two machines over ssh](#13-two-machines-over-ssh)).
+In demo mode (`shared("mp.demo")`) the screens draw in-memory demo data and write nothing to disk.
 
 ```mermaid
 sequenceDiagram
@@ -215,6 +216,17 @@ A release build is one file with no Bun needed on the machine that runs it.
 `fleetctl --version` prints the version, the commit and the date, for example `0.1.0 (abc1234 2026-11-24)`.
 A run from source prints `0.1.0 (source checkout)`.
 
+`bun run release:publish` (with `--dry-run` to only check) runs the checks, builds the binaries, packs the macOS and Windows ones with the program bit set, tags the commit and creates a GitHub pre-release.
+It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. The Linux binaries are built by `bun run release` but are not published (decision D22).
+`bun run release:verify` runs this machine's build and checks its `--version` output.
+
+The one-line installers are `scripts/install.sh` (Mac), `scripts/install.ps1` and `scripts/install.cmd` (PC).
+`bun run pages:publish` copies them to the root of the Pages site and stops if one is missing.
+The Pages site leaves out `dev/`, `src/`, `containers/` and `CHANGELOG.md`.
+
+`fleetctl dev ...` runs the dev commands (the dev gates, the zero-token check and the stand-in harness, decision D23).
+Only a source checkout has them: a compiled `fleetctl` says that dev commands need a source checkout.
+
 ```mermaid
 flowchart LR
   cli[src/cli.ts] --> plan[plan-store.ts]
@@ -250,10 +262,11 @@ The paths for each system are under [On a Mac](#14-on-a-mac) and [On Windows (PC
 
 | File or folder | What it holds |
 | --- | --- |
-| `settings.json` | The fleet's settings, such as `fleet_name`, `starfleet_command` and `memory_alpha_sector` |
+| `settings.json` | The fleet's settings, such as `fleet_name`, `starfleet_command`, `memory_alpha_sector`, `sector` (this machine's Sector name), `paired_sectors` (the Sectors the merge guard needs) and `berth_sandbox` (see [The Berth sandbox](#the-berth-sandbox)) |
 | `fleet.name` | The fleet's name |
 | `spacedocks.json` | The registry: each commissioned repository's name and full path |
 | `secrets.json` | Each secret's name, kind and owner. Never the value, which stays in the system's secret store |
+| `linux/` | The SSH host keys of the Linux containers, kept here so they survive a rebuild (Mac only; see [Linux machines](#linux-machines)) |
 | `mirror/<spacedock>-<hash>/` | A copy of each repository's charter and ledger (decision D14) |
 | `watcher/` | The watcher's lock, saved positions and records |
 | `first-mate/` | The First Mate's own folder |
@@ -403,7 +416,7 @@ Both run the **merge guard** first (`src/merge-guard.ts`):
 
 ```mermaid
 flowchart LR
-  a[accepted task] --> b{changes biome.json, tsconfig.json<br/>or package.json scripts<br/>not named by the Task?}
+  a[accepted task] --> b{changes a guarded file<br/>not named by the Task?}
   b -- yes --> no[refused: nothing was merged]
   b -- no --> c[build the merge commit in the object database]
   c --> d[check out that commit in .fleet/merge-check/task]
@@ -412,11 +425,24 @@ flowchart LR
   e -- yes --> f[move the branch by merge.policy]
 ```
 
+The built-in guarded files are these (`src/merge-guard.ts`). A file of an ecosystem counts only when the merge base holds one of that ecosystem's marker files or one of its guarded files, at any depth.
+
+| Files | Guarded when |
+| --- | --- |
+| `biome.json`, `biome.jsonc`, `tsconfig.json` | Always |
+| `Makefile`, `justfile`, `.pre-commit-config.yaml` | Always |
+| `package.json` scripts | Always: a branch may not change the `scripts` of a `package.json` |
+| `eslint.config.*`, `.eslintrc*`, `vitest.config.*`, `jest.config.*` | JavaScript or TypeScript (`package.json`) |
+| `ruff.toml`, `.ruff.toml`, `pytest.ini`, `tox.ini`, `mypy.ini`, `.flake8` | Python (`pyproject.toml`, `setup.cfg`, `setup.py` or `requirements.txt`) |
+| The tool sections of `pyproject.toml` and `setup.cfg` (not the whole file) | Python |
+| `.golangci.yml`, `.golangci.yaml` | Go (`go.mod`) |
+| `clippy.toml`, `rustfmt.toml`, `.rustfmt.toml` | Rust (`Cargo.toml`) |
+
 The guarded files are the built-in ones plus any the charter lists under `[verify] guarded` (section 6). The charter's list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same `ship.merge-refused` record, unless the Task names the file.
 
 The files the charter's `[verify] check` runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its `=`) that names a file at the merge base, written with or without `./`, is guarded: `bun scripts/check.js` guards `scripts/check.js`, and `make -f build/ci.mk check` guards `build/ci.mk`. A `make` step also guards the root `GNUmakefile`, `makefile` or `Makefile`. A step that runs only an outside program, such as `ruff check .`, adds nothing.
 
-Before the check runs, `src/merge-guard.ts` inspects the merged tree's `package.json` scripts and refuses any script cycle (such as `a -> b -> a` or `check -> check`) without starting a process. Each `&&` step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, `processTreeEnd` (`src/proc.ts`) kills the entire process tree (`taskkill /F /T` plus a kernel32 descendant sweep on Windows; process-group `SIGKILL` plus a `ps` descendant sweep on macOS).
+Before the check runs, `src/merge-guard.ts` inspects the merged tree's `package.json` scripts and refuses any script cycle (such as `a -> b -> a` or `check -> check`) without starting a process. Each `&&` step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, `processTreeEnd` (`src/proc.ts`) kills the entire process tree (`taskkill /F /T` plus a kernel32 descendant sweep on Windows; process-group `SIGKILL` plus a sweep of the descendants found in `ps` on macOS and in `/proc` on Linux, the helpers in `src/process-tree.ts`).
 
 A refusal writes `ship.merge-refused` with the reason. `--skip-check "<the owner's words>"` skips both checks, only on the owner's explicit word, and stores the words as `skip_check` on the `ship.merge` record.
 
@@ -445,6 +471,17 @@ Each class is one plain data entry in `SHIP_CLASSES` in `src/adapters.ts`.
 
 **Provider routes are enforced, not remembered** (`src/provider-routes.ts`). oMLX runs only through OpenCode, at its OpenAI-style API `http://127.0.0.1:8000/v1` with no real key; Antigravity uses its existing login; Perplexity runs in Chrome; no route offers an API key. `fleetctl dispatch` and `fleetctl agent launch` refuse any class other than `opencode` with a local flag (`--local`, `--local-server`, ...) before anything is made, with the error kind `provider_route`. `--local` alone picks OpenCode.
 
+### The Berth sandbox
+
+The Berth sandbox puts an operating-system boundary around each Commander. It is off by default (decision D25; [ADR 0002](../../adr/0002-ship-class-approvals-and-the-berth-boundary.md), decision 3).
+Turn it on or off with `fleetctl sandbox on` or `fleetctl sandbox off`, or with the Berth sandbox card in FleetView's Settings. `fleetctl sandbox` alone shows the setting. The setting is `berth_sandbox` in the fleet home's `settings.json`.
+
+- **On a Mac**, dispatch (and the watcher's restart of a Commander) starts the harness under `/usr/bin/sandbox-exec`. The profile allows everything except writing files. Writing is allowed only in the Berth, the repository's git folder for it, `.fleet/ledger`, the temp folders, the shared caches and the Ship Class's own folders. Other Berths and the fleet home are outside it. The terminal carries the label `fleet.sandbox=on`. Code: `src/berth-sandbox.ts`.
+- Codex runs with `--sandbox danger-full-access` inside the sandbox, because macOS cannot start one sandbox inside another. The Berth's boundary takes its place. With the setting off, Codex's launch arguments do not change.
+- **On Windows**, the boundary is a separate local account, `FleetCommander`, which is a member of Users only. Its file rights let it read the repositories and write only to the Berths, each repository's git folder and the ledger. An administrator sets it up once. `fleetctl sandbox setup` prints the Windows PowerShell script and changes nothing; `fleetctl sandbox setup --apply` from a PowerShell opened as administrator runs it. Until the account exists, `fleetctl sandbox on` is refused, and a dispatch with the setting on is refused too. Each harness must be signed in again as that account. Code: `src/berth-sandbox-windows.ts`.
+- **On Linux** there is no Berth sandbox yet, so `fleetctl sandbox on` is refused.
+- Anything a sandboxed Commander needs to write outside its Berth must be added to the boundary in `src/berth-sandbox.ts` (macOS) or to the setup script in `src/berth-sandbox-windows.ts` (Windows), with ADR 0002 updated in the same change.
+
 ## 11. The watcher
 
 The watcher is one background process per machine. Code: `src/watcher.ts`.
@@ -456,6 +493,8 @@ It does four jobs.
 2. It subscribes to herdr-core events and saves them.
 3. It wakes the First Mate when a report needs action (`blocked`, `needs-decision`, `done`, `failed`), and runs health checks.
 4. Every 5 minutes it pushes each local `fleet/cmd/*` branch that differs from `origin`, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git's remote-tracking refs say what origin has.
+
+When a Commander turns `blocked`, or a decision opens, the watcher raises one alert: a notification with a sound (and the dock badge) on a Mac, a toast on Windows, and `notify-send` on Linux when it is installed. Without `notify-send` it logs one plain line instead. The open alerts are kept in `<fleet home>/watcher/alerts.json`, so a restart never repeats one.
 
 ```mermaid
 flowchart LR
@@ -564,9 +603,25 @@ flowchart LR
 
 `fleetctl topology` shows every fleet in one tree, each starting with its own First Mate.
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
-A spacedock that both machines hold is marked "also on This fleet".
+A spacedock that both machines hold is marked "also on This fleet". `fleetctl shipslog --all` reads the Ship's Log of every spacedock in one call; `--root <path>` names one.
 
 ![The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's](img/mac-two-fleets-rail.png)
+
+### Sectors
+
+A Sector is named by its herdr-core machine name (`fleetctl sector ls` shows the names; [ADR 0003](../../adr/0003-sectors-past-two-machines.md)).
+This machine's own Sector name is the fleet setting `sector`. When it is unset, the name is `windows` on a PC, `macos` on a Mac, and otherwise the fleet's `name` or the host name.
+The merge guard needs a pass from every Sector in the fleet setting `paired_sectors`. When it is unset, the list is `windows` and `macos`.
+Memory Alpha can be designated on this machine's Sector or on any Sector in that list without a running core.
+
+### Linux machines
+
+- A Linux machine that herdr-core knows as a machine is a Sector like any other. It takes part in the merge guard once its name is in `paired_sectors`. `fleetctl sector add` does not add a Linux machine yet; it refuses and installs nothing.
+- The Linux containers are the exception: `bun run linux:containers` runs six of them on the Mac (Ubuntu, Debian, Fedora, Rocky, Arch and x86_64 Ubuntu), checks each over SSH and joins each as a Sector named `fc-<name>`, such as `fc-ubuntu`. Docker runs on the Mac only. Their state, including the SSH host keys, is kept in the fleet home's `linux/` folder, so a rebuild keeps it.
+- The process tree and command lines are read from `/proc`, so Linux needs no `ps` (`src/process-tree.ts`). A few images have no `ps` at all.
+- Secret values stay in the Secret Service (GNOME Keyring, KWallet and the like) wherever one answers. Where none answers, which is common on a server, the values go to an owner-only file, `$XDG_DATA_HOME/FleetCommand/secret-values.json` (default `~/.local/share/FleetCommand`), in a folder of mode 700 and a file of mode 600. The value is stored base64-coded, which hides it from a plain search but is not encryption. `FLEETCTL_SECRET_STORE=file` or `=secret-service` forces one store (`src/linux-secrets.ts`).
+- herdr-core lives only as long as the process that started it, unless systemd keeps it. `fleetctl doctor` says which. Where systemd does not keep it, herdr-core ends at the last logout; to keep agents running on their own, run `sudo loginctl enable-linger <user>`.
+- The Linux x64 and arm64 binaries are built by `bun run release`. They are not published by `release:publish` yet.
 
 ## 14. On a Mac
 
@@ -576,6 +631,9 @@ A spacedock that both machines hold is marked "also on This fleet".
 - The release build is `dist/fleetctl-macos-arm64`.
 - herdr-core's socket path must stay under 104 bytes. Tests that start their own core keep its state folder under `/tmp` for this reason.
 - `fleetctl watch stop` sends a signal, and the watcher shuts down cleanly.
+- Secret values are kept in FleetCommand's own keychain file, `~/Library/Application Support/FleetCommand/secrets.keychain-db`, readable only by the owner. Values from the login keychain move across on first read, or all at once with `fleetctl secret migrate` (`src/mac-secrets.ts`).
+- The Berth sandbox uses `/usr/bin/sandbox-exec`; see [The Berth sandbox](#the-berth-sandbox).
+- The macOS release binary is ad hoc signed, with no Apple Developer ID and no notarization (decision D24). A binary downloaded in a browser is stopped by Gatekeeper. Open it with Open Anyway in System Settings, or remove its quarantine mark with `xattr -d com.apple.quarantine <file>`. The one-line installer `scripts/install.sh` fetches with `gh release download`, which sets no quarantine mark.
 
 ## 15. On Windows (PC)
 
@@ -612,6 +670,7 @@ Secret values are kept in Windows Credential Manager. One value can be at most 2
 
 ### Processes on the PC
 
+- With the Berth sandbox on, every Commander runs as the local account `FleetCommander` (see [The Berth sandbox](#the-berth-sandbox)). The one-line installers `scripts/install.ps1` and `scripts/install.cmd` are at the root of the Pages site.
 - Programs start from argument lists, never a shell string. Helper windows start hidden, so no console window flashes up.
 - `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` first, because a running program cannot be overwritten. If that `.old` file is still in use, the old copy gets a dated name (`.old-<time>`).
 - Only `fleetctl upgrade` changes the user `PATH`, and only when the installed folder is missing from it.
@@ -684,6 +743,7 @@ flowchart TD
 - acceptance: [The plan store](#8-the-plan-store)
 - Admiral: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - agent ls: [Terminals and labels](#terminals-and-labels)
+- Berth sandbox: [The Berth sandbox](#the-berth-sandbox)
 - berth: [Berths](#9-berths)
 - Board tab: [Where the screens get their data](#where-the-screens-get-their-data)
 - Codex on Windows: [Codex on the PC](#codex-on-the-pc)
@@ -693,6 +753,7 @@ flowchart TD
 - Captain: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - chain of command: [The chain of command (D18)](#12-the-chain-of-command-d18)
 - charter (`ops.toml`): [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
+- `[verify] guarded`: [Berths](#9-berths)
 - Commander: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
 - commission: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
 - dispatch: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
@@ -704,27 +765,45 @@ flowchart TD
 - `--fleet`: [Two machines over ssh](#13-two-machines-over-ssh)
 - FleetView mod: [herdr-app and the FleetView mod](#3-herdr-app-and-the-fleetview-mod)
 - `FLEET_HOME`: [The fleet home](#5-the-fleet-home)
+- `FLEETCTL_SECRET_STORE`: [Linux machines](#linux-machines)
 - fleetctl: [fleetctl](#4-fleetctl)
+- `fleetctl dev`: [fleetctl](#4-fleetctl)
+- `fleetctl sandbox`: [The Berth sandbox](#the-berth-sandbox)
+- `fleetctl sector add`: [Two machines over ssh](#13-two-machines-over-ssh)
+- `FleetCommander`: [The Berth sandbox](#the-berth-sandbox)
+- Gatekeeper: [On a Mac](#14-on-a-mac)
+- guarded files: [Berths](#9-berths)
 - herdr-app: [herdr-app and the FleetView mod](#3-herdr-app-and-the-fleetview-mod)
 - herdr-core (`hc`): [herdr-core](#2-herdr-core)
 - install ui: [Installing the mod](#installing-the-mod)
+- installers: [fleetctl](#4-fleetctl)
 - JSON-RPC: [How fleetctl talks to herdr-core](#how-fleetctl-talks-to-herdr-core)
+- `linux/` folder: [The fleet home](#5-the-fleet-home)
+- Linux machines: [Linux machines](#linux-machines)
 - labels: [Terminals and labels](#terminals-and-labels)
 - ledger: [The event ledger](#7-the-event-ledger)
+- `loginctl enable-linger`: [Linux machines](#linux-machines)
 - Mac paths: [On a Mac](#14-on-a-mac)
 - merge guard: [Berths](#9-berths)
 - merge policy: [Berths](#9-berths)
 - never lose work: [Berths](#9-berths), [The watcher](#11-the-watcher)
+- `notify-send`: [The watcher](#11-the-watcher)
 - mirror: [The fleet home](#5-the-fleet-home)
 - owner_orders: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
+- `/proc`: [Linux machines](#linux-machines)
 - Orchestrator: [The chain of command (D18)](#12-the-chain-of-command-d18)
+- `paired_sectors`: [Sectors](#sectors)
 - PC paths: [On Windows (PC)](#15-on-windows-pc)
 - `.local` name: [Reaching the Mac from the PC](#reaching-the-mac-from-the-pc)
 - provider routes: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
 - plan store: [The plan store](#8-the-plan-store)
+- release:publish: [fleetctl](#4-fleetctl)
 - report: [The event ledger](#7-the-event-ledger)
 - safefs: [Where the screens get their data](#where-the-screens-get-their-data)
+- `sandbox-exec`: [The Berth sandbox](#the-berth-sandbox)
 - sector: [Two machines over ssh](#13-two-machines-over-ssh)
+- Sectors: [Sectors](#sectors)
+- Secret Service: [Linux machines](#linux-machines)
 - Ship Class: [Dispatch: how a Commander starts](#10-dispatch-how-a-commander-starts)
 - spacedock: [A spacedock's `.fleet/` folder](#6-a-spacedocks-fleet-folder)
 - spacedocks.json: [The fleet home](#5-the-fleet-home)
