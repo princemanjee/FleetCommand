@@ -13,6 +13,7 @@
     "release": "bun scripts/release.ts",
     "release:verify": "bun scripts/verify-binary.ts",
     "release:publish": "bun scripts/publish-release.ts",
+    "version:plan": "bun scripts/version-from-plan.ts",
     "upgrade": "bun scripts/upgrade.ts",
     "smoke:linux": "bun scripts/linux-smoke-run.ts",
     "linux:containers": "bun scripts/linux-containers.ts",
