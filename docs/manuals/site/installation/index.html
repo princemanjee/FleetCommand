@@ -423,7 +423,7 @@ New-Item -ItemType Directory -Force &quot;$env:LOCALAPPDATA\Programs\fleetctl&qu
 <li>Uses <code>winget</code> to install Git (<code>Git.Git</code>), GitHub CLI (<code>GitHub.cli</code>), Node.js (<code>OpenJS.NodeJS</code>), and Bun (<code>Oven-sh.Bun</code>), skipping anything already installed and refreshing <code>Path</code>.</li>
 <li>Clones or updates FleetCommand into <code>$HOME\Code\FleetCommand</code>, runs <code>bun install</code>, runs <code>bun run upgrade</code>, and prints <code>fleetctl --version</code>.</li>
 <li>Installs missing agent programs: Claude Code (<code>https://claude.ai/install.ps1</code>), OpenAI Codex (<code>@openai/codex</code>), OpenCode (<code>opencode-ai</code>), and Antigravity (<code>https://antigravity.google/cli/install.ps1</code>).</li>
-<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically (skipped with a notice if PowerShell is not elevated).</li>
+<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically, and opens port 22 in the firewall when no rule allows it (skipped with a notice if PowerShell is not elevated). It tries <code>Add-WindowsCapability</code> first, then <code>dism.exe</code>, then <code>winget install --id Microsoft.OpenSSH.Preview</code>. If all three fail, it prints the error and the command to run by hand, lists the step as <code>FAILED</code> in the closing <strong>Summary</strong>, and finishes every other step.</li>
 <li>Prints a closing sign-in checklist without signing in or storing any keys.</li>
 </ul>
 </li>
@@ -566,12 +566,15 @@ fleetctl install ui
 <h4 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h4>
 <ol>
 <li>
-<p>Open <strong>PowerShell as Administrator</strong> and install, enable, and start the Windows OpenSSH Server (<code>sshd</code>):</p>
-<pre><code class="language-powershell">$cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*'
-if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name }
+<p>Open <strong>PowerShell as Administrator</strong> and install, enable, and start the Windows OpenSSH Server (<code>sshd</code>). The one-line installer does this for you when it runs elevated; by hand, use Windows PowerShell (not PowerShell 7, where the DISM commands can fail with <code>Class not registered</code>):</p>
+<pre><code class="language-powershell">dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0
 Set-Service sshd -StartupType Automatic
 Start-Service sshd
+if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+  New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+}
 </code></pre>
+<p>If <code>dism.exe</code> fails with <code>0x800f0954</code> or <code>0x800f0950</code>, Windows cannot download Features on Demand (see <a href="#troubleshooting">Troubleshooting</a>). Install the OpenSSH release from winget instead: <code>winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements</code>, then run the last three commands above.</p>
 </li>
 <li>
 <p>Add your other machine's SSH public key:</p>
@@ -993,6 +996,8 @@ Remove-Item -Recurse -Force `
 <tr><td><code>fleetctl upgrade: ... is a stray clone</code></td><td>You ran <code>bun run upgrade</code> in a duplicate clone rather than the registered Spacedock</td><td>Run <code>bun run upgrade</code> from the registered path printed in the error, or run <code>fleetctl consolidate --apply</code></td></tr>
 <tr><td><code>version differs: not commanded</code> in <code>fleetctl fleet ls</code></td><td>Mac and Windows run different <code>fleetctl</code> release versions</td><td>Run <code>git pull &amp;&amp; bun run upgrade</code> on the older machine, then re-run <code>fleetctl fleet ls</code></td></tr>
 <tr><td>Starfleet insignia or <strong>FleetCommand</strong> app name did not appear</td><td>Herdr was open during <code>install ui</code> or <code>upgrade</code>, so the swap waited</td><td>Quit Herdr completely and reopen it (or run <code>fleetctl icon apply</code> after closing Herdr). Set <code>FLEETCTL_NO_ICON=1</code> to disable icon swaps</td></tr>
+<tr><td>The Windows installer's <strong>Summary</strong> says <code>FAILED: SSH server (OpenSSH Server)</code></td><td>Every route to OpenSSH Server failed: Features on Demand blocked or unreachable (<code>0x800f0954</code>, <code>0x800f0950</code>: WSUS or group policy, the Windows Update service off, a metered connection), and winget missing or failing. The rest of the install finished</td><td>Read the error above the summary; it names each route and why it failed. Turn on the Windows Update service, leave the metered connection, or ask whoever runs group policy to allow Features on Demand from Windows Update. Then run <code>dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0</code> in an elevated Windows PowerShell, or run the installer again</td></tr>
+<tr><td><code>sshd: OpenSSH Server is installed but sshd would not start</code></td><td>The service exists but Windows refused to start it</td><td>Run <code>Set-Service sshd -StartupType Automatic; Start-Service sshd</code> in an elevated PowerShell and read its error; <code>Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20</code> shows why</td></tr>
 <tr><td>Windows SSH rejects key login for an admin user</td><td>Windows OpenSSH reads admin keys from <code>ProgramData</code>, not <code>%USERPROFILE%\.ssh</code></td><td>Place the Mac's public key in <code>C:\ProgramData\ssh\administrators_authorized_keys</code> and restart <code>sshd</code></td></tr>
 <tr><td>REA lines warn about Node version or missing tools in <code>fleetctl doctor --rea</code></td><td>Node is missing or not <code>22.19+</code>, <code>24.11+</code>, or <code>26+</code>, or a free tool is absent</td><td>Upgrade Node (e.g. <code>brew upgrade node</code> on Mac or <code>winget upgrade OpenJS.NodeJS</code> on Windows) and re-run <code>fleetctl upgrade</code>. REA warnings do not fail <code>fleetctl doctor</code></td></tr>
 </tbody>
