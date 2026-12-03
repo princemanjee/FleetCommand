@@ -342,6 +342,34 @@ describe("fleetctl install ui", () => {
     expect(existsSync(join(home, "keys.json"))).toBe(false);
   });
 
+  it("B40: a check herdr-app cannot run without a desktop (a PC over ssh) is not checked, not failed", () => {
+    // What herdr-app said on the ROG laptop when fleetctl sector add ran the installer over ssh.
+    const home = tempDir("home-");
+    const r = runUi(home, {
+      check: () => ({
+        code: 1,
+        lines: [
+          "cannot open windows while headless",
+          `check failed: ${join(home, "mods", "fleet-view")}`,
+        ],
+      }),
+    });
+    expect(r.code).toBe(0);
+    expect(r.err.join(" ")).not.toContain("mod check failed");
+    expect(r.out.join("\n")).toContain(
+      "mod fleet-view: not checked: herdr-app cannot run its check without a desktop",
+    );
+  });
+
+  it("a real check failure that is not about the desktop still fails", () => {
+    const home = tempDir("home-");
+    const r = runUi(home, {
+      check: () => ({ code: 1, lines: ["check failed: bad manifest"] }),
+    });
+    expect(r.code).toBe(1);
+    expect(r.err.join(" ")).toContain("mod check failed: fleet-view");
+  });
+
   it("no herdr-app program is a blocker", () => {
     const home = tempDir("home-");
     const out: string[] = [];

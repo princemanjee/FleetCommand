@@ -665,6 +665,19 @@ export function findHerdrApp(opts: {
   return undefined;
 }
 
+/** B40: on a PC reached over ssh (fleetctl sector add) there is no desktop, and `herdr-app check`
+ *  stops with "cannot open windows while headless". That says nothing about the mod: it was not
+ *  checked, not failed. */
+export function noDesktopCheck(r: {
+  code: number | null;
+  lines: string[];
+}): boolean {
+  return (
+    r.code !== 0 &&
+    r.lines.some((l) => /cannot open windows while headless/i.test(l))
+  );
+}
+
 /** Run `herdr-app check` on one mod folder: an argument list, never a shell line. */
 export function checkMod(
   program: string,
@@ -945,7 +958,14 @@ export function runInstallCommand(
       const result = opts.check
         ? opts.check(program, entry.to)
         : checkMod(program, entry.to, { platform: p.platform });
-      entry.check = { code: result.code ?? -1, lines: result.lines };
+      entry.check = noDesktopCheck(result)
+        ? {
+            code: 0,
+            lines: [
+              `mod ${displayNameOf(entry)}: not checked: herdr-app cannot run its check without a desktop (an ssh session). Run fleetctl install ui at that machine's desktop to check it.`,
+            ],
+          }
+        : { code: result.code ?? -1, lines: result.lines };
     }
   }
   const failed = entries.find(
