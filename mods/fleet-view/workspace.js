@@ -129,17 +129,25 @@ export class Workspace {
   reload(cx) {
     return cx.spawn(async (cx) => {
       const v = view();
+      // Bug B17: a load that finishes after the view moved to another page (a slow spacedock opened, then at
+      // once a fast one) is dropped, or it put its page in place of the one on screen while render, already
+      // wanting the new page, started no new load and the page stayed on its skeleton.
+      let key = this.key(v);
+      const gone = () => this.key(view()) !== key;
       this.machines = await loadMachines();
       this.projects = await listAllProjects();
       if (v.kind === "project") {
         const p = await loadProject(v.slug);
+        if (gone()) return;
         // A spacedock named by its plain name (a "go:project:<name>" command, a link) is loaded under its full
         // key ("local:<name>"); the view takes that key, or the page waited for ever on a name that never matched.
         const named = canonicalProjectView(v, p);
-        if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); }
+        if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); key = this.key(named); }
+        const events = await loadEvents(v.slug);
+        if (gone()) return;
         if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; }
         this.project = p;
-        this.events = await loadEvents(v.slug);
+        this.events = events;
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project") { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
@@ -150,7 +158,8 @@ export class Workspace {
       if (v.kind === "assimilations") { await loadAssimilations(); if (v.id) await loadAssimilation(v.id); }
       if (v.kind === "decisions") await loadGrilling().catch(() => {});
       if (v.kind === "bugs") await loadBugs();
-      this.loadedKey = this.key(v);
+      if (gone()) return;
+      this.loadedKey = key;
       cx.notify();
     });
   }
