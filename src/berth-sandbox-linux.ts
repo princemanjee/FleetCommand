@@ -1,4 +1,4 @@
-// The Berth sandbox on Linux (task P2.SS1.SH1.T49; decision D27, ADR 0002 decision 3; design in
+// The Berth sandbox on Linux (task P2.SS1.SH1.T49; decision D28, ADR 0002 decision 3; design in
 // .scratch/install-and-linux/10-g6-linux-berth-sandbox-report.md). Landlock, not bubblewrap:
 // it needs no privileges, no user namespaces and no package. The harness starts through a
 // launcher built into fleetctl, `fleetctl sandbox exec --write <dir>... --file <f>... -- <argv>`:

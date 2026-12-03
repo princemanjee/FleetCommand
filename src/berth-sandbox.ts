@@ -8,7 +8,7 @@
 // account whose file rights an administrator sets once (`fleetctl sandbox setup --apply`;
 // src/berth-sandbox-windows.ts). Until that is done the setting cannot be turned on there,
 // and a dispatch with it on is refused rather than started without a boundary.
-// Linux (task P2.SS1.SH1.T49, decision D27) uses Landlock: the harness starts through
+// Linux (task P2.SS1.SH1.T49, decision D28) uses Landlock: the harness starts through
 // `fleetctl sandbox exec`, which restricts itself and then runs the harness
 // (src/berth-sandbox-linux.ts). Where the kernel has no Landlock (ABI 2 or later) the setting
 // cannot be turned on and a dispatch with it on is refused.
@@ -320,7 +320,7 @@ export function sandboxedArgv(
  * for every command, and a sandbox cannot be started inside another on macOS, so inside
  * the Berth sandbox Codex's own is turned off: the Berth's boundary takes its place. On Linux
  * Codex's own sandbox is bubblewrap, which needs the unprivileged user namespaces the tested
- * distributions and containers block (D27), so it is turned off there too.
+ * distributions and containers block (D28), so it is turned off there too.
  */
 export function sandboxedClassArgs(className: string): string[] {
   return className === "codex" ? ["--sandbox", "danger-full-access"] : [];
