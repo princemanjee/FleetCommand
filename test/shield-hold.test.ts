@@ -759,6 +759,23 @@ describe("hold and resume against a scripted core", () => {
   });
 });
 
+/**
+ * Waits until no request has reached the fake service for `quietMs`, or `limitMs` has passed.
+ * A Commander that keeps calling never goes quiet, so the check after it still fails.
+ */
+async function untilQuiet(
+  svc: FakeService,
+  quietMs: number,
+  limitMs: number,
+): Promise<void> {
+  const end = Date.now() + limitMs;
+  while (Date.now() < end) {
+    const last = svc.requests.at(-1)?.at ?? 0;
+    if (Date.now() - last >= quietMs) return;
+    await sleep(100);
+  }
+}
+
 const hc = findHc();
 
 describe.skipIf(hc === undefined)(
@@ -896,8 +913,9 @@ describe.skipIf(hc === undefined)(
         ]);
 
         // Wait until the 0.01 daily limit is hit, the Ship is held and both Commanders are idle.
-        const deadline = Date.now() + 60_000;
-        while (Date.now() < deadline) {
+        const deadline = Date.now() + 90_000;
+        let heldAndIdle = false;
+        while (!heldAndIdle && Date.now() < deadline) {
           const cur = readBridgeLog(repo, "s1");
           if (cur?.hold?.reason === "budget") {
             const t1 = await client.call("terminal.get", {
@@ -906,11 +924,12 @@ describe.skipIf(hc === undefined)(
             const t2 = await client.call("terminal.get", {
               terminal: c2.address,
             });
-            if (t1.status?.state === "idle" && t2.status?.state === "idle")
-              break;
+            heldAndIdle =
+              t1.status?.state === "idle" && t2.status?.state === "idle";
           }
-          await sleep(100);
+          if (!heldAndIdle) await sleep(100);
         }
+        expect(heldAndIdle).toBe(true);
 
         // 1. `fleetctl ship ls --json` shows the Ship held for budget with limit and reset time.
         const ls = await cli(["ship", "ls", "--json", "--repo", repo]);
@@ -939,8 +958,10 @@ describe.skipIf(hc === undefined)(
         });
 
         // 2. Commanders make NO further requests while the Ship is held.
-        // Give any in-flight HTTP call a brief moment to settle, then verify zero new requests.
-        await sleep(300);
+        // A request a Commander sent just before its interrupt can land late on a slow or loaded
+        // machine (G12, P2.SS1.SH1.T44), so wait for one quiet second instead of a fixed pause,
+        // then verify zero new requests.
+        await untilQuiet(svc, 1000, 30_000);
         const countWhileHeld = svc.requests.length;
         expect(countWhileHeld).toBeGreaterThanOrEqual(2);
         await sleep(1500);

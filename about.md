@@ -7,7 +7,7 @@ description: What FleetCommand is, what it does, where it runs and which version
 
 FleetCommand runs a fleet of coding agents across your own machines and maps the work to a Starfleet command hierarchy. You command as **Fleet Admiral**. You talk to one supervisor, the **First Mate**; it plans the work, starts agents, answers their questions and brings finished work back to you. Each agent works in its own isolated copy of your repository, on its own branch, and nothing reaches `main` until it is checked and accepted.
 
-This site describes FleetCommand **0.1.0**.
+This site describes FleetCommand **0.7.3**.
 
 ## What it does
 
