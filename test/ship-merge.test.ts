@@ -409,8 +409,18 @@ describe("ship merge of changelog lines", () => {
       `${JSON.stringify({ title: "t", project: "p", labels: { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" }, items: [] })}\n`,
     );
     await addItem(repo, { level: "epic", id: "P1", title: "Planet" });
-    await addItem(repo, { level: "feature", id: "SS1", parent: "P1", title: "S" });
-    await addItem(repo, { level: "sprint", id: "s1", parent: "SS1", title: "Ship" });
+    await addItem(repo, {
+      level: "feature",
+      id: "SS1",
+      parent: "P1",
+      title: "S",
+    });
+    await addItem(repo, {
+      level: "sprint",
+      id: "s1",
+      parent: "SS1",
+      title: "Ship",
+    });
     for (const t of ["t1", "t2"])
       await addItem(repo, { level: "task", id: t, parent: "s1", title: t });
     await launchShip(repo, "s1");
