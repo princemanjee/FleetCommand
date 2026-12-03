@@ -30,9 +30,12 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
 import {
   afterDocsAnswer,
+  DOCS_SOURCE,
   type DocsPublisher,
+  publishTip,
   syncDocsDecision,
 } from "./docs-publish.ts";
+import { runPublishJob } from "./docs-publish-run.ts";
 import { fileDecision } from "./memory-filing.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -314,6 +317,8 @@ export interface AnsweredHold {
   option: string;
   words: string;
   at: string;
+  /** The docs update decision: how the publish its answer started went (task P2.SS1.SH1.T42). */
+  publish?: NonNullable<Hold["publish"]>;
 }
 
 export interface SpacedockAnswered {
@@ -340,6 +345,7 @@ export function answeredHolds(
       option: a.option,
       words: a.words,
       at: a.at,
+      ...(i.hold.publish === undefined ? {} : { publish: i.hold.publish }),
     });
   }
   return out.sort((x, y) => y.at.localeCompare(x.at));
@@ -532,6 +538,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
+  "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -684,11 +691,47 @@ function fail(o: HoldCommandOptions, name: string, e: unknown): number {
   throw e;
 }
 
+/**
+ * `fleetctl hold publish-docs <id> [--commit <sha>]` (task P2.SS1.SH1.T42): the publish the answer
+ * "Publish the docs update" starts in the background, and the way to try again by hand. It builds where
+ * Docker answers and keeps "running", then "published" or "failed" with the reason, on the decision.
+ */
+async function publishDocsCommand(
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  const name = "fleetctl hold publish-docs";
+  try {
+    const f = parseFlags(args, ["root", "commit"], []);
+    if (f.positional.length !== 1)
+      throw new PlanError("publish-docs needs one argument");
+    const id = f.positional[0] as string;
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    const plan = readPlan(root, po);
+    const item = plan === undefined ? undefined : findItem(plan, id);
+    if (item?.hold?.source?.startsWith(DOCS_SOURCE) !== true)
+      throw new PlanError(`${id} is not a docs update decision`);
+    const commit = one(f, "commit") ?? publishTip(root);
+    if (commit === undefined)
+      throw new PlanError("the default branch could not be read");
+    const r = await runPublishJob(root, id, commit, {
+      ...po,
+      note: (l) => o.out(`[publish] ${l}`),
+    });
+    (r.ok ? o.out : o.err)(r.status.line);
+    return r.ok ? 0 : 1;
+  } catch (e) {
+    return fail(o, name, e);
+  }
+}
+
 export async function runHoldCommand(
   args: string[],
   o: HoldCommandOptions,
 ): Promise<number> {
   const sub = args[0];
+  if (sub === "publish-docs") return publishDocsCommand(args.slice(1), o);
   const verb =
     sub === "answer" || sub === "defer" || sub === "list" || sub === "suggest"
       ? sub
