@@ -30,8 +30,8 @@ import {
   parseSpecies,
   pickSector,
   setGrillingRounds,
-  specPath,
   speciesName,
+  specPath,
   syncGrillingHolds,
   updateRecord,
   writeSpec,
@@ -284,13 +284,17 @@ test("a failed report stamped in the same millisecond as the retry belongs to th
     actor: `cmd-${two?.task}`,
     data: { state: "failed", line: "failed again" },
   });
+  // Set the attempt's start on each side of the report, so the test never rests on the clock.
+  const startAt = (since: string) =>
+    updateRecord(repo, id, (r) => {
+      const s = r.species.find((x) => x.name === "notes-2");
+      if (s === undefined) throw new Error("no notes-2");
+      s.since = since;
+    });
+  await startAt(new Date(Date.parse(record.ts) - 1).toISOString());
   const failedNow = (await run(["show", id, "--json"])).json();
   expect(failedNow.paused.map((p: any) => p.reason)).toEqual(["failed again"]);
-  await updateRecord(repo, id, (r) => {
-    const s = r.species.find((x) => x.name === "notes-2");
-    if (s === undefined) throw new Error("no notes-2");
-    s.since = record.ts;
-  });
+  await startAt(record.ts);
   const s = (await run(["show", id, "--json"])).json();
   expect(s.paused).toEqual([]);
   expect(s.species.map((x: any) => x.scan.state)).toEqual([
