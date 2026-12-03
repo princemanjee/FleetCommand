@@ -293,6 +293,36 @@ describe("the landing queue", () => {
     ]);
   });
 
+  test("B41: a machine the sectors: step could not run on is said in the step and the warnings", async () => {
+    const { repo: dir } = await repo(
+      '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\nafter = ["sectors: echo up"]\n',
+      ["T1"],
+    );
+    const s = stubs({
+      onSectors: async () => [
+        { sector: "macos", code: 0, output: "" },
+        {
+          sector: "rog",
+          code: 0,
+          output: "fleetctl sector here exited 1: not found",
+          skipped: true,
+        },
+      ],
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    const detail = events(dir, LAND_STEP_EVENT).find(
+      (e) => e.data?.step === "after:0",
+    )?.data?.detail;
+    expect(detail).toBe(
+      "sectors: echo up: here: exit 0, macos: exit 0, rog: not run (fleetctl sector here exited 1: not found)",
+    );
+    expect(readLandQueue(dir)[0]?.warnings).toEqual([
+      "sectors: echo up: not run on rog: fleetctl sector here exited 1: not found",
+    ]);
+  });
+
   test("one landing at a time: a second run in this process, or a live holder, finds it busy", async () => {
     const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", [
       "T1",
