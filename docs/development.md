@@ -123,6 +123,10 @@ FleetCommand never rebuilds or publishes the manuals site on its own, and never 
 
 The check is `bun test test/docs-publish-decision.test.ts`: three tasks merge (two change manuals, one does not) into one decision, nothing is built or published, answering it starts the stand-in publish once, and a later change opens a fresh decision with only the unpublished change.
 
+## Changelog merges (task P2.SS1.SH1.T61)
+
+`.gitattributes` sets `CHANGELOG.md merge=union`, so git merges the changelog with the union driver: when two branches each add a line under `## Unreleased`, both lines are kept and nothing conflicts. Without it, nearly every landing conflicted only in `CHANGELOG.md`. The merge command and the land queue both merge through `git merge-tree --write-tree` (`src/ship-merge.ts`), which reads `.gitattributes` from the checkout where fleetctl runs, so the rule must be on the default branch (`main`). It then applies to every branch merged there, including branches cut before the rule landed. The check is the changelog test in the merge tests: run `bun test -t changelog`.
+
 ## Release binaries
 
 `bun run release` builds one single-file executable per supported system into `dist/` (ignored by git), using `bun build --compile`:
