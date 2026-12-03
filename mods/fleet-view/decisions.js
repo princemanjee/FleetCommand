@@ -183,6 +183,8 @@ export function bearingsToRaw(bearings) {
         note: "",
         why: "",
         answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at },
+        // The docs update decision: how the publish its answer started went (task P2.SS1.SH1.T42).
+        publish: a.publish ?? null,
         // The task it was asked about, so that task's row is covered by it and not offered again (task
         // P8.SS1.SH1.T70: a Review row or a not yet refreshed blocked row was decided again and again).
         links: [originOf(a)].filter(Boolean),
@@ -190,6 +192,16 @@ export function bearingsToRaw(bearings) {
     }
   }
   return [...byKey.values()].filter((g) => g.items.length > 0);
+}
+
+// What an answered docs update decision says about its publish (task P2.SS1.SH1.T42): on 3 Dec "Publish" was
+// recorded and nothing was published, and the page never said so. Null when there is no publish to tell of.
+export function publishNote(p) {
+  if (!p || typeof p !== "object" || !p.line) return null;
+  const when = String(p.at ?? "").slice(0, 16).replace("T", " ");
+  if (p.state === "running") return { tone: "info", icon: "clock", text: `${p.line} (since ${when})` };
+  if (p.state === "published") return { tone: "ok", icon: "check-circle", text: `${p.line} (${when})` };
+  return { tone: "bad", icon: "alert", text: `${p.line} (${when})` };
 }
 
 // ------------------------------------------------------------ state & data (from fleetctl only)
@@ -638,9 +650,11 @@ export function decisionsView(ws, t, cx, openForm) {
   const chips = h_flex().id("mp-dec-chips").flex_wrap().gap(T.sp.xxs).items_center()
     .child(chip("mp-dec-c-all", "All spacedocks", total, !G.filter, null, null))
     .children(groups.map((g) => chip(`mp-dec-c-${safe(g.key)}`, g.project, g.waiting, G.filter === g.key, g.level ? ALERT[g.level][1] : null, g.key)));
+  const TONE = { info: INFO, ok: OK, bad: BAD };
   const row = (g, d) => {
     const a = d.answer;
     const said = a ? ([a.choice, a.text].filter(Boolean).join(" · ") || a.words || "") : null;
+    const pub = a ? publishNote(d.publish) : null;
     const open = (_e, cx) => {
       openForm("decision", { decision: rowDecision(g, d) });
       cx.stop_propagation();
@@ -671,7 +685,9 @@ export function decisionsView(ws, t, cx, openForm) {
             .text_size(T.text.sm).text_color(t.accent).cursor_pointer().whitespace_normal().hover((s) => s.text_color(t.foreground))
             .tooltip("Open the task").on_click(openTask(it)).child(`#${it.x.id} ${it.x.title}`))))))
         .when(Boolean(a), (el) => el.child(h_flex().gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(OK)
-          .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`Decided ${String(a.at).slice(0, 10)}: ${said}`)))))
+          .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`Decided ${String(a.at).slice(0, 10)}: ${said}`))))
+        .when(Boolean(pub), (el) => el.child(h_flex().id(`mp-dec-pub-${rid}`).gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(TONE[pub.tone])
+          .child(div().flex_none().pt(T.sp.xxs).child(iconEl(pub.icon, TONE[pub.tone], T.icon.row))).child(div().min_w(0).whitespace_normal().child(pub.text)))))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
   };
   const planRow = (g, it, review = false) => {
