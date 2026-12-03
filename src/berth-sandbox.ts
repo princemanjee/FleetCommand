@@ -8,7 +8,11 @@
 // account whose file rights an administrator sets once (`fleetctl sandbox setup --apply`;
 // src/berth-sandbox-windows.ts). Until that is done the setting cannot be turned on there,
 // and a dispatch with it on is refused rather than started without a boundary.
-// Standard library only.
+// Linux (task P2.SS1.SH1.T49, decision D28) uses Landlock: the harness starts through
+// `fleetctl sandbox exec`, which restricts itself and then runs the harness
+// (src/berth-sandbox-linux.ts). Where the kernel has no Landlock (ABI 2 or later) the setting
+// cannot be turned on and a dispatch with it on is refused.
+// Standard library only (and Bun FFI on Linux).
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -34,8 +38,15 @@ import {
   windowsReadiness,
   windowsSandboxedArgv,
 } from "./berth-sandbox-windows.ts";
+import {
+  execArgs,
+  type LinuxReadiness,
+  linuxReadiness,
+  runSandboxExec,
+} from "./berth-sandbox-linux.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import type { Platform } from "./paths.ts";
+import { selfCommand } from "./self-command.ts";
 
 export type SandboxSetting = "on" | "off";
 
@@ -48,18 +59,33 @@ export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** The label a sandboxed Commander's terminal carries. */
 export const SANDBOX_LABEL = "fleet.sandbox";
 
+/** Stand-ins for each system's readiness check (tests); default the real checks. */
+export interface SandboxReadiness {
+  /** Windows: whether the Commander account is set up. */
+  windowsReady?: WindowsReadiness;
+  /** Linux: whether the kernel has Landlock ABI 2 or later. */
+  linuxReady?: LinuxReadiness;
+}
+
 /**
  * Why a system has no Berth sandbox now; null where it has one. On Windows it has one once
- * the Commander account is set up (`ready`, default: the account and its key exist).
+ * the Commander account is set up; on Linux where the kernel has Landlock (ABI 2 or later).
+ * A WindowsReadiness may be passed in place of the options, as before.
  */
 export function sandboxUnavailable(
   platform: Platform,
-  ready?: WindowsReadiness,
+  ready?: WindowsReadiness | SandboxReadiness,
 ): string | null {
+  const r: SandboxReadiness =
+    typeof ready === "function" ? { windowsReady: ready } : (ready ?? {});
   if (platform === "darwin") return null;
   if (platform === "win32") {
-    const why = (ready ?? (() => windowsReadiness()))();
+    const why = (r.windowsReady ?? (() => windowsReadiness()))();
     return why === null ? null : `Windows has no Berth sandbox yet: ${why}`;
+  }
+  if (platform === "linux") {
+    const why = (r.linuxReady ?? (() => linuxReadiness()))();
+    return why === null ? null : `Linux has no Berth sandbox here: ${why}`;
   }
   return `${platform} has no Berth sandbox`;
 }
@@ -76,11 +102,10 @@ export class SandboxError extends Error {}
 /** Save the setting. Turning it on where there is no sandbox is refused. */
 export function writeSandboxSetting(
   value: SandboxSetting,
-  o: FleetHomeOptions & { windowsReady?: WindowsReadiness } = {},
+  o: FleetHomeOptions & SandboxReadiness = {},
 ): SandboxSetting {
   const platform = o.platform ?? (process.platform as Platform);
-  const why =
-    value === "on" ? sandboxUnavailable(platform, o.windowsReady) : null;
+  const why = value === "on" ? sandboxUnavailable(platform, o) : null;
   if (value === "on" && why !== null) throw new SandboxError(why);
   const { homeDir, settings } = ensureFleetHome(o);
   writeFleetSettings(homeDir, { ...settings, berth_sandbox: value });
@@ -91,7 +116,10 @@ export function writeSandboxSetting(
 export interface BerthBoundary {
   /** Folders written anywhere inside. */
   folders: string[];
-  /** Single files (and their lock and backup files beside them). */
+  /**
+   * Single files. On macOS their lock and backup files beside them too; on Linux (Landlock
+   * cannot match name prefixes) only the file itself, written in place.
+   */
   files: string[];
   /**
    * Windows: how to start as the Commander account. The folders above are not used there;
@@ -163,6 +191,20 @@ function defaultRealpath(path: string): string {
 
 const slash = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
 
+/** macOS's temp folders (/tmp and TMPDIR live under these). */
+const MAC_TEMP = ["/private/tmp", "/private/var/folders"];
+
+/** Linux's temp folders and the session's runtime folder; a missing one is skipped at launch. */
+function linuxTemp(): string[] {
+  const run = process.env.XDG_RUNTIME_DIR;
+  return [
+    "/tmp",
+    "/var/tmp",
+    "/dev/shm",
+    ...(run === undefined || run === "" ? [] : [run]),
+  ];
+}
+
 /**
  * Where a Commander in `berth` may write: the Berth; the repository's git folder (a Berth's
  * `gitdir:` points into it, so committing needs it); `.fleet/ledger` (the ledger and inbox,
@@ -179,19 +221,18 @@ export function berthBoundary(input: BoundaryInput): BerthBoundary {
   };
   const common = (input.gitCommonDir ?? defaultGitCommonDir)(input.berth);
   const state = CLASS_STATE[input.className] ?? { folders: [], files: [] };
+  const platform = input.platform ?? (process.platform as Platform);
   const folders = [
     input.berth,
     common ?? `${slash(input.repo)}/.git`,
     `${slash(input.repo)}/.fleet/ledger`,
-    "/private/tmp",
-    "/private/var/folders",
+    ...(platform === "linux" ? linuxTemp() : MAC_TEMP),
     tmpdir(),
     ...(input.temp ?? []),
     ...SHARED_STATE.map((s) => `${home}/${s}`),
     ...state.folders.map((s) => `${home}/${s}`),
   ].flatMap(both);
   const files = state.files.map((s) => `${home}/${s}`).flatMap(both);
-  const platform = input.platform ?? (process.platform as Platform);
   return {
     folders: [...new Set(folders)],
     files: [...new Set(files)],
@@ -251,7 +292,7 @@ export function sandboxedArgv(
   b: BerthBoundary,
   platform: Platform,
   launch?: { cwd: string; env: Record<string, string> },
-  deps: WindowsLaunchDeps = {},
+  deps: WindowsLaunchDeps & { self?: () => string[] } = {},
 ): string[] {
   if (platform === "win32") {
     if (b.windows === undefined || launch === undefined)
@@ -260,6 +301,15 @@ export function sandboxedArgv(
       );
     return windowsSandboxedArgv(argv, b.windows, launch, deps);
   }
+  // Linux: the launcher built into this fleetctl restricts itself and then runs the program.
+  // It refuses (and starts nothing) where the kernel has no Landlock, so no check here.
+  if (platform === "linux")
+    return [
+      ...(deps.self ?? selfCommand)(),
+      "sandbox",
+      "exec",
+      ...execArgs(b.folders, b.files, argv),
+    ];
   const why = sandboxUnavailable(platform);
   if (why !== null) throw new SandboxError(why);
   return [SANDBOX_EXEC, "-p", macProfile(b), ...argv];
@@ -268,17 +318,19 @@ export function sandboxedArgv(
 /**
  * Launch arguments a class needs inside the boundary. Codex starts its own Seatbelt sandbox
  * for every command, and a sandbox cannot be started inside another on macOS, so inside
- * the Berth sandbox Codex's own is turned off: the Berth's boundary takes its place.
+ * the Berth sandbox Codex's own is turned off: the Berth's boundary takes its place. On Linux
+ * Codex's own sandbox is bubblewrap, which needs the unprivileged user namespaces the tested
+ * distributions and containers block (D28), so it is turned off there too.
  */
 export function sandboxedClassArgs(className: string): string[] {
   return className === "codex" ? ["--sandbox", "danger-full-access"] : [];
 }
 
-export interface SandboxCommandOptions extends FleetHomeOptions {
+export interface SandboxCommandOptions
+  extends FleetHomeOptions,
+    SandboxReadiness {
   out: (line: string) => void;
   err: (line: string) => void;
-  /** Windows: whether the Commander account is ready; default the real check. */
-  windowsReady?: WindowsReadiness;
   /** `fleetctl sandbox setup`: stand-ins for the administrator check and the script run. */
   setup?: SetupDeps;
 }
@@ -307,7 +359,7 @@ export function runSandboxSetup(
   }
   if (platform !== "win32") {
     o.err(
-      "fleetctl sandbox setup: the Commander account is for Windows; on macOS the Berth sandbox needs no setup",
+      "fleetctl sandbox setup: the Commander account is for Windows; on macOS and Linux the Berth sandbox needs no setup",
     );
     return 1;
   }
@@ -352,12 +404,25 @@ export function runSandboxSetup(
   return 0;
 }
 
+/** What draws the boundary on each system, for `fleetctl sandbox`'s message. */
+const BOUNDARY_BY: Partial<Record<Platform, string>> = {
+  darwin: "macOS sandbox-exec",
+  linux: "Linux Landlock",
+  win32: `Windows ${COMMANDER_ACCOUNT} account`,
+};
+
 /** `fleetctl sandbox [on|off] [--json]`: show or set the Berth sandbox. */
 export function runSandboxCommand(
   args: string[],
   o: SandboxCommandOptions,
 ): number {
   if (args[0] === "setup") return runSandboxSetup(args.slice(1), o);
+  // The Linux launcher; only sandboxedArgv starts it, so it is not in the usage line.
+  if (args[0] === "exec")
+    return runSandboxExec(args.slice(1), {
+      err: o.err,
+      ...(o.platform === undefined ? {} : { platform: o.platform }),
+    });
   const json = args.includes("--json");
   const rest = args.filter((a) => a !== "--json");
   const platform = o.platform ?? (process.platform as Platform);
@@ -381,7 +446,7 @@ export function runSandboxCommand(
     }
     throw e;
   }
-  const why = sandboxUnavailable(platform, o.windowsReady);
+  const why = sandboxUnavailable(platform, o);
   if (json) {
     o.out(
       JSON.stringify({
@@ -394,7 +459,7 @@ export function runSandboxCommand(
   }
   o.out(
     value === "on"
-      ? "Berth sandbox: on. A Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders."
+      ? `Berth sandbox: on (${BOUNDARY_BY[platform] ?? "no boundary on this system"}). A Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders.`
       : "Berth sandbox: off. Commanders start as before, with no operating-system boundary.",
   );
   if (why !== null) o.out(why);
