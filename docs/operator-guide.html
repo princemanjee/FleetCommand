@@ -216,6 +216,22 @@
 
 <p>To run directly from a source checkout without compiling, substitute <code class="language-plaintext highlighter-rouge">bun run fleetctl</code> wherever this guide writes <code class="language-plaintext highlighter-rouge">fleetctl</code>.</p>
 
+<p><strong>Option C — One-line installer (the whole suite):</strong></p>
+
+<ul>
+  <li>On a Mac, in Terminal: <code class="language-plaintext highlighter-rouge">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</code>.</li>
+  <li>On a PC, in PowerShell: <code class="language-plaintext highlighter-rouge">irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex</code>. Where security software blocks that, use <code class="language-plaintext highlighter-rouge">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code> in Command Prompt.</li>
+</ul>
+
+<p>The installer installs Herdr, <code class="language-plaintext highlighter-rouge">fleetctl</code>, FleetView and the agent programs, and ends with a checklist of what to sign in to. It never signs in for you and never stores a key. Pass <code class="language-plaintext highlighter-rouge">--download</code> (or <code class="language-plaintext highlighter-rouge">-Download</code> on a PC) to install the published release without Bun, or <code class="language-plaintext highlighter-rouge">--clone</code> (<code class="language-plaintext highlighter-rouge">-Clone</code>) to build from a clone. Pass <code class="language-plaintext highlighter-rouge">--dry-run</code> (or <code class="language-plaintext highlighter-rouge">-DryRun</code>) to print every step and change nothing. Run it again to repair the machine or bring it up to date. The Mac installer needs Apple silicon for <code class="language-plaintext highlighter-rouge">--download</code>.</p>
+
+<p><strong>Gatekeeper on a Mac (download with a browser).</strong> The release <code class="language-plaintext highlighter-rouge">fleetctl</code> is ad hoc signed, not notarized (decision D24). The installer downloads it with <code class="language-plaintext highlighter-rouge">gh</code> or <code class="language-plaintext highlighter-rouge">curl</code> from a terminal, which macOS does not mark, so it runs without a prompt. A <code class="language-plaintext highlighter-rouge">fleetctl</code> you download in a browser is marked, and macOS stops its first run. Either open <strong>System Settings &gt; Privacy &amp; Security</strong>, click <strong>Open Anyway</strong> next to <code class="language-plaintext highlighter-rouge">fleetctl</code> and confirm, or remove the mark in Terminal before you run it:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>xattr <span class="nt">-d</span> com.apple.quarantine ~/.local/bin/fleetctl
+</code></pre></div></div>
+
+<p><strong>Linux.</strong> <code class="language-plaintext highlighter-rouge">fleetctl</code> runs on Linux (it is smoke-tested with <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code>). Linux has the one-line installer (<code class="language-plaintext highlighter-rouge">install.sh</code>, above) and no download yet, so it clones and builds with Bun (Option B). <code class="language-plaintext highlighter-rouge">fleetctl sector add</code> refuses a Linux machine for now.</p>
+
 <h3 id="verify-fleetctl-on-path">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code> on <code class="language-plaintext highlighter-rouge">PATH</code></h3>
 
 <p>Confirm <code class="language-plaintext highlighter-rouge">fleetctl</code> resolves to FleetCommand and that no unrelated <code class="language-plaintext highlighter-rouge">fleetctl</code> precedes it on <code class="language-plaintext highlighter-rouge">PATH</code>:</p>
@@ -231,6 +247,17 @@
 fleetctl <span class="nt">--version</span>
 </code></pre></div>    </div>
   </li>
+</ul>
+
+<h3 id="check-the-machine-with-fleetctl-doctor">Check the machine with <code class="language-plaintext highlighter-rouge">fleetctl doctor</code></h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl doctor</code> prints the machine’s essentials first, from any folder: herdr-core (and, on Linux, whether it outlives the login that started it), herdr-app, the installed <code class="language-plaintext highlighter-rouge">fleetctl</code> and its version, git, each Ship Class program on <code class="language-plaintext highlighter-rouge">PATH</code>, the watcher and where secret values are kept. Inside a Spacedock it then checks the repository. Its exit code is 1 only when FleetCommand cannot run: a missing herdr-core or herdr-app, a git too old to use, or no Ship Class program at all. A missing optional Ship Class program is reported as information and does not fail the run.</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl doctor --rea</code> adds the REA (Reverse Engineer Anything) lines. They also appear by themselves when the plan holds an Assimilation, and <code class="language-plaintext highlighter-rouge">--json</code> always includes them. REA never changes the exit code.</li>
+  <li>On a Linux machine where herdr-core does not outlive the login, doctor names <code class="language-plaintext highlighter-rouge">loginctl enable-linger</code> as the fix.</li>
+  <li>On a release install, doctor tells you to run the download script to upgrade, not <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, which needs a source checkout.</li>
+  <li>It warns when the repository’s GitHub Pages source is not the <code class="language-plaintext highlighter-rouge">gh-pages</code> branch.</li>
 </ul>
 
 <h3 id="where-fleetcommand-stores-its-state-fleet-home">Where FleetCommand stores its state (Fleet Home)</h3>
@@ -321,6 +348,10 @@ bun run upgrade
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl hp <span class="nb">install</span>
 </code></pre></div></div>
+
+<h3 id="publish-a-release-owner">Publish a release (owner)</h3>
+
+<p><code class="language-plaintext highlighter-rouge">bun run release:publish --dry-run</code> prints every command without running any. <code class="language-plaintext highlighter-rouge">bun run release:publish</code> runs them from your own machine: it checks, builds, and packs the macOS (Apple silicon) and Windows (x64) archives, each with the FleetView layouts, mods, themes and assets. It writes <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> and the release notes (this version’s entry in <code class="language-plaintext highlighter-rouge">CHANGELOG.md</code>), tags the version and creates the pre-release. It refuses a tag that is already on origin, or a <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. If a later step fails, it deletes the local tag it made. Linux builds are not published (decision D22).</p>
 
 <hr />
 
@@ -560,6 +591,40 @@ fleetctl <span class="nb">pr </span>merge <span class="nt">--ship</span> &lt;spr
 
 <p>Teardown saves the Commander’s report to <code class="language-plaintext highlighter-rouge">.fleet/reports/&lt;task&gt;.json</code>, files it to Memory Alpha if configured, closes the terminal, removes the worktree berth, and keeps the <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch. It refuses if there are uncommitted changes, unmerged commits, or no <code class="language-plaintext highlighter-rouge">done</code> report; pass <code class="language-plaintext highlighter-rouge">--force</code> only when explicitly discarding work.</p>
 
+<h3 id="the-berth-sandbox-optional-off-by-default">The Berth sandbox (optional, off by default)</h3>
+
+<p>The Berth sandbox is a fleet setting that puts an operating-system boundary around each Commander. It is off by default, and with it off a Commander runs as it did before: nothing stops a write outside its Berth (ADR 0002, decision D25).</p>
+
+<ul>
+  <li>Turn it on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> or <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, or with the sandbox card on FleetView’s Settings page. The setting is <code class="language-plaintext highlighter-rouge">berth_sandbox</code> in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code>.</li>
+  <li>On, a Commander can write only inside its Berth, the repository’s git folder, the ledger and inbox, the temp folders and its harness’s own folders.</li>
+  <li>On a Mac, FleetCommand wraps each launch in macOS <code class="language-plaintext highlighter-rouge">sandbox-exec</code>. Nothing needs setting up.</li>
+  <li>On a PC, the Commander runs under a separate low-rights account, <code class="language-plaintext highlighter-rouge">FleetCommander</code> (decision D26). An administrator sets it up once:
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">fleetctl</span><span class="w"> </span><span class="nx">sandbox</span><span class="w"> </span><span class="nx">setup</span><span class="w">            </span><span class="c"># prints what it would run and changes nothing</span><span class="w">
+</span><span class="n">fleetctl</span><span class="w"> </span><span class="nx">sandbox</span><span class="w"> </span><span class="nx">setup</span><span class="w"> </span><span class="nt">--apply</span><span class="w">    </span><span class="c"># run as an administrator</span><span class="w">
+</span></code></pre></div>    </div>
+    <p>Until it is set up, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused, and a dispatch with the setting on is refused. Each harness must be signed in again under that account.</p>
+  </li>
+</ul>
+
+<h3 id="the-decisions-page-and-the-docs-update-decision">The Decisions page and the docs update decision</h3>
+
+<p>The Decisions page lists what waits on you, by repository. Its behaviour:</p>
+
+<ul>
+  <li>An answer shows as decided at once. Its dialog closes only when the repository no longer lists the decision as open. If the decision is still open, the dialog says why.</li>
+  <li>A decision of another fleet, in a shared group, is recorded on that fleet, not on this one.</li>
+  <li>Open decisions recorded in the repository’s <code class="language-plaintext highlighter-rouge">.scratch/</code> and <code class="language-plaintext highlighter-rouge">docs/adr/</code> files are held automatically, so they appear with the others. <code class="language-plaintext highlighter-rouge">fleetctl bearings</code> lists them.</li>
+</ul>
+
+<p>When merged work changes the manuals’ sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. When you choose to publish:</p>
+
+<ul>
+  <li><code class="language-plaintext highlighter-rouge">bun run pages:publish</code> runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.</li>
+  <li>If the build machine cannot push to <code class="language-plaintext highlighter-rouge">gh-pages</code>, the machine where you answered brings the staged commit back over ssh and pushes it.</li>
+  <li>The decision then shows whether the site was published, or why not, and where it pushed.</li>
+</ul>
+
 <h3 id="secrets-without-command-line-exposure">Secrets without command-line exposure</h3>
 
 <p>Secrets live in the OS secret store (Windows Credential Manager; on a Mac, FleetCommand’s own keychain file <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code>, which works from FleetView and over SSH; on Linux, the Secret Service where one answers, otherwise the owner-only file <code class="language-plaintext highlighter-rouge">~/.local/share/FleetCommand/secret-values.json</code>, and <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> says which). On a Mac that saved secrets with an older build, run <code class="language-plaintext highlighter-rouge">fleetctl secret migrate</code> once in Terminal at the Mac. The fleet home stores metadata only:</p>
@@ -622,7 +687,14 @@ fleetctl sector import
 fleetctl sector <span class="nb">ls</span>
 </code></pre></div></div>
 
-<p>(Or add a machine directly with <code class="language-plaintext highlighter-rouge">hc machine add</code>, or install FleetCommand on a new Mac or PC and join it in one step with <code class="language-plaintext highlighter-rouge">fleetctl sector add &lt;user&gt;@&lt;host&gt;</code>; a Linux machine is refused as not ready yet.)</p>
+<p>(Or add a machine directly with <code class="language-plaintext highlighter-rouge">hc machine add</code>.)</p>
+
+<p>To add a new Mac or PC in one step, run this from a machine already in the fleet:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sector add &lt;user@host&gt; <span class="o">[</span><span class="nt">--name</span> &lt;name&gt;]
+</code></pre></div></div>
+
+<p>It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr’s machine add. An unreachable host is refused with the fix to make. A Linux machine is refused as not ready yet, and nothing is installed. Running the command again repairs a join that stopped part way.</p>
 
 <h3 id="step-2-list-reachable-fleets">Step 2: List reachable fleets</h3>
 
@@ -888,7 +960,7 @@ fleetctl memory flush
       <td>1</td>
       <td>Verify <code class="language-plaintext highlighter-rouge">fleetctl</code></td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl --version</code></td>
-      <td>Prints the version and its build (e.g. <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-24)</code>), exit <code class="language-plaintext highlighter-rouge">0</code></td>
+      <td>Prints the version and its build (e.g. <code class="language-plaintext highlighter-rouge">0.7.3 (abc1234 2026-12-03)</code>), exit <code class="language-plaintext highlighter-rouge">0</code></td>
     </tr>
     <tr>
       <td>2</td>
@@ -993,7 +1065,7 @@ fleetctl memory flush
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

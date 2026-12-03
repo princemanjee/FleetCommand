@@ -164,7 +164,7 @@
 
     <p class="deck">You command as <strong>Fleet Admiral</strong>. You talk to one supervisor, the <strong>First Mate</strong>, and it plans the work, starts agents, answers their questions and brings finished work back to you. <strong>Admirals</strong> hold <strong>Planets</strong> (epics), <strong>Captains</strong> hold <strong>Ships</strong> (sprints), <strong>Commanders</strong> work <strong>Tasks</strong> and <strong>Fighters</strong> take <strong>Targets</strong> (work items), each in its own isolated copy of your repository, on a Mac and a PC, inside the project folders you already have.</p>
 
-    <p>This site describes FleetCommand <strong>0.1.0</strong>, for <strong>macOS and Windows</strong>. New here? Start with the <a href="docs/manuals/quick-start/README.md">Quick Start</a>, or read <a href="about.md">what FleetCommand is</a>.</p>
+    <p>This site describes FleetCommand <strong>0.7.3</strong>, for <strong>macOS and Windows</strong>. New here? Start with the <a href="docs/manuals/quick-start/README.md">Quick Start</a>, or read <a href="about.md">what FleetCommand is</a>.</p>
 
     <p class="docs-cta"><a class="docs-cta-link" href="docs/">Open the Docs Library</a> every manual, guide, decision and record, at <code>/docs/</code>.</p>
 
@@ -489,6 +489,16 @@
         <td>Topology, Machines</td>
       </tr>
       <tr>
+        <td>Add a Mac or PC to the fleet</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl sector add &lt;user@host&gt;</code></td>
+        <td> </td>
+      </tr>
+      <tr>
+        <td>Limit Commanders to their Berths</td>
+        <td><code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code>, <code class="language-plaintext highlighter-rouge">off</code> (off by default)</td>
+        <td>Settings</td>
+      </tr>
+      <tr>
         <td>Recover after a restart</td>
         <td><code class="language-plaintext highlighter-rouge">fleetctl recover</code>, <code class="language-plaintext highlighter-rouge">fleetctl doctor --fix</code></td>
         <td> </td>
@@ -496,7 +506,7 @@
     </tbody>
   </table>
 
-  <p>Install in one line. On a Mac, in Terminal: <code class="language-plaintext highlighter-rouge">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</code>. On a PC, in PowerShell: <code class="language-plaintext highlighter-rouge">irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex</code> (or, where security software blocks that, <code class="language-plaintext highlighter-rouge">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code> in Command Prompt). Each installs Herdr, <code class="language-plaintext highlighter-rouge">fleetctl</code>, FleetView and the agent programs, and ends with a checklist of what to sign in to. The <a href="docs/manuals/installation/README.md">Installation Guide</a> gives every step for both, and the <a href="docs/operator-guide.md">Operator Guide</a> is the full command reference.</p>
+  <p>Install in one line. On a Mac, in Terminal: <code class="language-plaintext highlighter-rouge">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</code>. On a PC, in PowerShell: <code class="language-plaintext highlighter-rouge">irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex</code> (or, where security software blocks that, <code class="language-plaintext highlighter-rouge">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd</code> in Command Prompt). Each installs Herdr, <code class="language-plaintext highlighter-rouge">fleetctl</code>, FleetView and the agent programs, and ends with a checklist of what to sign in to. On Linux the same one-line installer runs (it clones and builds, since no Linux download is published yet). The <a href="docs/manuals/installation/README.md">Installation Guide</a> gives every step for both, and the <a href="docs/operator-guide.md">Operator Guide</a> is the full command reference.</p>
 
 </section>
 
@@ -593,7 +603,7 @@ The blueprint this page grew from, as it was before the build.</li>
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

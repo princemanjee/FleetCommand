@@ -266,7 +266,7 @@
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h3>
 <ul>
-<li>Open <strong>Ship's Log</strong> (<code>Ctrl+K</code> → <code>Ship's Log</code> or <code>herdr-app do fleet-view.shipslog</code>) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets.</li>
+<li>Open <strong>Ship's Log</strong> (<code>Ctrl+K</code> → <code>Ship's Log</code> or <code>herdr-app do fleet-view.shipslog</code>) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets. Its <strong>Fleet</strong> and <strong>Spacedock</strong> pickers narrow the log. In a terminal, <code>fleetctl shipslog --all</code> reads every spacedock in one call.</li>
 <li>Open <strong>Fleet topology</strong> (<code>Ctrl+K</code> → <code>Fleet topology</code> or <code>herdr-app do fleet-view.topology</code>) to verify which First Mates and Commanders are active on macOS and connected machines.</li>
 </ul>
 <p><img src="../../instructions/img/mac-shipslog.png" alt="Ship's Log showing chain of command and live orders in FleetView on macOS" /></p>
@@ -368,6 +368,11 @@ fleetctl hold answer &lt;hold-id&gt; --option 1 --words &quot;Use TOML to match 
 </li>
 <li><strong>Resuming work:</strong> Once answered, the First Mate sends the decision via <code>fleetctl inbox send</code>, ensures the open key is closed with <code>fleetctl report resolved</code>, and reopens the Task with <code>fleetctl task start</code>. Completing a Task with an open hold is refused automatically by the plan store.</li>
 </ol>
+<p>Two kinds of decision need no hold made by hand:</p>
+<ul>
+<li><strong>Recorded decisions.</strong> An open decision written in a spec or ticket under <code>.scratch/</code>, or in an ADR under <code>docs/adr/</code>, is held by <code>fleetctl bearings</code> on its first run, which is also what the Decisions screen reads. A decision already held by hand is not held twice. When the owner answers, the hold's Task writes the answer back into the record.</li>
+<li><strong>The docs update.</strong> When merged work changes the manuals, one decision asks <strong>&quot;The manuals changed: publish the docs update?&quot;</strong>, listing the changes since the last publish. Only the owner's answer publishes the manuals. The Decisions screen shows whether the publish is running, published or failed.</li>
+</ul>
 <h3 id="escalation-format"><a href="#escalation-format">Escalation Format</a></h3>
 <p>Every escalation or objection to the owner leads with facts in this exact order:</p>
 <ol>
@@ -425,7 +430,7 @@ orders = [
 <li><strong>Never touch another agent's Berth.</strong> Every Commander is isolated to its own copy.</li>
 <li><strong>Run the repo check before reporting done.</strong> For FleetCommand, run <code>bun run check</code> (lint, format check, typecheck, tests, and <code>fleetctl --version</code>) and run the Task's try-it steps before running <code>fleetctl report done</code>.</li>
 <li><strong>Discoveries stay out of scope.</strong> An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.</li>
-<li><strong>Never change the checking rules.</strong> Do not add, delete or change a guarded file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, and each present ecosystem's lint and test configs, such as <code>eslint.config.*</code>, <code>ruff.toml</code>, <code>.golangci.yml</code> or <code>clippy.toml</code>) or the <code>scripts</code> of a <code>package.json</code> or the tool sections of a <code>pyproject.toml</code> or <code>setup.cfg</code> unless the Task names that file. The merge guard refuses such a branch.</li>
+<li><strong>Never change the checking rules.</strong> Do not add, delete or change a guarded file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, and each present ecosystem's lint and test configs, such as <code>eslint.config.*</code>, <code>ruff.toml</code>, <code>.golangci.yml</code> or <code>clippy.toml</code>) or the <code>scripts</code> of a <code>package.json</code> or the tool sections of a <code>pyproject.toml</code> or <code>setup.cfg</code> unless the Task names that file. The charter's <code>[verify] guarded</code> list adds to these. The merge guard refuses such a branch.</li>
 </ul>
 <h3 id="secrets-and-public-history-cleanliness"><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></h3>
 <p>Because FleetCommand will become a public repository (decision D6), every commit must stay clean (<code>docs/what-not-to-commit.md</code>):</p>
@@ -532,7 +537,7 @@ orders = [
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.1.0 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.7.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>
