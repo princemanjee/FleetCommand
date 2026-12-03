@@ -224,9 +224,26 @@
 <pre><code class="language-cmd">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd
 </code></pre>
 
+<p>On Linux, in a terminal, run the Mac’s line:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>curl <span class="nt">-fsSL</span> https://cv.princerehman.com/FleetCommand/install.sh | sh
+</code></pre></div></div>
+
+<p>It works on Ubuntu and Debian (<code class="language-plaintext highlighter-rouge">apt-get</code>), Fedora and Rocky Linux (<code class="language-plaintext highlighter-rouge">dnf</code>), and Arch (<code class="language-plaintext highlighter-rouge">pacman</code>). The steps are the Mac’s, with three differences:</p>
+
+<ul>
+  <li>It starts with <strong>Git and base tools</strong>: it installs git, tar, unzip and bash when they are missing, with <code class="language-plaintext highlighter-rouge">sudo</code> and the system’s package manager (run it as root on a machine without <code class="language-plaintext highlighter-rouge">sudo</code>). Herdr’s installers need tar, so this step comes first.</li>
+  <li>Before the Herdr app, it installs the desktop libraries the app needs (<code class="language-plaintext highlighter-rouge">libxcb</code>, <code class="language-plaintext highlighter-rouge">fontconfig</code>, <code class="language-plaintext highlighter-rouge">libxkbcommon</code>, EGL, Vulkan, Wayland and a font), skipped when they are all installed. The app itself needs a desktop (X11 or Xwayland) to open.</li>
+  <li>No Linux release is published, so <code class="language-plaintext highlighter-rouge">fleetctl</code> and FleetView are always cloned into <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/FleetCommand</code> and built with Bun; <code class="language-plaintext highlighter-rouge">--download</code> stops and says so.</li>
+</ul>
+
+<p>Its checklist also names how to let other machines reach this one (start the SSH server) and, on a systemd machine, <code class="language-plaintext highlighter-rouge">sudo loginctl enable-linger &lt;user&gt;</code> so herdr-core keeps agents running after you log out. Afterwards <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> checks the install.</p>
+
 <p>The installer installs Herdr’s app and core through Herdr’s own installers, Git and Bun when they are missing, <code class="language-plaintext highlighter-rouge">fleetctl</code> and the FleetView UI, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It downloads the newest published release when there is one, and otherwise clones the repository and builds it with Bun. Anything already installed is skipped, so running the line again is safe and is how you repair or update a machine. It never signs in for you and never stores a key: it ends with a checklist of what is left to sign in to.</p>
 
 <p>These are the same files as <code class="language-plaintext highlighter-rouge">scripts/install.sh</code>, <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> and <code class="language-plaintext highlighter-rouge">scripts/install.cmd</code> in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.</p>
+
+<p>The one-line installers are for a Mac and a PC. The Mac installer stops on Linux and says that Linux is not ready yet; nothing is changed.</p>
 
 <h2 id="overview-of-an-install">Overview of an Install</h2>
 
@@ -538,7 +555,7 @@ git clone &lt;fleetcommand-repo-url&gt; ~/Documents/GitHub/FleetCommand
 fleetctl <span class="nt">--version</span>
 </code></pre></div>    </div>
 
-    <p>You should see one version line such as <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-28)</code>.</p>
+    <p>You should see one version line such as <code class="language-plaintext highlighter-rouge">0.7.3 (abc1234 2026-12-03)</code>.</p>
   </li>
   <li>
     <p>Open <strong>Herdr</strong> (which starts <code class="language-plaintext highlighter-rouge">herdr-core</code> automatically) or start the core from Terminal, then confirm <code class="language-plaintext highlighter-rouge">fleetctl</code> can reach it:</p>
@@ -774,7 +791,7 @@ fleetctl <span class="nb">install </span>ui
 </span><span class="n">fleetctl</span><span class="w"> </span><span class="nt">--version</span><span class="w">
 </span></code></pre></div>    </div>
 
-    <p>You should see one path ending in <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> and a version line such as <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-28)</code>.</p>
+    <p>You should see one path ending in <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> and a version line such as <code class="language-plaintext highlighter-rouge">0.7.3 (abc1234 2026-12-03)</code>.</p>
   </li>
   <li>
     <p>Open <strong>Herdr</strong> (which starts <code class="language-plaintext highlighter-rouge">herdr-core</code> automatically) or start the core from PowerShell, then confirm <code class="language-plaintext highlighter-rouge">fleetctl</code> can reach it:</p>
@@ -932,7 +949,7 @@ fleetctl topology             <span class="c"># shows both fleets, First Mates, 
 
 <ul>
   <li><code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> lists the remote Sector with state <code class="language-plaintext highlighter-rouge">connected</code>.</li>
-  <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and the remote Sector as <code class="language-plaintext highlighter-rouge">reachable</code>. Both machines must run the same <code class="language-plaintext highlighter-rouge">fleetctl</code> release number (for example <code class="language-plaintext highlighter-rouge">0.1.0</code>); if one side is on a different release, <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> prints <code class="language-plaintext highlighter-rouge">(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and the remote Sector as <code class="language-plaintext highlighter-rouge">reachable</code>. Both machines must run the same <code class="language-plaintext highlighter-rouge">fleetctl</code> release number (for example <code class="language-plaintext highlighter-rouge">0.7.3</code>); if one side is on a different release, <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> prints <code class="language-plaintext highlighter-rouge">(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
 </ul>
 
 <p>Test a read-only command against the remote fleet:</p>
@@ -1463,6 +1480,16 @@ fleetctl secret remove &lt;secret-name&gt;
       <td>Answer <strong>Always Allow</strong>; to upgrade, run <code class="language-plaintext highlighter-rouge">zsh new-machine.sh --download</code> again; to stop the prompts for good, install from a clone</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> says <code class="language-plaintext highlighter-rouge">Windows has no Berth sandbox yet</code></td>
+      <td>The <code class="language-plaintext highlighter-rouge">FleetCommander</code> account is not set up on this PC</td>
+      <td>In PowerShell as administrator, run <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once, sign the agent programs in as <code class="language-plaintext highlighter-rouge">FleetCommander</code>, then run <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl sector add</code> says the machine <code class="language-plaintext highlighter-rouge">runs Linux; adding a Linux machine is not ready yet</code></td>
+      <td><code class="language-plaintext highlighter-rouge">sector add</code> does not join Linux machines yet</td>
+      <td>Nothing was installed. Add a Mac or a PC this way; Linux waits for its own work</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">core_not_running</code></td>
       <td><code class="language-plaintext highlighter-rouge">herdr-core</code> is not running (<code class="language-plaintext highlighter-rouge">fleetctl</code> never starts it automatically)</td>
       <td>Open <strong>Herdr</strong> (<code class="language-plaintext highlighter-rouge">herdr-app</code>) or run <code class="language-plaintext highlighter-rouge">hc server start</code>, then check <code class="language-plaintext highlighter-rouge">fleetctl hc status</code></td>
@@ -1527,6 +1554,22 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><code class="language-plaintext highlighter-rouge">failure_log</code> defaults to <code class="language-plaintext highlighter-rouge">W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>.</li>
 </ul>
 
+<h3 id="the-berth-sandbox">The Berth Sandbox</h3>
+
+<p>The Berth sandbox puts an operating-system boundary around each agent’s <strong>Berth</strong> (its own copy of the repository). It is off by default, so an agent starts as it always has. It is decision D25. Show or change it in Terminal or PowerShell:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sandbox          <span class="c"># shows on or off</span>
+fleetctl sandbox on
+fleetctl sandbox off
+</code></pre></div></div>
+
+<p>In FleetView, the <strong>Berth sandbox</strong> card in Settings does the same. The choice is saved in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code>.</p>
+
+<ul>
+  <li><strong>On a Mac</strong> the boundary needs no setup. <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> takes effect for the next dispatch.</li>
+  <li><strong>On Windows (PC)</strong> the boundary is a separate low-rights account named <code class="language-plaintext highlighter-rouge">FleetCommander</code> (decision D26). Until an administrator has set it up, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused, and a dispatch with the setting on is refused too; the setting stays off. Open PowerShell as administrator and run <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once. Without <code class="language-plaintext highlighter-rouge">--apply</code> the command only prints the script and changes nothing. Afterwards, sign each agent program in again as <code class="language-plaintext highlighter-rouge">FleetCommander</code>, then run <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code>.</li>
+</ul>
+
 <h2 id="next-steps">Next Steps</h2>
 
 <ul>
@@ -1543,6 +1586,7 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><strong>Agent harness</strong> (<code class="language-plaintext highlighter-rouge">claude</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">agy</code>, <code class="language-plaintext highlighter-rouge">opencode</code>) — <a href="#required-programs">Required Programs</a></li>
   <li><strong>Assimilation (REA)</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a>, <a href="#optional-programs">Optional Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> Checks and Fixes</a></li>
   <li><strong>Bugs view</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
+  <li><strong>Berth sandbox</strong> — <a href="#the-berth-sandbox">The Berth Sandbox</a></li>
   <li><strong>Berth</strong> (isolated git worktree) — <a href="#required-programs">Required Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> Checks and Fixes</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
   <li><strong>Bun</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#on-a-mac">On a Mac</a>, <a href="#on-windows-pc">On Windows (PC)</a>, <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>)</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">bun run release</code> / <code class="language-plaintext highlighter-rouge">bun run release:verify</code></strong> — <a href="#option-3-manual-install-from-source-mac">Option 3: Manual Install from Source (Mac)</a>, <a href="#option-3-manual-install-from-source-windows">Option 3: Manual Install from Source (Windows)</a></li>
@@ -1571,6 +1615,7 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl icon apply</code> / <code class="language-plaintext highlighter-rouge">fleetctl icon restore</code></strong> — <a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr’s Original Icon, Name, and Shortcuts</a>, <a href="#troubleshooting">Troubleshooting</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl install ui</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl secret list</code> / <code class="language-plaintext highlighter-rouge">fleetctl secret remove</code></strong> — <a href="#on-a-mac-4">On a Mac</a>, <a href="#on-windows-pc-4">On Windows (PC)</a>, <a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li>
+  <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sandbox</code></strong> — <a href="#the-berth-sandbox">The Berth Sandbox</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sector add</code></strong> — <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code class="language-plaintext highlighter-rouge">herdr-core</code></a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sector here</code> / <code class="language-plaintext highlighter-rouge">ls</code> / <code class="language-plaintext highlighter-rouge">import</code> / <code class="language-plaintext highlighter-rouge">rm</code></strong> — <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code class="language-plaintext highlighter-rouge">herdr-core</code></a>, <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a>, <a href="#removing-a-paired-machine">Removing a Paired Machine</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sync</code></strong> — <a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li>
@@ -1609,7 +1654,7 @@ fleetctl secret remove &lt;secret-name&gt;
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

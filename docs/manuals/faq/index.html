@@ -178,6 +178,8 @@
       <li><a href="#does-an-agent-ever-touch-my-main-checkout">Does an agent ever touch my main checkout?</a></li>
       <li><a href="#what-is-the-difference-between-teardown-and-recover">What is the difference between teardown and recover?</a></li>
       <li><a href="#why-will-dispatch-not-start-a-task-again">Why will dispatch not start a task again?</a></li>
+      <li><a href="#what-does-start-do-for-an-agent-with-no-task">What does Start do for an agent with no task?</a></li>
+      <li><a href="#what-is-the-berth-sandbox">What is the Berth sandbox?</a></li>
       <li><a href="#which-agent-programs-can-work-a-task">Which agent programs can work a task?</a></li>
       <li><a href="#why-can-codex-not-run-on-omlx">Why can Codex not run on oMLX?</a></li>
       <li><a href="#why-was-a-merge-refused">Why was a merge refused?</a></li>
@@ -204,6 +206,7 @@
       <li><a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a></li>
       <li><a href="#how-do-i-wait-until-something-changes-on-either-machine">How do I wait until something changes on either machine?</a></li>
       <li><a href="#how-do-i-bring-both-machines-main-into-line">How do I bring both machines’ main into line?</a></li>
+      <li><a href="#can-i-add-a-linux-machine">Can I add a Linux machine?</a></li>
     </ul>
   </li>
   <li><a href="#secrets">Secrets</a>
@@ -215,6 +218,7 @@
   <li><a href="#on-a-mac">On a Mac</a>
     <ul>
       <li><a href="#where-is-fleetctl-installed-on-a-mac">Where is fleetctl installed on a Mac?</a></li>
+      <li><a href="#why-does-macos-block-fleetctl">Why does macOS block fleetctl?</a></li>
       <li><a href="#where-is-the-fleet-home-on-a-mac">Where is the fleet home on a Mac?</a></li>
       <li><a href="#why-are-my-repositories-empty-in-fleetview-on-a-mac">Why are my repositories empty in FleetView on a Mac?</a></li>
       <li><a href="#how-do-i-let-the-pc-reach-my-mac">How do I let the PC reach my Mac?</a></li>
@@ -297,10 +301,10 @@
 
 <p>Run <code class="language-plaintext highlighter-rouge">fleetctl --version</code>. It prints the release, then the build’s commit and date:</p>
 
-<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>0.1.0 (3210c34 2026-11-28)
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>0.7.3 (3210c34 2026-12-03)
 </code></pre></div></div>
 
-<p>A run from a source checkout prints <code class="language-plaintext highlighter-rouge">0.1.0 (source checkout)</code>.</p>
+<p>A run from a source checkout prints <code class="language-plaintext highlighter-rouge">0.7.3 (source checkout)</code>.</p>
 
 <h3 id="where-does-fleetcommand-keep-its-files">Where does FleetCommand keep its files?</h3>
 
@@ -330,6 +334,8 @@ bun run upgrade
 </code></pre></div></div>
 
 <p>This builds the program, puts it in place of the installed <code class="language-plaintext highlighter-rouge">fleetctl</code>, and updates the FleetView screens. Herdr picks up the new screens without a restart. Run it again and it reports that everything is up to date.</p>
+
+<p>A release install has no clone and no <code class="language-plaintext highlighter-rouge">bun run upgrade</code>. Run the setup script again with the same option instead: <code class="language-plaintext highlighter-rouge">zsh new-machine.sh --download</code> on a Mac, or <code class="language-plaintext highlighter-rouge">powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download</code> on a PC. <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> names the command that fits your install.</p>
 
 <p>Upgrade <strong>both</strong> machines. A fleet only commands another fleet on the same release (see <a href="#why-is-the-other-machine-listed-as-incompatible">Why is the other machine listed as incompatible?</a>).</p>
 
@@ -429,6 +435,14 @@ bun run upgrade
 <h3 id="why-will-dispatch-not-start-a-task-again">Why will dispatch not start a task again?</h3>
 
 <p>A task’s terminal name stays taken after a restart, even when its program has stopped. Run <code class="language-plaintext highlighter-rouge">fleetctl teardown &lt;task&gt;</code> first (add <code class="language-plaintext highlighter-rouge">--force</code> if the agent never reported <code class="language-plaintext highlighter-rouge">done</code>), then <code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt;</code>. The new agent picks up the same branch where it stood.</p>
+
+<h3 id="what-does-start-do-for-an-agent-with-no-task">What does Start do for an agent with no task?</h3>
+
+<p>In FleetView, <strong>Start</strong> on an agent runs <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> on that agent’s task. An agent with no task first gets one in the repository’s standing <strong>Ad hoc</strong> Ship. The task is titled with the first line of your message and described by the whole message. Later Starts reuse it. A message for an agent that already has a task goes to that task’s inbox after the start.</p>
+
+<h3 id="what-is-the-berth-sandbox">What is the Berth sandbox?</h3>
+
+<p>It is an operating-system boundary around each agent’s Berth, the agent’s own copy of the repository. It is off by default. Turn it on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> or <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, or with the <strong>Berth sandbox</strong> card in FleetView’s Settings. A Mac needs no set-up. On Windows the sandbox runs agents as the low-rights <code class="language-plaintext highlighter-rouge">FleetCommander</code> account, so <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused until an administrator runs <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once. The <a href="../installation/README.md#the-berth-sandbox">Installation Guide</a> has the steps.</p>
 
 <h3 id="which-agent-programs-can-work-a-task">Which agent programs can work a task?</h3>
 
@@ -568,11 +582,15 @@ bun run upgrade
 
 <p>Run <code class="language-plaintext highlighter-rouge">fleetctl sync</code> from the repository, with <code class="language-plaintext highlighter-rouge">main</code> checked out and nothing uncommitted. It fetches the other machine’s <code class="language-plaintext highlighter-rouge">main</code> and origin’s, moves all three to whichever holds the other two, and upgrades both machines. If they have moved apart it stops before changing anything and names the pair.</p>
 
+<h3 id="can-i-add-a-linux-machine">Can I add a Linux machine?</h3>
+
+<p>Not yet. <code class="language-plaintext highlighter-rouge">fleetctl sector add</code> stops on a Linux machine and says it is not ready, and the Mac installer stops on Linux too. Some Linux parts already exist: the secret store (see <a href="#where-are-secrets-stored">Where are secrets stored?</a>), the <code class="language-plaintext highlighter-rouge">herdr-core lifetime</code> line in <code class="language-plaintext highlighter-rouge">fleetctl doctor</code>, and <code class="language-plaintext highlighter-rouge">notify-send</code> for watcher alerts. The <a href="../development/README.md">Development Guide</a> describes the Linux containers.</p>
+
 <h2 id="secrets">Secrets</h2>
 
 <h3 id="where-are-secrets-stored">Where are secrets stored?</h3>
 
-<p>In the system’s own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand’s own keychain file (<code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code>), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. The fleet home keeps only each secret’s name and who it is shared with, never the value.</p>
+<p>In the system’s own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand’s own keychain file (<code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code>), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. On Linux, the Secret Service (through libsecret) holds the values when one answers. Where none answers, FleetCommand keeps them in an owner-only file, <code class="language-plaintext highlighter-rouge">secret-values.json</code> under <code class="language-plaintext highlighter-rouge">~/.local/share/FleetCommand</code> (or under <code class="language-plaintext highlighter-rouge">$XDG_DATA_HOME</code>), and <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> says which store it uses. The fleet home keeps only each secret’s name and who it is shared with, never the value.</p>
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl secret <span class="nb">set </span>github-token -
 fleetctl secret list
@@ -617,6 +635,10 @@ fleetctl <span class="nt">--version</span>
 <h3 id="why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac">Why does Dollars wasted say there is no failure log on the Mac?</h3>
 
 <p>Only the PC has a default failure log. On the Mac, set the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code> in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code> to the log’s path.</p>
+
+<h3 id="why-does-macos-block-fleetctl">Why does macOS block fleetctl?</h3>
+
+<p>A browser marks a file it downloads, and the Mac release is ad hoc signed, not notarized (decision D24). macOS may then stop <code class="language-plaintext highlighter-rouge">fleetctl</code> the first time it runs. Click <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security, or remove the mark in Terminal. The <a href="../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Installation Guide</a> shows both.</p>
 
 <h2 id="on-windows-pc">On Windows (PC)</h2>
 
@@ -688,13 +710,17 @@ fleetctl <span class="nt">--version</span>
   <li><strong>alerts</strong> — <a href="#where-do-the-questions-for-me-show-up">Where do the questions for me show up?</a></li>
   <li><strong>Approve / Reject</strong> — <a href="#where-do-the-questions-for-me-show-up">Where do the questions for me show up?</a>, <a href="#why-do-some-messages-have-no-approve-button">Why do some messages have no Approve button?</a></li>
   <li><strong>berth (isolated copy)</strong> — <a href="#does-an-agent-ever-touch-my-main-checkout">Does an agent ever touch my main checkout?</a>, <a href="#what-do-the-starfleet-words-mean">What do the Starfleet words mean?</a></li>
+  <li><strong>Berth sandbox</strong> — <a href="#what-is-the-berth-sandbox">What is the Berth sandbox?</a></li>
   <li><strong>berth diff</strong> — <a href="#how-does-a-task-go-from-idea-to-merged">How does a task go from idea to merged?</a></li>
   <li><strong>bug</strong> — <a href="#how-do-i-report-a-bug">How do I report a bug?</a></li>
+  <li><strong>Gatekeeper</strong> — <a href="#why-does-macos-block-fleetctl">Why does macOS block fleetctl?</a></li>
+  <li><strong>Linux</strong> — <a href="#can-i-add-a-linux-machine">Can I add a Linux machine?</a>, <a href="#where-are-secrets-stored">Where are secrets stored?</a></li>
   <li><strong>GitHub Actions</strong> — <a href="#is-anything-built-or-tested-on-github">Is anything built or tested on GitHub?</a></li>
   <li><strong>chain of command</strong> — <a href="#what-do-the-starfleet-words-mean">What do the Starfleet words mean?</a></li>
   <li><strong>Codex sandbox (PC)</strong> — <a href="#why-does-codex-on-windows-run-without-its-sandbox">Why does Codex on Windows run without its sandbox?</a></li>
   <li><strong>class (agent program)</strong> — <a href="#which-agent-programs-can-work-a-task">Which agent programs can work a task?</a></li>
   <li><strong>decide and act</strong> — <a href="#why-does-the-first-mate-not-ask-me-before-each-choice">Why does the First Mate not ask me before each choice?</a></li>
+  <li><strong>Start (FleetView)</strong> — <a href="#what-does-start-do-for-an-agent-with-no-task">What does Start do for an agent with no task?</a></li>
   <li><strong>Decisions page</strong> — <a href="#where-do-the-questions-for-me-show-up">Where do the questions for me show up?</a></li>
   <li><strong>dispatch</strong> — <a href="#how-does-a-task-go-from-idea-to-merged">How does a task go from idea to merged?</a>, <a href="#why-will-dispatch-not-start-a-task-again">Why will dispatch not start a task again?</a></li>
   <li><strong>Dollars wasted</strong> — <a href="#what-is-the-dollars-wasted-tile">What is the Dollars wasted tile?</a>, <a href="#why-does-dollars-wasted-say-there-is-no-failure-log-on-the-mac">Why does Dollars wasted say there is no failure log on the Mac?</a></li>
@@ -742,7 +768,7 @@ fleetctl <span class="nt">--version</span>
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

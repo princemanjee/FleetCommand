@@ -208,6 +208,11 @@
       <td>A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003).</td>
     </tr>
     <tr>
+      <td>paired Sectors</td>
+      <td>paired Sectors</td>
+      <td>The Sectors the merge guard needs a pass from before a merge: the fleet setting <code class="language-plaintext highlighter-rouge">paired_sectors</code>, default <code class="language-plaintext highlighter-rouge">windows</code> and <code class="language-plaintext highlighter-rouge">macos</code>, set with <code class="language-plaintext highlighter-rouge">fleetctl sector pair</code> (ADR 0003).</td>
+    </tr>
+    <tr>
       <td>repo</td>
       <td>Spacedock</td>
       <td>A git repository commissioned for FleetCommand.</td>
@@ -263,6 +268,11 @@
       <td>An acceptance run for FleetCommand’s own development, available only from a source checkout (<code class="language-plaintext highlighter-rouge">fleetctl dev gate &lt;n&gt;</code>).</td>
     </tr>
     <tr>
+      <td>Berth sandbox</td>
+      <td>Berth sandbox</td>
+      <td>The fleet setting that limits a Commander’s writes to its own Berth and a few folders it needs. Off by default; turned on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox</code> (decision D25).</td>
+    </tr>
+    <tr>
       <td>assimilation</td>
       <td>Assimilation</td>
       <td>The whole flow of analysis, grilling, spec and tickets for one Desired outcome, held as a Planet in the target project’s plan: Ship 1 holds one Scan per Species, Ship 2 the grilling, spec and tickets, Ship 3 the build, which waits for the owner’s Build (<code class="language-plaintext highlighter-rouge">fleetctl assimilation</code>). With no Desired outcome it stops after the findings. On the Agent map’s REA area it is drawn as a Borg cube.</td>
@@ -300,7 +310,7 @@
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

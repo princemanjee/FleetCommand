@@ -150,7 +150,7 @@
   <main id="content" class="page ">
 <h1 id="decisions">Decisions</h1>
 
-<p>This file records the twenty-six decisions (D1 to D26) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral’s own words quoted exactly as recorded, typos included, where he wrote any. Lines marked “Plan’s reading” are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, <code class="language-plaintext highlighter-rouge">.scratch/review-fixes-d33728a/spec.md</code>; for D24, from the unsigned-macOS report, <code class="language-plaintext highlighter-rouge">.scratch/review-fixes-d33728a/13-unsigned-macos-report.md</code>; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10) and say how an answer was read or what it changed.</p>
+<p>This file records the twenty-seven decisions (D1 to D27) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral’s own words quoted exactly as recorded, typos included, where he wrote any. Lines marked “Plan’s reading” are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, <code class="language-plaintext highlighter-rouge">.scratch/review-fixes-d33728a/spec.md</code>; for D24, from the unsigned-macOS report, <code class="language-plaintext highlighter-rouge">.scratch/review-fixes-d33728a/13-unsigned-macos-report.md</code>; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor’s rule in task P9.SS2.SH3.T11) and say how an answer was read or what it changed.</p>
 
 <p>Where a decision was answered more than once, the newest answer is the one recorded here.</p>
 
@@ -402,12 +402,30 @@
   <li>Plan’s reading: This completes D25 on the PC. With the setting on, the PC starts every Commander as one low-rights local account, <code class="language-plaintext highlighter-rouge">FleetCommander</code>, which may write only to the Berths (<code class="language-plaintext highlighter-rouge">.fleet\spacedock</code>), each repository’s <code class="language-plaintext highlighter-rouge">.git</code> folder and the ledger (<code class="language-plaintext highlighter-rouge">.fleet\ledger</code>). An administrator sets the account up once with <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code>; without <code class="language-plaintext highlighter-rouge">--apply</code> the command only prints what it would run. Until it is set up, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused on Windows and a dispatch with the setting on is refused. The setting stays off by default. Each harness has to be signed in again under that account. Source: <code class="language-plaintext highlighter-rouge">src/berth-sandbox-windows.ts</code>; the record is decision 3 of <code class="language-plaintext highlighter-rouge">docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md</code>.</li>
 </ul>
 
+<h2 id="d27-the-version-number-comes-from-the-plan">D27. The version number comes from the plan</h2>
+
+<ul>
+  <li>Choice: MAJOR.MINOR.PATCH counted from the plan’s epics and features, starting at 0.7.3.</li>
+  <li>Answered: 2026-12-03.</li>
+  <li>The Fleet Admiral’s words: “shouldnt we update the versio number to match the updates cause both computers have said version 0.1.0 and they have no been the same version so that seeems out of sync too… lets recalculate the version number based on epics features and then update the docs and release as well to prepare for publishing docs and commit push and merge to github so everything is aligned and organized”.</li>
+  <li>Plan’s reading: MAJOR stays 0 until the Fleet Admiral calls a 1.0 release. MINOR is the number of finished phase epics (P1 to P7 on 3 Dec 2026); the standing epics, Bugs, Default epic and Owner decisions, never count, and P8 Delivery stays open while Linux is in progress. PATCH is the number of finished features in the phase epics still open (P8.SS1, P8.SS2 and P9.SS1 on 3 Dec 2026). A feature is finished when it is done or every one of its Tasks is. So the version is 0.7.3. The number changes only when an epic or a feature finishes; <code class="language-plaintext highlighter-rouge">fleetctl --version</code> keeps printing the commit and date, which tell two builds of one number apart. <code class="language-plaintext highlighter-rouge">bun run version:plan</code> counts it from the PC’s plan (<code class="language-plaintext highlighter-rouge">fleetctl plan export</code>), and <code class="language-plaintext highlighter-rouge">--write</code> sets <code class="language-plaintext highlighter-rouge">package.json</code> and the changelog. The release now carries the Linux archives as well as macOS and Windows, which D22 left out of 0.1.0. Mirror of PC task P9.SS2.SH3.T11, built as P2.SS1.SH1.T50.</li>
+</ul>
+
+<h2 id="d28-how-linux-enforces-the-berth-sandbox">D28. How Linux enforces the Berth sandbox</h2>
+
+<ul>
+  <li>Choice: Landlock, applied by a small launcher built into <code class="language-plaintext highlighter-rouge">fleetctl</code>; not bubblewrap.</li>
+  <li>Answered: 2026-12-03, by the supervisor under D25 (the G6 design, <code class="language-plaintext highlighter-rouge">.scratch/install-and-linux/10-g6-linux-berth-sandbox-report.md</code>, accepted that day).</li>
+  <li>The Fleet Admiral’s words: none. D25 already decided that the Berth sandbox is a setting, off by default; this only says how Linux enforces it.</li>
+  <li>Plan’s reading (from task P2.SS1.SH1.T49; not the Fleet Admiral’s words): Landlock was chosen because bubblewrap needs unprivileged user namespaces, which were blocked (<code class="language-plaintext highlighter-rouge">Operation not permitted</code>) on all six tested distributions (Ubuntu, Debian, Fedora, Rocky, Arch, Ubuntu x86_64, in the Mac’s Linux containers), and <code class="language-plaintext highlighter-rouge">bwrap</code> was installed on none of them. Landlock needs no privileges, no namespaces and no package. With the setting on, dispatch (and the watcher’s restart) starts <code class="language-plaintext highlighter-rouge">fleetctl sandbox exec --write &lt;folder&gt;... --file &lt;file&gt;... -- &lt;harness&gt;</code>: it restricts its own thread to writing inside the same boundary as on macOS (plus <code class="language-plaintext highlighter-rouge">/dev</code> and Linux’s temp folders), then <code class="language-plaintext highlighter-rouge">execvp</code>s the harness, which inherits the boundary and cannot lift it. Reads, the network and starting programs stay allowed. A rule folder that does not exist is skipped, and only the rights the kernel’s Landlock ABI knows are handled. It needs Landlock ABI 2 (kernel 5.19+), because ABI 1 refuses every rename across folders and git needs those; where Landlock is missing or older, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused and a dispatch with the setting on is refused, so nothing runs unbounded. The setting stays off by default. Codex’s own Linux sandbox is bubblewrap and fails the same way, so inside the Berth sandbox Codex gets <code class="language-plaintext highlighter-rouge">--sandbox danger-full-access</code>, as on macOS. Source: <code class="language-plaintext highlighter-rouge">src/berth-sandbox-linux.ts</code>; the record is decision 3 of <code class="language-plaintext highlighter-rouge">docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md</code>.</li>
+</ul>
+
   </main>
 </div>
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

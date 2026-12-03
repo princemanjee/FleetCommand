@@ -118,6 +118,11 @@
 <pre><code class="language-cmd">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd
 </code></pre>
 </li>
+<li>
+<p><strong>Linux</strong> (Ubuntu or Debian, Fedora or Rocky, Arch; a terminal): the Mac's line. It uses <code>sudo</code> and the system's package manager for git and the other base tools and for the Herdr app's desktop libraries, then clones FleetCommand and builds it with Bun (no Linux release is published).</p>
+<pre><code class="language-sh">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+</code></pre>
+</li>
 </ul>
 <p>The installer never signs in for you and never stores a key; work through the sign-in checklist it prints last. The sections below are the same installers run from a copy of the repository's <code>scripts/</code> folder, with the steps they take.</p>
 <section class="platform" data-platform="mac">
@@ -143,6 +148,7 @@
 </li>
 </ol>
 <p>On a Mac that already has the GitHub command line signed in, <code>sh install.sh</code> alone does the install; <code>sh install.sh --dry-run</code> prints every step and changes nothing.</p>
+<p>If you downloaded the release archive in a browser instead, macOS may stop <code>fleetctl</code> the first time it runs. See <a href="../installation/index.html#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Gatekeeper in the Installation Guide</a>.</p>
 <p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code>~/Library/Application Support/FleetCommand</code>.</p>
 </section>
 <section class="platform" data-platform="pc">
@@ -167,7 +173,7 @@
 <p>FleetCommand keeps its own files (its <strong>fleet home</strong>) in <code>%LOCALAPPDATA%\FleetCommand</code>.</p>
 </section>
 <h2 id="step-2-check-the-install"><a href="#step-2-check-the-install">Step 2: Check the install</a></h2>
-<p><code>bun run upgrade</code> builds <code>fleetctl</code>, puts it on your path and installs the FleetView screens into Herdr (<code>fleetctl install ui</code>). Check that the right <code>fleetctl</code> answers, then run <code>fleetctl doctor</code>. Its first lines check the machine, one line each: herdr-core found and running (on Linux, also whether it keeps running after you log out; it names <code>sudo loginctl enable-linger &lt;user&gt;</code> when it would not), herdr-app found, the installed <code>fleetctl</code> and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says <code>ok</code> or what is missing and how to fix it. It exits 1 when the core is missing or stopped, Herdr's app is missing, or no agent program is installed at all; one missing agent program is only information. It runs from any folder; before you commission a repository it says <code>not a Spacedock</code> and points at <code>fleetctl commission</code>.</p>
+<p>On a clone, <code>bun run upgrade</code> builds <code>fleetctl</code>, puts it on your path and installs the FleetView screens into Herdr (<code>fleetctl install ui</code>). On a release install the setup script already did this; to upgrade later, run the same setup script again with the same option. Check that the right <code>fleetctl</code> answers, then run <code>fleetctl doctor</code>. Its first lines check the machine, one line each: herdr-core found and running (on Linux, also whether it keeps running after you log out; it names <code>sudo loginctl enable-linger &lt;user&gt;</code> when it would not), herdr-app found, the installed <code>fleetctl</code> and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says <code>ok</code> or what is missing and how to fix it. It exits 1 when FleetCommand cannot run: the core is missing or stopped, Herdr's app is missing, git is missing or older than 2.20, or no agent program is installed at all. One missing agent program is only information. The REA lines appear only with <code>fleetctl doctor --rea</code>. It runs from any folder; before you commission a repository it says <code>not a Spacedock</code> and points at <code>fleetctl commission</code>.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-1"><a href="#on-a-mac-1">On a Mac</a></h3>
 <pre><code class="language-sh">which -a fleetctl
@@ -188,7 +194,7 @@ fleetctl doctor
 <pre><code class="language-powershell">$env:FLEET_HOME = &quot;$env:TEMP\fleet-try&quot;
 $env:HERDR_APP_HOME = &quot;$env:TEMP\herdr-try&quot;
 </code></pre>
-<p><code>fleetctl --version</code> prints a version, a commit and a date, for example <code>0.1.0 (abc1234 2026-11-24)</code>. <code>fleetctl hc status</code> prints the core's version. If it says <code>core_not_running</code>, open Herdr, or run <code>hc server start</code>.</p>
+<p><code>fleetctl --version</code> prints a version, a commit and a date, for example <code>0.7.3 (abc1234 2026-12-03)</code>. <code>fleetctl hc status</code> prints the core's version. If it says <code>core_not_running</code>, open Herdr, or run <code>hc server start</code>.</p>
 </section>
 <h2 id="step-3-open-fleetview"><a href="#step-3-open-fleetview">Step 3: Open FleetView</a></h2>
 <p>FleetView is FleetCommand's layout for the Herdr window. Open Herdr, then switch to it:</p>
@@ -259,6 +265,7 @@ fleetctl task list
 git status --porcelain
 </code></pre>
 <p><code>git status --porcelain</code> prints nothing.</p>
+<p>You can also start an agent from FleetView. <strong>Start</strong> on an agent that has a Task runs <code>fleetctl dispatch</code> on that Task. An agent with no Task first gets one in the standing <strong>Ad hoc</strong> Ship, titled with your message's first line, and that Task is dispatched.</p>
 <h2 id="step-8-watch-the-work"><a href="#step-8-watch-the-work">Step 8: Watch the work</a></h2>
 <p>Open the <strong>Tasks</strong> page: the top icon of FleetView's activity bar, or <code>Ctrl+K</code> then <code>Tasks</code>. It lists every running agent with its task and state, then every repository's tasks. It reads them again every few seconds.</p>
 <section class="platform" data-platform="mac">
@@ -400,7 +407,7 @@ fleetctl status
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.1.0 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.7.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>
