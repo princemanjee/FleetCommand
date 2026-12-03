@@ -19,7 +19,14 @@
 // there and answers with its list; it never sends on, so nothing loops), for up to three rounds so
 // that a machine added in one round is reached in the next. `fleetctl sector add|rm|rename` sync
 // after their change; the watcher syncs every five minutes, so a machine that was offline catches
-// up when it is next reachable. Standard library only.
+// up when it is next reachable.
+//
+// Bug B42: a machine's recorded address may not work from every machine (the Mac reaches the PC as
+// PRINCE-Desktop.local, which the ROG laptop cannot resolve). So each machine also records its own
+// network addresses in its member entry (`addresses`, written only by that machine), and a machine
+// adding a member tries every address it is known by: each target other machines use, then the
+// same user at each of the member's own addresses (those on this machine's network first). The
+// first that herdr-core accepts is the one this core keeps and records. Standard library only.
 
 import {
   closeSync,
@@ -30,11 +37,13 @@ import {
   renameSync,
   writeSync,
 } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
+import { withTimeLimit } from "./time-limit.ts";
 
 export const ROSTER_FILE = "fleet-members.json";
 
@@ -58,6 +67,8 @@ export interface RosterMember {
   changed_by: string;
   /** Each machine's own way of reaching it, keyed by that machine's core id. */
   reach: Record<string, Reach>;
+  /** The member's own network addresses, as it last recorded them (only it writes them; B42). */
+  addresses?: { list: string[]; at_ms: number };
 }
 
 export interface Roster {
@@ -96,6 +107,11 @@ export function parseRoster(raw: unknown): Roster {
             ...(r.via === true ? { via: true } : {}),
             at_ms: typeof r.at_ms === "number" ? r.at_ms : 0,
           };
+    const a = m.addresses;
+    const list =
+      isObject(a) && Array.isArray(a.list)
+        ? a.list.filter((x): x is string => typeof x === "string" && x !== "")
+        : [];
     out.members.push({
       id: m.id,
       name: m.name,
@@ -103,6 +119,14 @@ export function parseRoster(raw: unknown): Roster {
       changed_ms: typeof m.changed_ms === "number" ? m.changed_ms : 0,
       changed_by: typeof m.changed_by === "string" ? m.changed_by : "",
       reach,
+      ...(isObject(a) && list.length > 0
+        ? {
+            addresses: {
+              list,
+              at_ms: typeof a.at_ms === "number" ? a.at_ms : 0,
+            },
+          }
+        : {}),
     });
   }
   return mergeRosters(emptyRoster(), out);
@@ -123,6 +147,11 @@ export function mergeMember(a: RosterMember, b: RosterMember): RosterMember {
     const have = reach[k];
     if (have === undefined || r.at_ms > have.at_ms) reach[k] = r;
   }
+  const addresses =
+    b.addresses !== undefined &&
+    (a.addresses === undefined || b.addresses.at_ms > a.addresses.at_ms)
+      ? b.addresses
+      : a.addresses;
   return {
     id: a.id,
     name: win.name,
@@ -130,6 +159,7 @@ export function mergeMember(a: RosterMember, b: RosterMember): RosterMember {
     changed_ms: win.changed_ms,
     changed_by: win.changed_by,
     reach,
+    ...(addresses === undefined ? {} : { addresses }),
   };
 }
 
@@ -244,7 +274,7 @@ export function recordChange(
 }
 
 export type RosterAction =
-  | { kind: "add"; id: string; name: string; target: string }
+  | { kind: "add"; id: string; name: string; targets: string[] }
   | { kind: "rename"; id: string; from: string; to: string }
   | { kind: "rm"; id: string; name: string };
 
@@ -261,6 +291,117 @@ export function usableTargets(m: RosterMember, selfId: string): string[] {
     })
     .map((r) => r.target)
     .filter((t, i, all) => all.indexOf(t) === i);
+}
+
+/** `target` with its host replaced by `host`, keeping `ssh://`, the user and the port. */
+export function withHost(target: string, host: string): string | undefined {
+  const t = target.trim();
+  const scheme = /^ssh:\/\//i.exec(t)?.[0] ?? "";
+  let rest = t.slice(scheme.length);
+  const at = rest.lastIndexOf("@");
+  if (at < 0) return undefined;
+  const user = rest.slice(0, at + 1);
+  rest = rest.slice(at + 1);
+  let tail = "";
+  if (rest.startsWith("[")) {
+    const close = rest.indexOf("]");
+    tail = close < 0 ? "" : rest.slice(close + 1);
+  } else {
+    const colons = rest.split(":").length - 1;
+    if (colons > 1) return undefined;
+    if (colons === 1) tail = rest.slice(rest.indexOf(":"));
+  }
+  const h = host.includes(":") ? `[${host}]` : host;
+  return `${scheme}${user}${h}${tail}`;
+}
+
+/** Whether two IPv4 addresses share their first three parts (the usual home network). */
+function sameNetwork(a: string, b: string): boolean {
+  const pa = a.split(".");
+  const pb = b.split(".");
+  return (
+    pa.length === 4 &&
+    pb.length === 4 &&
+    pa.slice(0, 3).join(".") === pb.slice(0, 3).join(".")
+  );
+}
+
+/** At most this many guesses built from a member's own addresses. */
+const MAX_ADDRESS_GUESSES = 4;
+
+/**
+ * Every address to try for a member from this machine, best first (B42): the targets other
+ * machines use, then each of those users at the member's own addresses, the addresses on this
+ * machine's network (`own`) first. A target already tried is not repeated.
+ */
+export function candidateTargets(
+  m: RosterMember,
+  selfId: string,
+  own: string[] = [],
+): string[] {
+  const usable = usableTargets(m, selfId);
+  const addrs = (m.addresses?.list ?? []).filter(
+    (a) => !onlyFromReporter({ target: a }),
+  );
+  const near = (a: string) => own.some((o) => sameNetwork(a, o));
+  const ordered = [
+    ...addrs.filter((a) => near(a)),
+    ...addrs.filter((a) => !near(a)),
+  ];
+  const guesses: string[] = [];
+  for (const a of ordered)
+    for (const t of usable) {
+      const g = withHost(t, a);
+      if (g !== undefined) guesses.push(g);
+    }
+  return [...usable, ...guesses.slice(0, MAX_ADDRESS_GUESSES)].filter(
+    (t, i, all) => all.indexOf(t) === i,
+  );
+}
+
+/** This machine's own network addresses that others may dial: IPv4, not loopback or link-local. */
+export function localAddresses(): string[] {
+  const out: string[] = [];
+  for (const list of Object.values(networkInterfaces()))
+    for (const n of list ?? [])
+      if (
+        n.family === "IPv4" &&
+        !n.internal &&
+        !n.address.startsWith("169.254.")
+      )
+        out.push(n.address);
+  return [...new Set(out)].sort();
+}
+
+/** The roster with this machine's own addresses recorded; unchanged when they are the same. */
+export function noteAddresses(
+  roster: Roster,
+  self: SelfCore,
+  addresses: string[],
+  now: number,
+): Roster {
+  const list = [...new Set(addresses)].sort();
+  if (list.length === 0) return roster;
+  const have = member(roster, self.id)?.addresses;
+  if (have !== undefined && have.list.join(",") === list.join(","))
+    return roster;
+  return mergeRosters(roster, {
+    schema_version: 1,
+    members: [
+      {
+        id: self.id,
+        name: self.name,
+        removed: false,
+        changed_ms: -1,
+        changed_by: self.name,
+        reach: {},
+        addresses: {
+          list,
+          at_ms: Math.max(now, (have?.at_ms ?? 0) + 1),
+        },
+      },
+    ],
+  });
 }
 
 /** The machines that reach a member by a target only they can use, by name. */
@@ -283,6 +424,7 @@ export function planActions(
   roster: Roster,
   self: SelfCore,
   machines: MachineView[],
+  own: string[] = [],
 ): RosterAction[] {
   const actions: RosterAction[] = [];
   const names = new Set(machines.map((m) => m.name));
@@ -308,9 +450,9 @@ export function planActions(
       continue;
     }
     if (names.has(m.name)) continue;
-    const target = usableTargets(m, self.id)[0];
-    if (target === undefined) continue;
-    actions.push({ kind: "add", id: m.id, name: m.name, target });
+    const targets = candidateTargets(m, self.id, own);
+    if (targets.length === 0) continue;
+    actions.push({ kind: "add", id: m.id, name: m.name, targets });
     names.add(m.name);
   }
   return actions;
@@ -463,28 +605,81 @@ function message(e: unknown): string {
  * Merge `incoming` into this machine's roster, bring this core in line with it, record what the
  * core then holds, and save. Touches only this core and this fleet home.
  */
+export interface ApplyOptions {
+  fleetHome?: string;
+  incoming?: Roster;
+  now?: () => number;
+  /** This machine's own network addresses (default: read from its network interfaces). */
+  addresses?: () => string[];
+  /** How long one machine.add may take before the next address is tried (default 60 s). */
+  addTimeoutMs?: number;
+}
+
+/** How long one machine.add may take: herdr-core dials the machine over ssh before it answers. */
+export const ADD_TIMEOUT_MS = 60_000;
+
+/**
+ * Add a member by the first of its addresses herdr-core accepts (B42). Returns the target that
+ * worked, `null` when it was already added, or throws with what each address said.
+ */
+async function addByFirstThatWorks(
+  client: HcClient,
+  name: string,
+  targets: string[],
+  ms: number,
+): Promise<string | null> {
+  const tried: string[] = [];
+  for (const target of targets) {
+    try {
+      await withTimeLimit(
+        client.call("machine.add", { name, target }),
+        ms,
+        `herdr-core adding ${name} at ${target}`,
+      );
+      return target;
+    } catch (e) {
+      if (e instanceof HcRpcError && e.kind === "already_added") return null;
+      tried.push(`${target}: ${message(e)}`);
+    }
+  }
+  throw new Error(
+    tried.length === 1 ? (tried[0] as string) : `tried ${tried.join("; ")}`,
+  );
+}
+
 export async function applyRoster(
   client: HcClient,
   self: SelfCore,
-  o: { fleetHome?: string; incoming?: Roster; now?: () => number } = {},
+  o: ApplyOptions = {},
 ): Promise<ApplyResult> {
   const now = o.now ?? Date.now;
+  const own = (o.addresses ?? localAddresses)();
   const list = async () => (await client.call("machine.list", {})).machines;
   let machines = await list();
-  let roster = observeCore(
-    mergeRosters(readRoster(o.fleetHome), o.incoming ?? emptyRoster()),
+  let roster = noteAddresses(
+    observeCore(
+      mergeRosters(readRoster(o.fleetHome), o.incoming ?? emptyRoster()),
+      self,
+      machines,
+      now(),
+    ),
     self,
-    machines,
+    own,
     now(),
   );
   const done: string[] = [];
   const failed: string[] = [];
-  const actions = planActions(roster, self, machines);
+  const actions = planActions(roster, self, machines, own);
   for (const a of actions) {
     try {
       if (a.kind === "add") {
-        await client.call("machine.add", { name: a.name, target: a.target });
-        done.push(`added ${a.name} (${a.target})`);
+        const used = await addByFirstThatWorks(
+          client,
+          a.name,
+          a.targets,
+          o.addTimeoutMs ?? ADD_TIMEOUT_MS,
+        );
+        if (used !== null) done.push(`added ${a.name} (${used})`);
       } else if (a.kind === "rename") {
         await client.call("machine.rename", {
           machine: a.from,
@@ -496,15 +691,9 @@ export async function applyRoster(
         done.push(`removed ${a.name}`);
       }
     } catch (e) {
-      if (
-        a.kind === "add" &&
-        e instanceof HcRpcError &&
-        e.kind === "already_added"
-      )
-        continue;
       const what =
         a.kind === "add"
-          ? `add ${a.name} (${a.target})`
+          ? `add ${a.name}`
           : a.kind === "rename"
             ? `rename ${a.from} to ${a.to}`
             : `remove ${a.name}`;
@@ -545,7 +734,7 @@ export async function syncFleet(
   client: HcClient,
   self: SelfCore,
   send: RosterSender,
-  o: { fleetHome?: string; now?: () => number; rounds?: number } = {},
+  o: Omit<ApplyOptions, "incoming"> & { rounds?: number } = {},
 ): Promise<SyncResult> {
   const done: string[] = [];
   const failed: string[] = [];
