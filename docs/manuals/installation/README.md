@@ -595,7 +595,7 @@ fleetctl sector import --dry-run
 fleetctl sector import
 ```
 
-> **Tip:** Both machines can add each other so you can command either fleet from whichever keyboard you are sitting at.
+> **Every machine gets the new machine.** After `fleetctl sector add` (or a later `fleetctl sector sync`, which the watcher also runs every five minutes) every other machine in the fleet that can be reached adds the new machine too, by its address, and knows how to reach each machine the new one should see. You do not add it on each machine by hand; one that was off catches up when it is next on. A machine only one computer can reach (a container at `127.0.0.1` on the Mac) is listed on the others as reached through that computer and is commanded through it. A machine added with `hc machine add` or `sector import` is shared the same way at the next sync.
 
 ### Step 3: Verify Both Machines Can Talk
 
@@ -610,7 +610,7 @@ fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ship
 
 **What you should see:**
 
-- `fleetctl sector ls` lists the remote Sector with state `connected`.
+- `fleetctl sector ls` lists every member of the fleet, the same on every machine: this machine (`this machine`), each one this machine reaches (`connected`), and each one reached through another machine (`through <machine>`).
 - `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.7.3`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
 
 Test a read-only command against the remote fleet:
@@ -662,13 +662,15 @@ Pass `--fleet-cwd <remote-repo-path>` whenever a remote `fleetctl` command acts 
 
 ### Removing a Paired Machine
 
-To remove a remote Sector from this machine's list without touching any files or terminals on the remote machine:
+To remove a machine from the fleet without touching any files or terminals on it:
 
 ```sh
 fleetctl sector rm <machine>
 ```
 
-It asks for confirmation unless you pass `--yes`. It refuses to remove the local machine.
+It asks for confirmation unless you pass `--yes`. It refuses to remove the local machine. The removal reaches every machine in the fleet, and a machine that was off removes it when it is next on. Use this, not `hc machine rm`: a machine removed from one core alone is added back at the next sync.
+
+To give a machine a new name on every machine: `fleetctl sector rename <machine> <new-name>`.
 
 ## Upgrading FleetCommand (`bun run upgrade`)
 
