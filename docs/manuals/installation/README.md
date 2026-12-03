@@ -8,6 +8,7 @@ Mac-only and PC-only steps live under **On a Mac** and **On Windows (PC)** headi
 
 ## Table of Contents
 
+- [Install in One Line](#install-in-one-line)
 - [Overview of an Install](#overview-of-an-install)
 - [Prerequisites](#prerequisites)
   - [Required Programs](#required-programs)
@@ -33,6 +34,32 @@ Mac-only and PC-only steps live under **On a Mac** and **On Windows (PC)** headi
 - [After Installing: New Screens and Settings](#after-installing-new-screens-and-settings)
 - [Next Steps](#next-steps)
 - [Index](#index)
+
+## Install in One Line
+
+Most people need only one line. Open a terminal as the user who will run your agents and run the line for your system.
+
+On a Mac, in Terminal:
+
+```sh
+curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+```
+
+On Windows (PC), in PowerShell:
+
+```powershell
+irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex
+```
+
+If security software on the PC blocks `irm | iex`, run this in Command Prompt instead:
+
+```cmd
+curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
+```
+
+The installer installs Herdr's app and core through Herdr's own installers, Git and Bun when they are missing, `fleetctl` and the FleetView UI, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It downloads the newest published release when there is one, and otherwise clones the repository and builds it with Bun. Anything already installed is skipped, so running the line again is safe and is how you repair or update a machine. It never signs in for you and never stores a key: it ends with a checklist of what is left to sign in to.
+
+These are the same files as `scripts/install.sh`, `scripts/install.ps1` and `scripts/install.cmd` in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.
 
 ## Overview of an Install
 
@@ -112,12 +139,12 @@ flowchart LR
 
 Pick the method that fits your setup:
 
-1. **Download (most people; no Bun needed):** Run `scripts/install.sh` (or `scripts/new-machine.sh --download`, which runs it) on a Mac or `scripts/install.ps1 -Download` on Windows (or `scripts/install.cmd --download` from Command Prompt if security software blocks `irm | iex`; `scripts/new-machine.ps1` forwards to `install.ps1`). Each installer installs Herdr (app and core, through Herdr's official installers), missing base tools, `fleetctl` and the FleetView UI (checked against the release's `SHA256SUMS` file), and the agent programs (`claude`, `codex`, `opencode`, `agy`), ending with a sign-in checklist without signing in or storing keys. Pass `--dry-run` (`-DryRun`) to preview every step without changing anything. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in `CHANGELOG.md`.
-2. **Setup script with a clone (for contributors):** Run `scripts/install.sh --clone` (or `scripts/new-machine.sh --clone`) or `scripts/install.ps1 -Clone`. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.
+1. **Download (most people; no Bun needed):** Run `scripts/install.sh` (or `scripts/new-machine.sh --download`, which runs it) on a Mac or `scripts/install.ps1 -Download` on Windows (or `scripts/install.cmd --download` from Command Prompt if security software blocks `irm | iex`; `scripts/new-machine.ps1` forwards to `install.ps1`). Each installer installs Herdr's app and core through Herdr's official installers, missing base tools, `fleetctl` and the FleetView UI (checked against the release's `SHA256SUMS`), and the agent programs (`claude`, `codex`, `opencode`, `agy`), ending with a sign-in checklist without signing in or storing keys. Pass `--dry-run` (`-DryRun`) to preview every step without changing anything. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in `CHANGELOG.md`.
+2. **Setup script with a clone (for contributors):** Run `scripts/install.sh --clone` or `scripts/install.ps1 -Clone`. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.
 3. **Manual build from source (recommended if you pull updates with Git):** Clone the repository, run `bun install`, build with `bun run release`, place the binary on your `PATH`, and run `fleetctl install ui`.
 4. **Prebuilt release folder (no Bun required on the target machine):** Copy the release binary for your operating system together with the `layouts/`, `mods/`, `themes/`, and `assets/` folders from `dist/`, add the binary to your `PATH`, and run `fleetctl install ui`.
 
-The setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise the Mac scripts download the release when one is published and clone when none is, and the Windows script asks, with download as the default.
+The setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise it downloads the release when one is published and clones and builds when none is.
 
 ### On a Mac
 

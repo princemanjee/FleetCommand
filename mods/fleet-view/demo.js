@@ -322,3 +322,68 @@ export function demoActivity(slug) {
   demoAct = P;
   return P;
 }
+
+// Bug B15: the Plan and Board tabs of a demo spacedock read its tasks, never fleetctl (the demo folder is made up).
+// The demo tasks are laid out as a plan: one Planet per epic, with one Space Station and one Ship holding the
+// epic's tasks, and a first Planet for the tasks in no epic. Ids follow the plan's own form (P1.SS1.SH1.T5).
+const DEMO_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" };
+function demoPlanGroups(p) {
+  const all = Array.isArray(p?.tasks) ? p.tasks : [];
+  const epics = all.filter((x) => x.kind === "epic");
+  const loose = all.filter((x) => x.kind !== "epic" && !epics.some((e) => e.id === x.epic));
+  const groups = loose.length ? [{ title: "Platform operations", station: "Infrastructure", ship: "Current sprint", tasks: loose }] : [];
+  for (const e of epics) groups.push({ title: e.title, desc: e.desc, station: "Delivery", ship: "Rollout", tasks: all.filter((x) => x.kind !== "epic" && x.epic === e.id) });
+  const ids = new Map();
+  groups.forEach((g, n) => {
+    g.id = `P${n + 1}`;
+    g.ss = `${g.id}.SS1`;
+    g.sh = `${g.ss}.SH1`;
+    for (const x of g.tasks) ids.set(x.id, `${g.sh}.T${x.id}`);
+  });
+  return { groups, ids };
+}
+
+// The rows `fleetctl plan ls --json` would print for a demo spacedock.
+export function demoPlanItems(p) {
+  const { groups, ids } = demoPlanGroups(p);
+  const rows = [];
+  for (const g of groups) {
+    rows.push({ id: g.id, level: "epic", parent: null, title: g.title, status: "backlog", desc: g.desc ?? "" });
+    rows.push({ id: g.ss, level: "feature", parent: g.id, title: g.station, status: "backlog", desc: "" });
+    rows.push({ id: g.sh, level: "sprint", parent: g.ss, title: g.ship, status: "backlog", desc: "" });
+    for (const x of g.tasks) {
+      const row = { id: ids.get(x.id), level: "task", parent: g.sh, title: x.title, status: x.status, desc: x.desc ?? "", ref: x.id, priority: x.priority ?? "normal" };
+      if (x.agent) row.assignee = x.agent;
+      if (x.after?.length) row.after = x.after.map((a) => ids.get(a)).filter(Boolean);
+      for (const k of ["created", "started", "completed", "blocked_reason"]) if (x[k]) row[k] = x[k];
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+// The board `fleetctl board --json` would print for a demo spacedock: each task is one Target of its Ship,
+// locked while its agent works on it.
+export function demoBoard(p) {
+  const { groups, ids } = demoPlanGroups(p);
+  const week = 7 * 86400000;
+  const planets = groups.map((g) => {
+    const done = g.tasks.filter((x) => x.status === "done");
+    const recent = done.filter((x) => x.completed && now - Date.parse(x.completed) < week).length;
+    const ready = g.tasks.length > 0 && done.length === g.tasks.length;
+    const targets = g.tasks.map((x) => {
+      const state = x.status === "done" ? "done" : x.status === "doing" && x.agent ? "locked" : "open";
+      return { id: ids.get(x.id), title: x.title, state, holders: state === "locked" ? [x.agent] : [] };
+    });
+    const ship = { id: g.sh, title: g.ship, status: ready ? "done" : "doing", ready, gate: {},
+      velocity: { done: done.length, total: g.tasks.length, recent, windowDays: 7, perDay: Math.round((recent / 7) * 100) / 100 }, targets };
+    return { id: g.id, title: g.title, ready, stations: [{ id: g.ss, title: g.station, ready, ships: [ship] }] };
+  });
+  const targets = planets.flatMap((pl) => pl.stations[0].ships[0].targets);
+  const nReady = planets.filter((pl) => pl.ready).length;
+  return {
+    labels: { ...DEMO_LABELS }, planets, findings: 0,
+    counts: { planets: planets.length, readyPlanets: nReady, stations: planets.length, readyStations: nReady, ships: planets.length, readyShips: nReady,
+      targets: targets.length, doneTargets: targets.filter((x) => x.state === "done").length, lockedTargets: targets.filter((x) => x.state === "locked").length },
+  };
+}
