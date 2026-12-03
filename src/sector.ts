@@ -411,10 +411,7 @@ function askLine(question: string): boolean {
  * fleet home or any secret; it refuses this machine. It asks first; --yes skips the question, and a
  * command that is not interactive refuses without it.
  */
-async function runSectorRm(
-  args: string[],
-  o: MembersOptions,
-): Promise<number> {
+async function runSectorRm(args: string[], o: MembersOptions): Promise<number> {
   let yes = false;
   let json = false;
   const names: string[] = [];
