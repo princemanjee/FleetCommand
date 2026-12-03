@@ -10,6 +10,16 @@ RUN apt-get update \
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libxcb1 libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 libegl1 libvulkan1 mesa-vulkan-drivers libwayland-client0 libwayland-egl1 fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
+# Under the Mac's amd64 emulation Ubuntu's GNU tar cannot create a file it unpacks ("Cannot open:
+# Function not implemented"; on a real x86_64 machine it can), so the emulated container
+# (fc-ubuntu-x64) unpacks with bsdtar, put first on PATH as tar. Herdr's installer needs it.
+ARG TARGETARCH
+RUN if [ "$TARGETARCH" = amd64 ]; then \
+   apt-get update \
+   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libarchive-tools \
+   && rm -rf /var/lib/apt/lists/* \
+   && ln -s /usr/bin/bsdtar /usr/local/bin/tar; \
+ fi
 # Bun, pinned to the version the repository is built with.
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v${BUN_VERSION}" \
  && bun --version

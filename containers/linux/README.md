@@ -87,6 +87,6 @@ State that is not committed lives in the fleet home's `linux/` folder (`~/Librar
 
 ## Under emulation
 
-The amd64 containers run through Docker Desktop's emulation, where a process cannot install a seccomp filter. So the Arch container switches off pacman's download sandbox and serves SSH with Dropbear instead of OpenSSH 10's `sshd`, which will not run without one. The emulated Ubuntu's `sshd` is not affected.
+The amd64 containers run through Docker Desktop's emulation, where a process cannot install a seccomp filter. So the Arch container switches off pacman's download sandbox and serves SSH with Dropbear instead of OpenSSH 10's `sshd`, which will not run without one. The emulated Ubuntu's `sshd` is not affected, but its GNU `tar` cannot create the files it unpacks there ("Cannot open: Function not implemented"), which stops Herdr's installer, so that container has `bsdtar` first on its PATH as `tar`.
 
 A rebuild replaces the containers: anything changed inside one is gone after `bun run linux:containers`, and the new one installs FleetCommand again at its first start.
