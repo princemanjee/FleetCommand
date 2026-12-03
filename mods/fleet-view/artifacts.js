@@ -153,6 +153,12 @@ async function convert(a, project) {
 const LEVEL = { epic: ["Epic", INFO], feature: ["Feature", "#b48ead"], sprint: ["Sprint", WARN], task: ["Task", OK], item: ["Work item", "#9aa3ad"] };
 const STATE = { done: ["Done", OK], doing: ["Working", OK], review: ["In review", INFO], blocked: ["Blocked", BAD], todo: ["Ready", INFO], backlog: ["Not started", "#9aa3ad"] };
 const PLURAL = { epic: "epics", feature: "features", sprint: "sprints", task: "tasks", item: "work items" };
+// A tree row's status word and colour. A parent's status is the rolled one (rollUpStatuses, the same as
+// `fleetctl plan list`): some started reads "In progress", not "Working".
+export function rowStatus(x) {
+  const parentLevel = x.level !== "task" && x.level !== "item";
+  return parentLevel && x.status === "doing" ? ["In progress", OK] : STATE[x.status] ?? STATE.backlog;
+}
 // "1 epic", "2 epics": a count of one takes the singular (task 162).
 export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
@@ -197,9 +203,7 @@ export function planTree(t, items, ns, labels = null) {
   const row = ({ x, lead }) => {
     const c = kids.get(x.id) ?? [];
     const color = LEVEL[x.level]?.[1] ?? t.dim, label = name(x.level);
-    // A parent's status is its Tasks' (rollUpStatuses): some started reads "In progress", not "Working".
-    const parentLevel = x.level !== "task" && x.level !== "item";
-    const [stLabel, stColor] = parentLevel && x.status === "doing" ? ["In progress", OK] : STATE[x.status] ?? STATE.backlog;
+    const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
     return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
@@ -241,6 +245,15 @@ const HULL = [[44, 33], [48, 36], [52, 39], [56, 42]];
 const pick = (key, n) => [...String(key)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % n;
 const taskPic = (id) => `task-${pick(id, 3)}`;
 const itemPic = (id) => `item-${pick(id, 5)}`;
+// A Planet's or Station's counts and state on the map, from its rolled status and the Tasks under it. It is
+// secured exactly when its rolled status is done (bug B33): the same word as the tree and `fleetctl plan list`,
+// even with no Task under it or with stale Tasks left open when it was closed.
+export function mapSum(x, ts) {
+  const hot = (s) => s === "doing" || s === "review";
+  const d = ts.filter((y) => y.status === "done").length, a = ts.filter((y) => hot(y.status)).length, b = ts.filter((y) => y.status === "blocked").length;
+  const state = x.status === "done" ? "done" : a ? "attack" : b ? "blocked" : d ? "part" : "idle";
+  return { n: ts.length, d, a, b, state };
+}
 export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
   items = rollUpStatuses(items);
   const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
@@ -250,12 +263,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
   for (const x of items) { const k = x.parent && ids.has(x.parent) ? x.parent : ""; (kids.get(k) ?? kids.set(k, []).get(k)).push(x); }
   const tasksOf = (x) => (x.level === "task" ? [x] : (kids.get(x.id) ?? []).flatMap(tasksOf));
   const hot = (s) => s === "doing" || s === "review";
-  const sum = (x) => {
-    const ts = tasksOf(x);
-    const d = ts.filter((y) => y.status === "done").length, a = ts.filter((y) => hot(y.status)).length, b = ts.filter((y) => y.status === "blocked").length;
-    const state = a ? "attack" : b ? "blocked" : ts.length && d === ts.length ? "done" : d ? "part" : "idle";
-    return { n: ts.length, d, a, b, state };
-  };
+  const sum = (x) => mapSum(x, tasksOf(x));
   const LOOK = { attack: ["Under attack", ATTACK], blocked: ["Blocked: waiting on you", BLK], done: ["Secured", OK], part: ["Partly secured", INFO], idle: ["Not reached", "#9aa3ad"] };
   const S = (A.map ??= {});
   const sel = S[ns] ?? null;
@@ -339,7 +347,7 @@ export function planMap(t, items, ns, labels = null, W = 900, extra = null) {
         const ta = ((-90 + (ti * 360) / ts.length) * Math.PI) / 180;
         target(x, sx + ring * Math.cos(ta), sy + ring * 0.82 * Math.sin(ta), ti);
       });
-      const built = sr.state === "done" || s.status === "done";
+      const built = sr.state === "done";
       const [fw, fh] = built ? [46, 43] : [64, 48];
       els.push(at(div().id(`mp-pm-${ns}-s-${s.id}`).tooltip(`${s.title}\n${slabel}: ${sr.d} of ${sr.n} tasks done`).child(image(PIC(built ? "station" : `feature-${pick(s.id, 2)}`)).w(fw).h(fh)), sx, sy, fw, fh));
       els.push(at(h_flex().justify_center().child(h_flex().max_w(190).px(T.sp.sm).rounded(T.r.chip).bg("#0a1020cc").gap(T.sp.xs).items_center()
