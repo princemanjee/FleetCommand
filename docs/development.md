@@ -437,6 +437,7 @@ FleetCommand calls each herdr-core machine a machine. `src/sector.ts` wraps, ove
 | Command | What it does |
 | --- | --- |
 | `fleetctl sector ls [--json]` | List the Machines the core knows. `--json` prints what `hc machine ls --json` prints. |
+| `fleetctl sector add <user@host> [--name <name>]` | Install FleetCommand on a Mac or a PC over SSH and join it to herdr-core (`machine.add`); a Linux machine is refused as not ready yet. The steps are in the section on `fleetctl sector add` above. |
 | `fleetctl sector import [--file <ssh-config>] [--dry-run] [--json]` | Read an OpenSSH config (default `.ssh/config` in the home folder; plain `Include` files are followed) and list its hosts (wildcard and negated patterns are not hosts). `--dry-run` only lists and needs no core. Without it each host not already a machine is added through herdr-core (`machine.add`, name and destination are the Host alias) and the rows say `added`, `exists` or `failed: <why>`. |
 | `fleetctl exec --on <sector> [--cwd <dir>] [--timeout <seconds>] [--line] -- <program> [args...]` | Run the program on that machine without a terminal, print exactly what it wrote, and exit with its code (128 plus the signal when a signal ended it, 124 on a timeout). `--line` joins the words into one line for that machine's shell. |
 
