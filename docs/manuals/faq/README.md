@@ -246,7 +246,7 @@ An agent asks in one of three ways. Each one shows up for you:
 | `fleetctl ask <prompt>` | **Mailbox**, the chat, `fleetctl bearings` | **Approve** / **Reject**, or `fleetctl approve <id>` / `fleetctl reject <id>` |
 | A hold (`fleetctl hold <task> ...`) | **Decisions** page, `fleetctl hold list` | **Decide**, or `fleetctl hold answer <hold-id> --option <n>` |
 
-The watcher also raises a system alert for blocked work. `FLEETCTL_NO_ALERTS=1` turns that off.
+The watcher also raises a system alert for blocked work (on Linux through `notify-send`; without it the watcher logs a skip line instead). `FLEETCTL_NO_ALERTS=1` turns that off.
 
 ### Why do some messages have no Approve button?
 
