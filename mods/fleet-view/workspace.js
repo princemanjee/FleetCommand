@@ -79,7 +79,7 @@ export class Workspace {
   init(cx) {
     this.taskSearchState(); // input state must be created outside render
     try { msInput(this); } catch {} // the Machines search field, same reason
-    try { shipslogInput(); } catch {} // the Ship's Log reply field and scroll handle, same reason
+    try { shipslogInput(this); } catch {} // the Ship's Log reply field and scroll handle, same reason
     this.project = null;
     this.events = [];
     this.machines = [];
