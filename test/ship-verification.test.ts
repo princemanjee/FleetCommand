@@ -378,8 +378,10 @@ describe("verification results on Ship rows (plan task 99)", () => {
       [localSector]: "fail",
       [remoteSector]: "pass",
     });
-    expect(shipRow?.note).toContain("Windows");
-    expect(shipRow?.note).toContain("macOS");
+    for (const s of pair.sectors)
+      expect(shipRow?.note).toContain(
+        s === "windows" ? "Windows" : s === "macos" ? "macOS" : s,
+      );
     expect(shipRow?.note).toContain("failed");
 
     // Rendering the topology view executes cleanly with the Ship verification mark.
@@ -503,5 +505,29 @@ describe("verification results on Ship rows (plan task 99)", () => {
       const src = readFileSync(file, "utf8");
       expect(src).not.toMatch(/gh pr|check_runs|checkRuns|api\.github\.com/i);
     }
+  });
+});
+
+describe("a Linux Sector on the Ship row (ADR 0003)", () => {
+  test("rollup and row text carry the paired Sectors past windows and macos", () => {
+    const rolled = rollupShipVerification([
+      {
+        task: "T1",
+        windows: "none",
+        macos: "pass",
+        others: { "fc-ubuntu": "fail" },
+        mark: "failed",
+      },
+    ]);
+    expect(rolled?.others).toEqual({ "fc-ubuntu": "fail" });
+    const row = topoMod.shipVerification({ verification: rolled });
+    expect(row["fc-ubuntu"]).toBe("fail");
+    expect(row.machines).toBe("macOS pass · fc-ubuntu failed");
+    // Without other Sectors the row reads as before.
+    expect(
+      topoMod.shipVerification({
+        verification: { mark: "running", windows: "none", macos: "pass" },
+      }).machines,
+    ).toBe("Windows no result · macOS pass");
   });
 });
