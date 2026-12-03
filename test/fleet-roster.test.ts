@@ -551,3 +551,86 @@ describe("shared membership across a fake fleet", () => {
     expect(r.err[0]).toContain("bad_input");
   });
 });
+
+describe("B42: the ROG adds the PC and the Mac by an address that works from it", () => {
+  /** 3 Dec 2026: the PC and the Mac know each other by .local names only they can resolve. */
+  function b42Fleet(): Net & Record<"pc" | "mac" | "rog", FakeMachine> {
+    const mk = (
+      id: string,
+      name: string,
+      addresses: string[],
+    ): FakeMachine => ({
+      id,
+      name,
+      home: join(tmp, "b42", name),
+      online: true,
+      machines: [],
+      addresses,
+    });
+    const pc = mk("PC", "prince-desktop", ["10.0.0.12", "172.20.16.1"]);
+    const mac = mk("MAC", "macstudios-mac-studio", ["10.0.0.214"]);
+    const rog = mk("ROG", "rog", ["10.0.0.177"]);
+    const all = new Map([pc, mac, rog].map((m) => [m.id, m]));
+    const addresses = {
+      // A .local name resolves only on the machine that recorded it.
+      "princ@PRINCE-Desktop.local": { id: "PC", only: "MAC" },
+      "macstudio@MacStudios-Mac-Studio.local": { id: "MAC", only: "PC" },
+      "princ@10.0.0.12": { id: "PC" },
+      "macstudio@10.0.0.214": { id: "MAC" },
+      "prince@10.0.0.177": { id: "ROG" },
+    };
+    pc.machines = [
+      view(
+        "MAC",
+        "macstudios-mac-studio",
+        "macstudio@MacStudios-Mac-Studio.local",
+      ),
+      view("ROG", "rog", "prince@10.0.0.177"),
+    ];
+    mac.machines = [view("PC", "prince-desktop", "princ@PRINCE-Desktop.local")];
+    return { all, addresses, pc, mac, rog };
+  }
+
+  test("after the PC's sync the ROG lists both as connected, by their own addresses", async () => {
+    const f = b42Fleet();
+    const s = await fleetctl(f, f.pc, ["sector", "sync"]);
+    expect(s.code).toBe(0);
+    expect(f.rog.machines.map((m) => `${m.name} ${m.target}`).sort()).toEqual([
+      "macstudios-mac-studio macstudio@10.0.0.214",
+      "prince-desktop princ@10.0.0.12",
+    ]);
+    const r = await fleetctl(f, f.rog, ["sector", "ls"]);
+    expect(r.out.find((l) => l.startsWith("prince-desktop"))).toMatch(
+      /connected\s+princ@10\.0\.0\.12/,
+    );
+    expect(r.out.find((l) => l.startsWith("macstudios-mac-studio"))).toMatch(
+      /connected\s+macstudio@10\.0\.0\.214/,
+    );
+    // The PC and the Mac keep the .local names that work for them.
+    expect(f.mac.machines.find((m) => m.id === "PC")?.target).toBe(
+      "princ@PRINCE-Desktop.local",
+    );
+    expect(f.pc.machines.find((m) => m.id === "MAC")?.target).toBe(
+      "macstudio@MacStudios-Mac-Studio.local",
+    );
+    // The ROG's own sync afterwards adds nothing new and fails nothing.
+    const again = await fleetctl(f, f.rog, ["sector", "sync"]);
+    expect(again.code).toBe(0);
+    expect(again.out.filter((l) => /^(added|could not)/.test(l))).toEqual([]);
+  });
+
+  test("the ROG's own sync, run when it already holds the list, brings both in too", async () => {
+    const f = b42Fleet();
+    // The PC and the Mac shared with each other while the ROG was off.
+    f.rog.online = false;
+    await fleetctl(f, f.pc, ["sector", "sync"]);
+    f.rog.online = true;
+    // The ROG has the PC in its core (it was added from the PC's side) and syncs by itself.
+    f.rog.machines = [view("PC", "prince-desktop", "princ@10.0.0.12")];
+    const s = await fleetctl(f, f.rog, ["sector", "sync"]);
+    expect(s.code).toBe(0);
+    expect(s.out).toContain(
+      "added macstudios-mac-studio (macstudio@10.0.0.214)",
+    );
+  });
+});
