@@ -743,7 +743,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 
 | # | Step | Command | Expected outcome |
 | --- | --- | --- | --- |
-| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.1.0 (abc1234 2026-11-24)`), exit `0` |
+| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.7.3 (abc1234 2026-12-03)`), exit `0` |
 | 2 | Verify `herdr-core` | `fleetctl hc status` | Prints core version, exit `0` |
 | 3 | Install FleetView UI | `fleetctl install ui` | Installs `fleet-view` layout, mod, themes, merges `keys.json`, `herdr-app check` exits `0` |
 | 4 | Create/enter git repo | `git init` + initial commit | Clean git repository (`git status --porcelain` empty) |

@@ -100,10 +100,10 @@ The full list is in [the Glossary](../../glossary.md). The chain of command, top
 Run `fleetctl --version`. It prints the release, then the build's commit and date:
 
 ```text
-0.1.0 (3210c34 2026-11-28)
+0.7.3 (3210c34 2026-12-03)
 ```
 
-A run from a source checkout prints `0.1.0 (source checkout)`.
+A run from a source checkout prints `0.7.3 (source checkout)`.
 
 ### Where does FleetCommand keep its files?
 

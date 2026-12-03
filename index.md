@@ -17,7 +17,7 @@ class: home blueprint
 
 <p class="deck">You command as <strong>Fleet Admiral</strong>. You talk to one supervisor, the <strong>First Mate</strong>, and it plans the work, starts agents, answers their questions and brings finished work back to you. <strong>Admirals</strong> hold <strong>Planets</strong> (epics), <strong>Captains</strong> hold <strong>Ships</strong> (sprints), <strong>Commanders</strong> work <strong>Tasks</strong> and <strong>Fighters</strong> take <strong>Targets</strong> (work items), each in its own isolated copy of your repository, on a Mac and a PC, inside the project folders you already have.</p>
 
-This site describes FleetCommand **0.1.0**, for **macOS and Windows**. New here? Start with the [Quick Start](docs/manuals/quick-start/README.md), or read [what FleetCommand is](about.md).
+This site describes FleetCommand **0.7.3**, for **macOS and Windows**. New here? Start with the [Quick Start](docs/manuals/quick-start/README.md), or read [what FleetCommand is](about.md).
 
 <p class="docs-cta"><a class="docs-cta-link" href="docs/">Open the Docs Library</a> every manual, guide, decision and record, at <code>/docs/</code>.</p>
 
