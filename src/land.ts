@@ -15,14 +15,17 @@
 //             every other paired Sector
 // A conflict, a default branch that moved on under the fast-forward policy, or a failed check never
 // just stops: a catch-up worker is dispatched on the same branch with the fixed brief CATCHUP_BRIEF on
-// the Ship Class's cheapest model, and the Task lands when that worker reports done (the watcher looks
-// every minute; `fleetctl land run` looks at once). Anything else that stops a landing leaves it
+// the Ship Class's cheapest model, and the Task lands when that worker reports done: its own
+// `fleetctl report done` starts the queue at once (bug B37), the watcher looks right after any
+// report and every minute, and `fleetctl land run` looks at once. Anything else that stops a landing leaves it
 // `stuck` with the step and the reason; `fleetctl land status` lists every Task accepted and not
 // landed, with how long it has waited, and the watcher wakes the First Mate after 10 minutes.
 import { spawn } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -48,12 +51,15 @@ import {
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
 import type { MergeResult } from "./ship-merge.ts";
-import { lastStatus, taskHistory } from "./teardown.ts";
+import { selfCommand } from "./self-command.ts";
+import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
 export const LAND_LOCK_FILE = "run.lock";
+/** Where a queue run started by a catch-up worker's report writes what it says. */
+export const LAND_RUN_LOG = "run.log";
 export const LAND_QUEUED_EVENT = "land.queued";
 export const LAND_STEP_EVENT = "land.step";
 export const LAND_CATCHUP_EVENT = "land.catchup";
@@ -94,6 +100,8 @@ export interface LandEntry {
   catchups: number;
   /** When the last catch-up worker was sent. */
   catchup_at?: string;
+  /** When the last catch-up worker reported done and the Task went back on the queue. */
+  caught_up_at?: string;
   /** Things that went less than perfectly and did not stop the landing. */
   warnings: string[];
   landed_at?: string;
@@ -250,6 +258,7 @@ export async function enqueueLanding(
         open.state = "queued";
         delete open.reason;
         delete open.step;
+        delete open.caught_up_at;
         open.updated_at = at;
       }
       return { ...open };
@@ -725,8 +734,27 @@ async function catchUp(
 }
 
 /**
+ * The catch-up worker's latest status report, or null while it has none. Only reports after the
+ * worker's own dispatch count, so the Commander's earlier `done` is never taken for the worker's.
+ */
+function workerReport(
+  records: Parameters<typeof taskHistory>[0],
+  e: LandEntry,
+  platform: Platform,
+): KeptReport | null {
+  const h = taskHistory(records, e.task, platform);
+  if (
+    h.dispatch === null ||
+    Date.parse(h.dispatch.ts) < Date.parse(e.catchup_at ?? e.updated_at)
+  )
+    return null;
+  return lastStatus(h.reports);
+}
+
+/**
  * Catch-up workers that have reported: `done` puts the Task back on the queue (first in line);
- * `failed` or `blocked` leaves it stuck with the worker's words.
+ * `failed` or `blocked` leaves it stuck with the worker's words. Safe to run from several
+ * processes at once: an entry changes only while it is still `catching-up`.
  */
 async function collectCatchups(root: string, o: LandOptions): Promise<void> {
   const waiting = readLandQueue(root).filter((e) => e.state === "catching-up");
@@ -734,13 +762,7 @@ async function collectCatchups(root: string, o: LandOptions): Promise<void> {
   const records = readLedger(ledgerPath(root, popts(o))).records;
   const now = (o.now ?? (() => new Date()))();
   for (const e of waiting) {
-    const h = taskHistory(records, e.task, popts(o).platform);
-    if (
-      h.dispatch === null ||
-      Date.parse(h.dispatch.ts) < Date.parse(e.catchup_at ?? e.updated_at)
-    )
-      continue;
-    const last = lastStatus(h.reports);
+    const last = workerReport(records, e, popts(o).platform);
     if (last?.state === "done")
       await updateQueue(root, (entries) => {
         const i = entries.findIndex(
@@ -749,21 +771,84 @@ async function collectCatchups(root: string, o: LandOptions): Promise<void> {
         if (i < 0) return;
         const [x] = entries.splice(i, 1) as [LandEntry];
         x.state = "queued";
+        x.caught_up_at = now.toISOString();
         x.updated_at = now.toISOString();
         const first = entries.findIndex((y) => y.state !== "landed");
         entries.splice(first < 0 ? entries.length : first, 0, x);
       });
     else if (last?.state === "failed" || last?.state === "blocked") {
       const reason = `the catch-up worker reported ${last.state}: ${last.line}`;
-      await patchEntry(root, e.task, { state: "stuck", reason }, now);
-      await record(
-        root,
-        LAND_STUCK_EVENT,
-        { task: e.task, step: e.step ?? "merge", reason },
-        o,
-      );
+      const changed = await updateQueue(root, (entries) => {
+        const x = entries.find(
+          (y) => y.task === e.task && y.state === "catching-up",
+        );
+        if (x === undefined) return false;
+        Object.assign(x, {
+          state: "stuck",
+          reason,
+          updated_at: now.toISOString(),
+        });
+        return true;
+      });
+      if (changed)
+        await record(
+          root,
+          LAND_STUCK_EVENT,
+          { task: e.task, step: e.step ?? "merge", reason },
+          o,
+        );
     }
   }
+}
+
+/**
+ * Start `fleetctl land run --root <root>` as its own detached process, so the landing goes on after
+ * the reporting command returns and after the landing's teardown closes the worker's terminal. What
+ * it says goes to `.fleet/land/run.log`; the ledger has every step. Off while FLEETCTL_NO_AUTOLAND=1.
+ */
+export function startLandRun(root: string): void {
+  if (process.env.FLEETCTL_NO_AUTOLAND === "1") return;
+  const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+  mkdirSync(landDir(root), { recursive: true });
+  const log = openSync(join(landDir(root), LAND_RUN_LOG), "a");
+  try {
+    const child = spawn(cmd, [...pre, "land", "run", "--root", root], {
+      cwd: root,
+      detached: true,
+      stdio: ["ignore", log, log],
+      windowsHide: true,
+    });
+    child.on("error", () => {});
+    child.unref();
+  } finally {
+    closeSync(log);
+  }
+}
+
+export interface CatchupReportOptions extends LandOptions {
+  /** Runs the queue once the Task is back on it; default {@link startLandRun}. */
+  start?: (root: string) => void | Promise<void>;
+}
+
+/**
+ * A report from the berth of `task` (bug B37): when that Task's landing waits on its catch-up
+ * worker, take the worker's report now instead of at the watcher's next look. `done` puts the Task
+ * back on the queue and starts the queue; `failed` or `blocked` leaves it stuck. Resolves with the
+ * landing's state afterwards, or undefined when no landing was waiting on a worker for this Task.
+ */
+export async function catchupReported(
+  root: string,
+  task: string,
+  o: CatchupReportOptions = {},
+): Promise<LandState | undefined> {
+  if (!autoLandOn(root, o)) return undefined;
+  const waits = (t: string) =>
+    readLandQueue(root).find((e) => e.task === t && e.state !== "landed");
+  if (waits(task)?.state !== "catching-up") return undefined;
+  await collectCatchups(root, o);
+  const after = waits(task);
+  if (after?.state === "queued") await (o.start ?? startLandRun)(root);
+  return after?.state;
 }
 
 export interface LandRun {
@@ -877,18 +962,34 @@ export async function runLandQueue(
 export interface Waiting extends LandEntry {
   /** Milliseconds since it was accepted. */
   waited_ms: number;
+  /** For `catching-up`: the state of the worker's latest report, when it has made one. */
+  worker?: string;
 }
 
 /** Every Task accepted and not landed, oldest first, with how long it has waited. */
 export function landStatus(repo: string, o: LandOptions = {}): Waiting[] {
   const root = findRepoRoot(repo, popts(o));
   const now = (o.now ?? (() => new Date()))().getTime();
-  return readLandQueue(root)
-    .filter((e) => e.state !== "landed")
-    .map((e) => ({
+  const open = readLandQueue(root).filter((e) => e.state !== "landed");
+  // A worker's report shows at once, before any queue run has taken it.
+  let records: Parameters<typeof taskHistory>[0] | undefined;
+  if (open.some((e) => e.state === "catching-up"))
+    try {
+      records = readLedger(ledgerPath(root, popts(o))).records;
+    } catch {
+      records = undefined;
+    }
+  return open.map((e) => {
+    const w: Waiting = {
       ...e,
       waited_ms: Math.max(0, now - Date.parse(e.accepted_at)),
-    }));
+    };
+    if (e.state === "catching-up" && records !== undefined) {
+      const last = workerReport(records, e, popts(o).platform);
+      if (last !== null) w.worker = last.state;
+    }
+    return w;
+  });
 }
 
 /** The Tasks that have waited longer than `LAND_OVERDUE_MS`. */
@@ -910,12 +1011,20 @@ export function waitedText(ms: number): string {
 
 /** One line for a waiting Task, as `land status` and the First Mate's wake say it. */
 export function waitingLine(w: Waiting): string {
+  const why = (w.reason ?? "").split(/\r?\n/)[0];
+  const worker = `catch-up worker ${w.catchups} of ${MAX_CATCHUPS}`;
   const where =
     w.state === "stuck"
-      ? `stuck at ${w.step ?? "?"}: ${(w.reason ?? "").split(/\r?\n/)[0]}`
+      ? `stuck at ${w.step ?? "?"}: ${why}`
       : w.state === "catching-up"
-        ? `catch-up worker ${w.catchups} of ${MAX_CATCHUPS} working (${(w.reason ?? "").split(/\r?\n/)[0]})`
-        : w.state;
+        ? w.worker === "done"
+          ? `${worker}: worker reported done, landing`
+          : w.worker === "failed" || w.worker === "blocked"
+            ? `${worker} reported ${w.worker} (${why})`
+            : `${worker} working (${why})`
+        : w.caught_up_at !== undefined
+          ? `${worker}: worker reported done, landing`
+          : w.state;
   return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
 }
 
