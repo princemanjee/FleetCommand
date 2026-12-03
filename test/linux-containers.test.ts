@@ -40,7 +40,7 @@ const defs = join(repo, "containers", "linux");
 const compose = readFileSync(join(defs, "compose.yaml"), "utf8");
 
 const GOOD_ARM =
-  "arch=aarch64\ngit=git version 2.47.0\nbun=1.4.2\nrepo=4cf41e4\nhc=hc 0.1.22\n";
+  "arch=aarch64\ngit=git version 2.47.0\nbun=1.4.2\nrepo=4cf41e4\nhc=hc 0.1.22\nfleetctl=0.7.3 (4cf41e4 2026-12-03)\n";
 const GOOD_X64 = GOOD_ARM.replace("aarch64", "x86_64");
 
 function fakeDeps(over: Partial<Deps> = {}) {
@@ -151,9 +151,44 @@ describe("the container definitions", () => {
     }
   });
 
-  test("the start-up clones the repository and allows SSH keys only", () => {
+  test("every Dockerfile has the installer's desktop libraries and the keeper", () => {
+    // The one installer step that needs root is baked into the image, so the installer, run as
+    // `fleet` (no sudo), finds every library installed. The lists are desktop_libraries().
+    const installer = readFileSync(join(repo, "scripts", "install.sh"), "utf8");
+    const list = (pm: string) => {
+      const m = new RegExp(`\\n\\s*${pm}\\) set -- ([\\s\\S]*?) ;;`).exec(
+        installer,
+      );
+      if (!m?.[1]) throw new Error(`no ${pm} list in install.sh`);
+      return m[1].replaceAll("\\", " ").split(/\s+/).filter(Boolean);
+    };
+    const pms: Record<string, string> = {
+      ubuntu: "apt",
+      debian: "apt",
+      fedora: "dnf",
+      rocky: "dnf",
+      arch: "pacman",
+    };
+    for (const [distro, pm] of Object.entries(pms)) {
+      const text = readFileSync(join(defs, `${distro}.Dockerfile`), "utf8");
+      for (const pkg of list(pm)) expect(text).toContain(` ${pkg}`);
+      expect(text).toContain(
+        "COPY fleet-install.sh /usr/local/bin/fleet-install",
+      );
+    }
+  });
+
+  test("the start-up runs the keeper, puts the install on herdr-core's PATH and allows SSH keys only", () => {
     const entry = readFileSync(join(defs, "entrypoint.sh"), "utf8");
-    expect(entry).toContain("git clone --quiet /srv/fleetcommand.git");
+    expect(entry).toContain("/usr/local/bin/fleet-install --watch");
+    expect(entry).toMatch(/FLEET_PATH=\/home\/fleet\/\.local\/bin:/);
+    expect(entry).toContain(
+      "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc server start",
+    );
+    // The keeper runs the published Linux installer from the Mac's main, as a user would.
+    const keeper = readFileSync(join(defs, "fleet-install.sh"), "utf8");
+    expect(keeper).toContain(':scripts/install.sh"');
+    expect(keeper).toContain('FLEET_INSTALL_REPO_URL="$src" sh "$installer"');
     expect(entry).toContain("PasswordAuthentication=no");
     expect(entry).toContain("PermitRootLogin=no");
     expect(compose).toContain("/srv/fleetcommand.git:ro");
@@ -474,6 +509,7 @@ describe("the SSH probe", () => {
       "no bun",
       "no repository clone",
       "no herdr-core",
+      "no fleetctl in ~/.local/bin (installed at first start)",
     ]);
   });
 

@@ -295,6 +295,43 @@ function sync(r: ReturnType<typeof spawnSync>): LinuxResult {
 /** The suite in one container may take a while under emulation; stop it after an hour. */
 export const SUITE_TIMEOUT_MS = 60 * 60 * 1000;
 
+/**
+ * Run a long command in a container over SSH, collecting its output; it is stopped after
+ * `timeoutMs`, and `who` names the command that stopped it. Never rejects.
+ */
+export function sshLongRun(
+  c: Container,
+  command: string,
+  timeoutMs: number,
+  who: string,
+): Promise<LinuxResult> {
+  return new Promise((done) => {
+    const p = spawn("ssh", [...sshOptions(c), command], {
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    p.stdout.on("data", (b: Buffer) => {
+      out += b.toString();
+    });
+    p.stderr.on("data", (b: Buffer) => {
+      err += b.toString();
+    });
+    const timer = setTimeout(() => {
+      err += `\n${who}: stopped after ${timeoutMs / 60000} minutes`;
+      p.kill();
+    }, timeoutMs);
+    p.on("error", (e) => {
+      clearTimeout(timer);
+      done({ code: 1, out, err: `${err}\n${e.message}` });
+    });
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      done({ code: code ?? 1, out, err });
+    });
+  });
+}
+
 /** The real dependencies, for `bun run smoke:linux` on the Mac. */
 export function realContainerDeps(repo: string): ContainerSmokeDeps & {
   dispose: () => void;
@@ -308,27 +345,7 @@ export function realContainerDeps(repo: string): ContainerSmokeDeps & {
     ssh: (c, command) =>
       sync(spawnSync("ssh", [...sshOptions(c), command], SYNC)),
     sshLong: (c, command) =>
-      new Promise((done) => {
-        const p = spawn("ssh", [...sshOptions(c), command], {
-          stdio: ["ignore", "pipe", "pipe"],
-        });
-        let out = "";
-        let err = "";
-        p.stdout.on("data", (b: Buffer) => {
-          out += b.toString();
-        });
-        p.stderr.on("data", (b: Buffer) => {
-          err += b.toString();
-        });
-        const timer = setTimeout(() => {
-          err += `\nsmoke:linux: stopped after ${SUITE_TIMEOUT_MS / 60000} minutes`;
-          p.kill();
-        }, SUITE_TIMEOUT_MS);
-        p.on("close", (code) => {
-          clearTimeout(timer);
-          done({ code: code ?? 1, out, err });
-        });
-      }),
+      sshLongRun(c, command, SUITE_TIMEOUT_MS, "smoke:linux"),
     // The emulated amd64 containers have no Landlock syscalls, so there the sandbox is refused.
     smoke: (c) =>
       smokeOn(sshHost(c), (l) => console.log(l), builder, {
