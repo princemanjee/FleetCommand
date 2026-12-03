@@ -33,6 +33,7 @@ import {
   specPath,
   speciesName,
   syncGrillingHolds,
+  updateRecord,
   writeSpec,
 } from "../src/assimilation.ts";
 import {
@@ -271,6 +272,31 @@ test("a failed Scan pauses only itself, with the three choices", async () => {
   const after = (await run(["show", id, "--json"])).json();
   expect(after.paused).toEqual([]);
   expect(item(two?.task as string).status).toBe("todo");
+});
+
+test("a failed report stamped in the same millisecond as the retry belongs to the old attempt", async () => {
+  // A fast machine can stamp the failed report and the owner's retry in one millisecond (G12,
+  // P2.SS1.SH1.T44); the retry starts a new attempt, so that report no longer pauses the Scan.
+  const id = "how-notes-sync-between-devices";
+  const two = locate(id).record.species[1];
+  const { record } = await appendEvent(repo, {
+    kind: REPORT_KIND,
+    actor: `cmd-${two?.task}`,
+    data: { state: "failed", line: "failed again" },
+  });
+  const failedNow = (await run(["show", id, "--json"])).json();
+  expect(failedNow.paused.map((p: any) => p.reason)).toEqual(["failed again"]);
+  await updateRecord(repo, id, (r) => {
+    const s = r.species.find((x) => x.name === "notes-2");
+    if (s === undefined) throw new Error("no notes-2");
+    s.since = record.ts;
+  });
+  const s = (await run(["show", id, "--json"])).json();
+  expect(s.paused).toEqual([]);
+  expect(s.species.map((x: any) => x.scan.state)).toEqual([
+    "waiting",
+    "waiting",
+  ]);
 });
 
 test("continue goes on without the Scan; drop takes the Species away", async () => {
