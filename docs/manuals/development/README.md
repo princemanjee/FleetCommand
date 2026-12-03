@@ -383,7 +383,7 @@ Run `bun run docs:site` only to read the site on your own machine.
 
 Merged work that changes the manuals never rebuilds or publishes the site on its own.
 FleetCommand keeps one open decision, "The manuals changed: publish the docs update?", listing every change since the last publish; later changes join that same decision.
-Choosing **Publish the docs update** runs `bun run pages:publish` once, on this machine, for all of them. **Not now** publishes nothing.
+Choosing **Publish the docs update** runs `bun run pages:publish` once for all of them, on a machine where Docker answers: this one, else the Mac named in `.verify-sectors.json`. The decision then shows on the Decisions page whether it is publishing, published, or why it failed; `fleetctl hold publish-docs <id>` tries again. **Not now** publishes nothing.
 Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).
 
 ### The supervisor contract
@@ -429,7 +429,7 @@ flowchart LR
 - `fleetctl upgrade` replaces the `fleetctl` the installed mod runs and the one on `PATH`, then runs `fleetctl install ui`, then reads the new `--version`. From a source checkout it upgrades the UI only.
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
-- `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
+- `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. `--commit <sha>` builds that commit whatever the working tree holds. Docker Desktop must be running. GitHub Pages must serve from `gh-pages` (root); `fleetctl doctor` warns when it does not.
 - `bun run verify:sectors` runs `bun install && bun run check` on every paired Sector (the fleet setting `paired_sectors`, by default `windows` and `macos`): here, and on the others through `hc exec --on`. It prints one pass or fail line for each. A Linux Sector takes part once it is in the list (ADR 0003).
 - `bun run smoke:linux` runs a Linux smoke test: on the Mac, the smoke steps and the test suite in each of the six Linux containers over SSH, with one pass or FAIL line per distribution (`--only <name>`, `--no-suite`); on Windows, the smoke steps through WSL. It is not part of `bun run check`.
 - `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac, checks each over SSH and joins each to the Mac's fleet as a Sector (`fc-ubuntu` and so on, shown by `fleetctl sector ls`). It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
