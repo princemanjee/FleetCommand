@@ -54,8 +54,11 @@ function freePort(): Promise<number> {
 
 async function startFake(env: Record<string, string>): Promise<number> {
   const port = await freePort();
+  // Fedora and Rocky login shells export HOSTNAME (the machine name); a service
+  // started by `route start` never inherits it, so neither does the stand-in.
+  const { HOSTNAME: _inherited, ...inherited } = process.env;
   const kid = spawn(process.execPath, [FAKE, String(port)], {
-    env: { ...process.env, ...env },
+    env: { ...inherited, ...env },
     stdio: "ignore",
   });
   kids.push(kid);
