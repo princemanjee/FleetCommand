@@ -10,6 +10,8 @@ import pcInstaller from "../scripts/install.ps1" with { type: "text" };
 import macInstaller from "../scripts/install.sh" with { type: "text" };
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
+import { selfCore } from "./fleet-roster.ts";
+import { type MembersOptions, shareChange } from "./sector-members.ts";
 import {
   listSectors,
   type SectorCommandOptions,
@@ -183,7 +185,7 @@ async function join(
 /** `fleetctl sector add <user@host> [--name <name>]`. */
 export async function runSectorAdd(
   args: string[],
-  o: SectorCommandOptions & { ssh?: SshRunner },
+  o: MembersOptions & { ssh?: SshRunner },
 ): Promise<number> {
   let name: string | undefined;
   const targets: string[] = [];
@@ -290,7 +292,24 @@ export async function runSectorAdd(
   return withClient(
     o,
     false,
-    (client) => join(client, sector, target, o, label),
+    async (client) => {
+      const code = await join(client, sector, target, o, label);
+      if (code !== 0) return code;
+      // Shared membership (task P2.SS1.SH1.T65): every other reachable machine adds it too.
+      const self = await selfCore(client);
+      if (self === null) return code;
+      const joined = (await listSectors(client)).machines.find(
+        (m) => m.name === sector || m.target === target,
+      );
+      if (joined !== undefined)
+        await shareChange(
+          client,
+          o,
+          { id: joined.id, name: joined.name, removed: false },
+          self,
+        );
+      return code;
+    },
     "sector add",
   );
 }
