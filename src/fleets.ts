@@ -28,10 +28,11 @@ import {
   writeStderr,
   writeStdout,
 } from "./sector.ts";
+import { membersHere } from "./sector-members.ts";
 import { getVersion } from "./version.ts";
 
 export const FLEET_USAGE =
-  "Usage: fleetctl fleet ls [--json] | fleet home [--json] | fleet root [<folder> | --clear] [--json] | fleet move-home [--dry-run] [--json] | fleet leftovers [--json]";
+  "Usage: fleetctl fleet ls [--json] [--direct] | fleet home [--json] | fleet root [<folder> | --clear] [--json] | fleet move-home [--dry-run] [--json] | fleet leftovers [--json]";
 export const FLEET_FLAG_USAGE =
   "Usage: fleetctl --fleet <sector> [--fleet-cwd <dir>] <command> [args...]";
 
@@ -57,12 +58,14 @@ export interface FleetEntry {
   reachable: true;
   /** Same version as this fleetctl: only a compatible fleet is commanded. */
   compatible: boolean;
+  /** Reached through this machine (its core holds it; this one's cannot reach it itself). */
+  via?: string;
 }
 
 export interface FleetListing {
   fleets: FleetEntry[];
   /** Sectors the core knows whose own fleetctl did not answer. */
-  unreachable: { name: string; reason: string }[];
+  unreachable: { name: string; reason: string; via?: string }[];
 }
 
 /**
@@ -191,7 +194,13 @@ export async function fleetctlOn(
 export async function listFleets(
   client: Parameters<typeof execOnSector>[0] &
     Parameters<typeof listSectors>[0],
-  o: { version?: string; env?: Record<string, string | undefined> } = {},
+  o: {
+    version?: string;
+    env?: Record<string, string | undefined>;
+    /** Only the machines this core reaches itself: no member through another machine. */
+    direct?: boolean;
+    fleetHome?: string;
+  } = {},
 ): Promise<FleetListing> {
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
@@ -225,7 +234,106 @@ export async function listFleets(
       });
     else unreachable.push({ name: m.name, reason: a.reason });
   });
+  if (o.direct !== true)
+    await addMembersThrough(client, machines, fleets, unreachable, {
+      mine,
+      program,
+      fleetHome: o.fleetHome,
+    });
   return { fleets, unreachable };
+}
+
+/**
+ * The fleet's members this core does not reach itself (task P2.SS1.SH1.T65): one reached through
+ * another machine (a container at 127.0.0.1 on the Mac) is taken from that machine's own
+ * `fleet ls --json --direct`, one not added here yet is listed as not reachable with why.
+ */
+async function addMembersThrough(
+  client: Parameters<typeof execOnSector>[0] &
+    Parameters<typeof listSectors>[0],
+  machines: Awaited<ReturnType<typeof listSectors>>["machines"],
+  fleets: FleetEntry[],
+  unreachable: FleetListing["unreachable"],
+  o: { mine: string; program: string; fleetHome?: string },
+): Promise<void> {
+  const members = await membersHere(client, machines, o.fleetHome);
+  if (members === null) return;
+  const relays = new Map<string, string[]>();
+  for (const r of members.rows) {
+    if (r.how === "waiting")
+      unreachable.push({ name: r.name, reason: r.why ?? "not added here" });
+    if (r.how !== "through" || r.through === undefined) continue;
+    relays.set(r.through, [...(relays.get(r.through) ?? []), r.name]);
+  }
+  await Promise.all(
+    [...relays].map(async ([relay, names]) => {
+      const gone = (reason: string) => {
+        for (const name of names) unreachable.push({ name, reason, via: relay });
+      };
+      if (!fleets.some((f) => !f.local && f.name === relay))
+        return gone(`reached through ${relay}, which is not reachable from here`);
+      try {
+        const program = await fleetctlOn(client, relay, o.program);
+        const r = await execOnSector(
+          client,
+          [program, "fleet", "ls", "--json", "--direct"],
+          { on: relay, timeout: 60 },
+        );
+        if (r.timedOut || r.code !== 0)
+          return gone(
+            `through ${relay}: its fleet ls ${r.timedOut ? "timed out" : `exited ${r.code}`}`,
+          );
+        const there = JSON.parse(
+          Buffer.from(r.stdout).toString("utf8"),
+        ) as FleetListing;
+        for (const name of names) {
+          const f = there.fleets?.find((x) => x.name === name && !x.local);
+          const u = there.unreachable?.find((x) => x.name === name);
+          if (f !== undefined)
+            fleets.push({
+              name,
+              local: false,
+              version: f.version,
+              reachable: true,
+              compatible: sameRelease(f.version, o.mine),
+              via: relay,
+            });
+          else
+            unreachable.push({
+              name,
+              reason: `through ${relay}: ${u?.reason ?? `${relay} does not list it`}`,
+              via: relay,
+            });
+        }
+      } catch (e) {
+        gone(`through ${relay}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }),
+  );
+}
+
+/** The machine a fleet is reached through, when this core does not hold it but a member does. */
+export async function relayOf(
+  client: Parameters<typeof execOnSector>[0] &
+    Parameters<typeof listSectors>[0],
+  fleet: string,
+  fleetHome?: string,
+): Promise<string | undefined> {
+  let machines: Awaited<ReturnType<typeof listSectors>>["machines"];
+  try {
+    machines = (await listSectors(client)).machines;
+  } catch {
+    return undefined;
+  }
+  if (machines.some((m) => m.name === fleet)) return undefined;
+  const members = await membersHere(client, machines, fleetHome).catch(
+    () => null,
+  );
+  const row = members?.rows.find((r) => r.name === fleet && r.how === "through");
+  const relay = row?.through;
+  return relay !== undefined && machines.some((m) => m.name === relay)
+    ? relay
+    : undefined;
 }
 
 /** `fleetctl fleet ls [--json]`. */
@@ -242,21 +350,29 @@ export async function runFleetCommand(
   if (args[0] === "root") return runFleetRoot(args.slice(1), o);
   if (args[0] === "move-home") return runMoveHome(args.slice(1), o);
   if (args[0] === "leftovers") return runLeftovers(args.slice(1), o);
-  if (args[0] !== "ls" || args.slice(1).some((a) => a !== "--json")) {
+  if (
+    args[0] !== "ls" ||
+    args.slice(1).some((a) => a !== "--json" && a !== "--direct")
+  ) {
     o.err(FLEET_USAGE);
     return 1;
   }
   const json = args.includes("--json");
+  const direct = args.includes("--direct");
   return withClient(
     o,
     json,
     async (client) => {
-      const listing = await listFleets(client, o);
+      const listing = await listFleets(client, {
+        ...o,
+        direct,
+        fleetHome: o.fleetHome,
+      });
       if (json) o.out(JSON.stringify(listing));
       else {
         for (const f of listing.fleets)
           o.out(
-            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.compatible ? "" : " (version differs: not commanded)"}`,
+            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (version differs: not commanded)"}`,
           );
         for (const u of listing.unreachable)
           o.out(
@@ -370,9 +486,16 @@ export async function runInFleet(
     o,
     false,
     async (client) => {
-      const asked = await askVersion(client, fleet, program);
+      // A member reached through another machine is commanded through it (task P2.SS1.SH1.T65).
+      const relay = await relayOf(client, fleet, o.fleetHome);
+      const on = relay ?? fleet;
+      const asked = await askVersion(client, on, program);
       if ("reason" in asked) {
-        o.err(`fleet ${fleet} is not reachable: ${asked.reason}`);
+        o.err(
+          relay === undefined
+            ? `fleet ${fleet} is not reachable: ${asked.reason}`
+            : `fleet ${fleet} is reached through ${relay}, which is not reachable: ${asked.reason}`,
+        );
         return 1;
       }
       if (!sameRelease(asked.version, mine)) {
@@ -381,10 +504,20 @@ export async function runInFleet(
         );
         return 1;
       }
-      const r = await execOnSector(client, [asked.program, ...carried.args], {
-        on: fleet,
+      const argv =
+        relay === undefined
+          ? [asked.program, ...carried.args]
+          : [
+              asked.program,
+              "--fleet",
+              fleet,
+              ...(o.cwd === undefined ? [] : ["--fleet-cwd", o.cwd]),
+              ...carried.args,
+            ];
+      const r = await execOnSector(client, argv, {
+        on,
         input: carried.input ?? null,
-        cwd: o.cwd ?? null,
+        cwd: relay === undefined ? (o.cwd ?? null) : null,
         timeout: o.commandTimeout ?? 600,
       });
       await (o.writeOut ?? writeStdout)(r.stdout);

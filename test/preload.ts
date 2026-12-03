@@ -45,6 +45,8 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// P2.SS1.SH1.T65: a watcher started by a test never shares the fleet's member list with real machines.
+process.env.FLEETCTL_NO_ROSTER_SYNC ??= "1";
 // 6. No test reaches the real herdr-core (bug B2). A run started from a Commander's or the
 //    supervisor's terminal inherits HC_TERMINAL_SOCKET (and on this account the default session
 //    is the real core), so fleetctl run in-process by a test read the real fleet's live
