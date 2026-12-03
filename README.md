@@ -126,19 +126,24 @@ The PC screenshots use the LCARS frame (`fleet-view-lcars` layout). Every screen
 
 ## Install
 
-Install Herdr (`herdr-app` and `herdr-core`) from [herdr.dev](https://herdr.dev) and open it once. Then one script per system, in `scripts/`, installs the rest (Git, the GitHub command line, Node, Claude Code) and FleetCommand itself. It skips anything already there, so it is safe to run again.
+One script per system, in `scripts/`, installs FleetCommand and what it needs. It skips anything already there, so it is safe to run again.
+
+- **Mac:** `scripts/install.sh` installs the whole suite: Herdr's app and core (through Herdr's own installers), Git when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. `sh install.sh --dry-run` prints every step and changes nothing.
+- **Windows:** install Herdr (`herdr-app` and `herdr-core`) from [herdr.dev](https://herdr.dev) and open it once; `scripts/new-machine.ps1` then installs the rest (Git, the GitHub command line, Node, Claude Code) and FleetCommand itself.
 
 ### Download
 
 Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
-On a Mac, in Terminal, as the user who will run the agents:
+On a Mac, in Terminal, as the user who will run the agents, from a copy of `scripts/install.sh`:
 
 ```sh
-zsh new-machine.sh --download
+sh install.sh
 ```
 
-It installs `fleetctl` in `~/.local/bin`, keeps the unpacked release in `~/.local/share/fleetcommand/release`, and asks for your password once to switch on Remote Login (SSH).
+It downloads the newest release when one is published (and clones and builds with Bun when none is, or on an Intel Mac), installs `fleetctl` in `~/.local/bin` and keeps the unpacked release in `~/.local/share/fleetcommand/release`. `--download` and `--clone` pick one way. While the repository is private, sign in to GitHub first (`gh auth login`), or the installer stops and says so.
+
+`zsh new-machine.sh --download` (with `install.sh` beside it) is the same install for a Mac you set up at the keyboard: it first installs Homebrew, the GitHub command line and Node 26, signs you in to GitHub, and asks for your password once to switch on Remote Login (SSH).
 
 The Mac release is ad hoc signed, not signed by an Apple developer or notarized (decision D24). The script downloads it with `gh release download`, which sets no quarantine mark, so macOS runs it without asking. If you download the archive with a browser instead, macOS marks it, and Gatekeeper stops the first run of `fleetctl` with a message that it cannot check the program for malware. Either open **System Settings > Privacy & Security**, click **Open Anyway** next to `fleetctl` and confirm, or remove the mark in Terminal before you run it:
 
@@ -158,7 +163,7 @@ It installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl` and adds that f
 
 ### Clone (for contributors)
 
-To change FleetCommand itself, clone and build it with Bun instead: `zsh new-machine.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `new-machine.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The script installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option a script keeps a clone it finds, and otherwise asks, with download as the default.
+To change FleetCommand itself, clone and build it with Bun instead: `zsh new-machine.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `new-machine.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The script installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option a script keeps a clone it finds; otherwise the Mac script downloads the release when one is published and clones when none is, and the Windows script asks, with download as the default.
 
 ### Check it
 
