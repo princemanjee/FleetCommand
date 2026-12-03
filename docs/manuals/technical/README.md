@@ -416,6 +416,8 @@ The guarded files are the built-in ones plus any the charter lists under `[verif
 
 The files the charter's `[verify] check` runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its `=`) that names a file at the merge base, written with or without `./`, is guarded: `bun scripts/check.js` guards `scripts/check.js`, and `make -f build/ci.mk check` guards `build/ci.mk`. A `make` step also guards the root `GNUmakefile`, `makefile` or `Makefile`. A step that runs only an outside program, such as `ruff check .`, adds nothing.
 
+Before the check runs, `src/merge-guard.ts` inspects the merged tree's `package.json` scripts and refuses any script cycle (such as `a -> b -> a` or `check -> check`) without starting a process. Each `&&` step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, `processTreeEnd` (`src/proc.ts`) kills the entire process tree (`taskkill /F /T` plus a kernel32 descendant sweep on Windows; process-group `SIGKILL` plus a `ps` descendant sweep on macOS).
+
 A refusal writes `ship.merge-refused` with the reason. `--skip-check "<the owner's words>"` skips both checks, only on the owner's explicit word, and stores the words as `skip_check` on the `ship.merge` record.
 
 **Never lose work.** Every `fleetctl report` from a berth pushes its `fleet/cmd/<task>` branch to `origin` (quiet, never prompts, 60-second limit; a failure is a warning, the report still lands). The brief tells every Commander to commit at each working step.

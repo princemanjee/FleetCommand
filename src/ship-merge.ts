@@ -32,6 +32,7 @@ import {
   shipBranchOf,
 } from "./bridge-log.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
+import { syncDocsDecision } from "./docs-publish.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import { configTampering, runRepoCheck } from "./merge-guard.ts";
@@ -56,6 +57,8 @@ export const TASK_BRANCH_PREFIX = "fleet/cmd/";
 export interface MergeOptions extends PlanOptions {
   /** The owner's explicit word to merge without the guards; recorded in the ledger. */
   skipCheck?: string;
+  /** Per-step time limit in milliseconds for the repository check; defaults to 30 minutes. */
+  checkTimeoutMs?: number;
 }
 
 export interface MergeResult {
@@ -204,6 +207,7 @@ async function guardCheck(
   skip: string | undefined,
   popts: { platform: Platform; home?: string },
   result: MergeResult,
+  checkTimeoutMs?: number,
 ): Promise<void> {
   if (skip !== undefined) {
     result.warnings.push(
@@ -219,7 +223,9 @@ async function guardCheck(
   } catch {
     charterCheck = undefined;
   }
-  const c = runRepoCheck(root, merged, data.task, charterCheck);
+  const c = await runRepoCheck(root, merged, data.task, charterCheck, {
+    timeoutMs: checkTimeoutMs,
+  });
   if (!c.ran || c.ok) return;
   await refuse(
     root,
@@ -284,6 +290,7 @@ async function mergeIntoDefault(
   via: "ship" | "berth" = "ship",
   desc = "",
   skip?: string,
+  checkTimeoutMs?: number,
 ): Promise<MergeResult> {
   let policy: MergePolicy;
   try {
@@ -422,7 +429,7 @@ async function mergeIntoDefault(
     );
   }
 
-  await guardCheck(root, guard, next, skip, popts, result);
+  await guardCheck(root, guard, next, skip, popts, result, checkTimeoutMs);
 
   // The branch moves only while the owner's acceptance stands (ticket 13).
   const move = (): void => {
@@ -457,6 +464,15 @@ async function mergeIntoDefault(
   }
   result.head = next;
   await markDone(root, task, popts, result);
+  // A change to the manuals' sources joins the one docs update decision; the site is never rebuilt
+  // or published here (P2.SS1.SH1.T20).
+  try {
+    await syncDocsDecision(root, { ...popts, start: old.out });
+  } catch (e) {
+    result.warnings.push(
+      `docs update decision not kept: ${(e as Error).message}`,
+    );
+  }
   try {
     await appendEvent(
       root,
@@ -534,6 +550,7 @@ export async function mergeBerth(
     "berth",
     item.desc,
     o.skipCheck,
+    o.checkTimeoutMs,
   );
 }
 
@@ -584,6 +601,7 @@ export async function mergeTask(
       "ship",
       item.desc,
       o.skipCheck,
+      o.checkTimeoutMs,
     );
   }
   const branch = log.branch === shipBranchOf(sprint) ? log.branch : "";
@@ -690,7 +708,15 @@ export async function mergeTask(
     ],
     env,
   );
-  await guardCheck(root, guard, commit, o.skipCheck, popts, result);
+  await guardCheck(
+    root,
+    guard,
+    commit,
+    o.skipCheck,
+    popts,
+    result,
+    o.checkTimeoutMs,
+  );
   // Move the branch only if nobody moved it meanwhile.
   const up = git(root, [
     "update-ref",

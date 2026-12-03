@@ -4,7 +4,7 @@
 // (only when it changes), so avatars get an amber ring (lib.agentAvatar), project rows a count badge,
 // and Ctrl+J / the palette "Jump to next waiting" cycles through them (cmux-style "jump to latest").
 import { shared, setShared, run } from "herdr";
-import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal, idleGate } from "./lib.js";
+import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal, idleGate, isWatcher } from "./lib.js";
 import { loadMailbox } from "./mailbox.js";
 
 let started = false;
@@ -40,6 +40,7 @@ export function startAttention(cx) {
 export function waitingNow() {
   const out = new Map();
   for (const p of projects) for (const a of p.agents ?? []) {
+    if (isWatcher(a)) continue;
     const live = liveAgent(p, a.name);
     if (live?.status === "blocked") out.set(`${p.slug}:${a.name}`, { k: `${p.slug}:${a.name}`, slug: p.slug, project: p.loose ? a.name : p.name, name: a.name, why: "blocked", text: "Waiting for your input", address: live.address, remote: Boolean(live.remote), ts: "~" });
   }

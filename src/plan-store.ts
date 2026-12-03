@@ -5,6 +5,7 @@
 // atomic rename, so readers see the old plan or the new one, never half of one. Standard
 // library only.
 
+import { isSectorName } from "./sector-names.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -87,6 +88,8 @@ export interface TaskVerification {
   macos?: VerificationState;
   /** Timestamp of the latest verification record, when known. */
   updated_at?: string;
+  /** Any other paired Sector's result, by its Sector name (ADR 0003). */
+  [sector: string]: string | undefined;
 }
 
 export interface PlanItem {
@@ -359,13 +362,18 @@ function validateHold(
 function validateVerification(v: unknown): string[] {
   if (!isObject(v)) return [": expected an object"];
   const out: string[] = [];
-  const keys = ["head", "windows", "macos", "updated_at"];
+  const keys = ["head", "updated_at"];
   for (const k of Object.keys(v))
-    if (!keys.includes(k)) out.push(`.${k}: unknown key`);
+    if (!keys.includes(k) && !isSectorName(k)) out.push(`.${k}: unknown key`);
   if (v.head !== undefined && (typeof v.head !== "string" || v.head === ""))
     out.push(".head: expected a non-empty string");
-  for (const s of ["windows", "macos"] as const)
-    if (v[s] !== undefined && !oneOf(VERIFICATION_STATES, v[s]))
+  for (const s of Object.keys(v))
+    if (
+      !keys.includes(s) &&
+      isSectorName(s) &&
+      v[s] !== undefined &&
+      !oneOf(VERIFICATION_STATES, v[s])
+    )
       out.push(`.${s}: expected one of ${quoted(VERIFICATION_STATES)}`);
   if (
     v.updated_at !== undefined &&

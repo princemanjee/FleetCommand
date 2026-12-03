@@ -134,6 +134,7 @@ These were real, and are fixed in current builds. If you see one again, you are 
 | What was seen | Cause | Fixed |
 | --- | --- | --- |
 | Mac chat said `No messages yet`; a repo showed 0 tasks | macOS kept `~/Documents` from the window | 2026-11-28 |
+| Tasks page said `fleetctl task list failed: no plan in this repository yet` for a spacedock with no plan | A spacedock with no plan was read as a failure; it now says `No plan yet` with **Start a plan** | 2026-12-02 |
 | Mac Tasks page said `not inside a git repository` for every repo | Same; the error now names the Privacy setting | 2026-11-27 |
 | The Ship's Log said `fleetctl shipslog did not answer` | Another fleet's output was cut at 128 KiB in a pipe, so its JSON broke | 2026-11-27 |
 | The PC showed Offline and `Unknown OS` on the Mac's Machines page | The check ran `sh -c`, and Windows has no `sh` | 2026-11-27 |
@@ -275,7 +276,7 @@ Four different things can wait for a yes or no. Find yours below.
 2. Click the agent in the Tasks page to open its terminal, and answer the prompt there.
 3. If it keeps asking for the same thing, change that program's own settings so an unattended agent may do it.
 
-**What dispatch answers for you:** while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's `Is this a project you created or one you trust`) and Claude Code's `Allow external CLAUDE.md file imports`. Some classes are started with flags that let them run tools unasked: Antigravity with `--dangerously-skip-permissions`, Gemini CLI with `--approval-mode yolo --skip-trust`, OpenCode with `run --standalone --auto`.
+**What dispatch answers for you:** while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's `Is this a project you created or one you trust`) and Claude Code's `Allow external CLAUDE.md file imports`. Some classes are started with flags that let them run tools unasked: Antigravity with `--dangerously-skip-permissions`, Gemini CLI with `--approval-mode yolo --skip-trust`, OpenCode with `run --auto` (plus `--standalone` on OpenCode 2.x).
 
 ### Dispatch failed: still blocked
 
@@ -330,7 +331,7 @@ fleetctl exec --on <machine> -- git --version   # can it run a program?
 
 | What you see | Likely cause | What to do |
 | --- | --- | --- |
-| The machine is not in `hc machine ls` | It was never added | `fleetctl sector import --dry-run`, then `fleetctl sector import`, or `hc machine add <user>@<host> --install` |
+| The machine is not in `hc machine ls` | It was never added | `fleetctl sector add <user>@<host>` (installs and joins a Mac or PC), or `fleetctl sector import --dry-run` then `fleetctl sector import`, or `hc machine add <user>@<host> --install` |
 | `core_not_running` | herdr-core is not running here | Open Herdr, or `hc server start` |
 | Listed, but `fleet ls` does not show it | Its `fleetctl` is not on its PATH | Install it there; or set `FLEETCTL_REMOTE_PROGRAM` here to its path |
 | Listed as incompatible | Different release | [Build mismatch between machines](#build-mismatch-between-machines) |
@@ -449,7 +450,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | The message names | Meaning | What to do |
 | --- | --- | --- |
 | A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `pyproject.toml` or `setup.cfg` (tool sections), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
-| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. |
+| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed, hit a `package.json` script cycle, or timed out (exit 124) on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
 The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.
@@ -570,9 +571,22 @@ REA MCP server: answers
 | `herdr-core` | It is not installed, or not running (start it with `hc server start` or by opening Herdr) |
 | `herdr-app` | It is not found on PATH, at `HERDR_APP_PATH` or in the usual install folder |
 | `ship class <name>` | No Ship Class program is on PATH at all. One missing program is information only |
+| `herdr-core lifetime` (Linux only) | Never; it is information. See below |
 | `fleetctl`, `git`, `watcher` | Never; they are information. Git's version is still checked inside a repository |
 
 Doctor never starts an agent program: it only looks each one up on PATH, so sign-in is shown as `sign-in: not checked`. With `--json` the essentials are in the `essentials` list.
+
+### herdr-core on a Linux host without a systemd user manager
+
+On Linux, doctor prints a `herdr-core lifetime` line right after `herdr-core`. It comes from the `keeps_running_after_logout` field of `hc server status`:
+
+| The line says | Meaning | What to do |
+| --- | --- | --- |
+| `ok, systemd keeps it running after logout` | systemd lingering is on for your account | Nothing |
+| `it stops at your last logout` | A systemd user manager runs, but lingering is off, so the core and its agents stop when you log out | Run `sudo loginctl enable-linger <user>` (doctor names the account) |
+| `no systemd user manager here` | No systemd user manager answers (a container, WSL without systemd, a non-systemd distribution), so herdr-core ends with whatever started it: your shell, your SSH session or the remote `hc` that started it | Nothing, when a remote `hc` serves this machine over SSH. For a machine that should keep agents alive on its own, use a host with systemd and run `sudo loginctl enable-linger <user>` |
+
+The line never fails the run. macOS and Windows do not print it.
 
 | It reports | Meaning | `--fix` does |
 | --- | --- | --- |
@@ -659,12 +673,14 @@ flowchart TD
 - **Gemini CLI** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **hc read** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed), [Logs and where to look](#logs-and-where-to-look)
 - **hooksPath** — [fleetctl doctor](#fleetctl-doctor)
+- **herdr-core lifetime** — [herdr-core on a Linux host without a systemd user manager](#herdr-core-on-a-linux-host-without-a-systemd-user-manager)
 - **herdr-app feedback** — [Logs and where to look](#logs-and-where-to-look)
 - **herdr-app check** — [Blank or empty screens](#blank-or-empty-screens)
 - **herdr-app status** — [Four first checks](#four-first-checks)
 - **Hold / Run now** — [A pop-up asks to Hold or Run now](#a-pop-up-asks-to-hold-or-run-now)
 - **inbox send** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **incompatible** — [Build mismatch between machines](#build-mismatch-between-machines)
+- **loginctl enable-linger** — [herdr-core on a Linux host without a systemd user manager](#herdr-core-on-a-linux-host-without-a-systemd-user-manager)
 - **logs** — [Logs and where to look](#logs-and-where-to-look)
 - **merge refused / merge guard** — [A merge was refused](#a-merge-was-refused)
 - **.fleet/merge-check** — [A merge was refused](#a-merge-was-refused)
