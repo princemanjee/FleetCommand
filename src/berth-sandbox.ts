@@ -404,6 +404,13 @@ export function runSandboxSetup(
   return 0;
 }
 
+/** What draws the boundary on each system, for `fleetctl sandbox`'s message. */
+const BOUNDARY_BY: Partial<Record<Platform, string>> = {
+  darwin: "macOS sandbox-exec",
+  linux: "Linux Landlock",
+  win32: `Windows ${COMMANDER_ACCOUNT} account`,
+};
+
 /** `fleetctl sandbox [on|off] [--json]`: show or set the Berth sandbox. */
 export function runSandboxCommand(
   args: string[],
@@ -452,7 +459,7 @@ export function runSandboxCommand(
   }
   o.out(
     value === "on"
-      ? "Berth sandbox: on. A Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders."
+      ? `Berth sandbox: on (${BOUNDARY_BY[platform] ?? "no boundary on this system"}). A Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders.`
       : "Berth sandbox: off. Commanders start as before, with no operating-system boundary.",
   );
   if (why !== null) o.out(why);
