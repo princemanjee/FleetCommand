@@ -88,7 +88,7 @@ const groupOf = () => {
 const recorded = () =>
   calls.filter((c) => {
     const a = c[0] === "--fleet" ? c.slice(2) : c;
-    return (a[0] === "hold" && a[1] !== "suggest") || a[0] === "answer";
+    return (a[0] === "hold" && a[1] !== "suggest" && a[1] !== "list") || a[0] === "answer";
   });
 
 describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
