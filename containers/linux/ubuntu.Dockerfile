@@ -4,6 +4,22 @@ ARG BUN_VERSION=1.4.2
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-server git curl ca-certificates unzip \
  && rm -rf /var/lib/apt/lists/*
+# The Herdr app's desktop libraries: the one step of the Linux installer that needs root (it would
+# run the package manager with sudo, and `fleet` has none), so the image has them and the installer
+# finds them installed. The list is desktop_libraries() in scripts/install.sh; keep the two in step.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libxcb1 libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 libegl1 libvulkan1 mesa-vulkan-drivers libwayland-client0 libwayland-egl1 fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+# Under the Mac's amd64 emulation Ubuntu's GNU tar cannot create a file it unpacks ("Cannot open:
+# Function not implemented"; on a real x86_64 machine it can), so the emulated container
+# (fc-ubuntu-x64) unpacks with bsdtar, put first on PATH as tar. Herdr's installer needs it.
+ARG TARGETARCH
+RUN if [ "$TARGETARCH" = amd64 ]; then \
+   apt-get update \
+   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libarchive-tools \
+   && rm -rf /var/lib/apt/lists/* \
+   && ln -s /usr/bin/bsdtar /usr/local/bin/tar; \
+ fi
 # Bun, pinned to the version the repository is built with.
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v${BUN_VERSION}" \
  && bun --version
@@ -16,5 +32,7 @@ RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VER
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
+# The keeper that installs FleetCommand with the Linux installer and keeps it current.
+COPY fleet-install.sh /usr/local/bin/fleet-install
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]

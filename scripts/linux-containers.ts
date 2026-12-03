@@ -145,10 +145,16 @@ export function collectPublicKeys(home: string): string[] {
   return keys;
 }
 
+/** Where the Linux installer clones FleetCommand in a container (scripts/install.sh). */
+export const CLONE = "~/Documents/GitHub/FleetCommand";
+/** Where the Linux installer puts fleetctl in a container. */
+export const FLEETCTL = "~/.local/bin/fleetctl";
+
 /** The command that runs on each container over SSH; its output is one `key=value` per line. */
 export const PROBE =
   'echo "arch=$(uname -m)"; echo "git=$(git --version)"; echo "bun=$(bun --version)"; ' +
-  'echo "repo=$(git -C ~/FleetCommand rev-parse --short HEAD)"; echo "hc=$(hc --version)"';
+  `echo "repo=$(git -C ${CLONE} rev-parse --short HEAD)"; echo "hc=$(hc --version)"; ` +
+  `echo "fleetctl=$(${FLEETCTL} --version)"`;
 
 export function parseProbe(stdout: string): Record<string, string> {
   const r: Record<string, string> = {};
@@ -159,7 +165,10 @@ export function parseProbe(stdout: string): Record<string, string> {
   return r;
 }
 
-/** What a passing probe must show for a container: its own architecture, git, Bun and a clone. */
+/**
+ * What a passing probe must show for a container: its own architecture, git, Bun, herdr-core, and
+ * FleetCommand installed by the Linux installer (the clone and fleetctl in ~/.local/bin).
+ */
 export function probeProblems(
   c: Container,
   p: Record<string, string>,
@@ -171,7 +180,14 @@ export function probeProblems(
   if (!/^\d+\.\d+\.\d+/.test(p.bun ?? "")) out.push("no bun");
   if (!/^[0-9a-f]{7,}$/.test(p.repo ?? "")) out.push("no repository clone");
   if (!/^hc \d+\.\d+\.\d+/.test(p.hc ?? "")) out.push("no herdr-core");
+  if (!/^\d+\.\d+\.\d+/.test(p.fleetctl ?? ""))
+    out.push("no fleetctl in ~/.local/bin (installed at first start)");
   return out;
+}
+
+/** How many 5-second tries a container gets to pass: 10 minutes native, 30 under emulation. */
+export function probeAttempts(c: Container): number {
+  return c.platform === "linux/amd64" ? 360 : 120;
 }
 
 /** The probe's SSH arguments: `sshOptions` and then the probe command. */
@@ -318,10 +334,11 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       d.out(`check: ssh ${args.slice(0, -1).join(" ")} '<probe>'`);
       continue;
     }
-    // A fresh container clones and runs bun install before the check can pass; wait for it.
+    // A fresh container installs FleetCommand (the Linux installer: clone, build, agent programs)
+    // before the check can pass; wait for it, longer under emulation.
     let problems: string[] = ["not reached over SSH"];
     let probe: Record<string, string> = {};
-    for (let attempt = 0; attempt < 60; attempt++) {
+    for (let attempt = 0; attempt < probeAttempts(c); attempt++) {
       const r = d.run("ssh", args, { quiet: true });
       probe = parseProbe(r.stdout);
       problems =
@@ -333,7 +350,7 @@ export function runLinuxContainers(o: Options, d: Deps): number {
     if (problems.length === 0) {
       passed.push(c);
       d.out(
-        `${name} pass  ${c.distro}, ${probe.arch}, port ${c.port}, ${probe.git}, bun ${probe.bun}, repo ${probe.repo}, ${probe.hc}`,
+        `${name} pass  ${c.distro}, ${probe.arch}, port ${c.port}, ${probe.git}, bun ${probe.bun}, ${probe.hc}, fleetctl ${probe.fleetctl}`,
       );
     } else {
       failed++;
