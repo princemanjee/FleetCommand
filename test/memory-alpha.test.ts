@@ -29,6 +29,7 @@ import {
   claimWriter,
   designate,
   hubArgv,
+  isDesignatedHere,
   localSector,
   readMemPalaceSettings,
   releaseWriter,
@@ -59,7 +60,7 @@ copyFileSync(
   planPath(repo),
 );
 
-const here = localSector() as string;
+const here = localSector({ fleetHome });
 const opts = { fleetHome, home, env: {} as Record<string, string | undefined> };
 
 function hub(): Promise<{ server: Server; url: string }> {
@@ -273,6 +274,65 @@ describe("designate checks the Sector against the machine list", () => {
       expect(out.join("\n")).toContain("designated Sector: windows");
       const s = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
       expect(s.memory_alpha_sector).toBe("windows");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+// G2 of the Linux parity inventory (ADR 0003): on a system with no built-in Sector, localSector was
+// null, designate(null) crashed and isDesignatedHere was never true.
+describe("Memory Alpha on a Linux Sector", () => {
+  const noCore = async (): Promise<HcSession> => {
+    throw new HcCoreNotRunningError("none");
+  };
+
+  test("this machine has a Sector name, and designating it needs no core", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-lin-"));
+    try {
+      writeFileSync(
+        join(home, "settings.json"),
+        JSON.stringify({ schema_version: 1, fleet_name: "fc-ubuntu" }),
+      );
+      const o = {
+        fleetHome: home,
+        platform: "linux" as const,
+        connect: noCore,
+      };
+      expect(localSector(o)).toBe("fc-ubuntu");
+      expect(isDesignatedHere(o)).toBe(false);
+      await designate(localSector(o), o);
+      expect(isDesignatedHere(o)).toBe(true);
+      const s = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+      expect(s.memory_alpha_sector).toBe("fc-ubuntu");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("the sector setting names it, and a paired Sector is stored without a core", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-lin-"));
+    try {
+      writeFileSync(
+        join(home, "settings.json"),
+        JSON.stringify({
+          schema_version: 1,
+          fleet_name: "box",
+          sector: "fc-fedora",
+          paired_sectors: ["fc-fedora", "fc-rocky"],
+        }),
+      );
+      const o = {
+        fleetHome: home,
+        platform: "linux" as const,
+        connect: noCore,
+      };
+      expect(localSector(o)).toBe("fc-fedora");
+      await designate("fc-rocky", o);
+      expect(isDesignatedHere(o)).toBe(false);
+      await expect(designate("fc-arch", o)).rejects.toThrow(
+        "no core is running to check the machine list",
+      );
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
