@@ -193,7 +193,7 @@ Commander report states are `working`, `needs-decision`, `blocked`, `paused`, `d
 
 ### On a Mac
 
-- Open **Ship's Log** (`Ctrl+K` → `Ship's Log` or `herdr-app do fleet-view.shipslog`) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets.
+- Open **Ship's Log** (`Ctrl+K` → `Ship's Log` or `herdr-app do fleet-view.shipslog`) to inspect the live chain of command, orders, acknowledgements, and reports across your fleets. Its **Fleet** and **Spacedock** pickers narrow the log. In a terminal, `fleetctl shipslog --all` reads every spacedock in one call.
 - Open **Fleet topology** (`Ctrl+K` → `Fleet topology` or `herdr-app do fleet-view.topology`) to verify which First Mates and Commanders are active on macOS and connected machines.
 
 ![Ship's Log showing chain of command and live orders in FleetView on macOS](img/mac-shipslog.png)
@@ -279,6 +279,11 @@ flowchart TD
      ```
 4. **Resuming work:** Once answered, the First Mate sends the decision via `fleetctl inbox send`, ensures the open key is closed with `fleetctl report resolved`, and reopens the Task with `fleetctl task start`. Completing a Task with an open hold is refused automatically by the plan store.
 
+Two kinds of decision need no hold made by hand:
+
+- **Recorded decisions.** An open decision written in a spec or ticket under `.scratch/`, or in an ADR under `docs/adr/`, is held by `fleetctl bearings` on its first run, which is also what the Decisions screen reads. A decision already held by hand is not held twice. When the owner answers, the hold's Task writes the answer back into the record.
+- **The docs update.** When merged work changes the manuals, one decision asks **"The manuals changed: publish the docs update?"**, listing the changes since the last publish. Only the owner's answer publishes the manuals. The Decisions screen shows whether the publish is running, published or failed.
+
 ### Escalation Format
 
 Every escalation or objection to the owner leads with facts in this exact order:
@@ -343,7 +348,7 @@ Safety rules protect repositories, git history, secrets, and budgets. No agent m
 - **Never touch another agent's Berth.** Every Commander is isolated to its own copy.
 - **Run the repo check before reporting done.** For FleetCommand, run `bun run check` (lint, format check, typecheck, tests, and `fleetctl --version`) and run the Task's try-it steps before running `fleetctl report done`.
 - **Discoveries stay out of scope.** An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.
-- **Never change the checking rules.** Do not add, delete or change a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) or the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg` unless the Task names that file. The merge guard refuses such a branch.
+- **Never change the checking rules.** Do not add, delete or change a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) or the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg` unless the Task names that file. The charter's `[verify] guarded` list adds to these. The merge guard refuses such a branch.
 
 ### Secrets and Public-History Cleanliness
 
