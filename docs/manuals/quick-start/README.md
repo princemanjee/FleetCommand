@@ -160,7 +160,7 @@ $env:FLEET_HOME = "$env:TEMP\fleet-try"
 $env:HERDR_APP_HOME = "$env:TEMP\herdr-try"
 ```
 
-`fleetctl --version` prints a version, a commit and a date, for example `0.1.0 (abc1234 2026-11-24)`. `fleetctl hc status` prints the core's version. If it says `core_not_running`, open Herdr, or run `hc server start`.
+`fleetctl --version` prints a version, a commit and a date, for example `0.7.3 (abc1234 2026-12-03)`. `fleetctl hc status` prints the core's version. If it says `core_not_running`, open Herdr, or run `hc server start`.
 
 ## Step 3: Open FleetView
 
