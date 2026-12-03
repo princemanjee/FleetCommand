@@ -14,7 +14,7 @@ import {
 import { homedir, hostname, tmpdir } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { toPortable } from "./portable-path.ts";
-import { sectorOf } from "./verify-sectors.ts";
+import { isSectorName, sectorOf } from "./sector-names.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
 
@@ -220,6 +220,13 @@ export interface FleetSettings {
    * src/berth-sandbox.ts). Unset or `off` (the default): Commanders start as before.
    */
   berth_sandbox?: "on" | "off";
+  /**
+   * This machine's Sector name: the name the other machines' herdr-core gives it (ADR 0003;
+   * src/sector-names.ts). Unset: `windows` or `macos` on those systems, else `name`, else the host name.
+   */
+  sector?: string;
+  /** The Sectors the merge guard needs a pass from (ADR 0003). Unset: `windows` and `macos`. */
+  paired_sectors?: string[];
 }
 
 export function defaultFleetSettings(
@@ -319,6 +326,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(typeof parsed.projects_root === "string" &&
       parsed.projects_root.trim() !== ""
         ? { projects_root: parsed.projects_root }
+        : {}),
+      ...(isSectorName(parsed.sector) ? { sector: parsed.sector } : {}),
+      ...(Array.isArray(parsed.paired_sectors) &&
+      parsed.paired_sectors.some(isSectorName)
+        ? { paired_sectors: parsed.paired_sectors.filter(isSectorName) }
         : {}),
     };
   } catch {
