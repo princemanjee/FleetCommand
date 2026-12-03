@@ -2,6 +2,29 @@
 
 What changed in each FleetCommand release. The newest release comes first.
 
+## Unreleased
+
+- One-line installers now sit at the root of the Pages site: `install.sh` for a Mac, `install.ps1` and `install.cmd` for a PC. Each one installs the whole suite and ends with a sign-in checklist. Running it again repairs or updates the machine.
+- The installers can install from the published release (`--download` or `-Download`, no Bun needed) or from a clone you build yourself (`--clone` or `-Clone`). Each takes `--dry-run`, which prints every step and changes nothing.
+- A Mac or PC downloaded from the release is checked against `SHA256SUMS` before it is installed.
+- The macOS download is ad hoc signed, not notarized. A `fleetctl` you download with a browser is stopped by Gatekeeper on its first run. The docs now say how to allow it: click Open Anyway in System Settings, or remove the quarantine mark with `xattr -d com.apple.quarantine`.
+- Linux: `fleetctl` runs on Linux. The secrets are kept in the Secret Service where one answers, or in an owner-only file otherwise. Watcher alerts use `notify-send` when it is installed. Linux has no installer and no download yet.
+- The Berth sandbox is a setting, off by default: `fleetctl sandbox on` or `off`, or the Settings page in FleetView. On a Mac it uses macOS's `sandbox-exec`. On a PC a low-rights `FleetCommander` account does the job; an administrator sets it up once with `fleetctl sandbox setup --apply`.
+- `bun run release:publish` publishes a release from your machine: it checks, builds, packs the macOS and Windows archives, tags the release and creates the pre-release. `--dry-run` prints the commands without running them. It refuses a tag that is already on origin, or a `main` that differs from origin's.
+- `fleetctl doctor` prints the machine's essentials first and works from any folder. It exits 1 only when FleetCommand cannot run. A missing optional Ship Class program is information only. The REA lines appear with `--rea`, and by themselves when a Spacedock holds an Assimilation.
+- On a release install, `fleetctl doctor` tells you to run the download script, not `bun run upgrade`, which needs a source checkout.
+- `fleetctl doctor` warns when the GitHub Pages source is not the `gh-pages` branch.
+- The Decisions page: an answer closes its dialog only once the decision is no longer open. If it is still open, the page says why. The answer shows as decided at once.
+- A decision of another fleet, shown in a shared group, is recorded on its own fleet.
+- Open decisions recorded in the repository's `.scratch/` and `docs/adr/` files are held automatically, and `fleetctl bearings` lists them.
+- The docs update decision publishes the manuals once you choose to. The site is built where Docker runs. If the build machine cannot push, the machine where you answered pushes the staged commit over ssh. The decision then shows whether it published, and where.
+- FleetView's Ship's Log shows every spacedock and fleet, with honest headings. `fleetctl shipslog --all` reads them all in one call.
+- The Tasks page says "No plan yet" with a Start a plan button, instead of an empty list, when a spacedock has no plan.
+- Starting an agent from FleetView with a Task dispatches it. An agent started with no Task gets one in the standing Ad hoc Ship.
+- The Spacedocks list says when a fleet filter hides other machines.
+- A Mac's secrets are kept in FleetCommand's own keychain file, which works from FleetView and over SSH. Run `fleetctl secret migrate` once on a Mac that saved secrets with an older build.
+- A branch that changes a guarded file (a lint, test or check config) is refused at merge unless its Task names that file. The charter can add to the list but cannot remove the defaults.
+
 ## 0.1.0
 
 The first published release, marked as a pre-release.
