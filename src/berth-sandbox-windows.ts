@@ -235,7 +235,8 @@ export const OPENSSH_MANUAL =
  * when sshd is set to Automatic and running, otherwise what failed and the command to run by
  * hand. `scripts/install.ps1` holds the same lines (indented two spaces); a test keeps them equal.
  */
-export const OPENSSH_SERVER_FUNCTION: readonly string[] = String.raw`function Install-FleetOpenSshServer {
+export const OPENSSH_SERVER_FUNCTION: readonly string[] =
+  `function Install-FleetOpenSshServer {
   # Bug B39: every route is tried in turn and nothing here throws. Returns '' when sshd is set to
   # Automatic and running; otherwise what failed and the exact command to run by hand.
   param([switch]$OpenFirewall, [int]$WaitSeconds = 60)

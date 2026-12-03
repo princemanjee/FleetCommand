@@ -30,7 +30,9 @@ describe("the OpenSSH Server step's two copies (bug B39)", () => {
     expect(winInstall).toContain(
       "$sshFailure = Install-FleetOpenSshServer -OpenFirewall",
     );
-    expect(winInstall).toContain("$failedSteps += 'SSH server (OpenSSH Server)'");
+    expect(winInstall).toContain(
+      "$failedSteps += 'SSH server (OpenSSH Server)'",
+    );
     const step5 = winInstall.slice(
       winInstall.indexOf("# 5. OpenSSH Server"),
       winInstall.indexOf("# 6. Sign-in checklist"),
@@ -74,7 +76,7 @@ function powershell(): string | null {
 const PS = powershell();
 
 /** Stand-ins for every cmdlet and program the function calls; each call is logged. */
-const MOCKS = String.raw`$ErrorActionPreference = 'Stop'
+const MOCKS = `$ErrorActionPreference = 'Stop'
 $cfg = $env:FLEET_TEST_SSH | ConvertFrom-Json
 $script:log = @()
 $script:exists = ($cfg.svc -ne 'none')
@@ -145,7 +147,7 @@ function Enable-NetFirewallRule {
 }
 `;
 
-const CALL = String.raw`
+const CALL = `
 $threw = ''
 try {
   if ($cfg.openFirewall) { $r = Install-FleetOpenSshServer -OpenFirewall -WaitSeconds 3 }
@@ -187,7 +189,14 @@ function run(s: Scenario): {
     );
     const r = spawnSync(
       PS as string,
-      ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file],
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        file,
+      ],
       {
         encoding: "utf8",
         windowsHide: true,
@@ -203,9 +212,7 @@ function run(s: Scenario): {
         },
       },
     );
-    const line = r.stdout
-      .split(/\r?\n/)
-      .find((l) => l.startsWith("RESULT:"));
+    const line = r.stdout.split(/\r?\n/).find((l) => l.startsWith("RESULT:"));
     if (line === undefined)
       throw new Error(`no result:\n${r.stdout}\n${r.stderr}`);
     return { ...JSON.parse(line.slice("RESULT:".length)), out: r.stdout };
@@ -256,7 +263,12 @@ describe.skipIf(PS === null)(
     });
 
     test("route 2: a dism.exe exit of 3010 (restart later) counts as installed", () => {
-      const r = run({ svc: "none", addThrow: "0x800f0954", caps: ONE_CAP, dism: 3010 });
+      const r = run({
+        svc: "none",
+        addThrow: "0x800f0954",
+        caps: ONE_CAP,
+        dism: 3010,
+      });
       expect(r.result).toBe("");
       expect(r.log.some((l) => l.startsWith("winget"))).toBe(false);
     });
@@ -300,9 +312,9 @@ describe.skipIf(PS === null)(
       expect(r.result).toBe("");
       const sleeps = r.log.filter((l) => l === "sleep").length;
       expect(sleeps).toBe(2);
-      expect(r.log.indexOf("Set-Service sshd Automatic exists=True")).toBeGreaterThan(
-        r.log.lastIndexOf("sleep"),
-      );
+      expect(
+        r.log.indexOf("Set-Service sshd Automatic exists=True"),
+      ).toBeGreaterThan(r.log.lastIndexOf("sleep"));
     });
 
     test("a capability that says installed but brings no service falls through to dism.exe", () => {
@@ -312,19 +324,30 @@ describe.skipIf(PS === null)(
         dism: 0,
       });
       expect(r.result).toBe("");
-      expect(r.log.some((l) => l.startsWith("Add-WindowsCapability"))).toBe(false);
+      expect(r.log.some((l) => l.startsWith("Add-WindowsCapability"))).toBe(
+        false,
+      );
       expect(r.log.some((l) => l.startsWith("dism.exe"))).toBe(true);
     });
 
     test("sshd that will not start: no throw, a message with the command to run", () => {
-      const r = run({ svc: "stopped", startThrow: "Cannot start service sshd" });
+      const r = run({
+        svc: "stopped",
+        startThrow: "Cannot start service sshd",
+      });
       expect(r.threw).toBe("");
-      expect(r.result).toContain("sshd would not start (Cannot start service sshd)");
+      expect(r.result).toContain(
+        "sshd would not start (Cannot start service sshd)",
+      );
       expect(r.result).toContain("Start-Service sshd");
     });
 
     test("-OpenFirewall adds the port 22 rule when it is missing", () => {
-      const r = run({ svc: "running", firewall: "missing", openFirewall: true });
+      const r = run({
+        svc: "running",
+        firewall: "missing",
+        openFirewall: true,
+      });
       expect(r.result).toBe("");
       expect(r.log).toContain(
         "New-NetFirewallRule OpenSSH-Server-In-TCP Inbound TCP Allow 22",
@@ -332,9 +355,17 @@ describe.skipIf(PS === null)(
     });
 
     test("-OpenFirewall turns on a rule that is there but off, and leaves a working one alone", () => {
-      const off = run({ svc: "running", firewall: "disabled", openFirewall: true });
+      const off = run({
+        svc: "running",
+        firewall: "disabled",
+        openFirewall: true,
+      });
       expect(off.log).toContain("Enable-NetFirewallRule");
-      const on = run({ svc: "running", firewall: "present", openFirewall: true });
+      const on = run({
+        svc: "running",
+        firewall: "present",
+        openFirewall: true,
+      });
       expect(on.log).toEqual(["Get-NetFirewallRule"]);
     });
 
