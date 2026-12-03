@@ -47,7 +47,10 @@ export interface Config {
 export interface ConfigSource {
   machine?: string;
   remotePath?: string;
-  sectors?: Record<string, { machine?: string; remotePath?: string; os?: string }>;
+  sectors?: Record<
+    string,
+    { machine?: string; remotePath?: string; os?: string }
+  >;
 }
 
 export interface SectorResult {

@@ -193,7 +193,9 @@ export function runPrListCommand(
         o.out(
           `${r.item}  ${Object.entries(r.verification)
             .map(([s, v]) => `${s}:${v}`)
-            .join("  ")}${r.signoff.signed_off ? `  ${r.signoff.officer ?? "officer"}:signed-off` : ""}${r.approved ? "  approved" : ""}${r.merged ? "  merged" : ""}  ${r.url}  ${r.title}`,
+            .join(
+              "  ",
+            )}${r.signoff.signed_off ? `  ${r.signoff.officer ?? "officer"}:signed-off` : ""}${r.approved ? "  approved" : ""}${r.merged ? "  merged" : ""}  ${r.url}  ${r.title}`,
         );
     return 0;
   } catch (e) {

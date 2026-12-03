@@ -28,6 +28,7 @@ import {
 import {
   checkHealth,
   isDesignatedHere,
+  fleetSectors,
   localSector,
   MemoryError,
   type MemoryOptions,
@@ -180,10 +181,12 @@ export async function backupNow(
   to: { sector?: string; folder?: string } = {},
 ) {
   const rec = readBackupRecord(o);
+  const here = localSector(o);
   const sector =
     to.sector ??
     rec.sector ??
-    otherSector((localSector(o) ?? "windows") as "windows" | "macos");
+    fleetSectors(o).find((s) => s !== here) ??
+    otherSector(here);
   const dest = to.folder ?? rec.dest;
   const hub =
     o.hubControl ??

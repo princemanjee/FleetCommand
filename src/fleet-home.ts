@@ -14,7 +14,7 @@ import {
 import { homedir, hostname, tmpdir } from "node:os";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { toPortable } from "./portable-path.ts";
-import { isSectorName, sectorOf } from "./sector-names.ts";
+import { isSectorName, localSectorName, sectorOf } from "./sector-names.ts";
 
 export const FLEET_HOME_ENV = "FLEET_HOME";
 
@@ -336,6 +336,23 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * This machine's Sector name (ADR 0003), from the fleet settings in the fleet home `o` names:
+ * the setting `sector`, else `windows` or `macos`, else the fleet's name, else the host name.
+ */
+export function thisSector(
+  o: FleetHomeOptions = {},
+  platform: string = o.platform ?? process.platform,
+): string {
+  let settings: FleetSettings | null = null;
+  try {
+    settings = readFleetSettings(getFleetHome(o));
+  } catch {
+    settings = null;
+  }
+  return localSectorName({ platform, settings });
 }
 
 export function writeFleetSettings(
