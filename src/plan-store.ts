@@ -198,6 +198,8 @@ export interface Hold {
     at: string;
     commit?: string;
     where?: string;
+    /** The machine that pushed it, when not the one that built it. */
+    pushed?: string;
   };
 }
 
@@ -379,7 +381,8 @@ function validateHold(
       typeof p.line !== "string" ||
       typeof p.at !== "string" ||
       (p.commit !== undefined && typeof p.commit !== "string") ||
-      (p.where !== undefined && typeof p.where !== "string")
+      (p.where !== undefined && typeof p.where !== "string") ||
+      (p.pushed !== undefined && typeof p.pushed !== "string")
     )
       out.push(
         `.publish: expected state (${quoted(PUBLISH_STATES)}), line and at`,

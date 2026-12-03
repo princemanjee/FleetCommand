@@ -44,6 +44,9 @@ import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
 export { MANUALS_SITE };
 
 export const BRANCH = "gh-pages";
+/** What a publish prints, and the code it exits with, when it built and staged but could not push. */
+export const PUSH_FAILED = "[pages] push failed:";
+export const PUSH_FAILED_EXIT = 3;
 export const IMAGE = "ruby:3.3";
 export const GEM_VOLUME = "fc-pages-gems";
 
@@ -282,7 +285,19 @@ export function main(argv: string[]): number {
   git(dirs.publish, "init", "--quiet");
   git(dirs.publish, "config", "core.autocrlf", "false");
   git(dirs.publish, "remote", "add", "origin", remote);
-  if (git(dirs.publish, "ls-remote", "--heads", "origin", BRANCH) !== "") {
+  // A machine that cannot reach origin (no GitHub credentials, as on the Mac) still stages the build, on a
+  // new branch; the machine that took the owner's answer brings it back and pushes it (P2.SS1.SH1.T42).
+  let heads: string | undefined;
+  try {
+    heads = git(dirs.publish, "ls-remote", "--heads", "origin", BRANCH);
+  } catch (e) {
+    log(
+      `cannot reach origin from here (${(e as Error).message.split("\n")[0]}); staging the build on a new ${BRANCH} branch`,
+    );
+  }
+  if (heads === undefined)
+    git(dirs.publish, "checkout", "--quiet", "--orphan", BRANCH);
+  else if (heads !== "") {
     git(dirs.publish, "fetch", "--quiet", "--depth", "1", "origin", BRANCH);
     git(dirs.publish, "checkout", "--quiet", "-b", BRANCH, "FETCH_HEAD");
   } else {
@@ -316,7 +331,16 @@ export function main(argv: string[]): number {
     );
     return 0;
   }
-  git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
+  try {
+    git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
+  } catch (e) {
+    // The built commit stays staged; another machine can fetch it from here and push it.
+    console.error(`[pages] ${(e as Error).message.split("\n")[0]}`);
+    console.log(
+      `${PUSH_FAILED} the built ${BRANCH} commit stays staged in ${dirs.publish} (${BRANCH}); a machine with GitHub credentials can fetch it from there and push it.`,
+    );
+    return PUSH_FAILED_EXIT;
+  }
   log(`Published ${branch}@${sha} to ${BRANCH} (${files.length} files).`);
   // The docs update decision counts changes from here (P2.SS1.SH1.T20).
   writePublished(repo, full);
