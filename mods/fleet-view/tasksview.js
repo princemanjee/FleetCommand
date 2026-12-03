@@ -3,6 +3,7 @@
 // page keeps only the last answer and reads fleetctl again every few seconds while it is on screen.
 // In demo mode (shared "mp.demo") it shows the demo project's tasks and agents only and runs no fleetctl (bug B13).
 // When fleetctl cannot be read it shows why, in plain words, instead of a list, and recovers at its next read.
+// A repo whose plan was never started reads "No plan yet" with a "Start a plan" action, not a failure (B16).
 // Clicking an agent opens its terminal. View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the
 // activity bar or the palette ("Tasks").
 import { div } from "gpui-kit";
@@ -10,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
 import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo } from "./lib.js";
-import { loadPage, demoPage, taskRows, repoKey, splitFinished } from "./tasksmodel.js";
+import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan } from "./tasksmodel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
@@ -54,6 +55,19 @@ export async function refreshTasksPage() {
     S.at = Date.now();
   }
   return S;
+}
+
+/** "Start a plan" on a repo that has none (B16): runs `fleetctl plan init` there, then reads the page again.
+ * A failure is kept on the repo's row (`startError`) until the next read. */
+export async function startRepoPlan(path) {
+  const r = await startPlan(read, path);
+  if (!r.ok) {
+    const repo = S.repos.find((x) => x.path === path);
+    if (repo) repo.startError = r.message;
+    return r;
+  }
+  await refreshTasksPage();
+  return r;
 }
 
 /** Opens an agent's terminal: focuses it and brings the terminals to the centre, whatever page was shown before. */
@@ -100,6 +114,16 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     const k = repoKey(r);
     root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${k}`));
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
+    if (r.noPlan) {
+      root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
+      if (!r.machine)
+        root.child(div().id(`mp-tasks-startplan-${k}`).text_size(T.text.xs).text_color(t.foreground).cursor_pointer()
+          .hover((s) => s.opacity(0.8))
+          .on_click((_e, cx2) => { cx2.spawn(async (cx3) => { await startRepoPlan(r.path); try { (cx3 ?? cx2).notify(); } catch {} }); })
+          .child("Start a plan (fleetctl plan init)"));
+      if (r.startError) root.child(line(t, `mp-tasks-starterr-${k}`, BAD, r.startError));
+      continue;
+    }
     const all = S.tasks.filter((x) => x.repo === k);
     if (!all.length) root.child(line(t, `mp-tasks-none-${k}`, t.dim, "No tasks"));
     const { open, finished } = splitFinished(all);
