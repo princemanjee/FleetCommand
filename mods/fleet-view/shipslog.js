@@ -438,12 +438,12 @@ function refresh(cx) {
 // They were kept once for the whole module, made by whichever copy of the screen ran init first; when that
 // copy closed (the other layout, a reload) its handles were released and the next draw threw "this input state
 // has been released and can no longer be rendered". Each view now has its own, and a released one is made again.
-const OWN = new WeakMap(); // view -> { view, input, scroll, shown, remaking }
+const OWN = new WeakMap(); // view -> { view, input, scroll, shown }
 const NO_OWNER = {}; // tests and callers without a view
 export const shipslogHandles = (owner) => {
   const k = owner ?? NO_OWNER;
   let o = OWN.get(k);
-  if (!o) OWN.set(k, (o = { view: owner, input: null, scroll: null, shown: null, remaking: false }));
+  if (!o) OWN.set(k, (o = { view: owner, input: null, scroll: null, shown: null }));
   return o;
 };
 export function shipslogInput(owner) {
@@ -457,6 +457,15 @@ export function shipslogInput(owner) {
     o.input = input;
   }
   return o.input;
+}
+// Makes the view's field and scroll handle again when one was released. Called outside render, from the view's
+// reload tick and from a press on the empty field: a task started from render did not run in the window (seen
+// while proving B31), so render only leaves a released field out. True when something was made.
+export function shipslogRepair(owner) {
+  const o = shipslogHandles(owner);
+  if (liveHandle(o.input) && liveHandle(o.scroll)) return false;
+  shipslogInput(owner);
+  return true;
 }
 
 function sendReply(cx, input) {
@@ -609,15 +618,10 @@ function conversationColumn(t, cx, own) {
   const replyLabel = S.log.multi && dest.sd ? `→ ${to} · ${spacedockTitle(dest.sd)}` : `→ ${to}`;
   // A conversation opened, or a new line arrived: back to the top, where the newest line is.
   const key = `${S.sdKey ?? "all"}:${S.selected}:${lines.length}:${lines[0]?.id ?? ""}`;
-  // A field or handle whose view was closed is dropped here and made again just after this draw (B31).
+  // A field or handle whose view was closed is left out of this draw (B31); shipslogRepair makes it again.
   const input = (own.input = liveHandle(own.input));
   const scroll = (own.scroll = liveHandle(own.scroll));
-  if (!input || !scroll) {
-    if (!own.remaking) {
-      own.remaking = true;
-      cx.timer.after(1, (cx) => { own.remaking = false; try { shipslogInput(own.view); } catch {} cx.notify(); }); // not during render
-    }
-  } else if (lines.length && own.shown !== key) {
+  if (scroll && lines.length && own.shown !== key) {
     own.shown = key;
     cx.timer.after(1, (cx) => { try { scroll.scroll_to_item(0); } catch {} cx.notify(); }); // not during render
   }
@@ -631,7 +635,10 @@ function conversationColumn(t, cx, own) {
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         // The center view focuses itself on mouse down; without this the click never gave the field focus and the
         // letters typed ran as the view's shortcuts (task P8.SS1.SH1.T36, seen in his window).
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_mouse_down("left", (_e, cx) => {
+          cx.stop_propagation();
+          if (!input) { try { shipslogRepair(own.view); own.input?.focus(); } catch {} cx.notify(); } // B31: made again on a press
+        })
         .child(input ? Input.new(input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx, input), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
     .child(scrollY("mp-sl-lines", v_flex().when(Boolean(scroll), (el) => el.track_scroll(scroll))
