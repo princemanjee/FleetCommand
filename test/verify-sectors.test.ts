@@ -81,7 +81,7 @@ test("from macOS: local is macOS, remote is Windows, order stays windows then ma
   const r = await run("darwin", 0, 1);
   expect(r.out).toEqual(["windows: fail", "macos: pass"]);
   expect(r.code).toBe(1);
-  expect(r.calls.find((c) => c.cmd === "hc")?.args).toContain("pwsh");
+  expect(r.calls.find((c) => c.cmd === "hc")?.args).toContain("powershell");
   expect(r.err.join("")).toContain("windows output");
 });
 
@@ -176,7 +176,9 @@ test("configFor: the old one-machine form names only a single other Sector", () 
 
 test("remoteArgv picks the shell from the Sector's system", () => {
   expect(remoteArgv("fc-ubuntu", cfg).args).toContain("sh");
-  expect(remoteArgv("box", { ...cfg, os: "windows" }).args).toContain("pwsh");
+  expect(remoteArgv("box", { ...cfg, os: "windows" }).args).toContain(
+    "powershell",
+  );
   expect(remoteArgv("macos", cfg).args).toContain("zsh");
 });
 
@@ -314,7 +316,7 @@ test("B34: from the Mac with no config file, Windows is found from the fleet", a
   expect(r.checks).toHaveLength(1);
   const args = r.checks[0]?.args ?? [];
   expect(args.slice(0, 3)).toEqual(["exec", "--on", "prince-desktop"]);
-  expect(args).toContain("pwsh");
+  expect(args).toContain("powershell");
   expect(args.at(-1)).toContain(`'W:${BS}Code${BS}FleetCommand'`);
   expect(r.err).toContain("windows is machine prince-desktop");
 });
@@ -374,11 +376,11 @@ test("jsonIn skips text printed around the JSON", () => {
   expect(jsonIn("no json")).toBeUndefined();
 });
 
-test("fleetctlArgvs tries the bare name, then the install paths, then PowerShell", () => {
+test("fleetctlArgvs tries the bare name, then the install paths, then PowerShell with the registry PATH", () => {
   const ways = fleetctlArgvs("m", ["sector", "here", "--json"]);
   expect(ways[0]?.slice(-4)).toEqual(["fleetctl", "sector", "here", "--json"]);
   expect(ways[1]?.at(-1)).toContain("/opt/homebrew/bin/fleetctl");
-  expect(ways[2]).toContain("pwsh");
+  expect(ways[2]).toContain("powershell");
 });
 
 // Bug B34: untracked files in the remote checkout are named as the cause, not a test failure.
