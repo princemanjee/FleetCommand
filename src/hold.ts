@@ -3,6 +3,7 @@
 // pushes the question to a date, and completing the work the hold came from is refused while it
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
+import { landStatus, waitingLine } from "./land.ts";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -11,6 +12,7 @@ import {
   BEARINGS_SCHEMA,
   type HeldShip,
   planWork,
+  type SpacedockLanding,
   type SpacedockHeldShips,
   type SpacedockWork,
 } from "./bearings.ts";
@@ -902,7 +904,23 @@ export async function runBearingsCommand(
     const work: SpacedockWork[] = [];
     const heldShips: SpacedockHeldShips[] = [];
     const answered: SpacedockAnswered[] = [];
+    const landing: SpacedockLanding[] = [];
     for (const d of docks) {
+      try {
+        const waiting = landStatus(d.path, po).map((w) => ({
+          task: w.task,
+          state: w.state,
+          accepted_at: w.accepted_at,
+          waited_ms: w.waited_ms,
+          line: waitingLine(w),
+          ...(w.step === undefined ? {} : { step: w.step }),
+          ...(w.reason === undefined ? {} : { reason: w.reason }),
+        }));
+        if (waiting.length > 0)
+          landing.push({ spacedock: d.name, path: d.path, waiting });
+      } catch {
+        // a folder that is no longer a repository has nothing waiting to land
+      }
       let holds: BearingHold[];
       try {
         // An open decision recorded in a spec, ticket or ADR is held here, so the Decisions page shows
@@ -966,10 +984,20 @@ export async function runBearingsCommand(
       }
     }
     if (f.json)
-      o.out(JSON.stringify({ decisions, work, answered, heldShips }, null, 2));
+      o.out(
+        JSON.stringify(
+          { decisions, work, answered, heldShips, landing },
+          null,
+          2,
+        ),
+      );
     else {
       if (decisions.length === 0 && heldShips.length === 0)
         o.out("no decisions waiting");
+      for (const d of landing) {
+        o.out(`${d.spacedock} (accepted, not landed):`);
+        for (const w of d.waiting) o.out(`  ${w.line}`);
+      }
       for (const d of decisions) {
         o.out(`${d.spacedock}:`);
         for (const h of d.holds)

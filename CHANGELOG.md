@@ -5,6 +5,7 @@ What changed in each FleetCommand release. The newest release comes first.
 ## Unreleased
 
 - `fleetctl ship merge` on a Mac run over a non-interactive ssh command (bug B35): the repository's check now finds bun and node the way an interactive shell does, in Homebrew's `/opt/homebrew/bin`, `~/.bun/bin` and `/usr/local/bin`, instead of failing with "could not start bun: Executable not found in $PATH" or a bare "Node.js" error. A failing check's refusal names its error lines, not only its last line.
+- Accepted work lands by itself (decision D29): with the charter's `[land] auto = true`, which `fleetctl commission` now writes, `fleetctl task accept` merges, marks done, tears down, pushes `main` (unless `[land] push = false`) and runs the charter's `[land] after` steps, one landing at a time per project. A conflict or a failed check sends a catch-up worker on the same branch, and the task lands when it reports done. `fleetctl land status` lists anything accepted and not landed, with how long; `fleetctl land retry <task>` runs a stuck one again; `fleetctl land setup` turns it on in every registered project. Bearings and the Dashboard's Not landed tile show what waits, and the watcher wakes the First Mate after 10 minutes.
 - FleetView (bug B31): the Ship's Log no longer stops drawing with "this input state has been released". Its reply field belongs to each copy of the screen and is made again when its copy closed; the Dashboard, Mailbox, review and Assimilations fields check theirs the same way.
 
 ## 0.7.3 - 2026-12-03
