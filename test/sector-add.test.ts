@@ -1,5 +1,5 @@
 // Install Issue 04: `fleetctl sector add user@host`. It connects over SSH, tells the machine's OS
-// from what `uname -s` (or, on a PC, `cmd /c ver`) prints, streams the matching installer there and
+// from what `uname -s` (or, on a PC, `ver`) prints, streams the matching installer there and
 // runs it (the POSIX one on a Mac and on Linux), then joins the machine with herdr-core's machine.add. Every test drives the command entry
 // with a stand-in SSH runner and a fake core: no real machine, network, installer or core is touched.
 import { describe, expect, test } from "bun:test";
@@ -120,22 +120,24 @@ describe("fleetctl sector add", () => {
     expect(r.out).toContain("fleetctl sector ls");
   });
 
+  const noUname: SshResult = {
+    code: 1,
+    stdout: "",
+    stderr:
+      "'uname' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
+  };
+  const winVer = ok("\r\nMicrosoft Windows [Version 10.0.26200.9457]\r\n");
+
   test("a PC target (uname missing, ver says Windows) gets install.ps1 through PowerShell", async () => {
-    const s = ssh({
-      uname: {
-        code: 1,
-        stdout: "",
-        stderr: "'uname' is not recognized as an internal or external command",
-      },
-      cmd: ok("\r\nMicrosoft Windows [Version 10.0.26100.4652]\r\n"),
-      powershell: ok(),
-    });
+    const s = ssh({ uname: noUname, ver: winVer, powershell: ok() });
     const c = core();
     const r = await add(["owner@pc", "--name", "pc-main"], s, c);
     expect(r.code).toBe(0);
     const remotes = s.calls.map(remoteOf);
     expect(remotes[0]).toEqual(["uname", "-s"]);
-    expect(remotes[1]).toEqual(["cmd", "/c", "ver"]);
+    // B40: Windows OpenSSH already runs each command through cmd.exe /c, so `ver` goes on its own.
+    expect(remotes[1]).toEqual(["ver"]);
+    expect(remotes).toHaveLength(3);
     const ps = remotes[2] ?? [];
     expect(ps.slice(0, 5)).toEqual([
       "powershell",
@@ -146,9 +148,12 @@ describe("fleetctl sector add", () => {
     ]);
     // The bootstrap is encoded so no remote shell can split or reinterpret it.
     expect(ps[5]).toBe("-EncodedCommand");
-    expect(Buffer.from(ps[6] ?? "", "base64").toString("utf16le")).toContain(
-      "[Console]::In.ReadToEnd()",
-    );
+    const boot = Buffer.from(ps[6] ?? "", "base64").toString("utf16le");
+    expect(boot).toContain("[Console]::In.ReadToEnd()");
+    // B40: the installer runs as `powershell -File` (plain output, its own exit code), never as an
+    // -EncodedCommand script block whose streams reach ssh as CLIXML.
+    expect(boot).toContain("-File $f");
+    expect(boot).toContain("exit $code");
     expect(ps[6]).toMatch(/^[A-Za-z0-9+/=]+$/);
     expect(s.calls[2]?.input).toBe(installPs1);
     expect(c.calls.find((x) => x.method === "machine.add")?.params).toEqual({
@@ -156,6 +161,64 @@ describe("fleetctl sector add", () => {
       target: "owner@pc",
     });
     expect(r.out).toContain("Windows");
+  });
+
+  test('B40: the cmd form is never sent first, where cmd.exe would get it as `ver"`', async () => {
+    // What the ROG laptop answered on 3 Dec 2026: plain `ver` works, `cmd /c ver` does not.
+    const s = ssh({
+      uname: noUname,
+      ver: winVer,
+      cmd: { code: 1, stdout: "", stderr: "'ver\"' is not recognized" },
+      powershell: ok(),
+    });
+    const r = await add(["prince@10.0.0.177", "--name", "rog"], s, core());
+    expect(r.code).toBe(0);
+    expect(s.calls.map((x) => remoteOf(x)[0])).toEqual([
+      "uname",
+      "ver",
+      "powershell",
+    ]);
+    expect(r.out).toContain("runs Windows");
+  });
+
+  test("a PC whose ssh shell is PowerShell (no ver there) is told by the cmd form", async () => {
+    const s = ssh({
+      uname: noUname,
+      ver: { code: 1, stdout: "", stderr: "The term 'ver' is not recognized" },
+      cmd: winVer,
+      powershell: ok(),
+    });
+    const r = await add(["owner@pc"], s, core());
+    expect(r.code).toBe(0);
+    expect(s.calls.map(remoteOf).slice(0, 3)).toEqual([
+      ["uname", "-s"],
+      ["ver"],
+      ["cmd", "/c", "ver"],
+    ]);
+  });
+
+  test("a machine that answers neither uname nor ver is refused without installing", async () => {
+    const no: SshResult = { code: 1, stdout: "", stderr: "not found" };
+    const s = ssh({ uname: no, ver: no, cmd: no });
+    const r = await add(["owner@odd"], s, core());
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("unknown_os");
+    expect(s.calls.map((x) => remoteOf(x)[0])).toEqual(["uname", "ver", "cmd"]);
+  });
+
+  test("the PC installer loads the user PATH before it looks for winget, and a failed release lookup is not fatal", () => {
+    // B40: over ssh a PC session's PATH lacks the user's entries (winget lives in WindowsApps), and
+    // Windows PowerShell 5.1 turns gh's stderr into an error even under 2>$null.
+    const firstLookup = installPs1.indexOf("Install-WingetPackage -CmdName");
+    const load = installPs1.indexOf("\n  Refresh-Path\n");
+    expect(load).toBeGreaterThan(0);
+    expect(load).toBeLessThan(firstLookup);
+    expect(installPs1).toContain("'Microsoft\\WindowsApps'");
+    const fn = installPs1.slice(
+      installPs1.indexOf("function Find-LatestReleaseTag"),
+      installPs1.indexOf("& gh release list"),
+    );
+    expect(fn).toContain("$ErrorActionPreference = 'Continue'");
   });
 
   test("Git Bash as a PC's ssh shell is still a PC", async () => {
