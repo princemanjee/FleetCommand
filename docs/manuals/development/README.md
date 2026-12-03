@@ -245,6 +245,16 @@ The rule (plan task 151): a test waits for the event it needs, or polls with a g
 - The product's real limits (wake within 10 s, alert within 5 s) are checked by the acceptance gates, not by unit tests.
 - A sleep that only checks that nothing happens is fine. A slower machine only gives it more time.
 
+### Tests that must not depend on the owner's machine
+
+The suite passes on a clean machine, a Linux container included (task P2.SS1.SH1.T32).
+
+- **The home folder.** Bun's `os.homedir()` keeps the home the process started with, so setting `process.env.HOME` in a test does not move it. Pass `home` to the code, or run `fleetctl` in a child process with `HOME` and `USERPROFILE` set (`test/reports.test.ts`). Give the child the test's time zone (`TZ`): `bun test` runs in UTC.
+- **Agent programs.** Never rely on a real `claude`, `codex` or `opencode` on `PATH`. Pass a `which` stand-in (`local: { which }` for dispatch) or a fake harness.
+- **`node`.** Start a script with `process.execPath` (Bun), not `node`.
+- **`ps`.** Some Linux images (Fedora, Rocky) have no `ps`. `src/process-tree.ts` reads `/proc` on Linux; a test that lists processes does the same.
+- **Compiled builds.** Build for this machine (`bun-<platform>-<arch>`), not a fixed release target, so the copy can run here (`test/version.test.ts`).
+
 ## 8. Tests that need herdr-core
 
 Most tests use a fake transport or a fake `hc`, and need no core.
