@@ -2,6 +2,10 @@
 FROM rockylinux/rockylinux:10
 ARG BUN_VERSION=1.4.2
 RUN dnf install -y openssh-server git unzip which tar && dnf clean all
+# The Herdr app's desktop libraries: the one step of the Linux installer that needs root (it would
+# run the package manager with sudo, and `fleet` has none), so the image has them and the installer
+# finds them installed. The list is desktop_libraries() in scripts/install.sh; keep the two in step.
+RUN dnf install -y libxcb fontconfig libxkbcommon libxkbcommon-x11 mesa-libEGL vulkan-loader mesa-vulkan-drivers libwayland-client libwayland-egl dejavu-sans-fonts && dnf clean all
 # Bun, pinned to the version the repository is built with.
 RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v${BUN_VERSION}" \
  && bun --version
@@ -14,5 +18,7 @@ RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VER
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
+# The keeper that installs FleetCommand with the Linux installer and keeps it current.
+COPY fleet-install.sh /usr/local/bin/fleet-install
 EXPOSE 22
 ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]

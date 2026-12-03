@@ -1,8 +1,10 @@
 #!/bin/sh
 # Start-up for every FleetCommand Linux container (containers/linux/README.md). Runs as root:
-# puts the SSH host key and the allowed public keys in place, clones the repository for the
-# `fleet` user the first time, then runs sshd in the foreground. No sign-in or private key is
-# ever put in the container; Commanders on the PC and the Mac reach it over SSH.
+# puts the SSH host key and the allowed public keys in place, starts herdr-core and the FleetCommand
+# keeper for the `fleet` user, then runs sshd in the foreground. The keeper (fleet-install) installs
+# FleetCommand with the published Linux installer at first start, catches up at every start, and
+# again whenever the Mac's main moves. No sign-in or private key is ever put in the container;
+# Commanders on the PC and the Mac reach it over SSH.
 set -eu
 
 # SSH host key: the one kept on the Mac (so it stays the same across rebuilds), else a new one.
@@ -19,18 +21,21 @@ if [ -f /run/fleet/authorized_keys ]; then
   install -m 600 -o fleet -g fleet /run/fleet/authorized_keys /home/fleet/.ssh/authorized_keys
 fi
 
-# The repository, cloned from the Mac's copy (mounted read-only) the first time.
-if [ ! -d /home/fleet/FleetCommand/.git ] && [ -d /srv/fleetcommand.git ]; then
-  echo "cloning the repository into /home/fleet/FleetCommand"
-  su -s /bin/sh fleet -c 'git clone --quiet /srv/fleetcommand.git /home/fleet/FleetCommand' \
-    && su -s /bin/sh fleet -c 'cd /home/fleet/FleetCommand && bun install --frozen-lockfile' \
-    || echo "PROBLEM: the clone or bun install failed; sshd starts anyway"
-fi
+# Where the Linux installer puts programs for the `fleet` user: fleetctl, Herdr's app and Claude
+# Code, Codex and Antigravity in ~/.local/bin, OpenCode in ~/.opencode/bin.
+FLEET_PATH=/home/fleet/.local/bin:/home/fleet/.opencode/bin:/home/fleet/.bun/bin:/usr/local/bin:/usr/bin:/bin
 
 # herdr-core for the `fleet` user, so the container is a running Sector from the start: this
 # Mac's core joins it with `hc machine add` (bun run linux:containers). Nothing is signed in.
-su -s /bin/sh fleet -c '/usr/local/bin/hc server start' >/dev/null 2>&1 \
+# Its PATH holds where the installer puts fleetctl and the agent programs, so the programs it
+# starts (spawns) find them by name.
+su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc server start" >/dev/null 2>&1 \
   || echo "PROBLEM: herdr-core did not start; hc starts it at the first connection"
+
+# FleetCommand, installed and kept current in the background (fleet-install), so sshd answers
+# while it builds. Its one-line log: ~fleet/.local/state/fleetcommand/install.log.
+su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/fleetcommand \
+  && exec /usr/local/bin/fleet-install --watch ${FLEET_CATCHUP_EVERY:-300} >>~/.local/state/fleetcommand/install.log 2>&1" &
 
 # Dropbear where OpenSSH's sshd cannot run (the emulated Arch container; see arch.Dockerfile):
 # keys only (-s), no root (-w), the same host key converted to Dropbear's format.

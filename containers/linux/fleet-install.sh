@@ -1,0 +1,109 @@
+#!/bin/sh
+# FleetCommand in a Linux container, installed the way a Linux user installs it
+# (containers/linux/README.md). Runs as the `fleet` user.
+#
+#   fleet-install                 catch up now: install the Mac's main if it is not installed yet
+#   fleet-install --watch <secs>  catch up now, then again every <secs> seconds (the entrypoint)
+#
+# The installer is the published one: scripts/install.sh from the Mac's main, run with no options,
+# exactly as the installation manual's Linux line runs it. It clones the repository into
+# ~/Documents/GitHub/FleetCommand (from the Mac's repository, mounted read-only, since nothing signs
+# in to GitHub here), builds fleetctl and installs it to ~/.local/bin, with Herdr's app and core and
+# the agent programs. Running it again pulls the clone and builds again, so when the Mac's main moves
+# (FleetCommand lands) the next catch-up installs the new commit. Only one install runs at a time;
+# a second one waits for it.
+set -u
+
+src="${FLEET_SOURCE_REPO:-/srv/fleetcommand.git}"
+branch="${FLEET_SOURCE_BRANCH:-main}"
+dir="$HOME/Documents/GitHub/FleetCommand"
+state="${FLEET_INSTALL_STATE:-$HOME/.local/state/fleetcommand}"
+lock="$state/install.lock"
+mkdir -p "$state"
+
+say() { printf '%s\n' "$*"; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+short() { printf '%s' "$1" | cut -c1-7; }
+
+# The commit to install: the Mac's main, as the mounted repository has it now.
+target() { git -C "$src" rev-parse --verify -q "refs/heads/$branch^{commit}"; }
+
+up_to_date() {
+  [ "$(cat "$state/installed-commit" 2>/dev/null)" = "$1" ] && [ -x "$HOME/.local/bin/fleetctl" ]
+}
+
+# Take the lock, waiting for an install already running; a lock whose process is gone is taken over.
+take_lock() {
+  waited=0
+  while ! mkdir "$lock" 2>/dev/null; do
+    pid=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      rm -rf "$lock"
+      continue
+    fi
+    if [ "$waited" -ge 3600 ]; then
+      say "fleet-install: another install has held $lock for an hour; giving up"
+      return 1
+    fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  echo $$ >"$lock/pid"
+}
+
+# Install the Mac's main unless it is installed already. $1 = "quiet" says nothing when up to date.
+once() {
+  want=$(target) || {
+    say "fleet-install: PROBLEM: no $branch in $src (is the Mac's repository mounted?)"
+    return 1
+  }
+  if up_to_date "$want"; then
+    [ "${1:-}" = quiet ] || say "fleet-install: up to date at $(short "$want") (the Mac's $branch)"
+    return 0
+  fi
+  take_lock || return 1
+  # Another install may have finished it while this one waited.
+  want=$(target)
+  if up_to_date "$want"; then
+    rm -rf "$lock"
+    [ "${1:-}" = quiet ] || say "fleet-install: up to date at $(short "$want") (the Mac's $branch)"
+    return 0
+  fi
+  say "fleet-install: $(now) installing $(short "$want") (the Mac's $branch) with its scripts/install.sh"
+  installer=$(mktemp)
+  log="$state/last-install.log"
+  code=0
+  git -C "$src" show "$want:scripts/install.sh" >"$installer" || code=$?
+  if [ "$code" = 0 ]; then
+    FLEET_INSTALL_REPO_URL="$src" sh "$installer" </dev/null >"$log" 2>&1 || code=$?
+  fi
+  rm -f "$installer"
+  if [ "$code" = 0 ]; then
+    have=$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)
+    printf '%s\n' "$have" >"$state/installed-commit"
+    # The clone's old place, kept as a link so `~/FleetCommand` still reaches it.
+    [ -e "$HOME/FleetCommand" ] || [ -L "$HOME/FleetCommand" ] || ln -s "$dir" "$HOME/FleetCommand"
+    say "fleet-install: $(now) installed $(short "$have"): $("$HOME/.local/bin/fleetctl" --version 2>&1)"
+  else
+    say "fleet-install: $(now) FAILED (exit $code); the installer's output is in $log:"
+    tail -n 15 "$log" 2>/dev/null | sed 's/^/  /'
+  fi
+  printf '%s %s %s\n' "$(now)" "$(short "$want")" "$([ "$code" = 0 ] && echo installed || echo "failed $code")" >>"$state/history"
+  rm -rf "$lock"
+  return "$code"
+}
+
+case "${1:-}" in
+  --watch)
+    every="${2:-300}"
+    while :; do
+      once quiet || true
+      sleep "$every"
+    done
+    ;;
+  "") once ;;
+  *)
+    say "Usage: fleet-install [--watch <seconds>]" >&2
+    exit 2
+    ;;
+esac
