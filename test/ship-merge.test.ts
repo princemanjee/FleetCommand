@@ -383,3 +383,63 @@ describe("an accepted, merged task becomes done (ticket 14)", () => {
     expect(statusOf(repo)).not.toBe("done");
   });
 });
+
+// Task P2.SS1.SH1.T61: CHANGELOG.md merges with the union driver (`.gitattributes`), so two
+// branches that each add a line under Unreleased land with no conflict and keep both lines.
+describe("ship merge of changelog lines", () => {
+  test("two branches that each add an Unreleased line both land, both lines kept", async () => {
+    const repo = join(base, "changelog");
+    mkdirSync(repo);
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "user.email", "t@example.invalid");
+    git(repo, "config", "user.name", "t");
+    // The repository's own rule, not a copy of it, so the test fails if the rule is removed.
+    writeFileSync(
+      join(repo, ".gitattributes"),
+      readFileSync(new URL("../.gitattributes", import.meta.url), "utf8"),
+    );
+    const changelog = (lines: string[]) =>
+      `# Changelog\n\n## Unreleased\n\n${lines.map((l) => `- ${l}\n`).join("")}\n## 0.1\n`;
+    writeFileSync(join(repo, "CHANGELOG.md"), changelog(["base"]));
+    git(repo, "add", ".gitattributes", "CHANGELOG.md");
+    git(repo, "commit", "-q", "-m", "init");
+    commission(repo);
+    writeFileSync(
+      join(repo, ".fleet", "ledger", "plan.json"),
+      `${JSON.stringify({ title: "t", project: "p", labels: { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" }, items: [] })}\n`,
+    );
+    await addItem(repo, { level: "epic", id: "P1", title: "Planet" });
+    await addItem(repo, {
+      level: "feature",
+      id: "SS1",
+      parent: "P1",
+      title: "S",
+    });
+    await addItem(repo, {
+      level: "sprint",
+      id: "s1",
+      parent: "SS1",
+      title: "Ship",
+    });
+    for (const t of ["t1", "t2"])
+      await addItem(repo, { level: "task", id: t, parent: "s1", title: t });
+    await launchShip(repo, "s1");
+
+    // Both edit the same spot, right under the Unreleased heading.
+    work(repo, "t1", { "CHANGELOG.md": changelog(["t1 line", "base"]) });
+    work(repo, "t2", { "CHANGELOG.md": changelog(["t2 line", "base"]) });
+
+    const r1 = await cli(["ship", "merge", "t1", "--repo", repo]);
+    expect(r1.err).toEqual([]);
+    expect(r1.code).toBe(0);
+    const r2 = await cli(["ship", "merge", "t2", "--repo", repo]);
+    expect(r2.err).toEqual([]);
+    expect(r2.code).toBe(0);
+
+    const text = git(repo, "show", "fleet/ship/sprint-s1:CHANGELOG.md");
+    expect(text).toContain("- t1 line");
+    expect(text).toContain("- t2 line");
+    expect(text).toContain("- base");
+    expect(git(repo, "status", "--porcelain")).toBe("");
+  });
+});
