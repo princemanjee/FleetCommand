@@ -24,19 +24,28 @@ import { commission, OPS_TOML } from "../src/commission.ts";
 import { DISPATCH_EVENT } from "../src/dispatch.ts";
 import {
   CATCHUP_BRIEF,
+  cancelLanding,
   enqueueLanding,
+  LAND_CANCELLED_EVENT,
   LAND_LOCK_FILE,
   LAND_STEP_EVENT,
   type LandOptions,
   landDir,
   landingWakes,
+  landPass,
   landStatus,
   MAX_CATCHUPS,
   readLandQueue,
   runLandQueue,
   waitedText,
 } from "../src/land.ts";
-import { addLandTable, landTableFor, runLandCommand } from "../src/land-cli.ts";
+import {
+  addLandMachine,
+  addLandTable,
+  landTableFor,
+  probePush,
+  runLandCommand,
+} from "../src/land-cli.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import {
@@ -401,7 +410,7 @@ describe("the landing queue", () => {
     expect(r.catchingUp.map((c) => c.task)).toEqual(["T1"]);
     expect(r.catchingUp[0]?.reason).toContain("has moved on");
     expect(s.calls).toEqual(["catch-up T1"]);
-    let [w] = landStatus(dir);
+    const [w] = landStatus(dir);
     expect(w?.state).toBe("catching-up");
     expect(w?.catchups).toBe(1);
     // The worker has not reported: the watcher's next look changes nothing.
@@ -568,5 +577,206 @@ describe("land status and the First Mate's wake", () => {
     const doc = JSON.parse(json.join("\n"));
     expect(doc.spacedocks[0].waiting[0].task).toBe("T1");
     expect(typeof doc.overdue).toBe("number");
+  });
+});
+
+// Bug B36 (task P2.SS1.SH1.T62): with landing on at both machines, the Mac (which cannot push) queued
+// a landing for work the PC had already landed, stuck at push and at the sectors step, and sent
+// catch-up workers for work already on main. One machine now lands for a spacedock.
+describe("one machine lands for a spacedock (bug B36)", () => {
+  const owned = '[land]\nauto = true\nmachine = "windows"\n';
+  const quiet = { out: () => {}, err: () => {} };
+
+  test("the charter records the landing machine; a bad name is refused", () => {
+    expect(parseCharter(`schema_version = 1\n${owned}`).land).toEqual({
+      auto: true,
+      push: true,
+      after: [],
+      machine: "windows",
+    });
+    expect(parseCharter("schema_version = 1\n").land.machine).toBeUndefined();
+    expect(() =>
+      parseCharter('schema_version = 1\n[land]\nmachine = "two words"\n'),
+    ).toThrow(/land\.machine/);
+  });
+
+  test("accept on another machine records the words and queues nothing; on the landing machine it lands", async () => {
+    const { repo: dir, origin } = await repo(owned, []);
+    await addItem(dir, { level: "task", id: "T9", parent: "S1", title: "T9" });
+    commitOn(dir, "T9", { "T9.txt": "nine\n" });
+    const before = head(dir);
+    const out: string[] = [];
+    const s = stubs({ sector: "macos" });
+    const accept = (land: LandOptions) =>
+      runPlanCommand("task", ["accept", "T9", "ship", "it"], {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        cwd: dir,
+        callerRole: async () => undefined,
+        land,
+      });
+    expect(await accept(s)).toBe(0);
+    expect(out).toEqual([
+      'accepted T9: "ship it"',
+      "landing: T9 is not queued here: windows lands for this spacedock, not this machine (macos); hand its branch to that machine to land, or land it there with fleetctl land retry",
+    ]);
+    expect(readLandQueue(dir)).toEqual([]);
+    expect(head(dir)).toBe(before);
+    expect(head(origin)).toBe(before);
+    expect(s.calls).toEqual([]);
+
+    out.length = 0;
+    expect(await accept(stubs({ sector: "windows" }))).toBe(0);
+    expect(out).toContain("landed T9");
+    expect(head(origin)).toBe(head(dir));
+  });
+
+  test("another machine never runs its queue: no merge, no push, no catch-up worker, no wake", async () => {
+    const { repo: dir, origin } = await repo(owned);
+    const t0 = new Date("2026-12-03T05:00:00Z");
+    await enqueueLanding(dir, "T1", { now: () => t0 });
+    const before = head(dir);
+    const s = stubs({
+      sector: "macos",
+      now: () => new Date(t0.getTime() + 60 * 60_000),
+    });
+    const r = await runLandQueue(dir, s);
+    expect(r.elsewhere).toBe(
+      "windows lands for this spacedock, not this machine (macos)",
+    );
+    expect(r.landed).toEqual([]);
+    expect(readLandQueue(dir).map((e) => e.state)).toEqual(["queued"]);
+    expect(await landPass(dir, "dock", s)).toEqual([]);
+    expect(head(dir)).toBe(before);
+    expect(head(origin)).toBe(before);
+    expect(s.calls).toEqual([]);
+
+    const err: string[] = [];
+    const o = { out: () => {}, err: (l: string) => err.push(l), land: s };
+    expect(await runLandCommand(["run", "--root", dir], o)).toBe(1);
+    expect(await runLandCommand(["retry", "T1", "--root", dir], o)).toBe(1);
+    expect(err[0]).toBe(
+      "not landing here: windows lands for this spacedock, not this machine (macos); run it on that machine",
+    );
+    expect(err[1]).toContain("fleetctl land cancel T1");
+    expect(head(dir)).toBe(before);
+  });
+
+  test("land cancel drops a Task's entry and says so; a second cancel finds nothing", async () => {
+    const { repo: dir } = await repo(owned);
+    await enqueueLanding(dir, "T1");
+    const out: string[] = [];
+    const err: string[] = [];
+    const o = {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      land: { sector: "macos" },
+    };
+    expect(await runLandCommand(["cancel", "T1", "--root", dir], o)).toBe(0);
+    expect(out).toEqual([
+      "dropped T1 from the landing queue (it was queued); nothing was undone",
+    ]);
+    expect(readLandQueue(dir)).toEqual([]);
+    expect(events(dir, LAND_CANCELLED_EVENT)).toHaveLength(1);
+    expect(await runLandCommand(["cancel", "T1", "--root", dir], o)).toBe(1);
+    expect(err).toEqual(["T1 is not on the landing queue here"]);
+    expect(await cancelLanding(dir, "T1")).toBeUndefined();
+  });
+
+  test("probePush: a reachable origin can be pushed to; a missing one cannot", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\n");
+    expect(probePush(dir).ok).toBe(true);
+    git(dir, "remote", "set-url", "origin", join(base, "no-such-origin.git"));
+    const p = probePush(dir);
+    expect(p.ok).toBe(false);
+    expect(p.reason).toContain("git push --dry-run origin main");
+  });
+
+  test("land setup records this machine when it can push, else the other paired Sector", async () => {
+    const run = async (
+      dir: string,
+      ok: boolean,
+      extra: string[] = [],
+      sector = "macos",
+    ) => {
+      const out: string[] = [];
+      const code = await runLandCommand(["setup", "--root", dir, ...extra], {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        land: { sector },
+        sectors: ["windows", "macos"],
+        canPush: () => ({ ok, reason: ok ? "can push main" : "denied" }),
+      });
+      return {
+        code,
+        out,
+        ops: readFileSync(join(dir, ".fleet", "ops.toml"), "utf8"),
+      };
+    };
+    // An inline land setting without a machine: this machine can push, so it is recorded.
+    const a = (await repo("land = { auto = true }\n")).repo;
+    const ra = await run(a, true);
+    expect(ra.code).toBe(0);
+    expect(ra.ops).toContain('land = { machine = "macos", auto = true }');
+    expect(ra.out[0]).toContain('recorded machine = "macos" (can push main)');
+    // A [land] table, on a machine that cannot push: the other paired Sector lands.
+    const b = (await repo("[land]\nauto = true\n")).repo;
+    const rb = await run(b, false);
+    expect(rb.code).toBe(0);
+    expect(parseCharter(rb.ops).land.machine).toBe("windows");
+    expect(rb.out[0]).toContain("this machine (macos) cannot push: denied");
+    // Already recorded: left alone, and a second run changes nothing.
+    expect((await run(b, false)).out[0]).toContain(
+      "already has a land setting; windows lands for it",
+    );
+    // Recorded as this machine, which cannot push: said, exit 1.
+    const rc = await run(b, false, [], "windows");
+    expect(rc.code).toBe(1);
+    expect(rc.out[0]).toContain("this machine cannot push: denied");
+    // --machine changes it.
+    const rd = await run(b, false, ["--machine", "macos"]);
+    expect(rd.out[0]).toContain(
+      "changed the landing machine from windows to macos",
+    );
+    expect(parseCharter(rd.ops).land.machine).toBe("macos");
+    // No land setting at all: written with the machine in it.
+    const e = (await repo("")).repo;
+    const re = await run(e, true);
+    expect(re.ops).toContain('land = { auto = true, machine = "macos" }');
+    // Cannot push, and no single other Sector: no machine recorded, exit 1.
+    const f = (await repo("land = { auto = true }\n")).repo;
+    const out: string[] = [];
+    const code = await runLandCommand(["setup", "--root", f], {
+      ...quiet,
+      out: (l) => out.push(l),
+      land: { sector: "macos" },
+      sectors: ["windows", "macos", "linux"],
+      canPush: () => ({ ok: false, reason: "denied" }),
+    });
+    expect(code).toBe(1);
+    expect(out[0]).toContain("run fleetctl land setup --machine <sector>");
+    expect(
+      parseCharter(readFileSync(join(f, ".fleet", "ops.toml"), "utf8")).land
+        .machine,
+    ).toBeUndefined();
+  });
+
+  test("landTableFor and addLandMachine keep every form a valid charter", () => {
+    expect(landTableFor("MemPalace", "windows")).toBe(
+      'land = { auto = true, push = false, machine = "windows" }',
+    );
+    expect(landTableFor("FleetCommand", "windows")).toBe(
+      'land = { auto = true, machine = "windows", after = ["sectors: git pull --ff-only && bun run upgrade"] }',
+    );
+    const file = join(base, `ops${n++}.toml`);
+    writeFileSync(file, "schema_version = 1\nland = {}\n");
+    expect(addLandMachine(file, "windows").result).toBe("added");
+    expect(parseCharter(readFileSync(file, "utf8")).land.machine).toBe(
+      "windows",
+    );
+    expect(addLandMachine(file, "macos")).toEqual({
+      result: "present",
+      machine: "windows",
+    });
   });
 });
