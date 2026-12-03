@@ -33,6 +33,7 @@ import {
   withClient,
 } from "./sector.ts";
 import { seconds, withTimeLimit } from "./time-limit.ts";
+import { PATH_REFRESH } from "./windows-path.ts";
 
 export const SECTOR_ADD_USAGE =
   "Usage: fleetctl sector add <user@host> [--name <name>]";
@@ -195,6 +196,8 @@ export const PC_PROBES: readonly string[][] = [["ver"], ["cmd", "/c", "ver"]];
  *  CLIXML, and a script block cannot `exit` with a code; the -File child does neither. */
 const PS_BOOTSTRAP = [
   "$ProgressPreference = 'SilentlyContinue'",
+  // B41: sshd's PATH is the one it started with; the user's PATH (bun, fleetctl) is loaded first.
+  PATH_REFRESH,
   "$f = Join-Path ([IO.Path]::GetTempPath()) ('fleetcommand-install-' + [guid]::NewGuid() + '.ps1')",
   "[IO.File]::WriteAllText($f, [Console]::In.ReadToEnd(), (New-Object Text.UTF8Encoding $true))",
   "$code = 1",

@@ -30,6 +30,7 @@ import {
   withClient,
 } from "./sector.ts";
 import { posixQuote } from "./verify-sectors.ts";
+import { windowsShellArgv, windowsStepsScript } from "./windows-path.ts";
 
 export const SYNC_USAGE =
   "Usage: fleetctl sync [--on <sector>] [--remote-path <dir>] [--branch <name>] [--no-upgrade]";
@@ -102,18 +103,8 @@ export function remoteShell(
   dir: string,
   steps: string[],
 ): string[] {
-  if (os === "Windows") {
-    const quoted = `'${dir.replaceAll("'", "''")}'`;
-    const guarded = steps
-      .map((s) => `${s}; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`)
-      .join("; ");
-    return [
-      "pwsh",
-      "-NoProfile",
-      "-Command",
-      `Set-Location -LiteralPath ${quoted}; ${guarded}; exit 0`,
-    ];
-  }
+  // Windows PowerShell with the registry PATH loaded first (bug B41): see src/windows-path.ts.
+  if (os === "Windows") return windowsShellArgv(windowsStepsScript(dir, steps));
   const shell = os === "macOS" ? "zsh" : "bash";
   return [
     shell,
