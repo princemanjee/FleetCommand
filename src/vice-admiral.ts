@@ -16,7 +16,7 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
-import { type PlanItem, readPlan } from "./plan-store.ts";
+import { type PlanItem, readPlan, rolledStatus } from "./plan-store.ts";
 import { guardSectors, VERIFY_KIND, type Verdict } from "./pr-verify.ts";
 import { isSectorName } from "./sector-names.ts";
 
@@ -178,7 +178,7 @@ export function computeHealth(root: string, o: ViceOptions = {}): Health {
       level: i.level,
       rank: rankOf(i.level),
       title: i.title,
-      status: i.status,
+      status: rolledStatus(plan, i),
       ready: readyOf(i),
     };
     if (i.level === "sprint") {
