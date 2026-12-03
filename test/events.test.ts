@@ -516,7 +516,7 @@ describe.skipIf(hc === undefined)(
       const s = await core.connect(60_000);
       try {
         const ops = createTerminalOps(createHcClient(s));
-        const r = await ops.run(["node", harness], {
+        const r = await ops.run([process.execPath, harness], {
           name,
           no_parent: true,
           no_notify: true,
