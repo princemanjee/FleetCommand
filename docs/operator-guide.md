@@ -366,7 +366,26 @@ An Assimilation is a Planet in the project's plan: one Scan (a REA Task writing 
 
 To look at an agent's work before it lands, run `fleetctl berth diff <task>`: it prints the task branch's commits and its changes against main (uncommitted work too), and changes nothing. A task with no work yet says `Nothing to review`; a task with no branch says so. `--json` gives the data the review screen reads.
 
-The First Mate accepts and merges a Commander's task itself once its check passes (`fleetctl task accept`, then `fleetctl ship merge`); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.
+The First Mate accepts a Commander's task itself once its check passes (`fleetctl task accept`); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.
+
+**Accepted work lands by itself (decision D29).** Every spacedock `fleetctl commission` makes has `land = { auto = true }` in its charter, and `fleetctl land setup` writes it into the charter of each registered spacedock that has no land setting yet (MemPalace with `push = false`, since its origin is the public upstream; FleetCommand with `after = ["sectors: git pull --ff-only && bun run upgrade"]`). With it on, `fleetctl task accept` lands the Task at once, through the spacedock's landing queue, one landing at a time:
+
+1. merge (`fleetctl ship merge` under the charter's `merge.policy`, with the merge guard and the check);
+2. the Task done in the plan;
+3. teardown (terminals closed, berth removed, branch kept);
+4. `git push origin <default branch>`, unless `[land] push = false`;
+5. each `[land] after` command in the repository, in order; one that starts `sectors:` runs here and then on every other paired Sector (through `hc exec`, using `.verify-sectors.json`).
+
+Each step is a `land.step` record in the ledger. A conflict, a default branch that has moved on under `fast-forward`, or a merged tree that fails the check never just stops: a catch-up worker is dispatched on the same branch, on the Ship Class's cheapest model, with the one-line brief "merge main into this branch, keep both sides, run the check, report done", and the Task lands when it reports done (the watcher looks every minute). After three catch-up workers, or anything else that stops a landing (a push origin refuses, a failed `after` step), the Task is left stuck where it stopped.
+
+```sh
+fleetctl land status [--root DIR] [--json]   # everything accepted and not landed, with how long it waited
+fleetctl land retry <task>                   # run a stuck landing again from the step it stopped at
+fleetctl land run                            # run this spacedock's queue now
+fleetctl land setup [--dry-run]              # write the land setting into every registered spacedock's charter
+```
+
+`fleetctl bearings` and the Dashboard's **Not landed** tile show the same list; the tile turns amber, and the watcher wakes the First Mate, once a Task has waited more than 10 minutes.
 
 Commanders commit at each working step, and every `fleetctl report` from a berth pushes its `fleet/cmd/<task>` branch to `origin` (a failed push is a warning; the report still lands).
 
