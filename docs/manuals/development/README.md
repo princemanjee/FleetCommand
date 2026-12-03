@@ -65,6 +65,7 @@ Line endings are LF everywhere (`.gitattributes`).
 | `themes/` | The window themes. |
 | `scripts/` | Release, upgrade, generators, the test runner, the Linux smoke run and the Linux containers command. |
 | `containers/linux/` | The Linux container definitions, built and run on the Mac only. |
+| `dev/` | The dev gates, the zero-token check and the stand-in harness (decision D23). `fleetctl dev` loads them from a source checkout only; a compiled binary has none of them. |
 | `docs/` | Decisions, the supervisor contract, feature notes, and these manuals under `docs/manuals/`. |
 | `docs/adr/` | Architecture decision records. |
 | `skills/` | Agent skills shipped with FleetCommand. |
@@ -116,6 +117,7 @@ Run it before you report work as finished. A failure you cannot fix goes in your
 If a Bun process crashes, it splits that group in half and runs each half again, down to single files.
 A file that still crashes on its own is named. Nothing is skipped.
 Each test has a 120 second limit by default.
+`bun run test` also fails when a test leaves a new file in the repository (`strayProblems` in `scripts/test-all.ts`). A test writes into its temporary folder, never into the checkout.
 
 **No GitHub Actions.** Nothing is built or checked on GitHub. `bun run check` runs on your own machines, `bun run verify:sectors` runs it on both, and the merge guard runs it on the merged tree before any merge. `test/no-github-actions.test.ts` fails if any file appears under `.github/workflows`.
 
@@ -163,7 +165,7 @@ Rules from `AGENTS.md`:
 - Report sparsely, with `fleetctl report <state> <line>`.
 - An idea for more work goes in a report, not into your branch.
 - Commit at each step; every report pushes your branch.
-- Never change a checking-rules file (`biome.json`, `tsconfig.json`, `package.json` scripts) unless your Task names it; the merge guard refuses it.
+- Never change a guarded file (the list is in the Technical Manual, section 9; it includes `biome.json`, `tsconfig.json` and `package.json` scripts) unless your Task names it; the merge guard refuses it.
 
 ![Commanders at work in their berths, one per Task, on the Mac's FleetView Overview](img/mac-agents-in-berths.png)
 
@@ -313,6 +315,8 @@ flowchart LR
 Status words come from the harness (an OSC 7501 report to herdr-core), not from reading the screen.
 A harness that does not report status needs `runsToEnd`.
 
+A launch argument that skips approvals or turns off a harness's sandbox changes [ADR 0002](../../adr/0002-ship-class-approvals-and-the-berth-boundary.md) in the same change.
+
 ## 10. Adding a screen to FleetView
 
 FleetView's screens are JavaScript files in `mods/fleet-view/`.
@@ -384,6 +388,7 @@ Run `bun run docs:site` only to read the site on your own machine.
 Merged work that changes the manuals never rebuilds or publishes the site on its own.
 FleetCommand keeps one open decision, "The manuals changed: publish the docs update?", listing every change since the last publish; later changes join that same decision.
 Choosing **Publish the docs update** runs `bun run pages:publish` once for all of them, on a machine where Docker answers: this one, else the Mac named in `.verify-sectors.json`. The decision then shows on the Decisions page whether it is publishing, published, or why it failed; `fleetctl hold publish-docs <id>` tries again. **Not now** publishes nothing.
+When the build machine cannot push, the machine that took the answer brings the staged `gh-pages` commit back over ssh and pushes it, and the decision says where it pushed.
 Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).
 
 ### The supervisor contract
@@ -415,7 +420,7 @@ Then run `bun test test/herdr.test.ts`.
 
 ```mermaid
 flowchart LR
-  src[source checkout] -->|bun run release| dist[dist/ - 3 binaries + layouts, mods, themes, insignia]
+  src[source checkout] -->|bun run release| dist[dist/ - 4 binaries + layouts, mods, themes, insignia]
   dist -->|bun run release:verify| ver{prints version, commit, date?}
   src -->|bun run upgrade| up[build this system's binary, then its fleetctl upgrade]
   up --> place[replace installed fleetctl and the one on PATH]
@@ -423,13 +428,15 @@ flowchart LR
   ui --> check[herdr-app check each mod]
 ```
 
-- `bun run release` builds one single-file program per system into `dist/` with `bun build --compile`. It works from any of the three systems. The version comes from `package.json` and is built in.
+- `bun run release` builds one single-file program per target into `dist/` with `bun build --compile`: macOS arm64, Windows x64, Linux x64 and Linux arm64. It works from any of the three systems. The version comes from `package.json` and is built in.
+- `bun run release:publish` publishes a release from this machine (`--dry-run` only checks and prints). It runs `bun run check`, builds, packs the macOS and Windows binaries (the macOS one with mode 0755 inside its archive), writes `dist/SHA256SUMS`, tags `v<version>` and creates a GitHub pre-release. It refuses when the tag already exists here or on origin, or when local `main` differs from origin's `main`. A failure after the tag removes the local tag. Nothing is built on GitHub. Only the macOS and Windows binaries are published (decision D22).
 - `bun run release:verify` runs this system's build with `--version` and checks the output.
 - `bun run upgrade` builds this system's program, copies the UI package beside it, and runs its `upgrade`.
 - `fleetctl upgrade` replaces the `fleetctl` the installed mod runs and the one on `PATH`, then runs `fleetctl install ui`, then reads the new `--version`. From a source checkout it upgrades the UI only.
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
 - `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. `--commit <sha>` builds that commit whatever the working tree holds. Docker Desktop must be running. GitHub Pages must serve from `gh-pages` (root); `fleetctl doctor` warns when it does not.
+- The one-line installers `scripts/install.sh`, `scripts/install.ps1` and `scripts/install.cmd` are copied to the root of the Pages site by `pages:publish`; a missing one stops it. The Pages site leaves out `dev/`, `src/`, `containers/` and `CHANGELOG.md`.
 - `bun run verify:sectors` runs `bun install && bun run check` on every paired Sector (the fleet setting `paired_sectors`, by default `windows` and `macos`): here, and on the others through `hc exec --on`. It prints one pass or fail line for each. A Linux Sector takes part once it is in the list (ADR 0003).
 - `bun run smoke:linux` runs a Linux smoke test: on the Mac, the smoke steps and the test suite in each of the six Linux containers over SSH, with one pass or FAIL line per distribution (`--only <name>`, `--no-suite`); on Windows, the smoke steps through WSL. It is not part of `bun run check`.
 - `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac, checks each over SSH and joins each to the Mac's fleet as a Sector (`fc-ubuntu` and so on, shown by `fleetctl sector ls`). It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
@@ -456,6 +463,8 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
 - The Linux containers run here and only here: `bun run linux:containers` rebuilds them, checks each over SSH and joins each to this Mac's fleet as a Sector (`containers/linux/README.md`). Never run Docker on the PC.
+- The macOS release binary is ad hoc signed (decision D24). When you test a browser download, follow the Gatekeeper steps in the Installation Guide.
+- The Berth sandbox is a fleet setting, off by default (decision D25). On a Mac, `fleetctl sandbox on` needs no setup; on Windows the Commander account must exist first (see On Windows).
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
 
 ## 16. On Windows (PC)
@@ -486,6 +495,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - A program that was just closed can hold its folder for a moment. Retry folder removal for a few seconds instead of failing at once.
 - `fleetctl upgrade` renames the running `fleetctl.exe` to `fleetctl.exe.old` before it places the new one, because a running program cannot be overwritten. If the `.old` file is still in use, the old copy gets a dated name.
 - A test that checks "no PowerShell process started" counts only processes that come from its own process, not every PowerShell on the machine.
+- `fleetctl sandbox setup --apply` changes the PC's accounts and file rights (decision D26). The tests never run it; they use stand-ins for the administrator check and the script run. Run it by hand only on a PC you own.
 - `bun run smoke:linux` on Windows needs WSL with git, sh and node. Without WSL it prints `linux smoke: SKIPPED` and exits 0. On the Mac it needs the containers running (`bun run linux:containers`); one SSH does not reach is a `FAIL`. Its test suite runs the last commit, not uncommitted changes.
 - `test/pre-commit-hook.test.ts` links the repository's `node_modules` into a scratch repo. In a berth without its own `node_modules` it finds them by walking up the folders; if it still fails with "command not found" for Biome or tsc, run `bun install` in the berth.
 
@@ -500,6 +510,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `bun run check`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - `bun run test`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - commit hooks: [What never to commit](#14-what-never-to-commit)
+- `dev/`, `fleetctl dev`: [Repo layout](#2-repo-layout)
 - contract generation: [The supervisor contract](#the-supervisor-contract)
 - docs update decision: [The docs update is the owner's decision](#the-docs-update-is-the-owners-decision)
 - `.fleet/merge-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
@@ -520,6 +531,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `herdr-app shot`: [On a Mac](#15-on-a-mac)
 - `core.hooksPath`: [Set up](#1-set-up)
 - `install ui`: [Release and upgrade](#13-release-and-upgrade)
+- installers, one-line: [Release and upgrade](#13-release-and-upgrade)
 - `installStubs`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
 - `linux:containers`: [Release and upgrade](#13-release-and-upgrade), [On a Mac](#15-on-a-mac)
 - merge guard: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
@@ -532,6 +544,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - private core: [Tests that need herdr-core](#8-tests-that-need-herdr-core)
 - proof runs: [Tests that need herdr-core](#8-tests-that-need-herdr-core)
 - release: [Release and upgrade](#13-release-and-upgrade)
+- `release:publish`: [Release and upgrade](#13-release-and-upgrade)
 - repo layout: [Repo layout](#2-repo-layout)
 - `safefs.js`: [Adding a screen to FleetView](#10-adding-a-screen-to-fleetview)
 - scratch folders: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)
@@ -540,8 +553,12 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `--skip-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - Ship Class: [Adding a Ship Class](#9-adding-a-ship-class)
 - `SHIP_CLASSES`: [Adding a Ship Class](#9-adding-a-ship-class)
+- Berth sandbox: [On a Mac](#15-on-a-mac), [On Windows (PC)](#16-on-windows-pc)
+- `fleetctl sandbox setup`, `FleetCommander`: [On Windows (PC)](#16-on-windows-pc)
+- Gatekeeper: [Release and upgrade](#13-release-and-upgrade), [On a Mac](#15-on-a-mac)
 - supervisor contract: [The supervisor contract](#the-supervisor-contract)
 - `test-all.ts`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
+- left-behind file (`strayProblems`): [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - `track-processes.ts`: [The test preload rules](#6-the-test-preload-rules)
 - upgrade: [Release and upgrade](#13-release-and-upgrade)
 - `verify:sectors`: [Release and upgrade](#13-release-and-upgrade)

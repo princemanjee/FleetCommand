@@ -37,6 +37,21 @@ bun run release && bun run release:verify
 
 To run directly from a source checkout without compiling, substitute `bun run fleetctl` wherever this guide writes `fleetctl`.
 
+**Option C — One-line installer (the whole suite):**
+
+- On a Mac, in Terminal: `curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh`.
+- On a PC, in PowerShell: `irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex`. Where security software blocks that, use `curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd` in Command Prompt.
+
+The installer installs Herdr, `fleetctl`, FleetView and the agent programs, and ends with a checklist of what to sign in to. It never signs in for you and never stores a key. Pass `--download` (or `-Download` on a PC) to install the published release without Bun, or `--clone` (`-Clone`) to build from a clone. Pass `--dry-run` (or `-DryRun`) to print every step and change nothing. Run it again to repair the machine or bring it up to date. The Mac installer needs Apple silicon for `--download`.
+
+**Gatekeeper on a Mac (download with a browser).** The release `fleetctl` is ad hoc signed, not notarized (decision D24). The installer downloads it with `gh` or `curl` from a terminal, which macOS does not mark, so it runs without a prompt. A `fleetctl` you download in a browser is marked, and macOS stops its first run. Either open **System Settings > Privacy & Security**, click **Open Anyway** next to `fleetctl` and confirm, or remove the mark in Terminal before you run it:
+
+```sh
+xattr -d com.apple.quarantine ~/.local/bin/fleetctl
+```
+
+**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has no installer and no download yet, so build it from a clone with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
+
 ### Verify `fleetctl` on `PATH`
 
 Confirm `fleetctl` resolves to FleetCommand and that no unrelated `fleetctl` precedes it on `PATH`:
@@ -51,6 +66,15 @@ Confirm `fleetctl` resolves to FleetCommand and that no unrelated `fleetctl` pre
   which -a fleetctl
   fleetctl --version
   ```
+
+### Check the machine with `fleetctl doctor`
+
+`fleetctl doctor` prints the machine's essentials first, from any folder: herdr-core (and, on Linux, whether it outlives the login that started it), herdr-app, the installed `fleetctl` and its version, git, each Ship Class program on `PATH`, the watcher and where secret values are kept. Inside a Spacedock it then checks the repository. Its exit code is 1 only when FleetCommand cannot run: a missing herdr-core or herdr-app, a git too old to use, or no Ship Class program at all. A missing optional Ship Class program is reported as information and does not fail the run.
+
+- `fleetctl doctor --rea` adds the REA (Reverse Engineer Anything) lines. They also appear by themselves when the plan holds an Assimilation, and `--json` always includes them. REA never changes the exit code.
+- On a Linux machine where herdr-core does not outlive the login, doctor names `loginctl enable-linger` as the fix.
+- On a release install, doctor tells you to run the download script to upgrade, not `bun run upgrade`, which needs a source checkout.
+- It warns when the repository's GitHub Pages source is not the `gh-pages` branch.
 
 ### Where FleetCommand stores its state (Fleet Home)
 
@@ -123,6 +147,10 @@ If you are migrating from HyperView and want `hp` shims beside `fleetctl`, optio
 ```sh
 fleetctl hp install
 ```
+
+### Publish a release (owner)
+
+`bun run release:publish --dry-run` prints every command without running any. `bun run release:publish` runs them from your own machine: it checks, builds, and packs the macOS (Apple silicon) and Windows (x64) archives, each with the FleetView layouts, mods, themes and assets. It writes `SHA256SUMS` and the release notes (this version's entry in `CHANGELOG.md`), tags the version and creates the pre-release. It refuses a tag that is already on origin, or a `main` that differs from origin's. If a later step fails, it deletes the local tag it made. Linux builds are not published (decision D22).
 
 ---
 
@@ -370,6 +398,34 @@ fleetctl teardown <task-id>
 
 Teardown saves the Commander's report to `.fleet/reports/<task>.json`, files it to Memory Alpha if configured, closes the terminal, removes the worktree berth, and keeps the `fleet/cmd/<task>` branch. It refuses if there are uncommitted changes, unmerged commits, or no `done` report; pass `--force` only when explicitly discarding work.
 
+### The Berth sandbox (optional, off by default)
+
+The Berth sandbox is a fleet setting that puts an operating-system boundary around each Commander. It is off by default, and with it off a Commander runs as it did before: nothing stops a write outside its Berth (ADR 0002, decision D25).
+
+- Turn it on or off with `fleetctl sandbox on` or `fleetctl sandbox off`, or with the sandbox card on FleetView's Settings page. The setting is `berth_sandbox` in the fleet home's `settings.json`.
+- On, a Commander can write only inside its Berth, the repository's git folder, the ledger and inbox, the temp folders and its harness's own folders.
+- On a Mac, FleetCommand wraps each launch in macOS `sandbox-exec`. Nothing needs setting up.
+- On a PC, the Commander runs under a separate low-rights account, `FleetCommander` (decision D26). An administrator sets it up once:
+  ```powershell
+  fleetctl sandbox setup            # prints what it would run and changes nothing
+  fleetctl sandbox setup --apply    # run as an administrator
+  ```
+  Until it is set up, `fleetctl sandbox on` is refused, and a dispatch with the setting on is refused. Each harness must be signed in again under that account.
+
+### The Decisions page and the docs update decision
+
+The Decisions page lists what waits on you, by repository. Its behaviour:
+
+- An answer shows as decided at once. Its dialog closes only when the repository no longer lists the decision as open. If the decision is still open, the dialog says why.
+- A decision of another fleet, in a shared group, is recorded on that fleet, not on this one.
+- Open decisions recorded in the repository's `.scratch/` and `docs/adr/` files are held automatically, so they appear with the others. `fleetctl bearings` lists them.
+
+When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. When you choose to publish:
+
+- `bun run pages:publish` runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.
+- If the build machine cannot push to `gh-pages`, the machine where you answered brings the staged commit back over ssh and pushes it.
+- The decision then shows whether the site was published, or why not, and where it pushed.
+
 ### Secrets without command-line exposure
 
 Secrets live in the OS secret store (Windows Credential Manager; on a Mac, FleetCommand's own keychain file `~/Library/Application Support/FleetCommand/secrets.keychain-db`, which works from FleetView and over SSH; on Linux, the Secret Service where one answers, otherwise the owner-only file `~/.local/share/FleetCommand/secret-values.json`, and `fleetctl doctor` says which). On a Mac that saved secrets with an older build, run `fleetctl secret migrate` once in Terminal at the Mac. The fleet home stores metadata only:
@@ -430,7 +486,15 @@ fleetctl sector import
 fleetctl sector ls
 ```
 
-(Or add a machine directly with `hc machine add`, or install FleetCommand on a new Mac or PC and join it in one step with `fleetctl sector add <user>@<host>`; a Linux machine is refused as not ready yet.)
+(Or add a machine directly with `hc machine add`.)
+
+To add a new Mac or PC in one step, run this from a machine already in the fleet:
+
+```sh
+fleetctl sector add <user@host> [--name <name>]
+```
+
+It reaches the host over SSH, finds out which operating system it runs, runs the matching installer there and joins the machine to the fleet with Herdr's machine add. An unreachable host is refused with the fix to make. A Linux machine is refused as not ready yet, and nothing is installed. Running the command again repairs a join that stopped part way.
 
 ### Step 2: List reachable fleets
 
