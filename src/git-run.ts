@@ -12,16 +12,22 @@ export function gitStartCount(): number {
 export function runGitHidden(
   cwd: string,
   args: string[],
-): { code: number; out: string; err: string } {
+  timeoutMs?: number,
+): { code: number; out: string; err: string; timedOut?: boolean } {
   starts += 1;
   const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
     cwd,
     encoding: "utf8",
     windowsHide: true,
+    ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
   });
+  // A time limit (B42) ends git with ETIMEDOUT: say so rather than report a plain failure.
+  const timedOut =
+    (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
   return {
-    code: r.error ? 127 : (r.status ?? 1),
+    code: r.error ? (timedOut ? 124 : 127) : (r.status ?? 1),
     out: (r.stdout ?? "").trim(),
     err: (r.stderr ?? "").trim() || (r.error?.message ?? ""),
+    ...(timedOut ? { timedOut } : {}),
   };
 }

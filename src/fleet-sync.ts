@@ -58,8 +58,15 @@ export interface SyncOptions extends SectorCommandOptions {
 
 class SyncStop extends Error {}
 
-function git(root: string, args: string[]): string {
-  const r = runGitHidden(root, args);
+/** How long one fetch or push may take (B42: an ssh that never ends is stopped and said). */
+export const GIT_NETWORK_TIMEOUT_MS = 300_000;
+
+function git(root: string, args: string[], timeoutMs?: number): string {
+  const r = runGitHidden(root, args, timeoutMs);
+  if (r.timedOut)
+    throw new SyncStop(
+      `git ${args.filter((a, i) => a !== "-c" && args[i - 1] !== "-c").join(" ")} did not finish within ${GIT_NETWORK_TIMEOUT_MS / 60_000} min and was stopped: ${r.err || "no output"}`,
+    );
   if (r.code !== 0)
     throw new SyncStop(
       `git ${args.join(" ")} failed: ${r.err || r.out || "no output"}`,
@@ -345,16 +352,24 @@ export async function runSyncCommand(
           (o.env ?? process.env).GIT_SSH_COMMAND === undefined
             ? ["-c", "core.sshCommand=ssh -o BatchMode=yes"]
             : [];
-        git(root, [
-          ...sshCommand,
-          "fetch",
-          "--quiet",
-          "--no-tags",
-          url,
-          `+refs/heads/${branch}:${SYNC_REF}`,
-        ]);
+        git(
+          root,
+          [
+            ...sshCommand,
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            url,
+            `+refs/heads/${branch}:${SYNC_REF}`,
+          ],
+          GIT_NETWORK_TIMEOUT_MS,
+        );
         o.out(`fetched ${remote.name}'s ${branch}`);
-        git(root, ["fetch", "--quiet", "--no-tags", "origin", branch]);
+        git(
+          root,
+          ["fetch", "--quiet", "--no-tags", "origin", branch],
+          GIT_NETWORK_TIMEOUT_MS,
+        );
         const originRef = `refs/remotes/origin/${branch}`;
         // `git fetch origin <branch>` updates the remote-tracking ref when origin has a fetch refspec.
         const heads = {
@@ -400,12 +415,11 @@ export async function runSyncCommand(
 
         // 4. Push origin.
         if (shas.origin !== goal) {
-          git(root, [
-            "push",
-            "--quiet",
-            "origin",
-            `${goal}:refs/heads/${branch}`,
-          ]);
+          git(
+            root,
+            ["push", "--quiet", "origin", `${goal}:refs/heads/${branch}`],
+            GIT_NETWORK_TIMEOUT_MS,
+          );
           o.out(`origin ${branch}: pushed ${short}`);
         } else o.out(`origin ${branch}: already at ${short}`);
 
