@@ -1,7 +1,7 @@
 // The machine-level essentials `fleetctl doctor` prints first (review fix 08, decision D21):
 // herdr-core found and running, herdr-app found, the installed fleetctl and its version, git,
-// each Ship Class program on PATH, and the watcher. They need no Spacedock, so they run from any
-// folder. A missing core, a missing app, a missing or too-old git, or no Ship Class program at
+// each Ship Class program on PATH, the watcher, and where secret values are kept (gap G3). They
+// need no Spacedock, so they run from any folder. A missing core, a missing app, a missing or too-old git, or no Ship Class program at
 // all fails the run; anything else is information. No agent program is ever started: Ship Class
 // programs are only looked up on PATH, and sign-in is reported as not checked because no check
 // exists that starts none.
@@ -10,6 +10,12 @@ import { homedir } from "node:os";
 import { SHIP_CLASSES, type ShipClass } from "./adapters.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { coreStatus, coreStatusLine } from "./hc-cli.ts";
+import {
+  chooseLinuxStore,
+  linuxStoreLine,
+  secretValuesFile,
+} from "./linux-secrets.ts";
+import { secretsKeychain } from "./mac-secrets.ts";
 import { findHerdrApp } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
@@ -68,6 +74,11 @@ export interface EssentialsProbe {
    * undefined when this is not a release install (no source checkout for `bun run upgrade`, D24).
    */
   release?: () => { bin: string; upgrade: string } | undefined;
+  /**
+   * The line that names where secret values are kept on this machine (gap G3). Information only;
+   * never fails the run. Absent where nothing is said.
+   */
+  secretStore?: () => Promise<string>;
 }
 
 export interface EssentialLine {
@@ -139,6 +150,15 @@ export function machineProbe(
             upgrade: releaseUpgradeCommand(platform),
           }
         : undefined,
+    secretStore: async () => {
+      if (platform === "linux") {
+        const choice = await chooseLinuxStore({ env });
+        return linuxStoreLine(choice, secretValuesFile(env, home));
+      }
+      return platform === "darwin"
+        ? `secret store: ok, FleetCommand's keychain file ${secretsKeychain(home)}`
+        : "secret store: ok, Windows Credential Manager";
+    },
   };
 }
 
@@ -246,6 +266,11 @@ export async function checkEssentials(
           line: "watcher: not running; start it with: fleetctl watch --background",
         },
   );
+
+  if (probe.secretStore !== undefined) {
+    const line = await probe.secretStore();
+    lines.push({ name: "secret store", ok: true, line });
+  }
 
   return { lines, fatal };
 }
