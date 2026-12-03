@@ -35,7 +35,11 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { childrenOf, readPlan } from "./plan-store.ts";
 import { listSectors } from "./sector.ts";
-import { sectorOf } from "./verify-sectors.ts";
+import {
+  DEFAULT_PAIRED_SECTORS,
+  localSectorName,
+  pairedSectors,
+} from "./sector-names.ts";
 
 export class MemoryError extends Error {}
 
@@ -127,9 +131,21 @@ function saveRecord(
   writeFleetSettings(homeDirOf(o), next);
 }
 
-/** The name of the Sector this machine is, from the running system. */
-export function localSector(o: MemoryOptions = {}): string | null {
-  return sectorOf(o.platform ?? process.platform);
+/**
+ * The name of the Sector this machine is (ADR 0003): the fleet setting `sector`, else `windows`
+ * or `macos` from the running system, else the fleet's name, else the host name. Never null, so
+ * a Linux Sector has a name too.
+ */
+export function localSector(o: MemoryOptions = {}): string {
+  return localSectorName({
+    platform: o.platform ?? process.platform,
+    settings: loadSettings(o),
+  });
+}
+
+/** The fleet's paired Sectors (the setting `paired_sectors`, default `windows` and `macos`). */
+export function fleetSectors(o: MemoryOptions = {}): string[] {
+  return pairedSectors(loadSettings(o));
 }
 
 /** True when this machine is the designated Sector. */
@@ -137,15 +153,16 @@ export function isDesignatedHere(o: MemoryOptions = {}): boolean {
   return loadSettings(o).memory_alpha_sector === localSector(o);
 }
 
-/** The Sectors every fleet has, named after its two machines. */
-export const BUILTIN_SECTORS = ["windows", "macos"] as const;
+/** The Sectors every fleet knows without a core: the default paired Sectors (ADR 0003). */
+export const BUILTIN_SECTORS = DEFAULT_PAIRED_SECTORS;
 
 /**
- * Record the designated Sector in this fleet's settings. `windows` and `macos` are stored
- * without asking anything; any other name must be in the core's machine list (herdr-core's
- * machines are the only machine list), and a name the core does not know is refused, so a
- * wrong word never ends up in the settings (B25r). Without a running core a name outside
- * `windows` and `macos` cannot be checked and is refused too.
+ * Record the designated Sector in this fleet's settings. `windows`, `macos`, this machine's own
+ * Sector name and the fleet's `paired_sectors` are stored without asking anything (ADR 0003: the
+ * core's machine list never holds the machine it runs on). Any other name must be in the core's
+ * machine list (herdr-core's machines are the only machine list), and a name the core does not
+ * know is refused, so a wrong word never ends up in the settings (B25r). Without a running core
+ * such a name cannot be checked and is refused too.
  */
 export async function designate(
   sector: string,
@@ -155,7 +172,12 @@ export async function designate(
     throw new MemoryError(`unknown option: ${sector}`);
   if (!/^[A-Za-z0-9._-]+$/.test(sector))
     throw new MemoryError(`not a Sector name: ${sector}`);
-  if ((BUILTIN_SECTORS as readonly string[]).includes(sector)) {
+  const known = new Set([
+    ...BUILTIN_SECTORS,
+    ...fleetSectors(o),
+    localSector(o),
+  ]);
+  if (known.has(sector)) {
     saveRecord(o, {}, sector);
     return;
   }
@@ -165,15 +187,15 @@ export async function designate(
     const client = createHcClient(session);
     await client.hello();
     const { machines } = await listSectors(client);
-    const known = machines.map((m) => m.name);
-    if (!known.includes(sector))
+    const names = machines.map((m) => m.name);
+    if (!names.includes(sector))
       throw new MemoryError(
-        `not a known Sector: ${sector}; the core knows: ${known.length === 0 ? "none" : known.join(", ")}`,
+        `not a known Sector: ${sector}; the core knows: ${names.length === 0 ? "none" : names.join(", ")}`,
       );
   } catch (e) {
     if (e instanceof HcCoreNotRunningError)
       throw new MemoryError(
-        `not a known Sector: ${sector}; no core is running to check the machine list (windows and macos need none)`,
+        `not a known Sector: ${sector}; no core is running to check the machine list (${[...known].join(", ")} need none)`,
       );
     throw e;
   } finally {
