@@ -104,6 +104,7 @@ import { runWasteCommand } from "./waste.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
+import { runLandCommand } from "./land-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
@@ -133,7 +134,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
   "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
-  "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator, owner,",
+  "  hc, hold, hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner,",
   "  plan, pr, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector,",
   "  source, spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
@@ -647,6 +648,8 @@ export function main(
   if (args[0] === "spend")
     return runSpendCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
+  if (args[0] === "land")
+    return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (
     args[0] === "pr" &&
     (args[1] === "verify" || args[1] === "approve" || args[1] === "merge")
