@@ -94,82 +94,88 @@ describe("checkEnv (B35)", () => {
   });
 });
 
-describe("runRepoCheck finds bun and the check's programs under a minimal PATH (B35)", () => {
-  test("a check that runs bun and a program from ~/.bun/bin passes with only the system PATH", async () => {
-    const home = join(base, "home-pass");
-    mkdirSync(join(home, ".bun", "bin"), { recursive: true });
-    // bun is found through the stand-in home's ~/.bun/bin, as on a Mac where it is installed there.
-    symlinkSync(process.execPath, join(home, ".bun", "bin", "bun"));
-    const probe = join(home, ".bun", "bin", "probe-b35");
-    writeFileSync(probe, "#!/bin/sh\necho probed\n");
-    chmodSync(probe, 0o755);
+// checkEnv leaves Windows' PATH alone (the fallback folders are POSIX paths), and these cases
+// start a POSIX shell PATH, so they run on macOS and Linux only. checkEnv's own cases above
+// inject the platform and run everywhere.
+describe.skipIf(process.platform === "win32")(
+  "runRepoCheck finds bun and the check's programs under a minimal PATH (B35)",
+  () => {
+    test("a check that runs bun and a program from ~/.bun/bin passes with only the system PATH", async () => {
+      const home = join(base, "home-pass");
+      mkdirSync(join(home, ".bun", "bin"), { recursive: true });
+      // bun is found through the stand-in home's ~/.bun/bin, as on a Mac where it is installed there.
+      symlinkSync(process.execPath, join(home, ".bun", "bin", "bun"));
+      const probe = join(home, ".bun", "bin", "probe-b35");
+      writeFileSync(probe, "#!/bin/sh\necho probed\n");
+      chmodSync(probe, 0o755);
 
-    const repo = join(base, "repo-pass");
-    mkdirSync(repo, { recursive: true });
-    git(repo, "init", "-q", "-b", "main");
-    git(repo, "config", "user.email", "t@example.invalid");
-    git(repo, "config", "user.name", "t");
-    writeFileSync(
-      join(repo, "package.json"),
-      JSON.stringify({
-        name: "b35",
-        scripts: { check: "bun ok.js && probe-b35 > probed.txt" },
-      }),
-    );
-    writeFileSync(join(repo, "ok.js"), "process.exit(0);\n");
-    git(repo, "add", ".");
-    git(repo, "commit", "-q", "-m", "init");
-    const head = git(repo, "rev-parse", "HEAD");
+      const repo = join(base, "repo-pass");
+      mkdirSync(repo, { recursive: true });
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "config", "user.email", "t@example.invalid");
+      git(repo, "config", "user.name", "t");
+      writeFileSync(
+        join(repo, "package.json"),
+        JSON.stringify({
+          name: "b35",
+          scripts: { check: "bun ok.js && probe-b35 > probed.txt" },
+        }),
+      );
+      writeFileSync(join(repo, "ok.js"), "process.exit(0);\n");
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "init");
+      const head = git(repo, "rev-parse", "HEAD");
 
-    const r = await withPath(SYSTEM_PATH, () =>
-      runRepoCheck(repo, head, "b35-pass", undefined, { home }),
-    );
-    expect(r).toEqual({
-      ran: true,
-      ok: true,
-      steps: ["bun ok.js", "probe-b35 > probed.txt"],
+      const r = await withPath(SYSTEM_PATH, () =>
+        runRepoCheck(repo, head, "b35-pass", undefined, { home }),
+      );
+      expect(r).toEqual({
+        ran: true,
+        ok: true,
+        steps: ["bun ok.js", "probe-b35 > probed.txt"],
+      });
     });
-  });
 
-  test("a failing check names its error lines, not only the last line", async () => {
-    const home = join(base, "home-fail");
-    mkdirSync(join(home, ".bun", "bin"), { recursive: true });
-    symlinkSync(process.execPath, join(home, ".bun", "bin", "bun"));
+    test("a failing check names its error lines, not only the last line", async () => {
+      const home = join(base, "home-fail");
+      mkdirSync(join(home, ".bun", "bin"), { recursive: true });
+      symlinkSync(process.execPath, join(home, ".bun", "bin", "bun"));
 
-    const repo = join(base, "repo-fail");
-    mkdirSync(repo, { recursive: true });
-    git(repo, "init", "-q", "-b", "main");
-    git(repo, "config", "user.email", "t@example.invalid");
-    git(repo, "config", "user.name", "t");
-    writeFileSync(
-      join(repo, "package.json"),
-      JSON.stringify({ name: "b35f", scripts: { check: "bun broken.js" } }),
-    );
-    writeFileSync(
-      join(repo, "broken.js"),
-      [
-        "console.error(\"error: Cannot find module './gone.ts' from broken.js\");",
-        ...Array.from(
-          { length: 40 },
-          (_, i) => `console.error("filler ${i}");`,
-        ),
-        "process.exit(3);",
-        "",
-      ].join("\n"),
-    );
-    git(repo, "add", ".");
-    git(repo, "commit", "-q", "-m", "init");
-    const head = git(repo, "rev-parse", "HEAD");
+      const repo = join(base, "repo-fail");
+      mkdirSync(repo, { recursive: true });
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "config", "user.email", "t@example.invalid");
+      git(repo, "config", "user.name", "t");
+      writeFileSync(
+        join(repo, "package.json"),
+        JSON.stringify({ name: "b35f", scripts: { check: "bun broken.js" } }),
+      );
+      writeFileSync(
+        join(repo, "broken.js"),
+        [
+          "console.error(\"error: Cannot find module './gone.ts' from broken.js\");",
+          ...Array.from(
+            { length: 40 },
+            (_, i) => `console.error("filler ${i}");`,
+          ),
+          "process.exit(3);",
+          "",
+        ].join("\n"),
+      );
+      git(repo, "add", ".");
+      git(repo, "commit", "-q", "-m", "init");
+      const head = git(repo, "rev-parse", "HEAD");
 
-    const r = await withPath(SYSTEM_PATH, () =>
-      runRepoCheck(repo, head, "b35-fail", undefined, { home }),
-    );
-    if (!r.ran || r.ok) throw new Error("the check should have failed");
-    expect(r.code).toBe(3);
-    expect(r.output).toContain("error lines:");
-    expect(r.output).toContain("error: Cannot find module './gone.ts'");
-  });
-});
+      const r = await withPath(SYSTEM_PATH, () =>
+        runRepoCheck(repo, head, "b35-fail", undefined, { home }),
+      );
+      if (!r.ran || r.ok) throw new Error("the check should have failed");
+      expect(r.code).toBe(3);
+      expect(r.output).toContain("error lines:");
+      expect(r.output).toContain("error: Cannot find module './gone.ts'");
+    });
+  },
+);
 
 describe("failureOutput names error lines (B35)", () => {
   test("an error above the last lines is named first", () => {
