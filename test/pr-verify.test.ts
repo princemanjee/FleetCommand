@@ -18,13 +18,15 @@ import { parseCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import {
+  guardSectors,
   readFacts,
   verifyItem,
   verifySpacedock,
   mergeRefusal,
 } from "../src/pr-verify.ts";
 import { findItem, type Plan, readPlan } from "../src/plan-store.ts";
-import { type Exec, otherSector, sectorOf } from "../src/verify-sectors.ts";
+import type { Exec } from "../src/verify-sectors.ts";
+import { pairThisMachine } from "./sector-pair.ts";
 
 setDefaultTimeout(120_000);
 
@@ -34,8 +36,9 @@ process.env.FLEET_HOME = fleetHome;
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const PR = "https://github.com/scratch/demo/pull/7";
-const localSector = sectorOf(process.platform) as "windows" | "macos";
-const remoteSector = otherSector(localSector);
+const pair = pairThisMachine(fleetHome);
+const localSector = pair.local;
+const remoteSector = pair.remote;
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -217,7 +220,10 @@ describe("verification", () => {
     const s = stub({});
     const item = findItem(readPlan(work) as Plan, T);
     await verifyItem(work, item, { exec: s.exec, config: cfg });
-    expect(verdicts(work).verdicts).toEqual({ windows: "pass", macos: "pass" });
+    expect(verdicts(work).verdicts).toEqual({
+      [localSector]: "pass",
+      [remoteSector]: "pass",
+    });
     expect(s.calls.some((c) => c.trim() === "step-one")).toBe(true);
     expect(
       s.calls.some((c) => c.startsWith("hc exec") && c.includes("step-two")),
@@ -278,12 +284,52 @@ describe("verification", () => {
     expect(verdicts(work).verdicts[localSector]).toBe("pass");
   });
 
+  // G1 of the Linux parity inventory (ADR 0003): a Linux Sector wrote not-run for both machines.
+  test("a Linux Sector in paired_sectors is checked here and gates the merge", async () => {
+    const work = scratch();
+    const lin = join(base, `lin-home-${n}`);
+    mkdirSync(lin, { recursive: true });
+    writeFileSync(
+      join(lin, "settings.json"),
+      JSON.stringify({
+        schema_version: 1,
+        fleet_name: "fc-ubuntu",
+        sector: "fc-ubuntu",
+        paired_sectors: ["fc-ubuntu", "macos"],
+      }),
+    );
+    const s = stub({});
+    const item = findItem(readPlan(work) as Plan, T);
+    const r = await verifyItem(work, item, {
+      exec: s.exec,
+      config: cfg,
+      fleetHome: lin,
+    });
+    expect(r.outcomes.map((o) => [o.sector, o.result])).toEqual([
+      ["fc-ubuntu", "pass"],
+      ["macos", "pass"],
+    ]);
+    expect(verdicts(work).verdicts).toEqual({
+      "fc-ubuntu": "pass",
+      macos: "pass",
+    });
+    const hc = s.calls.filter((c) => c.startsWith("hc exec --on peer"));
+    expect(hc.some((c) => c.includes(" zsh -lc "))).toBe(true);
+    const facts = verdicts(work);
+    // The fleet's list gates the merge: only the approval is missing.
+    expect(mergeRefusal(facts, guardSectors({ fleetHome: lin }))).toMatch(
+      /no approval/,
+    );
+    // The default list would still want windows.
+    expect(mergeRefusal(facts)).toMatch(/windows \(no result\)/);
+  });
+
   test("the watcher job needs the charter key", async () => {
     const work = scratch();
     const s = stub({});
     const r = await verifySpacedock(work, { exec: s.exec });
     expect(r).toHaveLength(1);
-    expect(r[0]?.outcomes.map((o) => o.sector)).toEqual(["windows", "macos"]);
+    expect(r[0]?.outcomes.map((o) => o.sector)).toEqual(pair.sectors);
     writeFileSync(join(work, ".fleet", "ops.toml"), "schema_version = 1\n");
     const w2 = scratch();
     writeFileSync(join(w2, ".fleet", "ops.toml"), "schema_version = 1\n");

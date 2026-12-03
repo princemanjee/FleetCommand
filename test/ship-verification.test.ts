@@ -36,7 +36,8 @@ import {
   type TopologyFleet,
   verificationMark,
 } from "../src/topology.ts";
-import { type Exec, otherSector, sectorOf } from "../src/verify-sectors.ts";
+import type { Exec } from "../src/verify-sectors.ts";
+import { pairThisMachine } from "./sector-pair.ts";
 import { runWatcher } from "../src/watcher.ts";
 import "./herdr-mod-mock.ts";
 
@@ -63,8 +64,9 @@ const libMod = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
 const PR = "https://github.com/scratch/demo/pull/99";
 const SHIP_ID = "P1.SS1.SH1";
 const TASK_ID = "P1.SS1.SH1.T1";
-const localSector = sectorOf(plat) as "windows" | "macos";
-const remoteSector = otherSector(localSector);
+const pair = pairThisMachine(fleetHome);
+const localSector = pair.local;
+const remoteSector = pair.remote;
 const cfg = { machine: "peer", remotePath: "~/FleetCommand" };
 
 function git(cwd: string, ...args: string[]): string {
@@ -325,18 +327,27 @@ describe("verification results on Ship rows (plan task 99)", () => {
     };
     const ship = topo.fleets[0]?.spacedocks[0]?.ships[0];
     expect(ship?.id).toBe(SHIP_ID);
-    const expectedWindows = localSector === "windows" ? "fail" : "pass";
-    const expectedMacos = localSector === "macos" ? "fail" : "pass";
+    const stateOf = (s: string): "none" | "fail" | "pass" =>
+      !pair.sectors.includes(s) ? "none" : s === localSector ? "fail" : "pass";
+    const expectedWindows = stateOf("windows");
+    const expectedMacos = stateOf("macos");
+    const others = pair.sectors.filter((s) => s !== "windows" && s !== "macos");
+    const othersPart =
+      others.length === 0
+        ? {}
+        : { others: Object.fromEntries(others.map((s) => [s, stateOf(s)])) };
     expect(ship?.verification).toEqual({
       mark: "failed",
       windows: expectedWindows,
       macos: expectedMacos,
+      ...othersPart,
       tasks: [
         {
           task: TASK_ID,
           head,
           windows: expectedWindows,
           macos: expectedMacos,
+          ...othersPart,
           mark: "failed",
         },
       ],
