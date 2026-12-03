@@ -23,7 +23,10 @@ const win = process.platform === "win32";
 const base = mkdtempSync(join(tmpdir(), "fleetctl-reaprog-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 let n = 0;
-// The package manager this machine's table uses.
+// The table these tests drive: Windows on Windows, else the Mac one (a Linux box runs the Mac
+// cases too, as the fakes are plain sh scripts). The Linux table has its own cases below.
+const plat = win ? "win32" : "darwin";
+// The package manager that table uses.
 const manager = win ? "winget" : "brew";
 
 interface Fake {
@@ -114,7 +117,7 @@ describe("detection", () => {
 describe("installing the free programs", () => {
   it("installs missing free ones through the package manager and never touches a paid one", () => {
     const { env, log } = fake({});
-    const r = installPrograms(makeRunner(env));
+    const r = installPrograms(makeRunner(env), plat);
     const calls = callsOf(log).toLowerCase();
     expect(calls).toContain("jadx");
     expect(calls).toContain("frida-tools");
@@ -126,14 +129,14 @@ describe("installing the free programs", () => {
     const { env, log } = fake({
       present: ["jadx", "frida", "java", "ghidraRun"],
     });
-    const r = installPrograms(makeRunner(env));
+    const r = installPrograms(makeRunner(env), plat);
     expect(callsOf(log)).toBe("");
     expect(r.present).toContain("JADX");
   });
 
   it("names a failed one and still finishes", () => {
     const { env } = fake({ pkgFails: true });
-    const r = installPrograms(makeRunner(env));
+    const r = installPrograms(makeRunner(env), plat);
     expect(r.failed).toContain("JADX");
     expect(r.lines.join("\n")).toContain("could not install");
     expect(r.lines.join("\n")).toContain("rest of the install is done");
@@ -141,7 +144,7 @@ describe("installing the free programs", () => {
 
   it("names a missing package manager", () => {
     const { env } = fake({ noManager: true, noPip: true });
-    const r = installPrograms(makeRunner(env));
+    const r = installPrograms(makeRunner(env), plat);
     expect(r.lines.join("\n")).toContain("is not on this machine");
   });
 });
@@ -185,9 +188,61 @@ describe("doctor lists every program", () => {
 describe("the REA install hook", () => {
   it("installs the programs even when REA itself cannot be installed", () => {
     const { env, log } = fake({});
-    const r = makeReaHooks(makeRunner(env)).install();
+    const r = makeReaHooks(makeRunner(env), plat).install();
     expect(r.state).toBe("failed");
     expect(callsOf(log).toLowerCase()).toContain("jadx");
     expect(r.lines.join("\n")).toContain("REA program JADX: installed");
+  });
+});
+
+// G13 (Linux parity): on Linux, install runs no brew and no pip; each missing free program is
+// named as skipped, with how to get it, and nothing counts as failed. Runs on any host but
+// Windows, as the fakes are sh scripts.
+describe.skipIf(win)("installing on Linux", () => {
+  it("runs no package manager and names each missing free program as skipped", () => {
+    const { env, log } = fake({});
+    const r = installPrograms(makeRunner(env), "linux");
+    expect(callsOf(log)).toBe("");
+    expect(r.installed).toEqual([]);
+    expect(r.failed).toEqual([]);
+    expect(r.skipped).toEqual([
+      "Ghidra",
+      "JDK (for Ghidra and JADX)",
+      "Frida",
+      "JADX",
+    ]);
+    const text = r.lines.join("\n");
+    expect(text).not.toContain("brew");
+    expect(text).not.toContain("not on this machine");
+    expect(text).toContain("REA program Frida: skipped on Linux");
+    expect(text).toContain("pipx install frida-tools");
+  });
+
+  it("finds present programs with the same probes and skips nothing for them", () => {
+    const { env, log } = fake({
+      present: ["jadx", "frida", "java", "ghidraRun"],
+    });
+    const r = installPrograms(makeRunner(env), "linux");
+    expect(callsOf(log)).toBe("");
+    expect(r.skipped).toEqual([]);
+    expect(r.present).toContain("JADX");
+    expect(r.lines).toEqual([]);
+  });
+
+  it("the install hook carries the skipped lines and calls no brew or pip", () => {
+    const { env, log } = fake({});
+    const r = makeReaHooks(makeRunner(env), "linux").install();
+    expect(callsOf(log)).toBe("");
+    expect(r.programs?.skipped).toContain("JADX");
+    expect(r.lines.join("\n")).not.toContain("brew");
+  });
+
+  it("detects programs on Linux, paid ones included", () => {
+    const { env } = fake({ present: ["frida", "hopper"] });
+    const s = detectPrograms(makeRunner(env), "linux");
+    const by = (id: string) => s.find((x) => x.id === id)?.present;
+    expect(by("frida")).toBe(true);
+    expect(by("hopper")).toBe(true);
+    expect(by("jadx")).toBe(false);
   });
 });
