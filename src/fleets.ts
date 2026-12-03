@@ -30,6 +30,7 @@ import {
 } from "./sector.ts";
 import { membersHere } from "./sector-members.ts";
 import { getVersion } from "./version.ts";
+import { windowsShellArgv, windowsWhichScript } from "./windows-path.ts";
 
 export const FLEET_USAGE =
   "Usage: fleetctl fleet ls [--json] [--direct] | fleet home [--json] | fleet root [<folder> | --clear] [--json] | fleet move-home [--dry-run] [--json] | fleet leftovers [--json]";
@@ -104,21 +105,32 @@ export async function findInstalledFleetctl(
   client: Parameters<typeof execOnSector>[0],
   sector: string,
 ): Promise<string | undefined> {
+  const firstLine = (b: Uint8Array) =>
+    Buffer.from(b).toString("utf8").trim().split(/\r?\n/)[0] ?? "";
   try {
     const r = await execLineOnSector(client, findFleetctlLine(), {
       on: sector,
       timeout: 20,
     });
-    if (r.timedOut || r.code !== 0) return undefined;
-    const path = Buffer.from(r.stdout)
-      .toString("utf8")
-      .trim()
-      .split(/\r?\n/)[0];
-    return path?.startsWith("/") ? path : undefined;
-  } catch {
-    return undefined;
-  }
+    const path = firstLine(r.stdout);
+    if (!r.timedOut && r.code === 0 && path.startsWith("/")) return path;
+  } catch {}
+  // A Windows Sector (bug B41): the core's PATH is the one it started with, so the user PATH is
+  // read from the registry and fleetctl looked up there.
+  try {
+    const r = await execOnSector(
+      client,
+      windowsShellArgv(windowsWhichScript("fleetctl")),
+      { on: sector, timeout: 20 },
+    );
+    const path = firstLine(r.stdout);
+    if (!r.timedOut && r.code === 0 && WINDOWS_ABSOLUTE.test(path)) return path;
+  } catch {}
+  return undefined;
 }
+
+/** A Windows full path: a drive (`C:\`) or a share (`\\host\`). */
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 
 async function versionOnce(
   client: Parameters<typeof execOnSector>[0],
