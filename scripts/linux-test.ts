@@ -8,7 +8,8 @@
 // In each container, over SSH: first `fleet-install` catches FleetCommand up to the Mac's main (the
 // Linux installer, scripts/install.sh, as a user runs it; it does nothing when that commit is
 // installed already), then the suite (`bun run test`) runs on the installed commit in a throwaway
-// clone under /tmp, removed afterwards, so the install itself is never touched. Lint, format and
+// worktree of the installed clone under /tmp, removed afterwards, so the install's own files are
+// never touched. Lint, format and
 // typecheck, the rest of `bun run check`, are the same on every system and are left to the Mac.
 //
 // Docker work runs on the Mac only, so this refuses to run anywhere but macOS. Each container's
@@ -28,7 +29,6 @@ import {
   parseSuite,
   type SuiteResult,
   sshLongRun,
-  suiteScript,
 } from "./linux-smoke-containers.ts";
 import type { LinuxResult } from "./linux-smoke.ts";
 
@@ -58,6 +58,26 @@ export const INSTALLED =
   'echo "arch=$(uname -m)"; ' +
   `echo "fleetctl=$(${FLEETCTL} --version 2>/dev/null)"; ` +
   `echo "commit=$(git -C ${CLONE} rev-parse HEAD 2>/dev/null)"`;
+
+/**
+ * The suite in a container: a throwaway worktree of the installed clone at `sha` (as an agent's
+ * Berth is a worktree of the registered clone on the Mac and the PC), `bun install` from the
+ * lockfile, `bun run test`; the worktree is removed whatever happens.
+ */
+export function testScript(sha: string): string {
+  if (!/^[0-9a-f]{7,40}$/.test(sha))
+    throw new Error(`linux:test: not a commit id: ${sha}`);
+  return [
+    "set -e",
+    `c=${CLONE}`,
+    "d=$(mktemp -u /tmp/fleetsuite-XXXXXX)",
+    `trap 'git -C "$c" worktree remove --force "$d" 2>/dev/null; rm -rf "$d"' EXIT`,
+    `git -C "$c" worktree add -q --detach "$d" ${sha}`,
+    'cd "$d"',
+    "bun install --frozen-lockfile >/dev/null",
+    "bun run test",
+  ].join("; ");
+}
 
 export type LinuxTestDeps = {
   platform: string;
@@ -131,7 +151,7 @@ async function testOne(
     row.problem = `installed ${row.commit.slice(0, 7)}, not the Mac's main ${want.slice(0, 7)}`;
     return row;
   }
-  const s = await d.ssh(c, suiteScript(row.commit), TEST_TIMEOUT_MS);
+  const s = await d.ssh(c, testScript(row.commit), TEST_TIMEOUT_MS);
   const text = `${s.out}\n${s.err}`;
   row.suite = parseSuite(s.code, text);
   row.logs.push(d.writeLog(c, "suite", text));
