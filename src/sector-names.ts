@@ -77,18 +77,3 @@ export function sectorOsOf(sector: Sector, os?: string): SectorOs {
   if (sector === "macos") return "macos";
   return "linux";
 }
-
-/** A problem with the `sector` and `paired_sectors` settings, or undefined when they are fine. */
-export function sectorSettingsProblem(v: {
-  sector?: unknown;
-  paired_sectors?: unknown;
-}): string | undefined {
-  if (v.sector !== undefined && !isSectorName(v.sector))
-    return `sector: not a Sector name: ${String(v.sector)}`;
-  if (v.paired_sectors !== undefined) {
-    const l = v.paired_sectors;
-    if (!Array.isArray(l) || l.length === 0 || !l.every(isSectorName))
-      return "paired_sectors: expected a non-empty list of Sector names";
-  }
-  return undefined;
-}
