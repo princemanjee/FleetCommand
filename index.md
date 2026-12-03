@@ -226,7 +226,7 @@ Agents never accept their own work. Only you, or the First Mate on your behalf, 
 | Limit Commanders to their Berths | `fleetctl sandbox on`, `off` (off by default) | Settings |
 | Recover after a restart | `fleetctl recover`, `fleetctl doctor --fix` | |
 
-Install in one line. On a Mac, in Terminal: `curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh`. On a PC, in PowerShell: `irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex` (or, where security software blocks that, `curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd` in Command Prompt). Each installs Herdr, `fleetctl`, FleetView and the agent programs, and ends with a checklist of what to sign in to. Linux has no installer or download yet. The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
+Install in one line. On a Mac, in Terminal: `curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh`. On a PC, in PowerShell: `irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex` (or, where security software blocks that, `curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd` in Command Prompt). Each installs Herdr, `fleetctl`, FleetView and the agent programs, and ends with a checklist of what to sign in to. On Linux the same one-line installer runs (it clones and builds, since no Linux download is published yet). The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
 
 </section>
 
