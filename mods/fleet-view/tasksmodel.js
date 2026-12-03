@@ -2,7 +2,7 @@
 // Everything here is a pure function of what `fleetctl` prints as JSON: `spacedock ls --json` (the registered
 // repos), `task list --json --root <repo>` (each repo's tasks) and `agent ls --json` (the running agents). The page (tasksview.js) only draws it and
 // keeps nothing of its own beyond the last answer. When fleetctl cannot be read, the answer is a plain sentence
-// that names the cause, never an empty list.
+// that names the cause, never an empty list; a repo whose plan was never started is "No plan yet", not a failure.
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 
@@ -110,6 +110,8 @@ function failureText(r) {
   const plain = stripBom(r?.stderr).split(/\r?\n/).map((l) => l.replace(/^fleetctl(?:\s+[a-z0-9-]+)*:\s*/i, "").trim()).filter(Boolean).join(" ");
   return plain || `it stopped with exit code ${r?.code ?? "unknown"}`;
 }
+// fleetctl's answer for a repository whose plan was never started (src/plan-store.ts NO_PLAN): not a failure.
+const NO_PLAN = /no plan in this repository yet/i;
 const isTimeout = (reason) => /took longer than|timed out|time ?limit|timeout/i.test(reason);
 
 /**
@@ -127,7 +129,10 @@ export async function readJson(run, args, { bin = "fleetctl" } = {}) {
     if (isTimeout(reason)) return { ok: false, message: `fleetctl did not answer in time (${bin}): ${reason}. The page tries again in a few seconds.` };
     return { ok: false, message: `Cannot find fleetctl (${bin}): ${reason}. Put fleetctl back on your PATH, or run fleetctl install ui again; the page tries again every few seconds.` };
   }
-  if (r?.code !== 0) return { ok: false, message: `${command} failed: ${failureText(r)}` };
+  if (r?.code !== 0) {
+    const reason = failureText(r);
+    return { ok: false, message: `${command} failed: ${reason}`, noPlan: NO_PLAN.test(reason) };
+  }
   let json;
   try {
     json = JSON.parse(stripBom(r.stdout));
@@ -150,7 +155,10 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
   for (const d of docks.json) {
     const name = String(d?.name ?? d?.path ?? "");
     const t = await readJson(run, ["task", "list", "--json", "--root", String(d?.path ?? "")], { bin });
-    repos.push(t.ok ? { name, path: d.path, tasks: t.json } : { name, path: d.path, error: t.message });
+    // A spacedock with no plan yet has no tasks and says so (B16); `error` is kept for a read that really failed.
+    repos.push(t.ok ? { name, path: d.path, tasks: t.json }
+      : t.noPlan ? { name, path: d.path, noPlan: true, tasks: [] }
+      : { name, path: d.path, error: t.message });
   }
   // The other machines' repos (the PC's, seen from the Mac): `others()` resolves to [{ name, machine, path,
   // tasks?, error? }]. Their tasks come from the screens' shared spacedock snapshots (lib.js store, the one
@@ -162,6 +170,18 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
   }
   const ag = await readJson(run, ["agent", "ls", "--json"], { bin });
   return { error: null, repos, agents: ag.ok ? agentRows(ag.json, repos) : [], agentsError: ag.ok ? null : ag.message };
+}
+
+/** Starts a repo's plan (`fleetctl plan init --root <path>`), the way out of "No plan yet":
+ * { ok: true } or { ok: false, message } with fleetctl's own words. */
+export async function startPlan(run, path) {
+  let r;
+  try {
+    r = await run(["plan", "init", "--root", String(path ?? "")]);
+  } catch (e) {
+    return { ok: false, message: `fleetctl plan init could not be started: ${String(e?.message ?? e).trim()}` };
+  }
+  return r?.code === 0 ? { ok: true } : { ok: false, message: `fleetctl plan init failed: ${failureText(r)}` };
 }
 
 /** Finished tasks (done or accepted) fold into one line per repo; the rest show as rows. A repo's open work

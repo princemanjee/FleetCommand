@@ -210,6 +210,7 @@ A release build is one file with no Bun needed on the machine that runs it.
 | `dist/fleetctl-macos-arm64` | macOS on Apple silicon |
 | `dist/fleetctl-windows-x64.exe` | Windows x64 |
 | `dist/fleetctl-linux-x64` | Linux x64 |
+| `dist/fleetctl-linux-arm64` | Linux arm64 |
 
 `fleetctl --version` prints the version, the commit and the date, for example `0.1.0 (abc1234 2026-11-24)`.
 A run from source prints `0.1.0 (source checkout)`.
@@ -414,6 +415,8 @@ flowchart LR
 The guarded files are the built-in ones plus any the charter lists under `[verify] guarded` (section 6). The charter's list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same `ship.merge-refused` record, unless the Task names the file.
 
 The files the charter's `[verify] check` runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its `=`) that names a file at the merge base, written with or without `./`, is guarded: `bun scripts/check.js` guards `scripts/check.js`, and `make -f build/ci.mk check` guards `build/ci.mk`. A `make` step also guards the root `GNUmakefile`, `makefile` or `Makefile`. A step that runs only an outside program, such as `ruff check .`, adds nothing.
+
+Before the check runs, `src/merge-guard.ts` inspects the merged tree's `package.json` scripts and refuses any script cycle (such as `a -> b -> a` or `check -> check`) without starting a process. Each `&&` step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, `processTreeEnd` (`src/proc.ts`) kills the entire process tree (`taskkill /F /T` plus a kernel32 descendant sweep on Windows; process-group `SIGKILL` plus a `ps` descendant sweep on macOS).
 
 A refusal writes `ship.merge-refused` with the reason. `--skip-check "<the owner's words>"` skips both checks, only on the owner's explicit word, and stores the words as `skip_check` on the `ship.merge` record.
 

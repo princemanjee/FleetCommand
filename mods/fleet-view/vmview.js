@@ -9,7 +9,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, machineShort,
-  machineOnline, engineHas, isLocalFleet, machineAddress, } from "./lib.js";
+  machineOnline, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
 import { shared } from "herdr";
 import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
@@ -113,14 +113,21 @@ function strip(ws, t, id, cells) {
       .children(r.map((c, ci) => (ci > 0 ? c.border_l_1().border_color(t.border) : c)))));
 }
 
+// Projects and agents belonging to one machine, watchers left out (bug B11).
+export function machineScope(allProjects, m) {
+  const attachable = arr(allProjects).filter((p) => !isWatcherProject(p));
+  // A spacedock lives on its fleet's machine (this fleet's on this machine), besides those attached by hand.
+  const attached = attachable.filter((p) => arr(p.machines).includes(m.name) || (!p.loose && !p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name)));
+  const projects = attached.filter((p) => !p.loose);
+  const agents = attached.flatMap((p) => arr(p.agents).filter((a) => !isWatcher(a) && (!arr(a.machines).length || arr(a.machines).includes(m.name))).map((a) => ({ a, p })));
+  return { attachable, attached, projects, agents };
+}
+
 export function vmView(ws, t, v) {
   const m = ws.machines.find((x) => x.name === v.name);
   if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
   const st = vmStats()[m.name];
-  // A spacedock lives on its fleet's machine (this fleet's on this machine), besides those attached by hand.
-  const attached = ws.projects.filter((p) => p.machines.includes(m.name) || (!p.loose && !p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name)));
-  const projects = attached.filter((p) => !p.loose);
-  const agents = attached.flatMap((p) => p.agents.filter((a) => !arr(a.machines).length || arr(a.machines).includes(m.name)).map((a) => ({ a, p })));
+  const { attachable, projects, agents } = machineScope(ws.projects, m);
   const tab = v.tab ?? "overview";
   const hist = st?.cpuHistory ?? [];
 
@@ -156,8 +163,8 @@ export function vmView(ws, t, v) {
             .child(button(t, "mp-vm-trust", "Install SSH Key", () => installKey(m.name), { small: true, iconName: "terminal" }))))))
       .child(card(t, "mp-vm-proj").child(cardHeader(t, "Attached to"))
         .child(h_flex().px(12).pb(12).gap(8).flex_wrap()
-          .when(ws.projects.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child("No projects yet.")))
-          .children([...ws.projects.filter((p) => !p.loose), ...ws.projects.filter((p) => p.loose)].filter((p) => !attachState(p, m).hidden).map((p) => {
+          .when(attachable.length === 0, (el) => el.child(div().text_size(T.text.sm).text_color(t.dim).child("No projects yet.")))
+          .children([...attachable.filter((p) => !p.loose), ...attachable.filter((p) => p.loose)].filter((p) => !attachState(p, m).hidden).map((p) => {
             const st = attachState(p, m), on = st.on;
             return h_flex().id(`mp-vm-p-${p.slug}`).h(T.h.btnSm).px(T.sp.md).gap(6).rounded(T.r.ctrl).items_center().text_size(T.text.sm)
               .when(!st.fixed, (el) => el.cursor_pointer())
@@ -171,7 +178,7 @@ export function vmView(ws, t, v) {
                 });
               })
               .child(p.loose ? tile(p.name, { size: 14, glyph: "bot", radius: 7 }) : tile(p.name, { kind: "project", size: 14, color: p.color }))
-              .child(attachChipLabel(p, ws.projects))
+              .child(attachChipLabel(p, attachable))
             .when(on, (el) => el.child(iconEl("check", t.accent, 12)))
             .when(Boolean(st.fixed), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(st.fixed)));
           }))))

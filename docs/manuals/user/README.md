@@ -337,6 +337,7 @@ It lists every running agent and then every spacedock's tasks, each with its sta
 - Click an agent to open its terminal.
 - The page reads `fleetctl` again every few seconds while it is on screen.
 - If `fleetctl` cannot be read, the page says why instead of showing a list.
+- A spacedock with no plan yet says **No plan yet**, not a failure. Click **Start a plan** under it to run `fleetctl plan init` there.
 - In demo mode the page shows only the demo project's agents and tasks, and reads nothing from `fleetctl`.
 
 ### A spacedock's Tasks tab
