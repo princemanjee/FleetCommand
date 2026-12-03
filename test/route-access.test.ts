@@ -299,7 +299,11 @@ describe("a shared StarFleet Command", () => {
     expect(shared.code).toBe(0);
     expect(runs[0]?.env).toEqual({ HOSTNAME: "0.0.0.0" });
     // --listen names the address for this start.
-    await route(["start", "--listen", "10.0.0.5", "--program", "omni-x"], tmp, o);
+    await route(
+      ["start", "--listen", "10.0.0.5", "--program", "omni-x"],
+      tmp,
+      o,
+    );
     expect(runs[1]?.env).toEqual({ HOSTNAME: "10.0.0.5" });
   });
 
