@@ -193,6 +193,10 @@ param(
 
   function Find-LatestReleaseTag {
     if (-not (Have 'gh')) { return '' }
+    # B40: Windows PowerShell 5.1 turns a native program's stderr into an error record even under
+    # 2>$null, so with 'Stop' a gh that is not signed in (401) ended the whole install over ssh.
+    # A failed lookup only means "no release found": the install goes on in clone mode.
+    $ErrorActionPreference = 'Continue'
     $global:LASTEXITCODE = 0
     $out = & gh release list --repo $repo --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName' 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $out) { return '' }
