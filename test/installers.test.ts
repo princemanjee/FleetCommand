@@ -848,6 +848,8 @@ describe("PC one-line installer dry-run behavior (Windows)", () => {
         "npm install -g opencode-ai",
         "https://antigravity.google/cli/install.ps1",
         "== SSH server (OpenSSH Server)",
+        "== Summary",
+        "Every step finished.",
         "== Sign-in checklist",
         "No accounts were signed in and no keys or credentials were stored.",
         "claude",
