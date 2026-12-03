@@ -13,7 +13,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle, Popover } from "gpui-b
 import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
-  OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath,
+  OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
 } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
@@ -257,9 +257,6 @@ const freshState = () => ({
   log: { nodes: [], entries: [], multi: false, sources: [] },
   selected: OWNER,
   expanded: new Set(),
-  input: null,
-  scroll: null,
-  shown: null,
   loading: false,
   at: 0,
   failed: null,
@@ -273,9 +270,7 @@ const safeId = (s) => String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
 // Tests: reset screen state and cached --all capability between runs.
 export function resetShipsLogState() {
   NO_ALL.clear();
-  const prevInput = S.input;
-  const prevScroll = S.scroll;
-  Object.assign(S, freshState(), { input: prevInput, scroll: prevScroll });
+  Object.assign(S, freshState());
 }
 export const shipslogState = () => S;
 
@@ -437,32 +432,58 @@ function refresh(cx) {
   });
 }
 
-// The reply field. Made in Workspace.init, never during render: InputState.new throws there, and the screen
+// The reply field and the lines' scroll handle, one pair per view that draws the screen (bug B31, task
+// P2.SS1.SH1.T54). Made in Workspace.init, never during render: InputState.new throws there, and the screen
 // stayed on its loading skeleton with "InputState.new(...) cannot run during render" (task P8.SS1.SH1.T36).
-export function shipslogInput() {
-  if (!S.scroll) { try { S.scroll = ScrollHandle.new(); } catch {} }
-  if (!S.input) {
-    S.input = InputState.new({ placeholder: "Reply…" });
-    S.input.on("submit", (_e, cx) => sendReply(cx));
+// They were kept once for the whole module, made by whichever copy of the screen ran init first; when that
+// copy closed (the other layout, a reload) its handles were released and the next draw threw "this input state
+// has been released and can no longer be rendered". Each view now has its own, and a released one is made again.
+const OWN = new WeakMap(); // view -> { view, input, scroll, shown }
+const NO_OWNER = {}; // tests and callers without a view
+export const shipslogHandles = (owner) => {
+  const k = owner ?? NO_OWNER;
+  let o = OWN.get(k);
+  if (!o) OWN.set(k, (o = { view: owner, input: null, scroll: null, shown: null }));
+  return o;
+};
+export function shipslogInput(owner) {
+  const o = shipslogHandles(owner);
+  o.scroll = liveHandle(o.scroll);
+  if (!o.scroll) { try { o.scroll = ScrollHandle.new(); o.shown = null; } catch {} }
+  o.input = liveHandle(o.input);
+  if (!o.input) {
+    const input = InputState.new({ placeholder: "Reply…" });
+    input.on("submit", (_e, cx) => sendReply(cx, input));
+    o.input = input;
   }
-  return S.input;
+  return o.input;
+}
+// Makes the view's field and scroll handle again when one was released. Called outside render, from the view's
+// reload tick and from a press on the empty field: a task started from render did not run in the window (seen
+// while proving B31), so render only leaves a released field out. True when something was made.
+export function shipslogRepair(owner) {
+  const o = shipslogHandles(owner);
+  if (liveHandle(o.input) && liveHandle(o.scroll)) return false;
+  shipslogInput(owner);
+  return true;
 }
 
-function sendReply(cx) {
-  const text = S.input?.value().trim() ?? "";
+function sendReply(cx, input) {
+  if (!liveHandle(input)) return;
+  const text = input.value().trim();
   const { to, sd } = replyDestination(S.log, S.selected, S.sd);
   if (!text) return;
-  if (demo()) { toast(`Sent to ${to}`, "Demo mode: nothing was sent.", "success"); S.input.set_value(""); return; }
+  if (demo()) { toast(`Sent to ${to}`, "Demo mode: nothing was sent.", "success"); input.set_value(""); return; }
   const call = sd ? sendCall(sd, to, text) : null;
   if (!call) { toast("Not sent", "A reply is one line and needs a spacedock.", "error"); return; }
-  S.input.set_value("");
+  input.set_value("");
   S.sending = true;
   cx.notify();
   cx.spawn(async (cx) => {
     const r = await fleetctlFor(sd.fleet, call[0], call[1]);
     S.sending = false;
     if (r?.ok) toast(`Sent to ${to}`, String(r.out ?? "").replace(/^sent;\s*/, "") || "It is in the log.", "success");
-    else { toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (!S.input.value().trim()) S.input.set_value(text); }
+    else { toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (liveHandle(input) && !input.value().trim()) input.set_value(text); }
     await loadShipsLog().catch(() => {});
     cx.notify();
   });
@@ -578,7 +599,7 @@ function line(t, e, i, waitingSet, showSource) {
     .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(e.text));
 }
 
-function conversationColumn(t, cx) {
+function conversationColumn(t, cx, own) {
   // Newest first, so the newest line is at the top under the reply field (P1.SS2.SH1.T11: the brief's "newest
   // first"; before, the oldest line was at the top and each conversation opened scrolled to the bottom).
   const lines = conversation(S.log, S.selected).slice(-SHOW).reverse();
@@ -597,9 +618,12 @@ function conversationColumn(t, cx) {
   const replyLabel = S.log.multi && dest.sd ? `→ ${to} · ${spacedockTitle(dest.sd)}` : `→ ${to}`;
   // A conversation opened, or a new line arrived: back to the top, where the newest line is.
   const key = `${S.sdKey ?? "all"}:${S.selected}:${lines.length}:${lines[0]?.id ?? ""}`;
-  if (S.scroll && lines.length && S.shown !== key) {
-    S.shown = key;
-    cx.timer.after(1, (cx) => { try { S.scroll.scroll_to_item(0); } catch {} cx.notify(); }); // not during render
+  // A field or handle whose view was closed is left out of this draw (B31); shipslogRepair makes it again.
+  const input = (own.input = liveHandle(own.input));
+  const scroll = (own.scroll = liveHandle(own.scroll));
+  if (scroll && lines.length && own.shown !== key) {
+    own.shown = key;
+    cx.timer.after(1, (cx) => { try { scroll.scroll_to_item(0); } catch {} cx.notify(); }); // not during render
   }
   return v_flex().flex_1().min_w(0).h_full().min_h(0)
     .child(h_flex().flex_none().h(T.h.row).px(16).gap(8).items_center().border_b_1().border_color(t.border)
@@ -611,10 +635,13 @@ function conversationColumn(t, cx) {
       .child(h_flex().id("mp-sl-in").flex_1().h(T.h.input).px(T.sp.md).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         // The center view focuses itself on mouse down; without this the click never gave the field focus and the
         // letters typed ran as the view's shortcuts (task P8.SS1.SH1.T36, seen in his window).
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .child(S.input ? Input.new(S.input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
-      .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
-    .child(scrollY("mp-sl-lines", v_flex().when(Boolean(S.scroll), (el) => el.track_scroll(S.scroll))
+        .on_mouse_down("left", (_e, cx) => {
+          cx.stop_propagation();
+          if (!input) { try { shipslogRepair(own.view); own.input?.focus(); } catch {} cx.notify(); } // B31: made again on a press
+        })
+        .child(input ? Input.new(input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
+      .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx, input), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
+    .child(scrollY("mp-sl-lines", v_flex().when(Boolean(scroll), (el) => el.track_scroll(scroll))
       .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
       .children(lines.map((e, i) => line(t, e, i, waitingSet, showSource)))));
 }
@@ -646,7 +673,7 @@ export function shipslogView(ws, t, cx) {
   return card(t, "mp-sl").flex_1().min_h(0).overflow_hidden()
     .child(scopeBar)
     .when(Boolean(warnBar), (el) => el.child(warnBar))
-    .child(h_flex().flex_1().min_h(0).items_start().child(treeColumn(t)).child(conversationColumn(t, cx)));
+    .child(h_flex().flex_1().min_h(0).items_start().child(treeColumn(t)).child(conversationColumn(t, cx, shipslogHandles(ws))));
 }
 
 // Demo mode: a small conversation so the screen can be tried (nothing is sent).
