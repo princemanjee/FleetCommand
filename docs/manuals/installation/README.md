@@ -400,7 +400,7 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\fleetctl" | Out-
    - Uses `winget` to install Git (`Git.Git`), GitHub CLI (`GitHub.cli`), Node.js (`OpenJS.NodeJS`), and Bun (`Oven-sh.Bun`), skipping anything already installed and refreshing `Path`.
    - Clones or updates FleetCommand into `$HOME\Code\FleetCommand`, runs `bun install`, runs `bun run upgrade`, and prints `fleetctl --version`.
    - Installs missing agent programs: Claude Code (`https://claude.ai/install.ps1`), OpenAI Codex (`@openai/codex`), OpenCode (`opencode-ai`), and Antigravity (`https://antigravity.google/cli/install.ps1`).
-   - Installs and starts the **OpenSSH Server (`sshd`)** service set to start automatically (skipped with a notice if PowerShell is not elevated).
+   - Installs and starts the **OpenSSH Server (`sshd`)** service set to start automatically, and opens port 22 in the firewall when no rule allows it (skipped with a notice if PowerShell is not elevated). It tries `Add-WindowsCapability` first, then `dism.exe`, then `winget install --id Microsoft.OpenSSH.Preview`. If all three fail, it prints the error and the command to run by hand, lists the step as `FAILED` in the closing **Summary**, and finishes every other step.
    - Prints a closing sign-in checklist without signing in or storing any keys.
 3. When the script finishes, open a new terminal window and complete the sign-ins you need (`gh auth login`, `claude`, `codex`, `opencode`, `agy`).
 
@@ -546,14 +546,18 @@ Install FleetCommand on the second machine first using [Installing FleetCommand]
 
 #### On Windows (PC)
 
-1. Open **PowerShell as Administrator** and install, enable, and start the Windows OpenSSH Server (`sshd`):
+1. Open **PowerShell as Administrator** and install, enable, and start the Windows OpenSSH Server (`sshd`). The one-line installer does this for you when it runs elevated; by hand, use Windows PowerShell (not PowerShell 7, where the DISM commands can fail with `Class not registered`):
 
    ```powershell
-   $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*'
-   if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name }
+   dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0
    Set-Service sshd -StartupType Automatic
    Start-Service sshd
+   if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
+     New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
+   }
    ```
+
+   If `dism.exe` fails with `0x800f0954` or `0x800f0950`, Windows cannot download Features on Demand (see [Troubleshooting](#troubleshooting)). Install the OpenSSH release from winget instead: `winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements`, then run the last three commands above.
 
 2. Add your other machine's SSH public key:
    - **Standard Windows account:** put the public key in `%USERPROFILE%\.ssh\authorized_keys`.
@@ -1025,6 +1029,8 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 | `fleetctl upgrade: ... is a stray clone` | You ran `bun run upgrade` in a duplicate clone rather than the registered Spacedock | Run `bun run upgrade` from the registered path printed in the error, or run `fleetctl consolidate --apply` |
 | `version differs: not commanded` in `fleetctl fleet ls` | Mac and Windows run different `fleetctl` release versions | Run `git pull && bun run upgrade` on the older machine, then re-run `fleetctl fleet ls` |
 | Starfleet insignia or **FleetCommand** app name did not appear | Herdr was open during `install ui` or `upgrade`, so the swap waited | Quit Herdr completely and reopen it (or run `fleetctl icon apply` after closing Herdr). Set `FLEETCTL_NO_ICON=1` to disable icon swaps |
+| The Windows installer's **Summary** says `FAILED: SSH server (OpenSSH Server)` | Every route to OpenSSH Server failed: Features on Demand blocked or unreachable (`0x800f0954`, `0x800f0950`: WSUS or group policy, the Windows Update service off, a metered connection), and winget missing or failing. The rest of the install finished | Read the error above the summary; it names each route and why it failed. Turn on the Windows Update service, leave the metered connection, or ask whoever runs group policy to allow Features on Demand from Windows Update. Then run `dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0` in an elevated Windows PowerShell, or run the installer again |
+| `sshd: OpenSSH Server is installed but sshd would not start` | The service exists but Windows refused to start it | Run `Set-Service sshd -StartupType Automatic; Start-Service sshd` in an elevated PowerShell and read its error; `Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20` shows why |
 | Windows SSH rejects key login for an admin user | Windows OpenSSH reads admin keys from `ProgramData`, not `%USERPROFILE%\.ssh` | Place the Mac's public key in `C:\ProgramData\ssh\administrators_authorized_keys` and restart `sshd` |
 | REA lines warn about Node version or missing tools in `fleetctl doctor --rea` | Node is missing or not `22.19+`, `24.11+`, or `26+`, or a free tool is absent | Upgrade Node (e.g. `brew upgrade node` on Mac or `winget upgrade OpenJS.NodeJS` on Windows) and re-run `fleetctl upgrade`. REA warnings do not fail `fleetctl doctor` |
 
