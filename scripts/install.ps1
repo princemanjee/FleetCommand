@@ -91,6 +91,7 @@ param(
   $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $userHome 'AppData\Local' }
   $repo = if ($env:FLEET_REPO) { $env:FLEET_REPO } else { 'princemanjee/FleetCommand' }
   $dir = if ($env:FLEET_INSTALL_DIR) { $env:FLEET_INSTALL_DIR } else { Join-Path $userHome 'Code\FleetCommand' }
+  $failedSteps = @()
   $psExe = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh' } else { 'powershell.exe' }
 
   $herdrAppUrl = 'https://releases.herdr.dev/app/install.ps1'
@@ -344,27 +345,140 @@ param(
     Invoke-RemoteInstaller -Label 'antigravity' -Url $antigravityUrl -NextStep 'Install Antigravity CLI from https://antigravity.google/cli/install.ps1 and run this installer again.'
   }
 
-  # 5. OpenSSH Server (optional; requires elevation)
+  function Install-FleetOpenSshServer {
+    # Bug B39: every route is tried in turn and nothing here throws. Returns '' when sshd is set to
+    # Automatic and running; otherwise what failed and the exact command to run by hand.
+    param([switch]$OpenFirewall, [int]$WaitSeconds = 60)
+    $manual = 'dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0'
+    $tried = @()
+    function Wait-FleetSshd {
+      for ($i = 0; $i -le $WaitSeconds; $i++) {
+        if (Get-Service -Name 'sshd' -ErrorAction SilentlyContinue) { return $true }
+        if ($i -lt $WaitSeconds) { Start-Sleep -Seconds 1 }
+      }
+      return $false
+    }
+    $have = [bool](Get-Service -Name 'sshd' -ErrorAction SilentlyContinue)
+    if (-not $have) {
+      # 1. The DISM cmdlets, for exactly one capability name. Under PowerShell 7 they can fail
+      # to load ("Class not registered"); the next route needs no module.
+      try {
+        $caps = @(Get-WindowsCapability -Online -Name 'OpenSSH.Server*' -ErrorAction Stop)
+        $pick = @($caps | Where-Object { [string]$_.Name -like 'OpenSSH.Server~~~~*' } | Sort-Object -Property Name -Descending)
+        if ($pick.Count -eq 0) { $pick = $caps }
+        if ($pick.Count -eq 0) { throw 'Windows offers no OpenSSH.Server capability' }
+        $name = [string]$pick[0].Name
+        if ([string]$pick[0].State -ne 'Installed') {
+          Write-Host "sshd: installing $name with Add-WindowsCapability"
+          Add-WindowsCapability -Online -Name $name -ErrorAction Stop | Out-Null
+        }
+        $have = Wait-FleetSshd
+        if (-not $have) { $tried += "Add-WindowsCapability: $name is installed but no sshd service appeared" }
+      } catch {
+        $tried += "Add-WindowsCapability: $($_.Exception.Message)"
+      }
+    }
+    if (-not $have) {
+      # 2. dism.exe itself. 3010 means installed, restart later.
+      if (Get-Command 'dism.exe' -ErrorAction SilentlyContinue) {
+        Write-Host "sshd: trying $manual"
+        try {
+          $global:LASTEXITCODE = 0
+          & dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0 /NoRestart | Out-Host
+          $code = $LASTEXITCODE
+          if ($code -eq 0 -or $code -eq 3010) {
+            $have = Wait-FleetSshd
+            if (-not $have) { $tried += 'dism.exe: finished but no sshd service appeared' }
+          } elseif ($code -eq -2146498220 -or $code -eq -2146498224) {
+            $tried += "dism.exe: exit code $code (Features on Demand cannot be downloaded: 0x800f0954 or 0x800f0950; WSUS, group policy, the Windows Update service or a metered connection)"
+          } else {
+            $tried += "dism.exe: exit code $code"
+          }
+        } catch {
+          $tried += "dism.exe: $($_.Exception.Message)"
+        }
+      } else {
+        $tried += 'dism.exe: not found'
+      }
+    }
+    if (-not $have) {
+      # 3. The OpenSSH release from winget, which needs no Features on Demand.
+      if (Get-Command 'winget' -ErrorAction SilentlyContinue) {
+        Write-Host 'sshd: trying winget install --id Microsoft.OpenSSH.Preview'
+        try {
+          $global:LASTEXITCODE = 0
+          & winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements | Out-Host
+          $code = $LASTEXITCODE
+          if ($code -eq 0) {
+            $have = Wait-FleetSshd
+            if (-not $have) { $tried += 'winget: finished but no sshd service appeared' }
+          } else {
+            $tried += "winget: exit code $code"
+          }
+        } catch {
+          $tried += "winget: $($_.Exception.Message)"
+        }
+      } else {
+        $tried += 'winget: not found'
+      }
+    }
+    if (-not $have) {
+      return ('could not install OpenSSH Server. Tried: ' + ($tried -join '; ') + '. Run this in an elevated PowerShell, then run this again: ' + $manual)
+    }
+    try {
+      $svc = Get-Service -Name 'sshd' -ErrorAction Stop
+      if ([string]$svc.StartType -ne 'Automatic') { Set-Service -Name 'sshd' -StartupType Automatic -ErrorAction Stop }
+      if ([string]$svc.Status -ne 'Running') {
+        Start-Service -Name 'sshd' -ErrorAction Stop
+        Write-Host 'sshd: running'
+      } else {
+        Write-Host 'sshd: already running (skipped)'
+      }
+    } catch {
+      return ("OpenSSH Server is installed but sshd would not start ($($_.Exception.Message)). Run this in an elevated PowerShell: Set-Service sshd -StartupType Automatic; Start-Service sshd")
+    }
+    if ($OpenFirewall) {
+      try {
+        $rule = @(Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP', 'sshd' -ErrorAction SilentlyContinue)
+        if ($rule.Count -eq 0) {
+          New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -ErrorAction Stop | Out-Null
+          Write-Host 'sshd: opened the firewall for port 22'
+        } elseif (-not @($rule | Where-Object { [string]$_.Enabled -eq 'True' }).Count) {
+          $rule | Enable-NetFirewallRule -ErrorAction Stop
+          Write-Host 'sshd: turned on the firewall rule for port 22'
+        }
+      } catch {
+        Write-Host "WARNING: sshd is running but the firewall rule for port 22 could not be added ($($_.Exception.Message)). Run this in an elevated PowerShell: New-NetFirewallRule -Name OpenSSH-Server-In-TCP -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22" -ForegroundColor Yellow
+      }
+    }
+    return ''
+  }
+
+  # 5. OpenSSH Server (optional; requires elevation). A failure here never ends the install
+  # (bug B39): it is printed with the command to run by hand and named in the summary.
   Step 'SSH server (OpenSSH Server)'
   $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator)
   if ($admin) {
     if ($isDryRun) {
-      Write-Host '[dry-run] would ensure OpenSSH.Server capability is installed and sshd service is Automatic and running'
+      Write-Host '[dry-run] would ensure OpenSSH Server is installed (Add-WindowsCapability, then dism.exe, then winget), sshd is Automatic and running, and port 22 is open in the firewall'
     } else {
-      $svc = Get-Service -Name 'sshd' -ErrorAction SilentlyContinue
-      if ($svc -and $svc.Status -eq 'Running' -and $svc.StartType -eq 'Automatic') {
-        Write-Host 'sshd: already running (skipped)'
-      } else {
-        $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*'
-        if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }
-        Set-Service sshd -StartupType Automatic
-        Start-Service sshd
-        Write-Host 'sshd: running'
+      $sshFailure = Install-FleetOpenSshServer -OpenFirewall
+      if ($sshFailure) {
+        Write-Host "ERROR: sshd: $sshFailure" -ForegroundColor Red
+        $failedSteps += 'SSH server (OpenSSH Server)'
       }
     }
   } else {
     Write-Host 'sshd: skipped (not running as administrator; re-run in an elevated PowerShell to enable OpenSSH Server)' -ForegroundColor Yellow
+  }
+
+  Step 'Summary'
+  if ($failedSteps.Count -eq 0) {
+    Write-Host 'Every step finished.'
+  } else {
+    foreach ($failed in $failedSteps) { Write-Host "FAILED: $failed (see the error above for the command to run by hand)" -ForegroundColor Red }
+    Write-Host 'Every other step finished.'
   }
 
   # 6. Sign-in checklist (never signs in or stores keys)
