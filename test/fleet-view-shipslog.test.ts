@@ -229,9 +229,9 @@ describe("fleet-view: the Ship's Log reply field takes the click (task P8.SS1.SH
       sl.indexOf('id("mp-sl-in")'),
       sl.indexOf("Input.new(input)"),
     );
-    expect(field).toContain(
-      '.on_mouse_down("left", (_e, cx) => cx.stop_propagation())',
-    );
+    // The handler also makes a released field again (bug B31), so it is a block; it still stops the press first.
+    expect(field).toContain('.on_mouse_down("left", (_e, cx) => {');
+    expect(field).toContain("cx.stop_propagation();");
   });
 });
 

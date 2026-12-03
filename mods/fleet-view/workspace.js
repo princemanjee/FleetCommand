@@ -23,7 +23,7 @@ import { secretsView, settingsView } from "./secrets.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
-import { shipslogView, loadShipsLog, shipslogInput } from "./shipslog.js";
+import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shipslog.js";
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
 import { mailboxView } from "./mailbox.js";
@@ -127,6 +127,9 @@ export class Workspace {
   }
 
   reload(cx) {
+    // B31: the Ship's Log field or scroll handle released (its view closed, a reload) is made again here, outside
+    // render, on the view's own tick; the screen leaves it out of the draw until then.
+    if (view().kind === "shipslog") cx.spawn(async (cx) => { await null; try { if (shipslogRepair(this)) cx.notify(); } catch {} });
     return cx.spawn(async (cx) => {
       const v = view();
       // Bug B17: a load that finishes after the view moved to another page (a slow spacedock opened, then at
