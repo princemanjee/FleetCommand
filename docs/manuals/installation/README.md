@@ -101,7 +101,7 @@ You do not need these for a basic single-machine install, but several workflows 
 | **Bun** | Building from source, running `bun run upgrade`, or running tests | Current Bun release (`https://bun.sh`) | `bun --version` |
 | **GitHub CLI (`gh`)** | Cloning the private FleetCommand repository and running `fleetctl pr` commands | Signed in to GitHub (`gh auth login`) | `gh --version` |
 | **Node.js and npm** | Running REA (**Assimilation**) tasks (`rea-agents`, pinned at `6.5.0`) | Node `22.19+`, `24.11+`, or `26+` (Node 25 is not supported) | `node --version` and `npm --version` |
-| **Free REA tools** | Reverse-engineering analysis during Assimilation tasks | JDK (Temurin), Ghidra, Frida (`frida-tools`), and JADX; `fleetctl install ui` and `fleetctl upgrade` try to install missing free ones via Homebrew, `winget`, or `pip` | `fleetctl doctor` |
+| **Free REA tools** | Reverse-engineering analysis during Assimilation tasks | JDK (Temurin), Ghidra, Frida (`frida-tools`), and JADX; `fleetctl install ui` and `fleetctl upgrade` try to install missing free ones via Homebrew, `winget`, or `pip`. On Linux they run no `brew` or `pip`: each missing one is listed as `skipped on Linux` with where to get it (your distribution's packages, `pipx install frida-tools`) | `fleetctl doctor` |
 | **SSH server** | Connecting a second machine (Sector) to your fleet | Remote Login on macOS or OpenSSH Server (`sshd`) on Windows | See [Adding the Second Machine](#adding-the-second-machine) |
 
 > **Note on REA failures:** If Node.js, npm, or a free REA tool is missing, `fleetctl install ui` and `fleetctl upgrade` print a plain message and finish the rest of the install. Missing REA tools never block normal FleetCommand use.

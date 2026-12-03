@@ -266,12 +266,15 @@ export function installRea(run: Runner): ReaInstallResult {
 export interface ReaHooks {
   install: () => ReaInstallResult;
 }
-export function makeReaHooks(run: Runner = makeRunner()): ReaHooks {
+export function makeReaHooks(
+  run: Runner = makeRunner(),
+  platform: string = process.platform,
+): ReaHooks {
   return {
     install: () => {
       const r = installRea(run);
       // Free analysis programs go in whether or not REA did; each failure is a line.
-      const programs = installPrograms(run);
+      const programs = installPrograms(run, platform);
       return {
         ...r,
         lines: [
