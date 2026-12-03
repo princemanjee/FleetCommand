@@ -12,7 +12,7 @@ import { h_flex, v_flex, InputState, Input, Popover } from "gpui-base";
 import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
-  OK, WARN, BAD, INFO, MOD,
+  OK, WARN, BAD, INFO, MOD, liveHandle,
 } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
@@ -99,6 +99,7 @@ function prepInputs(key, a) {
   for (const r of M.openRounds(a)) arr(r.questions).forEach((_q, i) => {
     const k = `${key}#${r.n}#${i}`;
     // Made while drawing (a spawn from render runs up to its first await) it throws: the next load makes it.
+    S.inputs[k] = liveHandle(S.inputs[k]); // B31: a box from a closed view is made again
     if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder: "Or say it in your own words" }); } catch { S.showAt[key] = 0; } }
   });
 }
@@ -239,7 +240,7 @@ export function roundEl(t, key, a, round, { where = "page" } = {}) {
       .child(h_flex().pl(28).gap(T.sp.md).items_center().flex_wrap()
         .when(open, (e) => e
           .child(optionDropdown(t, `${where}-${k}`, opts, qq.recommended, cur, (o) => { S.picks[k] = o; }))
-          .child(S.inputs[k]
+          .child(liveHandle(S.inputs[k])
             ? Input.new(S.inputs[k]).w(320).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
             : div().text_size(T.text.xs).text_color(t.dim).child("…")))
         .when(!open, (e) => e.child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK)
@@ -366,7 +367,7 @@ function ticketsTab(t, key, a, cx) {
     return h_flex().id(`mp-as-tk-${i}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_center()
       .child(div().flex_none().w(120).text_size(T.text.sm).font_medium().text_color(t.dim).child(String(tk.task)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
-        .child(editing && S.editInput
+        .child(editing && liveHandle(S.editInput)
           ? Input.new(S.editInput).w_full().h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.accent).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
           : div().text_size(T.text.base).font_medium().whitespace_normal().child(String(tk.title ?? "")))
         .when(Boolean(M.afterText(tk.after)), (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`after ${M.afterText(tk.after)}`))))
