@@ -94,7 +94,9 @@ describe("bun run linux:test", () => {
       const mine = f.commands.filter((x) => x.c === name).map((x) => x.command);
       expect(mine[0]).toBe(CATCH_UP);
       expect(mine[1]).toBe(INSTALLED);
-      expect(mine[2]).toContain(`git checkout -q --detach ${MAIN}`);
+      expect(mine[2]).toContain(
+        `git -C "$c" worktree add -q --detach "$d" ${MAIN}`,
+      );
       expect(mine[2]).toContain("bun run test");
     }
     const out = f.lines.join("\n");
