@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- `fleetctl ship merge` on a Mac run over a non-interactive ssh command (bug B35): the repository's check now finds bun and node the way an interactive shell does, in Homebrew's `/opt/homebrew/bin`, `~/.bun/bin` and `/usr/local/bin`, instead of failing with "could not start bun: Executable not found in $PATH" or a bare "Node.js" error. A failing check's refusal names its error lines, not only its last line.
 - FleetView (bug B31): the Ship's Log no longer stops drawing with "this input state has been released". Its reply field belongs to each copy of the screen and is made again when its copy closed; the Dashboard, Mailbox, review and Assimilations fields check theirs the same way.
 
 ## 0.7.3 - 2026-12-03
