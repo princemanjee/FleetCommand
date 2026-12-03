@@ -61,7 +61,27 @@ flowchart LR
 
 ## Step 1: Set up the machine
 
-One script per system installs everything else: Git, the GitHub command line (`gh`), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. The scripts are in the FleetCommand repository under `scripts/`. On a Mac the script installs Herdr and the other agent programs (Codex, OpenCode, Antigravity) too.
+One line installs everything: Herdr's app and core, Git and Bun when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It skips anything already there, so it is safe to run again. Open the terminal as the user who will run the agents and run the line for your system:
+
+- **Mac** (Terminal):
+
+  ```sh
+  curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+  ```
+
+- **PC** (PowerShell):
+
+  ```powershell
+  irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex
+  ```
+
+- **PC whose security software blocks `irm | iex`** (Command Prompt):
+
+  ```cmd
+  curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
+  ```
+
+The installer never signs in for you and never stores a key; work through the sign-in checklist it prints last. The sections below are the same installers run from a copy of the repository's `scripts/` folder, with the steps they take.
 
 ### On a Mac
 
@@ -83,19 +103,21 @@ FleetCommand keeps its own files (its **fleet home**) in `~/Library/Application 
 
 ### On Windows (PC)
 
-1. Install Herdr from [herdr.dev](https://herdr.dev) and open it once.
-   The installer puts `herdr-app.exe` in `%LOCALAPPDATA%\Programs\herdr-app\` and `hc.exe` in `%LOCALAPPDATA%\Programs\herdr-core\`.
-2. Open **PowerShell** with **Run as administrator**, as the user who will run the agents. Without administrator rights the script still runs but skips the SSH server.
-3. Run the setup script:
+1. Open **PowerShell** (use **Run as administrator** if you also want the installer to switch on OpenSSH Server) as the user who will run the agents.
+2. Run the Windows installer (`--dry-run` previews every step without changing anything; `scripts\new-machine.ps1` forwards to the same script):
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+   powershell -ExecutionPolicy Bypass -File scripts\install.ps1
    ```
 
-   It installs Git, the GitHub command line and Node with `winget`.
-4. When the script asks, sign in to GitHub in the browser.
-5. The script downloads the newest release, checks it, installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl`, and prints the `fleetctl` version. (With `-Clone` instead, it puts FleetCommand in `~\Code\FleetCommand` and builds it with Bun, which it also installs.)
-6. Open a new PowerShell window, so it finds `fleetctl` on your path. Run `claude` once and sign in.
+   If security software blocks `irm | iex`, run the Command Prompt fallback instead:
+
+   ```cmd
+   scripts\install.cmd
+   ```
+
+   It installs Herdr's app (`%LOCALAPPDATA%\Programs\herdr-app\`) and core (`%LOCALAPPDATA%\Programs\herdr-core\`) via Herdr's official installers, installs missing base tools (`git`, `gh`, `node`) with `winget`, downloads the latest published release into `%LOCALAPPDATA%\Programs\fleetctl` (or installs Bun and builds a clone in `~\Code\FleetCommand` when no release is published yet; pass `-Download` or `-Clone` to choose explicitly), and installs the agent programs (`claude`, `codex`, `opencode`, `agy`). Everything already installed is skipped.
+3. The installer never signs in or stores keys. Open a new PowerShell window so it finds `fleetctl` on your path, and follow the printed sign-in checklist (`gh`, `claude`, `codex`, `opencode`, `agy`).
 
 FleetCommand keeps its own files (its **fleet home**) in `%LOCALAPPDATA%\FleetCommand`.
 
