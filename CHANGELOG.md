@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- `bun run verify:sectors` (bug B34): needs no hand-made `.verify-sectors.json`. Each paired machine and its FleetCommand checkout come from the fleet: the machine whose fleetctl says it is that Sector, and the FleetCommand Spacedock registered there. The file and the flags still win when given. Untracked files in another machine's checkout now fail its line with the files named, instead of a test failure, so `bun run release:publish` no longer stops on a stray screenshot.
 - FleetView (bug B31): the Ship's Log no longer stops drawing with "this input state has been released". Its reply field belongs to each copy of the screen and is made again when its copy closed; the Dashboard, Mailbox, review and Assimilations fields check theirs the same way.
 
 ## 0.7.3 - 2026-12-03
