@@ -23,6 +23,7 @@ import { defaultBase } from "./berth.ts";
 import type { DecisionOption } from "./decision-options.ts";
 import { addHold } from "./hold.ts";
 import {
+  type Hold,
   nextId,
   type Plan,
   type PlanItem,
@@ -32,6 +33,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { OWNER_DECISIONS_TITLE } from "./recorded-decisions.ts";
+import { selfCommand } from "./self-command.ts";
 
 export const DOCS_PROMPT = "The manuals changed: publish the docs update?";
 export const PUBLISH_OPTION = "Publish the docs update";
@@ -304,25 +306,47 @@ export async function syncDocsDecision(
   });
 }
 
+/** The job a publish is started with: the docs decision answered and the commit to publish. */
+export interface DocsPublishJob {
+  id: string;
+  commit: string;
+}
+
 /** Starts the one publish; returns where its output goes. */
-export type DocsPublisher = (root: string) => { log: string };
+export type DocsPublisher = (root: string, job: DocsPublishJob) => { log: string };
 
 /**
- * The publish, started in the background so answering does not wait on the Docker build:
- * `bun run pages:publish` in the repository, its output in `.fleet/pages/publish.log`, no window.
+ * The publish, started in the background so answering does not wait on the Docker build: this same
+ * fleetctl as `fleetctl hold publish-docs <id> --commit <commit>` (src/docs-publish-run.ts), which builds
+ * where Docker answers and keeps the outcome on the decision. Its output goes to `.fleet/pages/publish.log`;
+ * no window opens.
  */
-export const spawnPublish: DocsPublisher = (root) => {
+export const spawnPublish: DocsPublisher = (root, job) => {
   const dir = join(root, ".fleet", "pages");
   mkdirSync(dir, { recursive: true });
   const log = join(dir, "publish.log");
   const fd = openSync(log, "w");
   try {
-    const child = spawn("bun", ["run", "pages:publish"], {
-      cwd: root,
-      detached: true,
-      windowsHide: true,
-      stdio: ["ignore", fd, fd],
-    });
+    const [program, ...lead] = selfCommand();
+    const child = spawn(
+      program as string,
+      [
+        ...lead,
+        "hold",
+        "publish-docs",
+        job.id,
+        "--root",
+        root,
+        "--commit",
+        job.commit,
+      ],
+      {
+        cwd: root,
+        detached: true,
+        windowsHide: true,
+        stdio: ["ignore", fd, fd],
+      },
+    );
     child.on("error", () => {});
     child.unref();
   } finally {
@@ -331,11 +355,45 @@ export const spawnPublish: DocsPublisher = (root) => {
   return { log };
 };
 
+/** Keep `status` on decision `id`'s hold, so the Decisions page shows it under the answer. */
+export async function setPublishStatus(
+  root: string,
+  id: string,
+  status: NonNullable<Hold["publish"]>,
+  o: PlanOptions = {},
+): Promise<void> {
+  await updatePlan(root, o, (current) => {
+    const item = current?.items.find((i) => i.id === id);
+    if (current === undefined || item?.hold === undefined)
+      return { plan: undefined, result: undefined };
+    const next: PlanItem = { ...item, hold: { ...item.hold, publish: status } };
+    return {
+      plan: {
+        ...current,
+        items: current.items.map((i) => (i.id === id ? next : i)),
+      },
+      result: undefined,
+    };
+  });
+}
+
+/** The commit to publish: the default branch's tip, as the owner saw it when answering. */
+export function publishTip(root: string): string | undefined {
+  try {
+    const branch = defaultBase(root);
+    const ref = branch.startsWith("origin/") ? branch : `refs/heads/${branch}`;
+    const r = git(root, ["rev-parse", "--verify", ref]);
+    return r.ok && r.out !== "" ? r.out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * After a decision is answered: when it is the docs update decision, its standing Task goes back to
- * the backlog (nothing to dispatch), and when
- * the owner chose to publish, the one publish starts. Returns the line to show, or undefined for any
- * other decision.
+ * the backlog (nothing to dispatch), and when the owner chose to publish, the one publish starts and the
+ * decision says so ("running"; the publish itself keeps its outcome there). Returns the line to show, or
+ * undefined for any other decision.
  */
 export async function afterDocsAnswer(
   root: string,
@@ -363,8 +421,33 @@ export async function afterDocsAnswer(
   if (found === undefined) return undefined;
   if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
     return "docs update not published; the next manuals change asks again, listing every change since the last publish";
+  const at = (o.planNow?.() ?? new Date()).toISOString();
+  const fail = async (line: string) => {
+    await setPublishStatus(root, id, { state: "failed", line, at }, o);
+    return line;
+  };
   if (!existsSync(join(root, "package.json")))
-    return "docs update not published: no package.json here";
-  const { log } = (o.publish ?? spawnPublish)(root);
-  return `publishing the docs update (bun run pages:publish, on this machine); its output: ${log}`;
+    return fail("Not published: there is no package.json here.");
+  const commit = publishTip(root);
+  if (commit === undefined)
+    return fail("Not published: the default branch could not be read.");
+  await setPublishStatus(
+    root,
+    id,
+    {
+      state: "running",
+      line: `Publishing ${commit.slice(0, 7)}: starting the publish.`,
+      at,
+      commit,
+    },
+    o,
+  );
+  try {
+    const { log } = (o.publish ?? spawnPublish)(root, { id, commit });
+    return `publishing the docs update (${commit.slice(0, 7)}, built where Docker answers); its output: ${log}; the Decisions page shows how it went`;
+  } catch (e) {
+    return fail(
+      `Not published: the publish could not start: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
 }
