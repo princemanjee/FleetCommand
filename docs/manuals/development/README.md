@@ -430,7 +430,7 @@ flowchart LR
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
 - `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
-- `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
+- `bun run verify:sectors` runs `bun install && bun run check` on every paired Sector (the fleet setting `paired_sectors`, by default `windows` and `macos`): here, and on the others through `hc exec --on`. It prints one pass or fail line for each. A Linux Sector takes part once it is in the list (ADR 0003).
 - `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
 - `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
 

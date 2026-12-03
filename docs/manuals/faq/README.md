@@ -314,7 +314,7 @@ Its `fleetctl` is on a different release. A fleet never commands a fleet on anot
 bun run verify:sectors
 ```
 
-It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. A fleet with a Linux Sector lists its Sectors in the fleet setting `paired_sectors` and gets one line for each (see `docs/adr/0003-sectors-past-two-machines.md`). Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
 
 ### How do I wait until something changes on either machine?
 

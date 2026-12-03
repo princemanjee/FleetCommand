@@ -19,7 +19,7 @@ import { commission } from "../src/commission.ts";
 import { answerHold, holdTask } from "../src/hold.ts";
 import { runHoldCommand } from "../src/hold.ts";
 import { main } from "../src/cli.ts";
-import { designate, startHub } from "../src/memory-alpha.ts";
+import { designate, localSector, startHub } from "../src/memory-alpha.ts";
 import {
   fileDecision,
   fileTaskReport,
@@ -140,7 +140,7 @@ describe("filing", () => {
     const hub = await fakeHub();
     try {
       const repo = await sampleRepo();
-      designate(process.platform === "win32" ? "windows" : "macos", o);
+      await designate(localSector(o), o);
       await startHub(async () => ({ address: "t1" }), {
         ...o,
         port: Number(hub.url.split(":")[2]),

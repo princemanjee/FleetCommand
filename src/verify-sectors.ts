@@ -4,7 +4,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export type Sector = "windows" | "macos";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import {
+  localSectorName,
+  pairedSectors,
+  type Sector,
+  type SectorOs,
+  type SectorSettings,
+  sectorOf,
+  sectorOsOf,
+} from "./sector-names.ts";
+
+export type { Sector } from "./sector-names.ts";
+export { sectorOf };
 
 export interface RunResult {
   code: number;
@@ -23,6 +35,22 @@ export interface Config {
   machine: string;
   /** Path to this repository on the paired Sector. */
   remotePath: string;
+  /** Its system, when its name does not say (ADR 0003): decides the shell the check runs in. */
+  os?: SectorOs;
+}
+
+/**
+ * `.verify-sectors.json` and the flags (ADR 0003). The old form, `machine` and `remotePath`,
+ * names the one other Sector when there is exactly one; `sectors` names each by its Sector
+ * name, whose `machine` defaults to that name. A top-level `remotePath` is every Sector's default.
+ */
+export interface ConfigSource {
+  machine?: string;
+  remotePath?: string;
+  sectors?: Record<
+    string,
+    { machine?: string; remotePath?: string; os?: string }
+  >;
 }
 
 export interface SectorResult {
@@ -36,13 +64,7 @@ export const CHECK_STEPS = ["bun install", "bun run check"];
 /** herdr-core caps a single exec at 600 seconds. */
 export const REMOTE_TIMEOUT_SECONDS = 600;
 
-/** Map a Node platform name to the Sector it represents, or null if neither. */
-export function sectorOf(platform: string): Sector | null {
-  if (platform === "win32") return "windows";
-  if (platform === "darwin") return "macos";
-  return null;
-}
-
+/** The other of the two built-in Sectors: `macos` for `windows`, else `windows`. */
 export function otherSector(s: Sector): Sector {
   return s === "windows" ? "macos" : "windows";
 }
@@ -69,9 +91,11 @@ export function remoteArgv(
   const steps = checkSteps.join(" && ");
   const base = ["exec", "--on", cfg.machine, "--timeout"];
   const t = String(REMOTE_TIMEOUT_SECONDS);
-  if (remote === "macos") {
+  const os = sectorOsOf(remote, cfg.os);
+  if (os !== "windows") {
     const script = `export PATH="$HOME/.bun/bin:$PATH"; cd ${posixQuote(cfg.remotePath)} && ${steps}`;
-    return { cmd: "hc", args: [...base, t, "--", "zsh", "-lc", script] };
+    const shell = os === "macos" ? "zsh" : "sh";
+    return { cmd: "hc", args: [...base, t, "--", shell, "-lc", script] };
   }
   const quoted = `'${cfg.remotePath.replaceAll("'", "''")}'`;
   const guarded = checkSteps
@@ -100,31 +124,32 @@ export async function runLocal(
   return { code: 0, output };
 }
 
-/** Run the check on both Sectors in parallel; local is whichever side we are on. */
+/**
+ * Run the check on every paired Sector in parallel (ADR 0003): here when this machine is one of
+ * them, through herdr-core on each other one. Results come in the order of `sectors`.
+ */
 export async function verifySectors(opts: {
-  platform: string;
-  cfg: Config;
+  /** This machine's Sector name. */
+  local: Sector;
+  /** The Sectors to check. */
+  sectors: Sector[];
+  source: ConfigSource;
   repoRoot: string;
   exec: Exec;
 }): Promise<SectorResult[]> {
-  const local = sectorOf(opts.platform);
-  if (!local) {
-    throw new Error(
-      `unsupported local platform "${opts.platform}": run from Windows or macOS`,
-    );
-  }
-  const remote = otherSector(local);
-  const { cmd, args } = remoteArgv(remote, opts.cfg);
-  const [l, r] = await Promise.all([
-    runLocal(opts.exec, opts.repoRoot),
-    opts.exec(cmd, args),
-  ]);
-  const results: SectorResult[] = [
-    { sector: local, pass: l.code === 0, output: l.output },
-    { sector: remote, pass: r.code === 0, output: r.output },
-  ];
-  return results.sort((a, b) =>
-    a.sector === b.sector ? 0 : a.sector === "windows" ? -1 : 1,
+  const remotes = opts.sectors.filter((s) => s !== opts.local);
+  const configs = remotes.map((s) => configFor(opts.source, s, remotes));
+  return Promise.all(
+    opts.sectors.map(async (sector): Promise<SectorResult> => {
+      if (sector === opts.local) {
+        const l = await runLocal(opts.exec, opts.repoRoot);
+        return { sector, pass: l.code === 0, output: l.output };
+      }
+      const cfg = configs[remotes.indexOf(sector)] as Config;
+      const { cmd, args } = remoteArgv(sector, cfg);
+      const r = await opts.exec(cmd, args);
+      return { sector, pass: r.code === 0, output: r.output };
+    }),
   );
 }
 
@@ -132,27 +157,70 @@ export function formatLines(results: SectorResult[]): string[] {
   return results.map((r) => `${r.sector}: ${r.pass ? "pass" : "fail"}`);
 }
 
-/** Parse `--machine`, `--remote-path`, `--config`; flags win over the file. */
+function flagOf(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+/** Read `--config` (default `.verify-sectors.json`); `--machine` and `--remote-path` win over it. */
+export function loadConfigSource(
+  args: string[],
+  readFile: (p: string) => string | null,
+): ConfigSource {
+  const file = flagOf(args, "--config") ?? DEFAULT_CONFIG_FILE;
+  const raw = readFile(file);
+  let fromFile: ConfigSource = {};
+  if (raw !== null) fromFile = JSON.parse(raw) as ConfigSource;
+  const machine = flagOf(args, "--machine") ?? fromFile.machine;
+  const remotePath = flagOf(args, "--remote-path") ?? fromFile.remotePath;
+  return {
+    ...(machine === undefined ? {} : { machine }),
+    ...(remotePath === undefined ? {} : { remotePath }),
+    ...(fromFile.sectors === undefined ? {} : { sectors: fromFile.sectors }),
+  };
+}
+
+/** How to reach one paired Sector; `remotes` is every Sector run remotely. Throws when unknown. */
+export function configFor(
+  src: ConfigSource,
+  sector: Sector,
+  remotes: Sector[] = [sector],
+): Config {
+  const entry = src.sectors?.[sector];
+  const single = remotes.length === 1;
+  const machine =
+    entry?.machine ??
+    (single ? src.machine : undefined) ??
+    (entry !== undefined || src.remotePath !== undefined ? sector : undefined);
+  const remotePath = entry?.remotePath ?? src.remotePath;
+  if (!machine || !remotePath) {
+    throw new Error(
+      `need the ${sector} Sector's machine and its repository path: pass --machine and --remote-path, or create ${DEFAULT_CONFIG_FILE} from verify-sectors.example.json`,
+    );
+  }
+  const os = entry?.os;
+  return {
+    machine,
+    remotePath,
+    ...(os === "windows" || os === "macos" || os === "linux" ? { os } : {}),
+  };
+}
+
+/** The one other Sector's config, from flags or the file (the old two-machine form). */
 export function resolveConfig(
   args: string[],
   readFile: (p: string) => string | null,
+  remote: Sector = "remote",
 ): Config {
-  const flag = (name: string): string | undefined => {
-    const i = args.indexOf(name);
-    return i >= 0 ? args[i + 1] : undefined;
-  };
-  const file = flag("--config") ?? DEFAULT_CONFIG_FILE;
-  const raw = readFile(file);
-  let fromFile: Partial<Config> = {};
-  if (raw !== null) fromFile = JSON.parse(raw) as Partial<Config>;
-  const machine = flag("--machine") ?? fromFile.machine;
-  const remotePath = flag("--remote-path") ?? fromFile.remotePath;
-  if (!machine || !remotePath) {
-    throw new Error(
-      `need the paired machine and its repository path: pass --machine and --remote-path, or create ${DEFAULT_CONFIG_FILE} from verify-sectors.example.json`,
-    );
+  return configFor(loadConfigSource(args, readFile), remote);
+}
+
+function fleetSettings(): SectorSettings | null {
+  try {
+    return readFleetSettings(getFleetHome());
+  } catch {
+    return null;
   }
-  return { machine, remotePath };
 }
 
 const realExec: Exec = (cmd, args, opts) =>
@@ -171,28 +239,33 @@ const realExec: Exec = (cmd, args, opts) =>
     p.on("close", (code) => done({ code: code ?? 1, output }));
   });
 
-/** Entry point; returns the exit code. */
+/**
+ * Entry point; returns the exit code. `--sectors a,b` overrides the fleet setting
+ * `paired_sectors` and `--sector <name>` this machine's Sector name (ADR 0003).
+ */
 export async function main(
   args: string[],
   out: (line: string) => void = console.log,
   err: (text: string) => void = (t) => process.stderr.write(t),
   exec: Exec = realExec,
   platform: string = process.platform,
+  settings: SectorSettings | null = fleetSettings(),
 ): Promise<number> {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  let cfg: Config;
+  const listFlag = flagOf(args, "--sectors");
+  const sectors =
+    listFlag === undefined
+      ? pairedSectors(settings)
+      : pairedSectors({ paired_sectors: listFlag.split(",") });
+  const local =
+    flagOf(args, "--sector") ?? localSectorName({ platform, settings });
+  let results: SectorResult[];
   try {
-    cfg = resolveConfig(args, (p) => {
+    const source = loadConfigSource(args, (p) => {
       const full = resolve(repoRoot, p);
       return existsSync(full) ? readFileSync(full, "utf8") : null;
     });
-  } catch (e) {
-    err(`verify:sectors: ${(e as Error).message}\n`);
-    return 2;
-  }
-  let results: SectorResult[];
-  try {
-    results = await verifySectors({ platform, cfg, repoRoot, exec });
+    results = await verifySectors({ local, sectors, source, repoRoot, exec });
   } catch (e) {
     err(`verify:sectors: ${(e as Error).message}\n`);
     return 2;

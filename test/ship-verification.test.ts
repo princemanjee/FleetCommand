@@ -36,7 +36,8 @@ import {
   type TopologyFleet,
   verificationMark,
 } from "../src/topology.ts";
-import { type Exec, otherSector, sectorOf } from "../src/verify-sectors.ts";
+import type { Exec } from "../src/verify-sectors.ts";
+import { pairThisMachine } from "./sector-pair.ts";
 import { runWatcher } from "../src/watcher.ts";
 import "./herdr-mod-mock.ts";
 
@@ -63,8 +64,9 @@ const libMod = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
 const PR = "https://github.com/scratch/demo/pull/99";
 const SHIP_ID = "P1.SS1.SH1";
 const TASK_ID = "P1.SS1.SH1.T1";
-const localSector = sectorOf(plat) as "windows" | "macos";
-const remoteSector = otherSector(localSector);
+const pair = pairThisMachine(fleetHome);
+const localSector = pair.local;
+const remoteSector = pair.remote;
 const cfg = { machine: "peer", remotePath: "~/FleetCommand" };
 
 function git(cwd: string, ...args: string[]): string {
@@ -255,6 +257,7 @@ describe("verification results on Ship rows (plan task 99)", () => {
   test("running, failed and passed verifications of a scratch PR show on its Ship row", async () => {
     const fh = joinPath(p, base, `fh-${++seq}`);
     mkdirSync(fh, { recursive: true });
+    pairThisMachine(fh);
     const repo = await scratchSpacedock(fh);
     const item = findItem(readPlan(repo) as Plan, TASK_ID);
     const head = git(repo, "rev-parse", `refs/heads/fleet/cmd/${TASK_ID}`);
@@ -325,18 +328,27 @@ describe("verification results on Ship rows (plan task 99)", () => {
     };
     const ship = topo.fleets[0]?.spacedocks[0]?.ships[0];
     expect(ship?.id).toBe(SHIP_ID);
-    const expectedWindows = localSector === "windows" ? "fail" : "pass";
-    const expectedMacos = localSector === "macos" ? "fail" : "pass";
+    const stateOf = (s: string): "none" | "fail" | "pass" =>
+      !pair.sectors.includes(s) ? "none" : s === localSector ? "fail" : "pass";
+    const expectedWindows = stateOf("windows");
+    const expectedMacos = stateOf("macos");
+    const others = pair.sectors.filter((s) => s !== "windows" && s !== "macos");
+    const othersPart =
+      others.length === 0
+        ? {}
+        : { others: Object.fromEntries(others.map((s) => [s, stateOf(s)])) };
     expect(ship?.verification).toEqual({
       mark: "failed",
       windows: expectedWindows,
       macos: expectedMacos,
+      ...othersPart,
       tasks: [
         {
           task: TASK_ID,
           head,
           windows: expectedWindows,
           macos: expectedMacos,
+          ...othersPart,
           mark: "failed",
         },
       ],
@@ -366,8 +378,10 @@ describe("verification results on Ship rows (plan task 99)", () => {
       [localSector]: "fail",
       [remoteSector]: "pass",
     });
-    expect(shipRow?.note).toContain("Windows");
-    expect(shipRow?.note).toContain("macOS");
+    for (const s of pair.sectors)
+      expect(shipRow?.note).toContain(
+        s === "windows" ? "Windows" : s === "macos" ? "macOS" : s,
+      );
     expect(shipRow?.note).toContain("failed");
 
     // Rendering the topology view executes cleanly with the Ship verification mark.
@@ -404,15 +418,20 @@ describe("verification results on Ship rows (plan task 99)", () => {
       mark: "pass",
       label: "pass",
       color: libMod.OK,
-      windows: "pass",
-      macos: "pass",
+      ...Object.fromEntries(pair.sectors.map((s) => [s, "pass"])),
     });
-    expect(passRow?.note).toContain("Windows pass · macOS pass");
+    const labels = [
+      ...(pair.sectors.includes("windows") ? ["Windows"] : []),
+      ...(pair.sectors.includes("macos") ? ["macOS"] : []),
+      ...pair.sectors.filter((s) => s !== "windows" && s !== "macos"),
+    ];
+    expect(passRow?.note).toContain(labels.map((l) => `${l} pass`).join(" · "));
   });
 
   test("the watcher stores pr.verify ledger records onto tasks and nothing is read from GitHub", async () => {
     const fh = joinPath(p, base, `fh-${++seq}`);
     mkdirSync(fh, { recursive: true });
+    pairThisMachine(fh);
     const repo = await scratchSpacedock(fh);
     const head = git(repo, "rev-parse", `refs/heads/fleet/cmd/${TASK_ID}`);
 
@@ -490,5 +509,29 @@ describe("verification results on Ship rows (plan task 99)", () => {
       const src = readFileSync(file, "utf8");
       expect(src).not.toMatch(/gh pr|check_runs|checkRuns|api\.github\.com/i);
     }
+  });
+});
+
+describe("a Linux Sector on the Ship row (ADR 0003)", () => {
+  test("rollup and row text carry the paired Sectors past windows and macos", () => {
+    const rolled = rollupShipVerification([
+      {
+        task: "T1",
+        windows: "none",
+        macos: "pass",
+        others: { "fc-ubuntu": "fail" },
+        mark: "failed",
+      },
+    ]);
+    expect(rolled?.others).toEqual({ "fc-ubuntu": "fail" });
+    const row = topoMod.shipVerification({ verification: rolled });
+    expect(row["fc-ubuntu"]).toBe("fail");
+    expect(row.machines).toBe("macOS pass · fc-ubuntu failed");
+    // Without other Sectors the row reads as before.
+    expect(
+      topoMod.shipVerification({
+        verification: { mark: "running", windows: "none", macos: "pass" },
+      }).machines,
+    ).toBe("Windows no result · macOS pass");
   });
 });
