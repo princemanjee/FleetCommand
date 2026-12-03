@@ -154,10 +154,7 @@ describe("the container definitions", () => {
   test("every Dockerfile has the installer's desktop libraries and the keeper", () => {
     // The one installer step that needs root is baked into the image, so the installer, run as
     // `fleet` (no sudo), finds every library installed. The lists are desktop_libraries().
-    const installer = readFileSync(
-      join(repo, "scripts", "install.sh"),
-      "utf8",
-    );
+    const installer = readFileSync(join(repo, "scripts", "install.sh"), "utf8");
     const list = (pm: string) => {
       const m = new RegExp(`\\n\\s*${pm}\\) set -- ([\\s\\S]*?) ;;`).exec(
         installer,
@@ -186,7 +183,7 @@ describe("the container definitions", () => {
     expect(entry).toContain("/usr/local/bin/fleet-install --watch");
     expect(entry).toMatch(/FLEET_PATH=\/home\/fleet\/\.local\/bin:/);
     expect(entry).toContain(
-      'PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc server start',
+      "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc server start",
     );
     // The keeper runs the published Linux installer from the Mac's main, as a user would.
     const keeper = readFileSync(join(defs, "fleet-install.sh"), "utf8");
