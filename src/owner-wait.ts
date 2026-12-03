@@ -3,7 +3,10 @@
 // mouse in the last few minutes, a small always-on-top pop-up that takes no focus says what wants
 // to run and counts down (30 seconds by default). The step runs when the countdown ends or he
 // presses "Run now", unless he presses "Hold": then it waits until he presses "Run now" or has
-// been idle for the set time. When no one is at the computer it runs without asking. Idle time is Windows GetLastInputInfo or the macOS HID idle time.
+// been idle for the set time. When no one is at the computer it runs without asking. Idle time is
+// Windows GetLastInputInfo, the macOS HID idle time, or on a Linux desktop the GNOME or KDE idle
+// monitor over D-Bus or `xprintidle` (gap G7). A Linux machine with no desktop (no DISPLAY and no
+// WAYLAND_DISPLAY) has no screen to disturb: the step runs at once and says so in one line.
 // A setting turns it off for unattended machines. Everything outside the decision (the idle
 // reading, the pop-up, the sleep) is passed in, so a test uses stand-ins and opens nothing.
 import { spawn, spawnSync } from "node:child_process";
@@ -80,19 +83,28 @@ export interface OwnerWaitDeps {
   pollMs?: number;
   /** Told once when the step starts to hold. */
   onHold?(what: string): void;
+  /** True on a machine with no desktop (headless Linux): nothing can open on a screen there. */
+  headless?(): boolean;
+  /** Told once when the step runs at once because the machine has no desktop. */
+  onHeadless?(what: string): void;
 }
 
 /**
- * How the step was cleared: `off` (the setting is off), `clear` (the owner was already idle or
- * the idle time cannot be read), `idle` (held, then the owner went idle) or `run-now`.
+ * How the step was cleared: `off` (the setting is off), `headless` (a Linux machine with no
+ * desktop, so no screen to disturb), `clear` (the owner was already idle or the idle time cannot
+ * be read), `idle` (held, then the owner went idle) or `run-now`.
  */
-export type OwnerWaitResult = "off" | "clear" | "idle" | "run-now";
+export type OwnerWaitResult = "off" | "headless" | "clear" | "idle" | "run-now";
 
 export async function waitForOwner(
   what: string,
   deps: OwnerWaitDeps,
 ): Promise<OwnerWaitResult> {
   if (!deps.settings.enabled) return "off";
+  if (deps.headless?.() === true) {
+    deps.onHeadless?.(what);
+    return "headless";
+  }
   const limit = deps.settings.idleSeconds;
   const idle = (): boolean => {
     const s = deps.idleSeconds();
@@ -143,6 +155,75 @@ export function parseMacIdle(stdout: string): number | undefined {
   return m === null ? undefined : Number(m[1]) / 1e9;
 }
 
+/**
+ * Seconds from a D-Bus idle monitor's answer, as `gdbus call` prints it: GNOME's
+ * `org.gnome.Mutter.IdleMonitor.GetIdletime` (`(uint64 4200,)`) or the freedesktop
+ * `org.freedesktop.ScreenSaver.GetSessionIdleTime` that KDE answers (`(uint32 4200,)`), both in ms.
+ */
+export function parseDbusIdle(stdout: string): number | undefined {
+  const m = /\(u?int(?:32|64)\s+(\d+),?\)/.exec(stdout);
+  return m === null ? undefined : Number(m[1]) / 1000;
+}
+
+/** Seconds from `xprintidle` (milliseconds on one line). */
+export function parseXprintidle(stdout: string): number | undefined {
+  const t = stdout.trim();
+  if (!/^\d+$/.test(t)) return undefined;
+  return Number(t) / 1000;
+}
+
+/** A Linux machine with no desktop session: neither DISPLAY nor WAYLAND_DISPLAY is set. */
+export function isHeadlessLinux(
+  platform: Platform | string = process.platform,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  if (platform !== "linux") return false;
+  return (
+    (env.DISPLAY ?? "").trim() === "" &&
+    (env.WAYLAND_DISPLAY ?? "").trim() === ""
+  );
+}
+
+/**
+ * The Linux idle readers, tried in order: GNOME's idle monitor (X11 and Wayland), the freedesktop
+ * screensaver interface (KDE), then `xprintidle` (any X11 desktop).
+ */
+export const LINUX_IDLE_READERS: {
+  program: string;
+  args: string[];
+  parse: (stdout: string) => number | undefined;
+}[] = [
+  {
+    program: "gdbus",
+    args: [
+      "call",
+      "--session",
+      "--dest",
+      "org.gnome.Mutter.IdleMonitor",
+      "--object-path",
+      "/org/gnome/Mutter/IdleMonitor/Core",
+      "--method",
+      "org.gnome.Mutter.IdleMonitor.GetIdletime",
+    ],
+    parse: parseDbusIdle,
+  },
+  {
+    program: "gdbus",
+    args: [
+      "call",
+      "--session",
+      "--dest",
+      "org.freedesktop.ScreenSaver",
+      "--object-path",
+      "/org/freedesktop/ScreenSaver",
+      "--method",
+      "org.freedesktop.ScreenSaver.GetSessionIdleTime",
+    ],
+    parse: parseDbusIdle,
+  },
+  { program: "xprintidle", args: [], parse: parseXprintidle },
+];
+
 export type IdleReader = (
   program: string,
   args: string[],
@@ -160,6 +241,7 @@ const spawnReader: IdleReader = (program, args) => {
 export function readIdleSeconds(
   platform: Platform | string = process.platform,
   run: IdleReader = spawnReader,
+  env: Record<string, string | undefined> = process.env,
 ): number | undefined {
   if (platform === "win32") {
     const out = run("powershell", [
@@ -173,6 +255,17 @@ export function readIdleSeconds(
   if (platform === "darwin") {
     const out = run("ioreg", ["-c", "IOHIDSystem"]);
     return out === undefined ? undefined : parseMacIdle(out);
+  }
+  if (platform === "linux") {
+    if (isHeadlessLinux(platform, env)) return undefined;
+    for (const r of LINUX_IDLE_READERS) {
+      if (r.program === "xprintidle" && (env.DISPLAY ?? "").trim() === "")
+        continue;
+      const out = run(r.program, r.args);
+      const s = out === undefined ? undefined : r.parse(out);
+      if (s !== undefined) return s;
+    }
+    return undefined;
   }
   return undefined;
 }
@@ -218,6 +311,23 @@ $t.Start()
 `;
 
 /**
+ * The Linux pop-up, through `zenity` (GNOME's dialog tool, packaged on every distribution with a
+ * desktop). `--no-markup` keeps what the step is as plain text; the countdown is `--timeout`. Exit
+ * 0 is Run now and 5 the countdown ending, both `run-now`; 1 is Hold, which shows a second dialog
+ * with only Run now. A dialog closed with no answer prints nothing, so the step keeps holding.
+ */
+export const LINUX_PROMPT_SCRIPT = [
+  'zenity --question --title=FleetCommand --no-markup --ok-label="Run now" --cancel-label=Hold --timeout="$FLEET_WAIT_SECONDS" --text="$FLEET_WAIT_WHAT',
+  'will open windows or move the mouse. Starting in $FLEET_WAIT_SECONDS s unless you press Hold."',
+  "r=$?",
+  'case "$r" in',
+  "  0|5) printf run-now ;;",
+  '  1) zenity --info --title=FleetCommand --no-markup --ok-label="Run now" --text="$FLEET_WAIT_WHAT',
+  'is on hold. Press Run now when it may open windows." && printf run-now ;;',
+  "esac",
+].join("\n");
+
+/**
  * The program and arguments of the pop-up. What the step is goes in the environment variable
  * `FLEET_WAIT_WHAT`, never in the script text. The seconds of the countdown are in `FLEET_WAIT_SECONDS`. The program prints `run-now`.
  */
@@ -251,7 +361,23 @@ export function promptCommand(
         'return "run-now"',
       ],
     };
+  if (platform === "linux")
+    return { program: "sh", args: ["-c", LINUX_PROMPT_SCRIPT] };
   return undefined;
+}
+
+/**
+ * Whether this machine can show the pop-up. Windows and the Mac always can; Linux needs a desktop
+ * and `zenity` on the PATH. Where it cannot, the step still holds until the owner goes idle.
+ */
+export function canShowPrompt(
+  platform: Platform | string = process.platform,
+  env: Record<string, string | undefined> = process.env,
+  which: (program: string) => string | null = (p) => Bun.which(p),
+): boolean {
+  if (platform === "win32" || platform === "darwin") return true;
+  if (platform !== "linux") return false;
+  return !isHeadlessLinux(platform, env) && which("zenity") !== null;
 }
 
 /** The real pop-up: runs `promptCommand` and reads its answer. */
@@ -259,7 +385,10 @@ export function showPrompt(
   what: string,
   countdownSeconds: number,
   platform: Platform | string = process.platform,
+  env: Record<string, string | undefined> = process.env,
+  which: (program: string) => string | null = (p) => Bun.which(p),
 ): OwnerPrompt | undefined {
+  if (!canShowPrompt(platform, env, which)) return undefined;
   const c = promptCommand(platform);
   if (c === undefined) return undefined;
   try {
@@ -267,7 +396,7 @@ export function showPrompt(
       stdio: ["ignore", "pipe", "ignore"],
       windowsHide: false,
       env: {
-        ...process.env,
+        ...env,
         FLEET_WAIT_WHAT: what,
         FLEET_WAIT_SECONDS: String(Math.round(countdownSeconds)),
       },
@@ -305,15 +434,24 @@ export function realOwnerWaitDeps(
 ): OwnerWaitDeps {
   return {
     settings: ownerWaitSettings(env, homeDir),
-    idleSeconds: () => readIdleSeconds(),
-    prompt: (what, seconds) => showPrompt(what, seconds),
+    idleSeconds: () => readIdleSeconds(process.platform, spawnReader, env),
+    prompt: (what, seconds) => showPrompt(what, seconds, process.platform, env),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    headless: () => isHeadlessLinux(process.platform, env),
   };
+}
+
+/** The line a headless Linux machine prints instead of a pop-up. */
+export function headlessLine(what: string): string {
+  return `no desktop on this machine, so nothing can open on the owner's screen: ${what} runs without asking`;
 }
 
 /** The one shared step: warn, count down, and hold if the owner says Hold. */
 export function holdForOwner(what: string): Promise<OwnerWaitResult> {
-  return waitForOwner(what, realOwnerWaitDeps());
+  return waitForOwner(what, {
+    ...realOwnerWaitDeps(),
+    onHeadless: (w) => console.error(headlessLine(w)),
+  });
 }
 
 /** A bun test timeout long enough to cover a hold (4 hours) plus the step's own time. */
@@ -333,7 +471,7 @@ export interface OwnerCommandOptions {
 const OWNER_USAGE =
   "Usage: fleetctl owner wait <what it will run>\n       fleetctl owner set <on|off> [--countdown <seconds>] [--idle <seconds>]\n       fleetctl owner show";
 
-/** `fleetctl owner wait|set|show`: the same on the PC and the Mac. */
+/** `fleetctl owner wait|set|show`: the same on the PC, the Mac and Linux. */
 export async function runOwnerCommand(
   args: string[],
   o: OwnerCommandOptions,
@@ -357,6 +495,7 @@ export async function runOwnerCommand(
     const r = await waitForOwner(what, {
       ...deps,
       onHold: (w) => o.err(`holding for the owner: ${w}`),
+      onHeadless: (w) => o.err(headlessLine(w)),
     });
     o.out(r);
     return 0;
