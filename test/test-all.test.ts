@@ -1,11 +1,16 @@
 import { expect, test } from "bun:test";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   halves,
   parseCounts,
   runSplitting,
   splitGroups,
+  strayProblems,
   summarize,
+  untrackedFiles,
 } from "../scripts/test-all.ts";
+import { scratchDir } from "../src/scratch.ts";
 
 test("splitGroups keeps every file once, in order, in near-equal groups", () => {
   const files = Array.from({ length: 10 }, (_, i) => `f${i}`);
@@ -111,4 +116,30 @@ test("runSplitting splits down to a single file that crashes on its own and name
   expect(s.ok).toBe(false);
   expect(s.problems.join("\n")).toContain("bad");
   expect(s.problems.join("\n")).toContain("on its own");
+});
+
+// Task P2.SS1.SH1.T42: a test once left "\\private\\var\\folders\\...\\init-test" in the Mac checkout, and the
+// stray file later stopped bun run pages:publish. A run that leaves a new untracked file now fails, naming it.
+test("a file the test run left in the repository is a problem; one there before is not", () => {
+  expect(strayProblems(["old.txt"], ["old.txt"])).toEqual([]);
+  const p = strayProblems(
+    ["old.txt"],
+    ["old.txt", "\\private\\var\\x\\init-test"],
+  );
+  expect(p).toHaveLength(1);
+  expect(p[0]).toContain("init-test");
+  expect(p[0]).toContain("outside its temporary folder");
+});
+
+test("untrackedFiles lists untracked files only, and null outside git", () => {
+  const dir = scratchDir("test-all-untracked-");
+  try {
+    expect(untrackedFiles(dir)).toBeNull();
+    expect(Bun.spawnSync(["git", "init", "-q"], { cwd: dir }).exitCode).toBe(0);
+    expect(untrackedFiles(dir)).toEqual([]);
+    writeFileSync(join(dir, "stray file.txt"), "");
+    expect(untrackedFiles(dir)).toEqual(["stray file.txt"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
