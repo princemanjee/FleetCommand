@@ -42,7 +42,7 @@ import {
   runProviderCommand,
 } from "./providers.ts";
 import { type SectorCommandOptions, withClient } from "./sector.ts";
-import { sectorOf } from "./verify-sectors.ts";
+import { localSectorName } from "./sector-names.ts";
 import { syncRoutes } from "./route-sync.ts";
 import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
@@ -114,7 +114,7 @@ export function resolveTarget(
     }
     // A loopback address is on the machine that asks.
     if (LOOPBACK.has(host) || LOOPBACK.has(`[${host}]`))
-      sector = sectorOf(platform) ?? settings?.fleet_name ?? null;
+      sector = localSectorName({ platform, settings });
   }
   return { url, source, sector };
 }
@@ -143,7 +143,7 @@ export function resolveRoute(
   const t = resolveTarget(o, platform);
   const settings = readFleetSettings(getFleetHome(o));
   const own = new Set(
-    [sectorOf(platform), settings?.fleet_name].filter(
+    [localSectorName({ platform, settings }), settings?.fleet_name].filter(
       (x): x is string => typeof x === "string",
     ),
   );
