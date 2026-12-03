@@ -235,11 +235,10 @@ export function probePush(root: string): PushProbe {
   // Behind origin: the server took the credentials and refused only the update.
   if (/\[rejected\]|non-fast-forward|fetch first/.test(output))
     return { ok: true, reason: `can push ${branch} (behind origin now)` };
+  const lines = output.split(/\r?\n/).filter((l) => l.trim() !== "");
   const last =
-    output
-      .split(/\r?\n/)
-      .filter((l) => l.trim() !== "")
-      .pop() ??
+    lines.find((l) => /^(fatal|error|remote):/i.test(l)) ??
+    lines[0] ??
     (r.error?.message || `exit ${r.status}`);
   return { ok: false, reason: `git push --dry-run origin ${branch}: ${last}` };
 }

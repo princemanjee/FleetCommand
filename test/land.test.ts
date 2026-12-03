@@ -689,7 +689,7 @@ describe("one machine lands for a spacedock (bug B36)", () => {
     git(dir, "remote", "set-url", "origin", join(base, "no-such-origin.git"));
     const p = probePush(dir);
     expect(p.ok).toBe(false);
-    expect(p.reason).toContain("git push --dry-run origin main");
+    expect(p.reason).toMatch(/^git push --dry-run origin main: (fatal|error):/);
   });
 
   test("land setup records this machine when it can push, else the other paired Sector", async () => {
