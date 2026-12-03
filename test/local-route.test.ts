@@ -502,8 +502,17 @@ describe("opencode on a local route (plan task P8.SS1.SH1.T50)", () => {
       "--auto",
       "--model",
       `fleet_local/${route.model}`,
+      // Bug B23: the local agent, with the rea tools off (they overflow a local model's context).
+      "--agent",
+      "fleet_local",
       "the brief",
     ]);
+    expect(
+      JSON.parse(
+        (run.params.env as Record<string, string>)
+          .OPENCODE_CONFIG_CONTENT as string,
+      ).agent.fleet_local.tools,
+    ).toEqual({ "rea_*": false });
     const env = run.params.env as Record<string, string>;
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT as string);
     expect(config.model).toBe(`fleet_local/${route.model}`);

@@ -1,4 +1,3 @@
-import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -14,14 +13,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, relative, resolve } from "node:path";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   archiveName,
   CHECKSUMS,
   PUBLISHED_TARGETS,
 } from "../scripts/publish-release.ts";
 
-// The installers are never run for real: that would change this machine. Each installer is run
-// only as a dry run, in a throwaway home, with stand-in tools in place of every program.
+// The installers are never run for real: that would change this machine. The Mac installer is
+// run only as a dry run, in a throwaway home, with stand-in tools in place of every program.
 
 const root = join(import.meta.dir, "..");
 const installSh = join(root, "scripts", "install.sh");
