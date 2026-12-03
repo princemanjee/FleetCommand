@@ -88,6 +88,10 @@ The table lists them as the code sets them (`toolbar.js`, `MODES`).
 If you show or hide a column by hand, FleetView remembers that for the page.
 When the window is narrow, the chat folds first, then the explorer, so the page keeps at least 420 pixels.
 
+The **Fleet** picker on Decisions, Topology, Spend and Ship's Log picks one fleet or All fleets.
+A choice of one fleet lasts only for this app session.
+When FleetView opens again, a saved choice of one fleet reads as **All fleets**.
+
 ## 2. The activity bar (sidebar pages)
 
 The activity bar lists every page.
@@ -286,6 +290,8 @@ The explorer lists every spacedock, grouped by fleet ("This fleet", then each ot
 - **+** commissions a new spacedock.
 - Each row may say "has the work" or "1 stray clone" or "also on This fleet".
 - The **Tour** button beside the logo starts a short guided tour on demo data.
+- On a machine whose fleet has a FleetCommand checkout, FleetCommand itself is listed as a spacedock, even when nobody commissioned it.
+- The spacedock name keeps its width in the explorer. A long status text gives way first; its whole text is in the tooltip.
 
 ### The tabs
 
@@ -304,6 +310,16 @@ A spacedock has these tabs. Alt+1 to Alt+7 jump to the first seven.
 | Pull requests | The spacedock's open pull requests. |
 
 The **Needs you** count on the Overview opens the [Mailbox](#12-mailbox).
+
+### Demo mode
+
+The command palette's **Turn demo on** shows sample data, and **Turn demo off** ends it.
+Demo mode writes nothing to disk.
+
+- The Tasks page shows only the demo project's agents and tasks, and reads nothing from `fleetctl`.
+- The demo plan shows on Artifacts.
+- The demo spacedock's Plan and Board tabs come from the demo's own tasks.
+- On an agent's page, Start, risk, Auto-restart and machine access change only the demo data.
 
 ### On Windows (PC)
 
@@ -447,7 +463,11 @@ Open it with the warning-sign icon.
 - **From the plan** marks a blocked plan task with no decision of its own.
 - **Open task** opens the task.
 - **Decide** opens the decision form. Pick an option, or type your own words, or both. FleetView sends it with `fleetctl answer`.
-- Once you decide, the row clears. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
+- The dialog closes only once the decision's spacedock no longer lists it as open. If it still does, the dialog stays open and says why, and gives the `fleetctl answer` command to run by hand.
+- Once the answer is confirmed, the row shows **Decided** with your words, and it no longer counts as waiting, even before the list catches up. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
+- A decision that belongs to another fleet is recorded on that fleet, whichever fleet the page shows.
+- Open decisions written in `.scratch/` specs or `docs/adr/` are held for you by `fleetctl bearings`, which this page reads, so they appear here with nobody holding them by hand. A decision already held by hand is not held twice.
+- **The manuals changed: publish the docs update?** asks once, listing every merged manual change since the last publish. Publishing runs where Docker answers. Under the answer, the decision shows whether the publish is running, published or failed. If the build machine cannot push, the machine that took the answer pushes the staged commit over ssh, and the decision says where it pushed.
 - A long **Why** scrolls inside its own box, so the drop-down, the text box and **Record decision** stay in view.
 - An Assimilation's grilling rounds wait here too. They are the same decisions as on the Assimilation's Grilling tab; answer them in either place.
 
@@ -591,6 +611,9 @@ Each row shows the agent's name, its machine badge and a state dot.
 Click an agent to open its page:
 
 - **Stop** (or Start), **Assign Task** and **Chat** at the top.
+- **Start** on an agent with a Task runs `fleetctl dispatch` for that Task, so the agent gets its own Berth and brief.
+- An agent with no Task gets one first, in the spacedock's standing **Ad hoc Ship**. The Task's title is the first line of your first chat message (or the goal on the New agent form), and its description is the whole message. With no message, the agent's own instructions are used. With neither, nothing starts and FleetView says the agent has no Task.
+- **Restart** reuses the agent's open Ad hoc Task while its Berth is in use, rather than adding another.
 - **Risk:** Careful, Balanced or Autonomous.
 - **Auto-restart:** On restarts the agent while work is open.
 - **Model**, **Machines**, **Tokens today · 7d** and **Last active**.
@@ -650,6 +673,7 @@ Open it with the lower layers icon.
 - **Fleet** picks This fleet, another machine's fleet, or All fleets.
 - Each fleet's line counts its spacedocks, ships, captains, commanders and fighters.
 - A coloured dot shows each agent's state.
+- A Ship's verification line names every paired machine with its result: Windows and macOS, and any other paired machine, such as a Linux one.
 - A spacedock with a stray clone is marked in amber.
 - Click an agent to open its terminal. Another machine's agent opens read-only.
 
@@ -679,6 +703,8 @@ Open it with the Ship's Log icon.
 
 - The left column, **Chain of command**, lists the agents that have spoken, by rank.
 - **Fleet Admiral (all)** shows the whole log.
+- By default the log shows every spacedock across every reachable fleet. The **Fleet** picker narrows it to This fleet, another machine's fleet, or All fleets. The **Spacedock** picker narrows it to one spacedock, or **All spacedocks**.
+- The heading over the conversation says **Everything in the fleet** only when every fleet and spacedock is shown with no errors. Otherwise it names the fleet, spacedock or agent in view.
 - The right side shows the selected agent's lines, newest first: its reports up, its messages and its orders.
 - The **Reply** field sends to the selected agent. On the Fleet Admiral row it sends to whoever wrote to you last. FleetView sends it with `fleetctl shipslog send`, which also types it into the agent's terminal.
 
@@ -758,6 +784,7 @@ The palette calls it **Bridge settings**.
 - **Bridge colours:** None, Nightdrive or LCARS. Every panel works with any choice.
 - **LCARS frame:** Off or On.
 - **Editor:** which editor each machine's Editor tab opens. The choices are those found on the machine, such as Automatic (Neovim), Neovim, Trae, Antigravity, Vim, nano, vi or Custom….
+- **Berth sandbox:** On or Off. On, a Commander started from now on can write only inside its Berth, the repository's git folder, the ledger, the temp folders and its harness's own folders. Off, Commanders start as before. On Windows the setting cannot be turned on until an administrator runs `fleetctl sandbox setup --apply` once; until then the card says why. The same setting is `fleetctl sandbox on` or `off`.
 - **Agent command (fleetctl):** where `fleetctl` is, where its data is, where the secret list is, and that secret values live in the operating system's secret store.
 
 ### Herdr Settings
@@ -914,6 +941,7 @@ The Bugs view is the same on Windows.
 - Cmd+A selects a whole terminal's screen and history.
 - `fleetctl`'s data lives under `~/Library/Application Support/FleetCommand`. The Settings page's Agent command card shows the exact paths.
 - The Editor's Neovim uses a socket file in `/tmp`.
+- If a page says macOS does not let FleetView read a folder, the message names the setting. Turn on that folder for Herdr under **System Settings > Privacy & Security > Files and Folders**. The message says "not a folder" only when the folder is missing.
 - The screenshots are from the Mac, except Assimilations, Bugs and Dollars wasted, which were taken on the PC; those screens are the same on the Mac.
 
 ## 29. On Windows (PC)
@@ -936,11 +964,13 @@ The Bugs view is the same on Windows.
 - Activity bar: [The activity bar (sidebar pages)](#2-the-activity-bar-sidebar-pages)
 - Activity tab: [Activity](#10-activity)
 - Agent map: [Agent map](#18-agent-map)
+- Ad hoc Ship: [Agents](#17-agents)
 - Agents: [Agents](#17-agents)
 - Alt+1 to Alt+7: [The command palette and keys](#25-the-command-palette-and-keys)
 - Appearance: [Settings](#23-settings)
 - Artifacts: [Artifacts](#14-artifacts)
 - Assimilation: [Assimilations](#26-assimilations), [Agent map](#18-agent-map)
+- Berth sandbox: [Settings](#23-settings)
 - Borg cube, Borg sphere: [Agent map](#18-agent-map), [Assimilations](#26-assimilations)
 - Build: [Assimilations](#26-assimilations)
 - Bugs: [Bugs](#27-bugs)
@@ -953,7 +983,10 @@ The Bugs view is the same on Windows.
 - Command palette: [The command palette and keys](#25-the-command-palette-and-keys)
 - Dashboard: [Dashboard](#5-dashboard)
 - Decide: [Decisions](#11-decisions)
+- Decided: [Decisions](#11-decisions)
 - Decisions: [Decisions](#11-decisions)
+- Demo mode: [Spacedocks](#6-spacedocks)
+- Docs update: [Decisions](#11-decisions)
 - Dollars wasted: [Dashboard](#5-dashboard)
 - Duplicate clones: [Dashboard](#5-dashboard)
 - Failures: [Dashboard](#5-dashboard)
@@ -971,11 +1004,13 @@ The Bugs view is the same on Windows.
 - Mailbox: [Mailbox](#12-mailbox)
 - Neovim: [Editor](#22-editor)
 - New task: [The header and the First Mate button](#3-the-header-and-the-first-mate-button), [Tasks](#7-tasks)
+- No plan yet: [Tasks](#7-tasks)
 - On a Mac: [On a Mac](#28-on-a-mac)
 - On Windows (PC): [On Windows (PC)](#29-on-windows-pc)
 - Pause spacedock: [The header and the First Mate button](#3-the-header-and-the-first-mate-button)
 - Plan: [Plan](#8-plan)
 - Project filter (Activity chart): [Dashboard](#5-dashboard)
+- Privacy (macOS folders): [On a Mac](#28-on-a-mac)
 - Pull requests: [Spacedocks](#6-spacedocks)
 - Report a bug: [Bugs](#27-bugs)
 - Risk: [Agents](#17-agents)
@@ -987,6 +1022,7 @@ The Bugs view is the same on Windows.
 - Species: [Assimilations](#26-assimilations)
 - Spacedocks: [Spacedocks](#6-spacedocks)
 - Spend: [Spend](#21-spend)
+- Start a plan: [Tasks](#7-tasks)
 - Status bar: [The status bar](#4-the-status-bar)
 - Tasks: [Tasks](#7-tasks)
 - Tokens & Access: [Tokens & Access](#15-tokens-and-access)
