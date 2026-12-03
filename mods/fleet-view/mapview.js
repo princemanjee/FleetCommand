@@ -24,7 +24,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher, } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -73,9 +73,11 @@ async function load() {
   const out = [], all = [];
   for (const p0 of await listAllProjects()) {
     const full = await loadProject(p0.slug).catch(() => null);
-    const p = { ...(full ?? {}), ...p0, agents: arr(p0.agents), tasks: arr(full?.tasks) };
+    const agents = arr(p0.agents).filter((a) => !isWatcher(a));
+    const pastAgents = arr(p0.pastAgents).filter((a) => !isWatcher(a));
+    const p = { ...(full ?? {}), ...p0, agents, pastAgents, tasks: arr(full?.tasks) };
     all.push(p);
-    if (arr(p0.agents).length || arr(p0.pastAgents).length) out.push(p);
+    if (agents.length || pastAgents.length) out.push(p);
   }
   S.taskProjects = all;
   // Task T17: the map refreshes every 6 s, but assimilation reports change rarely, so read them at most once a minute
@@ -877,15 +879,21 @@ function confirmBar(t) {
       .child(button(t, "mp-map-cf-yes", c.label, (_e, cx) => { S.confirm = null; c.go(cx); cx.notify(); }, { small: true, primary: !c.danger, danger: c.danger })));
 }
 
+// Ships drawn on the map and past ships, watchers left out (bug B11).
+export function mapShipFacts(projects) {
+  const list = arr(projects);
+  const every = list.flatMap((p) => arr(p?.agents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)));
+  const past = [...every.filter((f) => f.state === "gone"), ...list.flatMap((p) => arr(p?.pastAgents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)))];
+  return { every, past, all: every.filter((f) => f.state !== "gone").sort(byRank) };
+}
+
 // ------------------------------------------------------------ view
 export function mapView(ws, t, cx) {
   if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
   ensureTick(cx);
   const dev = shared("mp.devMapSel");
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
-  const every = S.projects.flatMap((p) => p.agents.map((a) => factsOf(p, a)));
-  const past = [...every.filter((f) => f.state === "gone"), ...S.projects.flatMap((p) => arr(p.pastAgents).map((a) => factsOf(p, a)))];
-  const all = every.filter((f) => f.state !== "gone").sort(byRank);
+  const { past, all } = mapShipFacts(S.projects);
   const shown = all.slice(0, MAX);
   if (S.pendingSel) { const f = shown.find((x) => x.a.name === S.pendingSel || x.key === S.pendingSel); if (f) { S.sel = f.key; S.kb = f.key; S.pendingSel = null; } }
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
