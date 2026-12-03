@@ -15,9 +15,13 @@ const src = (f: string) => readFileSync(joinPath(p, modDir, f), "utf8");
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
 
-const RELEASED = "this input state has been released and can no longer be rendered";
+const RELEASED =
+  "this input state has been released and can no longer be rendered";
 type Handle = { released: boolean; release: () => boolean };
-const made: { inputs: Handle[]; scrolls: Handle[] } = { inputs: [], scrolls: [] };
+const made: { inputs: Handle[]; scrolls: Handle[] } = {
+  inputs: [],
+  scrolls: [],
+};
 const drawn: Handle[] = [];
 
 function fakeInput(): Handle & Any {
@@ -101,7 +105,9 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
     };
     m = await import(pathToFileURL(joinPath(p, modDir, "shipslog.js")).href);
     lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
-    fleetsel = await import(pathToFileURL(joinPath(p, modDir, "fleetsel.js")).href);
+    fleetsel = await import(
+      pathToFileURL(joinPath(p, modDir, "fleetsel.js")).href
+    );
   });
   afterAll(() => {
     base.InputState.new = orig.InputState;
@@ -119,10 +125,32 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
     const st = m.shipslogState();
     st.at = Date.now();
     st.loadedFleet = fleetsel.selectedFleet();
-    st.sd = { slug: "local:FleetCommand", name: "FleetCommand", path: "/work/FleetCommand", fleet: "local" };
+    st.sd = {
+      slug: "local:FleetCommand",
+      name: "FleetCommand",
+      path: "/work/FleetCommand",
+      fleet: "local",
+    };
     st.log = {
-      nodes: [{ id: "admiral", rank: "fleet-admiral", label: "Fleet Admiral", parent: null, count: 1 }],
-      entries: [{ id: "a", ts: "2026-12-03T10:00:00Z", kind: "say", from: "P1.SS1.SH1.T1", to: "admiral", text: "hello" }],
+      nodes: [
+        {
+          id: "admiral",
+          rank: "fleet-admiral",
+          label: "Fleet Admiral",
+          parent: null,
+          count: 1,
+        },
+      ],
+      entries: [
+        {
+          id: "a",
+          ts: "2026-12-03T10:00:00Z",
+          kind: "say",
+          from: "P1.SS1.SH1.T1",
+          to: "admiral",
+          text: "hello",
+        },
+      ],
       multi: false,
       sources: [],
     };
@@ -206,18 +234,43 @@ describe("fleet-view: other screens keeping a field in module state check it fir
   // The same pattern elsewhere: a field kept for the whole module is checked with liveHandle before it is drawn
   // or reused, so a released one is made again instead of throwing.
   it.each([
-    ["dashboard.js", "S.input = liveHandle(S.input);", "liveHandle(S.input) ? Input.new(S.input)"],
-    ["mailbox.js", "S.input = liveHandle(S.input);", "liveHandle(S.input) ? Input.new(S.input)"],
-    ["review.js", "s.input = liveHandle(s.input);", "s.asking && liveHandle(s.input)"],
-    ["review.js", "WI[k] = liveHandle(WI[k]);", "Boolean(liveHandle(ix?.input))"],
-    ["assimilationsview.js", "S.inputs[k] = liveHandle(S.inputs[k]);", "liveHandle(S.inputs[k])\n"],
-    ["assimilationsview.js", "editing && liveHandle(S.editInput)", "editing && liveHandle(S.editInput)"],
+    [
+      "dashboard.js",
+      "S.input = liveHandle(S.input);",
+      "liveHandle(S.input) ? Input.new(S.input)",
+    ],
+    [
+      "mailbox.js",
+      "S.input = liveHandle(S.input);",
+      "liveHandle(S.input) ? Input.new(S.input)",
+    ],
+    [
+      "review.js",
+      "s.input = liveHandle(s.input);",
+      "s.asking && liveHandle(s.input)",
+    ],
+    [
+      "review.js",
+      "WI[k] = liveHandle(WI[k]);",
+      "Boolean(liveHandle(ix?.input))",
+    ],
+    [
+      "assimilationsview.js",
+      "S.inputs[k] = liveHandle(S.inputs[k]);",
+      "liveHandle(S.inputs[k])\n",
+    ],
+    [
+      "assimilationsview.js",
+      "editing && liveHandle(S.editInput)",
+      "editing && liveHandle(S.editInput)",
+    ],
   ])("%s checks its field", (file, reuse, draw) => {
     const s = src(file);
     expect(s).toContain(reuse);
     expect(s).toContain(draw);
   });
   it("no screen draws a field it made with replyInput() during render", () => {
-    for (const f of ["dashboard.js", "mailbox.js"]) expect(src(f)).not.toContain("Input.new(replyInput())");
+    for (const f of ["dashboard.js", "mailbox.js"])
+      expect(src(f)).not.toContain("Input.new(replyInput())");
   });
 });
