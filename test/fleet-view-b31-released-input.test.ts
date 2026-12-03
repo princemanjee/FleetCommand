@@ -179,7 +179,7 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
     expect(drawn).toEqual([secondInput]);
   });
 
-  it("the same view draws, then makes a new field just after the draw, when its own was released", () => {
+  it("the same view draws without the released field, then its tick makes a new one", () => {
     loaded();
     const view = {};
     m.shipslogInput(view);
@@ -193,8 +193,10 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
     // The draw across the release does not throw; it leaves the field out rather than drawing a released one.
     expect(() => m.shipslogView(view, t, cx)).not.toThrow();
     expect(drawn).toEqual([]);
-    // Just after the draw (a timer, never during render) the field and the scroll handle are made again.
-    runTimers();
+    // The view's reload tick (outside render) makes the field and the scroll handle again; a second call has
+    // nothing to do.
+    expect(m.shipslogRepair(view)).toBe(true);
+    expect(m.shipslogRepair(view)).toBe(false);
     const fresh = m.shipslogHandles(view).input;
     expect(fresh).not.toBe(old);
     expect(fresh.released).toBe(false);
@@ -212,10 +214,20 @@ describe("fleet-view: the Ship's Log draws again after its field is released (bu
     lib.chooseFleet("local");
     st.sdKey = "local:FleetCommand";
     expect(() => m.shipslogView(view, t, cx)).not.toThrow();
-    runTimers();
+    m.shipslogRepair(view);
     lib.chooseFleet("all");
     st.sdKey = null;
     expect(() => m.shipslogView(view, t, cx)).not.toThrow();
+  });
+
+  it("the view's reload tick repairs the Ship's Log field, outside render", () => {
+    const ws = src("workspace.js");
+    const reload = ws.slice(
+      ws.indexOf("  reload(cx) {"),
+      ws.indexOf("  reload(cx) {") + 600,
+    );
+    expect(reload).toContain("shipslogRepair(this)");
+    expect(ws).toContain("shipslogInput(this)");
   });
 
   it("liveHandle: a released handle reads as gone, a live one is returned", () => {
