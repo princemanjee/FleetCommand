@@ -2305,6 +2305,22 @@ export function sentLineState(e, now = Date.now(), busy = true) {
 export const localChat = (key) => [...arr(LOCAL_CHAT[key])];
 // The First Mate's agent name: the watcher hands it a team message when the roster has no lead (src/supervisor.ts teamAnswerer).
 export const FIRST_MATE = "first-mate";
+// ------------------------------------------------------------ native handles kept across renders
+// Bug B31 (task P2.SS1.SH1.T54): an InputState or ScrollHandle belongs to the view that was running when it was
+// made, and is released when that view closes (a layout swap, a reload, the other layout's copy of the screen).
+// Using it afterwards throws ("this input state has been released and can no longer be rendered"), which took
+// the whole page down. A handle kept in module state can outlive its view, so check it before drawing or reusing
+// it: a released handle throws on its first read. Returns the handle, or null when it is gone.
+export function liveHandle(h) {
+  if (!h) return null;
+  try {
+    if (typeof h.value === "function") h.value();
+    else if (typeof h.offset === "function") h.offset();
+    return h;
+  } catch {
+    return null;
+  }
+}
 // ------------------------------------------------------------ background work (leak guards)
 const JOBS = (globalThis.__fvJobs ??= {});
 export function claimJob(key) {
