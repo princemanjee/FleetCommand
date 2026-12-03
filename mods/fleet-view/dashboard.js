@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, isWatcher, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
@@ -193,14 +193,13 @@ function startReply(cx, it) {
 }
 
 // Row: { key, dot, name, p, live, ts, text, act: [label, fn(cx)], act2?, approve?, open?, item?, prio? }
-function rows() {
-  const P = S.projects;
+export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [], done = [];
   const RANK = { approval: 0, ask: 1, wait: 2, blocked: 3, review: 4, msg: 5 };
   const asked = new Set();
-  for (const it of S.mail) {
-    if (S.gone.has(it.id)) continue;
+  for (const it of mail) {
+    if (gone.has(it.id)) continue;
     const p = bySlug.get(it.slug) ?? it.proj;
     const live = liveAgent(p, it.from);
     if (it.kind === "task") {
@@ -217,7 +216,8 @@ function rows() {
       open: (cx) => startReply(cx, it) });
   }
   for (const p of P) {
-    for (const a of p.agents) {
+    for (const a of p.agents ?? []) {
+      if (isWatcher(a)) continue;
       const live = liveAgent(p, a.name);
       if (!live) continue;
       const task = p.loose ? null : currentTask(p, a.name);
@@ -666,7 +666,7 @@ function straysPanel(t) {
 export function dashboardView(ws, t, cx) {
   if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
   if (!demo()) ensureWaste(cx); // the failure log's total, read again every 30 s (waste.js)
-  const G = rows();
+  const G = dashboardRows();
   const ready = G.ready.length;
   const needsN = G.needs.filter((r) => !r.waiting).length;
   const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;

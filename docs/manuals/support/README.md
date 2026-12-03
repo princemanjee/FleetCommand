@@ -134,6 +134,7 @@ These were real, and are fixed in current builds. If you see one again, you are 
 | What was seen | Cause | Fixed |
 | --- | --- | --- |
 | Mac chat said `No messages yet`; a repo showed 0 tasks | macOS kept `~/Documents` from the window | 2026-11-28 |
+| Tasks page said `fleetctl task list failed: no plan in this repository yet` for a spacedock with no plan | A spacedock with no plan was read as a failure; it now says `No plan yet` with **Start a plan** | 2026-12-02 |
 | Mac Tasks page said `not inside a git repository` for every repo | Same; the error now names the Privacy setting | 2026-11-27 |
 | The Ship's Log said `fleetctl shipslog did not answer` | Another fleet's output was cut at 128 KiB in a pipe, so its JSON broke | 2026-11-27 |
 | The PC showed Offline and `Unknown OS` on the Mac's Machines page | The check ran `sh -c`, and Windows has no `sh` | 2026-11-27 |
@@ -275,7 +276,7 @@ Four different things can wait for a yes or no. Find yours below.
 2. Click the agent in the Tasks page to open its terminal, and answer the prompt there.
 3. If it keeps asking for the same thing, change that program's own settings so an unattended agent may do it.
 
-**What dispatch answers for you:** while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's `Is this a project you created or one you trust`) and Claude Code's `Allow external CLAUDE.md file imports`. Some classes are started with flags that let them run tools unasked: Antigravity with `--dangerously-skip-permissions`, Gemini CLI with `--approval-mode yolo --skip-trust`, OpenCode with `run --standalone --auto`.
+**What dispatch answers for you:** while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's `Is this a project you created or one you trust`) and Claude Code's `Allow external CLAUDE.md file imports`. Some classes are started with flags that let them run tools unasked: Antigravity with `--dangerously-skip-permissions`, Gemini CLI with `--approval-mode yolo --skip-trust`, OpenCode with `run --auto` (plus `--standalone` on OpenCode 2.x).
 
 ### Dispatch failed: still blocked
 
@@ -449,7 +450,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | The message names | Meaning | What to do |
 | --- | --- | --- |
 | A `biome.json`, `biome.jsonc`, `tsconfig.json`, `package.json` (scripts), `pyproject.toml` or `setup.cfg` (tool sections), `Makefile`, `justfile`, `.pre-commit-config.yaml` or an ecosystem lint or test config (`ruff.toml`, `.golangci.yml`, `clippy.toml`, ...) | The branch changes a checking-rules file its Task does not name | Send the work back (`fleetctl task reject <task> "<why>"`) so the agent undoes that change. If the change is wanted, name the file in the Task's description first. |
-| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. |
+| A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed, hit a `package.json` script cycle, or timed out (exit 124) on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
 The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.

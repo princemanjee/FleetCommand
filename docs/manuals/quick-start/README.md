@@ -61,7 +61,27 @@ flowchart LR
 
 ## Step 1: Set up the machine
 
-One script per system installs everything else: Git, the GitHub command line (`gh`), Node, Bun, Claude Code and FleetCommand itself. It skips anything already there, so it is safe to run again. The scripts are in the FleetCommand repository under `scripts/`. On a Mac the script installs Herdr and the other agent programs (Codex, OpenCode, Antigravity) too.
+One line installs everything: Herdr's app and core, Git and Bun when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It skips anything already there, so it is safe to run again. Open the terminal as the user who will run the agents and run the line for your system:
+
+- **Mac** (Terminal):
+
+  ```sh
+  curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+  ```
+
+- **PC** (PowerShell):
+
+  ```powershell
+  irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex
+  ```
+
+- **PC whose security software blocks `irm | iex`** (Command Prompt):
+
+  ```cmd
+  curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
+  ```
+
+The installer never signs in for you and never stores a key; work through the sign-in checklist it prints last. The sections below are the same installers run from a copy of the repository's `scripts/` folder, with the steps they take.
 
 ### On a Mac
 
