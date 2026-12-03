@@ -2,7 +2,9 @@
 // publish runs where Docker answers (this machine, else a paired Sector from .verify-sectors.json, the Mac
 // first) and its outcome goes back on the decision. Stand-in programs only: nothing is built or pushed.
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -11,13 +13,26 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PUSH_FAILED } from "../scripts/pages-publish.ts";
 import {
   failureLine,
+  PUSH_FAILED_MARK,
   type PublishPlace,
   publishPlaces,
   publishWhereDockerAnswers,
+  pushStagedHere,
   type Run,
+  sshGitUrl,
 } from "../src/docs-publish-run.ts";
+
+/** Runs a program for real without echoing its output. */
+const quiet: Run = async (cmd, args, opts) => {
+  const r = spawnSync(cmd, args, { cwd: opts?.cwd, encoding: "utf8" });
+  return {
+    code: r.status ?? 127,
+    output: `${r.stdout ?? ""}${r.stderr ?? ""}`,
+  };
+};
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-docs-run-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -56,6 +71,7 @@ describe("publishing where Docker answers", () => {
       at: "2026-12-03T00:20:00.000Z",
       commit: SHA,
       where: "Sector macos (mac)",
+      pushed: "Sector macos (mac)",
     });
   });
 
@@ -126,9 +142,14 @@ describe("where the publish may run", () => {
     const remote = calls.slice(1).map((c) => c.join(" "));
     expect(remote[0]).toContain("exec --on mac");
     expect(remote[0]).toContain("docker info");
-    expect(remote[1]).toContain("exec --on mac");
-    expect(remote[1]).toContain(`bun run pages:publish -- --commit ${SHA}`);
-    expect(remote[1]).toContain("git fetch --quiet origin");
+    // The commit is sent to the Mac's copy over ssh first: the Mac cannot fetch it from GitHub.
+    expect(remote[1]).toBe(
+      `git push --quiet mac:FleetCommand ${SHA}:refs/fleet/pages-publish cwd=${root}`,
+    );
+    expect(remote[2]).toContain("exec --on mac");
+    expect(remote[2]).toContain(`bun run pages:publish -- --commit ${SHA}`);
+    expect(remote[2]).toContain("git fetch --quiet origin || echo");
+    expect(places[1]?.staged).toBe("mac:FleetCommand/.fleet/pages/publish");
   });
 
   test("with Docker here, the build runs in this repository with the named commit", async () => {
@@ -155,5 +176,113 @@ describe("where the publish may run", () => {
       SHA,
       `cwd=${root}`,
     ]);
+  });
+});
+
+// The supervisor's gap (P2.SS1.SH1.T42): the Mac builds but has no GitHub push credentials; the PC, which
+// took the answer, has them. The staged gh-pages commit comes back to the PC and is pushed from there.
+// Real git with stand-in machines: a bare repository is GitHub, folders are the PC and the Mac.
+describe("a build machine that cannot push", () => {
+  const sh = (cwd: string, ...a: string[]) => {
+    const r = spawnSync("git", a, { cwd, encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const id = ["-c", "user.email=t@example.invalid", "-c", "user.name=t"];
+
+  function machines() {
+    const dir = join(base, `m${Math.random().toString(36).slice(2)}`);
+    const github = join(dir, "github.git");
+    const pc = join(dir, "pc");
+    const staged = join(dir, "mac", ".fleet", "pages", "publish");
+    mkdirSync(staged, { recursive: true });
+    sh(dir, "init", "-q", "--bare", github);
+    // GitHub already serves an older site on gh-pages.
+    const seed = join(dir, "seed");
+    mkdirSync(seed);
+    sh(seed, "init", "-q", "-b", "gh-pages");
+    writeFileSync(join(seed, "index.html"), "old site\n");
+    sh(seed, "add", ".");
+    sh(seed, ...id, "commit", "-q", "-m", "old publish");
+    sh(seed, "push", "-q", github, "gh-pages");
+    const oldTip = sh(seed, "rev-parse", "HEAD");
+    sh(dir, "clone", "-q", github, pc);
+    // The Mac could not read GitHub, so it staged its build on a new gh-pages branch.
+    sh(staged, "init", "-q", "-b", "gh-pages");
+    writeFileSync(join(staged, "index.html"), "new site\n");
+    sh(staged, "add", ".");
+    sh(
+      staged,
+      ...id,
+      "commit",
+      "-q",
+      "-m",
+      `Publish commit@${SHA.slice(0, 7)}`,
+    );
+    return { github, pc, staged, oldTip };
+  }
+  const mac = (staged: string): PublishPlace => ({
+    where: "Sector macos (mac)",
+    staged,
+    docker: async () => ({ ok: true, why: "29.0" }),
+    publish: async () => ({
+      code: 3,
+      output: `[pages] git push failed: could not read Username\n${PUSH_FAILED_MARK} the built gh-pages commit stays staged\n`,
+    }),
+  });
+
+  test("pages:publish and the runner agree on the push-failed line", () => {
+    expect(PUSH_FAILED_MARK).toBe(PUSH_FAILED);
+  });
+
+  test("the staged commit is brought back and pushed from the machine that took the answer, on top of GitHub's gh-pages", async () => {
+    const m = machines();
+    const r = await publishWhereDockerAnswers([mac(m.staged)], SHA, {
+      now: at,
+      here: "this machine (pc)",
+      pushHere: pushStagedHere(m.pc, quiet),
+    });
+    expect(r.ok).toBe(true);
+    expect(r.status).toMatchObject({
+      state: "published",
+      where: "Sector macos (mac)",
+      pushed: "this machine (pc)",
+    });
+    expect(r.status.line).toBe(
+      "Published 6b935d1 to gh-pages: built on Sector macos (mac), pushed from this machine (pc) (Sector macos (mac) cannot push).",
+    );
+    // GitHub's gh-pages moved forward by one commit holding the Mac's build.
+    const tip = sh(m.github, "rev-parse", "gh-pages");
+    expect(sh(m.github, "rev-parse", `${tip}^`)).toBe(m.oldTip);
+    expect(sh(m.github, "show", `${tip}:index.html`)).toBe("new site");
+    expect(sh(m.github, "log", "-1", "--format=%s", tip)).toBe(
+      "Publish commit@6b935d1",
+    );
+    // The scratch copy on the PC is gone.
+    expect(existsSync(join(m.pc, ".fleet", "pages", "bring-back"))).toBe(false);
+  });
+
+  test("a staged commit that cannot be fetched is reported with both machines named", async () => {
+    const m = machines();
+    const r = await publishWhereDockerAnswers(
+      [mac(join(m.staged, "missing"))],
+      SHA,
+      {
+        now: at,
+        here: "this machine (pc)",
+        pushHere: pushStagedHere(m.pc, quiet),
+      },
+    );
+    expect(r.ok).toBe(false);
+    expect(r.status.line).toContain(
+      "built on Sector macos (mac), which cannot push",
+    );
+    expect(r.status.line).toContain("the push from this machine (pc) failed");
+    expect(sh(m.github, "rev-parse", "gh-pages")).toBe(m.oldTip);
+  });
+
+  test("ssh URLs for the build machine's copy", () => {
+    expect(sshGitUrl("mac", "~/FleetCommand")).toBe("mac:FleetCommand");
+    expect(sshGitUrl("me@mac", "/Users/me/FC")).toBe("me@mac:/Users/me/FC");
   });
 });
