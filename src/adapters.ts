@@ -685,7 +685,11 @@ export function probeProgram(argv: string[]): string | null {
     windowsHide: true,
     timeout: 20_000,
   });
-  const out = r.error ? null : `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  const text = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  // A program that could not be started is help that cannot be read. Usually that is r.error
+  // (ENOENT), but Bun under x86_64 emulation on an arm64 Mac reports it as exit 127 with no
+  // output instead (P2.SS1.SH1.T53), which would otherwise read as help naming no flag.
+  const out = r.error || (r.status === 127 && text.trim() === "") ? null : text;
   probed.set(key, out);
   return out;
 }
