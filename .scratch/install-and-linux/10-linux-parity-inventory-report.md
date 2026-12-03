@@ -106,6 +106,7 @@ Suite totals (T24 run): Ubuntu arm64 2507 pass / 24 fail · Debian 2505 / 26 · 
 - Also on the Mac: it was the only failure in `bun run check` (twice) in this berth on `main` `e4362dd` (2530 pass, 1 fail).
 
 **G12. Flaky under parallel load (watch item).** `a failed Scan pauses only itself` (Fedora) and `end-to-end budget hold` (Ubuntu x86_64, emulated) each failed once while all six suites ran together. Each passed on re-run: the Scan test once and the budget hold twice. File one low-priority Task to harden their timing if they fail again.
+- Scan test fixed (task P2.SS1.SH1.T53): not load, a millisecond tie. See "Suite failures left on the containers" below.
 
 ### Carried from Report 11 (Herdr app on Linux, branch `fleet/cmd/P2.SS1.SH1.T27`)
 
@@ -116,6 +117,20 @@ Suite totals (T24 run): Ubuntu arm64 2507 pass / 24 fail · Debian 2505 / 26 · 
 Not new Tasks, but to fold into existing ones:
 - The desktop libraries the Herdr app needs per distribution family go to **Issue 12** (Linux one-line installer).
 - `docs/development.md` "FleetView mod check" should name `~/.local/bin/herdr-app` for Linux, and the spec's line "Herdr publishes no Linux app install command" is out of date. Both belong to the FleetView-on-Linux work.
+
+## Suite failures left on the containers (task P2.SS1.SH1.T53)
+
+Found by the G12 and G6 workers on 3 Dec 2026 (`bun run smoke:linux`). Each was traced to its cause and fixed; none needed marking as not applicable.
+
+| Test | Where it failed | Cause | Outcome |
+| --- | --- | --- | --- |
+| `a build machine that cannot push > the staged commit is brought back and pushed ...` (`test/docs-publish-run.test.ts`) | all six | `pushStagedHere` (`src/docs-publish-run.ts`) makes the new gh-pages commit with `git commit-tree` in a scratch repository. A machine with no git identity (the containers have no `user.email`) refuses: `fatal: unable to auto-detect email address`. The same would happen on any fresh machine that takes the answer. | Product fix: the scratch repository is given the staged commit's author, so the pushed commit keeps the build machine's author and the pushing machine needs no identity. The test now checks the author. |
+| `a failed Scan pauses only itself, with the three choices` (`test/assimilation.test.ts`) | Rocky (also Fedora, Ubuntu and Debian in earlier runs; flaky) | Not load. `failedReport` (`src/assimilation.ts`) counts a failed report unless its time is before the retry's `since`. Both are millisecond times, so on a fast machine a failed report and the owner's retry in the same millisecond left the Scan paused after the retry. | Product fix: a retry's `since` is at least one millisecond after the failure it answers. New test `a retry clears the failure it answers, even one stamped at or after the retry's time` fails without the fix. |
+| `the opencode class > runs the brief with opencode run ...` (`test/adapters.test.ts`) and `opencode on a local route > the server is a provider ...` (`test/local-route.test.ts`) | Arch, Ubuntu x86_64 (emulated) | The tests name an `opencode` that does not exist, so the `run --help` probe must read as "help cannot be read" and keep `--standalone`. Under Docker's x86_64 emulation on the Mac, Bun reports a program it cannot start as exit 127 with no output, not as `ENOENT`, so `probeProgram` (`src/adapters.ts`) took that empty text as help that names no flag and dropped `--standalone`. | Product fix: exit 127 with no output is also help that cannot be read. New test in `test/b23-opencode-start.test.ts`. |
+| `the Mac installer's dry run` (all four tests, `test/installers.test.ts`) | Arch, Ubuntu x86_64 (emulated) | The emulator (Rosetta) writes `~/.cache/rosetta` into whatever home a program starts with, so the test's "the home is unchanged" check saw a change the installer did not make. | Test fix: the home comparison leaves out `.cache/rosetta` only; anything else the installer wrote under `.cache` still fails it. Not marked not-applicable: the dry run is plain `sh` and its behaviour is the same on Linux. |
+| `spacedocks screen > viewed from macOS: ...` (`test/spacedocks-screen.test.ts`) | Arch, Ubuntu x86_64 (emulated) | The test spawns the real `fleetctl` about 100 times. The file gave each test 60 s, less than the suite's 120 s; under emulation it took 80 s alone. | Test fix: 240 s per test in that file. |
+
+Proof: `bun run smoke:linux` on commit RESULT_SHA, all six containers at once: RESULT_LINES
 
 ## Not tested here
 
