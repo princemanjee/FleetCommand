@@ -141,6 +141,35 @@ export function summarize(results: GroupResult[]): {
   return { pass, fail, skip, line, problems, notes, ok: problems.length === 0 };
 }
 
+/** The untracked files under `cwd` (`git status --porcelain --untracked-files=all`), or null outside git. */
+export function untrackedFiles(cwd = "."): string[] | null {
+  const r = Bun.spawnSync(
+    ["git", "status", "--porcelain", "--untracked-files=all", "-z"],
+    { cwd, stdout: "pipe", stderr: "ignore" },
+  );
+  if (r.exitCode !== 0) return null;
+  return new TextDecoder()
+    .decode(r.stdout)
+    .split("\0")
+    .filter((l) => l.startsWith("?? "))
+    .map((l) => l.slice(3));
+}
+
+/**
+ * The files a test run left in the repository (task P2.SS1.SH1.T42): a test once wrote its temporary fleet
+ * home into the Mac checkout as a file named "\\private\\var\\folders\\...\\init-test", and that stray file
+ * later stopped `bun run pages:publish`. Each new untracked file is a problem naming it.
+ */
+export function strayProblems(before: string[], after: string[]): string[] {
+  const had = new Set(before);
+  return after
+    .filter((f) => !had.has(f))
+    .map(
+      (f) =>
+        `the test run left ${JSON.stringify(f)} in the repository; a test wrote outside its temporary folder`,
+    );
+}
+
 async function runGroup(files: string[]): Promise<GroupResult> {
   const proc = Bun.spawn(
     [process.execPath, "test", "--timeout", TIMEOUT_MS, ...files],
@@ -178,6 +207,7 @@ if (import.meta.main) {
     process.exit(1);
   }
   const groups = splitGroups(files, GROUP_COUNT);
+  const untrackedBefore = untrackedFiles();
   const results: GroupResult[] = [];
   for (const [i, g] of groups.entries()) {
     console.log(
@@ -193,8 +223,13 @@ Bun crashed (exit code ${code}) running ${f.length} files; running them again as
     );
   }
   const s = summarize(results);
+  const untrackedAfter = untrackedFiles();
+  const strays =
+    untrackedBefore === null || untrackedAfter === null
+      ? []
+      : strayProblems(untrackedBefore, untrackedAfter);
   console.log(`\n${s.line}`);
   for (const n of s.notes) console.log(`NOTE: ${n}`);
-  for (const p of s.problems) console.error(`FAILED: ${p}`);
-  process.exit(s.ok ? 0 : 1);
+  for (const p of [...s.problems, ...strays]) console.error(`FAILED: ${p}`);
+  process.exit(s.ok && strays.length === 0 ? 0 : 1);
 }

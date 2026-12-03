@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -153,6 +154,20 @@ describe("fleet settings", () => {
 
     const readBack = readFleetSettings(home);
     expect(readBack).toEqual(settings);
+  });
+
+  // Task P2.SS1.SH1.T42: before commit 0c13ebd this test, run on the Mac, turned its temporary fleet home
+  // into a Windows-style path ("\\private\\var\\folders\\...\\fleetctl-fleethome-*\\init-test") and wrote
+  // it as one file name into the repository root, where it later stopped bun run pages:publish.
+  test("a fleet home for another platform's defaults is written at the path given, never into the current folder", () => {
+    const home = join(base, "other-platform-test");
+    const platform = process.platform === "win32" ? "darwin" : "win32";
+    const before = readdirSync(process.cwd());
+    const { homeDir } = ensureFleetHome({ fleetHome: home, platform });
+    expect(homeDir).toBe(home);
+    expect(existsSync(join(home, "settings.json"))).toBe(true);
+    const added = readdirSync(process.cwd()).filter((e) => !before.includes(e));
+    expect(added).toEqual([]);
   });
 
   test("writeFleetSettings updates settings and fleet.name", () => {
