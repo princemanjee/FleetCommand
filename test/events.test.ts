@@ -11,14 +11,13 @@ import { spawnSync } from "node:child_process";
 import net from "node:net";
 import { join } from "node:path";
 import { runEventsCommand } from "../src/events-cli.ts";
-import { HcError } from "../src/herdr/client.ts";
+import { createHcClient, HcError } from "../src/herdr/client.ts";
 import { type HcEventItem, subscribeEvents } from "../src/herdr/events.ts";
 import { createTerminalOps } from "../src/herdr/terminal.ts";
-import { createHcClient } from "../src/herdr/client.ts";
 import {
   type HcStreamSession,
-  openSocketSession,
   type NotificationHandler,
+  openSocketSession,
 } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
