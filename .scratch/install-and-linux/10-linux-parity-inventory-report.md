@@ -79,7 +79,7 @@ Suite totals (T24 run): Ubuntu arm64 2507 pass / 24 fail · Debian 2505 / 26 · 
 
 **G6. No Berth sandbox on Linux.** All distributions. Found by reading the code, not by a failing test.
 - Cause: `src/berth-sandbox.ts:59`: `sandboxUnavailable()` returns `linux has no Berth sandbox`. Commanders on a Linux Sector run unconfined.
-- Fix direction: a Linux sandbox (for example bubblewrap or Landlock). It needs a design decision. Design: `10-g6-linux-berth-sandbox-report.md` (Landlock through a launcher built into fleetctl).
+- Fix direction: a Linux sandbox (for example bubblewrap or Landlock). It needs a design decision. Design: `10-g6-linux-berth-sandbox-report.md` (Landlock through a launcher built into fleetctl). Built by task P2.SS1.SH1.T49 (D27): `src/berth-sandbox-linux.ts`.
 
 **G7. The owner-wait pop-up and idle check do nothing on Linux.** All distributions. Found by reading the code.
 - Cause: `src/owner-wait.ts:173` and `:238` handle only Windows (PowerShell) and the Mac (`ioreg`, `osascript`). On Linux the idle check returns `undefined` and no prompt is shown.
