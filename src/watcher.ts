@@ -13,6 +13,7 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 import { landPass } from "./land.ts";
+import { REPORT_KIND } from "./report.ts";
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -560,6 +561,15 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         onRecord: sink,
         onSpacedockRecord: (spacedockPath, record) => {
           if (record.kind === VERIFY_KIND) verifySyncPaths.add(spacedockPath);
+          // A berth's done, failed or blocked may be a catch-up worker's: look at the landing
+          // queues on this turn, not up to a minute later (bug B37).
+          const state = String(record.data?.state ?? "");
+          if (
+            record.kind === REPORT_KIND &&
+            String(record.actor ?? "").startsWith("cmd-") &&
+            (state === "done" || state === "failed" || state === "blocked")
+          )
+            lastLand = 0;
         },
       });
       if (verifySyncPaths.size > 0) {

@@ -55,11 +55,11 @@ describe("checkEnv (B35)", () => {
     const env = checkEnv(
       { PATH: SYSTEM_PATH, KEEP: "1" },
       "darwin",
-      "/Users/o",
+      "/var/tester",
     );
     const dirs = (env.PATH ?? "").split(":");
     expect(dirs.slice(0, 4)).toEqual(SYSTEM_PATH.split(":"));
-    expect(dirs).toContain("/Users/o/.bun/bin");
+    expect(dirs).toContain("/var/tester/.bun/bin");
     expect(dirs).toContain("/opt/homebrew/bin");
     expect(dirs).toContain("/usr/local/bin");
     expect(new Set(dirs).size).toBe(dirs.length);
@@ -70,7 +70,7 @@ describe("checkEnv (B35)", () => {
     const env = checkEnv(
       { PATH: "/usr/local/bin:/custom/bin" },
       "darwin",
-      "/Users/o",
+      "/var/tester",
     );
     const dirs = (env.PATH ?? "").split(":");
     expect(dirs[0]).toBe("/usr/local/bin");
