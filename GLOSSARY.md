@@ -15,7 +15,7 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | sprint orchestrator | Captain | The agent that holds one Ship: it is given only the Ship's Tasks and commands their Commanders. Every Ship has one. |
 | agent | Commander | The worker agent running in an isolated copy to complete a single task. |
 | sub agent | Fighter | A worker its Commander starts for one Target (a single work item). |
-| machine | Sector | A host computer running a fleet instance and herdr-core. |
+| machine | Sector | A host computer running a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003). |
 | repo | Spacedock | A git repository commissioned for FleetCommand. |
 | isolated copy | Berth | An isolated git worktree where an agent performs its work. |
 | epic | Planet | Level 1 of the build plan. |

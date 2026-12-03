@@ -82,6 +82,28 @@ async function run(args: string[], cwd = repo) {
   }
 }
 
+// usage and report daily read the agents' logs under the home folder. Bun's
+// os.homedir() keeps the start-up home even when process.env.HOME changes, so
+// these run fleetctl in a child whose start-up home is the test home.
+function runInHome(args: string[]) {
+  const r = spawnSync(
+    process.execPath,
+    [join(import.meta.dir, "..", "src", "cli.ts"), ...args],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        // bun test runs in UTC; the child keeps the same day as the test.
+        TZ: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      },
+    },
+  );
+  return { code: r.status, out: r.stdout, err: r.stderr };
+}
+
 beforeAll(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), "fc-reports-")));
   home = join(dir, "home");
@@ -148,9 +170,7 @@ describe("session log reader", () => {
 
 describe("commands", () => {
   test("usage --json prices tokens per day", async () => {
-    process.env.HOME = home;
-    process.env.USERPROFILE = home;
-    const r = await run(["usage", "--json"]);
+    const r = runInHome(["usage", "--json"]);
     expect(r.code).toBe(0);
     const u = JSON.parse(r.out);
     expect(u.days.length).toBeGreaterThan(0);
@@ -159,7 +179,7 @@ describe("commands", () => {
   });
 
   test("report daily --json returns a populated object", async () => {
-    const r = await run(["report", "daily", "--json", "--date", day]);
+    const r = runInHome(["report", "daily", "--json", "--date", day]);
     expect(r.code).toBe(0);
     const d = JSON.parse(r.out);
     expect(d.date).toBe(day);

@@ -776,6 +776,7 @@ export async function runGate5(o: {
       "one alert for a blocked Commander, raised within 5 seconds and not raised again",
       async () => {
         const ran: AlertCommand[] = [];
+        const skipped: string[] = [];
         let raised = 0;
         const stop = new AbortController();
         const watching = runWatcher({
@@ -794,6 +795,7 @@ export async function runGate5(o: {
             const a = handleRecord(n, r, {
               fleetHome: homeA,
               run: (c) => void ran.push(c),
+              log: (l) => void skipped.push(l),
             });
             if (a !== undefined) raised++;
           },
@@ -819,7 +821,11 @@ export async function runGate5(o: {
           await watching;
         }
         check(raised === 1, `${raised} alerts were raised, expected one`);
-        check(ran.length > 0, "the alert ran no notification command");
+        // On Linux without notify-send the alert is one plain skip line instead.
+        check(
+          ran.length > 0 || skipped.length === 1,
+          "the alert ran no notification command and logged no skip line",
+        );
         const state = JSON.parse(
           readFileSync(p(homeA, "watcher", "alerts.json"), "utf8"),
         ) as { open: Record<string, string> };

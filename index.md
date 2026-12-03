@@ -224,7 +224,7 @@ Agents never accept their own work. Only you, or the First Mate on your behalf, 
 | Command the other machine | `fleetctl --fleet <machine> <command>` | Topology, Machines |
 | Recover after a restart | `fleetctl recover`, `fleetctl doctor --fix` | |
 
-Install Herdr from [herdr.dev](https://herdr.dev), then run one script: `zsh new-machine.sh --download` on a Mac, or `new-machine.ps1 -Download` in PowerShell run as administrator on Windows, which installs the newest release without Bun (`--clone` / `-Clone` builds from a clone instead). The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
+Install in one line. On a Mac, in Terminal: `curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh`. On a PC, in PowerShell: `irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex` (or, where security software blocks that, `curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd` in Command Prompt). Each installs Herdr, `fleetctl`, FleetView and the agent programs, and ends with a checklist of what to sign in to. The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
 
 </section>
 
