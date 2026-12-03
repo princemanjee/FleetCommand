@@ -81,7 +81,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
           ],
         },
       ],
-      linux: "install a JDK (21 or later) with your distribution's packages",
+      linux: "install JDK 21 or later with your distribution's packages",
     },
   },
   {
