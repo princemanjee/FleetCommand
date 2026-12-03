@@ -268,10 +268,13 @@ async function addMembersThrough(
   await Promise.all(
     [...relays].map(async ([relay, names]) => {
       const gone = (reason: string) => {
-        for (const name of names) unreachable.push({ name, reason, via: relay });
+        for (const name of names)
+          unreachable.push({ name, reason, via: relay });
       };
       if (!fleets.some((f) => !f.local && f.name === relay))
-        return gone(`reached through ${relay}, which is not reachable from here`);
+        return gone(
+          `reached through ${relay}, which is not reachable from here`,
+        );
       try {
         const program = await fleetctlOn(client, relay, o.program);
         const r = await execOnSector(
@@ -329,7 +332,9 @@ export async function relayOf(
   const members = await membersHere(client, machines, fleetHome).catch(
     () => null,
   );
-  const row = members?.rows.find((r) => r.name === fleet && r.how === "through");
+  const row = members?.rows.find(
+    (r) => r.name === fleet && r.how === "through",
+  );
   const relay = row?.through;
   return relay !== undefined && machines.some((m) => m.name === relay)
     ? relay

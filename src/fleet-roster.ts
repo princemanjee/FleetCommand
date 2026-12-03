@@ -155,7 +155,8 @@ export function targetHost(target: string): string {
   let t = target.trim().replace(/^ssh:\/\//i, "");
   const at = t.lastIndexOf("@");
   if (at >= 0) t = t.slice(at + 1);
-  if (t.startsWith("[")) return t.slice(1, t.indexOf("]") < 0 ? undefined : t.indexOf("]"));
+  if (t.startsWith("["))
+    return t.slice(1, t.indexOf("]") < 0 ? undefined : t.indexOf("]"));
   const colons = t.split(":").length - 1;
   if (colons === 1) t = t.slice(0, t.indexOf(":"));
   return t.toLowerCase();
@@ -295,7 +296,12 @@ export function planActions(
     }
     if (local !== undefined) {
       if (local.name !== m.name && !names.has(m.name)) {
-        actions.push({ kind: "rename", id: m.id, from: local.name, to: m.name });
+        actions.push({
+          kind: "rename",
+          id: m.id,
+          from: local.name,
+          to: m.name,
+        });
         names.delete(local.name);
         names.add(m.name);
       }
@@ -490,7 +496,11 @@ export async function applyRoster(
         done.push(`removed ${a.name}`);
       }
     } catch (e) {
-      if (a.kind === "add" && e instanceof HcRpcError && e.kind === "already_added")
+      if (
+        a.kind === "add" &&
+        e instanceof HcRpcError &&
+        e.kind === "already_added"
+      )
         continue;
       const what =
         a.kind === "add"
@@ -558,7 +568,12 @@ export async function syncFleet(
         send(m.name, applied.roster).catch((e) => ({ reason: message(e) })),
       ),
     );
-    unreached = [];
+    unreached = applied.machines
+      .filter(
+        (m) =>
+          m.state !== "connected" && m.temporary !== true && !removed.has(m.id),
+      )
+      .map((m) => ({ name: m.name, reason: `it is ${m.state}` }));
     incoming = emptyRoster();
     targets.forEach((m, i) => {
       const a = answers[i] as Awaited<ReturnType<RosterSender>>;
