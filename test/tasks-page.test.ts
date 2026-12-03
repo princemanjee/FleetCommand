@@ -150,6 +150,86 @@ describe("a plain error instead of an empty list (ticket 18)", () => {
   });
 });
 
+describe("a spacedock with no plan yet is not a failure (B16, P2.SS1.SH1.T10)", () => {
+  let model: Mod;
+  beforeAll(async () => {
+    model = await load("tasksmodel.js");
+  });
+  const NO_PLAN =
+    "fleetctl task list: no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>\n";
+  const page = (taskList: ExecResult) => async (args: string[]) => {
+    if (args[0] === "spacedock")
+      return {
+        code: 0,
+        stdout: JSON.stringify([
+          { name: "firstmate", path: "/r/firstmate" },
+          { name: "broken", path: "/r/broken" },
+        ]),
+        stderr: "",
+      };
+    if (args[0] === "task")
+      return args.includes("/r/firstmate")
+        ? taskList
+        : {
+            code: 1,
+            stdout: "",
+            stderr: "fleetctl task list: plan.json is not valid JSON\n",
+          };
+    return { code: 0, stdout: "[]", stderr: "" };
+  };
+
+  it("says 'No plan yet' for a repo whose plan was never started, and 'failed' only for a real failure", async () => {
+    const p1 = await model.loadPage(
+      page({ code: 1, stdout: "", stderr: NO_PLAN }),
+    );
+    expect(p1.error).toBeNull();
+    const [none, broken] = p1.repos;
+    expect(none).toEqual({
+      name: "firstmate",
+      path: "/r/firstmate",
+      noPlan: true,
+      tasks: [],
+    });
+    expect(broken.noPlan).toBeUndefined();
+    expect(broken.error).toBe(
+      "fleetctl task list failed: plan.json is not valid JSON",
+    );
+    // The same answer as fleetctl's JSON error line.
+    const json = await model.loadPage(
+      page({
+        code: 1,
+        stdout: "",
+        stderr:
+          '{"error":{"kind":"plan","message":"no plan in this repository yet; run fleetctl plan init or fleetctl plan import <file>"}}',
+      }),
+    );
+    expect(json.repos[0].noPlan).toBe(true);
+    expect(json.repos[0].error).toBeUndefined();
+  });
+
+  it("starts a plan with fleetctl plan init in that repo, and names the cause when it cannot", async () => {
+    const calls: string[][] = [];
+    const ok = await model.startPlan(async (args: string[]) => {
+      calls.push(args);
+      return { code: 0, stdout: "", stderr: "" };
+    }, "/r/firstmate");
+    expect(ok).toEqual({ ok: true });
+    expect(calls).toEqual([["plan", "init", "--root", "/r/firstmate"]]);
+    const bad = await model.startPlan(
+      async () => ({
+        code: 1,
+        stdout: "",
+        stderr: "fleetctl plan init: the repository is read-only\n",
+      }),
+      "/r/firstmate",
+    );
+    expect(bad).toEqual({
+      ok: false,
+      message: "fleetctl plan init failed: the repository is read-only",
+    });
+  });
+});
+
 describe("running agents with their task and state (ticket 19)", () => {
   let model: Mod;
   beforeAll(async () => {
@@ -576,6 +656,45 @@ describe("the page against the stand-in Herdr and the real fleetctl", () => {
         args: { stack: "mp-center", child: "mp-terms" },
       },
     ]);
+  });
+
+  it("shows a registered repo with no plan as 'No plan yet', and Start a plan runs fleetctl plan init there (B16)", async () => {
+    const bare = joinPath(p, base, "bare");
+    mkdirSync(bare, { recursive: true });
+    const r = spawnSync("git", ["-C", bare, "init", "-q"], {
+      encoding: "utf8",
+    });
+    if (r.status !== 0) throw new Error(`git init: ${r.stderr}`);
+    commission(bare, { fleetHome: home });
+    await view.refreshTasksPage();
+    const page = view.tasksPage();
+    expect(page.error).toBeNull();
+    const none = page.repos.find((x: Mod) => x.path === bare);
+    expect(none?.noPlan).toBe(true);
+    expect(none?.error).toBeUndefined();
+    expect(
+      page.repos.some((x: Mod) => /failed/.test(String(x.error ?? ""))),
+    ).toBe(false);
+    expect(page.tasks.length).toBe(4);
+    expect(() => view.tasksView({}, theme, cx)).not.toThrow();
+    // Start a plan: the write is intercepted here; only the plan init call is recorded, nothing is written.
+    const writes: string[][] = [];
+    setExecHandler(async (_cmd: string, args: string[] = []) => {
+      if (args[0] === "plan") {
+        writes.push(args);
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return fleetctl(args);
+    });
+    try {
+      const started = await view.startRepoPlan(bare);
+      expect(started).toEqual({ ok: true });
+      expect(writes.length).toBe(1);
+      expect(writes[0]?.slice(0, 2)).toEqual(["plan", "init"]);
+      expect(writes[0]).toContain(bare);
+    } finally {
+      setExecHandler(answer);
+    }
   });
 });
 

@@ -412,7 +412,13 @@ export async function runWatchCommand(
     fleetHome,
     signal: o.signal,
     ...(process.env.FLEETCTL_NO_ALERTS === undefined
-      ? { alerts: (n, r) => void handleRecord(n, r, { fleetHome }) }
+      ? {
+          alerts: (n, r) =>
+            void handleRecord(n, r, {
+              fleetHome,
+              log: (l) => o.err(`watch: alerts: ${l}`),
+            }),
+        }
       : {}),
     log: (l) => o.err(`watch: ${l}`),
   });

@@ -112,7 +112,7 @@ Set `FLEET_HOME` to use another fleet home. Tests do this so they never touch th
 
 ### Is anything built or tested on GitHub?
 
-No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
+No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with `bun run pages:publish`, which uploads the built files. FleetCommand never runs it on its own: when merged work changes the manuals, it keeps one open decision, "The manuals changed: publish the docs update?", and publishes once when you choose to. `bun run check` checks one machine; `bun run verify:sectors` checks both of yours (see [How do I check both machines pass the tests?](#how-do-i-check-both-machines-pass-the-tests)).
 
 ### What is the Dollars wasted tile?
 
@@ -246,7 +246,7 @@ An agent asks in one of three ways. Each one shows up for you:
 | `fleetctl ask <prompt>` | **Mailbox**, the chat, `fleetctl bearings` | **Approve** / **Reject**, or `fleetctl approve <id>` / `fleetctl reject <id>` |
 | A hold (`fleetctl hold <task> ...`) | **Decisions** page, `fleetctl hold list` | **Decide**, or `fleetctl hold answer <hold-id> --option <n>` |
 
-The watcher also raises a system alert for blocked work. `FLEETCTL_NO_ALERTS=1` turns that off.
+The watcher also raises a system alert for blocked work (on Linux through `notify-send`; without it the watcher logs a skip line instead). `FLEETCTL_NO_ALERTS=1` turns that off.
 
 ### Why do some messages have no Approve button?
 
@@ -314,7 +314,7 @@ Its `fleetctl` is on a different release. A fleet never commands a fleet on anot
 bun run verify:sectors
 ```
 
-It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. A fleet with a Linux Sector lists its Sectors in the fleet setting `paired_sectors` and gets one line for each (see `docs/adr/0003-sectors-past-two-machines.md`). Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
 
 ### How do I wait until something changes on either machine?
 
@@ -406,7 +406,7 @@ The previous `fleetctl.exe`. Windows lets you rename a running program but not o
 
 ### How do I let the Mac reach my PC?
 
-Run `scripts/new-machine.ps1` as administrator. It installs and starts the OpenSSH server (`sshd`) and prints the `hc machine add` line to run on the Mac. If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own folder. Put the Mac's public key there.
+Run `scripts/install.ps1` (or `scripts/new-machine.ps1`, which forwards to it) as administrator. It installs and starts the OpenSSH server (`sshd`). If you sign in to the PC as an administrator, Windows reads SSH keys from `C:\ProgramData\ssh\administrators_authorized_keys`, not from your own folder. Put the Mac's public key there.
 
 ### ssh to the Mac fails with exit code 255. What now?
 
@@ -421,6 +421,8 @@ The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac'
 ### Why does the install say Ghidra or JADX is not installed?
 
 winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (`fleetctl doctor --rea` lists them). The rest of the install completes either way.
+
+On Linux, `fleetctl install ui` runs no package manager for these tools. It prints `REA program <name>: skipped on Linux` with where to get each one. Install them with your distribution's packages (Frida with `pipx install frida-tools`) if you need REA.
 
 ### Why does Codex on Windows run without its sandbox?
 

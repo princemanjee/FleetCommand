@@ -60,7 +60,9 @@ import {
 import { FLEET_HOME_ENV, getFleetHome, repoName } from "./fleet-home.ts";
 import {
   type LocalRoute,
+  localModelProvider,
   localRunEvent,
+  opencodeLocalModel,
   prepareLocalRoute,
   type TunnelDeps,
 } from "./local-route.ts";
@@ -177,6 +179,8 @@ export interface DispatchDeps {
   };
   /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
   routing?: RoutingResolver;
+  /** Reads the harness's help to learn which flags its version takes (bug B23); default: probeProgram. */
+  probe?: (argv: string[]) => string | null;
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
@@ -420,6 +424,23 @@ export async function dispatchTask(
       throw new DispatchError("local_route", problem(e));
     }
   }
+  // OpenCode on a local model of the owner's own settings (`omniroute/<model>`, bug B23): the
+  // local agent's limits and the provider's key from the secret store, checked before the berth.
+  let localModel: Awaited<ReturnType<typeof opencodeLocalModel>> | undefined;
+  if (
+    local === undefined &&
+    input.shipClass.name === "opencode" &&
+    localModelProvider(model) !== null
+  ) {
+    try {
+      localModel = await opencodeLocalModel(model as string, {
+        home: deps.home,
+        ...deps.local?.secrets,
+      });
+    } catch (e) {
+      throw new DispatchError("local_model", problem(e));
+    }
+  }
   const closeTunnel = async (): Promise<string | undefined> => {
     if (local?.tunnel == null) return undefined;
     try {
@@ -552,12 +573,24 @@ export async function dispatchTask(
           ? {}
           : { model: routed?.model ?? model }),
         message,
-        ...(routed === undefined && reaArgs.length === 0
+        ...(routed === undefined &&
+        localModel === undefined &&
+        reaArgs.length === 0
           ? {}
-          : { extraArgs: [...(routed?.extraArgs ?? []), ...reaArgs] }),
+          : {
+              extraArgs: [
+                ...(routed?.extraArgs ?? []),
+                ...(localModel?.extraArgs ?? []),
+                ...reaArgs,
+              ],
+            }),
         // The Commander's own fleetctl reports into this fleet home, whatever copy of fleetctl
         // its PATH finds (task P8.SS1.SH1.T43: an older one would pick the old place on C:).
-        env: { [FLEET_HOME_ENV]: getFleetHome(), ...routed?.env },
+        env: {
+          [FLEET_HOME_ENV]: getFleetHome(),
+          ...routed?.env,
+          ...localModel?.env,
+        },
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
         ...(local?.options.env === undefined
@@ -590,6 +623,8 @@ export async function dispatchTask(
       {
         sleep: deps.sleep,
         now: deps.now,
+        ...(deps.local?.which === undefined ? {} : { which: deps.local.which }),
+        ...(deps.probe === undefined ? {} : { probe: deps.probe }),
         ...(sandbox === undefined ? {} : { platform: sandboxPlatform }),
         ...(deps.sandbox?.launch === undefined
           ? {}

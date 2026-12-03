@@ -1,12 +1,15 @@
 // `bun run pages:publish` (P8.SS1.SH1.T78): the parts that need neither Docker nor GitHub. The
 // build and the staged gh-pages commit are tried for real with `bun run pages:publish -- --dry-run`.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+  addInstallers,
   BRANCH,
   dockerArgs,
+  INSTALLERS,
   listFiles,
+  missingInstallers,
   pagesDirs,
   parseArgs,
 } from "../scripts/pages-publish.ts";
@@ -69,6 +72,66 @@ describe("pages:publish", () => {
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("puts the three one-line installers at the site root, as the short URLs name them", () => {
+    // The short URLs: cv.princerehman.com/FleetCommand/install.sh, install.ps1 and install.cmd.
+    expect([...INSTALLERS]).toEqual([
+      "install.sh",
+      "install.ps1",
+      "install.cmd",
+    ]);
+    for (const name of INSTALLERS)
+      expect(readFileSync(join(repo, "scripts", name), "utf8")).toContain(
+        `https://cv.princerehman.com/FleetCommand/${name === "install.sh" ? "install.sh" : "install.ps1"}`,
+      );
+    const site = scratchDir("pages-installers-");
+    try {
+      writeFileSync(join(site, "index.html"), "x");
+      expect(missingInstallers(site)).toEqual([...INSTALLERS]);
+      addInstallers(repo, site);
+      expect(missingInstallers(site)).toEqual([]);
+      expect(listFiles(site)).toEqual([
+        "index.html",
+        "install.cmd",
+        "install.ps1",
+        "install.sh",
+      ]);
+      // The shell and PowerShell scripts are served exactly as committed: no carriage return
+      // reaches `curl ... | sh`.
+      for (const name of ["install.sh", "install.ps1"]) {
+        const served = readFileSync(join(site, name));
+        expect(served.equals(readFileSync(join(repo, "scripts", name)))).toBe(
+          true,
+        );
+      }
+      expect(readFileSync(join(site, "install.sh"), "utf8")).not.toContain(
+        "\r",
+      );
+      // Command Prompt reads install.cmd with CRLF line ends.
+      const cmd = readFileSync(join(site, "install.cmd"), "utf8");
+      const source = readFileSync(join(repo, "scripts", "install.cmd"), "utf8");
+      expect(cmd).toBe(source.replace(/\r?\n/g, "\r\n"));
+      expect(cmd.split("\n").length).toBeGreaterThan(5);
+      expect(cmd.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
+    } finally {
+      rmSync(site, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses to publish an installer that is not in the repository", () => {
+    const src = scratchDir("pages-installers-src-");
+    const site = scratchDir("pages-installers-site-");
+    try {
+      mkdirSync(join(src, "scripts"));
+      writeFileSync(join(src, "scripts", "install.sh"), "echo hi\n");
+      expect(() => addInstallers(src, site)).toThrow(
+        "scripts/install.ps1 is missing",
+      );
+    } finally {
+      rmSync(src, { recursive: true, force: true });
+      rmSync(site, { recursive: true, force: true });
     }
   });
 });

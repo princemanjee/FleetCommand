@@ -28,6 +28,11 @@ import {
 import { suggestedFor } from "./decision-suggest-cache.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
+import {
+  afterDocsAnswer,
+  type DocsPublisher,
+  syncDocsDecision,
+} from "./docs-publish.ts";
 import { fileDecision } from "./memory-filing.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -396,6 +401,29 @@ export interface HoldCommandOptions {
   home?: string;
   /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
   suggest?: SuggestDeps;
+  /** Starts the docs publish when the owner chooses it (tests); `bun run pages:publish` by default. */
+  publishDocs?: DocsPublisher;
+}
+
+/** After any answer: the docs update decision finishes its Task and, when chosen, starts the one publish. */
+async function docsAfterAnswer(
+  root: string,
+  id: string,
+  o: HoldCommandOptions,
+  po: PlanOptions,
+  name: string,
+): Promise<void> {
+  try {
+    const line = await afterDocsAnswer(root, id, {
+      ...po,
+      ...(o.publishDocs === undefined ? {} : { publish: o.publishDocs }),
+    });
+    if (line !== undefined) o.out(line);
+  } catch (e) {
+    o.err(
+      `${name}: the docs update was not started: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
 }
 
 /**
@@ -552,6 +580,7 @@ export async function runAnswerCommand(
       po,
     );
     o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
+    await docsAfterAnswer(root, item.id, o, po, "fleetctl answer");
     try {
       const plan = readPlan(root, po);
       if (plan !== undefined)
@@ -757,6 +786,7 @@ export async function runHoldCommand(
       if (words === undefined) throw new PlanError("answer needs --words");
       const item = await answerHold(root, { id: target, option, words }, po);
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
+      await docsAfterAnswer(root, item.id, o, po, name);
       // Plan task 89: the answered decision goes to Memory Alpha as an Engineering Spec; a
       // hub that cannot be reached is a warning, the answer itself stands.
       try {
@@ -838,6 +868,13 @@ export async function runBearingsCommand(
           if (!(e instanceof PlanError) && !(e instanceof LedgerError)) throw e;
           o.err(
             `${d.name}: recorded decisions not held: ${(e as Error).message}`,
+          );
+        });
+        // Merged changes to the manuals keep one docs update decision open; nothing is published
+        // until the owner chooses to (P2.SS1.SH1.T20).
+        await syncDocsDecision(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: docs update decision not kept: ${(e as Error).message}`,
           );
         });
         holds = openHolds(d.path, po);

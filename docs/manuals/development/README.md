@@ -152,7 +152,7 @@ sequenceDiagram
 **The merge guard.** Before `fleetctl ship merge` or `fleetctl berth merge` moves a branch:
 
 1. **Checking rules.** A branch that adds, deletes or changes a guarded file (`biome.json`, `biome.jsonc`, `tsconfig.json`, `Makefile`, `justfile`, `.pre-commit-config.yaml`, and each present ecosystem's lint and test configs, such as `eslint.config.*`, `ruff.toml`, `.golangci.yml` or `clippy.toml`) at any depth (the full list by ecosystem is in the Technical Manual), or changes the `scripts` of a `package.json` or the tool sections of a `pyproject.toml` or `setup.cfg`, is refused unless the Task's title or description names that file.
-2. **The repository's check on the merged tree.** The charter's `[verify] check` when set, else the merged tree's `check` script, runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>` (never the system temp folder), one `&&` step at a time. A failing step refuses the merge with the step, its exit code and the last 30 lines of output.
+2. **The repository's check on the merged tree.** The charter's `[verify] check` when set, else the merged tree's `check` script, runs on the commit that would land, in a worktree at `<repo>/.fleet/merge-check/<task>` (never the system temp folder), one `&&` step at a time. Before starting any process, `package.json` script cycles (such as `a -> b -> a`) are refused. Each step has a 30-minute time limit and its whole process tree is killed on timeout or exit on both Mac and PC. A failing or timed-out step refuses the merge with the step, its exit code and the last 30 lines of output.
 
 A refusal moves nothing, prints `nothing was merged` and writes `ship.merge-refused` to the ledger. `--skip-check "<the owner's words>"` skips both, only on the owner's explicit word; the words are stored on the merge record.
 
@@ -245,6 +245,16 @@ The rule (plan task 151): a test waits for the event it needs, or polls with a g
 - Stop any watcher or core you started in `afterAll`.
 - The product's real limits (wake within 10 s, alert within 5 s) are checked by the acceptance gates, not by unit tests.
 - A sleep that only checks that nothing happens is fine. A slower machine only gives it more time.
+
+### Tests that must not depend on the owner's machine
+
+The suite passes on a clean machine, a Linux container included (task P2.SS1.SH1.T32).
+
+- **The home folder.** Bun's `os.homedir()` keeps the home the process started with, so setting `process.env.HOME` in a test does not move it. Pass `home` to the code, or run `fleetctl` in a child process with `HOME` and `USERPROFILE` set (`test/reports.test.ts`). Give the child the test's time zone (`TZ`): `bun test` runs in UTC.
+- **Agent programs.** Never rely on a real `claude`, `codex` or `opencode` on `PATH`. Pass a `which` stand-in (`local: { which }` for dispatch) or a fake harness.
+- **`node`.** Start a script with `process.execPath` (Bun), not `node`.
+- **`ps`.** Some Linux images (Fedora, Rocky) have no `ps`. `src/process-tree.ts` reads `/proc` on Linux; a test that lists processes does the same.
+- **Compiled builds.** Build for this machine (`bun-<platform>-<arch>`), not a fixed release target, so the copy can run here (`test/version.test.ts`).
 
 ## 8. Tests that need herdr-core
 
@@ -369,6 +379,13 @@ A branch never carries it, so two branches that both edit a manual merge without
 `bun run pages:publish` builds it into the copy of `HEAD` it publishes, so GitHub Pages still serves it.
 Run `bun run docs:site` only to read the site on your own machine.
 
+### The docs update is the owner's decision
+
+Merged work that changes the manuals never rebuilds or publishes the site on its own.
+FleetCommand keeps one open decision, "The manuals changed: publish the docs update?", listing every change since the last publish; later changes join that same decision.
+Choosing **Publish the docs update** runs `bun run pages:publish` once, on this machine, for all of them. **Not now** publishes nothing.
+Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).
+
 ### The supervisor contract
 
 `docs/supervisor-contract.md` is the First Mate's contract.
@@ -413,9 +430,9 @@ flowchart LR
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
 - `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
-- `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
+- `bun run verify:sectors` runs `bun install && bun run check` on every paired Sector (the fleet setting `paired_sectors`, by default `windows` and `macos`): here, and on the others through `hc exec --on`. It prints one pass or fail line for each. A Linux Sector takes part once it is in the list (ADR 0003).
 - `bun run smoke:linux` runs a Linux smoke test: on the Mac, the smoke steps and the test suite in each of the six Linux containers over SSH, with one pass or FAIL line per distribution (`--only <name>`, `--no-suite`); on Windows, the smoke steps through WSL. It is not part of `bun run check`.
-- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
+- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac, checks each over SSH and joins each to the Mac's fleet as a Sector (`fc-ubuntu` and so on, shown by `fleetctl sector ls`). It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
 
 ## 14. What never to commit
 
@@ -438,7 +455,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
-- The Linux containers run here and only here: `bun run linux:containers` rebuilds them and checks each over SSH (`containers/linux/README.md`). Never run Docker on the PC.
+- The Linux containers run here and only here: `bun run linux:containers` rebuilds them, checks each over SSH and joins each to this Mac's fleet as a Sector (`containers/linux/README.md`). Never run Docker on the PC.
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
 
 ## 16. On Windows (PC)
@@ -484,6 +501,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - `bun run test`: [The one check: `bun run check`](#3-the-one-check-bun-run-check)
 - commit hooks: [What never to commit](#14-what-never-to-commit)
 - contract generation: [The supervisor contract](#the-supervisor-contract)
+- docs update decision: [The docs update is the owner's decision](#the-docs-update-is-the-owners-decision)
 - `.fleet/merge-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - `FLEET_GATE_SLACK`: [The test preload rules](#6-the-test-preload-rules)
 - `FLEET_HOME`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)

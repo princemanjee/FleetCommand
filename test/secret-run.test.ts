@@ -225,6 +225,22 @@ function processList(): string {
       ],
       { encoding: "utf8" },
     ).stdout;
+  if (process.platform === "linux") {
+    // Read /proc, as `ps` does: some images (Fedora, Rocky) have no `ps`.
+    const lines: string[] = [];
+    for (const pid of readdirSync("/proc").filter((n) => /^\d+$/.test(n)))
+      try {
+        lines.push(
+          readFileSync(`/proc/${pid}/cmdline`, "utf8")
+            .split("\0")
+            .join(" ")
+            .trim(),
+        );
+      } catch {
+        // the process ended while the list was read
+      }
+    return `${lines.join("\n")}\n`;
+  }
   return spawnSync("ps", ["-axww", "-o", "command="], { encoding: "utf8" })
     .stdout;
 }

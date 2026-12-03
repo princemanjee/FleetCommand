@@ -63,7 +63,7 @@ import {
 } from "./route.ts";
 import { holdForMigration, resumeAfterMigration } from "./route-watch.ts";
 import { readSecret, type SecretOptions, storeSecret } from "./secret-store.ts";
-import { sectorOf } from "./verify-sectors.ts";
+import { localSectorName } from "./sector-names.ts";
 import {
   checkMemorySources,
   finishMemoryAlpha,
@@ -144,9 +144,10 @@ function fleetHomeOf(a: AgentEnv): string {
 function ownNames(a: AgentEnv): string[] {
   if (a.names !== undefined) return a.names;
   const s = readFleetSettings(fleetHomeOf(a));
-  return [sectorOf(process.platform), s?.fleet_name].filter(
-    (x): x is string => typeof x === "string",
-  );
+  return [
+    localSectorName({ platform: process.platform, settings: s }),
+    s?.fleet_name,
+  ].filter((x): x is string => typeof x === "string");
 }
 
 function versionOf(text: string | null): number[] | null {
@@ -960,9 +961,10 @@ async function openContext(o: MigrateOptions): Promise<Ctx> {
   const own =
     o.self !== undefined
       ? [o.self.name, ...(settings?.fleet_name ? [settings.fleet_name] : [])]
-      : [sectorOf(process.platform), settings?.fleet_name].filter(
-          (x): x is string => typeof x === "string",
-        );
+      : [
+          localSectorName({ platform: process.platform, settings }),
+          settings?.fleet_name,
+        ].filter((x): x is string => typeof x === "string");
   const selfName = o.self?.name ?? own[0] ?? "this machine";
   const route = resolveRoute({ home: o.home, env: o.env });
   const local = route.transport === "loopback";

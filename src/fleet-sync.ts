@@ -157,13 +157,32 @@ async function remoteRun(
 }
 
 /** Which Sector, its ssh target, its system and where its copy of this repository is. */
+/** True when an ssh target (`ssh://user@host:port`, `user@host:port`, `[::1]:22`) is this machine's loopback. */
+export function onThisMachine(target: string): boolean {
+  let host = target.trim().replace(/^ssh:\/\//i, "");
+  host = host.slice(host.lastIndexOf("@") + 1);
+  const bracketed = /^\[([^\]]*)\]/.exec(host);
+  if (bracketed) host = bracketed[1] as string;
+  else if ((host.match(/:/g) ?? []).length === 1)
+    host = host.slice(0, host.indexOf(":"));
+  host = host.replace(/\/.*$/, "").toLowerCase();
+  return (
+    host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host)
+  );
+}
+
 async function findRemote(
   client: HcClient,
   o: SyncOptions,
   want: { on?: string; remotePath?: string; dock: string },
 ): Promise<Remote> {
   const { machines } = await listSectors(client);
-  const connected = machines.filter((m) => m.state === "connected");
+  // The other machine is the one to sync with: a Sector reached over this machine's loopback (a
+  // Linux container on the Mac, `ssh://fleet@127.0.0.1:2221`) is not another machine, so it never
+  // makes the default ambiguous (P2.SS1.SH1.T23). `--on` still names any Sector.
+  const connected = machines.filter(
+    (m) => m.state === "connected" && !onThisMachine(m.target),
+  );
   let m =
     want.on === undefined
       ? undefined

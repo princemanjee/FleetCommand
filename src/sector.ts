@@ -2,9 +2,13 @@
 // herdr-core machine a Sector. This wraps herdr-core's machine list, run on a
 // machine, exec on a machine and the file read, write and edit methods over the
 // typed client (src/herdr/client.ts), and adds `fleetctl sector ls` and
-// `fleetctl exec --on <sector>`. Nothing here starts, stops or reconfigures a
+// `fleetctl exec --on <sector>` (`sector add` lives in src/sector-add.ts). Nothing here starts, stops or reconfigures a
 // core; only what the caller asks to run or write changes anything.
 // Standard library only.
+
+import { readSync } from "node:fs";
+import { hostname } from "node:os";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import {
   createHcClient,
   type HcClient,
@@ -25,13 +29,11 @@ import type {
   MachineListResult,
   RunResult,
 } from "./herdr/types.ts";
-import { readSync } from "node:fs";
-import { hostname } from "node:os";
-import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import { runSectorAdd, type SshRunner } from "./sector-add.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
 export const SECTOR_USAGE =
-  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json]";
+  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json]";
 
 /** This machine, the one fleetctl runs on: the core's machine list (`sector ls`) never holds it. */
 /**
@@ -259,6 +261,8 @@ export interface SectorCommandOptions {
   confirm?: (question: string) => boolean | Promise<boolean>;
   /** `sector rm`: this machine's host name (default: the operating system's). */
   hereHost?: string;
+  /** `sector add`: how ssh is run; tests pass a stand-in. Default: the real ssh. */
+  ssh?: SshRunner;
 }
 
 function errorBody(e: unknown): { kind: string; message: string } {
@@ -294,13 +298,14 @@ export async function withClient(
   }
 }
 
-/** `fleetctl sector ls [--json]`: --json prints what `hc machine ls --json` prints. */
+/** `fleetctl sector ls|here|add|import|rm`; `ls --json` prints what `hc machine ls --json` prints. */
 export async function runSectorCommand(
   args: string[],
   o: SectorCommandOptions,
 ): Promise<number> {
   if (args[0] === "import") return runSectorImport(args.slice(1), o);
   if (args[0] === "rm") return runSectorRm(args.slice(1), o);
+  if (args[0] === "add") return runSectorAdd(args.slice(1), o);
   if (args[0] === "here") {
     const rest = args.slice(1);
     if (rest.some((a) => a !== "--json")) {
