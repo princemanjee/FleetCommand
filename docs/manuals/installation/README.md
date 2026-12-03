@@ -297,7 +297,7 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
    fleetctl --version
    ```
 
-   You should see one version line such as `0.1.0 (abc1234 2026-11-28)`.
+   You should see one version line such as `0.7.3 (abc1234 2026-12-03)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from Terminal, then confirm `fleetctl` can reach it:
 
    ```zsh
@@ -468,7 +468,7 @@ If another machine already built `dist/`, you do not need Bun on the Windows PC:
    fleetctl --version
    ```
 
-   You should see one path ending in `fleetctl.exe` and a version line such as `0.1.0 (abc1234 2026-11-28)`.
+   You should see one path ending in `fleetctl.exe` and a version line such as `0.7.3 (abc1234 2026-12-03)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from PowerShell, then confirm `fleetctl` can reach it:
 
    ```powershell
@@ -607,7 +607,7 @@ fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ship
 **What you should see:**
 
 - `fleetctl sector ls` lists the remote Sector with state `connected`.
-- `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.1.0`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
+- `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.7.3`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
 
 Test a read-only command against the remote fleet:
 

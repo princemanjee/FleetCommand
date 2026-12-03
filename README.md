@@ -160,7 +160,7 @@ Each installs Herdr's app and core (through Herdr's own installers), Git when mi
 
 ### Download
 
-Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive and a `SHA256SUMS` file; the scripts check the archive against it before installing.
+Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive, Linux archives (x64 and arm64; Linux support is still in progress and the installers do not run there yet) and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
 On a Mac, in Terminal, as the user who will run the agents, from a copy of `scripts/install.sh`:
 
