@@ -422,9 +422,10 @@ describe("the landing queue", () => {
     });
     const r2 = await runLandQueue(dir, s);
     expect(r2.landed).toEqual(["T1"]);
-    expect(readFileSync(join(dir, "shared.txt"), "utf8")).toBe(
-      "main side\nbranch side\n",
-    );
+    // Git may check the file out with CRLF (core.autocrlf on Windows): compare line by line.
+    expect(
+      readFileSync(join(dir, "shared.txt"), "utf8").replace(/\r\n/g, "\n"),
+    ).toBe("main side\nbranch side\n");
     expect(head(origin)).toBe(head(dir));
     expect(landStatus(dir)).toEqual([]);
   });
