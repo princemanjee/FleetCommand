@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ship Class adapters: what was proven · FleetCommand</title>
@@ -234,6 +240,26 @@ proof class dispatch antigravity win32: launched in 2.6s; working; report done "
 
 <p>Found while proving it: agy opens on a folder-trust menu in every new berth (the core reports <code class="language-plaintext highlighter-rouge">blocked</code>, kind <code class="language-plaintext highlighter-rouge">permission</code>, message “Trust this folder?”), and nothing answered it, so every launch timed out as “still blocked after 60000 ms”. With the trust menu answered, agy went straight to <code class="language-plaintext highlighter-rouge">working</code> on its <code class="language-plaintext highlighter-rouge">-i</code> brief, and the launch still waited for <code class="language-plaintext highlighter-rouge">idle</code>, that is for the whole brief. Then agy’s auto mode stopped to ask a person before <code class="language-plaintext highlighter-rouge">fleetctl report done</code>. The fixes: the class answers the trust menu, a <code class="language-plaintext highlighter-rouge">messageFlag</code> class counts as launched once it reports <code class="language-plaintext highlighter-rouge">working</code>, and agy starts with <code class="language-plaintext highlighter-rouge">--dangerously-skip-permissions</code>. Not proven here: the Mac (same agy flags; not run from this PC).</p>
 
+<h3 id="on-the-mac-bug-b24-task-p2ss1sh1t11">On the Mac (bug B24, Task P2.SS1.SH1.T11)</h3>
+
+<p>On 2 Dec every <code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt; --class antigravity</code> on the Mac failed as “antigravity was still blocked after 60000 ms”. Read through the core, agy 1.5.22 in a FleetCommand terminal showed “Welcome to the Antigravity CLI. You are currently not signed in.” with “Signing in…” while it tried a silent sign-in from the keychain, then a “Select login method” menu (1. Google OAuth, 2. Use a Google Cloud project); the core reported <code class="language-plaintext highlighter-rouge">blocked</code>, kind <code class="language-plaintext highlighter-rouge">auth</code>, message “Sign in required”. agy was not signed in there: its log said “Failed to load stored token from keyring … exit status 36”, the keychain refusing a session that may not ask the owner. None of the class’s login words matched, so the launch waited out its timeout and named nothing.</p>
+
+<p>The fixes (<code class="language-plaintext highlighter-rouge">src/adapters.ts</code>):</p>
+
+<ul>
+  <li>“select login method” is a login screen for the class: the launch ends at once as <code class="language-plaintext highlighter-rouge">blocked</code>. No key is ever sent to that menu, because either choice starts the owner’s sign-in.</li>
+  <li>For every class, a core status of <code class="language-plaintext highlighter-rouge">blocked</code> with kind <code class="language-plaintext highlighter-rouge">auth</code> that holds for <code class="language-plaintext highlighter-rouge">AUTH_SETTLE_MS</code> (10 s) is a blocked launch too. agy shows that status during its silent sign-in, which may still succeed, so it is not acted on at once.</li>
+  <li>A blocked launch, and a launch that times out while blocked, names the prompt: the core’s status message and the first lines of the screen (<code class="language-plaintext highlighter-rouge">promptNamed</code>). For example: <code class="language-plaintext highlighter-rouge">antigravity is not signed in (it says "Sign in required"; its screen shows "Welcome to the Antigravity CLI. You are currently not signed in. / Select login method: / 1. Google OAuth"); run agy in a terminal on this machine, sign in, and launch again</code>.</li>
+</ul>
+
+<p>When that message shows: at the Mac, open Terminal, run <code class="language-plaintext highlighter-rouge">agy</code>, choose “1. Google OAuth” and finish the sign-in in the browser. FleetCommand never signs in for the owner. Once agy was signed in on the Mac, the same proof passed there:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>FLEET_PROOF_CLASS=antigravity bun test --timeout 600000 test/class-dispatch-proof.test.ts
+proof class dispatch antigravity darwin: launched in 2.5s; working; report done "proof ready" after 7.5s
+</code></pre></div></div>
+
+<p>The checks are the B24 tests in <code class="language-plaintext highlighter-rouge">test/adapters.test.ts</code>: the captured Mac screen, a bare <code class="language-plaintext highlighter-rouge">blocked</code>/<code class="language-plaintext highlighter-rouge">auth</code> status, a silent sign-in that succeeds, and a prompt nobody answers.</p>
+
 <h2 id="codex-and-opencode-on-omlx-plan-task-p8ss1sh1t50">Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)</h2>
 
 <p>Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio’s oMLX (<code class="language-plaintext highlighter-rouge">Qwen3.8-27B-Uncensored-oQ4e-mtp</code>), took its brief and ran <code class="language-plaintext highlighter-rouge">fleetctl report done</code> itself:</p>
@@ -244,7 +270,7 @@ proof class dispatch codex win32: launched in 14.0s; working; report done "proof
 
 <p>Before the fixes the same run failed twice: the brief sat unsent as “[Pasted Content 1436 chars]” (idle for 5 minutes), then Codex’s Windows sandbox could not start a process and it asked to approve <code class="language-plaintext highlighter-rouge">fleetctl report</code>. The tunnel came up 3 of 3 times from this PC’s own herdr-core, on the Sector’s ssh name and on the old <code class="language-plaintext highlighter-rouge">.local</code> destination alike: the 255 exit was not reproduced, so the change (the ssh name the owner’s settings give, and ssh’s words in the error) is the fix for a name that does not resolve, not a proven cause.</p>
 
-<p>OpenCode 2.4.1 on the Mac (driven from the PC’s core in a terminal on the Mac, not through this branch’s dispatch, which the Mac does not have): <code class="language-plaintext highlighter-rouge">opencode run --standalone --auto --model fleet_local/Qwen3.8-27B-Uncensored-oQ4e-mtp &lt;brief&gt;</code> with the provider in <code class="language-plaintext highlighter-rouge">OPENCODE_CONFIG_CONTENT</code> ran the brief’s shell command on oMLX and ended with exit code 0 in 37 s. Not proven: an OpenCode dispatch end to end (the Mac needs this branch; the PC needs OpenCode 2.x), and Codex on the local route from the Mac with this branch.</p>
+<p>OpenCode 2.4.1 on the Mac (driven from the PC’s core in a terminal on the Mac, not through this branch’s dispatch, which the Mac does not have): <code class="language-plaintext highlighter-rouge">opencode run --standalone --auto --model fleet_local/Qwen3.8-27B-Uncensored-oQ4e-mtp &lt;brief&gt;</code> with the provider in <code class="language-plaintext highlighter-rouge">OPENCODE_CONFIG_CONTENT</code> ran the brief’s shell command on oMLX and ended with exit code 0 in 37 s. Not proven then: an OpenCode dispatch end to end, and Codex on the local route from the Mac with this branch. Since bug B23 (2026-12-02) the PC’s OpenCode 1.19.6 is started without <code class="language-plaintext highlighter-rouge">--standalone</code>, which it does not have, and OpenCode dispatch on the PC is proven end to end on OmniRoute’s local-coder, by <code class="language-plaintext highlighter-rouge">--model omniroute/local-coder</code> and by <code class="language-plaintext highlighter-rouge">--local</code> (see <code class="language-plaintext highlighter-rouge">docs/development.md</code>, B23).</p>
 
 <h2 id="gemini-cli-plan-task-p8ss1sh1t50">Gemini CLI (plan task P8.SS1.SH1.T50)</h2>
 
@@ -262,6 +288,18 @@ proof class dispatch codex win32: launched in 14.0s; working; report done "proof
 </code></pre></div></div>
 
 <p>Not proven: the Mac (not run there); several Perplexity workers driving one Chrome at once.</p>
+
+<h2 id="dispatch-on-the-mac-with-a-core-on-the-system-path-bug-b21-task-p10ss1sh1t25">Dispatch on the Mac with a core on the system PATH (bug B21, task P10.SS1.SH1.T25)</h2>
+
+<p>The Mac’s herdr-core is started by launchd with <code class="language-plaintext highlighter-rouge">PATH=/usr/bin:/bin:/usr/sbin:/sbin</code>, so it could not start <code class="language-plaintext highlighter-rouge">claude</code> or <code class="language-plaintext highlighter-rouge">agy</code> (in <code class="language-plaintext highlighter-rouge">~/.local/bin</code>) or <code class="language-plaintext highlighter-rouge">opencode</code> (in <code class="language-plaintext highlighter-rouge">/opt/homebrew/bin</code>) by name: every dispatch there failed with <code class="language-plaintext highlighter-rouge">spawn_failed: cannot start "claude": No such file or directory</code>. The fix (<code class="language-plaintext highlighter-rouge">src/program-path.ts</code>, see <code class="language-plaintext highlighter-rouge">docs/development.md</code>, Ship Class adapters) finds the program itself when the core cannot and starts it by its full path. The core was not stopped, restarted or reconfigured.</p>
+
+<p>Proof on the real Mac, 2 Dec 2026, over ssh from a shell whose own PATH was also only the system’s: the branch’s build was installed with <code class="language-plaintext highlighter-rouge">bun run upgrade</code> (<code class="language-plaintext highlighter-rouge">fleetctl --version</code> answered <code class="language-plaintext highlighter-rouge">0.1.0 (f355676 2026-12-02)</code>), then</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>$ ~/.local/bin/fleetctl dispatch P2.SS1.SH1.T1 --class claude-code
+dispatched P2.SS1.SH1.T1 as t17b (claude-code) in .../FleetCommand/.fleet/spacedock/cmd-P2.SS1.SH1.T1; space FleetCommand, tab P2.SS1.SH1.T1
+</code></pre></div></div>
+
+<p><code class="language-plaintext highlighter-rouge">hc get t17b --json</code> showed <code class="language-plaintext highlighter-rouge">argv</code> <code class="language-plaintext highlighter-rouge">["/Users/&lt;owner&gt;/.local/bin/claude"]</code>, <code class="language-plaintext highlighter-rouge">state</code> <code class="language-plaintext highlighter-rouge">live</code> and status <code class="language-plaintext highlighter-rouge">working</code> on the Task’s brief, and the worker’s <code class="language-plaintext highlighter-rouge">PATH</code> held <code class="language-plaintext highlighter-rouge">~/.local/bin</code>, <code class="language-plaintext highlighter-rouge">~/.bun/bin</code> and <code class="language-plaintext highlighter-rouge">/opt/homebrew/bin</code>, so it finds fleetctl and bun. Antigravity and OpenCode take the same path in the code and in <code class="language-plaintext highlighter-rouge">test/program-path.test.ts</code>; only Claude Code was dispatched for real.</p>
 
   </main>
 </div>

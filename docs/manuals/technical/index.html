@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand Technical Manual · FleetCommand</title>
@@ -149,7 +155,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the <a href="../development/README.md">Development Manual</a>.</p>
 
 <p>Words such as Commander, Berth and Ship are defined in <a href="../../glossary.md">the Glossary</a>.
-The owner’s recorded choices (D1 to D18) are in <a href="../../decisions.md"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
+The owner’s recorded choices (D1 to D23) are in <a href="../../decisions.md"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
 
 <p>This manual gathers the architecture parts of two older documents, which stay in place:
 <a href="../../development.md"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a> has the full detail of every command and check, and
@@ -397,6 +403,10 @@ It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.j
       <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-linux-x64</code></td>
       <td>Linux x64</td>
     </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-linux-arm64</code></td>
+      <td>Linux arm64</td>
+    </tr>
   </tbody>
 </table>
 
@@ -570,7 +580,11 @@ Running it twice changes nothing.</p>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">[verify] check</code></td>
-      <td>Also the check the merge guard runs on the merged tree, when set.</td>
+      <td>Also the check the merge guard runs on the merged tree, when set. Each repository file a step of it runs (a check script, or a makefile behind a <code class="language-plaintext highlighter-rouge">make</code> step) is a guarded file too.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">[verify] guarded</code></td>
+      <td>Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as <code class="language-plaintext highlighter-rouge">["ruff.toml", "config/*.ini"]</code>. An entry without a <code class="language-plaintext highlighter-rouge">/</code> matches that file name at any depth; an entry with a <code class="language-plaintext highlighter-rouge">/</code> matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a <code class="language-plaintext highlighter-rouge">..</code> segment is a charter error.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">[merge] policy</code></td>
@@ -714,6 +728,12 @@ Code: <code class="language-plaintext highlighter-rouge">src/berth.ts</code>. Co
   e -- no --&gt; no
   e -- yes --&gt; f[move the branch by merge.policy]
 </code></pre>
+
+<p>The guarded files are the built-in ones plus any the charter lists under <code class="language-plaintext highlighter-rouge">[verify] guarded</code> (section 6). The charter’s list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same <code class="language-plaintext highlighter-rouge">ship.merge-refused</code> record, unless the Task names the file.</p>
+
+<p>The files the charter’s <code class="language-plaintext highlighter-rouge">[verify] check</code> runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its <code class="language-plaintext highlighter-rouge">=</code>) that names a file at the merge base, written with or without <code class="language-plaintext highlighter-rouge">./</code>, is guarded: <code class="language-plaintext highlighter-rouge">bun scripts/check.js</code> guards <code class="language-plaintext highlighter-rouge">scripts/check.js</code>, and <code class="language-plaintext highlighter-rouge">make -f build/ci.mk check</code> guards <code class="language-plaintext highlighter-rouge">build/ci.mk</code>. A <code class="language-plaintext highlighter-rouge">make</code> step also guards the root <code class="language-plaintext highlighter-rouge">GNUmakefile</code>, <code class="language-plaintext highlighter-rouge">makefile</code> or <code class="language-plaintext highlighter-rouge">Makefile</code>. A step that runs only an outside program, such as <code class="language-plaintext highlighter-rouge">ruff check .</code>, adds nothing.</p>
+
+<p>Before the check runs, <code class="language-plaintext highlighter-rouge">src/merge-guard.ts</code> inspects the merged tree’s <code class="language-plaintext highlighter-rouge">package.json</code> scripts and refuses any script cycle (such as <code class="language-plaintext highlighter-rouge">a -&gt; b -&gt; a</code> or <code class="language-plaintext highlighter-rouge">check -&gt; check</code>) without starting a process. Each <code class="language-plaintext highlighter-rouge">&amp;&amp;</code> step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, <code class="language-plaintext highlighter-rouge">processTreeEnd</code> (<code class="language-plaintext highlighter-rouge">src/proc.ts</code>) kills the entire process tree (<code class="language-plaintext highlighter-rouge">taskkill /F /T</code> plus a kernel32 descendant sweep on Windows; process-group <code class="language-plaintext highlighter-rouge">SIGKILL</code> plus a <code class="language-plaintext highlighter-rouge">ps</code> descendant sweep on macOS).</p>
 
 <p>A refusal writes <code class="language-plaintext highlighter-rouge">ship.merge-refused</code> with the reason. <code class="language-plaintext highlighter-rouge">--skip-check "&lt;the owner's words&gt;"</code> skips both checks, only on the owner’s explicit word, and stores the words as <code class="language-plaintext highlighter-rouge">skip_check</code> on the <code class="language-plaintext highlighter-rouge">ship.merge</code> record.</p>
 
@@ -884,7 +904,7 @@ FleetCommand keeps no machine list of its own. herdr-core’s machines are the o
 </code></pre>
 
 <ol>
-  <li><code class="language-plaintext highlighter-rouge">fleetctl sector import</code> reads <code class="language-plaintext highlighter-rouge">~/.ssh/config</code> and adds each host to herdr-core as a machine. <code class="language-plaintext highlighter-rouge">--dry-run</code> only lists.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sector import</code> reads <code class="language-plaintext highlighter-rouge">~/.ssh/config</code> and adds each host to herdr-core as a machine. <code class="language-plaintext highlighter-rouge">--dry-run</code> only lists. <code class="language-plaintext highlighter-rouge">fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> instead installs FleetCommand on one new Mac or PC over SSH and then adds it (a Linux machine is refused as not ready yet).</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> lists the machines herdr-core knows.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and every machine whose own <code class="language-plaintext highlighter-rouge">fleetctl --version</code> answers. A machine with another version is shown as incompatible and is not commanded.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> runs the command with that machine’s own <code class="language-plaintext highlighter-rouge">fleetctl</code>. Add <code class="language-plaintext highlighter-rouge">--fleet-cwd &lt;path&gt;</code> when the command needs a folder there. The output and exit code come back unchanged.</li>

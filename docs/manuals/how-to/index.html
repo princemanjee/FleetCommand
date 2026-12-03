@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand How-To Manual · FleetCommand</title>
@@ -232,6 +238,7 @@
       <li><code class="language-plaintext highlighter-rouge">[ship]</code>: <code class="language-plaintext highlighter-rouge">default_class</code>, <code class="language-plaintext highlighter-rouge">default_shell</code>, <code class="language-plaintext highlighter-rouge">default_budget_usd</code>.</li>
       <li><code class="language-plaintext highlighter-rouge">[merge]</code>: <code class="language-plaintext highlighter-rouge">policy</code> (<code class="language-plaintext highlighter-rouge">fast-forward</code>, <code class="language-plaintext highlighter-rouge">squash</code>, <code class="language-plaintext highlighter-rouge">merge-commit</code>, or <code class="language-plaintext highlighter-rouge">pull-request</code>).</li>
       <li><code class="language-plaintext highlighter-rouge">[berth]</code>: <code class="language-plaintext highlighter-rouge">location</code> (defaults to <code class="language-plaintext highlighter-rouge">.fleet/spacedock</code>).</li>
+      <li><code class="language-plaintext highlighter-rouge">[spacedock]</code>: <code class="language-plaintext highlighter-rouge">base_branch</code> (the branch isolated copies start from and <code class="language-plaintext highlighter-rouge">ship merge</code> lands on; defaults to the branch <code class="language-plaintext highlighter-rouge">origin/HEAD</code> names).</li>
       <li><code class="language-plaintext highlighter-rouge">[verify]</code>: <code class="language-plaintext highlighter-rouge">check</code> (optional one-line verification command joined by <code class="language-plaintext highlighter-rouge">&amp;&amp;</code>).</li>
       <li><code class="language-plaintext highlighter-rouge">[routes]</code>: model routes per rank (<code class="language-plaintext highlighter-rouge">first_mate</code>, <code class="language-plaintext highlighter-rouge">captain</code>, <code class="language-plaintext highlighter-rouge">commander</code>, <code class="language-plaintext highlighter-rouge">lieutenant</code>).</li>
     </ul>
@@ -430,7 +437,7 @@ fleetctl ship <span class="nb">ls
       <td><code class="language-plaintext highlighter-rouge">opencode/big-pickle</code></td>
       <td>Yes</td>
       <td>5 live</td>
-      <td>Runs <code class="language-plaintext highlighter-rouge">opencode run --standalone --auto &lt;brief&gt;</code> to completion. Needs OpenCode 2.x.</td>
+      <td>Runs <code class="language-plaintext highlighter-rouge">opencode run --auto &lt;brief&gt;</code> to completion (with <code class="language-plaintext highlighter-rouge">--standalone</code> on OpenCode 2.x). OpenCode 1.19 or 2.x.</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">perplexity</code></td>
@@ -508,7 +515,14 @@ fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--class</span> antigravity <spa
 
 <h3 id="opencode-opencode-and-omlx-via-opencode">OpenCode (<code class="language-plaintext highlighter-rouge">opencode</code>) and oMLX via OpenCode</h3>
 
-<p>OpenCode runs as <code class="language-plaintext highlighter-rouge">opencode run --standalone --auto &lt;brief&gt;</code>. It works through the brief and exits when finished. OpenCode 2.x is required, and at most 5 OpenCode workers may run at once.</p>
+<p>OpenCode runs as <code class="language-plaintext highlighter-rouge">opencode run --auto &lt;brief&gt;</code>, with <code class="language-plaintext highlighter-rouge">--standalone</code> added when the installed OpenCode offers it (2.x does; 1.19, the npm release on Windows, does not and would end at once if given it). It works through the brief and exits when finished. At most 5 OpenCode workers may run at once.</p>
+
+<p>On a local model (OmniRoute’s <code class="language-plaintext highlighter-rouge">omniroute/&lt;model&gt;</code>, or <code class="language-plaintext highlighter-rouge">--local</code>) the worker runs as the OpenCode agent <code class="language-plaintext highlighter-rouge">fleet_local</code>, which has the rea tools off: their definitions alone are larger than a local model’s context window. For OmniRoute the key comes from the secret store, never from a file or the command line; put it there once:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl secret <span class="nb">set </span>OMNIROUTE_API_KEY -
+fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--class</span> opencode <span class="nt">--model</span> omniroute/local-coder
+fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--local</span> <span class="nt">--local-server</span> https://10.0.0.214:20128/v1 <span class="nt">--local-model</span> local-coder <span class="nt">--local-key</span> OMNIROUTE_API_KEY
+</code></pre></div></div>
 
 <h4 id="hosted-or-default-opencode-worker">Hosted or default OpenCode worker</h4>
 
@@ -793,7 +807,7 @@ fleetctl admiral ack P1 1 <span class="nt">--as</span> admiral
     <p>Before either command moves a branch, the <strong>merge guard</strong> runs two checks:</p>
 
     <ul>
-      <li><strong>Checking rules.</strong> A branch that adds, deletes or changes a <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code> or <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, or changes the <code class="language-plaintext highlighter-rouge">scripts</code> of a <code class="language-plaintext highlighter-rouge">package.json</code>, is refused and each file is named, unless the Task’s title or description names that file.</li>
+      <li><strong>Checking rules.</strong> A branch that adds, deletes or changes a guarded file (<code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">Makefile</code>, <code class="language-plaintext highlighter-rouge">justfile</code>, <code class="language-plaintext highlighter-rouge">.pre-commit-config.yaml</code>, and each present ecosystem’s lint and test configs, such as <code class="language-plaintext highlighter-rouge">eslint.config.*</code>, <code class="language-plaintext highlighter-rouge">ruff.toml</code>, <code class="language-plaintext highlighter-rouge">.golangci.yml</code> or <code class="language-plaintext highlighter-rouge">clippy.toml</code>), or changes the <code class="language-plaintext highlighter-rouge">scripts</code> of a <code class="language-plaintext highlighter-rouge">package.json</code> or the tool sections of a <code class="language-plaintext highlighter-rouge">pyproject.toml</code> or <code class="language-plaintext highlighter-rouge">setup.cfg</code>, is refused and each file is named, unless the Task’s title or description names that file.</li>
       <li><strong>The repository’s check on the merged tree.</strong> The check is the charter’s <code class="language-plaintext highlighter-rouge">[verify] check</code> when set, else the <code class="language-plaintext highlighter-rouge">check</code> script of the merged tree’s <code class="language-plaintext highlighter-rouge">package.json</code>. It runs on the commit that would land, in a worktree at <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>, removed afterwards. A failing step refuses the merge and prints the step, its exit code and the last 30 lines of its output.</li>
     </ul>
 
@@ -850,6 +864,8 @@ fleetctl <span class="nb">pr </span>merge <span class="nt">--ship</span> P1.SS1.
     <p>On Windows, Bun 1.4.2 occasionally hits a segmentation fault mid-suite; <code class="language-plaintext highlighter-rouge">bun run test</code> splits tests into four groups and automatically reruns a crashed group. If one group still exits, run <code class="language-plaintext highlighter-rouge">bun run check</code> again.</p>
   </li>
   <li><strong>Check both machines from the PC:</strong> run <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code class="language-plaintext highlighter-rouge">hc exec --on</code>, printing <code class="language-plaintext highlighter-rouge">windows: pass|fail</code> and <code class="language-plaintext highlighter-rouge">macos: pass|fail</code>. Pass <code class="language-plaintext highlighter-rouge">--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code class="language-plaintext highlighter-rouge">verify-sectors.example.json</code> to <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>.</li>
+  <li><strong>Rebuild the Linux containers on the Mac:</strong> run <code class="language-plaintext highlighter-rouge">bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers, prints one <code class="language-plaintext highlighter-rouge">pass</code> or <code class="language-plaintext highlighter-rouge">FAIL</code> line each and joins each to the Mac’s fleet as a Sector (<code class="language-plaintext highlighter-rouge">fc-ubuntu</code> to <code class="language-plaintext highlighter-rouge">fc-ubuntu-x64</code>, shown by <code class="language-plaintext highlighter-rouge">fleetctl sector ls</code>); reach one with <code class="language-plaintext highlighter-rouge">ssh -p &lt;port&gt; fleet@10.0.0.214</code> (ports 2221 to 2226, listed in <code class="language-plaintext highlighter-rouge">containers/linux/README.md</code>).</li>
+  <li><strong>Run the Linux smoke test and test suite in the containers:</strong> on the Mac, run <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> (add <code class="language-plaintext highlighter-rouge">-- --only &lt;name&gt;</code> for one container, <code class="language-plaintext highlighter-rouge">-- --no-suite</code> for the smoke steps only). It prints one <code class="language-plaintext highlighter-rouge">pass</code> or <code class="language-plaintext highlighter-rouge">FAIL</code> line per distribution and names the failing tests; logs are in <code class="language-plaintext highlighter-rouge">.fleet/linux/smoke/</code>. Commit first: the suite runs the last commit.</li>
   <li><strong>Run the Linux smoke test from Windows:</strong> run <code class="language-plaintext highlighter-rouge">bun run smoke:linux</code> (requires WSL with <code class="language-plaintext highlighter-rouge">git</code>, <code class="language-plaintext highlighter-rouge">sh</code>, and <code class="language-plaintext highlighter-rouge">node</code>; prints <code class="language-plaintext highlighter-rouge">linux smoke: SKIPPED (&lt;reason&gt;)</code> when WSL is absent).</li>
   <li><strong>Build the Windows release and restore icons:</strong> run <code class="language-plaintext highlighter-rouge">bun run release</code> then <code class="language-plaintext highlighter-rouge">bun run release:verify</code> to build <code class="language-plaintext highlighter-rouge">dist\fleetctl-windows-x64.exe</code> (with the insignia icon) alongside the macOS, Linux, and UI packages. To put the original Herdr icon back on Windows, run <code class="language-plaintext highlighter-rouge">fleetctl icon restore</code>.</li>
   <li>If the default branch is checked out in your main working tree, make sure it has no uncommitted tracked edits before running <code class="language-plaintext highlighter-rouge">fleetctl ship merge</code> or <code class="language-plaintext highlighter-rouge">fleetctl ship land</code>; git refuses to overwrite uncommitted files and leaves branches unchanged.</li>
@@ -961,7 +977,7 @@ fleetctl berth <span class="k">return </span>P1.SS1.SH1.T1 <span class="nt">--di
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sector import
 </code></pre></div>    </div>
 
-    <p>(You can also add a single machine directly with <code class="language-plaintext highlighter-rouge">hc machine add &lt;name&gt; &lt;target&gt;</code>.)</p>
+    <p>(You can also add a single machine directly with <code class="language-plaintext highlighter-rouge">hc machine add &lt;name&gt; &lt;target&gt;</code>, or install FleetCommand on a Mac or PC and join it in one step with <code class="language-plaintext highlighter-rouge">fleetctl sector add &lt;user&gt;@&lt;host&gt;</code>; it refuses a Linux machine as not ready yet.)</p>
   </li>
   <li>
     <p>Check connected Sectors and reachable fleets:</p>
@@ -1003,7 +1019,7 @@ fleetctl <span class="nt">--fleet</span> &lt;sector&gt; <span class="nt">--fleet
 
 <blockquote>
   <p>[!NOTE]
-The UI form for adding a machine with SSH or <code class="language-plaintext highlighter-rouge">sudo</code> passwords stays hidden by design because machine passwords require the owner’s decision. Always connect machines via SSH keys and <code class="language-plaintext highlighter-rouge">fleetctl sector import</code> or <code class="language-plaintext highlighter-rouge">hc machine add</code>.</p>
+The UI form for adding a machine with SSH or <code class="language-plaintext highlighter-rouge">sudo</code> passwords stays hidden by design because machine passwords require the owner’s decision. Always connect machines via SSH keys and <code class="language-plaintext highlighter-rouge">fleetctl sector add</code>, <code class="language-plaintext highlighter-rouge">fleetctl sector import</code> or <code class="language-plaintext highlighter-rouge">hc machine add</code>.</p>
 </blockquote>
 
 <h3 id="on-a-mac-6">On a Mac</h3>
@@ -1255,7 +1271,7 @@ fleetctl spend <span class="nt">--period</span> <span class="nb">history
 
 <ul>
   <li>
-    <p>Secrets are stored in <strong>macOS Keychain</strong> under service <code class="language-plaintext highlighter-rouge">fleetctl</code>. Pipe a token into <code class="language-plaintext highlighter-rouge">secret set</code> without leaving it in shell history:</p>
+    <p>Secrets are stored in FleetCommand’s own keychain file, <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code> (service <code class="language-plaintext highlighter-rouge">fleetctl</code>), readable only by your user. FleetCommand unlocks it itself, so saving and reading work from FleetView, from Terminal and over SSH. It is not the login keychain, so Keychain Access does not list it. If you saved secrets with an older build, run <code class="language-plaintext highlighter-rouge">fleetctl secret migrate</code> once in Terminal at the Mac to move them across; it names any it could not move. Pipe a token into <code class="language-plaintext highlighter-rouge">secret set</code> without leaving it in shell history:</p>
 
     <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>pbpaste | fleetctl secret <span class="nb">set </span>starfleet-admin -
 </code></pre></div>    </div>
@@ -1619,7 +1635,7 @@ fleetctl waste show &lt;<span class="nb">id</span><span class="o">&gt;</span>
     </tr>
     <tr>
       <td>OpenCode (<code class="language-plaintext highlighter-rouge">opencode</code>)</td>
-      <td>Ship Class using <code class="language-plaintext highlighter-rouge">opencode run --standalone --auto</code></td>
+      <td>Ship Class using <code class="language-plaintext highlighter-rouge">opencode run --auto</code> (and <code class="language-plaintext highlighter-rouge">--standalone</code> on 2.x)</td>
       <td><a href="#opencode-opencode-and-omlx-via-opencode">3. Dispatch a Worker with Each Ship Class</a></td>
     </tr>
     <tr>

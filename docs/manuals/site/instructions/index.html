@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand Standing Operating Instructions</title>
@@ -27,7 +33,7 @@
 <div id="page">
 <h1 id="fleetcommand-standing-operating-instructions"><a href="#fleetcommand-standing-operating-instructions">FleetCommand Standing Operating Instructions</a></h1>
 <p>Standing operating instructions for the <strong>owner (Fleet Admiral)</strong> and the <strong>First Mate</strong> (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.</p>
-<p>Every rule here matches <code>docs/supervisor-contract.md</code>, <code>AGENTS.md</code>, <code>docs/decisions.md</code> (decisions D1 to D18), and live <code>fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code>GLOSSARY.md</code>).</p>
+<p>Every rule here matches <code>docs/supervisor-contract.md</code>, <code>AGENTS.md</code>, <code>docs/decisions.md</code> (decisions D1 to D23), and live <code>fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code>GLOSSARY.md</code>).</p>
 <h2 id="table-of-contents"><a href="#table-of-contents">Table of Contents</a></h2>
 <ul>
 <li><a href="#1-daily-loop">1. Daily Loop</a>
@@ -419,7 +425,7 @@ orders = [
 <li><strong>Never touch another agent's Berth.</strong> Every Commander is isolated to its own copy.</li>
 <li><strong>Run the repo check before reporting done.</strong> For FleetCommand, run <code>bun run check</code> (lint, format check, typecheck, tests, and <code>fleetctl --version</code>) and run the Task's try-it steps before running <code>fleetctl report done</code>.</li>
 <li><strong>Discoveries stay out of scope.</strong> An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task's branch.</li>
-<li><strong>Never change the checking rules.</strong> Do not add, delete or change <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code> or the <code>scripts</code> of a <code>package.json</code> unless the Task names that file. The merge guard refuses such a branch.</li>
+<li><strong>Never change the checking rules.</strong> Do not add, delete or change a guarded file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, and each present ecosystem's lint and test configs, such as <code>eslint.config.*</code>, <code>ruff.toml</code>, <code>.golangci.yml</code> or <code>clippy.toml</code>) or the <code>scripts</code> of a <code>package.json</code> or the tool sections of a <code>pyproject.toml</code> or <code>setup.cfg</code> unless the Task names that file. The merge guard refuses such a branch.</li>
 </ul>
 <h3 id="secrets-and-public-history-cleanliness"><a href="#secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</a></h3>
 <p>Because FleetCommand will become a public repository (decision D6), every commit must stay clean (<code>docs/what-not-to-commit.md</code>):</p>
@@ -455,14 +461,14 @@ orders = [
 <h3 id="the-merge-guard"><a href="#the-merge-guard">The Merge Guard</a></h3>
 <p><code>fleetctl ship merge</code> and <code>fleetctl berth merge</code> refuse, moving nothing, when:</p>
 <ol>
-<li>the branch changes a checking-rules file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts) its Task does not name; or</li>
+<li>the branch changes a checking-rules file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> scripts, the tool sections of <code>pyproject.toml</code> or <code>setup.cfg</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, or a present ecosystem's lint or test config) its Task does not name; or</li>
 <li>the repository's check (<code>[verify] check</code>, else the <code>check</code> script) fails on the merged tree, run in <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>.</li>
 </ol>
 <p>Only the owner's explicit word skips it: <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code>. The words are kept on the merge record.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-3"><a href="#on-a-mac-3">On a Mac</a></h3>
 <ul>
-<li><strong>Secret store:</strong> macOS Keychain (service <code>fleetctl</code>). Never store raw tokens in <code>~/.zshrc</code> or repo files.</li>
+<li><strong>Secret store:</strong> FleetCommand's own keychain file, <code>~/Library/Application Support/FleetCommand/secrets.keychain-db</code> (service <code>fleetctl</code>), which works from FleetView and over SSH. Never store raw tokens in <code>~/.zshrc</code> or repo files.</li>
 <li><strong>Repos folder:</strong> <code>~/Documents/GitHub/</code> (fleet home at <code>~/Documents/GitHub/FleetCommand/.fleet/home</code>).</li>
 <li><strong>Pre-commit check:</strong> Run <code>bun run check:secrets</code> and <code>bun run check</code> in <code>zsh</code>.</li>
 </ul>

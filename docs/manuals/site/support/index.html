@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand Support Manual</title>
@@ -20,7 +26,7 @@
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
 <h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html" class="here">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
-<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#start-here">Start here</a><ul><li><a href="#which-section-do-i-need">Which section do I need?</a></li><li><a href="#four-first-checks">Four first checks</a></li></ul></li><li><a href="#blank-or-empty-screens">Blank or empty screens</a><ul><li><a href="#the-tasks-page-says-it-cannot-read-fleetctl">The Tasks page says it cannot read fleetctl</a></li><li><a href="#every-page-of-the-other-machine-says-no-project">Every page of the other machine says &quot;No project&quot;</a></li><li><a href="#a-page-shows-updating-after-an-upgrade">A page shows &quot;Updating…&quot; after an upgrade</a></li><li><a href="#a-forms-dropdowns-stay-empty">A form's dropdowns stay empty</a></li><li><a href="#past-blank-screen-faults">Past blank-screen faults</a></li></ul></li><li><a href="#macos-will-not-let-fleetview-read-documents">macOS will not let FleetView read Documents</a><ul><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#a-stuck-or-silent-worker">A stuck or silent worker</a><ul><li><a href="#read-the-agents-state">Read the agent's state</a></li><li><a href="#the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</a></li><li><a href="#the-agent-stopped-responding">The agent stopped responding</a></li><li><a href="#the-first-mate-gets-no-wakes">The First Mate gets no wakes</a></li><li><a href="#the-first-mate-is-not-shown-in-the-herdr-window">The First Mate is not shown in the Herdr window</a></li></ul></li><li><a href="#approval-prompts">Approval prompts</a><ul><li><a href="#the-agent-program-is-asking-a-person">The agent program is asking a person</a></li><li><a href="#dispatch-failed-still-blocked">Dispatch failed: still blocked</a></li><li><a href="#an-approval-request-waits-for-you">An approval request waits for you</a></li><li><a href="#a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</a></li></ul></li><li><a href="#cannot-reach-the-other-machine-over-ssh">Cannot reach the other machine over ssh</a><ul><li data-platform="mac"><a href="#on-a-mac-1">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-1">On Windows (PC)</a></li></ul></li><li><a href="#build-mismatch-between-machines">Build mismatch between machines</a></li><li><a href="#tests-touched-the-real-fleet-home">Tests touched the real fleet home</a><ul><li data-platform="pc"><a href="#on-windows-pc-2">On Windows (PC)</a></li></ul></li><li><a href="#a-merge-was-refused">A merge was refused</a><ul><li data-platform="mac"><a href="#on-a-mac-2">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li></ul></li><li><a href="#dispatch-refused-provider_route">Dispatch refused: provider_route</a></li><li><a href="#a-report-warns-that-the-push-failed">A report warns that the push failed</a></li><li><a href="#assimilations-bugs-and-dollars-wasted">Assimilations, Bugs and Dollars wasted</a></li><li><a href="#logs-and-where-to-look">Logs and where to look</a><ul><li data-platform="pc"><a href="#on-windows-pc-4">On Windows (PC)</a></li></ul></li><li><a href="#fleetctl-doctor">fleetctl doctor</a></li><li><a href="#fleetctl-recover">fleetctl recover</a></li><li><a href="#index">Index</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#start-here">Start here</a><ul><li><a href="#which-section-do-i-need">Which section do I need?</a></li><li><a href="#four-first-checks">Four first checks</a></li></ul></li><li><a href="#blank-or-empty-screens">Blank or empty screens</a><ul><li><a href="#the-tasks-page-says-it-cannot-read-fleetctl">The Tasks page says it cannot read fleetctl</a></li><li><a href="#every-page-of-the-other-machine-says-no-project">Every page of the other machine says &quot;No project&quot;</a></li><li><a href="#a-page-shows-updating-after-an-upgrade">A page shows &quot;Updating…&quot; after an upgrade</a></li><li><a href="#a-forms-dropdowns-stay-empty">A form's dropdowns stay empty</a></li><li><a href="#past-blank-screen-faults">Past blank-screen faults</a></li></ul></li><li><a href="#macos-will-not-let-fleetview-read-documents">macOS will not let FleetView read Documents</a><ul><li data-platform="mac"><a href="#on-a-mac">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc">On Windows (PC)</a></li></ul></li><li><a href="#a-stuck-or-silent-worker">A stuck or silent worker</a><ul><li><a href="#read-the-agents-state">Read the agent's state</a></li><li><a href="#the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</a></li><li><a href="#the-agent-stopped-responding">The agent stopped responding</a></li><li><a href="#the-first-mate-gets-no-wakes">The First Mate gets no wakes</a></li><li><a href="#the-first-mate-is-not-shown-in-the-herdr-window">The First Mate is not shown in the Herdr window</a></li></ul></li><li><a href="#approval-prompts">Approval prompts</a><ul><li><a href="#the-agent-program-is-asking-a-person">The agent program is asking a person</a></li><li><a href="#dispatch-failed-still-blocked">Dispatch failed: still blocked</a></li><li><a href="#an-approval-request-waits-for-you">An approval request waits for you</a></li><li><a href="#a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</a></li></ul></li><li><a href="#cannot-reach-the-other-machine-over-ssh">Cannot reach the other machine over ssh</a><ul><li data-platform="mac"><a href="#on-a-mac-1">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-1">On Windows (PC)</a></li></ul></li><li><a href="#build-mismatch-between-machines">Build mismatch between machines</a></li><li><a href="#tests-touched-the-real-fleet-home">Tests touched the real fleet home</a><ul><li data-platform="pc"><a href="#on-windows-pc-2">On Windows (PC)</a></li></ul></li><li><a href="#a-merge-was-refused">A merge was refused</a><ul><li data-platform="mac"><a href="#on-a-mac-2">On a Mac</a></li><li data-platform="pc"><a href="#on-windows-pc-3">On Windows (PC)</a></li></ul></li><li><a href="#dispatch-refused-provider_route">Dispatch refused: provider_route</a></li><li><a href="#a-report-warns-that-the-push-failed">A report warns that the push failed</a></li><li><a href="#assimilations-bugs-and-dollars-wasted">Assimilations, Bugs and Dollars wasted</a></li><li><a href="#logs-and-where-to-look">Logs and where to look</a><ul><li data-platform="pc"><a href="#on-windows-pc-4">On Windows (PC)</a></li></ul></li><li><a href="#fleetctl-doctor">fleetctl doctor</a><ul><li><a href="#herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</a></li></ul></li><li><a href="#fleetctl-recover">fleetctl recover</a></li><li><a href="#index">Index</a></li></ul>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>
@@ -97,7 +103,7 @@
 <p>Run these before anything else. Each one rules out a whole class of fault.</p>
 <pre><code class="language-sh">fleetctl --version     # the program answers, and which build it is
 fleetctl hc status     # herdr-core is running
-fleetctl doctor        # the repository's .fleet/ folder is healthy
+fleetctl doctor        # the machine essentials, then the repository's .fleet/ folder
 herdr-app status       # what the window shows, and any errors
 </code></pre>
 <ul>
@@ -148,6 +154,7 @@ herdr-app status       # what the window shows, and any errors
 </thead>
 <tbody>
 <tr><td>Mac chat said <code>No messages yet</code>; a repo showed 0 tasks</td><td>macOS kept <code>~/Documents</code> from the window</td><td>2026-11-28</td></tr>
+<tr><td>Tasks page said <code>fleetctl task list failed: no plan in this repository yet</code> for a spacedock with no plan</td><td>A spacedock with no plan was read as a failure; it now says <code>No plan yet</code> with <strong>Start a plan</strong></td><td>2026-12-02</td></tr>
 <tr><td>Mac Tasks page said <code>not inside a git repository</code> for every repo</td><td>Same; the error now names the Privacy setting</td><td>2026-11-27</td></tr>
 <tr><td>The Ship's Log said <code>fleetctl shipslog did not answer</code></td><td>Another fleet's output was cut at 128 KiB in a pipe, so its JSON broke</td><td>2026-11-27</td></tr>
 <tr><td>The PC showed Offline and <code>Unknown OS</code> on the Mac's Machines page</td><td>The check ran <code>sh -c</code>, and Windows has no <code>sh</code></td><td>2026-11-27</td></tr>
@@ -249,7 +256,7 @@ fleetctl dispatch &lt;task&gt;
 <li>Click the agent in the Tasks page to open its terminal, and answer the prompt there.</li>
 <li>If it keeps asking for the same thing, change that program's own settings so an unattended agent may do it.</li>
 </ol>
-<p><strong>What dispatch answers for you:</strong> while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's <code>Is this a project you created or one you trust</code>) and Claude Code's <code>Allow external CLAUDE.md file imports</code>. Some classes are started with flags that let them run tools unasked: Antigravity with <code>--dangerously-skip-permissions</code>, Gemini CLI with <code>--approval-mode yolo --skip-trust</code>, OpenCode with <code>run --standalone --auto</code>.</p>
+<p><strong>What dispatch answers for you:</strong> while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code's <code>Is this a project you created or one you trust</code>) and Claude Code's <code>Allow external CLAUDE.md file imports</code>. Some classes are started with flags that let them run tools unasked: Antigravity with <code>--dangerously-skip-permissions</code>, Gemini CLI with <code>--approval-mode yolo --skip-trust</code>, OpenCode with <code>run --auto</code> (plus <code>--standalone</code> on OpenCode 2.x).</p>
 <h3 id="dispatch-failed-still-blocked"><a href="#dispatch-failed-still-blocked">Dispatch failed: still blocked</a></h3>
 <p><strong>What you see:</strong> <code>fleetctl dispatch</code> fails with <code>still blocked after 60000 ms</code>.</p>
 <p><strong>Why (2026-11-27):</strong> the program opened on a prompt dispatch did not know, so it never became ready. Antigravity's folder-trust menu did this in every new isolated copy until the class learned to answer it. Gemini CLI ended <code>blocked</code> in 5 seconds because it was not signed in.</p>
@@ -285,7 +292,7 @@ fleetctl exec --on &lt;machine&gt; -- git --version   # can it run a program?
 <tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr>
 </thead>
 <tbody>
-<tr><td>The machine is not in <code>hc machine ls</code></td><td>It was never added</td><td><code>fleetctl sector import --dry-run</code>, then <code>fleetctl sector import</code>, or <code>hc machine add &lt;user&gt;@&lt;host&gt; --install</code></td></tr>
+<tr><td>The machine is not in <code>hc machine ls</code></td><td>It was never added</td><td><code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> (installs and joins a Mac or PC), or <code>fleetctl sector import --dry-run</code> then <code>fleetctl sector import</code>, or <code>hc machine add &lt;user&gt;@&lt;host&gt; --install</code></td></tr>
 <tr><td><code>core_not_running</code></td><td>herdr-core is not running here</td><td>Open Herdr, or <code>hc server start</code></td></tr>
 <tr><td>Listed, but <code>fleet ls</code> does not show it</td><td>Its <code>fleetctl</code> is not on its PATH</td><td>Install it there; or set <code>FLEETCTL_REMOTE_PROGRAM</code> here to its path</td></tr>
 <tr><td>Listed as incompatible</td><td>Different release</td><td><a href="#build-mismatch-between-machines">Build mismatch between machines</a></td></tr>
@@ -396,8 +403,8 @@ bun run upgrade
 <tr><th>The message names</th><th>Meaning</th><th>What to do</th></tr>
 </thead>
 <tbody>
-<tr><td>A <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code> or <code>package.json</code> (scripts)</td><td>The branch changes a checking-rules file its Task does not name</td><td>Send the work back (<code>fleetctl task reject &lt;task&gt; &quot;&lt;why&gt;&quot;</code>) so the agent undoes that change. If the change is wanted, name the file in the Task's description first.</td></tr>
-<tr><td>A step, its exit code and the last 30 lines of output</td><td>The repository's check (<code>[verify] check</code>, else the <code>check</code> script) failed on the merged tree</td><td>Fix the branch so the check passes on the merged result, not only on the branch.</td></tr>
+<tr><td>A <code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>package.json</code> (scripts), <code>pyproject.toml</code> or <code>setup.cfg</code> (tool sections), <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code> or an ecosystem lint or test config (<code>ruff.toml</code>, <code>.golangci.yml</code>, <code>clippy.toml</code>, ...)</td><td>The branch changes a checking-rules file its Task does not name</td><td>Send the work back (<code>fleetctl task reject &lt;task&gt; &quot;&lt;why&gt;&quot;</code>) so the agent undoes that change. If the change is wanted, name the file in the Task's description first.</td></tr>
+<tr><td>A step, its exit code and the last 30 lines of output</td><td>The repository's check (<code>[verify] check</code>, else the <code>check</code> script) failed, hit a <code>package.json</code> script cycle, or timed out (exit 124) on the merged tree</td><td>Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing.</td></tr>
 <tr><td>A conflict and its files</td><td>The branch and its target changed the same lines</td><td>Rebase or merge the target into the task branch in its isolated copy.</td></tr>
 </tbody>
 </table>
@@ -488,11 +495,48 @@ hc machine ls             # is the Mac connected?
 </pre>
 </section>
 <h2 id="fleetctl-doctor"><a href="#fleetctl-doctor">fleetctl doctor</a></h2>
-<p><code>fleetctl doctor [path] [--fix] [--json]</code> checks one commissioned repository. It prints <code>doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.</p>
-<pre><code class="language-text">doctor ok: &lt;repo&gt;
+<p><code>fleetctl doctor [path] [--fix] [--json] [--rea]</code> checks this machine first, then one commissioned repository. It prints <code>doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with <code>--rea</code> or when the plan holds an Assimilation; <code>--json</code> always carries them as the <code>rea</code> object.</p>
+<p>The first lines are the machine essentials, one line each, saying <code>ok</code> or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one <code>not a Spacedock</code> line with the <code>fleetctl commission</code> hint instead of the repository checks.</p>
+<pre><code class="language-text">$ fleetctl doctor --rea
+herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
+herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
+fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (&lt;build&gt;)
+git: ok, git version 2.47.1
+ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
+ship class codex: codex not on PATH (optional; install it to use this class)
+...
+watcher: ok, running pid 4242 since &lt;time&gt;
+doctor ok: &lt;repo&gt;
+base branch: main (the repository's default branch)
 REA: pinned 6.5.0, installed 6.5.0
 REA MCP server: answers
 </code></pre>
+<table>
+<thead>
+<tr><th>Essential</th><th>Fails the run (exit 1) when</th></tr>
+</thead>
+<tbody>
+<tr><td><code>herdr-core</code></td><td>It is not installed, or not running (start it with <code>hc server start</code> or by opening Herdr)</td></tr>
+<tr><td><code>herdr-app</code></td><td>It is not found on PATH, at <code>HERDR_APP_PATH</code> or in the usual install folder</td></tr>
+<tr><td><code>ship class &lt;name&gt;</code></td><td>No Ship Class program is on PATH at all. One missing program is information only</td></tr>
+<tr><td><code>herdr-core lifetime</code> (Linux only)</td><td>Never; it is information. See below</td></tr>
+<tr><td><code>fleetctl</code>, <code>git</code>, <code>watcher</code></td><td>Never; they are information. Git's version is still checked inside a repository</td></tr>
+</tbody>
+</table>
+<p>Doctor never starts an agent program: it only looks each one up on PATH, so sign-in is shown as <code>sign-in: not checked</code>. With <code>--json</code> the essentials are in the <code>essentials</code> list.</p>
+<h3 id="herdr-core-on-a-linux-host-without-a-systemd-user-manager"><a href="#herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</a></h3>
+<p>On Linux, doctor prints a <code>herdr-core lifetime</code> line right after <code>herdr-core</code>. It comes from the <code>keeps_running_after_logout</code> field of <code>hc server status</code>:</p>
+<table>
+<thead>
+<tr><th>The line says</th><th>Meaning</th><th>What to do</th></tr>
+</thead>
+<tbody>
+<tr><td><code>ok, systemd keeps it running after logout</code></td><td>systemd lingering is on for your account</td><td>Nothing</td></tr>
+<tr><td><code>it stops at your last logout</code></td><td>A systemd user manager runs, but lingering is off, so the core and its agents stop when you log out</td><td>Run <code>sudo loginctl enable-linger &lt;user&gt;</code> (doctor names the account)</td></tr>
+<tr><td><code>no systemd user manager here</code></td><td>No systemd user manager answers (a container, WSL without systemd, a non-systemd distribution), so herdr-core ends with whatever started it: your shell, your SSH session or the remote <code>hc</code> that started it</td><td>Nothing, when a remote <code>hc</code> serves this machine over SSH. For a machine that should keep agents alive on its own, use a host with systemd and run <code>sudo loginctl enable-linger &lt;user&gt;</code></td></tr>
+</tbody>
+</table>
+<p>The line never fails the run. macOS and Windows do not print it.</p>
 <table>
 <thead>
 <tr><th>It reports</th><th>Meaning</th><th><code>--fix</code> does</th></tr>
@@ -574,12 +618,14 @@ P1.SS2.SH1.T13: running: wait for its report (fleetctl inbox send P1.SS2.SH1.T13
 <li><strong>Gemini CLI</strong> — <a href="#dispatch-failed-still-blocked">Dispatch failed: still blocked</a></li>
 <li><strong>hc read</strong> — <a href="#the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</a>, <a href="#logs-and-where-to-look">Logs and where to look</a></li>
 <li><strong>hooksPath</strong> — <a href="#fleetctl-doctor">fleetctl doctor</a></li>
+<li><strong>herdr-core lifetime</strong> — <a href="#herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</a></li>
 <li><strong>herdr-app feedback</strong> — <a href="#logs-and-where-to-look">Logs and where to look</a></li>
 <li><strong>herdr-app check</strong> — <a href="#blank-or-empty-screens">Blank or empty screens</a></li>
 <li><strong>herdr-app status</strong> — <a href="#four-first-checks">Four first checks</a></li>
 <li><strong>Hold / Run now</strong> — <a href="#a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</a></li>
 <li><strong>inbox send</strong> — <a href="#the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</a></li>
 <li><strong>incompatible</strong> — <a href="#build-mismatch-between-machines">Build mismatch between machines</a></li>
+<li><strong>loginctl enable-linger</strong> — <a href="#herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</a></li>
 <li><strong>logs</strong> — <a href="#logs-and-where-to-look">Logs and where to look</a></li>
 <li><strong>merge refused / merge guard</strong> — <a href="#a-merge-was-refused">A merge was refused</a></li>
 <li><strong>.fleet/merge-check</strong> — <a href="#a-merge-was-refused">A merge was refused</a></li>

@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Installing and Managing FleetCommand on Mac and Windows · FleetCommand</title>
@@ -153,6 +159,7 @@
 <h2 id="table-of-contents">Table of Contents</h2>
 
 <ul>
+  <li><a href="#install-in-one-line">Install in One Line</a></li>
   <li><a href="#overview-of-an-install">Overview of an Install</a></li>
   <li><a href="#prerequisites">Prerequisites</a>
     <ul>
@@ -198,12 +205,35 @@
   <li><a href="#index">Index</a></li>
 </ul>
 
+<h2 id="install-in-one-line">Install in One Line</h2>
+
+<p>Most people need only one line. Open a terminal as the user who will run your agents and run the line for your system.</p>
+
+<p>On a Mac, in Terminal:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>curl <span class="nt">-fsSL</span> https://cv.princerehman.com/FleetCommand/install.sh | sh
+</code></pre></div></div>
+
+<p>On Windows (PC), in PowerShell:</p>
+
+<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">irm</span><span class="w"> </span><span class="nx">https://cv.princerehman.com/FleetCommand/install.ps1</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">iex</span><span class="w">
+</span></code></pre></div></div>
+
+<p>If security software on the PC blocks <code class="language-plaintext highlighter-rouge">irm | iex</code>, run this in Command Prompt instead:</p>
+
+<pre><code class="language-cmd">curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd &amp;&amp; install.cmd &amp;&amp; del install.cmd
+</code></pre>
+
+<p>The installer installs Herdr’s app and core through Herdr’s own installers, Git and Bun when they are missing, <code class="language-plaintext highlighter-rouge">fleetctl</code> and the FleetView UI, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It downloads the newest published release when there is one, and otherwise clones the repository and builds it with Bun. Anything already installed is skipped, so running the line again is safe and is how you repair or update a machine. It never signs in for you and never stores a key: it ends with a checklist of what is left to sign in to.</p>
+
+<p>These are the same files as <code class="language-plaintext highlighter-rouge">scripts/install.sh</code>, <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> and <code class="language-plaintext highlighter-rouge">scripts/install.cmd</code> in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.</p>
+
 <h2 id="overview-of-an-install">Overview of an Install</h2>
 
 <p>Setting up a machine follows five steps: install the required tools, put <code class="language-plaintext highlighter-rouge">fleetctl</code> on your <code class="language-plaintext highlighter-rouge">PATH</code>, start Herdr and check <code class="language-plaintext highlighter-rouge">herdr-core</code>, install the FleetView screens, and verify the install with <code class="language-plaintext highlighter-rouge">fleetctl doctor</code>.</p>
 
 <pre><code class="language-mermaid">flowchart TD
-    A["Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness, Bun)"] --&gt; B["Step 2: Install fleetctl (build from source or copy release binary)"]
+    A["Step 1: Install prerequisites (Git 2.20+, Herdr, Agent harness; Bun only to build)"] --&gt; B["Step 2: Install fleetctl (download a release, build from source or copy a release binary)"]
     B --&gt; C["Step 3: Start Herdr and check herdr-core (fleetctl hc status)"]
     C --&gt; D["Step 4: Install FleetView UI (fleetctl install ui)"]
     D --&gt; E["Step 5: Commission a repository and check health (fleetctl doctor)"]
@@ -250,7 +280,7 @@
     <tr>
       <td><strong><code class="language-plaintext highlighter-rouge">fleetctl</code></strong></td>
       <td>FleetCommand command-line tool</td>
-      <td>Built from source with <strong>Bun</strong>, or copied as a prebuilt release binary</td>
+      <td>Downloaded from the Releases page, built from source with <strong>Bun</strong>, or copied as a prebuilt release binary</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl --version</code></td>
     </tr>
   </tbody>
@@ -295,7 +325,7 @@
     <tr>
       <td><strong>Free REA tools</strong></td>
       <td>Reverse-engineering analysis during Assimilation tasks</td>
-      <td>JDK (Temurin), Ghidra, Frida (<code class="language-plaintext highlighter-rouge">frida-tools</code>), and JADX; <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> and <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> try to install missing free ones via Homebrew, <code class="language-plaintext highlighter-rouge">winget</code>, or <code class="language-plaintext highlighter-rouge">pip</code></td>
+      <td>JDK (Temurin), Ghidra, Frida (<code class="language-plaintext highlighter-rouge">frida-tools</code>), and JADX; <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> and <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> try to install missing free ones via Homebrew, <code class="language-plaintext highlighter-rouge">winget</code>, or <code class="language-plaintext highlighter-rouge">pip</code>. On Linux they run no <code class="language-plaintext highlighter-rouge">brew</code> or <code class="language-plaintext highlighter-rouge">pip</code>: each missing one is listed as <code class="language-plaintext highlighter-rouge">skipped on Linux</code> with where to get it (your distribution’s packages, <code class="language-plaintext highlighter-rouge">pipx install frida-tools</code>)</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl doctor</code></td>
     </tr>
     <tr>
@@ -324,7 +354,7 @@
         UI["layouts/fleet-view*.json&lt;br/&gt;mods/fleet-view/&lt;br/&gt;themes/&lt;br/&gt;keys.json, fleetcommand-ui.json"]
     end
     subgraph OS["Operating System Secret Store"]
-        Sec["macOS Keychain / Windows Credential Manager&lt;br/&gt;Actual secret values (service: fleetctl)"]
+        Sec["FleetCommand keychain file (Mac) / Windows Credential Manager&lt;br/&gt;Actual secret values (service: fleetctl)"]
     end
     FC -. mirrors charter and ledger .-&gt; Repo
     UI -. "runs fleetctl.json" .-&gt; FC
@@ -336,7 +366,7 @@
   <li><strong>Older Fleet Home locations (legacy fallback):</strong> If a Fleet Home already exists at <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand</code> (Mac) or <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\FleetCommand</code> (Windows) and no Fleet Home exists inside the repository yet, <code class="language-plaintext highlighter-rouge">fleetctl</code> keeps reading the old folder until you run <code class="language-plaintext highlighter-rouge">fleetctl fleet move-home</code>.</li>
   <li><strong>Override for isolated testing:</strong> Set the <code class="language-plaintext highlighter-rouge">FLEET_HOME</code> environment variable to point <code class="language-plaintext highlighter-rouge">fleetctl</code> at any temporary folder. Run <code class="language-plaintext highlighter-rouge">fleetctl fleet home</code> at any time to see the active path.</li>
   <li><strong>Herdr Home:</strong> <code class="language-plaintext highlighter-rouge">~/.config/herdr-app</code> on a Mac and <code class="language-plaintext highlighter-rouge">%USERPROFILE%\.config\herdr-app</code> on Windows. Override it with <code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code> or <code class="language-plaintext highlighter-rouge">--home &lt;dir&gt;</code>.</li>
-  <li><strong>OS Secret Store:</strong> Secret values stay in macOS Keychain or Windows Credential Manager under the service <code class="language-plaintext highlighter-rouge">fleetctl</code>. <code class="language-plaintext highlighter-rouge">secrets.json</code> in the Fleet Home holds metadata only, never secret values.</li>
+  <li><strong>OS Secret Store:</strong> Secret values stay in Windows Credential Manager on a PC and, on a Mac, in FleetCommand’s own keychain file (<code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code>, readable only by your user), under the service <code class="language-plaintext highlighter-rouge">fleetctl</code>. After upgrading a Mac from a build that kept them in the login keychain, run <code class="language-plaintext highlighter-rouge">fleetctl secret migrate</code> once in Terminal at the Mac. <code class="language-plaintext highlighter-rouge">secrets.json</code> in the Fleet Home holds metadata only, never secret values.</li>
 </ul>
 
 <h2 id="installing-fleetcommand">Installing FleetCommand</h2>
@@ -346,40 +376,94 @@
 <p>Pick the method that fits your setup:</p>
 
 <ol>
-  <li><strong>Setup script (fastest for a new machine):</strong> Run <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code> on a Mac or <code class="language-plaintext highlighter-rouge">scripts/new-machine.ps1</code> on Windows. Each script installs missing tools, clones FleetCommand, builds the binary, and installs the FleetView UI. It is safe to run more than once because each step skips tools that are already installed.</li>
+  <li><strong>Download (most people; no Bun needed):</strong> Run <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> (or <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh --download</code>, which runs it) on a Mac or <code class="language-plaintext highlighter-rouge">scripts/install.ps1 -Download</code> on Windows (or <code class="language-plaintext highlighter-rouge">scripts/install.cmd --download</code> from Command Prompt if security software blocks <code class="language-plaintext highlighter-rouge">irm | iex</code>; <code class="language-plaintext highlighter-rouge">scripts/new-machine.ps1</code> forwards to <code class="language-plaintext highlighter-rouge">install.ps1</code>). Each installer installs Herdr’s app and core through Herdr’s official installers, missing base tools, <code class="language-plaintext highlighter-rouge">fleetctl</code> and the FleetView UI (checked against the release’s <code class="language-plaintext highlighter-rouge">SHA256SUMS</code>), and the agent programs (<code class="language-plaintext highlighter-rouge">claude</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">opencode</code>, <code class="language-plaintext highlighter-rouge">agy</code>), ending with a sign-in checklist without signing in or storing keys. Pass <code class="language-plaintext highlighter-rouge">--dry-run</code> (<code class="language-plaintext highlighter-rouge">-DryRun</code>) to preview every step without changing anything. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in <code class="language-plaintext highlighter-rouge">CHANGELOG.md</code>.</li>
+  <li><strong>Setup script with a clone (for contributors):</strong> Run <code class="language-plaintext highlighter-rouge">scripts/install.sh --clone</code> or <code class="language-plaintext highlighter-rouge">scripts/install.ps1 -Clone</code>. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.</li>
   <li><strong>Manual build from source (recommended if you pull updates with Git):</strong> Clone the repository, run <code class="language-plaintext highlighter-rouge">bun install</code>, build with <code class="language-plaintext highlighter-rouge">bun run release</code>, place the binary on your <code class="language-plaintext highlighter-rouge">PATH</code>, and run <code class="language-plaintext highlighter-rouge">fleetctl install ui</code>.</li>
   <li><strong>Prebuilt release folder (no Bun required on the target machine):</strong> Copy the release binary for your operating system together with the <code class="language-plaintext highlighter-rouge">layouts/</code>, <code class="language-plaintext highlighter-rouge">mods/</code>, <code class="language-plaintext highlighter-rouge">themes/</code>, and <code class="language-plaintext highlighter-rouge">assets/</code> folders from <code class="language-plaintext highlighter-rouge">dist/</code>, add the binary to your <code class="language-plaintext highlighter-rouge">PATH</code>, and run <code class="language-plaintext highlighter-rouge">fleetctl install ui</code>.</li>
 </ol>
+
+<p>The setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise it downloads the release when one is published and clones and builds when none is.</p>
 
 <h3 id="on-a-mac">On a Mac</h3>
 
 <p>These steps target Apple Silicon Macs (<code class="language-plaintext highlighter-rouge">macos-arm64</code>) using <code class="language-plaintext highlighter-rouge">zsh</code> in Terminal.</p>
 
-<h4 id="option-1-automated-setup-script-mac">Option 1: Automated Setup Script (Mac)</h4>
+<h4 id="option-1-download-a-release-mac">Option 1: Download a Release (Mac)</h4>
 
 <ol>
-  <li>Install <strong>Herdr</strong> from <code class="language-plaintext highlighter-rouge">https://herdr.dev</code> and open it once so <code class="language-plaintext highlighter-rouge">herdr-app</code> and <code class="language-plaintext highlighter-rouge">hc</code> are registered on your Mac.</li>
+  <li>Save copies of <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code> and <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> from the repository page into one folder, and open <strong>Terminal</strong> there as the user who will run your agents.</li>
+  <li>
+    <p>Run it with <code class="language-plaintext highlighter-rouge">--download</code>:</p>
+
+    <div class="language-zsh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>zsh new-machine.sh <span class="nt">--download</span>
+</code></pre></div>    </div>
+
+    <p>It installs Homebrew, the GitHub command line and Node 26, turns on Remote Login and signs you in to GitHub. Then it runs <code class="language-plaintext highlighter-rouge">install.sh</code>, the installer for the whole suite, which does the rest in this order:</p>
+    <ul>
+      <li><strong>Herdr app</strong> and <strong>Herdr core</strong>, through Herdr’s own installers (<code class="language-plaintext highlighter-rouge">https://releases.herdr.dev/app/install.sh</code> and <code class="language-plaintext highlighter-rouge">.../core/install.sh</code>); each is skipped when it is already there.</li>
+      <li><strong>Git</strong>, when missing (Apple’s Command Line Tools; finish the install window and run the script again).</li>
+      <li><strong><code class="language-plaintext highlighter-rouge">fleetctl</code> and FleetView.</strong> It finds the newest release (<code class="language-plaintext highlighter-rouge">gh release list</code>), downloads <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64.tar.gz</code> and <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> (<code class="language-plaintext highlighter-rouge">gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code class="language-plaintext highlighter-rouge">~/.local/share/fleetcommand/release</code> and runs the release’s own <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl</code>, which places <code class="language-plaintext highlighter-rouge">fleetctl</code> and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac it clones and builds instead (Option 2).</li>
+      <li><strong>The agent programs</strong> Claude Code, Codex, OpenCode and Antigravity, each with its own installer and each skipped when already there.</li>
+      <li><strong>A checklist</strong> of what is left to sign in to. The installer never signs in for you and never reads or stores a key.</li>
+    </ul>
+  </li>
+  <li>Work through the checklist: open Herdr once, then run <code class="language-plaintext highlighter-rouge">claude</code> (and <code class="language-plaintext highlighter-rouge">codex</code> and <code class="language-plaintext highlighter-rouge">agy</code> if you use them) once and complete sign-in.</li>
+</ol>
+
+<p><code class="language-plaintext highlighter-rouge">install.sh</code> also runs on its own, on a Mac where the GitHub command line is already signed in: <code class="language-plaintext highlighter-rouge">sh install.sh [--download | --clone]</code>. With neither option it keeps a clone it finds, downloads the release when one is published, and clones and builds when none is. <code class="language-plaintext highlighter-rouge">sh install.sh --dry-run</code> prints every step, with each command it would run, and changes nothing. A step that fails stops the install with a <code class="language-plaintext highlighter-rouge">STOPPED at step ...</code> line and a <code class="language-plaintext highlighter-rouge">What to do:</code> line; fix that and run it again.</p>
+
+<p>To install the download by hand instead: from the Releases page, download <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64.tar.gz</code> and <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> into one folder, then:</p>
+
+<div class="language-zsh highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="nb">grep</span> <span class="nt">-F</span> <span class="s2">"  fleetctl-macos-arm64.tar.gz"</span> SHA256SUMS | shasum <span class="nt">-a</span> 256 <span class="nt">-c</span> -
+<span class="nb">mkdir</span> <span class="nt">-p</span> ~/fleetctl-release ~/.local/bin
+<span class="nb">tar</span> <span class="nt">-xzf</span> fleetctl-macos-arm64.tar.gz <span class="nt">-C</span> ~/fleetctl-release
+~/fleetctl-release/fleetctl-macos-arm64 upgrade <span class="nt">--to</span> ~/.local/bin/fleetctl
+</code></pre></div></div>
+
+<h5 id="if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">If macOS Stops a Browser-Downloaded <code class="language-plaintext highlighter-rouge">fleetctl</code> (Gatekeeper)</h5>
+
+<p>The Mac release is ad hoc signed: it is not signed with an Apple Developer ID and not notarized (decision D24). Gatekeeper checks a program only when it carries the <code class="language-plaintext highlighter-rouge">com.apple.quarantine</code> mark, which a browser (Safari, Chrome) sets on what it downloads. <code class="language-plaintext highlighter-rouge">curl</code> and <code class="language-plaintext highlighter-rouge">gh release download</code> set no mark, so the setup script’s download, which uses <code class="language-plaintext highlighter-rouge">gh release download</code>, runs without a prompt.</p>
+
+<p>If you downloaded the archive with a browser, the first run of <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64</code> (or of the <code class="language-plaintext highlighter-rouge">fleetctl</code> it placed) may be stopped with a message that macOS cannot verify it is free of malware, or may wait with no output. Use one of these, once:</p>
+
+<ul>
+  <li><strong>Open Anyway.</strong> Open <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll to <strong>Security</strong>, click <strong>Open Anyway</strong> next to the blocked <code class="language-plaintext highlighter-rouge">fleetctl</code>, and confirm when the message appears again. macOS keeps it as an exception.</li>
+  <li>
+    <p><strong>Remove the mark in Terminal.</strong> Remove it from the archive before you unpack it, or from the unpacked program and the placed <code class="language-plaintext highlighter-rouge">fleetctl</code>:</p>
+
+    <div class="language-zsh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>xattr <span class="nt">-d</span> com.apple.quarantine fleetctl-macos-arm64.tar.gz
+xattr <span class="nt">-d</span> com.apple.quarantine ~/fleetctl-release/fleetctl-macos-arm64 ~/.local/bin/fleetctl
+</code></pre></div>    </div>
+
+    <p><code class="language-plaintext highlighter-rouge">xattr</code> says <code class="language-plaintext highlighter-rouge">No such xattr</code> for a file with no mark; that is fine.</p>
+  </li>
+</ul>
+
+<p>Because the signature is ad hoc, the keychain knows <code class="language-plaintext highlighter-rouge">fleetctl</code> only by its code hash, so it may ask for your password after each release upgrade; answer <strong>Always Allow</strong>. <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> names the ad hoc signature and says the same. To stop the prompts for good, install from a clone (<a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2</a>): <code class="language-plaintext highlighter-rouge">bun run upgrade</code> then signs <code class="language-plaintext highlighter-rouge">fleetctl</code> on your Mac with a local certificate, and one Always Allow lasts.</p>
+
+<h4 id="option-2-automated-setup-script-with-a-clone-mac">Option 2: Automated Setup Script with a Clone (Mac)</h4>
+
+<ol>
   <li>Open <strong>Terminal</strong> as the user who will run your agents.</li>
   <li>
-    <p>Run the Mac setup script from your copy of the repository (or a copy of <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code>):</p>
+    <p>Run the Mac setup script from your copy of the repository (or copies of <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code> and <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> in one folder) with <code class="language-plaintext highlighter-rouge">--clone</code>:</p>
 
-    <div class="language-zsh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>zsh scripts/new-machine.sh
+    <div class="language-zsh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>zsh scripts/new-machine.sh <span class="nt">--clone</span>
 </code></pre></div>    </div>
 
     <p><strong>What the script does, in order:</strong></p>
     <ul>
       <li>Checks for Xcode Command Line Tools (<code class="language-plaintext highlighter-rouge">xcode-select -p</code>) and Homebrew (<code class="language-plaintext highlighter-rouge">brew</code>). If Command Line Tools are not installed yet, macOS opens the installer dialog; finish it and run the script again.</li>
-      <li>Installs <code class="language-plaintext highlighter-rouge">git</code>, <code class="language-plaintext highlighter-rouge">gh</code>, and <code class="language-plaintext highlighter-rouge">node</code> (Node 26 via Homebrew), plus <code class="language-plaintext highlighter-rouge">bun</code> (<code class="language-plaintext highlighter-rouge">https://bun.sh/install</code>) and Claude Code (<code class="language-plaintext highlighter-rouge">https://claude.ai/install.sh</code>).</li>
-      <li>Checks that Herdr is installed (<code class="language-plaintext highlighter-rouge">/Applications/Herdr.app</code>, <code class="language-plaintext highlighter-rouge">/Applications/FleetCommand.app</code>, or <code class="language-plaintext highlighter-rouge">herdr-app</code> on <code class="language-plaintext highlighter-rouge">PATH</code>).</li>
+      <li>Installs <code class="language-plaintext highlighter-rouge">gh</code> and <code class="language-plaintext highlighter-rouge">node</code> (Node 26 via Homebrew).</li>
       <li>Turns on <strong>Remote Login (SSH)</strong> so your other machines can connect (<code class="language-plaintext highlighter-rouge">sudo systemsetup -setremotelogin on</code>; asks for your Mac password once).</li>
       <li>Signs you in to GitHub with <code class="language-plaintext highlighter-rouge">gh auth login --web --git-protocol https</code> and runs <code class="language-plaintext highlighter-rouge">gh auth setup-git</code>.</li>
-      <li>Clones or updates FleetCommand in <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/FleetCommand</code>, runs <code class="language-plaintext highlighter-rouge">bun install</code>, runs <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, and prints <code class="language-plaintext highlighter-rouge">fleetctl --version</code>.</li>
+      <li>Runs <code class="language-plaintext highlighter-rouge">install.sh --clone</code>, which installs Herdr’s app and core when missing (<code class="language-plaintext highlighter-rouge">~/Applications/Herdr.app</code>, <code class="language-plaintext highlighter-rouge">/Applications/Herdr.app</code>, <code class="language-plaintext highlighter-rouge">/Applications/FleetCommand.app</code> or <code class="language-plaintext highlighter-rouge">herdr-app</code> on <code class="language-plaintext highlighter-rouge">PATH</code> counts as installed), installs <code class="language-plaintext highlighter-rouge">bun</code> when missing (<code class="language-plaintext highlighter-rouge">https://bun.sh/install</code>), clones or updates FleetCommand in <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/FleetCommand</code>, runs <code class="language-plaintext highlighter-rouge">bun install</code>, runs <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, prints <code class="language-plaintext highlighter-rouge">fleetctl --version</code>, installs Claude Code, Codex, OpenCode and Antigravity when missing, and prints the sign-in checklist.</li>
     </ul>
   </li>
-  <li>When the script finishes, run <code class="language-plaintext highlighter-rouge">claude</code> once in Terminal and complete sign-in.</li>
+  <li>Work through the checklist: open Herdr once, then run <code class="language-plaintext highlighter-rouge">claude</code> once in Terminal and complete sign-in.</li>
 </ol>
 
-<h4 id="option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</h4>
+<h4 id="option-3-manual-install-from-source-mac">Option 3: Manual Install from Source (Mac)</h4>
 
 <ol>
   <li>
@@ -427,7 +511,7 @@ git clone &lt;fleetcommand-repo-url&gt; ~/Documents/GitHub/FleetCommand
   </li>
 </ol>
 
-<h4 id="option-3-install-from-a-prebuilt-release-folder-mac">Option 3: Install from a Prebuilt Release Folder (Mac)</h4>
+<h4 id="option-4-install-from-a-prebuilt-release-folder-mac">Option 4: Install from a Prebuilt Release Folder (Mac)</h4>
 
 <p>If another machine already ran <code class="language-plaintext highlighter-rouge">bun run release</code>, you do not need Bun on this Mac:</p>
 
@@ -567,31 +651,57 @@ fleetctl <span class="nb">install </span>ui
   <p><strong>PowerShell environment variable syntax:</strong> In PowerShell, set environment variables with <code class="language-plaintext highlighter-rouge">$env:FLEET_HOME = 'D:\scratch\fleet'</code> on its own line rather than prefixing a command (<code class="language-plaintext highlighter-rouge">FLEET_HOME=... fleetctl ...</code>). For contributors, installing the repository pre-commit hook uses the same command as on a Mac: <code class="language-plaintext highlighter-rouge">git config core.hooksPath .githooks</code>.</p>
 </blockquote>
 
-<h4 id="option-1-automated-setup-script-windows">Option 1: Automated Setup Script (Windows)</h4>
+<h4 id="option-1-download-a-release-windows">Option 1: Download a Release (Windows)</h4>
 
 <ol>
-  <li>Install <strong>Herdr</strong> from <code class="language-plaintext highlighter-rouge">https://herdr.dev</code> and open it once so <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> and <code class="language-plaintext highlighter-rouge">hc</code> are installed.</li>
-  <li>Open <strong>PowerShell as Administrator</strong> (right-click PowerShell and choose <strong>Run as administrator</strong>) as the user who will run your agents. Administrator rights are needed so the script can install and start the Windows OpenSSH Server (<code class="language-plaintext highlighter-rouge">sshd</code>).</li>
+  <li>Open <strong>PowerShell</strong> (or <strong>PowerShell as Administrator</strong> if you also want the script to switch on OpenSSH Server) as the user who will run your agents.</li>
   <li>
-    <p>Run the Windows setup script:</p>
+    <p>Run <code class="language-plaintext highlighter-rouge">scripts\install.ps1</code> with <code class="language-plaintext highlighter-rouge">-Download</code> (or pass <code class="language-plaintext highlighter-rouge">--dry-run</code> first to preview every step without changing anything; <code class="language-plaintext highlighter-rouge">scripts\new-machine.ps1</code> forwards to the same script):</p>
 
-    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">powershell</span><span class="w"> </span><span class="nt">-ExecutionPolicy</span><span class="w"> </span><span class="nx">Bypass</span><span class="w"> </span><span class="nt">-File</span><span class="w"> </span><span class="nx">scripts\new-machine.ps1</span><span class="w">
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">powershell</span><span class="w"> </span><span class="nt">-ExecutionPolicy</span><span class="w"> </span><span class="nx">Bypass</span><span class="w"> </span><span class="nt">-File</span><span class="w"> </span><span class="nx">scripts\install.ps1</span><span class="w"> </span><span class="nt">-Download</span><span class="w">
+</span></code></pre></div>    </div>
+
+    <p>If endpoint security blocks PowerShell <code class="language-plaintext highlighter-rouge">irm | iex</code>, run the Command Prompt fallback instead:</p>
+
+    <pre><code class="language-cmd">scripts\install.cmd --download
+</code></pre>
+
+    <p>It installs Herdr’s app and core via Herdr’s official Windows installers (<code class="language-plaintext highlighter-rouge">releases.herdr.dev</code>, skipped when already installed), installs missing base tools (<code class="language-plaintext highlighter-rouge">git</code>, <code class="language-plaintext highlighter-rouge">gh</code>, <code class="language-plaintext highlighter-rouge">node</code>) without Bun, finds the newest release (<code class="language-plaintext highlighter-rouge">gh release list</code>), downloads <code class="language-plaintext highlighter-rouge">fleetctl-windows-x64.zip</code> and <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> (<code class="language-plaintext highlighter-rouge">gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\fleetctl-release</code> and runs the release’s own <code class="language-plaintext highlighter-rouge">fleetctl-windows-x64.exe upgrade --to "%LOCALAPPDATA%\Programs\fleetctl\fleetctl.exe"</code>, which places <code class="language-plaintext highlighter-rouge">fleetctl.exe</code>, adds its folder to your User <code class="language-plaintext highlighter-rouge">PATH</code> and installs the FleetView UI. It then installs missing agent programs (<code class="language-plaintext highlighter-rouge">claude</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">opencode</code>, <code class="language-plaintext highlighter-rouge">agy</code>) and switches on the SSH server when elevated. Run with no mode flag, it automatically uses the latest published release when one exists and falls back to cloning and building with Bun otherwise.</p>
+  </li>
+  <li>The installer never signs in or stores keys. When it finishes, follow the printed sign-in checklist (<code class="language-plaintext highlighter-rouge">gh</code>, <code class="language-plaintext highlighter-rouge">claude</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">opencode</code>, <code class="language-plaintext highlighter-rouge">agy</code>) in a new terminal window.</li>
+</ol>
+
+<p>To install the download by hand instead: from the Releases page, download <code class="language-plaintext highlighter-rouge">fleetctl-windows-x64.zip</code> and <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> into one folder, compare <code class="language-plaintext highlighter-rouge">(Get-FileHash fleetctl-windows-x64.zip).Hash</code> with the archive’s line in <code class="language-plaintext highlighter-rouge">SHA256SUMS</code>, then:</p>
+
+<div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">Expand-Archive</span><span class="w"> </span><span class="nx">fleetctl-windows-x64.zip</span><span class="w"> </span><span class="nt">-DestinationPath</span><span class="w"> </span><span class="bp">$HOME</span><span class="nx">\fleetctl-release</span><span class="w">
+</span><span class="n">New-Item</span><span class="w"> </span><span class="nt">-ItemType</span><span class="w"> </span><span class="nx">Directory</span><span class="w"> </span><span class="nt">-Force</span><span class="w"> </span><span class="s2">"</span><span class="nv">$</span><span class="nn">env</span><span class="p">:</span><span class="nv">LOCALAPPDATA</span><span class="s2">\Programs\fleetctl"</span><span class="w"> </span><span class="o">|</span><span class="w"> </span><span class="n">Out-Null</span><span class="w">
+</span><span class="o">&amp;</span><span class="w"> </span><span class="s2">"</span><span class="bp">$HOME</span><span class="s2">\fleetctl-release\fleetctl-windows-x64.exe"</span><span class="w"> </span><span class="nx">upgrade</span><span class="w"> </span><span class="nt">--to</span><span class="w"> </span><span class="s2">"</span><span class="nv">$</span><span class="nn">env</span><span class="p">:</span><span class="nv">LOCALAPPDATA</span><span class="s2">\Programs\fleetctl\fleetctl.exe"</span><span class="w">
+</span></code></pre></div></div>
+
+<h4 id="option-2-automated-setup-script-with-a-clone-windows">Option 2: Automated Setup Script with a Clone (Windows)</h4>
+
+<ol>
+  <li>Open <strong>PowerShell as Administrator</strong> (right-click PowerShell and choose <strong>Run as administrator</strong>) as the user who will run your agents. Administrator rights are needed only so the script can install and start the Windows OpenSSH Server (<code class="language-plaintext highlighter-rouge">sshd</code>); without elevation the rest of the install still completes.</li>
+  <li>
+    <p>Run the Windows installer with <code class="language-plaintext highlighter-rouge">-Clone</code> (or <code class="language-plaintext highlighter-rouge">scripts\install.cmd --clone</code> from Command Prompt):</p>
+
+    <div class="language-powershell highlighter-rouge"><div class="highlight"><pre class="highlight"><code><span class="n">powershell</span><span class="w"> </span><span class="nt">-ExecutionPolicy</span><span class="w"> </span><span class="nx">Bypass</span><span class="w"> </span><span class="nt">-File</span><span class="w"> </span><span class="nx">scripts\install.ps1</span><span class="w"> </span><span class="nt">-Clone</span><span class="w">
 </span></code></pre></div>    </div>
 
     <p><strong>What the script does, in order:</strong></p>
     <ul>
-      <li>Uses <code class="language-plaintext highlighter-rouge">winget</code> to install Git (<code class="language-plaintext highlighter-rouge">Git.Git</code>), GitHub CLI (<code class="language-plaintext highlighter-rouge">GitHub.cli</code>), Node.js (<code class="language-plaintext highlighter-rouge">OpenJS.NodeJS</code>), and Bun (<code class="language-plaintext highlighter-rouge">Oven-sh.Bun</code>), refreshing your <code class="language-plaintext highlighter-rouge">Path</code> after each install.</li>
-      <li>Installs Claude Code via <code class="language-plaintext highlighter-rouge">https://claude.ai/install.ps1</code>.</li>
-      <li>Checks that Herdr is installed (<code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\herdr-app\herdr-app.exe</code> or <code class="language-plaintext highlighter-rouge">herdr-app</code> on <code class="language-plaintext highlighter-rouge">PATH</code>).</li>
-      <li>Installs and starts the <strong>OpenSSH Server (<code class="language-plaintext highlighter-rouge">sshd</code>)</strong> service set to start automatically (skipped with a warning if PowerShell is not elevated).</li>
-      <li>Signs you in to GitHub (<code class="language-plaintext highlighter-rouge">gh auth login --web --git-protocol https</code>) and runs <code class="language-plaintext highlighter-rouge">gh auth setup-git</code>.</li>
+      <li>Installs <strong>Herdr app</strong> (<code class="language-plaintext highlighter-rouge">https://releases.herdr.dev/app/install.ps1</code>) and <strong>herdr-core</strong> (<code class="language-plaintext highlighter-rouge">https://releases.herdr.dev/core/install.ps1</code>) when not already present.</li>
+      <li>Uses <code class="language-plaintext highlighter-rouge">winget</code> to install Git (<code class="language-plaintext highlighter-rouge">Git.Git</code>), GitHub CLI (<code class="language-plaintext highlighter-rouge">GitHub.cli</code>), Node.js (<code class="language-plaintext highlighter-rouge">OpenJS.NodeJS</code>), and Bun (<code class="language-plaintext highlighter-rouge">Oven-sh.Bun</code>), skipping anything already installed and refreshing <code class="language-plaintext highlighter-rouge">Path</code>.</li>
       <li>Clones or updates FleetCommand into <code class="language-plaintext highlighter-rouge">$HOME\Code\FleetCommand</code>, runs <code class="language-plaintext highlighter-rouge">bun install</code>, runs <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, and prints <code class="language-plaintext highlighter-rouge">fleetctl --version</code>.</li>
+      <li>Installs missing agent programs: Claude Code (<code class="language-plaintext highlighter-rouge">https://claude.ai/install.ps1</code>), OpenAI Codex (<code class="language-plaintext highlighter-rouge">@openai/codex</code>), OpenCode (<code class="language-plaintext highlighter-rouge">opencode-ai</code>), and Antigravity (<code class="language-plaintext highlighter-rouge">https://antigravity.google/cli/install.ps1</code>).</li>
+      <li>Installs and starts the <strong>OpenSSH Server (<code class="language-plaintext highlighter-rouge">sshd</code>)</strong> service set to start automatically (skipped with a notice if PowerShell is not elevated).</li>
+      <li>Prints a closing sign-in checklist without signing in or storing any keys.</li>
     </ul>
   </li>
-  <li>When the script finishes, run <code class="language-plaintext highlighter-rouge">claude</code> once in PowerShell and complete sign-in.</li>
+  <li>When the script finishes, open a new terminal window and complete the sign-ins you need (<code class="language-plaintext highlighter-rouge">gh auth login</code>, <code class="language-plaintext highlighter-rouge">claude</code>, <code class="language-plaintext highlighter-rouge">codex</code>, <code class="language-plaintext highlighter-rouge">opencode</code>, <code class="language-plaintext highlighter-rouge">agy</code>).</li>
 </ol>
 
-<h4 id="option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</h4>
+<h4 id="option-3-manual-install-from-source-windows">Option 3: Manual Install from Source (Windows)</h4>
 
 <ol>
   <li>
@@ -637,7 +747,7 @@ fleetctl <span class="nb">install </span>ui
   </li>
 </ol>
 
-<h4 id="option-3-install-from-a-prebuilt-release-folder-windows">Option 3: Install from a Prebuilt Release Folder (Windows)</h4>
+<h4 id="option-4-install-from-a-prebuilt-release-folder-windows">Option 4: Install from a Prebuilt Release Folder (Windows)</h4>
 
 <p>If another machine already built <code class="language-plaintext highlighter-rouge">dist/</code>, you do not need Bun on the Windows PC:</p>
 
@@ -778,7 +888,16 @@ fleetctl <span class="nb">install </span>ui
 
 <h3 id="step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code class="language-plaintext highlighter-rouge">herdr-core</code></h3>
 
-<p>You have two ways to add the second machine from your primary machine.</p>
+<p>You have three ways to add the second machine from your primary machine.</p>
+
+<p><strong>Method 0 — Install and join in one command (<code class="language-plaintext highlighter-rouge">fleetctl sector add</code>):</strong></p>
+
+<p>With SSH on (Step 1), this one command installs FleetCommand on the second machine and connects it, from any machine already in the fleet:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl sector add &lt;user&gt;@&lt;host&gt; <span class="o">[</span><span class="nt">--name</span> &lt;name&gt;]
+</code></pre></div></div>
+
+<p>It reaches the machine over SSH, tells whether it is a Mac or a PC, sends it the matching one-line installer (<code class="language-plaintext highlighter-rouge">install.sh</code> or <code class="language-plaintext highlighter-rouge">install.ps1</code>, the copy built into this <code class="language-plaintext highlighter-rouge">fleetctl</code>) and runs it there, then joins it with herdr-core’s <code class="language-plaintext highlighter-rouge">machine.add</code> so it shows in <code class="language-plaintext highlighter-rouge">fleetctl sector ls</code>. The name defaults to the host part of the target. It refuses, changing nothing, when SSH cannot reach the machine without a password (and says how to turn SSH on and copy your key), and it refuses a Linux machine as not ready yet. Running it again on a machine already in the fleet repairs it: the installer runs again (it skips what is installed) and the machine is reconnected, never added twice. The installer never signs in for you; sign in on the new machine with the checklist it prints.</p>
 
 <p><strong>Method A — Add one machine directly (also installs <code class="language-plaintext highlighter-rouge">hc</code> on the other machine if needed):</strong></p>
 
@@ -876,6 +995,8 @@ fleetctl fleet root W:<span class="se">\C</span>ode<span class="se">\G</span>ith
 <p>It asks for confirmation unless you pass <code class="language-plaintext highlighter-rouge">--yes</code>. It refuses to remove the local machine.</p>
 
 <h2 id="upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>)</h2>
+
+<p><strong>Installed from a download?</strong> Run the setup script again with the same option (<code class="language-plaintext highlighter-rouge">zsh new-machine.sh --download</code> or <code class="language-plaintext highlighter-rouge">sh install.sh</code> on a Mac, <code class="language-plaintext highlighter-rouge">new-machine.ps1 -Download</code> on Windows). It fetches the newest release, checks it, and runs that release’s <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code>, which does everything described below except the build. <code class="language-plaintext highlighter-rouge">bun run upgrade</code> and <code class="language-plaintext highlighter-rouge">fleetctl sync</code> need a clone.</p>
 
 <p>Use one command from your registered FleetCommand checkout to upgrade <code class="language-plaintext highlighter-rouge">fleetctl</code>, the FleetView screens, the Starfleet insignia, pinned REA tools, and any stale background watcher together.</p>
 
@@ -1033,9 +1154,9 @@ fleetctl consolidate <span class="nt">--apply</span>  <span class="c"># copies .
       <td>Prints <code class="language-plaintext highlighter-rouge">charter ok: ...</code>, exits <code class="language-plaintext highlighter-rouge">0</code></td>
     </tr>
     <tr>
-      <td>Spacedock &amp; REA health</td>
+      <td>Spacedock health</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl doctor</code></td>
-      <td>Prints <code class="language-plaintext highlighter-rouge">doctor ok: &lt;repo&gt;</code> and REA summary, exits <code class="language-plaintext highlighter-rouge">0</code></td>
+      <td>Prints <code class="language-plaintext highlighter-rouge">doctor ok: &lt;repo&gt;</code>, exits <code class="language-plaintext highlighter-rouge">0</code> (add <code class="language-plaintext highlighter-rouge">--rea</code> for the REA summary)</td>
     </tr>
     <tr>
       <td>Background watcher</td>
@@ -1047,11 +1168,12 @@ fleetctl consolidate <span class="nt">--apply</span>  <span class="c"># copies .
 
 <h3 id="what-fleetctl-doctor-checks-and-fixes">What <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> Checks and Fixes</h3>
 
-<p>Run <code class="language-plaintext highlighter-rouge">fleetctl doctor [path]</code> inside any commissioned repository (or pass its path). Add <code class="language-plaintext highlighter-rouge">--fix</code> to repair everything the Fleet Home mirror can restore, or <code class="language-plaintext highlighter-rouge">--json</code> for machine-readable output.</p>
+<p>Run <code class="language-plaintext highlighter-rouge">fleetctl doctor [path]</code> inside any commissioned repository (or pass its path). Add <code class="language-plaintext highlighter-rouge">--fix</code> to repair everything the Fleet Home mirror can restore, <code class="language-plaintext highlighter-rouge">--json</code> for machine-readable output, or <code class="language-plaintext highlighter-rouge">--rea</code> for the REA section.</p>
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl doctor
 fleetctl doctor <span class="nt">--fix</span>
 fleetctl doctor <span class="nt">--json</span>
+fleetctl doctor <span class="nt">--rea</span>
 </code></pre></div></div>
 
 <table>
@@ -1106,7 +1228,7 @@ fleetctl doctor <span class="nt">--json</span>
   </tbody>
 </table>
 
-<p>After the repository checks, <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> also prints an <strong>informational REA section</strong>:</p>
+<p>After the repository checks, <code class="language-plaintext highlighter-rouge">fleetctl doctor --rea</code> also prints an <strong>informational REA section</strong>. Without <code class="language-plaintext highlighter-rouge">--rea</code> it appears only when the repository’s plan holds an Assimilation; <code class="language-plaintext highlighter-rouge">--json</code> always carries it as the <code class="language-plaintext highlighter-rouge">rea</code> object:</p>
 <ul>
   <li>Pinned REA version (<code class="language-plaintext highlighter-rouge">6.5.0</code>) beside the installed <code class="language-plaintext highlighter-rouge">rea --version</code>.</li>
   <li>Whether <code class="language-plaintext highlighter-rouge">rea mcp doctor</code> answers (<code class="language-plaintext highlighter-rouge">answers</code>, <code class="language-plaintext highlighter-rouge">does not answer</code>, or <code class="language-plaintext highlighter-rouge">not installed</code>).</li>
@@ -1118,7 +1240,7 @@ fleetctl doctor <span class="nt">--json</span>
   <p><strong>Exit code rule:</strong> <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> exits <code class="language-plaintext highlighter-rouge">0</code> when all repository checks pass and <code class="language-plaintext highlighter-rouge">1</code> when any repository finding remains. Informational REA lines never change the exit code.</p>
 </blockquote>
 
-<p>Example healthy output:</p>
+<p>Example healthy output of <code class="language-plaintext highlighter-rouge">fleetctl doctor --rea</code>:</p>
 
 <div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>doctor ok: &lt;path-to-repo&gt;
 REA: pinned 6.5.0, installed 6.5.0
@@ -1331,6 +1453,16 @@ fleetctl secret remove &lt;secret-name&gt;
   </thead>
   <tbody>
     <tr>
+      <td>macOS says it cannot verify <code class="language-plaintext highlighter-rouge">fleetctl</code> is free of malware, or <code class="language-plaintext highlighter-rouge">fleetctl</code> waits with no output on its first run</td>
+      <td>The release is ad hoc signed and was downloaded with a browser, which set the quarantine mark (decision D24)</td>
+      <td>Click <strong>Open Anyway</strong> in <strong>System Settings &gt; Privacy &amp; Security</strong>, or run <code class="language-plaintext highlighter-rouge">xattr -d com.apple.quarantine ~/.local/bin/fleetctl</code>; see <a href="#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Gatekeeper</a></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl doctor</code> says fleetctl <code class="language-plaintext highlighter-rouge">is ad-hoc signed, as every release download is</code></td>
+      <td>A release install keeps the ad hoc signature, so the keychain may ask for your password after each upgrade</td>
+      <td>Answer <strong>Always Allow</strong>; to upgrade, run <code class="language-plaintext highlighter-rouge">zsh new-machine.sh --download</code> again; to stop the prompts for good, install from a clone</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">core_not_running</code></td>
       <td><code class="language-plaintext highlighter-rouge">herdr-core</code> is not running (<code class="language-plaintext highlighter-rouge">fleetctl</code> never starts it automatically)</td>
       <td>Open <strong>Herdr</strong> (<code class="language-plaintext highlighter-rouge">herdr-app</code>) or run <code class="language-plaintext highlighter-rouge">hc server start</code>, then check <code class="language-plaintext highlighter-rouge">fleetctl hc status</code></td>
@@ -1366,7 +1498,7 @@ fleetctl secret remove &lt;secret-name&gt;
       <td>Place the Mac’s public key in <code class="language-plaintext highlighter-rouge">C:\ProgramData\ssh\administrators_authorized_keys</code> and restart <code class="language-plaintext highlighter-rouge">sshd</code></td>
     </tr>
     <tr>
-      <td>REA lines warn about Node version or missing tools in <code class="language-plaintext highlighter-rouge">fleetctl doctor</code></td>
+      <td>REA lines warn about Node version or missing tools in <code class="language-plaintext highlighter-rouge">fleetctl doctor --rea</code></td>
       <td>Node is missing or not <code class="language-plaintext highlighter-rouge">22.19+</code>, <code class="language-plaintext highlighter-rouge">24.11+</code>, or <code class="language-plaintext highlighter-rouge">26+</code>, or a free tool is absent</td>
       <td>Upgrade Node (e.g. <code class="language-plaintext highlighter-rouge">brew upgrade node</code> on Mac or <code class="language-plaintext highlighter-rouge">winget upgrade OpenJS.NodeJS</code> on Windows) and re-run <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code>. REA warnings do not fail <code class="language-plaintext highlighter-rouge">fleetctl doctor</code></td>
     </tr>
@@ -1413,7 +1545,7 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><strong>Bugs view</strong> — <a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></li>
   <li><strong>Berth</strong> (isolated git worktree) — <a href="#required-programs">Required Programs</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> Checks and Fixes</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
   <li><strong>Bun</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#on-a-mac">On a Mac</a>, <a href="#on-windows-pc">On Windows (PC)</a>, <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>)</a></li>
-  <li><strong><code class="language-plaintext highlighter-rouge">bun run release</code> / <code class="language-plaintext highlighter-rouge">bun run release:verify</code></strong> — <a href="#option-2-manual-install-from-source-mac">Option 2: Manual Install from Source (Mac)</a>, <a href="#option-2-manual-install-from-source-windows">Option 2: Manual Install from Source (Windows)</a></li>
+  <li><strong><code class="language-plaintext highlighter-rouge">bun run release</code> / <code class="language-plaintext highlighter-rouge">bun run release:verify</code></strong> — <a href="#option-3-manual-install-from-source-mac">Option 3: Manual Install from Source (Mac)</a>, <a href="#option-3-manual-install-from-source-windows">Option 3: Manual Install from Source (Windows)</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">bun run upgrade</code></strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>)</a>, <a href="#on-a-mac-3">On a Mac</a>, <a href="#on-windows-pc-3">On Windows (PC)</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">bun run verify:sectors</code></strong> — <a href="#step-4-set-a-portable-projects-folder-and-test-both-machines-optional">Step 4: Set a Portable Projects Folder and Test Both Machines (Optional)</a></li>
   <li><strong>Charter (<code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> Checks and Fixes</a></li>
@@ -1439,6 +1571,7 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl icon apply</code> / <code class="language-plaintext highlighter-rouge">fleetctl icon restore</code></strong> — <a href="#step-3-restore-herdrs-original-icon-name-and-shortcuts">Step 3: Restore Herdr’s Original Icon, Name, and Shortcuts</a>, <a href="#troubleshooting">Troubleshooting</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl install ui</code></strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl secret list</code> / <code class="language-plaintext highlighter-rouge">fleetctl secret remove</code></strong> — <a href="#on-a-mac-4">On a Mac</a>, <a href="#on-windows-pc-4">On Windows (PC)</a>, <a href="#step-4-remove-stored-secrets-optional">Step 4: Remove Stored Secrets (Optional)</a></li>
+  <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sector add</code></strong> — <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code class="language-plaintext highlighter-rouge">herdr-core</code></a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sector here</code> / <code class="language-plaintext highlighter-rouge">ls</code> / <code class="language-plaintext highlighter-rouge">import</code> / <code class="language-plaintext highlighter-rouge">rm</code></strong> — <a href="#step-2-connect-the-second-machine-in-herdr-core">Step 2: Connect the Second Machine in <code class="language-plaintext highlighter-rouge">herdr-core</code></a>, <a href="#step-3-verify-both-machines-can-talk">Step 3: Verify Both Machines Can Talk</a>, <a href="#removing-a-paired-machine">Removing a Paired Machine</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl sync</code></strong> — <a href="#keeping-both-machines-in-sync">Keeping Both Machines in Sync</a></li>
   <li><strong><code class="language-plaintext highlighter-rouge">fleetctl spacedock ls</code> / <code class="language-plaintext highlighter-rouge">rm</code></strong> — <a href="#quick-health-checklist">Quick Health Checklist</a>, <a href="#step-2-decommission-each-spacedock">Step 2: Decommission Each Spacedock</a></li>
@@ -1454,7 +1587,7 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><strong><code class="language-plaintext highlighter-rouge">HERDR_APP_HOME</code> / <code class="language-plaintext highlighter-rouge">HERDR_APP_PATH</code></strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#troubleshooting">Troubleshooting</a></li>
   <li><strong>Herdr Home (<code class="language-plaintext highlighter-rouge">~/.config/herdr-app</code>)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#step-5-remove-fleetview-files-from-herdr-home">Step 5: Remove FleetView Files from Herdr Home</a></li>
   <li><strong>Keychain (macOS)</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#on-a-mac-4">On a Mac</a></li>
-  <li><strong>Mac setup (<code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code>)</strong> — <a href="#option-1-automated-setup-script-mac">Option 1: Automated Setup Script (Mac)</a></li>
+  <li><strong>Mac setup (<code class="language-plaintext highlighter-rouge">scripts/install.sh</code>, <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code>)</strong> — <a href="#option-1-download-a-release-mac">Option 1: Download a Release (Mac)</a>, <a href="#option-2-automated-setup-script-with-a-clone-mac">Option 2: Automated Setup Script with a Clone (Mac)</a></li>
   <li><strong>Node.js (22.19+, 24.11+, 26+)</strong> — <a href="#optional-programs">Optional Programs</a>, <a href="#troubleshooting">Troubleshooting</a></li>
   <li><strong>oMLX local provider</strong> — <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-mac">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code>, Start Herdr, and Install the FleetView UI (Mac)</a>, <a href="#verify-fleetctl-start-herdr-and-install-the-fleetview-ui-windows">Verify <code class="language-plaintext highlighter-rouge">fleetctl</code>, Start Herdr, and Install the FleetView UI (Windows)</a>, <a href="#on-a-mac-3">On a Mac</a></li>
   <li><strong>OpenSSH Server (<code class="language-plaintext highlighter-rouge">sshd</code>)</strong> — <a href="#on-windows-pc-1">On Windows (PC)</a>, <a href="#troubleshooting">Troubleshooting</a></li>
@@ -1468,7 +1601,7 @@ fleetctl secret remove &lt;secret-name&gt;
   <li><strong>Stray clones</strong> — <a href="#upgrading-fleetcommand-bun-run-upgrade">Upgrading FleetCommand (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>)</a>, <a href="#what-fleetctl-doctor-checks-and-fixes">What <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> Checks and Fixes</a>, <a href="#troubleshooting">Troubleshooting</a></li>
   <li><strong>Windows Credential Manager</strong> — <a href="#where-fleetcommand-stores-its-files">Where FleetCommand Stores Its Files</a>, <a href="#on-windows-pc-4">On Windows (PC)</a></li>
   <li><strong>Windows paths and PowerShell syntax</strong> — <a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></li>
-  <li><strong>Windows setup (<code class="language-plaintext highlighter-rouge">scripts/new-machine.ps1</code>)</strong> — <a href="#option-1-automated-setup-script-windows">Option 1: Automated Setup Script (Windows)</a></li>
+  <li><strong>Windows setup (<code class="language-plaintext highlighter-rouge">scripts/new-machine.ps1</code>)</strong> — <a href="#option-1-download-a-release-windows">Option 1: Download a Release (Windows)</a>, <a href="#option-2-automated-setup-script-with-a-clone-windows">Option 2: Automated Setup Script with a Clone (Windows)</a></li>
 </ul>
 
   </main>

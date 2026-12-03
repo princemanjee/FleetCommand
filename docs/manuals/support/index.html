@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand Support Manual · FleetCommand</title>
@@ -224,7 +230,7 @@
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl <span class="nt">--version</span>     <span class="c"># the program answers, and which build it is</span>
 fleetctl hc status     <span class="c"># herdr-core is running</span>
-fleetctl doctor        <span class="c"># the repository's .fleet/ folder is healthy</span>
+fleetctl doctor        <span class="c"># the machine essentials, then the repository's .fleet/ folder</span>
 herdr-app status       <span class="c"># what the window shows, and any errors</span>
 </code></pre></div></div>
 
@@ -320,6 +326,11 @@ herdr-app status       <span class="c"># what the window shows, and any errors</
       <td>Mac chat said <code class="language-plaintext highlighter-rouge">No messages yet</code>; a repo showed 0 tasks</td>
       <td>macOS kept <code class="language-plaintext highlighter-rouge">~/Documents</code> from the window</td>
       <td>2026-11-28</td>
+    </tr>
+    <tr>
+      <td>Tasks page said <code class="language-plaintext highlighter-rouge">fleetctl task list failed: no plan in this repository yet</code> for a spacedock with no plan</td>
+      <td>A spacedock with no plan was read as a failure; it now says <code class="language-plaintext highlighter-rouge">No plan yet</code> with <strong>Start a plan</strong></td>
+      <td>2026-12-02</td>
     </tr>
     <tr>
       <td>Mac Tasks page said <code class="language-plaintext highlighter-rouge">not inside a git repository</code> for every repo</td>
@@ -486,7 +497,7 @@ fleetctl dispatch &lt;task&gt;
   <li>If it keeps asking for the same thing, change that program’s own settings so an unattended agent may do it.</li>
 </ol>
 
-<p><strong>What dispatch answers for you:</strong> while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code’s <code class="language-plaintext highlighter-rouge">Is this a project you created or one you trust</code>) and Claude Code’s <code class="language-plaintext highlighter-rouge">Allow external CLAUDE.md file imports</code>. Some classes are started with flags that let them run tools unasked: Antigravity with <code class="language-plaintext highlighter-rouge">--dangerously-skip-permissions</code>, Gemini CLI with <code class="language-plaintext highlighter-rouge">--approval-mode yolo --skip-trust</code>, OpenCode with <code class="language-plaintext highlighter-rouge">run --standalone --auto</code>.</p>
+<p><strong>What dispatch answers for you:</strong> while it starts an agent, dispatch answers the folder-trust prompt each class shows in a new isolated copy (for example Claude Code’s <code class="language-plaintext highlighter-rouge">Is this a project you created or one you trust</code>) and Claude Code’s <code class="language-plaintext highlighter-rouge">Allow external CLAUDE.md file imports</code>. Some classes are started with flags that let them run tools unasked: Antigravity with <code class="language-plaintext highlighter-rouge">--dangerously-skip-permissions</code>, Gemini CLI with <code class="language-plaintext highlighter-rouge">--approval-mode yolo --skip-trust</code>, OpenCode with <code class="language-plaintext highlighter-rouge">run --auto</code> (plus <code class="language-plaintext highlighter-rouge">--standalone</code> on OpenCode 2.x).</p>
 
 <h3 id="dispatch-failed-still-blocked">Dispatch failed: still blocked</h3>
 
@@ -551,7 +562,7 @@ fleetctl <span class="nb">exec</span> <span class="nt">--on</span> &lt;machine&g
     <tr>
       <td>The machine is not in <code class="language-plaintext highlighter-rouge">hc machine ls</code></td>
       <td>It was never added</td>
-      <td><code class="language-plaintext highlighter-rouge">fleetctl sector import --dry-run</code>, then <code class="language-plaintext highlighter-rouge">fleetctl sector import</code>, or <code class="language-plaintext highlighter-rouge">hc machine add &lt;user&gt;@&lt;host&gt; --install</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> (installs and joins a Mac or PC), or <code class="language-plaintext highlighter-rouge">fleetctl sector import --dry-run</code> then <code class="language-plaintext highlighter-rouge">fleetctl sector import</code>, or <code class="language-plaintext highlighter-rouge">hc machine add &lt;user&gt;@&lt;host&gt; --install</code></td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">core_not_running</code></td>
@@ -699,14 +710,14 @@ bun run upgrade
   </thead>
   <tbody>
     <tr>
-      <td>A <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> or <code class="language-plaintext highlighter-rouge">package.json</code> (scripts)</td>
+      <td>A <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">package.json</code> (scripts), <code class="language-plaintext highlighter-rouge">pyproject.toml</code> or <code class="language-plaintext highlighter-rouge">setup.cfg</code> (tool sections), <code class="language-plaintext highlighter-rouge">Makefile</code>, <code class="language-plaintext highlighter-rouge">justfile</code>, <code class="language-plaintext highlighter-rouge">.pre-commit-config.yaml</code> or an ecosystem lint or test config (<code class="language-plaintext highlighter-rouge">ruff.toml</code>, <code class="language-plaintext highlighter-rouge">.golangci.yml</code>, <code class="language-plaintext highlighter-rouge">clippy.toml</code>, …)</td>
       <td>The branch changes a checking-rules file its Task does not name</td>
       <td>Send the work back (<code class="language-plaintext highlighter-rouge">fleetctl task reject &lt;task&gt; "&lt;why&gt;"</code>) so the agent undoes that change. If the change is wanted, name the file in the Task’s description first.</td>
     </tr>
     <tr>
       <td>A step, its exit code and the last 30 lines of output</td>
-      <td>The repository’s check (<code class="language-plaintext highlighter-rouge">[verify] check</code>, else the <code class="language-plaintext highlighter-rouge">check</code> script) failed on the merged tree</td>
-      <td>Fix the branch so the check passes on the merged result, not only on the branch.</td>
+      <td>The repository’s check (<code class="language-plaintext highlighter-rouge">[verify] check</code>, else the <code class="language-plaintext highlighter-rouge">check</code> script) failed, hit a <code class="language-plaintext highlighter-rouge">package.json</code> script cycle, or timed out (exit 124) on the merged tree</td>
+      <td>Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing.</td>
     </tr>
     <tr>
       <td>A conflict and its files</td>
@@ -897,12 +908,90 @@ bun run upgrade
 
 <h2 id="fleetctl-doctor">fleetctl doctor</h2>
 
-<p><code class="language-plaintext highlighter-rouge">fleetctl doctor [path] [--fix] [--json]</code> checks one commissioned repository. It prints <code class="language-plaintext highlighter-rouge">doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists the REA tools and any other copies of the repository.</p>
+<p><code class="language-plaintext highlighter-rouge">fleetctl doctor [path] [--fix] [--json] [--rea]</code> checks this machine first, then one commissioned repository. It prints <code class="language-plaintext highlighter-rouge">doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with <code class="language-plaintext highlighter-rouge">--rea</code> or when the plan holds an Assimilation; <code class="language-plaintext highlighter-rouge">--json</code> always carries them as the <code class="language-plaintext highlighter-rouge">rea</code> object.</p>
 
-<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>doctor ok: &lt;repo&gt;
+<p>The first lines are the machine essentials, one line each, saying <code class="language-plaintext highlighter-rouge">ok</code> or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one <code class="language-plaintext highlighter-rouge">not a Spacedock</code> line with the <code class="language-plaintext highlighter-rouge">fleetctl commission</code> hint instead of the repository checks.</p>
+
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>$ fleetctl doctor --rea
+herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
+herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
+fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (&lt;build&gt;)
+git: ok, git version 2.47.1
+ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
+ship class codex: codex not on PATH (optional; install it to use this class)
+...
+watcher: ok, running pid 4242 since &lt;time&gt;
+doctor ok: &lt;repo&gt;
+base branch: main (the repository's default branch)
 REA: pinned 6.5.0, installed 6.5.0
 REA MCP server: answers
 </code></pre></div></div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Essential</th>
+      <th>Fails the run (exit 1) when</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">herdr-core</code></td>
+      <td>It is not installed, or not running (start it with <code class="language-plaintext highlighter-rouge">hc server start</code> or by opening Herdr)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">herdr-app</code></td>
+      <td>It is not found on PATH, at <code class="language-plaintext highlighter-rouge">HERDR_APP_PATH</code> or in the usual install folder</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">ship class &lt;name&gt;</code></td>
+      <td>No Ship Class program is on PATH at all. One missing program is information only</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">herdr-core lifetime</code> (Linux only)</td>
+      <td>Never; it is information. See below</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl</code>, <code class="language-plaintext highlighter-rouge">git</code>, <code class="language-plaintext highlighter-rouge">watcher</code></td>
+      <td>Never; they are information. Git’s version is still checked inside a repository</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Doctor never starts an agent program: it only looks each one up on PATH, so sign-in is shown as <code class="language-plaintext highlighter-rouge">sign-in: not checked</code>. With <code class="language-plaintext highlighter-rouge">--json</code> the essentials are in the <code class="language-plaintext highlighter-rouge">essentials</code> list.</p>
+
+<h3 id="herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</h3>
+
+<p>On Linux, doctor prints a <code class="language-plaintext highlighter-rouge">herdr-core lifetime</code> line right after <code class="language-plaintext highlighter-rouge">herdr-core</code>. It comes from the <code class="language-plaintext highlighter-rouge">keeps_running_after_logout</code> field of <code class="language-plaintext highlighter-rouge">hc server status</code>:</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>The line says</th>
+      <th>Meaning</th>
+      <th>What to do</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">ok, systemd keeps it running after logout</code></td>
+      <td>systemd lingering is on for your account</td>
+      <td>Nothing</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">it stops at your last logout</code></td>
+      <td>A systemd user manager runs, but lingering is off, so the core and its agents stop when you log out</td>
+      <td>Run <code class="language-plaintext highlighter-rouge">sudo loginctl enable-linger &lt;user&gt;</code> (doctor names the account)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">no systemd user manager here</code></td>
+      <td>No systemd user manager answers (a container, WSL without systemd, a non-systemd distribution), so herdr-core ends with whatever started it: your shell, your SSH session or the remote <code class="language-plaintext highlighter-rouge">hc</code> that started it</td>
+      <td>Nothing, when a remote <code class="language-plaintext highlighter-rouge">hc</code> serves this machine over SSH. For a machine that should keep agents alive on its own, use a host with systemd and run <code class="language-plaintext highlighter-rouge">sudo loginctl enable-linger &lt;user&gt;</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The line never fails the run. macOS and Windows do not print it.</p>
 
 <table>
   <thead>
@@ -1047,12 +1136,14 @@ P1.SS2.SH1.T13: running: wait for its report (fleetctl inbox send P1.SS2.SH1.T13
   <li><strong>Gemini CLI</strong> — <a href="#dispatch-failed-still-blocked">Dispatch failed: still blocked</a></li>
   <li><strong>hc read</strong> — <a href="#the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</a>, <a href="#logs-and-where-to-look">Logs and where to look</a></li>
   <li><strong>hooksPath</strong> — <a href="#fleetctl-doctor">fleetctl doctor</a></li>
+  <li><strong>herdr-core lifetime</strong> — <a href="#herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</a></li>
   <li><strong>herdr-app feedback</strong> — <a href="#logs-and-where-to-look">Logs and where to look</a></li>
   <li><strong>herdr-app check</strong> — <a href="#blank-or-empty-screens">Blank or empty screens</a></li>
   <li><strong>herdr-app status</strong> — <a href="#four-first-checks">Four first checks</a></li>
   <li><strong>Hold / Run now</strong> — <a href="#a-pop-up-asks-to-hold-or-run-now">A pop-up asks to Hold or Run now</a></li>
   <li><strong>inbox send</strong> — <a href="#the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</a></li>
   <li><strong>incompatible</strong> — <a href="#build-mismatch-between-machines">Build mismatch between machines</a></li>
+  <li><strong>loginctl enable-linger</strong> — <a href="#herdr-core-on-a-linux-host-without-a-systemd-user-manager">herdr-core on a Linux host without a systemd user manager</a></li>
   <li><strong>logs</strong> — <a href="#logs-and-where-to-look">Logs and where to look</a></li>
   <li><strong>merge refused / merge guard</strong> — <a href="#a-merge-was-refused">A merge was refused</a></li>
   <li><strong>.fleet/merge-check</strong> — <a href="#a-merge-was-refused">A merge was refused</a></li>

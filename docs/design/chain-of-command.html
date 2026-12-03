@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chain of command: design write-up for the Fleet Admiral’s approval · FleetCommand</title>
@@ -208,7 +214,7 @@ surfaced, in seconds, not rebuilt. If both machines have a First Mate, he sees b
     <tr>
       <td>Waking</td>
       <td>The watcher classifies each event as wake, absorb or escalate; a healthy quiet agent costs no tokens</td>
-      <td><code class="language-plaintext highlighter-rouge">src/wake.ts</code>, <code class="language-plaintext highlighter-rouge">src/zero-token.ts</code></td>
+      <td><code class="language-plaintext highlighter-rouge">src/wake.ts</code>, <code class="language-plaintext highlighter-rouge">dev/zero-token.ts</code></td>
     </tr>
     <tr>
       <td>Other fleets</td>
