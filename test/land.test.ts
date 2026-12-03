@@ -25,9 +25,11 @@ import { DISPATCH_EVENT } from "../src/dispatch.ts";
 import {
   CATCHUP_BRIEF,
   cancelLanding,
+  catchupReported,
   enqueueLanding,
   LAND_CANCELLED_EVENT,
   LAND_LOCK_FILE,
+  LAND_RUN_LOG,
   LAND_STEP_EVENT,
   type LandOptions,
   landDir,
@@ -37,7 +39,9 @@ import {
   MAX_CATCHUPS,
   readLandQueue,
   runLandQueue,
+  startLandRun,
   waitedText,
+  waitingLine,
 } from "../src/land.ts";
 import {
   addLandMachine,
@@ -54,7 +58,7 @@ import {
   findItem,
   requirePlan,
 } from "../src/plan-store.ts";
-import { REPORT_KIND } from "../src/report.ts";
+import { REPORT_KIND, report } from "../src/report.ts";
 import type { MergeResult } from "../src/ship-merge.ts";
 
 setDefaultTimeout(120_000);
@@ -490,6 +494,142 @@ describe("the landing queue", () => {
       `${MAX_CATCHUPS} catch-up workers did not make it land`,
     );
     expect(landStatus(dir)[0]?.catchups).toBe(MAX_CATCHUPS);
+  });
+
+  // Bug B37: a landing waiting on its catch-up worker resumes when the worker reports, with nobody
+  // running `fleetctl land run` and without waiting for the watcher.
+  test("a catch-up worker's report done lands the Task with nobody running land run", async () => {
+    const { repo: dir, origin } = await repo("[land]\nauto = true\n");
+    commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    commitOnMain(dir, { "shared.txt": "main side\n" });
+    const s = stubs({
+      dispatchCatchup: async (root, task) => {
+        await appendEvent(root, { kind: DISPATCH_EVENT, data: { task } });
+        return "a stand-in worker";
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    expect((await runLandQueue(dir, s)).catchingUp).toHaveLength(1);
+    expect(waitingLine(landStatus(dir)[0] as never)).toContain(
+      "catch-up worker 1 of 3 working",
+    );
+
+    // The worker works in the Task's berth (its folder is named cmd-<task>) and merges main in.
+    const wt = join(base, `b${n++}`, "cmd-T1");
+    git(dir, "worktree", "add", "-q", wt, "fleet/cmd/T1");
+    spawnSync("git", ["merge", "-q", "main"], { cwd: wt });
+    writeFileSync(join(wt, "shared.txt"), "main side\nbranch side\n");
+    git(wt, "add", ".");
+    git(wt, "commit", "-q", "-m", "merge main, keeping both sides");
+
+    // Its `fleetctl report done` takes the landing up; the queue runs in the run it starts.
+    const seen: string[] = [];
+    const r = await report(
+      { state: "done", line: "merged main in, check passes" },
+      {
+        cwd: wt,
+        push: false,
+        land: {
+          ...s,
+          start: async (root) => {
+            seen.push(waitingLine(landStatus(root)[0] as never));
+            await runLandQueue(root, s);
+          },
+        },
+      },
+    );
+    expect(r.landing).toBe("queued");
+    // Shown at once, before the landing finished.
+    expect(seen).toEqual([
+      expect.stringContaining("worker reported done, landing"),
+    ]);
+    expect(landStatus(dir)).toEqual([]);
+    expect(events(dir, "land.landed").map((e) => e.data?.task)).toEqual(["T1"]);
+    expect(head(origin)).toBe(head(dir));
+    expect(
+      readFileSync(join(dir, "shared.txt"), "utf8").replace(/\r\n/g, "\n"),
+    ).toBe("main side\nbranch side\n");
+  });
+
+  test("land status says the worker reported done before any queue run has taken it", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    commitOnMain(dir, { "other.txt": "x\n" });
+    const s = stubs({
+      dispatchCatchup: async (root, task) => {
+        await appendEvent(root, { kind: DISPATCH_EVENT, data: { task } });
+        return "a stand-in worker";
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    await runLandQueue(dir, s);
+    await appendEvent(dir, {
+      kind: REPORT_KIND,
+      actor: "cmd-T1",
+      data: { state: "done", line: "merged main in" },
+    });
+    const [w] = landStatus(dir);
+    expect(w?.state).toBe("catching-up");
+    expect(w?.worker).toBe("done");
+    expect(waitingLine(w as never)).toContain(
+      "catch-up worker 1 of 3: worker reported done, landing",
+    );
+    expect(waitingLine(w as never)).not.toContain("working");
+  });
+
+  test("a catch-up worker's report blocked leaves the landing stuck at once; other reports change nothing", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    commitOnMain(dir, { "other.txt": "x\n" });
+    const s = stubs({
+      dispatchCatchup: async (root, task) => {
+        await appendEvent(root, { kind: DISPATCH_EVENT, data: { task } });
+        return "a stand-in worker";
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    await runLandQueue(dir, s);
+    const started: string[] = [];
+    const start = (root: string) => {
+      started.push(root);
+    };
+    // A Task with no landing waiting on a worker: nothing to take up.
+    expect(await catchupReported(dir, "T2", { ...s, start })).toBeUndefined();
+    await appendEvent(dir, {
+      kind: REPORT_KIND,
+      actor: "cmd-T1",
+      data: { state: "blocked", line: "the check fails on main itself" },
+    });
+    expect(await catchupReported(dir, "T1", { ...s, start })).toBe("stuck");
+    expect(started).toEqual([]);
+    const [w] = landStatus(dir);
+    expect(w?.reason).toBe(
+      "the catch-up worker reported blocked: the check fails on main itself",
+    );
+    expect(events(dir, "land.stuck")).toHaveLength(1);
+    // Taken once: a second look writes nothing more.
+    expect(await catchupReported(dir, "T1", { ...s, start })).toBeUndefined();
+    await runLandQueue(dir, s);
+    expect(events(dir, "land.stuck")).toHaveLength(1);
+  });
+
+  test("startLandRun starts fleetctl land run as its own process", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", []);
+    const was = process.env.FLEETCTL_NO_AUTOLAND;
+    delete process.env.FLEETCTL_NO_AUTOLAND;
+    try {
+      startLandRun(dir);
+    } finally {
+      process.env.FLEETCTL_NO_AUTOLAND = was;
+    }
+    const log = join(landDir(dir), LAND_RUN_LOG);
+    const until = Date.now() + 60_000;
+    while (
+      Date.now() < until &&
+      !(
+        existsSync(log) && readFileSync(log, "utf8").includes("nothing to land")
+      )
+    )
+      await new Promise((r) => setTimeout(r, 200));
+    expect(readFileSync(log, "utf8")).toContain("nothing to land");
   });
 
   test("the catch-up worker's brief is the owner's fixed line", () => {
