@@ -403,7 +403,7 @@ export async function runGate(o: GateOptions): Promise<number> {
 
     await step(
       "sector",
-      "fleetctl sector ls --json matches hc machine ls --json",
+      "fleetctl sector ls --json machines match hc machine ls --json",
       () => {
         const ours = json(
           must(fleetctl(["sector", "ls", "--json"]), "fleetctl sector ls"),
@@ -413,8 +413,9 @@ export async function runGate(o: GateOptions): Promise<number> {
           must(hcRun(["machine", "ls", "--json"]), "hc machine ls"),
           "hc machine ls",
         );
-        const a = JSON.stringify(ours);
-        const b = JSON.stringify(theirs);
+        // `sector ls --json` adds the fleet's members (task P2.SS1.SH1.T65); its machines are the core's.
+        const a = JSON.stringify((ours as { machines?: unknown }).machines);
+        const b = JSON.stringify((theirs as { machines?: unknown }).machines);
         if (a !== b)
           throw new Error(
             `they differ: ${a.slice(0, 80)} against ${b.slice(0, 80)}`,
