@@ -3,18 +3,20 @@
 // `bun run linux:containers` on the Mac.
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+  existsSync,
   mkdirSync,
   rmSync,
   readdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   type Container,
   CONTAINERS,
   collectPublicKeys,
   type Deps,
+  linuxStateDir,
   parseArgs,
   parseProbe,
   probeProblems,
@@ -38,7 +40,7 @@ const defs = join(repo, "containers", "linux");
 const compose = readFileSync(join(defs, "compose.yaml"), "utf8");
 
 const GOOD_ARM =
-  "arch=aarch64\ngit=git version 2.47.0\nbun=1.4.2\nrepo=4cf41e4\n";
+  "arch=aarch64\ngit=git version 2.47.0\nbun=1.4.2\nrepo=4cf41e4\nhc=hc 0.1.22\n";
 const GOOD_X64 = GOOD_ARM.replace("aarch64", "x86_64");
 
 function fakeDeps(over: Partial<Deps> = {}) {
@@ -49,12 +51,18 @@ function fakeDeps(over: Partial<Deps> = {}) {
     [];
   const lines: string[] = [];
   const work = scratchDir("linux-containers-repo-");
+  const state = linuxStateDir(scratchDir("linux-containers-fleet-home-"));
+  // A stand-in for this Mac's herdr-core: `hc machine add` adds to the list that both
+  // `hc machine ls --json` and `fleetctl sector ls --json` print.
+  const sectors: { name: string; state: string; target: string }[] = [];
+  const knownHosts = join(home, ".ssh", "known_hosts");
   const deps: Deps = {
     platform: "darwin",
     repo: work,
     home,
     out: (l) => lines.push(l),
     sleep: () => {},
+    state,
     run: (cmd, args, opts): RunResult => {
       calls.push({ cmd, args, env: opts?.env });
       if (cmd === "git") return { code: 0, stdout: "/mac/FleetCommand/.git\n" };
@@ -63,11 +71,35 @@ function fakeDeps(over: Partial<Deps> = {}) {
         const amd = port === 2225 || port === 2226;
         return { code: 0, stdout: amd ? GOOD_X64 : GOOD_ARM };
       }
+      if (cmd === "ssh-keygen" && args[0] === "-q") {
+        const key = args[args.indexOf("-f") + 1] as string;
+        writeFileSync(`${key}.pub`, `ssh-ed25519 HOST${key.length} fc\n`);
+      }
+      if (cmd === "ssh-keygen" && args[0] === "-F") {
+        const text = existsSync(knownHosts)
+          ? readFileSync(knownHosts, "utf8")
+          : "";
+        const hit = text
+          .split("\n")
+          .filter((l) => l.startsWith(`${args[1]} `))
+          .join("\n");
+        return { code: hit ? 0 : 1, stdout: hit };
+      }
+      if (cmd === "hc" && args[1] === "add") {
+        sectors.push({
+          name: args[args.indexOf("--name") + 1] as string,
+          state: "connected",
+          target: `ssh://${args[2]}`,
+        });
+        return { code: 0, stdout: "{}" };
+      }
+      if ((cmd === "hc" && args[1] === "ls") || cmd === "bun")
+        return { code: 0, stdout: JSON.stringify({ machines: sectors }) };
       return { code: 0, stdout: "" };
     },
     ...over,
   };
-  return { deps, calls, lines, work };
+  return { deps, calls, lines, work, sectors, knownHosts, state };
 }
 
 describe("the container definitions", () => {
@@ -113,6 +145,9 @@ describe("the container definitions", () => {
       expect(text).toContain(`ARG BUN_VERSION=${bunVersion}`);
       expect(text).toContain("https://bun.sh/install");
       expect(text).toContain('ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]');
+      // herdr-core through Herdr's official installer, pinned to the fleet's version.
+      expect(text).toContain("ARG HC_VERSION=0.1.22");
+      expect(text).toContain("https://releases.herdr.dev/core/install.sh");
     }
   });
 
@@ -140,10 +175,17 @@ describe("bun run linux:containers", () => {
       dryRun: false,
       checkOnly: false,
       only: [],
+      join: true,
     });
     expect(
       parseArgs(["--dry-run", "--only", "arch", "--only", "rocky"]),
-    ).toEqual({ dryRun: true, checkOnly: false, only: ["arch", "rocky"] });
+    ).toEqual({
+      dryRun: true,
+      checkOnly: false,
+      only: ["arch", "rocky"],
+      join: true,
+    });
+    expect(parseArgs(["--no-join"]).join).toBe(false);
     expect(() => parseArgs(["--only", "alpine"])).toThrow("--only takes");
     expect(() => parseArgs(["--pc"])).toThrow("unknown option --pc");
   });
@@ -162,13 +204,17 @@ describe("bun run linux:containers", () => {
     expect(runLinuxContainers(parseArgs(["--dry-run"]), deps)).toBe(0);
     expect(calls.map((c) => c.cmd)).toEqual(["git"]);
     const text = lines.join("\n");
+    expect(text).toContain(
+      "join: hc machine add fleet@127.0.0.1:2221 --name fc-ubuntu --json",
+    );
+    expect(text).toContain("sector ls --json");
     expect(text).toContain("up -d --build --force-recreate ubuntu debian");
     expect(text).toContain("check: ssh -p 2226");
     expect(text).toContain("dry run: nothing was changed");
   });
 
   test("one command rebuilds all six and checks each over SSH", () => {
-    const { deps, calls, lines, work } = fakeDeps();
+    const { deps, calls, lines, work, state } = fakeDeps();
     expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
     const docker = calls.find((c) => c.cmd === "docker");
     expect(docker?.args).toEqual([
@@ -185,14 +231,163 @@ describe("bun run linux:containers", () => {
     ]);
     expect(docker?.env).toEqual({
       FC_REPO_GIT: "/mac/FleetCommand/.git",
-      FC_LINUX_STATE: join(work, ".fleet", "linux"),
+      FC_LINUX_STATE: state,
     });
-    expect(calls.filter((c) => c.cmd === "ssh-keygen")).toHaveLength(6);
-    expect(calls.filter((c) => c.cmd === "ssh")).toHaveLength(6);
     expect(
-      readFileSync(join(work, ".fleet", "linux", "authorized_keys"), "utf8"),
-    ).toBe("ssh-ed25519 AAAA mac\n");
+      calls.filter((c) => c.cmd === "ssh-keygen" && c.args[0] === "-q"),
+    ).toHaveLength(6);
+    expect(calls.filter((c) => c.cmd === "ssh")).toHaveLength(6);
+    expect(readFileSync(join(state, "authorized_keys"), "utf8")).toBe(
+      "ssh-ed25519 AAAA mac\n",
+    );
     expect(lines.at(-1)).toBe("linux:containers: all 6 pass");
+  });
+
+  test("each container joins this Mac's fleet as a Sector and shows connected in fleetctl sector ls", () => {
+    const { deps, calls, lines, work, sectors, knownHosts } = fakeDeps();
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
+    const adds = calls.filter((c) => c.cmd === "hc" && c.args[1] === "add");
+    expect(adds.map((c) => c.args)).toEqual(
+      CONTAINERS.map((c) => [
+        "machine",
+        "add",
+        `fleet@127.0.0.1:${c.port}`,
+        "--name",
+        `fc-${c.name}`,
+        "--json",
+      ]),
+    );
+    expect(sectors.map((m) => m.name)).toEqual(
+      CONTAINERS.map((c) => `fc-${c.name}`),
+    );
+    // herdr-core's ssh asks nothing, so each container's kept host key is trusted first.
+    const trusted = readFileSync(knownHosts, "utf8").trim().split("\n");
+    expect(trusted).toHaveLength(6);
+    expect(trusted[0]).toStartWith("[127.0.0.1]:2221 ssh-ed25519 HOST");
+    // The proof is fleetctl's own sector ls, run from this checkout.
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === "bun" &&
+          c.args.join(" ") ===
+            `${join(work, "src", "cli.ts")} sector ls --json`,
+      ),
+    ).toBe(true);
+    const text = lines.join("\n");
+    expect(text).toContain(
+      "fc-arch         joined  fleetctl sector ls: connected, ssh://fleet@127.0.0.1:2225",
+    );
+  });
+
+  test("running it again adds no Sector and no known host twice", () => {
+    const { deps, calls, sectors, knownHosts } = fakeDeps();
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
+    calls.length = 0;
+    expect(runLinuxContainers(parseArgs(["--check"]), deps)).toBe(0);
+    expect(calls.some((c) => c.cmd === "hc" && c.args[1] === "add")).toBe(
+      false,
+    );
+    expect(sectors).toHaveLength(6);
+    expect(readFileSync(knownHosts, "utf8").trim().split("\n")).toHaveLength(6);
+  });
+
+  test("a rebuilt container whose Sector shows unreachable is forgotten and added again", () => {
+    const { deps, calls, lines, sectors } = fakeDeps();
+    sectors.push({
+      name: "fc-ubuntu",
+      state: "unreachable",
+      target: "ssh://fleet@127.0.0.1:2221",
+    });
+    const run = deps.run;
+    deps.run = (cmd, args, opts) => {
+      if (cmd === "hc" && args[1] === "rm") {
+        calls.push({ cmd, args });
+        sectors.splice(
+          sectors.findIndex((m) => m.name === args[2]),
+          1,
+        );
+        return { code: 0, stdout: "{}" };
+      }
+      return run(cmd, args, opts);
+    };
+    expect(runLinuxContainers(parseArgs(["--only", "ubuntu"]), deps)).toBe(0);
+    expect(
+      calls
+        .filter((c) => c.cmd === "hc" && c.args[1] !== "ls")
+        .map((c) => c.args.slice(0, 3).join(" ")),
+    ).toEqual(["machine rm fc-ubuntu", "machine add fleet@127.0.0.1:2221"]);
+    expect(sectors).toEqual([
+      {
+        name: "fc-ubuntu",
+        state: "connected",
+        target: "ssh://fleet@127.0.0.1:2221",
+      },
+    ]);
+    expect(lines.join("\n")).toContain(
+      "rejoin: hc machine rm fc-ubuntu (it shows unreachable)",
+    );
+  });
+
+  test("a stale host key for a container's port is replaced, other known hosts are kept", () => {
+    const { deps, calls, knownHosts } = fakeDeps();
+    writeFileSync(
+      knownHosts,
+      "pc.example ssh-ed25519 PCKEY\n[127.0.0.1]:2224 ssh-ed25519 OLDKEY\n",
+    );
+    expect(runLinuxContainers(parseArgs(["--only", "rocky"]), deps)).toBe(0);
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === "ssh-keygen" &&
+          c.args.join(" ") === `-R [127.0.0.1]:2224 -f ${knownHosts}`,
+      ),
+    ).toBe(true);
+    expect(readFileSync(knownHosts, "utf8")).toContain(
+      "pc.example ssh-ed25519 PCKEY",
+    );
+  });
+
+  test("a Sector that does not come up connected fails by name, and --no-join joins nothing", () => {
+    const { deps, lines, sectors } = fakeDeps();
+    const run = deps.run;
+    deps.run = (cmd, args, opts) => {
+      const r = run(cmd, args, opts);
+      for (const m of sectors)
+        if (m.name === "fc-fedora") m.state = "unreachable";
+      return r;
+    };
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(1);
+    expect(lines.join("\n")).toContain(
+      "fc-fedora       FAIL  not joined: fleetctl sector ls shows it unreachable",
+    );
+    expect(lines.at(-1)).toBe("linux:containers: 1 of 6 failed");
+
+    const other = fakeDeps();
+    expect(runLinuxContainers(parseArgs(["--no-join"]), other.deps)).toBe(0);
+    expect(other.calls.some((c) => c.cmd === "hc")).toBe(false);
+  });
+
+  test("stops plainly when this Mac's herdr-core does not answer", () => {
+    const { deps, lines } = fakeDeps();
+    const run = deps.run;
+    deps.run = (cmd, args, opts) =>
+      cmd === "hc" ? { code: 1, stdout: "" } : run(cmd, args, opts);
+    expect(runLinuxContainers(parseArgs(["--only", "debian"]), deps)).toBe(1);
+    expect(lines.join("\n")).toContain(
+      "fc-debian       FAIL  not joined: this Mac's herdr-core did not answer",
+    );
+  });
+
+  test("no sign-in or key goes into a container: only public keys and herdr-core", () => {
+    const entry = readFileSync(join(defs, "entrypoint.sh"), "utf8");
+    expect(entry).toContain("/usr/local/bin/hc server start");
+    for (const f of readdirSync(defs).filter((n) => n !== "README.md")) {
+      const text = readFileSync(join(defs, f), "utf8");
+      expect(text).not.toMatch(
+        /ANTHROPIC_|OPENAI_|API_KEY|_TOKEN|id_ed25519[^.]|auth login/,
+      );
+    }
+    expect(compose).not.toMatch(/\.ssh|\.claude|\.codex|\.config/);
   });
 
   test("--check only checks, and a container without its clone fails by name", () => {
@@ -208,6 +403,51 @@ describe("bun run linux:containers", () => {
     expect(lines.join("\n")).toContain(
       "fc-debian       FAIL  Debian stable, port 2222: no repository clone",
     );
+  });
+
+  test("the state the containers mount lives in the fleet home, never in the checkout it was run from", () => {
+    const { deps, calls, work, state } = fakeDeps();
+    expect(state).toBe(join(dirname(state), "linux"));
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
+    expect(existsSync(join(state, "authorized_keys"))).toBe(true);
+    for (const c of CONTAINERS)
+      expect(
+        existsSync(
+          join(state, "host-keys", c.name, "ssh_host_ed25519_key.pub"),
+        ),
+      ).toBe(true);
+    // Removing the checkout (an agent's isolated copy at clean-up) loses nothing the containers use.
+    expect(existsSync(join(work, ".fleet", "linux"))).toBe(false);
+    const docker = calls.find((c) => c.cmd === "docker");
+    expect(docker?.env?.FC_LINUX_STATE?.startsWith(work)).toBe(false);
+    // The real command takes it from the fleet home.
+    const script = readFileSync(
+      join(repo, "scripts", "linux-containers.ts"),
+      "utf8",
+    );
+    expect(script).toContain("state: linuxStateDir(getFleetHome())");
+  });
+
+  test("host keys an earlier run kept in the checkout are taken over once, so known_hosts stays right", () => {
+    const { deps, calls, lines, work, state } = fakeDeps();
+    const old = join(work, ".fleet", "linux", "host-keys", "arch");
+    mkdirSync(old, { recursive: true });
+    writeFileSync(join(old, "ssh_host_ed25519_key"), "OLD PRIVATE");
+    writeFileSync(
+      join(old, "ssh_host_ed25519_key.pub"),
+      "ssh-ed25519 OLDARCH fc\n",
+    );
+    expect(runLinuxContainers(parseArgs(["--only", "arch"]), deps)).toBe(0);
+    expect(
+      readFileSync(
+        join(state, "host-keys", "arch", "ssh_host_ed25519_key"),
+        "utf8",
+      ),
+    ).toBe("OLD PRIVATE");
+    expect(
+      calls.some((c) => c.cmd === "ssh-keygen" && c.args[0] === "-q"),
+    ).toBe(false);
+    expect(lines.join("\n")).toContain(`host key: take over ${old}`);
   });
 
   test("stops plainly when there is no public key to allow", () => {
@@ -233,6 +473,7 @@ describe("the SSH probe", () => {
       "no git",
       "no bun",
       "no repository clone",
+      "no herdr-core",
     ]);
   });
 

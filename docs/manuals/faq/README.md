@@ -246,7 +246,7 @@ An agent asks in one of three ways. Each one shows up for you:
 | `fleetctl ask <prompt>` | **Mailbox**, the chat, `fleetctl bearings` | **Approve** / **Reject**, or `fleetctl approve <id>` / `fleetctl reject <id>` |
 | A hold (`fleetctl hold <task> ...`) | **Decisions** page, `fleetctl hold list` | **Decide**, or `fleetctl hold answer <hold-id> --option <n>` |
 
-The watcher also raises a system alert for blocked work. `FLEETCTL_NO_ALERTS=1` turns that off.
+The watcher also raises a system alert for blocked work (on Linux through `notify-send`; without it the watcher logs a skip line instead). `FLEETCTL_NO_ALERTS=1` turns that off.
 
 ### Why do some messages have no Approve button?
 
@@ -314,7 +314,7 @@ Its `fleetctl` is on a different release. A fleet never commands a fleet on anot
 bun run verify:sectors
 ```
 
-It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+It runs `bun install && bun run check` here and on the paired machine, then prints one `windows: pass|fail` line and one `macos: pass|fail` line. A fleet with a Linux Sector lists its Sectors in the fleet setting `paired_sectors` and gets one line for each (see `docs/adr/0003-sectors-past-two-machines.md`). Name the other machine with `--machine` and `--remote-path`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
 
 ### How do I wait until something changes on either machine?
 
@@ -421,6 +421,8 @@ The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac'
 ### Why does the install say Ghidra or JADX is not installed?
 
 winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (`fleetctl doctor --rea` lists them). The rest of the install completes either way.
+
+On Linux, `fleetctl install ui` runs no package manager for these tools. It prints `REA program <name>: skipped on Linux` with where to get each one. Install them with your distribution's packages (Frida with `pipx install frida-tools`) if you need REA.
 
 ### Why does Codex on Windows run without its sandbox?
 

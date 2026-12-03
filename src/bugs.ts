@@ -58,6 +58,12 @@ export interface BugRecord {
   /** The Bugs Ship the Task sits in. */
   ship: string;
   created: string;
+  /**
+   * The creation order: epoch milliseconds with a sub-millisecond part, strictly increasing within a
+   * process, so bugs made in the same millisecond (in one project or across projects) still sort in
+   * the order they were made. Records written before it existed have none; `created` stands in.
+   */
+  order?: number;
 }
 
 interface Store {
@@ -98,6 +104,26 @@ async function updateBugs<T>(
     renameSync(tmp, file);
     return result;
   });
+}
+
+let lastOrder = 0;
+
+/**
+ * A creation order for a bug made at `at`: the high-resolution clock's reading when it falls in the
+ * same millisecond as `at` (so separate processes still order finely), else `at` itself, and always
+ * past the last order this process gave.
+ */
+export function nextOrder(at: string): number {
+  const ms = Date.parse(at);
+  const fine = performance.timeOrigin + performance.now();
+  const base = Math.floor(fine) === ms ? fine : ms;
+  lastOrder = Math.max(base, lastOrder + 0.001);
+  return lastOrder;
+}
+
+/** A bug's place in creation order: its `order`, or its `created` time for older records. */
+function orderOf(b: BugRecord): number {
+  return b.order ?? (Date.parse(b.created) || 0);
 }
 
 /** The fix Task's description: the bug's words, as written. */
@@ -152,6 +178,7 @@ export async function addBug(
       `--severity must be one of ${SEVERITIES.join(", ")}, got "${severity}"`,
     );
   const at = now().toISOString();
+  const order = nextOrder(at);
   const taken = readBugs(input.root);
   const n = Math.max(0, ...taken.map((b) => Number(b.id.slice(1)) || 0)) + 1;
   const base = {
@@ -186,7 +213,7 @@ export async function addBug(
     items.push(task);
     return { plan: { ...plan, items }, result: { task: task.id, ship } };
   });
-  const record: BugRecord = { ...base, ...link };
+  const record: BugRecord = { ...base, ...link, order };
   await updateBugs(input.root, (list) => ({
     list: [...list, record],
     result: null,
@@ -235,8 +262,10 @@ export function projectBugs(root: string): BugView[] {
   return list.map((b) => viewOf(b, plan)).sort(newestFirst);
 }
 
-export function newestFirst(a: BugView, b: BugView): number {
+/** Newest first by creation order, then by `created`, then by the bug number. */
+export function newestFirst(a: BugRecord, b: BugRecord): number {
   return (
+    orderOf(b) - orderOf(a) ||
     b.created.localeCompare(a.created) ||
     (Number(b.id.slice(1)) || 0) - (Number(a.id.slice(1)) || 0)
   );
