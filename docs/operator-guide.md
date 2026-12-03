@@ -368,7 +368,7 @@ To look at an agent's work before it lands, run `fleetctl berth diff <task>`: it
 
 The First Mate accepts a Commander's task itself once its check passes (`fleetctl task accept`); you can still accept or reject a task by hand, and an agent never accepts its own work. A pull-request merge and a Ship landing still wait for your word.
 
-**Accepted work lands by itself (decision D29).** Every spacedock `fleetctl commission` makes has `[land] auto = true` in its charter, and `fleetctl land setup` writes it into the charter of each registered spacedock that has no `[land]` yet (MemPalace with `push = false`, since its origin is the public upstream; FleetCommand with `after = ["sectors: git pull --ff-only && bun run upgrade"]`). With it on, `fleetctl task accept` lands the Task at once, through the spacedock's landing queue, one landing at a time:
+**Accepted work lands by itself (decision D29).** Every spacedock `fleetctl commission` makes has `land = { auto = true }` in its charter, and `fleetctl land setup` writes it into the charter of each registered spacedock that has no land setting yet (MemPalace with `push = false`, since its origin is the public upstream; FleetCommand with `after = ["sectors: git pull --ff-only && bun run upgrade"]`). With it on, `fleetctl task accept` lands the Task at once, through the spacedock's landing queue, one landing at a time:
 
 1. merge (`fleetctl ship merge` under the charter's `merge.policy`, with the merge guard and the check);
 2. the Task done in the plan;
@@ -382,7 +382,7 @@ Each step is a `land.step` record in the ledger. A conflict, a default branch th
 fleetctl land status [--root DIR] [--json]   # everything accepted and not landed, with how long it waited
 fleetctl land retry <task>                   # run a stuck landing again from the step it stopped at
 fleetctl land run                            # run this spacedock's queue now
-fleetctl land setup [--dry-run]              # write [land] into every registered spacedock's charter
+fleetctl land setup [--dry-run]              # write the land setting into every registered spacedock's charter
 ```
 
 `fleetctl bearings` and the Dashboard's **Not landed** tile show the same list; the tile turns amber, and the watcher wakes the First Mate, once a Task has waited more than 10 minutes.

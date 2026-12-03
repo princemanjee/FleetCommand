@@ -2,8 +2,8 @@
 //   land status [--root DIR] [--json]   every Task accepted and not landed, with how long it waited
 //   land run [--root DIR]               run the queue now (catch-up workers that reported done land)
 //   land retry <task> [--root DIR]      put a stuck Task back on the queue and run it
-//   land setup [--dry-run]              write `[land] auto = true` into every registered spacedock's
-//                                       charter that has no `[land]` yet
+//   land setup [--dry-run]              write `land = { auto = true }` into every registered
+//                                       spacedock's charter that has no land setting yet
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CharterError, parseCharter } from "./charter.ts";
@@ -63,19 +63,23 @@ function parse(args: string[]): Parsed | string {
   return out;
 }
 
-/** The `[land]` table `land setup` writes for a spacedock, by its name (the owner's four, D29). */
+/**
+ * The `land` setting `land setup` writes for a spacedock, by its name (the owner's four, D29), as a
+ * top-level inline table, so a key added at the end of the charter later stays top-level.
+ */
 export function landTableFor(name: string): string {
   // MemPalace's origin is the public upstream: never pushed to.
-  if (/^mempalace$/i.test(name)) return "[land]\nauto = true\npush = false\n";
+  if (/^mempalace$/i.test(name)) return "land = { auto = true, push = false }";
   // FleetCommand: every paired Sector runs the new build after each landing.
   if (/^fleetcommand$/i.test(name))
-    return '[land]\nauto = true\nafter = ["sectors: git pull --ff-only && bun run upgrade"]\n';
-  return "[land]\nauto = true\n";
+    return 'land = { auto = true, after = ["sectors: git pull --ff-only && bun run upgrade"] }';
+  return "land = { auto = true }";
 }
 
 /**
- * Add `[land]` to the charter at `file` unless it has one. Resolves with what it did; the new text
- * must still be a valid charter, or nothing is written.
+ * Add the `land` setting to the charter at `file` unless it has one (`land = ...` or `[land]`). It
+ * goes before the first table, where a top-level key belongs. The new text must still be a valid
+ * charter, or nothing is written.
  */
 export function addLandTable(
   file: string,
@@ -84,8 +88,13 @@ export function addLandTable(
 ): "added" | "present" | "no charter" {
   if (!existsSync(file)) return "no charter";
   const text = readFileSync(file, "utf8");
-  if (/^\s*\[land\]\s*$/m.test(text)) return "present";
-  const next = `${text.replace(/\s*$/, "\n")}\n${landTableFor(name)}`;
+  if (/^\s*(\[land\]|land\s*=)/m.test(text)) return "present";
+  const lines = text.split(/(?<=\n)/);
+  const firstTable = lines.findIndex((l) => /^\s*\[/.test(l));
+  const at = firstTable < 0 ? lines.length : firstTable;
+  const before = lines.slice(0, at).join("");
+  const line = `${landTableFor(name)}\n`;
+  const next = `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}${line}${lines.slice(at).join("")}`;
   parseCharter(next); // throws CharterError when the result would not load
   if (!dryRun) writeFileSync(file, next);
   return "added";
@@ -203,7 +212,7 @@ export async function runLandCommand(
           if (existsSync(mirror)) writeFileSync(mirror, readFileSync(file));
         }
         o.out(
-          `${d.name}: ${what === "added" ? (p.dryRun ? "would add" : "added") : what === "present" ? "already has" : "no charter, so no"} [land]${what === "added" ? `: ${landTableFor(d.name).trim().split("\n").slice(1).join(", ")}` : ""}`,
+          `${d.name}: ${what === "added" ? `${p.dryRun ? "would add" : "added"} ${landTableFor(d.name)}` : what === "present" ? "already has a land setting" : "no charter, so no land setting"}`,
         );
       }
       return 0;
