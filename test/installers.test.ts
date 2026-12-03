@@ -303,8 +303,14 @@ interface Machine {
   sudo?: boolean;
 }
 
+// Under x86_64 emulation on Apple silicon, Rosetta keeps a cache in the home of every program it
+// runs (`~/.cache/rosetta`); that is the emulator's, not the installer's, so it is left out.
 function tree(dir: string): string[] {
-  return (readdirSync(dir, { recursive: true }) as string[]).sort();
+  const all = (readdirSync(dir, { recursive: true }) as string[])
+    .map((p) => p.replaceAll("\\", "/"))
+    .filter((p) => !p.startsWith(".cache/rosetta"));
+  const cache = all.some((p) => p.startsWith(".cache/"));
+  return all.filter((p) => cache || p !== ".cache").sort();
 }
 
 // Runs install.sh on a made-up Mac. Every stand-in writes its name and arguments to a log
@@ -353,13 +359,14 @@ function install(args: string[], m: Machine = {}) {
     );
   }
 
-  // On Linux only the stand-ins and a few plain tools are on PATH, so a Linux machine running
-  // the suite never lends its own git, apt-get or sudo to the made-up one.
+  // Only the stand-ins and a few plain tools are on PATH, so a machine running the suite never
+  // lends its own git, hc, apt-get or sudo to the made-up one (a Linux machine has them in
+  // /usr/bin). Git for Windows' usr/bin holds none of them, so Windows keeps it whole.
   let path = `${bin}${delimiter}${shell.basics}`;
-  if (m.system === "Linux") {
+  if (process.platform !== "win32" || m.system === "Linux") {
     const basics = join(box, "basics");
     mkdirSync(basics);
-    for (const tool of ["dirname", "sed", "cut", "grep", "cat"]) {
+    for (const tool of ["dirname", "sed", "cut", "grep", "cat", "hostname"]) {
       const real = Bun.which(tool, { PATH: shell.basics });
       if (real === null) continue;
       const file = join(basics, tool);
@@ -370,6 +377,8 @@ function install(args: string[], m: Machine = {}) {
       chmodSync(file, 0o755);
     }
     path = `${bin}${delimiter}${basics}`;
+  }
+  if (m.system === "Linux") {
     standIn("id", 'echo "$FAKE_UID"');
     if (m.sudo !== false) standIn("sudo", "");
     const pm = m.pm ?? "apt-get";
