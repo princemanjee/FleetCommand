@@ -1,5 +1,5 @@
 #!/bin/sh
-# FleetCommand: install the whole suite on a Mac in one line.
+# FleetCommand: install the whole suite on a Mac or a Linux machine in one line.
 #
 #   curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
 #
@@ -16,6 +16,11 @@
 # With neither, a Mac that already has the clone keeps it; otherwise the published release is
 # downloaded when there is one, and the repository is cloned and built when there is none.
 #
+# On Linux (apt-get, dnf or pacman) the steps are the same. It also installs, through the system's
+# package manager and with sudo, the base tools the other installers need (git, tar, unzip, bash)
+# and the desktop libraries the Herdr app needs. No Linux release is published, so fleetctl and
+# FleetView are always cloned and built there.
+#
 # Safe to run again: each step skips what is already there, and a second run brings fleetctl and
 # FleetView up to date. A step that fails stops the install and says what to do.
 set -eu
@@ -30,6 +35,8 @@ main() {
   archive=fleetctl-macos-arm64.tar.gz
   # FLEET_INSTALL_ROOT stands in for "/" in the tests, so they never see this machine's programs.
   sysroot="${FLEET_INSTALL_ROOT:-}"
+  # FLEET_INSTALL_REPO_URL clones from elsewhere (a mirror, or a local copy in a test container).
+  repo_url="${FLEET_INSTALL_REPO_URL:-https://github.com/$repo.git}"
   path_before=$PATH
   PATH="$PATH:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$sysroot/opt/homebrew/bin:$sysroot/usr/local/bin"
   export PATH
@@ -51,13 +58,22 @@ main() {
   work=
   trap 'if [ -n "$work" ]; then rm -rf "$work"; fi' EXIT
 
-  if [ "$(uname -s)" != Darwin ]; then
-    fail "This installer is for a Mac." \
-      "On a PC, run in PowerShell: irm $site/install.ps1 | iex. Linux is not ready yet."
-  fi
+  case "$(uname -s)" in
+    Darwin) os=mac ;;
+    Linux) os=linux ;;
+    *) fail "This installer is for a Mac or a Linux machine." \
+      "On a PC, run in PowerShell: irm $site/install.ps1 | iex" ;;
+  esac
   if [ "$dry" = 1 ]; then say "DRY RUN: every step is printed and nothing is changed."; fi
+  if [ "$os" = linux ]; then
+    linux_setup
+    # Herdr's installers need tar, so on Linux the base tools come first.
+    step "Git and base tools"
+    base_tools
+  fi
 
   step "Herdr app"
+  if [ "$os" = linux ]; then desktop_libraries; fi
   if have herdr-app || [ -d "$HOME/Applications/Herdr.app" ] ||
     [ -d "$sysroot/Applications/Herdr.app" ] || [ -d "$sysroot/Applications/FleetCommand.app" ]; then
     say "   Herdr app: already installed"
@@ -78,18 +94,21 @@ main() {
         "Read its message above, then run this again. By hand: curl -fsSL https://releases.herdr.dev/core/install.sh | sh"
   fi
 
-  step "Git"
-  # On a Mac /usr/bin/git is only a stub until the Command Line Tools are installed.
-  if xcode-select -p >/dev/null 2>&1 && have git; then
-    say "   git: already installed"
-  else
-    say "   git: missing; it comes with Apple's Command Line Tools"
-    if [ "$dry" = 1 ]; then
-      would "xcode-select --install"
+  if [ "$os" = mac ]; then
+    # On Linux, git came with the base tools in step 1.
+    step "Git"
+    # On a Mac /usr/bin/git is only a stub until the Command Line Tools are installed.
+    if xcode-select -p >/dev/null 2>&1 && have git; then
+      say "   git: already installed"
     else
-      xcode-select --install || true
-      fail "Git is not installed yet." \
-        "Finish the Command Line Tools install in the window that opened, then run this again."
+      say "   git: missing; it comes with Apple's Command Line Tools"
+      if [ "$dry" = 1 ]; then
+        would "xcode-select --install"
+      else
+        xcode-select --install || true
+        fail "Git is not installed yet." \
+          "Finish the Command Line Tools install in the window that opened, then run this again."
+      fi
     fi
   fi
 
@@ -97,7 +116,18 @@ main() {
   gh_ok=0
   if have gh && gh auth status >/dev/null 2>&1; then gh_ok=1; fi
   tag=
-  if [ "$mode" = auto ]; then
+  if [ "$os" = linux ]; then
+    if [ "$mode" = download ]; then
+      fail "No FleetCommand download is published for Linux." \
+        "Run this again without --download (or with --clone) to build it from source."
+    fi
+    if [ -d "$dir/.git" ]; then
+      say "   A clone is already at $dir, so it is kept and built."
+    else
+      say "   No FleetCommand download is published for Linux, so the repository is cloned and built."
+    fi
+    mode=clone
+  elif [ "$mode" = auto ]; then
     if [ -d "$dir/.git" ]; then
       mode=clone
       say "   A clone is already at $dir, so it is kept and built."
@@ -133,15 +163,27 @@ main() {
   agent "Antigravity" agy bash https://antigravity.google/cli/install.sh
 
   step "Left for you: sign in (this installer never signs in and never stores a key)"
-  say "   [ ] Herdr: open it once from your apps."
+  if [ "$os" = linux ]; then
+    say "   [ ] Herdr: open it once from your apps (it needs a desktop: X11 or Xwayland)."
+  else
+    say "   [ ] Herdr: open it once from your apps."
+  fi
   say "   [ ] Claude Code: run 'claude' and sign in."
   say "   [ ] Codex: run 'codex' and sign in."
   say "   [ ] Antigravity: run 'agy' and sign in."
   say "   [ ] OpenCode: no sign-in for oMLX; run 'fleetctl route provider setup' on the machine that hosts it."
   say "   [ ] GitHub, so agents can push their branches: gh auth login, then gh auth setup-git."
-  say "   [ ] To add this Mac to a fleet: switch on System Settings > General > Sharing > Remote Login,"
-  say "       then on a machine already in the fleet run:"
-  say "         hc machine add ${USER:-$(id -un)}@$(scutil --get LocalHostName 2>/dev/null || hostname).local --install"
+  if [ "$os" = linux ]; then
+    say "   [ ] To add this machine to a fleet: make sure its SSH server is running"
+    say "       (for example: sudo systemctl enable --now ssh, or sshd on Fedora, Rocky and Arch),"
+    say "       then on a machine already in the fleet run:"
+    say "         hc machine add ${USER:-$(id -un)}@$(uname -n) --install"
+    say "   [ ] To keep agents running after you log out (systemd): sudo loginctl enable-linger ${USER:-$(id -un)}"
+  else
+    say "   [ ] To add this Mac to a fleet: switch on System Settings > General > Sharing > Remote Login,"
+    say "       then on a machine already in the fleet run:"
+    say "         hc machine add ${USER:-$(id -un)}@$(scutil --get LocalHostName 2>/dev/null || hostname).local --install"
+  fi
   case ":$path_before:" in
     *":$HOME/.local/bin:"*) ;;
     *) say "   [ ] Add $HOME/.local/bin to your PATH to use fleetctl from a new terminal." ;;
@@ -288,16 +330,112 @@ install_clone() {
         "Commit or set aside the changes there (git -C $dir status), then run this again."
   else
     run mkdir -p "$(dirname "$dir")"
-    run git clone "https://github.com/$repo.git" "$dir" ||
+    run git clone "$repo_url" "$dir" ||
       fail "The repository could not be cloned." \
         "It is private for now: sign in to GitHub (gh auth login, then gh auth setup-git) and run this again."
   fi
+  # With no fleetctl yet, `bun run upgrade` has nothing to replace, so it is told where to put it.
+  up=
+  if ! have fleetctl; then
+    up=" -- --to $HOME/.local/bin/fleetctl"
+    run mkdir -p "$HOME/.local/bin"
+  fi
   if [ "$dry" = 1 ]; then
-    would "(cd $dir && bun install && bun run upgrade)"
+    would "(cd $dir && bun install && bun run upgrade$up)"
   else
-    (cd "$dir" && bun install && bun run upgrade) ||
+    # $up is split on purpose: it is empty or the three words "-- --to <path>".
+    # shellcheck disable=SC2086
+    (cd "$dir" && bun install && bun run upgrade $up) ||
       fail "Building FleetCommand from the clone failed." "Read the message above, then run this again."
     say "   fleetctl $(fleetctl --version)"
+  fi
+}
+
+# --- Linux only ------------------------------------------------------------------------------
+
+# Find the package manager and how to become root; nothing is installed here.
+linux_setup() {
+  if have apt-get; then
+    pm=apt
+  elif have dnf; then
+    pm=dnf
+  elif have pacman; then
+    pm=pacman
+  else
+    fail "No apt-get, dnf or pacman was found on this Linux machine." \
+      "Install git, tar, unzip, bash and the Herdr app's desktop libraries yourself, then run this again."
+  fi
+  if [ "$(id -u)" = 0 ]; then
+    sudo=
+  elif have sudo; then
+    sudo=sudo
+  else
+    sudo=missing
+  fi
+  updated=0
+}
+
+# have_packages <package...>: true when the package manager has every one installed.
+have_packages() {
+  case "$pm" in
+    apt) dpkg -s "$@" >/dev/null 2>&1 ;;
+    dnf) rpm -q "$@" >/dev/null 2>&1 ;;
+    pacman) pacman -Q "$@" >/dev/null 2>&1 ;;
+  esac
+}
+
+# packages <why> <package...>: install them with the system's package manager, as root.
+packages() {
+  why=$1
+  shift
+  if [ "$sudo" = missing ]; then
+    fail "Installing $* needs root, and sudo is not on this machine." \
+      "Run this again as root, or install sudo first."
+  fi
+  case "$pm" in
+    apt)
+      if [ "$updated" = 0 ]; then
+        run $sudo apt-get update || fail "apt-get update failed." "Read its message above, then run this again."
+        updated=1
+      fi
+      run $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" ;;
+    dnf) run $sudo dnf install -y "$@" ;;
+    pacman) run $sudo pacman -S --needed --noconfirm "$@" ;;
+  esac || fail "The package manager could not install $why." "Read its message above, then run this again."
+}
+
+# The libraries the Herdr app loads (Report 11); a headless machine needs them too to run it.
+desktop_libraries() {
+  case "$pm" in
+    apt) set -- libxcb1 libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 libegl1 libvulkan1 \
+      mesa-vulkan-drivers libwayland-client0 libwayland-egl1 fonts-dejavu-core ;;
+    dnf) set -- libxcb fontconfig libxkbcommon libxkbcommon-x11 mesa-libEGL vulkan-loader \
+      mesa-vulkan-drivers libwayland-client libwayland-egl dejavu-sans-fonts ;;
+    pacman) set -- libxcb fontconfig libxkbcommon libxkbcommon-x11 mesa vulkan-icd-loader \
+      vulkan-swrast wayland ttf-dejavu ;;
+  esac
+  if have_packages "$@"; then
+    say "   desktop libraries: already installed"
+  else
+    say "   desktop libraries: missing; installing them with $pm"
+    packages "the Herdr app's desktop libraries" "$@"
+  fi
+}
+
+# git, and the programs the Herdr, Bun and agent installers need.
+base_tools() {
+  missing=
+  for tool in git tar unzip bash; do
+    if have "$tool"; then
+      say "   $tool: already installed"
+    else
+      say "   $tool: missing"
+      missing="$missing $tool"
+    fi
+  done
+  if [ -n "$missing" ]; then
+    # shellcheck disable=SC2086
+    packages "${missing# }" $missing
   fi
 }
 
