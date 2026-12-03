@@ -123,9 +123,13 @@ export function localPlace(root: string, run: Run = realRun): PublishPlace {
   return {
     where: `this machine (${hostname()})`,
     docker: async () => {
-      const r = await run("docker", ["info", "--format", "{{.ServerVersion}}"], {
-        timeoutMs: DOCKER_PROBE_MS,
-      });
+      const r = await run(
+        "docker",
+        ["info", "--format", "{{.ServerVersion}}"],
+        {
+          timeoutMs: DOCKER_PROBE_MS,
+        },
+      );
       return { ok: r.code === 0, why: firstLine(r.output) };
     },
     publish: (commit) =>

@@ -226,7 +226,10 @@ describe("the docs update decision", () => {
     const before = readPublished(repo)?.commit;
     const noDocker: PublishPlace = {
       where: "this machine (pc)",
-      docker: async () => ({ ok: false, why: "Cannot connect to the Docker daemon" }),
+      docker: async () => ({
+        ok: false,
+        why: "Cannot connect to the Docker daemon",
+      }),
       publish: async () => {
         throw new Error("must not build without Docker");
       },
@@ -238,7 +241,9 @@ describe("the docs update decision", () => {
     const hold = findItem(requirePlan(repo), id).hold;
     expect(hold?.publish?.state).toBe("failed");
     expect(hold?.publish?.line).toContain("Docker answered on no machine");
-    expect(hold?.publish?.line).toContain("Cannot connect to the Docker daemon");
+    expect(hold?.publish?.line).toContain(
+      "Cannot connect to the Docker daemon",
+    );
     expect(readPublished(repo)?.commit).toBe(before as string);
     const shown = answeredHolds(repo).find((h) => h.id === id);
     expect(shown?.publish?.state).toBe("failed");
@@ -291,7 +296,9 @@ describe("the docs update decision", () => {
     const said = await answer(open[0]?.id as string, LATER_OPTION);
     expect(said).toContain("not published");
     expect(published).toBe(1);
-    expect(findItem(requirePlan(repo), open[0]?.id as string).hold?.publish).toBeUndefined();
+    expect(
+      findItem(requirePlan(repo), open[0]?.id as string).hold?.publish,
+    ).toBeUndefined();
     // Not asked again until another change lands.
     await bearings();
     expect(openDocsHolds()).toEqual([]);

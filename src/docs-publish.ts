@@ -3,7 +3,7 @@
 // changes what the site build reads, it keeps ONE open decision for the owner, "The manuals changed:
 // publish the docs update?", listing every such change since the last publish. A later change joins
 // that same decision; it never opens a second one. Choosing to publish runs `bun run pages:publish`
-// (built on this machine, no GitHub Actions) once for all of them; `pages:publish` records the commit
+// (built where Docker answers, no GitHub Actions; src/docs-publish-run.ts) once for all of them; `pages:publish` records the commit
 // it published in `.fleet/pages/published.json`, and the list starts again from there.
 //
 // The decision is a hold on a Task in the standing "Owner decisions" Ship, the way recorded decisions
@@ -42,7 +42,7 @@ export const LATER_OPTION = "Not now";
 export const DOCS_SOURCE = "docs-publish:";
 export const DOCS_TASK_TITLE = "Publish the docs update";
 const DOCS_TASK_DESC =
-  "The standing Task for the docs update decision. FleetCommand never publishes the manuals site on its own: when merged work changes the manuals' sources it holds this Task with one decision listing every change since the last publish, and once the owner chooses to publish, bun run pages:publish runs once, on this machine. Between decisions the Task waits in the backlog; there is nothing to dispatch.";
+  "The standing Task for the docs update decision. FleetCommand never publishes the manuals site on its own: when merged work changes the manuals' sources it holds this Task with one decision listing every change since the last publish, and once the owner chooses to publish, bun run pages:publish runs once, on a machine where Docker answers (this one, else the Mac), and the decision shows how it went. Between decisions the Task waits in the backlog; there is nothing to dispatch.";
 
 /**
  * What the Pages build reads (scripts/pages-publish.ts, scripts/docs-site.ts, scripts/pages-site.ts):
@@ -149,7 +149,7 @@ export function docsReasons(base: string, changes: DocsChange[]): string {
   if (changes.length > shown.length)
     lines.push(`- and ${changes.length - shown.length} more`);
   return [
-    `${changes.length} merged change${changes.length === 1 ? "" : "s"} to the manuals' sources since the last publish (${base.slice(0, 7)}). Nothing is rebuilt or published until you choose to; publishing runs bun run pages:publish once, on this machine, for all of them (no GitHub Actions).`,
+    `${changes.length} merged change${changes.length === 1 ? "" : "s"} to the manuals' sources since the last publish (${base.slice(0, 7)}). Nothing is rebuilt or published until you choose to; publishing runs bun run pages:publish once for all of them, on a machine where Docker answers (this one, else the Mac; no GitHub Actions), and this decision then shows whether it published.`,
     ...lines,
   ].join("\n");
 }
@@ -160,7 +160,7 @@ export function docsOptions(): DecisionOption[] {
       text: PUBLISH_OPTION,
       recommended: true,
       reason:
-        "Runs bun run pages:publish once for every change listed: the site is built on this machine and pushed to gh-pages; GitHub Actions is never used.",
+        "Runs bun run pages:publish once for every change listed: the site is built where Docker answers (this machine, else the Mac) and pushed to gh-pages from there; GitHub Actions is never used. The Decisions page shows whether it published or why not.",
     },
     {
       text: LATER_OPTION,
@@ -313,7 +313,10 @@ export interface DocsPublishJob {
 }
 
 /** Starts the one publish; returns where its output goes. */
-export type DocsPublisher = (root: string, job: DocsPublishJob) => { log: string };
+export type DocsPublisher = (
+  root: string,
+  job: DocsPublishJob,
+) => { log: string };
 
 /**
  * The publish, started in the background so answering does not wait on the Docker build: this same
