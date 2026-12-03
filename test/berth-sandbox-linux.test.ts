@@ -1,4 +1,4 @@
-// Task P2.SS1.SH1.T49 (decision D27): the Linux Berth sandbox's launcher,
+// Task P2.SS1.SH1.T49 (decision D28): the Linux Berth sandbox's launcher,
 // `fleetctl sandbox exec`, which applies a Landlock write boundary and then starts the harness.
 // The kernel and libc are a stand-in that records every call: nothing is restricted and no
 // program is started here. The real kernel is exercised by `bun run smoke:linux` (the sandbox
