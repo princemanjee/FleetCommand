@@ -144,6 +144,14 @@ If security software blocks `irm | iex` on the PC, use the Command Prompt line i
 curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
 ```
 
+On Linux (Ubuntu or Debian, Fedora or Rocky, Arch), in a terminal, as the user who will run the agents, the Mac's line works too:
+
+```sh
+curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+```
+
+On Linux it first installs, with `sudo` and the system's package manager (`apt-get`, `dnf` or `pacman`), the base tools the other installers need (git, tar, unzip, bash) and the desktop libraries the Herdr app needs. No Linux release is published, so it always clones FleetCommand into `~/Documents/GitHub/FleetCommand` and builds it with Bun.
+
 Each installs Herdr's app and core (through Herdr's own installers), Git and Bun when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It skips anything already there, so running it again is safe and is how a machine is repaired or brought up to date. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. The same installers are in `scripts/` (`install.sh`, `install.ps1`, `install.cmd`) for a machine that has the repository; each takes `--dry-run`, which prints every step and changes nothing.
 
 ### Download
