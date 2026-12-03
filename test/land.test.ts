@@ -1,0 +1,556 @@
+// Task P2.SS1.SH1.T57 (decision D29): accepted work lands automatically. `fleetctl task accept` with
+// `[land] auto = true` runs the spacedock's landing queue at once: merge under the charter's policy,
+// done, teardown, push of the default branch (unless push = false), then the `[land] after` steps,
+// each recorded in the ledger. One landing at a time per spacedock. A conflict or a default branch
+// that moved on sends a catch-up worker, and the Task lands when it reports done. Throwaway
+// repositories, a bare origin and a throwaway FLEET_HOME in a temporary folder; the terminals, the
+// catch-up worker and the other Sectors are stand-ins, so no core, harness or machine is touched.
+// The same command on macOS and Windows: bun test test/land.test.ts
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseCharter } from "../src/charter.ts";
+import { commission, OPS_TOML } from "../src/commission.ts";
+import { DISPATCH_EVENT } from "../src/dispatch.ts";
+import {
+  CATCHUP_BRIEF,
+  enqueueLanding,
+  LAND_LOCK_FILE,
+  LAND_STEP_EVENT,
+  type LandOptions,
+  landDir,
+  landingWakes,
+  landStatus,
+  MAX_CATCHUPS,
+  readLandQueue,
+  runLandQueue,
+  waitedText,
+} from "../src/land.ts";
+import { addLandTable, landTableFor, runLandCommand } from "../src/land-cli.ts";
+import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
+import {
+  acceptItem,
+  addItem,
+  findItem,
+  requirePlan,
+} from "../src/plan-store.ts";
+import { REPORT_KIND } from "../src/report.ts";
+import type { MergeResult } from "../src/ship-merge.ts";
+
+setDefaultTimeout(120_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-land-")));
+process.env.FLEET_HOME = join(base, "home");
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@x.invalid", ...args],
+    { cwd, encoding: "utf8" },
+  );
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+let n = 0;
+/**
+ * A commissioned repository with a bare origin, `land` as its `[land]` table, and accepted Tasks
+ * `tasks` (each with a branch `fleet/cmd/<task>` adding `<task>.txt`).
+ */
+async function repo(
+  land = "[land]\nauto = true\n",
+  tasks: string[] = ["T1"],
+): Promise<{ repo: string; origin: string }> {
+  const dir = join(base, `r${n++}`);
+  const origin = `${dir}-origin.git`;
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "shared.txt"), "base\n");
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "init");
+  git(base, "init", "-q", "--bare", "-b", "main", origin);
+  git(dir, "remote", "add", "origin", origin);
+  git(dir, "push", "-q", "origin", "main");
+  commission(dir);
+  writeFileSync(
+    join(dir, ".fleet", "ops.toml"),
+    `schema_version = 1\n\n${land}`,
+  );
+  writeFileSync(
+    join(dir, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify({ title: "t", project: "p", labels: { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" }, items: [] })}\n`,
+  );
+  await addItem(dir, { level: "epic", id: "P1", title: "P" });
+  await addItem(dir, { level: "feature", id: "F1", parent: "P1", title: "F" });
+  await addItem(dir, { level: "sprint", id: "S1", parent: "F1", title: "S" });
+  for (const t of tasks) {
+    await addItem(dir, { level: "task", id: t, parent: "S1", title: t });
+    commitOn(dir, t, { [`${t}.txt`]: `${t}\n` });
+    await acceptItem(dir, t, "good work");
+  }
+  return { repo: dir, origin };
+}
+
+/** A commit on `fleet/cmd/<task>` (made from main when the branch is new) writing `files`. */
+function commitOn(dir: string, task: string, files: Record<string, string>) {
+  const branch = `fleet/cmd/${task}`;
+  const wt = join(base, `wt${n++}`);
+  const exists =
+    spawnSync("git", ["rev-parse", "--verify", `refs/heads/${branch}`], {
+      cwd: dir,
+    }).status === 0;
+  git(
+    dir,
+    "worktree",
+    "add",
+    "-q",
+    ...(exists ? [wt, branch] : ["-b", branch, wt, "main"]),
+  );
+  for (const [f, text] of Object.entries(files))
+    writeFileSync(join(wt, f), text);
+  git(wt, "add", ".");
+  git(wt, "commit", "-q", "-m", `work on ${task}`);
+  git(dir, "worktree", "remove", "--force", wt);
+}
+
+/** A commit on main itself (the checked-out copy). */
+function commitOnMain(dir: string, files: Record<string, string>) {
+  for (const [f, text] of Object.entries(files))
+    writeFileSync(join(dir, f), text);
+  git(dir, "add", ...Object.keys(files));
+  git(dir, "commit", "-q", "-m", "main moves on");
+}
+
+/** Stand-ins for the steps that reach terminals, a harness or other machines. */
+function stubs(extra: LandOptions = {}): LandOptions & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    teardown: async (_root, task) => {
+      calls.push(`teardown ${task}`);
+      return "closed 1 terminal(s)";
+    },
+    dispatchCatchup: async (_root, task) => {
+      calls.push(`catch-up ${task}`);
+      return "a stand-in worker";
+    },
+    onSectors: async (_root, command) => {
+      calls.push(`sectors ${command}`);
+      return [{ sector: "windows", code: 0, output: "" }];
+    },
+    ...extra,
+  };
+}
+
+const events = (dir: string, kind: string) =>
+  readLedger(ledgerPath(dir)).records.filter((r) => r.kind === kind);
+const head = (dir: string, ref = "main") => git(dir, "rev-parse", ref);
+
+describe("the charter's [land] table", () => {
+  test("commission turns landing on; absent means off, push on, no after steps", () => {
+    expect(parseCharter(OPS_TOML).land).toEqual({
+      auto: true,
+      push: true,
+      after: [],
+    });
+    expect(parseCharter("schema_version = 1\n").land).toEqual({
+      auto: false,
+      push: true,
+      after: [],
+    });
+    const c = parseCharter(
+      'schema_version = 1\n[land]\nauto = true\npush = false\nafter = ["bun run upgrade", "sectors: bun run upgrade"]\n',
+    );
+    expect(c.land).toEqual({
+      auto: true,
+      push: false,
+      after: ["bun run upgrade", "sectors: bun run upgrade"],
+    });
+    expect(() =>
+      parseCharter(
+        'schema_version = 1\n[land]\nauto = "yes"\nafter = [""]\nwhen = 1\n',
+      ),
+    ).toThrow(/land\.auto.*\n.*land\.after\[0\]|land\.when/s);
+  });
+
+  test("land setup writes [land] once: MemPalace never pushes, FleetCommand upgrades every Sector", () => {
+    expect(landTableFor("MemPalace")).toContain("push = false");
+    expect(landTableFor("FleetCommand")).toContain(
+      'after = ["sectors: git pull --ff-only && bun run upgrade"]',
+    );
+    expect(landTableFor("wipEout")).toBe("[land]\nauto = true\n");
+    const file = join(base, `ops${n++}.toml`);
+    writeFileSync(file, 'schema_version = 1\nname = "MemPalace"\n');
+    expect(addLandTable(file, "MemPalace", true)).toBe("added");
+    expect(readFileSync(file, "utf8")).not.toContain("[land]");
+    expect(addLandTable(file, "MemPalace")).toBe("added");
+    expect(parseCharter(readFileSync(file, "utf8")).land).toEqual({
+      auto: true,
+      push: false,
+      after: [],
+    });
+    expect(addLandTable(file, "MemPalace")).toBe("present");
+    expect(addLandTable(join(base, "none.toml"), "x")).toBe("no charter");
+  });
+});
+
+describe("the landing queue", () => {
+  test("lands each Task in order: merge, done, teardown, push, after steps, each in the ledger", async () => {
+    const { repo: dir, origin } = await repo(
+      '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\nafter = ["echo landed>>after.log", "sectors: echo there"]\n',
+      ["T1", "T2", "T3"],
+    );
+    const order: string[] = [];
+    const s = stubs({
+      merge: async (root, task) => {
+        order.push(task);
+        const { mergeTask } = await import("../src/ship-merge.ts");
+        return mergeTask(root, task);
+      },
+    });
+    for (const t of ["T1", "T2", "T3"]) await enqueueLanding(dir, t, s);
+    const r = await runLandQueue(dir, s);
+    expect(r).toEqual({
+      busy: false,
+      landed: ["T1", "T2", "T3"],
+      stuck: [],
+      catchingUp: [],
+    });
+    expect(order).toEqual(["T1", "T2", "T3"]);
+    for (const t of ["T1", "T2", "T3"]) {
+      expect(existsSync(join(dir, `${t}.txt`))).toBe(true);
+      expect(findItem(requirePlan(dir), t).status).toBe("done");
+    }
+    // Pushed: origin's main is the landed main.
+    expect(head(origin)).toBe(head(dir));
+    // The after steps ran in the repository after each landing, the sectors one on the other Sectors.
+    expect(
+      readFileSync(join(dir, "after.log"), "utf8").trim().split(/\r?\n/),
+    ).toHaveLength(3);
+    expect(s.calls).toEqual([
+      "teardown T1",
+      "sectors echo there",
+      "teardown T2",
+      "sectors echo there",
+      "teardown T3",
+      "sectors echo there",
+    ]);
+    const steps = events(dir, LAND_STEP_EVENT)
+      .filter((e) => e.data?.task === "T2")
+      .map((e) => e.data?.step);
+    expect(steps).toEqual([
+      "merge",
+      "done",
+      "teardown",
+      "push",
+      "after:0",
+      "after:1",
+    ]);
+    expect(landStatus(dir)).toEqual([]);
+    expect(readLandQueue(dir).map((e) => e.state)).toEqual([
+      "landed",
+      "landed",
+      "landed",
+    ]);
+  });
+
+  test("one landing at a time: a second run in this process, or a live holder, finds it busy", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", [
+      "T1",
+      "T2",
+    ]);
+    let live = 0;
+    let most = 0;
+    const s = stubs({
+      merge: async (_root, task): Promise<MergeResult> => {
+        live++;
+        most = Math.max(most, live);
+        await new Promise((r) => setTimeout(r, 150));
+        live--;
+        return {
+          outcome: "up-to-date",
+          ship: "S1",
+          branch: "main",
+          task,
+          head: "",
+          files: [],
+          warnings: [],
+        };
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const first = runLandQueue(dir, s);
+    await new Promise((r) => setTimeout(r, 30));
+    await enqueueLanding(dir, "T2", s);
+    const second = await runLandQueue(dir, s);
+    expect(second.busy).toBe(true);
+    const r = await first;
+    // The run that held the lock landed what was queued behind it.
+    expect(r.landed).toEqual(["T1", "T2"]);
+    expect(most).toBe(1);
+
+    // A lock held by another live process: nothing runs; a dead holder's lock is taken over.
+    const sleeper = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 5000)",
+    ]);
+    try {
+      writeFileSync(
+        join(landDir(dir), LAND_LOCK_FILE),
+        JSON.stringify({ pid: sleeper.pid, token: "x" }),
+      );
+      await enqueueLanding(dir, "T1", s);
+      expect((await runLandQueue(dir, s)).busy).toBe(true);
+    } finally {
+      sleeper.kill();
+    }
+    await new Promise((r) => sleeper.once("exit", r));
+    expect((await runLandQueue(dir, s)).landed).toEqual(["T1"]);
+  });
+
+  test("push = false: main is landed and never pushed", async () => {
+    const { repo: dir, origin } = await repo(
+      "[land]\nauto = true\npush = false\n",
+    );
+    const before = head(origin);
+    const r = await runLandQueue(dir, {
+      ...stubs(),
+      ...(await enqueueLanding(dir, "T1"), {}),
+    });
+    expect(r.landed).toEqual(["T1"]);
+    expect(existsSync(join(dir, "T1.txt"))).toBe(true);
+    expect(head(origin)).toBe(before);
+    const push = events(dir, LAND_STEP_EVENT).find(
+      (e) => e.data?.step === "push",
+    );
+    expect(push?.data?.detail).toBe("not pushed: [land] push = false");
+  });
+
+  test("a failed after step stops the landing there; a retry resumes at that step", async () => {
+    const { repo: dir } = await repo(
+      '[land]\nauto = true\npush = false\nafter = ["echo one>>after.log", "exit 3", "echo three>>after.log"]\n',
+    );
+    const s = stubs();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.stuck).toHaveLength(1);
+    expect(r.stuck[0]?.step).toBe("after:1 (exit 3)");
+    expect(r.stuck[0]?.reason).toContain("exit 3");
+    const [w] = landStatus(dir);
+    expect(w?.state).toBe("stuck");
+    expect(w?.steps).toEqual(["merge", "done", "teardown", "push", "after:0"]);
+    // Fixed in the charter, retried: the merge, teardown and the first step are not run again.
+    writeFileSync(
+      join(dir, ".fleet", "ops.toml"),
+      'schema_version = 1\n[land]\nauto = true\npush = false\nafter = ["echo one>>after.log", "echo two>>after.log", "echo three>>after.log"]\n',
+    );
+    const out: string[] = [];
+    const code = await runLandCommand(["retry", "T1", "--root", dir], {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      land: s,
+    });
+    expect(code).toBe(0);
+    expect(out).toContain("landed T1");
+    expect(
+      readFileSync(join(dir, "after.log"), "utf8").trim().split(/\r?\n/),
+    ).toEqual(["one", "two", "three"]);
+    expect(s.calls.filter((c) => c.startsWith("teardown"))).toHaveLength(1);
+  });
+
+  test("a conflict sends a catch-up worker, and the Task lands when the worker reports done", async () => {
+    const { repo: dir, origin } = await repo("[land]\nauto = true\n");
+    commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    commitOnMain(dir, { "shared.txt": "main side\n" });
+    const s = stubs({
+      dispatchCatchup: async (root, task) => {
+        s.calls.push(`catch-up ${task}`);
+        await appendEvent(root, { kind: DISPATCH_EVENT, data: { task } });
+        return "a stand-in worker";
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.catchingUp.map((c) => c.task)).toEqual(["T1"]);
+    expect(r.catchingUp[0]?.reason).toContain("has moved on");
+    expect(s.calls).toEqual(["catch-up T1"]);
+    let [w] = landStatus(dir);
+    expect(w?.state).toBe("catching-up");
+    expect(w?.catchups).toBe(1);
+    // The worker has not reported: the watcher's next look changes nothing.
+    expect((await runLandQueue(dir, s)).landed).toEqual([]);
+
+    // The worker does its brief: merge main in, keeping both sides, and reports done.
+    const wt = join(base, `wt${n++}`);
+    git(dir, "worktree", "add", "-q", wt, "fleet/cmd/T1");
+    spawnSync("git", ["merge", "-q", "main"], { cwd: wt });
+    writeFileSync(join(wt, "shared.txt"), "main side\nbranch side\n");
+    git(wt, "add", ".");
+    git(wt, "commit", "-q", "-m", "merge main, keeping both sides");
+    git(dir, "worktree", "remove", "--force", wt);
+    await appendEvent(dir, {
+      kind: REPORT_KIND,
+      actor: "cmd-T1",
+      data: { state: "done", line: "merged main in, check passes" },
+    });
+    const r2 = await runLandQueue(dir, s);
+    expect(r2.landed).toEqual(["T1"]);
+    expect(readFileSync(join(dir, "shared.txt"), "utf8")).toBe(
+      "main side\nbranch side\n",
+    );
+    expect(head(origin)).toBe(head(dir));
+    expect(landStatus(dir)).toEqual([]);
+  });
+
+  test("merge-commit conflicts go to the catch-up worker too; one that reports failed leaves it stuck", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    writeFileSync(
+      join(dir, ".fleet", "ops.toml"),
+      'schema_version = 1\n[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\n',
+    );
+    commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    commitOnMain(dir, { "shared.txt": "main side\n" });
+    const s = stubs({
+      dispatchCatchup: async (root, task) => {
+        await appendEvent(root, { kind: DISPATCH_EVENT, data: { task } });
+        return "a stand-in worker";
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.catchingUp[0]?.reason).toBe("conflicts with main in shared.txt");
+    await appendEvent(dir, {
+      kind: REPORT_KIND,
+      actor: "cmd-T1",
+      data: { state: "failed", line: "cannot keep both sides" },
+    });
+    await runLandQueue(dir, s);
+    const [w] = landStatus(dir);
+    expect(w?.state).toBe("stuck");
+    expect(w?.reason).toBe(
+      "the catch-up worker reported failed: cannot keep both sides",
+    );
+  });
+
+  test(`after ${MAX_CATCHUPS} catch-up workers the landing is left stuck, never looping`, async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    commitOnMain(dir, { "other.txt": "x\n" });
+    const s = stubs({
+      dispatchCatchup: async (root, task) => {
+        await appendEvent(root, { kind: DISPATCH_EVENT, data: { task } });
+        // A worker that reports done without merging main in.
+        await appendEvent(root, {
+          kind: REPORT_KIND,
+          actor: "cmd-T1",
+          data: { state: "done", line: "done" },
+        });
+        return "a stand-in worker";
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.stuck[0]?.reason).toContain(
+      `${MAX_CATCHUPS} catch-up workers did not make it land`,
+    );
+    expect(landStatus(dir)[0]?.catchups).toBe(MAX_CATCHUPS);
+  });
+
+  test("the catch-up worker's brief is the owner's fixed line", () => {
+    expect(CATCHUP_BRIEF).toBe(
+      "merge main into this branch, keep both sides, run the check, report done",
+    );
+  });
+});
+
+describe("task accept lands at once", () => {
+  test("with [land] auto = true the accepted Task is merged, done, torn down and pushed", async () => {
+    const { repo: dir, origin } = await repo("[land]\nauto = true\n", []);
+    await addItem(dir, { level: "task", id: "T9", parent: "S1", title: "T9" });
+    commitOn(dir, "T9", { "T9.txt": "nine\n" });
+    const s = stubs();
+    const out: string[] = [];
+    const code = await runPlanCommand("task", ["accept", "T9", "ship", "it"], {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      cwd: dir,
+      callerRole: async () => undefined,
+      land: s,
+    });
+    expect(code).toBe(0);
+    expect(out).toContain('accepted T9: "ship it"');
+    expect(out).toContain("landed T9");
+    expect(findItem(requirePlan(dir), "T9").status).toBe("done");
+    expect(head(origin)).toBe(head(dir));
+    expect(s.calls).toEqual(["teardown T9"]);
+  });
+
+  test("with [land] auto off, accept only records the words", async () => {
+    const { repo: dir, origin } = await repo("", []);
+    await addItem(dir, { level: "task", id: "T9", parent: "S1", title: "T9" });
+    commitOn(dir, "T9", { "T9.txt": "nine\n" });
+    const before = head(dir);
+    const out: string[] = [];
+    await runPlanCommand("task", ["accept", "T9", "fine"], {
+      out: (l) => out.push(l),
+      err: (l) => out.push(l),
+      cwd: dir,
+      callerRole: async () => undefined,
+      land: stubs(),
+    });
+    expect(out).toEqual(['accepted T9: "fine"']);
+    expect(head(dir)).toBe(before);
+    expect(head(origin)).toBe(before);
+  });
+});
+
+describe("land status and the First Mate's wake", () => {
+  test("lists what waits, with how long; wakes once a Task has waited over 10 minutes", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    const t0 = new Date("2026-12-03T05:00:00Z");
+    await enqueueLanding(dir, "T1", { now: () => t0 });
+    const at = (min: number) => ({
+      now: () => new Date(t0.getTime() + min * 60_000),
+    });
+    const w5 = landStatus(dir, at(5));
+    expect(w5.map((w) => [w.task, w.state, w.waited_ms])).toEqual([
+      ["T1", "queued", 5 * 60_000],
+    ]);
+    expect(landingWakes("dock", w5)).toEqual([]);
+    const w12 = landStatus(dir, at(12));
+    const wakes = landingWakes("dock", w12);
+    expect(wakes).toHaveLength(1);
+    expect(wakes[0]?.id).toBe("land-dock-T1-2026-12-03T05:00:00.000Z");
+    expect(wakes[0]?.line).toContain("T1  waited 12m  queued");
+    expect(waitedText(3 * 3600_000 + 5 * 60_000)).toBe("3h 5m");
+    expect(waitedText(50 * 3600_000)).toBe("2d 2h");
+
+    const out: string[] = [];
+    expect(
+      await runLandCommand(["status", "--root", dir], {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+      }),
+    ).toBe(0);
+    expect(out[1]).toMatch(/^ {2}T1 {2}waited \d+[mhd].* {2}queued$/);
+    const json: string[] = [];
+    await runLandCommand(["status", "--root", dir, "--json"], {
+      out: (l) => json.push(l),
+      err: () => {},
+    });
+    const doc = JSON.parse(json.join("\n"));
+    expect(doc.spacedocks[0].waiting[0].task).toBe("T1");
+    expect(typeof doc.overdue).toBe("number");
+  });
+});
