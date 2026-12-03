@@ -56,8 +56,57 @@ describe("commands", () => {
     expect(script).toContain("SystemSounds");
     expect(script).toContain("&lt;go&gt;");
   });
-  test("Linux raises nothing", () => {
-    expect(alertCommands(a, "linux", 1)).toEqual([]);
+  test("Linux: one notify-send with the title and body as plain arguments", () => {
+    const c = alertCommands(a, "linux", 1);
+    expect(c).toHaveLength(1);
+    expect(c[0]?.program).toBe("notify-send");
+    expect(c[0]?.args).toContain("--urgency=critical");
+    expect(c[0]?.args.slice(-3)).toEqual([
+      "--",
+      "Commander blocked",
+      'proj: say "hi" & <go>',
+    ]);
+  });
+  test("another platform raises nothing", () => {
+    expect(alertCommands(a, "freebsd", 1)).toEqual([]);
+  });
+});
+
+describe("Linux without notify-send", () => {
+  const linux = (home: string, has: boolean) => {
+    mkdirSync(home, { recursive: true });
+    const ran: AlertCommand[] = [];
+    const logged: string[] = [];
+    const o = {
+      fleetHome: home,
+      platform: "linux",
+      run: (c: AlertCommand) => void ran.push(c),
+      has: (p: string) => has && p === "notify-send",
+      log: (l: string) => void logged.push(l),
+    };
+    return { ran, logged, o };
+  };
+  test("present: notify-send runs and nothing is logged", () => {
+    const { ran, logged, o } = linux(join(base, "lx1"), true);
+    expect(handleRecord("p", rec("blocked", "stuck"), o)).toBeDefined();
+    expect(ran.map((c) => c.program)).toEqual(["notify-send"]);
+    expect(logged).toEqual([]);
+  });
+  test("missing: nothing runs and one plain skip line is logged, once", () => {
+    const { ran, logged, o } = linux(join(base, "lx2"), false);
+    const b = rec("needs-decision", "pick one");
+    expect(handleRecord("p", b, o)).toBeDefined();
+    expect(handleRecord("p", b, o)).toBeUndefined();
+    expect(ran).toEqual([]);
+    expect(logged).toEqual([
+      "notify-send not found, alert skipped: Decision needed: p: pick one",
+    ]);
+  });
+  test("resolving on Linux runs no badge command", () => {
+    const { ran, o } = linux(join(base, "lx3"), true);
+    handleRecord("p", rec("blocked", "stuck", "berth-a", "k1"), o);
+    handleRecord("p", rec("resolved", "ok", "berth-a", "k1"), o);
+    expect(ran).toHaveLength(1);
   });
 });
 

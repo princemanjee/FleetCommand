@@ -12,7 +12,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addBug, bugsPath, readBugs, stateOf } from "../src/bugs.ts";
+import {
+  addBug,
+  type BugRecord,
+  bugsPath,
+  newestFirst,
+  readBugs,
+  stateOf,
+} from "../src/bugs.ts";
 import { runBugCommand } from "../src/bugs-cli.ts";
 import { commission } from "../src/commission.ts";
 import {
@@ -289,4 +296,51 @@ test("state follows the Task status", () => {
   expect(bugsPath(alpha).replace(/\\/g, "/")).toMatch(
     /\.fleet\/ledger\/bugs\.json$/,
   );
+});
+
+test("bugs made in the same millisecond, in two projects, list in the order they were made (G11)", async () => {
+  const gamma = makeRepo("gamma");
+  const delta = makeRepo("delta");
+  const sameMs = () => new Date("2026-12-01T10:00:00.000Z");
+  const add = (root: string, project: string) =>
+    addBug({ root, project, title: "t", happens: "h", should: "s" }, sameMs);
+  const g1 = await add(gamma, "gamma");
+  const d1 = await add(delta, "delta");
+  const g2 = await add(gamma, "gamma");
+  expect(new Set([g1.created, d1.created, g2.created]).size).toBe(1);
+  expect((d1.order ?? 0) > (g1.order ?? 0)).toBe(true);
+  expect((g2.order ?? 0) > (d1.order ?? 0)).toBe(true);
+  const listed = [g1, g2, d1].sort(newestFirst);
+  expect(listed.map((b) => `${b.project}:${b.id}`)).toEqual([
+    "gamma:B2",
+    "delta:B1",
+    "gamma:B1",
+  ]);
+  expect(readBugs(delta)[0]?.order).toBe(d1.order);
+});
+
+test("records without an order sort by created time, then by number", () => {
+  const rec = (id: string, created: string, order?: number): BugRecord => ({
+    id,
+    project: "p",
+    title: "",
+    happens: "",
+    should: "",
+    steps: "",
+    severity: "normal",
+    screenshot: "",
+    task: "",
+    ship: "",
+    created,
+    ...(order === undefined ? {} : { order }),
+  });
+  const at = "2026-12-01T10:00:00.000Z";
+  const later = "2026-12-01T10:00:00.001Z";
+  const list = [
+    rec("B1", at),
+    rec("B2", at),
+    rec("B3", later),
+    rec("B4", at, Date.parse(at) + 0.5),
+  ].sort(newestFirst);
+  expect(list.map((b) => b.id)).toEqual(["B3", "B4", "B2", "B1"]);
 });

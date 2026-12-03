@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   type Config,
+  configFor,
   type Exec,
   formatLines,
   main,
@@ -9,6 +10,7 @@ import {
   resolveConfig,
   sectorOf,
 } from "../src/verify-sectors.ts";
+import type { SectorSettings } from "../src/sector-names.ts";
 
 const BS = String.fromCharCode(92);
 const cfg: Config = { machine: "peer", remotePath: "~/FleetCommand" };
@@ -23,16 +25,22 @@ function stub(localCode: number, remoteCode: number) {
   return { exec, calls };
 }
 
-async function run(platform: string, localCode: number, remoteCode: number) {
+async function run(
+  platform: string,
+  localCode: number,
+  remoteCode: number,
+  o: { args?: string[]; settings?: SectorSettings | null } = {},
+) {
   const { exec, calls } = stub(localCode, remoteCode);
   const out: string[] = [];
   const err: string[] = [];
   const code = await main(
-    ["--machine", "peer", "--remote-path", "~/FleetCommand"],
+    o.args ?? ["--machine", "peer", "--remote-path", "~/FleetCommand"],
     (l) => out.push(l),
     (t) => err.push(t),
     exec,
     platform,
+    o.settings ?? null,
   );
   return { code, out, err, calls };
 }
@@ -68,10 +76,88 @@ test("a local failure stops the local steps and exits non-zero", async () => {
   expect(r.calls.filter((c) => c.cmd === "bun").length).toBe(1);
 });
 
-test("an unsupported platform exits 2 without running anything", async () => {
-  const r = await run("linux", 0, 0);
+test("Linux outside the paired list checks windows and macos remotely, each by its own name", async () => {
+  const r = await run("linux", 0, 0, {
+    args: ["--remote-path", "~/FleetCommand"],
+    settings: { name: "fc-ubuntu" },
+  });
+  expect(r.out).toEqual(["windows: pass", "macos: pass"]);
+  expect(r.code).toBe(0);
+  const on = r.calls.filter((c) => c.cmd === "hc").map((c) => c.args[2]);
+  expect(on.sort()).toEqual(["macos", "windows"]);
+  expect(r.calls.filter((c) => c.cmd === "bun")).toEqual([]);
+});
+
+test("a paired Sector with no way to reach it exits 2 without running anything", async () => {
+  const r = await run("linux", 0, 0, {
+    args: ["--config", "no-such-file.json"],
+    settings: { name: "fc-ubuntu", paired_sectors: ["fc-ubuntu", "macos"] },
+  });
   expect(r.code).toBe(2);
+  expect(r.err.join("")).toContain("macos Sector");
   expect(r.calls).toEqual([]);
+});
+
+test("a Linux Sector in paired_sectors runs here and checks macOS remotely (ADR 0003)", async () => {
+  const r = await run("linux", 0, 0, {
+    settings: { name: "fc-ubuntu", paired_sectors: ["fc-ubuntu", "macos"] },
+  });
+  expect(r.out).toEqual(["fc-ubuntu: pass", "macos: pass"]);
+  expect(r.code).toBe(0);
+  const hc = r.calls.filter((c) => c.cmd === "hc");
+  expect(hc).toHaveLength(1);
+  expect(hc[0]?.args.slice(0, 3)).toEqual(["exec", "--on", "peer"]);
+  expect(hc[0]?.args).toContain("zsh");
+  expect(r.calls.filter((c) => c.cmd === "bun").length).toBe(2);
+});
+
+test("from macOS, a Linux paired Sector runs in sh on its own machine name", async () => {
+  const r = await run("darwin", 0, 1, {
+    args: ["--sectors", "macos,fc-fedora", "--remote-path", "/srv/fc"],
+  });
+  expect(r.out).toEqual(["macos: pass", "fc-fedora: fail"]);
+  expect(r.code).toBe(1);
+  const hc = r.calls.find((c) => c.cmd === "hc");
+  expect(hc?.args.slice(0, 3)).toEqual(["exec", "--on", "fc-fedora"]);
+  expect(hc?.args).toContain("sh");
+  expect(r.err.join("")).toContain("fc-fedora output");
+});
+
+test("configFor reads the sectors map; machine defaults to the Sector name", () => {
+  const file = {
+    sectors: {
+      windows: { machine: "pc", remotePath: "C:/fc" },
+      macos: { remotePath: "~/fc" },
+    },
+  };
+  expect(configFor(file, "windows", ["windows", "macos"])).toEqual({
+    machine: "pc",
+    remotePath: "C:/fc",
+  });
+  expect(configFor(file, "macos", ["windows", "macos"])).toEqual({
+    machine: "macos",
+    remotePath: "~/fc",
+  });
+});
+
+test("configFor: the old one-machine form names only a single other Sector", () => {
+  const src = { machine: "peer", remotePath: "/r" };
+  expect(configFor(src, "macos", ["macos"])).toEqual({
+    machine: "peer",
+    remotePath: "/r",
+  });
+  // Two remotes: the old machine name applies to neither; each is reached by its own name.
+  expect(configFor(src, "macos", ["windows", "macos"]).machine).toBe("macos");
+  expect(() => configFor({}, "macos")).toThrow(/macos Sector/);
+  expect(
+    configFor({ sectors: { box: { remotePath: "/b", os: "windows" } } }, "box"),
+  ).toEqual({ machine: "box", remotePath: "/b", os: "windows" });
+});
+
+test("remoteArgv picks the shell from the Sector's system", () => {
+  expect(remoteArgv("fc-ubuntu", cfg).args).toContain("sh");
+  expect(remoteArgv("box", { ...cfg, os: "windows" }).args).toContain("pwsh");
+  expect(remoteArgv("macos", cfg).args).toContain("zsh");
 });
 
 test("config comes from flags or file, flags win, missing is an error", () => {

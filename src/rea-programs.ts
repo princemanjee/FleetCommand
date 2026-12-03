@@ -1,11 +1,12 @@
 // The one table of outside programs REA can use (REA ticket 02). Doctor reads it, install reads
 // it, and the later "New Assimilation" box reads it. Each entry is free or paid and says how to
-// find the program on macOS and Windows. FleetCommand installs only the free ones and only
-// through the machine's package manager; a paid program (Hopper, IDA, JEB) is named and nothing
+// find the program on macOS, Windows and Linux. FleetCommand installs only the free ones and only
+// through the machine's package manager (Homebrew, winget, pip). On Linux it runs no package
+// manager at all: a missing free program is named as skipped, with how to get it; a paid program (Hopper, IDA, JEB) is named and nothing
 // else: no code path here buys, subscribes to or installs one. No refusal layer (docs/adr/0001).
 import type { Runner } from "./rea.ts";
 
-export type ReaPlatform = "darwin" | "win32";
+export type ReaPlatform = "darwin" | "win32" | "linux";
 
 /** One way to find a program: a command that exits 0 when the program is there. */
 export interface Probe {
@@ -43,6 +44,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "ghidraRun", args: ["--help"] }],
       win32: [{ cmd: "ghidraRun", args: ["--help"] }],
+      linux: [{ cmd: "ghidraRun", args: ["--help"] }],
     },
     install: {
       darwin: [
@@ -51,6 +53,8 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
       ],
       win32:
         "winget has no Ghidra package; get it from https://ghidra-sre.org and put ghidraRun on PATH",
+      linux:
+        "get it from https://ghidra-sre.org or your distribution's packages and put ghidraRun on PATH",
     },
   },
   {
@@ -60,6 +64,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "java", args: ["-version"] }],
       win32: [{ cmd: "java", args: ["-version"] }],
+      linux: [{ cmd: "java", args: ["-version"] }],
     },
     install: {
       darwin: [{ manager: "brew", args: ["install", "--cask", "temurin"] }],
@@ -76,6 +81,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
           ],
         },
       ],
+      linux: "install JDK 21 or later with your distribution's packages",
     },
   },
   {
@@ -85,8 +91,14 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "frida", args: ["--version"] }],
       win32: [{ cmd: "frida", args: ["--version"] }],
+      linux: [{ cmd: "frida", args: ["--version"] }],
     },
-    install: { darwin: [pip], win32: [pip] },
+    install: {
+      darwin: [pip],
+      win32: [pip],
+      linux:
+        "install it with pipx install frida-tools or your distribution's packages",
+    },
   },
   {
     id: "jadx",
@@ -95,6 +107,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "jadx", args: ["--version"] }],
       win32: [{ cmd: "jadx", args: ["--version"] }],
+      linux: [{ cmd: "jadx", args: ["--version"] }],
     },
     install: {
       darwin: [{ manager: "brew", args: ["install", "jadx"] }],
@@ -111,6 +124,8 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
           ],
         },
       ],
+      linux:
+        "get it from https://github.com/skylot/jadx/releases or your distribution's packages",
     },
   },
   {
@@ -120,6 +135,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "hopper", args: ["--version"] }],
       win32: [],
+      linux: [{ cmd: "hopper", args: ["--version"] }],
     },
     note: "paid; FleetCommand never buys it",
   },
@@ -130,6 +146,7 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "ida64", args: ["-h"] }],
       win32: [{ cmd: "ida64", args: ["-h"] }],
+      linux: [{ cmd: "ida64", args: ["-h"] }],
     },
     note: "paid; FleetCommand never buys it",
   },
@@ -140,13 +157,16 @@ export const REA_PROGRAMS: readonly ReaProgram[] = [
     detect: {
       darwin: [{ cmd: "jeb", args: ["--help"] }],
       win32: [{ cmd: "jeb", args: ["--help"] }],
+      linux: [{ cmd: "jeb", args: ["--help"] }],
     },
     note: "paid; FleetCommand never buys it",
   },
 ];
 
 export function reaPlatform(platform: string = process.platform): ReaPlatform {
-  return platform === "win32" ? "win32" : "darwin";
+  if (platform === "win32") return "win32";
+  if (platform === "linux") return "linux";
+  return "darwin";
 }
 
 export interface ProgramState {
@@ -181,10 +201,11 @@ export function programLines(states: ProgramState[]): string[] {
 }
 
 export interface ProgramsInstall {
-  /** Programs installed now, failed, or already there. */
+  /** Programs installed now, failed, already there, or skipped on purpose (Linux). */
   installed: string[];
   failed: string[];
   present: string[];
+  skipped: string[];
   lines: string[];
 }
 
@@ -201,6 +222,7 @@ export function installPrograms(
     installed: [],
     failed: [],
     present: [],
+    skipped: [],
     lines: [],
   };
   const states = detectPrograms(run, platform);
@@ -212,6 +234,14 @@ export function installPrograms(
       continue;
     }
     const how = prog.install[p];
+    // Linux: no package manager runs (no brew, no pip); the program is named with how to get it.
+    if (p === "linux" && typeof how === "string") {
+      out.skipped.push(prog.name);
+      out.lines.push(
+        `REA program ${prog.name}: skipped on Linux, FleetCommand installs no analysis programs here (${how})`,
+      );
+      continue;
+    }
     if (typeof how === "string") {
       out.failed.push(prog.name);
       out.lines.push(`REA program ${prog.name}: not installed (${how})`);

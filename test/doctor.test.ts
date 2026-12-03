@@ -26,6 +26,7 @@ import { spacedockMirrorDir } from "../src/fleet-home.ts";
 import { LEDGER_FILE, appendEvent, ledgerPath } from "../src/ledger.ts";
 import { main } from "../src/cli.ts";
 import { SHIP_CLASSES } from "../src/adapters.ts";
+import { coreLifetimeLine } from "../src/doctor-essentials.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-doctor-")));
 process.env.FLEET_HOME = join(base, "fleet-home");
@@ -421,6 +422,46 @@ describe("doctor essentials", () => {
     expect(r.out.join("\n")).toContain("ship class codex: codex not on PATH");
     // Missing optional programs are information only.
     expect(r.code).toBe(0);
+  }, 30000);
+
+  test("on Linux without a systemd user manager the core-lifetime line names enable-linger, exit 0", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const base = probe().probe;
+    const r = await doctor([repo], {
+      ...base,
+      platform: "linux",
+      core: async () => ({
+        running: true,
+        line: "herdr-core 1.2.3 (core): 0 live, 0 finished",
+        keepsRunningAfterLogout: null,
+        lingerUser: "fleet",
+      }),
+    });
+    expect(r.code).toBe(0);
+    expect(r.out[0]).toStartWith("herdr-core: ok");
+    expect(r.out[1]).toContain(
+      "herdr-core lifetime: no systemd user manager here",
+    );
+    expect(r.out[1]).toContain("ends with whatever started it");
+    expect(r.out[1]).toContain("sudo loginctl enable-linger fleet");
+  }, 30000);
+
+  test("the core-lifetime line: lingering on, off, and not shown off Linux", async () => {
+    expect(coreLifetimeLine(true, "fleet")).toStartWith(
+      "herdr-core lifetime: ok",
+    );
+    expect(coreLifetimeLine(false, "fleet")).toContain(
+      "stops at your last logout; to keep agents alive on their own, run: sudo loginctl enable-linger fleet",
+    );
+    expect(coreLifetimeLine(null, null)).toContain("enable-linger $USER");
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor([repo], {
+      ...probe().probe,
+      platform: "darwin",
+    });
+    expect(r.out.some((l) => l.startsWith("herdr-core lifetime"))).toBe(false);
   }, 30000);
 
   test("the essentials come before the Spacedock lines", async () => {

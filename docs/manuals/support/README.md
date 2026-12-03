@@ -571,9 +571,22 @@ REA MCP server: answers
 | `herdr-core` | It is not installed, or not running (start it with `hc server start` or by opening Herdr) |
 | `herdr-app` | It is not found on PATH, at `HERDR_APP_PATH` or in the usual install folder |
 | `ship class <name>` | No Ship Class program is on PATH at all. One missing program is information only |
+| `herdr-core lifetime` (Linux only) | Never; it is information. See below |
 | `fleetctl`, `git`, `watcher` | Never; they are information. Git's version is still checked inside a repository |
 
 Doctor never starts an agent program: it only looks each one up on PATH, so sign-in is shown as `sign-in: not checked`. With `--json` the essentials are in the `essentials` list.
+
+### herdr-core on a Linux host without a systemd user manager
+
+On Linux, doctor prints a `herdr-core lifetime` line right after `herdr-core`. It comes from the `keeps_running_after_logout` field of `hc server status`:
+
+| The line says | Meaning | What to do |
+| --- | --- | --- |
+| `ok, systemd keeps it running after logout` | systemd lingering is on for your account | Nothing |
+| `it stops at your last logout` | A systemd user manager runs, but lingering is off, so the core and its agents stop when you log out | Run `sudo loginctl enable-linger <user>` (doctor names the account) |
+| `no systemd user manager here` | No systemd user manager answers (a container, WSL without systemd, a non-systemd distribution), so herdr-core ends with whatever started it: your shell, your SSH session or the remote `hc` that started it | Nothing, when a remote `hc` serves this machine over SSH. For a machine that should keep agents alive on its own, use a host with systemd and run `sudo loginctl enable-linger <user>` |
+
+The line never fails the run. macOS and Windows do not print it.
 
 | It reports | Meaning | `--fix` does |
 | --- | --- | --- |
@@ -660,12 +673,14 @@ flowchart TD
 - **Gemini CLI** — [Dispatch failed: still blocked](#dispatch-failed-still-blocked)
 - **hc read** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed), [Logs and where to look](#logs-and-where-to-look)
 - **hooksPath** — [fleetctl doctor](#fleetctl-doctor)
+- **herdr-core lifetime** — [herdr-core on a Linux host without a systemd user manager](#herdr-core-on-a-linux-host-without-a-systemd-user-manager)
 - **herdr-app feedback** — [Logs and where to look](#logs-and-where-to-look)
 - **herdr-app check** — [Blank or empty screens](#blank-or-empty-screens)
 - **herdr-app status** — [Four first checks](#four-first-checks)
 - **Hold / Run now** — [A pop-up asks to Hold or Run now](#a-pop-up-asks-to-hold-or-run-now)
 - **inbox send** — [The agent is working but its screen has not changed](#the-agent-is-working-but-its-screen-has-not-changed)
 - **incompatible** — [Build mismatch between machines](#build-mismatch-between-machines)
+- **loginctl enable-linger** — [herdr-core on a Linux host without a systemd user manager](#herdr-core-on-a-linux-host-without-a-systemd-user-manager)
 - **logs** — [Logs and where to look](#logs-and-where-to-look)
 - **merge refused / merge guard** — [A merge was refused](#a-merge-was-refused)
 - **.fleet/merge-check** — [A merge was refused](#a-merge-was-refused)

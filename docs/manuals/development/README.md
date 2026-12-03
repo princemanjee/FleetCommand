@@ -246,6 +246,16 @@ The rule (plan task 151): a test waits for the event it needs, or polls with a g
 - The product's real limits (wake within 10 s, alert within 5 s) are checked by the acceptance gates, not by unit tests.
 - A sleep that only checks that nothing happens is fine. A slower machine only gives it more time.
 
+### Tests that must not depend on the owner's machine
+
+The suite passes on a clean machine, a Linux container included (task P2.SS1.SH1.T32).
+
+- **The home folder.** Bun's `os.homedir()` keeps the home the process started with, so setting `process.env.HOME` in a test does not move it. Pass `home` to the code, or run `fleetctl` in a child process with `HOME` and `USERPROFILE` set (`test/reports.test.ts`). Give the child the test's time zone (`TZ`): `bun test` runs in UTC.
+- **Agent programs.** Never rely on a real `claude`, `codex` or `opencode` on `PATH`. Pass a `which` stand-in (`local: { which }` for dispatch) or a fake harness.
+- **`node`.** Start a script with `process.execPath` (Bun), not `node`.
+- **`ps`.** Some Linux images (Fedora, Rocky) have no `ps`. `src/process-tree.ts` reads `/proc` on Linux; a test that lists processes does the same.
+- **Compiled builds.** Build for this machine (`bun-<platform>-<arch>`), not a fixed release target, so the copy can run here (`test/version.test.ts`).
+
 ## 8. Tests that need herdr-core
 
 Most tests use a fake transport or a fake `hc`, and need no core.
@@ -420,9 +430,9 @@ flowchart LR
 - `fleetctl install ui` never overwrites something it did not install. Use `--force` only when you mean it.
 - Nothing is built or tested on GitHub. All checks run on the owner's machines.
 - `bun run pages:publish` builds the Pages site here (the manuals site first, then the github-pages Jekyll in Docker, under `.fleet/pages/`) and pushes the built files to the `gh-pages` branch. `--dry-run` builds, lists the files and pushes nothing. Docker Desktop must be running.
-- `bun run verify:sectors` runs `bun install && bun run check` here and on the paired machine (through `hc exec --on`), and prints one pass or fail line for each.
+- `bun run verify:sectors` runs `bun install && bun run check` on every paired Sector (the fleet setting `paired_sectors`, by default `windows` and `macos`): here, and on the others through `hc exec --on`. It prints one pass or fail line for each. A Linux Sector takes part once it is in the list (ADR 0003).
 - `bun run smoke:linux` runs a Linux smoke test through WSL on Windows. It is not part of `bun run check`.
-- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac and checks each over SSH. It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
+- `bun run linux:containers` rebuilds and starts the six Linux containers (Ubuntu, Debian, Fedora, Rocky, Arch, x86_64 Ubuntu) on the Mac, checks each over SSH and joins each to the Mac's fleet as a Sector (`fc-ubuntu` and so on, shown by `fleetctl sector ls`). It refuses to run anywhere but the Mac. See `containers/linux/README.md`.
 
 ## 14. What never to commit
 
@@ -445,7 +455,7 @@ The repository will be public later (decision D6). The full rules are in [`docs/
 - A private herdr-core keeps its state folder under `/tmp`, so the socket path stays under macOS's 104-byte limit.
 - macOS links `/var` to `/private/var`. Compare paths with `realpathSync` (the preload keeps both spellings of the temporary folder).
 - Screenshots for the manuals come from the real window: `herdr-app shot docs/manuals/<slug>/img/mac-<name>.png`.
-- The Linux containers run here and only here: `bun run linux:containers` rebuilds them and checks each over SSH (`containers/linux/README.md`). Never run Docker on the PC.
+- The Linux containers run here and only here: `bun run linux:containers` rebuilds them, checks each over SSH and joins each to this Mac's fleet as a Sector (`containers/linux/README.md`). Never run Docker on the PC.
 - zsh does not split `$files` into words. To run the test files that match a pattern, use `git grep -l <pattern> -- test | xargs bun test`.
 
 ## 16. On Windows (PC)
