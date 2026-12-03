@@ -223,6 +223,127 @@ function inside(p: string, root: string): boolean {
   return a === b || a.startsWith(`${b}\\`);
 }
 
+/** The command a person runs by hand when every route to OpenSSH Server fails (bug B39). */
+export const OPENSSH_MANUAL =
+  "dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0";
+
+/**
+ * Bug B39: the PowerShell function that turns on Windows' OpenSSH Server without ever throwing.
+ * It tries Add-WindowsCapability for exactly one capability name, then dism.exe, then winget's
+ * Microsoft.OpenSSH.Preview; waits for the sshd service to exist before Set-Service and
+ * Start-Service; with -OpenFirewall, adds the port 22 rule when it is missing. It returns ''
+ * when sshd is set to Automatic and running, otherwise what failed and the command to run by
+ * hand. `scripts/install.ps1` holds the same lines (indented two spaces); a test keeps them equal.
+ */
+export const OPENSSH_SERVER_FUNCTION: readonly string[] = String.raw`function Install-FleetOpenSshServer {
+  # Bug B39: every route is tried in turn and nothing here throws. Returns '' when sshd is set to
+  # Automatic and running; otherwise what failed and the exact command to run by hand.
+  param([switch]$OpenFirewall, [int]$WaitSeconds = 60)
+  $manual = 'dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0'
+  $tried = @()
+  function Wait-FleetSshd {
+    for ($i = 0; $i -le $WaitSeconds; $i++) {
+      if (Get-Service -Name 'sshd' -ErrorAction SilentlyContinue) { return $true }
+      if ($i -lt $WaitSeconds) { Start-Sleep -Seconds 1 }
+    }
+    return $false
+  }
+  $have = [bool](Get-Service -Name 'sshd' -ErrorAction SilentlyContinue)
+  if (-not $have) {
+    # 1. The DISM cmdlets, for exactly one capability name. Under PowerShell 7 they can fail
+    # to load ("Class not registered"); the next route needs no module.
+    try {
+      $caps = @(Get-WindowsCapability -Online -Name 'OpenSSH.Server*' -ErrorAction Stop)
+      $pick = @($caps | Where-Object { [string]$_.Name -like 'OpenSSH.Server~~~~*' } | Sort-Object -Property Name -Descending)
+      if ($pick.Count -eq 0) { $pick = $caps }
+      if ($pick.Count -eq 0) { throw 'Windows offers no OpenSSH.Server capability' }
+      $name = [string]$pick[0].Name
+      if ([string]$pick[0].State -ne 'Installed') {
+        Write-Host "sshd: installing $name with Add-WindowsCapability"
+        Add-WindowsCapability -Online -Name $name -ErrorAction Stop | Out-Null
+      }
+      $have = Wait-FleetSshd
+      if (-not $have) { $tried += "Add-WindowsCapability: $name is installed but no sshd service appeared" }
+    } catch {
+      $tried += "Add-WindowsCapability: $($_.Exception.Message)"
+    }
+  }
+  if (-not $have) {
+    # 2. dism.exe itself. 3010 means installed, restart later.
+    if (Get-Command 'dism.exe' -ErrorAction SilentlyContinue) {
+      Write-Host "sshd: trying $manual"
+      try {
+        $global:LASTEXITCODE = 0
+        & dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0 /NoRestart | Out-Host
+        $code = $LASTEXITCODE
+        if ($code -eq 0 -or $code -eq 3010) {
+          $have = Wait-FleetSshd
+          if (-not $have) { $tried += 'dism.exe: finished but no sshd service appeared' }
+        } elseif ($code -eq -2146498220 -or $code -eq -2146498224) {
+          $tried += "dism.exe: exit code $code (Features on Demand cannot be downloaded: 0x800f0954 or 0x800f0950; WSUS, group policy, the Windows Update service or a metered connection)"
+        } else {
+          $tried += "dism.exe: exit code $code"
+        }
+      } catch {
+        $tried += "dism.exe: $($_.Exception.Message)"
+      }
+    } else {
+      $tried += 'dism.exe: not found'
+    }
+  }
+  if (-not $have) {
+    # 3. The OpenSSH release from winget, which needs no Features on Demand.
+    if (Get-Command 'winget' -ErrorAction SilentlyContinue) {
+      Write-Host 'sshd: trying winget install --id Microsoft.OpenSSH.Preview'
+      try {
+        $global:LASTEXITCODE = 0
+        & winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements | Out-Host
+        $code = $LASTEXITCODE
+        if ($code -eq 0) {
+          $have = Wait-FleetSshd
+          if (-not $have) { $tried += 'winget: finished but no sshd service appeared' }
+        } else {
+          $tried += "winget: exit code $code"
+        }
+      } catch {
+        $tried += "winget: $($_.Exception.Message)"
+      }
+    } else {
+      $tried += 'winget: not found'
+    }
+  }
+  if (-not $have) {
+    return ('could not install OpenSSH Server. Tried: ' + ($tried -join '; ') + '. Run this in an elevated PowerShell, then run this again: ' + $manual)
+  }
+  try {
+    $svc = Get-Service -Name 'sshd' -ErrorAction Stop
+    if ([string]$svc.StartType -ne 'Automatic') { Set-Service -Name 'sshd' -StartupType Automatic -ErrorAction Stop }
+    if ([string]$svc.Status -ne 'Running') {
+      Start-Service -Name 'sshd' -ErrorAction Stop
+      Write-Host 'sshd: running'
+    } else {
+      Write-Host 'sshd: already running (skipped)'
+    }
+  } catch {
+    return ("OpenSSH Server is installed but sshd would not start ($($_.Exception.Message)). Run this in an elevated PowerShell: Set-Service sshd -StartupType Automatic; Start-Service sshd")
+  }
+  if ($OpenFirewall) {
+    try {
+      $rule = @(Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP', 'sshd' -ErrorAction SilentlyContinue)
+      if ($rule.Count -eq 0) {
+        New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -ErrorAction Stop | Out-Null
+        Write-Host 'sshd: opened the firewall for port 22'
+      } elseif (-not @($rule | Where-Object { [string]$_.Enabled -eq 'True' }).Count) {
+        $rule | Enable-NetFirewallRule -ErrorAction Stop
+        Write-Host 'sshd: turned on the firewall rule for port 22'
+      }
+    } catch {
+      Write-Host "WARNING: sshd is running but the firewall rule for port 22 could not be added ($($_.Exception.Message)). Run this in an elevated PowerShell: New-NetFirewallRule -Name OpenSSH-Server-In-TCP -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22" -ForegroundColor Yellow
+    }
+  }
+  return ''
+}`.split("\n");
+
 /**
  * The one-time administrator script (Windows PowerShell 5.1). It creates the account, turns
  * on the OpenSSH server with a loopback-only key for the account, and sets the account's
@@ -249,10 +370,10 @@ export function setupScript(input: SetupInput): string {
     "}",
     "",
     "# 2. Windows' OpenSSH server, so a Commander can start as the account in a terminal.",
-    "$cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1",
-    "if ($cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null }",
-    "Set-Service -Name sshd -StartupType Automatic",
-    "Start-Service sshd",
+    "#    Every route is tried (bug B39); the steps below need sshd, so if all fail it stops here.",
+    ...OPENSSH_SERVER_FUNCTION,
+    "$sshFailure = Install-FleetOpenSshServer",
+    "if ($sshFailure) { throw ('OpenSSH Server: ' + $sshFailure) }",
     "",
     "# 3. The owner's key for the account, readable by the owner only.",
     `$Key = ${psQuote(key)}`,
