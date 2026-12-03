@@ -46,8 +46,14 @@ export interface PrivateCore {
 
 let counter = 0;
 
-/** Start a core in a private session; throws when it cannot be started. */
-export function startPrivateCore(hc: string): PrivateCore {
+/**
+ * Start a core in a private session; throws when it cannot be started.
+ * `extraEnv` is set in the core's environment, as a login profile would set it.
+ */
+export function startPrivateCore(
+  hc: string,
+  extraEnv: Record<string, string> = {},
+): PrivateCore {
   // /tmp on macOS and Linux: the system temp folder there can be too long for a socket path.
   const parent = platform === "win32" ? tmpdir() : "/tmp";
   const stateRoot = mkdtempSync(join(parent, "fc-"));
@@ -60,6 +66,7 @@ export function startPrivateCore(hc: string): PrivateCore {
     "HC_SCOPE",
   ])
     delete env[name];
+  Object.assign(env, extraEnv);
   env.HC_SESSION = session;
   if (platform === "win32") env.LOCALAPPDATA = stateRoot;
   else env.XDG_STATE_HOME = stateRoot;
