@@ -81,6 +81,8 @@ export interface MembersOptions extends SectorCommandOptions {
   /** `sector merge`: the list another machine sent (default: all of standard input). */
   readInput?: () => Promise<string>;
   now?: () => number;
+  /** This machine's own network addresses (default: its network interfaces); tests pass their own. */
+  addresses?: () => string[];
 }
 
 function senderFor(client: HcClient, o: MembersOptions): RosterSender {
@@ -117,6 +119,7 @@ async function share(
     return await syncFleet(client, self, senderFor(client, o), {
       fleetHome: o.fleetHome,
       now: o.now,
+      addresses: o.addresses,
     });
   } catch (e) {
     o.err(
@@ -215,6 +218,7 @@ export async function runSectorSync(
       const s = await syncFleet(client, self, senderFor(client, o), {
         fleetHome: o.fleetHome,
         now: o.now,
+        addresses: o.addresses,
       });
       if (json) o.out(JSON.stringify(syncJson(s)));
       else {
@@ -280,6 +284,7 @@ export async function runSectorMerge(
         fleetHome: o.fleetHome,
         incoming,
         now: o.now,
+        addresses: o.addresses,
       });
       o.out(
         JSON.stringify({ roster: a.roster, done: a.done, failed: a.failed }),
