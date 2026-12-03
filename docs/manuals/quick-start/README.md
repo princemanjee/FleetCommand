@@ -100,7 +100,7 @@ FleetCommand keeps its own files (its **fleet home**) in `%LOCALAPPDATA%\FleetCo
 
 ## Step 2: Check the install
 
-`bun run upgrade` builds `fleetctl`, puts it on your path and installs the FleetView screens into Herdr (`fleetctl install ui`). Check that the right `fleetctl` answers, then run `fleetctl doctor`. Its first lines check the machine, one line each: herdr-core found and running, herdr-app found, the installed `fleetctl` and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says `ok` or what is missing and how to fix it. It exits 1 when the core is missing or stopped, Herdr's app is missing, or no agent program is installed at all; one missing agent program is only information. It runs from any folder; before you commission a repository it says `not a Spacedock` and points at `fleetctl commission`.
+`bun run upgrade` builds `fleetctl`, puts it on your path and installs the FleetView screens into Herdr (`fleetctl install ui`). Check that the right `fleetctl` answers, then run `fleetctl doctor`. Its first lines check the machine, one line each: herdr-core found and running (on Linux, also whether it keeps running after you log out; it names `sudo loginctl enable-linger <user>` when it would not), herdr-app found, the installed `fleetctl` and its version, git, each agent program (Ship Class) on your path, and the watcher. Each line says `ok` or what is missing and how to fix it. It exits 1 when the core is missing or stopped, Herdr's app is missing, or no agent program is installed at all; one missing agent program is only information. It runs from any folder; before you commission a repository it says `not a Spacedock` and points at `fleetctl commission`.
 
 ### On a Mac
 
