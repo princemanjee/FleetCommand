@@ -296,8 +296,15 @@ interface Machine {
   herdrApp?: boolean;
 }
 
+// Under Docker's Rosetta emulation (the x86_64 Linux containers on the Mac), the emulator itself
+// writes ~/.cache/rosetta into whatever home a program starts with. That is not the installer's
+// change, so it is left out (P2.SS1.SH1.T53); anything else under .cache still counts.
+const EMULATOR_CACHE = /^\.cache([/\\]rosetta([/\\].*)?)?$/;
+
 function tree(dir: string): string[] {
-  return (readdirSync(dir, { recursive: true }) as string[]).sort();
+  return (readdirSync(dir, { recursive: true }) as string[])
+    .filter((p) => !EMULATOR_CACHE.test(p))
+    .sort();
 }
 
 // Runs install.sh on a made-up Mac. Every stand-in writes its name and arguments to a log
