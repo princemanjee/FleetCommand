@@ -117,7 +117,8 @@ param(
       (Join-Path $localAppData 'Programs\herdr-app'),
       (Join-Path $localAppData 'Programs\herdr-core'),
       (Join-Path $localAppData 'Programs\fleetctl'),
-      (Join-Path $localAppData 'agy\bin')
+      (Join-Path $localAppData 'agy\bin'),
+      (Join-Path $localAppData 'Microsoft\WindowsApps')
     )
     if ($env:APPDATA) { $extra += (Join-Path $env:APPDATA 'npm') }
     $env:Path = "$machinePath;$userPath;$($extra -join ';')"
@@ -206,6 +207,10 @@ param(
   if ($isDryRun) {
     Write-Host 'FleetCommand PC installer (dry run: printing every step, changing nothing)' -ForegroundColor Yellow
   }
+
+  # B40: run over ssh (fleetctl sector add) the session's PATH is the machine's alone, without the
+  # user's (winget, fleetctl and herdr live there). Load both before looking for any program.
+  Refresh-Path
 
   # 1. Herdr app and core (official Windows installers; skipped when present)
   Step 'Herdr (app and core)'
