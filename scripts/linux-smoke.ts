@@ -387,7 +387,7 @@ export async function smokeOn(
       },
     );
 
-    // The Berth sandbox (task P2.SS1.SH1.T49, D27): Landlock through `fleetctl sandbox exec`.
+    // The Berth sandbox (task P2.SS1.SH1.T49, D28): Landlock through `fleetctl sandbox exec`.
     await step(
       "sandbox",
       "the Berth sandbox holds where Landlock is, and is refused, never run unbounded, where it is not",
