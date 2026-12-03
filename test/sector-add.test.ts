@@ -1,6 +1,6 @@
 // Install Issue 04: `fleetctl sector add user@host`. It connects over SSH, tells the machine's OS
 // from what `uname -s` (or, on a PC, `cmd /c ver`) prints, streams the matching installer there and
-// runs it, then joins the machine with herdr-core's machine.add. Every test drives the command entry
+// runs it (the POSIX one on a Mac and on Linux), then joins the machine with herdr-core's machine.add. Every test drives the command entry
 // with a stand-in SSH runner and a fake core: no real machine, network, installer or core is touched.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -185,15 +185,98 @@ describe("fleetctl sector add", () => {
     expect(r.err).toContain("OpenSSH Server");
   });
 
-  test("a Linux target is refused as not ready, and nothing is installed or joined", async () => {
-    const s = ssh({ uname: ok("Linux\n") });
+  test("a Linux target with password-free sudo gets the POSIX installer through sh, then is joined", async () => {
+    const s = ssh({
+      uname: ok("Linux\n"),
+      id: ok("1000\n"),
+      sudo: ok(),
+      sh: ok(),
+    });
     const c = core();
-    const r = await add(["me@ubuntu"], s, c);
+    const r = await add(["fleet@ubuntu"], s, c);
+    expect(r.code).toBe(0);
+    expect(s.calls.map(remoteOf)).toEqual([
+      ["uname", "-s"],
+      ["id", "-u"],
+      ["sudo", "-n", "true"],
+      ["sh", "-s"],
+    ]);
+    expect(s.calls[3]?.input).toBe(installSh);
+    expect(s.calls[3]?.stream).toBe(true);
+    expect(c.calls.find((x) => x.method === "machine.add")?.params).toEqual({
+      name: "ubuntu",
+      target: "fleet@ubuntu",
+    });
+    expect(r.out).toContain("runs Linux");
+    expect(r.out).not.toContain("no sudo");
+    expect(r.out).toContain("added ubuntu (Linux)");
+  });
+
+  test("root on Linux needs no sudo check", async () => {
+    const s = ssh({ uname: ok("Linux\n"), id: ok("0\n"), sh: ok() });
+    const r = await add(["root@fedora"], s, core());
+    expect(r.code).toBe(0);
+    expect(s.calls.map((x) => remoteOf(x)[0])).toEqual(["uname", "id", "sh"]);
+  });
+
+  test("Linux without password-free sudo is warned, and a failed install names the sudo fix", async () => {
+    const s = ssh({
+      uname: ok("Linux\n"),
+      id: ok("1000\n"),
+      sudo: { code: 1, stdout: "", stderr: "sudo: a password is required\n" },
+      sh: { code: 1, stdout: "", stderr: "" },
+    });
+    const c = core();
+    const r = await add(["fleet@debian"], s, c);
     expect(r.code).toBe(1);
-    expect(s.calls.length).toBe(1);
-    expect(c.calls).toEqual([]);
-    expect(r.err).toContain("not_ready");
-    expect(r.err).toContain("Linux");
+    expect(r.out).toContain("no sudo without a password");
+    expect(r.err).toContain("install_failed");
+    expect(r.err).toContain("NOPASSWD");
+    expect(c.calls.some((x) => x.method === "machine.add")).toBe(false);
+  });
+
+  test("Linux without sudo still installs when the installer needs none", async () => {
+    const s = ssh({
+      uname: ok("Linux\n"),
+      id: ok("1000\n"),
+      sudo: { code: 1, stdout: "", stderr: "sudo: a password is required\n" },
+      sh: ok(),
+    });
+    const r = await add(["fleet@arch"], s, core());
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("added arch (Linux)");
+  });
+
+  test("a target with a port reaches ssh as -p, and herdr-core gets the target as given", async () => {
+    const s = ssh({
+      uname: ok("Linux\n"),
+      id: ok("1000\n"),
+      sudo: ok(),
+      sh: ok(),
+    });
+    const c = core();
+    const r = await add(["fleet@127.0.0.1:2230", "--name", "fc-try"], s, c);
+    expect(r.code).toBe(0);
+    for (const call of s.calls) {
+      expect(call.target).toBe("fleet@127.0.0.1");
+      const i = call.argv.indexOf("fleet@127.0.0.1");
+      expect(call.argv.slice(i - 2, i)).toEqual(["-p", "2230"]);
+      expect(call.argv.join(" ")).not.toContain(":2230");
+    }
+    expect(c.calls.find((x) => x.method === "machine.add")?.params).toEqual({
+      name: "fc-try",
+      target: "fleet@127.0.0.1:2230",
+    });
+  });
+
+  test("an unreachable host with a port names the port in the fix", async () => {
+    const s = ssh({
+      uname: { code: 255, stdout: "", stderr: "Connection refused\n" },
+    });
+    const r = await add(["fleet@10.0.0.214:2221"], s, core());
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("ssh -p 2221 fleet@10.0.0.214");
+    expect(r.err).toContain("SSH server");
   });
 
   test("an OS it cannot tell is refused without installing anything", async () => {

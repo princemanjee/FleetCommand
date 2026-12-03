@@ -258,6 +258,11 @@ describe("a build machine that cannot push", () => {
     expect(sh(m.github, "log", "-1", "--format=%s", tip)).toBe(
       "Publish commit@6b935d1",
     );
+    // It is made as the staged commit's author, so the pushing machine needs no git identity
+    // (a fresh Linux machine has none: P2.SS1.SH1.T53).
+    expect(sh(m.github, "log", "-1", "--format=%an <%ae>", tip)).toBe(
+      "t <t@example.invalid>",
+    );
     // The scratch copy on the PC is gone.
     expect(existsSync(join(m.pc, ".fleet", "pages", "bring-back"))).toBe(false);
   });

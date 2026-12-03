@@ -5,6 +5,7 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -44,7 +45,7 @@ import { isGrillTask, renderBrief } from "../src/brief.ts";
 import { parseCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
 import { answerHold } from "../src/hold.ts";
-import { appendEvent } from "../src/ledger.ts";
+import { appendEvent, ledgerPath, makeRecord } from "../src/ledger.ts";
 import {
   acceptItem,
   type PlanItem,
@@ -272,6 +273,40 @@ test("a failed Scan pauses only itself, with the three choices", async () => {
   const after = (await run(["show", id, "--json"])).json();
   expect(after.paused).toEqual([]);
   expect(item(two?.task as string).status).toBe("todo");
+});
+
+// The ledger keeps milliseconds. On a fast machine the failed report and the owner's retry
+// can share one (seen in the Linux containers, P2.SS1.SH1.T53); a retry must still clear the
+// failure it answers. A report stamped a minute ahead stands in for that tie, deterministically.
+test("a retry clears the failure it answers, even one stamped at or after the retry's time", async () => {
+  const r = await run([
+    "new",
+    "--species",
+    "/bin/tie@pc",
+    "--understand",
+    "How tie works",
+    "--outcome",
+    "Know it",
+    "--project",
+    "notes-app",
+    "--json",
+  ]);
+  const id = r.json().id as string;
+  const task = locate(id).record.species[0]?.task as string;
+  const ahead = makeRecord(
+    {
+      kind: REPORT_KIND,
+      actor: `cmd-${task}`,
+      data: { state: "failed", line: "stamped ahead" },
+    },
+    new Date(Date.now() + 60_000),
+  );
+  appendFileSync(ledgerPath(repo), `${JSON.stringify(ahead)}\n`);
+  expect((await run(["show", id, "--json"])).json().paused).toHaveLength(1);
+  expect((await run(["scan-choice", id, "tie", "retry"])).code).toBe(0);
+  const after = (await run(["show", id, "--json"])).json();
+  expect(after.paused).toEqual([]);
+  expect(after.species[0].scan.state).toBe("waiting");
 });
 
 test("a failed report stamped in the same millisecond as the retry belongs to the old attempt", async () => {
