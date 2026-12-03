@@ -99,6 +99,8 @@ sequenceDiagram
 | See where things stand | `fleetctl status`, `fleetctl bearings` | Dashboard, Ship's Log |
 | See what failures cost | `fleetctl waste` | Dashboard: Dollars wasted |
 | Command the other machine | `fleetctl --fleet <machine> <command>` | Topology, Machines |
+| Add a Mac or PC to the fleet | `fleetctl sector add <user@host>` | |
+| Limit Commanders to their Berths | `fleetctl sandbox on \| off` (off by default) | Settings |
 | Wait on both machines | `fleetctl wait --sector all` | |
 | Keep both machines in line | `fleetctl sync` | |
 | Recover after a restart | `fleetctl recover`, `fleetctl doctor --fix` | |
@@ -144,11 +146,21 @@ If security software blocks `irm | iex` on the PC, use the Command Prompt line i
 curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
 ```
 
-Each installs Herdr's app and core (through Herdr's own installers), Git and Bun when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It skips anything already there, so running it again is safe and is how a machine is repaired or brought up to date. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. The same installers are in `scripts/` (`install.sh`, `install.ps1`, `install.cmd`) for a machine that has the repository; each takes `--dry-run`, which prints every step and changes nothing.
+On Linux (Ubuntu or Debian, Fedora or Rocky, Arch), in a terminal, as the user who will run the agents, the Mac's line works too:
+
+```sh
+curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+```
+
+On Linux it first installs, with `sudo` and the system's package manager (`apt-get`, `dnf` or `pacman`), the base tools the other installers need (git, tar, unzip, bash) and the desktop libraries the Herdr app needs. No Linux release is published, so it always clones FleetCommand into `~/Documents/GitHub/FleetCommand` and builds it with Bun.
+
+Each installs Herdr's app and core (through Herdr's own installers), Git when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. Bun is installed too when the install builds from a clone. It skips anything already there, so running it again is safe and is how a machine is repaired or brought up to date. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. The same installers are in `scripts/` (`install.sh`, `install.ps1`, `install.cmd`) for a machine that has the repository; each takes `--dry-run`, which prints every step and changes nothing.
+
+`fleetctl sector add` refuses a Linux machine for now.
 
 ### Download
 
-Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive and a `SHA256SUMS` file; the scripts check the archive against it before installing.
+Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive, Linux archives (x64 and arm64; Linux support is still in progress and the installers do not run there yet) and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
 On a Mac, in Terminal, as the user who will run the agents, from a copy of `scripts/install.sh`:
 
@@ -196,6 +208,8 @@ fleetctl doctor
 fleetctl hq
 ```
 
+To add a second Mac or PC, run `fleetctl sector add <user@host>` from a machine already in the fleet. It reaches the new machine over SSH, runs the matching installer there and joins it to the fleet.
+
 To upgrade a download, run the script again with the same option. To upgrade a clone, `git pull` and `bun run upgrade`, or `fleetctl sync` to bring both machines into line at once. What changed in each release is in the [changelog](CHANGELOG.md). The full steps, with the second machine and removal, are in the [Installation Guide](docs/manuals/installation/README.md).
 
 ## Manuals
@@ -222,7 +236,7 @@ git config core.hooksPath .githooks
 bun run check
 ```
 
-`bun run check` runs lint, the format check, the type check, every test and `fleetctl --version`. Nothing runs on GitHub: the check runs on your own machines, and `bun run verify:sectors` runs it on both. Tests that open a real window run only with `FLEET_UI_TESTS=1`. Start with [`docs/development.md`](docs/development.md), [`AGENTS.md`](AGENTS.md) and [`docs/what-not-to-commit.md`](docs/what-not-to-commit.md).
+`bun run check` runs lint, the format check, the type check, every test and `fleetctl --version`. Nothing runs on GitHub: the check runs on your own machines, and `bun run verify:sectors` runs it on both. Tests that open a real window run only with `FLEET_UI_TESTS=1`. The owner publishes a release from their own machine with `bun run release:publish` (add `--dry-run` to print its steps first). Start with [`docs/development.md`](docs/development.md), [`AGENTS.md`](AGENTS.md) and [`docs/what-not-to-commit.md`](docs/what-not-to-commit.md).
 
 ## Sources and open-source parts
 

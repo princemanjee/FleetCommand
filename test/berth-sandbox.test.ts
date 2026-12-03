@@ -149,6 +149,7 @@ const STAND_IN: BerthBoundary = {
 
 const NOT_READY = () => "the FleetCommander account is not set up (stand-in)";
 const READY = () => null;
+const NO_LANDLOCK = () => "Landlock is not available (stand-in)";
 
 async function dispatch(
   args: string[],
@@ -156,6 +157,7 @@ async function dispatch(
     fleetHome: string;
     platform: Platform;
     windowsReady?: () => string | null;
+    linuxReady?: () => string | null;
     boundary?: BerthBoundary;
   },
 ) {
@@ -174,6 +176,7 @@ async function dispatch(
       fleetHome: sandbox.fleetHome,
       platform: sandbox.platform,
       windowsReady: sandbox.windowsReady ?? NOT_READY,
+      linuxReady: sandbox.linuxReady ?? NO_LANDLOCK,
       launch: {
         writeFile: (path, text) => written.push({ path, text }),
         which: (p) => `C:\\Programs\\${p}.exe`,
@@ -194,6 +197,7 @@ describe("fleetctl sandbox", () => {
     fleetHome: string,
     platform: Platform,
     windowsReady: () => string | null = NOT_READY,
+    linuxReady: () => string | null = NO_LANDLOCK,
   ) {
     const out: string[] = [];
     const err: string[] = [];
@@ -203,6 +207,7 @@ describe("fleetctl sandbox", () => {
       fleetHome,
       platform,
       windowsReady,
+      linuxReady,
     });
     return { code, out, err };
   }
@@ -252,6 +257,30 @@ describe("fleetctl sandbox", () => {
     expect(readFleetSettings(home)?.berth_sandbox).toBe("on");
     expect(run(["off"], home, "win32", READY).code).toBe(0);
     expect(readFleetSettings(home)?.berth_sandbox).toBe("off");
+  });
+
+  test("on Linux turns on only where the kernel has Landlock, and otherwise stays off", () => {
+    const home = fleetHomeWith();
+    const r = run(["on"], home, "linux");
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(
+      "Linux has no Berth sandbox here: Landlock is not available",
+    );
+    expect(r.err.join("\n")).toContain("the setting stays off");
+    expect(readFleetSettings(home)?.berth_sandbox).toBeUndefined();
+    const on = run(["on", "--json"], home, "linux", NOT_READY, READY);
+    expect(on.code).toBe(0);
+    expect(JSON.parse(on.out[0] as string)).toEqual({
+      sandbox: "on",
+      available: true,
+    });
+    expect(readFleetSettings(home)?.berth_sandbox).toBe("on");
+  });
+
+  test("setup names Linux as needing none", () => {
+    const r = run(["setup", "--repo", "/r"], fleetHomeWith(), "linux");
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("on macOS and Linux");
   });
 
   test("bad usage exits 1 with the usage line", () => {
@@ -351,6 +380,73 @@ describe("fleetctl dispatch with the Berth sandbox", () => {
   });
 });
 
+describe("fleetctl dispatch with the Berth sandbox on Linux (Landlock)", () => {
+  const LINUX_BOUNDARY: BerthBoundary = {
+    folders: ["/stand-in/berth", "/stand-in/repo/.git"],
+    files: ["/stand-in/home/.claude.json"],
+  };
+
+  test("on: the harness starts through fleetctl's own Landlock launcher with the Berth's boundary", async () => {
+    const repo = await sampleRepo();
+    const r = await dispatch([TASK, "--repo", repo], {
+      fleetHome: fleetHomeWith("on"),
+      platform: "linux",
+      linuxReady: READY,
+      boundary: LINUX_BOUNDARY,
+    });
+    expect(r.err.join(" ")).not.toContain("failed");
+    expect(r.code).toBe(0);
+    const argv = r.runs[0]?.params.argv as string[];
+    const at = argv.indexOf("sandbox");
+    expect(argv.slice(at, at + 2)).toEqual(["sandbox", "exec"]);
+    expect(argv.slice(at + 2, argv.indexOf("--"))).toEqual([
+      "--write",
+      "/stand-in/berth",
+      "--write",
+      "/stand-in/repo/.git",
+      "--file",
+      "/stand-in/home/.claude.json",
+    ]);
+    expect(argv[argv.indexOf("--") + 1]).toBe("claude");
+    expect(argv).not.toContain(SANDBOX_EXEC);
+    expect(
+      (r.runs[0]?.params.labels as Record<string, string>)[SANDBOX_LABEL],
+    ).toBe("on");
+  });
+
+  test("on: Codex's own sandbox (bubblewrap) gives way to the Berth's", async () => {
+    const repo = await sampleRepo();
+    const r = await dispatch([TASK, "--repo", repo, "--class", "codex"], {
+      fleetHome: fleetHomeWith("on"),
+      platform: "linux",
+      linuxReady: READY,
+      boundary: LINUX_BOUNDARY,
+    });
+    expect(r.code).toBe(0);
+    const argv = r.runs[0]?.params.argv as string[];
+    const program = argv.indexOf("--") + 1;
+    expect(argv.slice(program, program + 3)).toEqual([
+      "codex",
+      "--sandbox",
+      "danger-full-access",
+    ]);
+  });
+
+  test("on, no Landlock: refused before anything starts, never run unbounded", async () => {
+    const repo = await sampleRepo();
+    const r = await dispatch([TASK, "--repo", repo], {
+      fleetHome: fleetHomeWith("on"),
+      platform: "linux",
+      linuxReady: NO_LANDLOCK,
+    });
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("Linux has no Berth sandbox here");
+    expect(r.err.join("\n")).toContain("fleetctl sandbox off");
+    expect(r.runs).toEqual([]);
+    expect(r.seen).toEqual([]);
+  });
+});
+
 describe("the boundary", () => {
   test("covers the Berth, git, the ledger, temp and the class's own folders, not the repo", () => {
     const b = berthBoundary({
@@ -360,6 +456,7 @@ describe("the boundary", () => {
       home: "/home-of/owner",
       gitCommonDir: () => "/r/.git",
       realpath: (p) => p,
+      platform: "darwin",
     });
     for (const f of [
       "/r/.fleet/spacedock/cmd-T1",
@@ -374,6 +471,39 @@ describe("the boundary", () => {
     expect(b.folders).not.toContain("/r");
     expect(b.folders).not.toContain("/r/.fleet");
     expect(b.folders).not.toContain("/r/.fleet/spacedock");
+  });
+
+  test("on Linux uses Linux's temp folders in place of macOS's", () => {
+    const saved = process.env.XDG_RUNTIME_DIR;
+    process.env.XDG_RUNTIME_DIR = "/run/user/1000";
+    try {
+      const b = berthBoundary({
+        berth: "/r/.fleet/spacedock/cmd-T1",
+        repo: "/r",
+        className: "claude-code",
+        home: "/home/owner",
+        gitCommonDir: () => "/r/.git",
+        realpath: (p) => p,
+        platform: "linux",
+      });
+      for (const f of [
+        "/r/.fleet/spacedock/cmd-T1",
+        "/r/.git",
+        "/r/.fleet/ledger",
+        "/tmp",
+        "/var/tmp",
+        "/dev/shm",
+        "/run/user/1000",
+        "/home/owner/.claude",
+      ])
+        expect(b.folders).toContain(f);
+      expect(b.folders).not.toContain("/private/var/folders");
+      expect(b.files).toEqual(["/home/owner/.claude.json"]);
+      expect(b.windows).toBeUndefined();
+    } finally {
+      if (saved === undefined) delete process.env.XDG_RUNTIME_DIR;
+      else process.env.XDG_RUNTIME_DIR = saved;
+    }
   });
 
   test("the profile denies writes except inside the boundary", () => {

@@ -1,15 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { RELEASE_TARGETS } from "./release-targets.ts";
+import { RELEASE_TARGETS, type ReleaseTarget } from "./release-targets.ts";
 
 // `bun run release:publish [--dry-run]`: publish a FleetCommand release from this machine. No
-// hosted runs; the owner's machine builds and uploads (decision D22: macOS and Windows only).
+// hosted runs; the owner's machine builds and uploads (decision D27: macOS, Windows and Linux).
 
-/** The targets a release publishes: macOS and Windows (D22); the Linux build is not offered. */
-export const PUBLISHED_TARGETS = RELEASE_TARGETS.filter(
-  (t) => !t.target.startsWith("bun-linux"),
-);
+/** The targets a release publishes: every build, macOS, Windows and Linux (D27; D22 left Linux out of 0.1.0). */
+export const PUBLISHED_TARGETS: readonly ReleaseTarget[] = RELEASE_TARGETS;
 
 /** The UI package `bun run release` puts beside the binaries; every archive carries it. */
 export const UI_PACKAGE = [
@@ -23,7 +21,7 @@ export const UI_PACKAGE = [
 export const CHECKSUMS = "dist/SHA256SUMS";
 export const NOTES = "dist/release-notes.md";
 
-/** The archive for one target: a zip for Windows, a gzipped tar for macOS. */
+/** The archive for one target: a zip for Windows, a gzipped tar for macOS and Linux. */
 export function archiveName(file: string): string {
   const base = file.replace(/\.exe$/, "");
   return file.endsWith(".exe") ? `${base}.zip` : `${base}.tar.gz`;
@@ -52,7 +50,7 @@ type Step =
 /**
  * Publish a release and return the exit code. Refuses unless the tree is clean, on `main`, the
  * same as origin's `main`, and the tag is new here and on origin; then checks, builds, packs
- * (the macOS binary with mode 0755), writes checksums, tags and creates the GitHub
+ * (the macOS and Linux binaries with mode 0755), writes checksums, tags and creates the GitHub
  * pre-release, stopping at the first failure. A failure after the tag deletes the local tag.
  * A dry run asks only the read-only questions and prints every other command.
  */
@@ -135,8 +133,8 @@ export function publishRelease(
         ],
       });
       if (a.file.endsWith(".exe")) return [tar(a.file)];
-      // A file packed on Windows carries no executable bit, so the macOS binary goes in through
-      // an mtree manifest that sets its mode to 0755 (bsdtar reads `@manifest` as entries).
+      // A file packed on Windows carries no executable bit, so a macOS or Linux binary goes in
+      // through an mtree manifest that sets its mode to 0755 (bsdtar reads `@manifest` as entries).
       const manifest = `${a.file}.mtree`;
       return [
         {

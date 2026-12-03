@@ -42,6 +42,7 @@ import {
   readSandboxSetting,
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
+import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -174,6 +175,8 @@ export interface DispatchDeps {
     boundary?: (input: BoundaryInput) => BerthBoundary;
     /** Windows: whether the Commander account is set up; default the real check. */
     windowsReady?: WindowsReadiness;
+    /** Linux: whether the kernel has Landlock ABI 2 or later; default the real check. */
+    linuxReady?: LinuxReadiness;
     /** Windows: how the launch file is written; default the file system. */
     launch?: WindowsLaunchDeps;
   };
@@ -321,7 +324,7 @@ export async function dispatchTask(
         : { fleetHome: deps.sandbox.fleetHome }),
     }) === "on";
   if (sandboxOn) {
-    const why = sandboxUnavailable(sandboxPlatform, deps.sandbox?.windowsReady);
+    const why = sandboxUnavailable(sandboxPlatform, deps.sandbox ?? {});
     if (why !== null)
       throw new DispatchError(
         "sandbox",

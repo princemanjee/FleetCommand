@@ -329,7 +329,11 @@ export function realContainerDeps(repo: string): ContainerSmokeDeps & {
           done({ code: code ?? 1, out, err });
         });
       }),
-    smoke: (c) => smokeOn(sshHost(c), (l) => console.log(l), builder),
+    // The emulated amd64 containers have no Landlock syscalls, so there the sandbox is refused.
+    smoke: (c) =>
+      smokeOn(sshHost(c), (l) => console.log(l), builder, {
+        sandbox: c.platform === "linux/amd64" ? "refused" : "pass",
+      }),
     commit: () => {
       const head = git("rev-parse", "HEAD");
       if (head.status !== 0) return undefined;
