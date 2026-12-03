@@ -4,6 +4,7 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- Plans (bug B33): an Epic, Feature or Ship the plan marks done now shows Done on FleetView's Artifacts page and in `fleetctl plan list`, even when a Task under it was left open as stale. It reopens only when a Task under it is added or started after it was finished. The Artifacts map labels a Planet or Space Station Secured on the same rule.
 - FleetView (bug B31): the Ship's Log no longer stops drawing with "this input state has been released". Its reply field belongs to each copy of the screen and is made again when its copy closed; the Dashboard, Mailbox, review and Assimilations fields check theirs the same way.
 
 ## 0.7.3 - 2026-12-03
