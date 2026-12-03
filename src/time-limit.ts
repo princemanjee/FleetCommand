@@ -14,6 +14,7 @@ export class TimeLimitError extends Error {
 
 /** `ms` as words: "90 s", "2 min". */
 export function seconds(ms: number): string {
+  if (ms < 1000) return `${ms} ms`;
   const s = Math.round(ms / 1000);
   return s >= 120 && s % 60 === 0 ? `${s / 60} min` : `${s} s`;
 }
