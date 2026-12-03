@@ -104,8 +104,23 @@ export function osFromUname(text: string): TargetOs | undefined {
   return undefined;
 }
 
-/** The PowerShell bootstrap: run the script arriving on standard input as a script block. */
-const PS_BOOTSTRAP = "& ([scriptblock]::Create([Console]::In.ReadToEnd()))";
+/** How a PC is told when uname is missing: `ver` under cmd.exe (the default ssh shell), then the
+ *  cmd form for a PC whose ssh shell is PowerShell. */
+export const PC_PROBES: readonly string[][] = [["ver"], ["cmd", "/c", "ver"]];
+
+/** The PowerShell bootstrap: save the script arriving on standard input to a temp file and run it
+ *  with `powershell -File`, the installer's own local mode, passing its exit code back (B40). A
+ *  PowerShell started with -EncodedCommand writes its host and error streams to stderr as raw
+ *  CLIXML, and a script block cannot `exit` with a code; the -File child does neither. */
+const PS_BOOTSTRAP = [
+  "$ProgressPreference = 'SilentlyContinue'",
+  "$f = Join-Path ([IO.Path]::GetTempPath()) ('fleetcommand-install-' + [guid]::NewGuid() + '.ps1')",
+  "[IO.File]::WriteAllText($f, [Console]::In.ReadToEnd(), (New-Object Text.UTF8Encoding $true))",
+  "$code = 1",
+  "try { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $f; if ($null -ne $LASTEXITCODE) { $code = $LASTEXITCODE } }",
+  "finally { Remove-Item -Force $f -ErrorAction SilentlyContinue }",
+  "exit $code",
+].join("\n");
 
 /** The remote command that runs each installer, read from standard input. */
 export function installerCommand(os: TargetOs): {
@@ -227,18 +242,23 @@ export async function runSectorAdd(
       `cannot reach ${target} over SSH: ${r.stderr.trim() || `ssh exited ${r.code}`}\n${unreachableFix(target)}`,
     );
 
-  // 1. Tell its OS: uname on a Mac or Linux (or Git Bash), `ver` from cmd.exe on a PC.
+  // 1. Tell its OS: uname on a Mac or Linux (or Git Bash), `ver` on a PC.
   o.out(`== Reaching ${target} over SSH`);
   const uname = await ssh({ argv: sshArgv(["uname", "-s"]), target: dest });
   if (uname.code === 255) return unreachable(uname);
   let os = uname.code === 0 ? osFromUname(uname.stdout) : undefined;
   if (uname.code !== 0) {
-    const ver = await ssh({
-      argv: sshArgv(["cmd", "/c", "ver"]),
-      target: dest,
-    });
-    if (ver.code === 255) return unreachable(ver);
-    if (ver.code === 0 && /Windows/i.test(ver.stdout)) os = "pc";
+    // B40: a PC's OpenSSH server already runs each command through `cmd.exe /c`, so `ver` goes on
+    // its own; `cmd /c ver` nested inside that arrives as `ver"` and fails. Only when PowerShell is
+    // the ssh shell (no `ver` there) is the cmd form needed, so it is the second try.
+    for (const probe of PC_PROBES) {
+      const ver = await ssh({ argv: sshArgv(probe), target: dest });
+      if (ver.code === 255) return unreachable(ver);
+      if (ver.code === 0 && /Windows/i.test(ver.stdout)) {
+        os = "pc";
+        break;
+      }
+    }
   }
   if (os === undefined)
     return fail(
