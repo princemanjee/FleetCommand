@@ -177,8 +177,10 @@ function runRealFleetctl(args: string[], fleetHome: string): ExecResult {
 
 // Bug B29: each test drives FleetView against the real fleetctl CLI, one spawned process per
 // call (about 45 ms each on the Mac). The macOS-perspective test alone makes about 100 such calls,
-// so it ran past Bun's 5 s default and timed out on the Mac. Every test here gets a minute.
-const REAL_CLI_TEST_TIMEOUT_MS = 60_000;
+// so it ran past Bun's 5 s default and timed out on the Mac. In the emulated x86_64 Linux
+// containers each spawn takes about ten times as long: the macOS-perspective test took 80 s alone
+// and more with the whole suite running (P2.SS1.SH1.T53). Every test here gets four minutes.
+const REAL_CLI_TEST_TIMEOUT_MS = 240_000;
 
 describe("spacedocks screen (plan task 78)", () => {
   let base: string;
