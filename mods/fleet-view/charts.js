@@ -120,7 +120,9 @@ export function columnChart(t, id, cols, { h = 160, fmt = fmtNum, xEvery = 5, ma
           .when(Boolean(onSeg), (e) => e.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => { onSeg(i, k0, cx); cx.notify(); }))));
       return col.child(inner);
     }));
-  const plot = div().id(`${id}-plot`).relative().flex_1().min_w(0).h(h).children(grid).child(bars)
+  // Bug B38: the plot sits in a column, so it takes its height from h, not from flex_1 (whose zero basis
+  // herdr-app 0.1.19 and later honour over h: the plot was 0 px tall and the bars rose over the tiles above).
+  const plot = div().id(`${id}-plot`).relative().w_full().min_w(0).flex_none().h(h).children(grid).child(bars)
     .when(Boolean(line), (e) => e.children(pathLayers(line.values, line.color, { max: hi, fill: line.fill ?? true, top: 0, stroke: line.stroke ?? 1.75, curved: line.curved ?? true })));
   // X labels: absolutely placed at their column's left edge (they may be wider than a column).
   const xs = div().relative().w_full().h(14).children(cols.map((c, i) => [c, i]).filter(([, i]) => (i % xEvery === 0 && n - 1 - i >= xEvery / 2) || i === n - 1).map(([c, i]) => {
