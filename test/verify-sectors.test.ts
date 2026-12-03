@@ -260,7 +260,7 @@ function fleetStub(o: {
     studio: [
       {
         name: "FleetCommand",
-        path: "/Users/me/FleetCommand",
+        path: "/opt/studio/FleetCommand",
         remote: "github.com/p/fleetcommand",
       },
     ],
@@ -327,7 +327,7 @@ test("B34: from the PC, the Mac's fleetctl is started from its install path", as
   const args = r.checks[0]?.args ?? [];
   expect(args.slice(0, 3)).toEqual(["exec", "--on", "studio"]);
   expect(args).toContain("zsh");
-  expect(args.at(-1)).toContain("'/Users/me/FleetCommand'");
+  expect(args.at(-1)).toContain("'/opt/studio/FleetCommand'");
 });
 
 test("B34: a fleet with no FleetCommand Spacedock exits 2 naming the machine", async () => {
