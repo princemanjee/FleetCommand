@@ -8,6 +8,6 @@ Spec: `.scratch/install-and-linux/spec.md`
 
 **Status:** ready-for-agent
 
-- [ ] A Linux target is detected, installed and joined (proved against a Mac-hosted container)
-- [ ] Stand-in tests for the Linux path
-- [ ] Docs work item: as soon as the implementation and its tests pass, update every doc this change touches (manuals, README, development guide, glossary as needed) in this same ticket, rebuild the manuals site and Pages copies if they changed, and run the docs tests
+- [x] A Linux target is detected, installed and joined (proved against a Mac-hosted container)
+- [x] Stand-in tests for the Linux path
+- [x] Docs work item: as soon as the implementation and its tests pass, update every doc this change touches (manuals, README, development guide, glossary as needed) in this same ticket, rebuild the manuals site and Pages copies if they changed, and run the docs tests
