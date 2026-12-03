@@ -422,6 +422,8 @@ The host block is in `%USERPROFILE%\.ssh\config`. It sets `HostName` to the Mac'
 
 winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (`fleetctl doctor --rea` lists them). The rest of the install completes either way.
 
+On Linux, `fleetctl install ui` runs no package manager for these tools. It prints `REA program <name>: skipped on Linux` with where to get each one. Install them with your distribution's packages (Frida with `pipx install frida-tools`) if you need REA.
+
 ### Why does Codex on Windows run without its sandbox?
 
 Codex's Windows sandbox could not start any process on the PC (`CreateProcessAsUserW failed: 5`). It then asked a person to approve every command. The agent's isolated copy is its boundary instead.
