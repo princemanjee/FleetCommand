@@ -1,0 +1,919 @@
+// Landing accepted work automatically (task P2.SS1.SH1.T57, decision D29). The owner's standing
+// order was "commit, push and merge when things are done"; it lived only in the supervisor's memory,
+// so it failed whenever the supervisor was busy, a merge conflicted or a chain of background merges
+// stopped. With the charter's `[land] auto = true`, `fleetctl task accept` queues the Task here and
+// runs the spacedock's landing queue at once.
+//
+// The queue is `.fleet/land/queue.json`; one landing runs at a time per spacedock (the run lock
+// `.fleet/land/run.lock`, held by a live process), so two merges never race. Each Task's landing is
+// the same steps in order, each one recorded in the ledger as `land.step`:
+//   merge     `ship merge` under the charter's merge policy (with its guards and the check)
+//   done      the Task is done in the plan
+//   teardown  its terminals closed and its berth removed (a failure is a warning, never a stop)
+//   push      `git push origin <default branch>`, unless `[land] push = false`
+//   after:<n> each `[land] after` command, in the repository; `sectors: <cmd>` runs it here and on
+//             every other paired Sector
+// A conflict, a default branch that moved on under the fast-forward policy, or a failed check never
+// just stops: a catch-up worker is dispatched on the same branch with the fixed brief CATCHUP_BRIEF on
+// the Ship Class's cheapest model, and the Task lands when that worker reports done (the watcher looks
+// every minute; `fleetctl land run` looks at once). Anything else that stops a landing leaves it
+// `stuck` with the step and the reason; `fleetctl land status` lists every Task accepted and not
+// landed, with how long it has waited, and the watcher wakes the First Mate after 10 minutes.
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { defaultBase } from "./berth.ts";
+import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
+import {
+  appendEvent,
+  ledgerPath,
+  readLedger,
+  withLedgerLock,
+} from "./ledger.ts";
+import type { Platform } from "./paths.ts";
+import {
+  findItem,
+  findRepoRoot,
+  moveItem,
+  type PlanOptions,
+  requirePlan,
+} from "./plan-store.ts";
+import { processAlive } from "./proc.ts";
+import type { MergeResult } from "./ship-merge.ts";
+import { lastStatus, taskHistory } from "./teardown.ts";
+
+export const LAND_DIR = "land";
+export const LAND_QUEUE_FILE = "queue.json";
+export const LAND_LOCK_FILE = "run.lock";
+export const LAND_QUEUED_EVENT = "land.queued";
+export const LAND_STEP_EVENT = "land.step";
+export const LAND_CATCHUP_EVENT = "land.catchup";
+export const LAND_STUCK_EVENT = "land.stuck";
+export const LAND_LANDED_EVENT = "land.landed";
+/** After this long accepted and not landed, the watcher wakes the First Mate. */
+export const LAND_OVERDUE_MS = 10 * 60_000;
+/** Catch-up workers dispatched for one Task before its landing is left stuck. */
+export const MAX_CATCHUPS = 3;
+/** The catch-up worker's whole brief (the owner's fixed words for it). */
+export const CATCHUP_BRIEF =
+  "merge main into this branch, keep both sides, run the check, report done";
+/** An `[land] after` entry with this prefix runs here and on every other paired Sector. */
+export const SECTORS_PREFIX = "sectors:";
+/** Landed entries are kept this long for `land status --all`, then dropped. */
+const LANDED_KEEP_MS = 7 * 24 * 3600_000;
+const AFTER_TIMEOUT_MS = 30 * 60_000;
+
+export type LandState =
+  | "queued"
+  | "landing"
+  | "catching-up"
+  | "stuck"
+  | "landed";
+
+export interface LandEntry {
+  task: string;
+  /** When the Task was queued (its acceptance, or the last retry). */
+  accepted_at: string;
+  state: LandState;
+  /** The steps already done, in order: `merge`, `done`, `teardown`, `push`, `after:0`... */
+  steps: string[];
+  /** The step it stopped at, for `stuck` and `catching-up`. */
+  step?: string;
+  /** Why it stopped, or why a catch-up worker was sent. */
+  reason?: string;
+  /** Catch-up workers sent so far. */
+  catchups: number;
+  /** When the last catch-up worker was sent. */
+  catchup_at?: string;
+  /** Things that went less than perfectly and did not stop the landing. */
+  warnings: string[];
+  landed_at?: string;
+  updated_at: string;
+}
+
+interface QueueFile {
+  schema_version: 1;
+  entries: LandEntry[];
+}
+
+/** What a step runs; tests pass stand-ins. Every one has a real default. */
+export interface LandDeps {
+  merge?: (root: string, task: string) => Promise<MergeResult>;
+  /** Closes the Task's terminals and removes its berth; resolves with one line saying what it did. */
+  teardown?: (root: string, task: string) => Promise<string>;
+  /** Runs a program to completion; never rejects. */
+  run?: (
+    cmd: string,
+    args: string[],
+    o: { cwd: string; shell?: boolean; timeoutMs?: number },
+  ) => Promise<{ code: number; output: string }>;
+  /** Runs one `sectors:` command on every other paired Sector; resolves with one line per Sector. */
+  onSectors?: (
+    root: string,
+    command: string,
+  ) => Promise<{ sector: string; code: number; output: string }[]>;
+  /** Dispatches the catch-up worker on the Task's branch; resolves with one line saying where. */
+  dispatchCatchup?: (root: string, task: string) => Promise<string>;
+  now?: () => Date;
+  log?: (line: string) => void;
+}
+
+export interface LandOptions extends PlanOptions, LandDeps {}
+
+function popts(o: LandOptions): { platform: Platform; home?: string } {
+  return {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  };
+}
+
+const problem = (e: unknown): string =>
+  e instanceof CharterError
+    ? e.problems.join("; ")
+    : e instanceof Error
+      ? e.message
+      : String(e);
+
+export function landDir(root: string): string {
+  return join(root, SILO_DIR, LAND_DIR);
+}
+
+function queuePath(root: string): string {
+  return join(landDir(root), LAND_QUEUE_FILE);
+}
+
+function readQueueFile(root: string): QueueFile {
+  const file = queuePath(root);
+  if (!existsSync(file)) return { schema_version: 1, entries: [] };
+  try {
+    const q = JSON.parse(readFileSync(file, "utf8")) as Partial<QueueFile>;
+    return {
+      schema_version: 1,
+      entries: Array.isArray(q.entries) ? q.entries : [],
+    };
+  } catch {
+    // A torn file holds nothing we can trust; the next write replaces it.
+    return { schema_version: 1, entries: [] };
+  }
+}
+
+/** The landing queue of the spacedock at `root`, oldest first. */
+export function readLandQueue(root: string): LandEntry[] {
+  return readQueueFile(root).entries;
+}
+
+/** Change the queue under its lock; the file is replaced whole, so a reader never sees half. */
+async function updateQueue<T>(
+  root: string,
+  fn: (entries: LandEntry[]) => T,
+): Promise<T> {
+  const file = queuePath(root);
+  mkdirSync(landDir(root), { recursive: true });
+  return withLedgerLock(file, {}, () => {
+    const q = readQueueFile(root);
+    const out = fn(q.entries);
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(q, null, 2)}\n`);
+    renameSync(tmp, file);
+    return out;
+  });
+}
+
+async function patchEntry(
+  root: string,
+  task: string,
+  change: Partial<LandEntry>,
+  now: Date,
+): Promise<LandEntry | undefined> {
+  return updateQueue(root, (entries) => {
+    const e = entries.find((x) => x.task === task && x.state !== "landed");
+    if (e === undefined) return undefined;
+    Object.assign(e, change, { updated_at: now.toISOString() });
+    return { ...e };
+  });
+}
+
+async function record(
+  root: string,
+  kind: string,
+  data: Record<string, unknown>,
+  o: LandOptions,
+): Promise<void> {
+  try {
+    await appendEvent(root, { kind, actor: "fleetctl", data }, popts(o));
+  } catch (e) {
+    o.log?.(`ledger record ${kind} not written: ${problem(e)}`);
+  }
+}
+
+/** Whether the charter at `root` lands accepted work automatically. */
+export function autoLandOn(root: string, o: PlanOptions = {}): boolean {
+  try {
+    return loadCharter(root, o).charter.land.auto;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Put `task` on the landing queue. A Task already waiting (stuck, or a crashed run's `landing`)
+ * goes back to `queued` and keeps the steps it has done, so a retry resumes where it stopped; a
+ * Task waiting on its catch-up worker is left to it.
+ */
+export async function enqueueLanding(
+  root: string,
+  task: string,
+  o: LandOptions = {},
+): Promise<LandEntry> {
+  const now = (o.now ?? (() => new Date()))();
+  const at = now.toISOString();
+  const e = await updateQueue(root, (entries) => {
+    const keep = entries.filter(
+      (x) =>
+        x.state !== "landed" ||
+        now.getTime() - Date.parse(x.landed_at ?? x.updated_at) <
+          LANDED_KEEP_MS,
+    );
+    entries.splice(0, entries.length, ...keep);
+    const open = entries.find((x) => x.task === task && x.state !== "landed");
+    if (open !== undefined) {
+      if (open.state !== "catching-up") {
+        open.state = "queued";
+        delete open.reason;
+        delete open.step;
+        open.updated_at = at;
+      }
+      return { ...open };
+    }
+    const fresh: LandEntry = {
+      task,
+      accepted_at: at,
+      state: "queued",
+      steps: [],
+      catchups: 0,
+      warnings: [],
+      updated_at: at,
+    };
+    entries.push(fresh);
+    return { ...fresh };
+  });
+  await record(root, LAND_QUEUED_EVENT, { task }, o);
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// The run lock: one landing at a time per spacedock.
+
+function lockPath(root: string): string {
+  return join(landDir(root), LAND_LOCK_FILE);
+}
+
+function tryLock(root: string): string | undefined {
+  mkdirSync(landDir(root), { recursive: true });
+  const file = lockPath(root);
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      writeFileSync(file, JSON.stringify({ pid: process.pid, token }), {
+        flag: "wx",
+      });
+      return token;
+    } catch {
+      // Held: by a live process it stays; a dead holder's lock is taken over.
+      let pid = 0;
+      try {
+        pid = Number(
+          (JSON.parse(readFileSync(file, "utf8")) as { pid?: number }).pid,
+        );
+      } catch {
+        pid = 0;
+      }
+      if (pid > 0 && pid !== process.pid && processAlive(pid)) return undefined;
+      if (pid === process.pid) return undefined;
+      rmSync(file, { force: true });
+    }
+  }
+  return undefined;
+}
+
+function unlock(root: string, token: string): void {
+  const file = lockPath(root);
+  try {
+    const held = JSON.parse(readFileSync(file, "utf8")) as { token?: string };
+    if (held.token === token) rmSync(file, { force: true });
+  } catch {
+    // already gone
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The steps
+
+/** The merge refusals a catch-up worker can fix by merging the default branch in. */
+function catchable(message: string): boolean {
+  return (
+    message.includes("has moved on since") ||
+    message.includes("fails the repository's check")
+  );
+}
+
+async function defaultMerge(root: string, task: string): Promise<MergeResult> {
+  const { mergeTask } = await import("./ship-merge.ts");
+  return mergeTask(root, task, {});
+}
+
+const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
+  new Promise((done) => {
+    let output = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const p = spawn(cmd, args, {
+      cwd: o.cwd,
+      shell: o.shell === true,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    p.stdout?.on("data", (d: Buffer) => {
+      output += d;
+    });
+    p.stderr?.on("data", (d: Buffer) => {
+      output += d;
+    });
+    if (o.timeoutMs !== undefined)
+      timer = setTimeout(() => {
+        output += `\ntimed out after ${Math.round((o.timeoutMs ?? 0) / 1000)} s`;
+        p.kill();
+      }, o.timeoutMs);
+    p.on("error", (e) => {
+      if (timer) clearTimeout(timer);
+      done({ code: 127, output: `${output}${e.message}` });
+    });
+    p.on("close", (code) => {
+      if (timer) clearTimeout(timer);
+      done({ code: code ?? 1, output: output.trim() });
+    });
+  });
+
+/** The last few lines of a program's output, for a reason or a ledger record. */
+function tail(output: string, lines = 6): string {
+  return output.trim().split(/\r?\n/).slice(-lines).join("\n");
+}
+
+async function defaultTeardown(root: string, task: string): Promise<string> {
+  const { createHcClient } = await import("./herdr/client.ts");
+  const { connectHc } = await import("./herdr/transport.ts");
+  const { teardownTask, TeardownError } = await import("./teardown.ts");
+  const { reportFiler } = await import("./memory-filing.ts");
+  const session = await connectHc({ timeoutMs: 10_000 });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const deps = { fileReport: reportFiler({}) };
+    let r: Awaited<ReturnType<typeof teardownTask>>;
+    try {
+      r = await teardownTask(client, { task, repo: root }, deps);
+    } catch (e) {
+      // The owner accepted the work and it is merged: a Commander that never said done is no
+      // reason to keep its terminal. Uncommitted changes are, so only that refusal is passed.
+      if (
+        e instanceof TeardownError &&
+        e.kind === "unsafe" &&
+        e.refusals.every((x) => x.startsWith("the Commander never reported"))
+      )
+        r = await teardownTask(client, { task, repo: root, force: true }, deps);
+      else throw e;
+    }
+    return r.action === "nothing"
+      ? "no terminal and no berth"
+      : `closed ${r.closed.length} terminal(s)${r.berth === null ? "" : `, removed ${r.berth.path}`}`;
+  } finally {
+    session.close();
+  }
+}
+
+async function defaultOnSectors(
+  root: string,
+  command: string,
+  run: NonNullable<LandDeps["run"]>,
+): Promise<{ sector: string; code: number; output: string }[]> {
+  const { getFleetHome, readFleetSettings } = await import("./fleet-home.ts");
+  const { localSectorName, pairedSectors } = await import("./sector-names.ts");
+  const { configFor, DEFAULT_CONFIG_FILE, loadConfigSource, remoteArgv } =
+    await import("./verify-sectors.ts");
+  let settings = null;
+  try {
+    settings = readFleetSettings(getFleetHome());
+  } catch {
+    settings = null;
+  }
+  const local = localSectorName({ settings });
+  const remotes = pairedSectors(settings).filter((s) => s !== local);
+  const file = join(root, DEFAULT_CONFIG_FILE);
+  const source = loadConfigSource([], () =>
+    existsSync(file) ? readFileSync(file, "utf8") : null,
+  );
+  const out: { sector: string; code: number; output: string }[] = [];
+  for (const s of remotes) {
+    try {
+      const { cmd, args } = remoteArgv(s, configFor(source, s, remotes), [
+        command,
+      ]);
+      const r = await run(cmd, args, {
+        cwd: root,
+        timeoutMs: AFTER_TIMEOUT_MS,
+      });
+      out.push({ sector: s, ...r });
+    } catch (e) {
+      out.push({ sector: s, code: 1, output: problem(e) });
+    }
+  }
+  return out;
+}
+
+async function defaultDispatchCatchup(
+  root: string,
+  task: string,
+): Promise<string> {
+  const { createHcClient } = await import("./herdr/client.ts");
+  const { connectHc } = await import("./herdr/transport.ts");
+  const { closeAgent, findShipClass } = await import("./adapters.ts");
+  const {
+    dispatchTask,
+    herdrAppWindow,
+    LABEL_TASK,
+    LABEL_SPACEDOCK,
+    spacedockNameOf,
+  } = await import("./dispatch.ts");
+  const { makeRouting } = await import("./launch-route.ts");
+  const { charter } = loadCharter(root);
+  const shipClass = findShipClass(charter.ship.default_class);
+  const session = await connectHc({ timeoutMs: 10_000 });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    // The Commander that did the work reported done; its terminal gives way to the catch-up worker.
+    const spacedock = spacedockNameOf(
+      charter,
+      root,
+      process.platform as Platform,
+    );
+    const live = await client.call("terminal.list", {
+      labels: { [LABEL_TASK]: task, [LABEL_SPACEDOCK]: spacedock },
+    });
+    for (const t of live.terminals) await closeAgent(client, t.address);
+    const r = await dispatchTask(
+      client,
+      {
+        task,
+        repo: root,
+        kind: "build",
+        shipClass,
+        model: shipClass.cheapModel,
+        brief: CATCHUP_BRIEF,
+      },
+      {
+        window: herdrAppWindow(),
+        routing: makeRouting({ client }),
+      },
+    );
+    return `catch-up worker ${r.address} (${r.class}, ${shipClass.cheapModel}) in ${r.berth.path}`;
+  } finally {
+    session.close();
+  }
+}
+
+type Outcome =
+  | { kind: "landed" }
+  | { kind: "stuck"; step: string; reason: string }
+  | { kind: "catch-up"; step: string; reason: string };
+
+/** Run the steps of one Task's landing that are not done yet, recording each. */
+async function landOne(
+  root: string,
+  entry: LandEntry,
+  charter: Charter,
+  o: LandOptions,
+): Promise<Outcome> {
+  const now = o.now ?? (() => new Date());
+  const run = o.run ?? realRun;
+  const task = entry.task;
+  const steps = [...entry.steps];
+  const warnings = [...entry.warnings];
+  const done = async (step: string, detail: string, ok = true) => {
+    if (ok) steps.push(step);
+    await record(root, LAND_STEP_EVENT, { task, step, ok, detail }, o);
+    await patchEntry(
+      root,
+      task,
+      { steps: [...steps], warnings: [...warnings] },
+      now(),
+    );
+  };
+  const has = (s: string) => steps.includes(s);
+
+  if (!has("merge")) {
+    let r: MergeResult | undefined;
+    try {
+      r = await (o.merge ?? defaultMerge)(root, task);
+    } catch (e) {
+      const m = problem(e);
+      if (/the branch \S+ does not exist/.test(m)) {
+        // Nothing was ever committed for it (a Task done in the plan alone): nothing to merge.
+        await done("merge", `no branch to merge: ${m}`);
+      } else {
+        await record(
+          root,
+          LAND_STEP_EVENT,
+          { task, step: "merge", ok: false, detail: m },
+          o,
+        );
+        return catchable(m)
+          ? { kind: "catch-up", step: "merge", reason: m }
+          : { kind: "stuck", step: "merge", reason: m };
+      }
+    }
+    if (r !== undefined) {
+      if (r.outcome === "conflict") {
+        const m = `conflicts with ${r.branch} in ${r.files.join(", ")}`;
+        await record(
+          root,
+          LAND_STEP_EVENT,
+          { task, step: "merge", ok: false, detail: m },
+          o,
+        );
+        return { kind: "catch-up", step: "merge", reason: m };
+      }
+      warnings.push(...r.warnings);
+      await done(
+        "merge",
+        r.outcome === "up-to-date"
+          ? `already in ${r.branch}`
+          : `merged into ${r.branch} (${r.head.slice(0, 12)})`,
+      );
+    }
+  }
+
+  if (!has("done")) {
+    try {
+      const item = findItem(requirePlan(root, popts(o)), task);
+      if (item.status !== "done") await moveItem(root, task, "done", popts(o));
+      await done("done", "the Task is done in the plan");
+    } catch (e) {
+      const m = problem(e);
+      await done("done", m, false);
+      return { kind: "stuck", step: "done", reason: m };
+    }
+  }
+
+  if (!has("teardown")) {
+    try {
+      await done("teardown", await (o.teardown ?? defaultTeardown)(root, task));
+    } catch (e) {
+      // A berth left behind does not stop the landing; it is said in the warnings.
+      warnings.push(`teardown: ${problem(e)}`);
+      await done("teardown", `not torn down: ${problem(e)}`);
+    }
+  }
+
+  if (!has("push")) {
+    if (!charter.land.push)
+      await done("push", "not pushed: [land] push = false");
+    else {
+      let branch: string;
+      try {
+        branch = defaultBase(root);
+      } catch (e) {
+        const m = problem(e);
+        await done("push", m, false);
+        return { kind: "stuck", step: "push", reason: m };
+      }
+      const remote = await run("git", ["remote", "get-url", "origin"], {
+        cwd: root,
+      });
+      if (remote.code !== 0) await done("push", "not pushed: no origin remote");
+      else {
+        const p = await run(
+          "git",
+          [
+            "push",
+            "--quiet",
+            "origin",
+            `refs/heads/${branch}:refs/heads/${branch}`,
+          ],
+          {
+            cwd: root,
+            timeoutMs: 5 * 60_000,
+          },
+        );
+        if (p.code !== 0) {
+          const m = `git push origin ${branch} failed: ${tail(p.output)}`;
+          await done("push", m, false);
+          return { kind: "stuck", step: "push", reason: m };
+        }
+        await done("push", `pushed ${branch} to origin`);
+      }
+    }
+  }
+
+  for (const [i, command] of charter.land.after.entries()) {
+    const step = `after:${i}`;
+    if (has(step)) continue;
+    const sectors = command.startsWith(SECTORS_PREFIX);
+    const cmd = sectors ? command.slice(SECTORS_PREFIX.length).trim() : command;
+    const here = await run(cmd, [], {
+      cwd: root,
+      shell: true,
+      timeoutMs: AFTER_TIMEOUT_MS,
+    });
+    const lines = [`here: exit ${here.code}`];
+    let failed =
+      here.code !== 0
+        ? `${cmd} failed here (exit ${here.code}): ${tail(here.output)}`
+        : "";
+    if (sectors && failed === "") {
+      const remote = await (
+        o.onSectors ?? ((r, c) => defaultOnSectors(r, c, run))
+      )(root, cmd);
+      for (const r of remote) {
+        lines.push(`${r.sector}: exit ${r.code}`);
+        if (r.code !== 0 && failed === "")
+          failed = `${cmd} failed on ${r.sector} (exit ${r.code}): ${tail(r.output)}`;
+      }
+    }
+    if (failed !== "") {
+      await done(step, `${command}: ${failed}`, false);
+      return { kind: "stuck", step: `${step} (${command})`, reason: failed };
+    }
+    await done(step, `${command}: ${lines.join(", ")}`);
+  }
+  return { kind: "landed" };
+}
+
+/** Send a catch-up worker, or leave the landing stuck when enough have been sent or none can go. */
+async function catchUp(
+  root: string,
+  entry: LandEntry,
+  out: Extract<Outcome, { kind: "catch-up" }>,
+  o: LandOptions,
+): Promise<void> {
+  const now = (o.now ?? (() => new Date()))();
+  if (entry.catchups >= MAX_CATCHUPS) {
+    const reason = `${MAX_CATCHUPS} catch-up workers did not make it land; last: ${out.reason}`;
+    await patchEntry(
+      root,
+      entry.task,
+      { state: "stuck", step: out.step, reason },
+      now,
+    );
+    await record(
+      root,
+      LAND_STUCK_EVENT,
+      { task: entry.task, step: out.step, reason },
+      o,
+    );
+    return;
+  }
+  // Noted before the dispatch, so the worker's own dispatch record comes after it.
+  const at = now.toISOString();
+  try {
+    const where = await (o.dispatchCatchup ?? defaultDispatchCatchup)(
+      root,
+      entry.task,
+    );
+    await patchEntry(
+      root,
+      entry.task,
+      {
+        state: "catching-up",
+        step: out.step,
+        reason: out.reason,
+        catchups: entry.catchups + 1,
+        catchup_at: at,
+      },
+      now,
+    );
+    await record(
+      root,
+      LAND_CATCHUP_EVENT,
+      { task: entry.task, why: out.reason, where },
+      o,
+    );
+    o.log?.(`${entry.task}: ${out.reason}; sent ${where}`);
+  } catch (e) {
+    const reason = `${out.reason}; the catch-up worker could not be sent: ${problem(e)}`;
+    await patchEntry(
+      root,
+      entry.task,
+      { state: "stuck", step: out.step, reason },
+      now,
+    );
+    await record(
+      root,
+      LAND_STUCK_EVENT,
+      { task: entry.task, step: out.step, reason },
+      o,
+    );
+  }
+}
+
+/**
+ * Catch-up workers that have reported: `done` puts the Task back on the queue (first in line);
+ * `failed` or `blocked` leaves it stuck with the worker's words.
+ */
+async function collectCatchups(root: string, o: LandOptions): Promise<void> {
+  const waiting = readLandQueue(root).filter((e) => e.state === "catching-up");
+  if (waiting.length === 0) return;
+  const records = readLedger(ledgerPath(root, popts(o))).records;
+  const now = (o.now ?? (() => new Date()))();
+  for (const e of waiting) {
+    const h = taskHistory(records, e.task, popts(o).platform);
+    if (
+      h.dispatch === null ||
+      Date.parse(h.dispatch.ts) < Date.parse(e.catchup_at ?? e.updated_at)
+    )
+      continue;
+    const last = lastStatus(h.reports);
+    if (last?.state === "done")
+      await updateQueue(root, (entries) => {
+        const i = entries.findIndex(
+          (x) => x.task === e.task && x.state === "catching-up",
+        );
+        if (i < 0) return;
+        const [x] = entries.splice(i, 1) as [LandEntry];
+        x.state = "queued";
+        x.updated_at = now.toISOString();
+        const first = entries.findIndex((y) => y.state !== "landed");
+        entries.splice(first < 0 ? entries.length : first, 0, x);
+      });
+    else if (last?.state === "failed" || last?.state === "blocked") {
+      const reason = `the catch-up worker reported ${last.state}: ${last.line}`;
+      await patchEntry(root, e.task, { state: "stuck", reason }, now);
+      await record(
+        root,
+        LAND_STUCK_EVENT,
+        { task: e.task, step: e.step ?? "merge", reason },
+        o,
+      );
+    }
+  }
+}
+
+export interface LandRun {
+  /** True when another process held the spacedock's landing; this run did nothing. */
+  busy: boolean;
+  landed: string[];
+  stuck: { task: string; step: string; reason: string }[];
+  catchingUp: { task: string; reason: string }[];
+}
+
+/**
+ * Run the spacedock's landing queue until nothing is queued: one Task at a time, oldest first.
+ * Resolves with `busy` when another process is landing here (that run picks up what was queued).
+ */
+export async function runLandQueue(
+  repo: string,
+  o: LandOptions = {},
+): Promise<LandRun> {
+  const root = findRepoRoot(repo, popts(o));
+  const result: LandRun = {
+    busy: false,
+    landed: [],
+    stuck: [],
+    catchingUp: [],
+  };
+  for (;;) {
+    const token = tryLock(root);
+    if (token === undefined) {
+      result.busy =
+        result.landed.length +
+          result.stuck.length +
+          result.catchingUp.length ===
+        0;
+      return result;
+    }
+    try {
+      let charter: Charter;
+      try {
+        charter = loadCharter(root, popts(o)).charter;
+      } catch (e) {
+        throw new Error(`the charter does not load: ${problem(e)}`);
+      }
+      for (;;) {
+        await collectCatchups(root, o);
+        const next = readLandQueue(root).find(
+          (e) => e.state === "queued" || e.state === "landing",
+        );
+        if (next === undefined) break;
+        const now = (o.now ?? (() => new Date()))();
+        await patchEntry(root, next.task, { state: "landing" }, now);
+        o.log?.(`landing ${next.task}`);
+        let out: Outcome;
+        try {
+          out = await landOne(root, next, charter, o);
+        } catch (e) {
+          out = { kind: "stuck", step: "landing", reason: problem(e) };
+        }
+        const after = (o.now ?? (() => new Date()))();
+        if (out.kind === "landed") {
+          await patchEntry(
+            root,
+            next.task,
+            { state: "landed", landed_at: after.toISOString() },
+            after,
+          );
+          await record(root, LAND_LANDED_EVENT, { task: next.task }, o);
+          result.landed.push(next.task);
+        } else if (out.kind === "stuck") {
+          await patchEntry(
+            root,
+            next.task,
+            { state: "stuck", step: out.step, reason: out.reason },
+            after,
+          );
+          await record(
+            root,
+            LAND_STUCK_EVENT,
+            { task: next.task, step: out.step, reason: out.reason },
+            o,
+          );
+          result.stuck.push({
+            task: next.task,
+            step: out.step,
+            reason: out.reason,
+          });
+        } else {
+          const fresh = readLandQueue(root).find(
+            (e) => e.task === next.task && e.state !== "landed",
+          );
+          await catchUp(root, fresh ?? next, out, o);
+          const now2 = readLandQueue(root).find(
+            (e) => e.task === next.task && e.state !== "landed",
+          );
+          if (now2?.state === "stuck")
+            result.stuck.push({
+              task: next.task,
+              step: out.step,
+              reason: now2.reason ?? out.reason,
+            });
+          else result.catchingUp.push({ task: next.task, reason: out.reason });
+        }
+      }
+    } finally {
+      unlock(root, token);
+    }
+    // A Task queued while the lock was being let go is landed now, not at the watcher's next look.
+    if (!readLandQueue(root).some((e) => e.state === "queued")) return result;
+  }
+}
+
+export interface Waiting extends LandEntry {
+  /** Milliseconds since it was accepted. */
+  waited_ms: number;
+}
+
+/** Every Task accepted and not landed, oldest first, with how long it has waited. */
+export function landStatus(repo: string, o: LandOptions = {}): Waiting[] {
+  const root = findRepoRoot(repo, popts(o));
+  const now = (o.now ?? (() => new Date()))().getTime();
+  return readLandQueue(root)
+    .filter((e) => e.state !== "landed")
+    .map((e) => ({
+      ...e,
+      waited_ms: Math.max(0, now - Date.parse(e.accepted_at)),
+    }));
+}
+
+/** The Tasks that have waited longer than `LAND_OVERDUE_MS`. */
+export function overdueLandings(
+  waiting: Waiting[],
+  limitMs = LAND_OVERDUE_MS,
+): Waiting[] {
+  return waiting.filter((w) => w.waited_ms > limitMs);
+}
+
+/** "12m", "3h 5m", "2d 4h": how long, in the largest two units. */
+export function waitedText(ms: number): string {
+  const m = Math.floor(ms / 60_000);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** One line for a waiting Task, as `land status` and the First Mate's wake say it. */
+export function waitingLine(w: Waiting): string {
+  const where =
+    w.state === "stuck"
+      ? `stuck at ${w.step ?? "?"}: ${(w.reason ?? "").split(/\r?\n/)[0]}`
+      : w.state === "catching-up"
+        ? `catch-up worker ${w.catchups} of ${MAX_CATCHUPS} working (${(w.reason ?? "").split(/\r?\n/)[0]})`
+        : w.state;
+  return `${w.task}  waited ${waitedText(w.waited_ms)}  ${where}`;
+}

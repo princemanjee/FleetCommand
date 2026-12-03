@@ -104,6 +104,7 @@ import { runWasteCommand } from "./waste.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
+import { runLandCommand } from "./land-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
@@ -126,6 +127,7 @@ export const HELP_LINES: readonly string[] = [
   "  report <state> <line>       Report status from inside an agent's copy",
   "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
+  "  land status                 Accepted work not landed yet, and how long it has waited",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
   "  status [--task <id>]        Where every task is, what is open, what was decided",
@@ -647,6 +649,8 @@ export function main(
   if (args[0] === "spend")
     return runSpendCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
+  if (args[0] === "land")
+    return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (
     args[0] === "pr" &&
     (args[1] === "verify" || args[1] === "approve" || args[1] === "merge")
