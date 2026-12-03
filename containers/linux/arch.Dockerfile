@@ -1,0 +1,27 @@
+# Arch Linux: the official image, amd64 only, so it runs under emulation (containers/linux/README.md). Built and run on the Mac only, never on the PC.
+FROM archlinux:latest
+ARG BUN_VERSION=1.4.2
+# Under the Mac's amd64 emulation a process cannot install a seccomp filter ("prctl(PR_SET_SECCOMP):
+# Invalid argument"). pacman's download sandbox needs one, so it is switched off; OpenSSH 10's sshd
+# cannot run without one, so this container serves SSH with Dropbear (FLEET_SSHD below). OpenSSH
+# stays installed for the ssh client and ssh-keygen.
+RUN sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf \
+ && pacman -Syu --noconfirm openssh dropbear git unzip && pacman -Scc --noconfirm
+ENV FLEET_SSHD=dropbear
+# Bun, pinned to the version the repository is built with (also linked into /usr/bin, since Dropbear's
+# PATH for a command is /usr/bin:/bin).
+RUN curl -fsSL https://bun.sh/install | BUN_INSTALL=/usr/local bash -s "bun-v${BUN_VERSION}" \
+ && bun --version \
+ && ln -sf /usr/local/bin/bun /usr/bin/bun
+# herdr-core (hc), through Herdr's official installer, pinned to the fleet's version: it is what
+# makes the container a Sector (`hc machine add` on the Mac reaches it over SSH). Nothing signs in.
+ARG HC_VERSION=0.1.22
+RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VERSION}" HC_INSTALL_DIR=/usr/local/bin sh \
+ && hc --version \
+ && ln -sf /usr/local/bin/herdr-core /usr/bin/herdr-core && ln -sf /usr/local/bin/herdr-core /usr/bin/hc
+# The `fleet` user Commanders sign in as over SSH (key only; "*" is no password, not a locked account).
+RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
+ && git config --system --add safe.directory /srv/fleetcommand.git
+COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]

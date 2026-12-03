@@ -17,7 +17,8 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
-import { SECTORS, VERIFY_KIND, type Verdict } from "./pr-verify.ts";
+import { guardSectors, VERIFY_KIND, type Verdict } from "./pr-verify.ts";
+import { isSectorName } from "./sector-names.ts";
 
 export const VICE_READY_KIND = "vice.ready";
 export const VICE_FINDING_KIND = "vice.finding";
@@ -95,14 +96,15 @@ function gateOf(
   o: ViceOptions,
 ): Record<string, GateResult> {
   const gate: Record<string, GateResult> = {};
-  for (const s of SECTORS) gate[s] = "no-result";
+  for (const s of guardSectors(o)) gate[s] = "no-result";
   if (head === undefined) return gate;
   for (const rec of readLedger(ledgerPath(root, o)).records) {
     const d = rec.data;
     if (rec.kind !== VERIFY_KIND || d?.item !== ship || d.head !== head)
       continue;
     if (
-      (d.sector === "windows" || d.sector === "macos") &&
+      isSectorName(d.sector) &&
+      d.sector in gate &&
       (d.result === "pass" ||
         d.result === "fail" ||
         d.result === "not-run" ||
@@ -205,7 +207,7 @@ export function computeHealth(root: string, o: ViceOptions = {}): Health {
                 line: `Ship ${i.id} is ${d.behind} commit(s) behind ${d.base}`,
               });
           }
-          for (const s of SECTORS)
+          for (const s of Object.keys(h.gate))
             if (h.gate[s] === "fail")
               findings.push({
                 key: `verify-failed:${i.id}:${s}`,

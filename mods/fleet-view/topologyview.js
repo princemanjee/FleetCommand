@@ -26,13 +26,26 @@ export function shipVerification(ship) {
   if (!v || !VERIFY_LABEL[v.mark]) return null;
   const windows = MACHINE_TEXT[v.windows] ? v.windows : "none";
   const macos = MACHINE_TEXT[v.macos] ? v.macos : "none";
+  // Paired Sectors past windows and macos, such as a Linux Sector (ADR 0003).
+  const others = Object.fromEntries(
+    Object.entries(v.others && typeof v.others === "object" ? v.others : {})
+      .filter(([name]) => name !== "windows" && name !== "macos")
+      .map(([name, st]) => [name, MACHINE_TEXT[st] ? st : "none"]),
+  );
+  const extra = Object.entries(others);
+  const parts = [];
+  // With other Sectors paired, a built-in one with no result is not in the list: leave it out.
+  if (extra.length === 0 || windows !== "none") parts.push(`Windows ${MACHINE_TEXT[windows]}`);
+  if (extra.length === 0 || macos !== "none") parts.push(`macOS ${MACHINE_TEXT[macos]}`);
+  for (const [name, st] of extra) parts.push(`${name} ${MACHINE_TEXT[st]}`);
   return {
     mark: v.mark,
     label: VERIFY_LABEL[v.mark],
     color: VERIFY_COLOR[v.mark],
+    ...others,
     windows,
     macos,
-    machines: `Windows ${MACHINE_TEXT[windows]} · macOS ${MACHINE_TEXT[macos]}`,
+    machines: parts.join(" · "),
     tasks: arr(v.tasks),
   };
 }

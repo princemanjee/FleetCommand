@@ -430,7 +430,7 @@ fleetctl sector import
 fleetctl sector ls
 ```
 
-(Or add a machine directly with `hc machine add`.)
+(Or add a machine directly with `hc machine add`, or install FleetCommand on a new Mac or PC and join it in one step with `fleetctl sector add <user>@<host>`; a Linux machine is refused as not ready yet.)
 
 ### Step 2: List reachable fleets
 

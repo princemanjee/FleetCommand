@@ -20,6 +20,7 @@ import {
   type FleetHomeOptions,
   getFleetHome,
   readFleetSettings,
+  thisSector,
 } from "./fleet-home.ts";
 import {
   defaultAccepts,
@@ -39,7 +40,6 @@ import {
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
-import { sectorOf } from "./verify-sectors.ts";
 
 export const PROVIDERS_FILE = "providers.json";
 export const PROVIDER_HEALTH_FILE = "provider-health.jsonl";
@@ -105,7 +105,7 @@ export async function createProviderKey(
       `no ${STARFLEET_ADMIN_SECRET} key in the secret store; create one in StarFleet Command's dashboard (Management Access) and save it with fleetctl secret set ${STARFLEET_ADMIN_SECRET} -`,
     );
   const admin = await readSecret(STARFLEET_ADMIN_SECRET, o);
-  const sector = sectorOf(process.platform) ?? "fleet";
+  const sector = thisSector();
   const res = await (o.fetch ?? fetch)(new URL("/api/keys", base), {
     method: "POST",
     headers: { "content-type": "application/json", ...bearer(admin) },
@@ -323,8 +323,7 @@ export async function reachProvider(
   p: Provider,
   d: ProbeDeps = {},
 ): Promise<{ base: string; close: () => void; fetch?: typeof fetch }> {
-  const local =
-    d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
+  const local = d.localSector === undefined ? thisSector() : d.localSector;
   if (p.through === "starfleet")
     return { base: starfleetProviderBase(d.secrets ?? {}), close: () => {} };
   if (p.on === undefined || p.on === local)
@@ -431,8 +430,7 @@ export async function probeProvider(
   d: ProbeDeps = {},
 ): Promise<ProviderStatus> {
   const started = Date.now();
-  const local =
-    d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
+  const local = d.localSector === undefined ? thisSector() : d.localSector;
   const direct = p.on === undefined || p.on === local;
   const out = (
     reachable: boolean,
@@ -862,8 +860,7 @@ export async function setupLocalProvider(
   }
   const fetcher = d.fetch ?? fetch;
   const ms = d.timeoutMs ?? 3000;
-  const local =
-    d.localSector === undefined ? sectorOf(process.platform) : d.localSector;
+  const local = d.localSector === undefined ? thisSector() : d.localSector;
   if (await answers(OMLX_URL, fetcher, ms)) {
     addProvider({ name: DEFAULT_PROVIDER_NAME, server: OMLX_URL }, o);
     return { added: true, detail: `omlx answers at ${OMLX_URL}` };
