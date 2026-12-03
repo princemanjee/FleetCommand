@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand Technical Manual</title>
@@ -30,7 +36,7 @@
 It is for people who run FleetCommand and want to know what happens under the screens.
 To change the code, read the <a href="../development/index.html">Development Manual</a>.</p>
 <p>Words such as Commander, Berth and Ship are defined in <a href="../../../glossary.html">the Glossary</a>.
-The owner's recorded choices (D1 to D18) are in <a href="../../../decisions.html"><code>docs/decisions.md</code></a>.</p>
+The owner's recorded choices (D1 to D23) are in <a href="../../../decisions.html"><code>docs/decisions.md</code></a>.</p>
 <p>This manual gathers the architecture parts of two older documents, which stay in place:
 <a href="../../../development.html"><code>docs/development.md</code></a> has the full detail of every command and check, and
 <a href="../../../operator-guide.html"><code>docs/operator-guide.md</code></a> walks through install and daily use.
@@ -207,6 +213,7 @@ It merges each mod's <code>keys.json</code>, then runs <code>herdr-app check</co
 <tr><td><code>dist/fleetctl-macos-arm64</code></td><td>macOS on Apple silicon</td></tr>
 <tr><td><code>dist/fleetctl-windows-x64.exe</code></td><td>Windows x64</td></tr>
 <tr><td><code>dist/fleetctl-linux-x64</code></td><td>Linux x64</td></tr>
+<tr><td><code>dist/fleetctl-linux-arm64</code></td><td>Linux arm64</td></tr>
 </tbody>
 </table>
 <p><code>fleetctl --version</code> prints the version, the commit and the date, for example <code>0.1.0 (abc1234 2026-11-24)</code>.
@@ -297,7 +304,8 @@ Running it twice changes nothing.</p>
 <tbody>
 <tr><td><code>[owner_orders] orders</code></td><td>The owner's standing orders, one line each. <code>fleetctl hq</code> writes them as the last section of the First Mate's <code>AGENTS.md</code>; a charter that fails the check stops <code>fleetctl hq</code>.</td></tr>
 <tr><td><code>[routes] omlx</code>, <code>antigravity</code>, <code>perplexity</code></td><td>May restate the owner's fixed provider routes: <code>&quot;opencode&quot;</code>, <code>&quot;login&quot;</code>, <code>&quot;chrome&quot;</code>. Any other value is a charter error.</td></tr>
-<tr><td><code>[verify] check</code></td><td>Also the check the merge guard runs on the merged tree, when set.</td></tr>
+<tr><td><code>[verify] check</code></td><td>Also the check the merge guard runs on the merged tree, when set. Each repository file a step of it runs (a check script, or a makefile behind a <code>make</code> step) is a guarded file too.</td></tr>
+<tr><td><code>[verify] guarded</code></td><td>Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as <code>[&quot;ruff.toml&quot;, &quot;config/*.ini&quot;]</code>. An entry without a <code>/</code> matches that file name at any depth; an entry with a <code>/</code> matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a <code>..</code> segment is a charter error.</td></tr>
 <tr><td><code>[merge] policy</code></td><td><code>fast-forward</code>, <code>merge-commit</code>, <code>squash</code> or <code>pull-request</code> (refused by <code>ship merge</code> and <code>berth merge</code>).</td></tr>
 </tbody>
 </table>
@@ -391,6 +399,9 @@ Code: <code>src/berth.ts</code>. Commands: <code>fleetctl berth get|return|ls|di
   e -- no --&gt; no
   e -- yes --&gt; f[move the branch by merge.policy]
 </pre>
+<p>The guarded files are the built-in ones plus any the charter lists under <code>[verify] guarded</code> (section 6). The charter's list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same <code>ship.merge-refused</code> record, unless the Task names the file.</p>
+<p>The files the charter's <code>[verify] check</code> runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its <code>=</code>) that names a file at the merge base, written with or without <code>./</code>, is guarded: <code>bun scripts/check.js</code> guards <code>scripts/check.js</code>, and <code>make -f build/ci.mk check</code> guards <code>build/ci.mk</code>. A <code>make</code> step also guards the root <code>GNUmakefile</code>, <code>makefile</code> or <code>Makefile</code>. A step that runs only an outside program, such as <code>ruff check .</code>, adds nothing.</p>
+<p>Before the check runs, <code>src/merge-guard.ts</code> inspects the merged tree's <code>package.json</code> scripts and refuses any script cycle (such as <code>a -&gt; b -&gt; a</code> or <code>check -&gt; check</code>) without starting a process. Each <code>&amp;&amp;</code> step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, <code>processTreeEnd</code> (<code>src/proc.ts</code>) kills the entire process tree (<code>taskkill /F /T</code> plus a kernel32 descendant sweep on Windows; process-group <code>SIGKILL</code> plus a <code>ps</code> descendant sweep on macOS).</p>
 <p>A refusal writes <code>ship.merge-refused</code> with the reason. <code>--skip-check &quot;&lt;the owner's words&gt;&quot;</code> skips both checks, only on the owner's explicit word, and stores the words as <code>skip_check</code> on the <code>ship.merge</code> record.</p>
 <p><strong>Never lose work.</strong> Every <code>fleetctl report</code> from a berth pushes its <code>fleet/cmd/&lt;task&gt;</code> branch to <code>origin</code> (quiet, never prompts, 60-second limit; a failure is a warning, the report still lands). The brief tells every Commander to commit at each working step.</p>
 <h2 id="10-dispatch-how-a-commander-starts"><a href="#10-dispatch-how-a-commander-starts">10. Dispatch: how a Commander starts</a></h2>
@@ -508,7 +519,7 @@ FleetCommand keeps no machine list of its own. herdr-core's machines are the onl
   fc2 -- stdout, stderr, exit code --&gt; core1
 </pre>
 <ol>
-<li><code>fleetctl sector import</code> reads <code>~/.ssh/config</code> and adds each host to herdr-core as a machine. <code>--dry-run</code> only lists.</li>
+<li><code>fleetctl sector import</code> reads <code>~/.ssh/config</code> and adds each host to herdr-core as a machine. <code>--dry-run</code> only lists. <code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> instead installs FleetCommand on one new Mac or PC over SSH and then adds it (a Linux machine is refused as not ready yet).</li>
 <li><code>fleetctl sector ls</code> lists the machines herdr-core knows.</li>
 <li><code>fleetctl fleet ls</code> lists <code>local</code> and every machine whose own <code>fleetctl --version</code> answers. A machine with another version is shown as incompatible and is not commanded.</li>
 <li><code>fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> runs the command with that machine's own <code>fleetctl</code>. Add <code>--fleet-cwd &lt;path&gt;</code> when the command needs a folder there. The output and exit code come back unchanged.</li>

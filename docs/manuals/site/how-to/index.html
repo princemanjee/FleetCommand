@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand How-To Manual</title>
@@ -98,6 +104,7 @@
 <li><code>[ship]</code>: <code>default_class</code>, <code>default_shell</code>, <code>default_budget_usd</code>.</li>
 <li><code>[merge]</code>: <code>policy</code> (<code>fast-forward</code>, <code>squash</code>, <code>merge-commit</code>, or <code>pull-request</code>).</li>
 <li><code>[berth]</code>: <code>location</code> (defaults to <code>.fleet/spacedock</code>).</li>
+<li><code>[spacedock]</code>: <code>base_branch</code> (the branch isolated copies start from and <code>ship merge</code> lands on; defaults to the branch <code>origin/HEAD</code> names).</li>
 <li><code>[verify]</code>: <code>check</code> (optional one-line verification command joined by <code>&amp;&amp;</code>).</li>
 <li><code>[routes]</code>: model routes per rank (<code>first_mate</code>, <code>captain</code>, <code>commander</code>, <code>lieutenant</code>).</li>
 </ul>
@@ -229,7 +236,7 @@ fleetctl chain P1.SS1.SH1.T1
 <tr><td><code>claude-code</code></td><td><code>claude</code></td><td><code>haiku</code></td><td>No</td><td>None</td><td>Supports StarFleet Command routing and MCP; auto-answers folder-trust prompts.</td></tr>
 <tr><td><code>codex</code></td><td><code>codex</code></td><td><code>gpt-5.1-codex-mini</code></td><td>No (refused)</td><td>None</td><td>Supports StarFleet Command routing and MCP. Never runs on oMLX.</td></tr>
 <tr><td><code>antigravity</code></td><td><code>agy</code></td><td><code>gemini-3.8-flash-medium</code></td><td>No</td><td>5 live</td><td>Starts with <code>--dangerously-skip-permissions</code> and <code>-i &lt;brief&gt;</code>.</td></tr>
-<tr><td><code>opencode</code></td><td><code>opencode</code></td><td><code>opencode/big-pickle</code></td><td>Yes</td><td>5 live</td><td>Runs <code>opencode run --standalone --auto &lt;brief&gt;</code> to completion. Needs OpenCode 2.x.</td></tr>
+<tr><td><code>opencode</code></td><td><code>opencode</code></td><td><code>opencode/big-pickle</code></td><td>Yes</td><td>5 live</td><td>Runs <code>opencode run --auto &lt;brief&gt;</code> to completion (with <code>--standalone</code> on OpenCode 2.x). OpenCode 1.19 or 2.x.</td></tr>
 <tr><td><code>perplexity</code></td><td><code>claude --chrome</code></td><td><code>haiku</code></td><td>No</td><td>5 live</td><td>Drives signed-in <code>perplexity.ai</code> in Chrome via Claude in Chrome. No API key.</td></tr>
 <tr><td><code>gemini</code></td><td><code>gemini</code></td><td><code>gemini-2.5-flash</code></td><td>No</td><td>5 live</td><td>Set aside: Gemini CLI 0.56 blocks individual Google sign-in.</td></tr>
 </tbody>
@@ -285,7 +292,12 @@ fleetctl dispatch P1.SS1.SH1.T1 --class antigravity --model gemini-3.8-flash-med
 </ol>
 <p>The adapter passes <code>--dangerously-skip-permissions</code>, answers the folder-trust menu in the new Berth, and passes the brief via <code>-i</code>.</p>
 <h3 id="opencode-opencode-and-omlx-via-opencode"><a href="#opencode-opencode-and-omlx-via-opencode">OpenCode (<code>opencode</code>) and oMLX via OpenCode</a></h3>
-<p>OpenCode runs as <code>opencode run --standalone --auto &lt;brief&gt;</code>. It works through the brief and exits when finished. OpenCode 2.x is required, and at most 5 OpenCode workers may run at once.</p>
+<p>OpenCode runs as <code>opencode run --auto &lt;brief&gt;</code>, with <code>--standalone</code> added when the installed OpenCode offers it (2.x does; 1.19, the npm release on Windows, does not and would end at once if given it). It works through the brief and exits when finished. At most 5 OpenCode workers may run at once.</p>
+<p>On a local model (OmniRoute's <code>omniroute/&lt;model&gt;</code>, or <code>--local</code>) the worker runs as the OpenCode agent <code>fleet_local</code>, which has the rea tools off: their definitions alone are larger than a local model's context window. For OmniRoute the key comes from the secret store, never from a file or the command line; put it there once:</p>
+<pre><code class="language-sh">fleetctl secret set OMNIROUTE_API_KEY -
+fleetctl dispatch P1.SS1.SH1.T1 --class opencode --model omniroute/local-coder
+fleetctl dispatch P1.SS1.SH1.T1 --local --local-server https://10.0.0.214:20128/v1 --local-model local-coder --local-key OMNIROUTE_API_KEY
+</code></pre>
 <h4 id="hosted-or-default-opencode-worker"><a href="#hosted-or-default-opencode-worker">Hosted or default OpenCode worker</a></h4>
 <pre><code class="language-sh">fleetctl dispatch P1.SS1.SH1.T1 --class opencode
 </code></pre>
@@ -518,7 +530,7 @@ fleetctl recover
 <p>Both commands build the merge in git's object database first, so a conflict leaves every branch untouched and names the conflicting files.</p>
 <p>Before either command moves a branch, the <strong>merge guard</strong> runs two checks:</p>
 <ul>
-<li><strong>Checking rules.</strong> A branch that adds, deletes or changes a <code>biome.json</code>, <code>biome.jsonc</code> or <code>tsconfig.json</code>, or changes the <code>scripts</code> of a <code>package.json</code>, is refused and each file is named, unless the Task's title or description names that file.</li>
+<li><strong>Checking rules.</strong> A branch that adds, deletes or changes a guarded file (<code>biome.json</code>, <code>biome.jsonc</code>, <code>tsconfig.json</code>, <code>Makefile</code>, <code>justfile</code>, <code>.pre-commit-config.yaml</code>, and each present ecosystem's lint and test configs, such as <code>eslint.config.*</code>, <code>ruff.toml</code>, <code>.golangci.yml</code> or <code>clippy.toml</code>), or changes the <code>scripts</code> of a <code>package.json</code> or the tool sections of a <code>pyproject.toml</code> or <code>setup.cfg</code>, is refused and each file is named, unless the Task's title or description names that file.</li>
 <li><strong>The repository's check on the merged tree.</strong> The check is the charter's <code>[verify] check</code> when set, else the <code>check</code> script of the merged tree's <code>package.json</code>. It runs on the commit that would land, in a worktree at <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>, removed afterwards. A failing step refuses the merge and prints the step, its exit code and the last 30 lines of its output.</li>
 </ul>
 <p>A refusal moves nothing and says <code>nothing was merged</code>. Only on the owner's explicit word, skip both checks with the owner's words:</p>
@@ -570,6 +582,12 @@ bun run check
 </li>
 <li>
 <p><strong>Check both machines from the PC:</strong> run <code>bun run verify:sectors</code> to run checks on Windows and on the paired Mac through <code>hc exec --on</code>, printing <code>windows: pass|fail</code> and <code>macos: pass|fail</code>. Pass <code>--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand</code>, or copy <code>verify-sectors.example.json</code> to <code>.verify-sectors.json</code>.</p>
+</li>
+<li>
+<p><strong>Rebuild the Linux containers on the Mac:</strong> run <code>bun run linux:containers</code> on the Mac (never the PC). It rebuilds the six containers, prints one <code>pass</code> or <code>FAIL</code> line each and joins each to the Mac's fleet as a Sector (<code>fc-ubuntu</code> to <code>fc-ubuntu-x64</code>, shown by <code>fleetctl sector ls</code>); reach one with <code>ssh -p &lt;port&gt; fleet@10.0.0.214</code> (ports 2221 to 2226, listed in <code>containers/linux/README.md</code>).</p>
+</li>
+<li>
+<p><strong>Run the Linux smoke test and test suite in the containers:</strong> on the Mac, run <code>bun run smoke:linux</code> (add <code>-- --only &lt;name&gt;</code> for one container, <code>-- --no-suite</code> for the smoke steps only). It prints one <code>pass</code> or <code>FAIL</code> line per distribution and names the failing tests; logs are in <code>.fleet/linux/smoke/</code>. Commit first: the suite runs the last commit.</p>
 </li>
 <li>
 <p><strong>Run the Linux smoke test from Windows:</strong> run <code>bun run smoke:linux</code> (requires WSL with <code>git</code>, <code>sh</code>, and <code>node</code>; prints <code>linux smoke: SKIPPED (&lt;reason&gt;)</code> when WSL is absent).</p>
@@ -662,7 +680,7 @@ fleetctl berth return P1.SS1.SH1.T1 --discard # removes worktree; keeps git bran
 <p>Import the hosts into <code>herdr-core</code>:</p>
 <pre><code class="language-sh">fleetctl sector import
 </code></pre>
-<p>(You can also add a single machine directly with <code>hc machine add &lt;name&gt; &lt;target&gt;</code>.)</p>
+<p>(You can also add a single machine directly with <code>hc machine add &lt;name&gt; &lt;target&gt;</code>, or install FleetCommand on a Mac or PC and join it in one step with <code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code>; it refuses a Linux machine as not ready yet.)</p>
 </li>
 <li>
 <p>Check connected Sectors and reachable fleets:</p>
@@ -697,7 +715,7 @@ fleetctl --fleet &lt;sector&gt; --fleet-cwd &lt;remote-repo&gt; agent ls
 </ol>
 <blockquote>
 <p>[!NOTE]
-The UI form for adding a machine with SSH or <code>sudo</code> passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and <code>fleetctl sector import</code> or <code>hc machine add</code>.</p>
+The UI form for adding a machine with SSH or <code>sudo</code> passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and <code>fleetctl sector add</code>, <code>fleetctl sector import</code> or <code>hc machine add</code>.</p>
 </blockquote>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-6"><a href="#on-a-mac-6">On a Mac</a></h3>
@@ -888,7 +906,7 @@ fleetctl usage --repo .
 <h3 id="on-a-mac-8"><a href="#on-a-mac-8">On a Mac</a></h3>
 <ul>
 <li>
-<p>Secrets are stored in <strong>macOS Keychain</strong> under service <code>fleetctl</code>. Pipe a token into <code>secret set</code> without leaving it in shell history:</p>
+<p>Secrets are stored in FleetCommand's own keychain file, <code>~/Library/Application Support/FleetCommand/secrets.keychain-db</code> (service <code>fleetctl</code>), readable only by your user. FleetCommand unlocks it itself, so saving and reading work from FleetView, from Terminal and over SSH. It is not the login keychain, so Keychain Access does not list it. If you saved secrets with an older build, run <code>fleetctl secret migrate</code> once in Terminal at the Mac to move them across; it names any it could not move. Pipe a token into <code>secret set</code> without leaving it in shell history:</p>
 <pre><code class="language-sh">pbpaste | fleetctl secret set starfleet-admin -
 </code></pre>
 </li>
@@ -1108,7 +1126,7 @@ fleetctl waste show &lt;id&gt;
 <tr><td>Leftovers</td><td>Old FleetCommand files outside the repos folder</td><td><a href="#8-move-the-fleet-home">8. Move the Fleet Home</a></td></tr>
 <tr><td>Local route (<code>--local</code>)</td><td>Direct OpenAI-compatible local model route</td><td><a href="#opencode-opencode-and-omlx-via-opencode">3. Dispatch a Worker with Each Ship Class</a></td></tr>
 <tr><td>oMLX</td><td>Local OpenAI-compatible model server on loopback</td><td><a href="#opencode-opencode-and-omlx-via-opencode">3. Dispatch a Worker with Each Ship Class</a>, <a href="#9-read-status-and-spend">9. Read Status and Spend</a></td></tr>
-<tr><td>OpenCode (<code>opencode</code>)</td><td>Ship Class using <code>opencode run --standalone --auto</code></td><td><a href="#opencode-opencode-and-omlx-via-opencode">3. Dispatch a Worker with Each Ship Class</a></td></tr>
+<tr><td>OpenCode (<code>opencode</code>)</td><td>Ship Class using <code>opencode run --auto</code> (and <code>--standalone</code> on 2.x)</td><td><a href="#opencode-opencode-and-omlx-via-opencode">3. Dispatch a Worker with Each Ship Class</a></td></tr>
 <tr><td>Orchestrator</td><td>Top orchestrator above all First Mates</td><td><a href="#4-steer-with-the-inbox">4. Steer with the Inbox</a></td></tr>
 <tr><td>Perplexity (<code>perplexity</code>)</td><td>Ship Class driving <code>perplexity.ai</code> via Claude in Chrome</td><td><a href="#perplexity-in-chrome-perplexity">3. Dispatch a Worker with Each Ship Class</a></td></tr>
 <tr><td>Provider routes</td><td>oMLX via OpenCode, Antigravity login, Perplexity in Chrome</td><td><a href="#the-owners-provider-routes">3. Dispatch a Worker with Each Ship Class</a></td></tr>

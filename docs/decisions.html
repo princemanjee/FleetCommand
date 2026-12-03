@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Decisions · FleetCommand</title>
@@ -144,7 +150,7 @@
   <main id="content" class="page ">
 <h1 id="decisions">Decisions</h1>
 
-<p>This file records the eighteen decisions (D1 to D18) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral’s own words quoted exactly as recorded, typos included, where he wrote any. Lines marked “Plan’s reading” are not his words: they come from section 6 of the build plan and say how an answer was read or what it changed.</p>
+<p>This file records the twenty-six decisions (D1 to D26) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral’s own words quoted exactly as recorded, typos included, where he wrote any. Lines marked “Plan’s reading” are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, <code class="language-plaintext highlighter-rouge">.scratch/review-fixes-d33728a/spec.md</code>; for D24, from the unsigned-macOS report, <code class="language-plaintext highlighter-rouge">.scratch/review-fixes-d33728a/13-unsigned-macos-report.md</code>; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10) and say how an answer was read or what it changed.</p>
 
 <p>Where a decision was answered more than once, the newest answer is the one recorded here.</p>
 
@@ -322,6 +328,78 @@
       <li>Each Captain reports to its Planet’s Admiral (<code class="language-plaintext highlighter-rouge">fleetctl captain send &lt;ship&gt; &lt;line&gt; --to admiral</code>), and each Admiral to its fleet’s First Mate (<code class="language-plaintext highlighter-rouge">fleetctl admiral send &lt;planet&gt; &lt;line&gt; --to first-mate</code>).</li>
     </ul>
   </li>
+</ul>
+
+<h2 id="d19-which-files-the-merge-guard-protects">D19. Which files the merge guard protects</h2>
+
+<ul>
+  <li>Choice: The recommended guarded defaults for every supported ecosystem, which a charter can add to but never switch off.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “yes to all” (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).</li>
+  <li>Plan’s reading: A branch that changes a guarded file is refused unless its Task names that file. The defaults are JavaScript and TypeScript (<code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">package.json</code> scripts, <code class="language-plaintext highlighter-rouge">eslint.config.*</code>, <code class="language-plaintext highlighter-rouge">.eslintrc*</code>, <code class="language-plaintext highlighter-rouge">vitest.config.*</code>, <code class="language-plaintext highlighter-rouge">jest.config.*</code>), Python (<code class="language-plaintext highlighter-rouge">ruff.toml</code>, <code class="language-plaintext highlighter-rouge">.ruff.toml</code>, <code class="language-plaintext highlighter-rouge">pytest.ini</code>, <code class="language-plaintext highlighter-rouge">tox.ini</code>, <code class="language-plaintext highlighter-rouge">mypy.ini</code>, <code class="language-plaintext highlighter-rouge">.flake8</code>, plus the tool sections of <code class="language-plaintext highlighter-rouge">setup.cfg</code> and <code class="language-plaintext highlighter-rouge">pyproject.toml</code>), Go (<code class="language-plaintext highlighter-rouge">.golangci.yml</code>, <code class="language-plaintext highlighter-rouge">.golangci.yaml</code>), Rust (<code class="language-plaintext highlighter-rouge">clippy.toml</code>, <code class="language-plaintext highlighter-rouge">rustfmt.toml</code>, <code class="language-plaintext highlighter-rouge">.rustfmt.toml</code>) and any ecosystem (<code class="language-plaintext highlighter-rouge">Makefile</code>, <code class="language-plaintext highlighter-rouge">justfile</code>, <code class="language-plaintext highlighter-rouge">.pre-commit-config.yaml</code>). <code class="language-plaintext highlighter-rouge">pyproject.toml</code> and <code class="language-plaintext highlighter-rouge">setup.cfg</code> are guarded by tool section only (<code class="language-plaintext highlighter-rouge">[tool.*]</code> tables; <code class="language-plaintext highlighter-rouge">[flake8]</code>, <code class="language-plaintext highlighter-rouge">[tool:pytest]</code>, <code class="language-plaintext highlighter-rouge">[mypy*]</code> sections), the way only <code class="language-plaintext highlighter-rouge">package.json</code> scripts are guarded. The charter’s <code class="language-plaintext highlighter-rouge">guarded</code> list always adds to the defaults and never replaces them.</li>
+</ul>
+
+<h2 id="d20-an-agent-started-from-fleetview-without-a-task">D20. An agent started from FleetView without a Task</h2>
+
+<ul>
+  <li>Choice: Give it a Task in a standing Ad hoc Ship and dispatch it like any other.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “yes to all” (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).</li>
+  <li>Plan’s reading: The Task goes in the Spacedock’s Ad hoc Ship (Planet “Ad hoc” &gt; Space Station “Ad hoc” &gt; Ship “Ad hoc”, created on first use, mirroring the standing Bugs Ship), titled with the message’s first line and described by the whole message, then dispatched with <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> into its own Berth. Its work follows the normal check, accept and merge flow; no agent started from FleetView runs in the main checkout.</li>
+</ul>
+
+<h2 id="d21-when-fleetctl-doctor-fails">D21. When <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> fails</h2>
+
+<ul>
+  <li>Choice: Exit 1 only when FleetCommand cannot run.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “yes to all” (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).</li>
+  <li>Plan’s reading: <code class="language-plaintext highlighter-rouge">doctor</code> exits 1 for a missing herdr-core, a missing herdr-app, or no Ship Class program at all. One missing optional Ship Class program is reported as information only and does not fail the exit code.</li>
+</ul>
+
+<h2 id="d22-what-the-first-release-ships">D22. What the first release ships</h2>
+
+<ul>
+  <li>Choice: v0.1.0 with macOS and Windows binaries only, marked pre-release.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “yes to all” (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).</li>
+  <li>Plan’s reading: <code class="language-plaintext highlighter-rouge">package.json</code> already says 0.1.0. macOS signing, a spending decision, stays open until the owner has read the unsigned-binary report.</li>
+</ul>
+
+<h2 id="d23-where-the-stand-in-harness-lives">D23. Where the stand-in harness lives</h2>
+
+<ul>
+  <li>Choice: It moves out of the product with the dev gates.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “yes to all” (his answer to every recommendation in the two grilling rounds on the d33728a review fixes).</li>
+  <li>Plan’s reading: The dev gates, the zero-token check and the stand-in harness leave the product source for a dev folder with its own entry. From a source checkout <code class="language-plaintext highlighter-rouge">fleetctl dev ...</code> works as before; a compiled binary contains no gate code and says that dev commands need a source checkout.</li>
+</ul>
+
+<h2 id="d24-how-the-macos-release-download-is-signed">D24. How the macOS release download is signed</h2>
+
+<ul>
+  <li>Choice: Ad hoc signature (free), with Gatekeeper instructions in the docs.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “Ad hoc signature (free), plus Gatekeeper instructions in the docs” (his answer to decision 5 of the d33728a review fixes).</li>
+  <li>Plan’s reading: No Apple Developer ID and no notarization. The release keeps the ad hoc signature <code class="language-plaintext highlighter-rouge">bun build --compile</code> gives it. The README and the Installation Guide say how to run a browser-downloaded <code class="language-plaintext highlighter-rouge">fleetctl</code> (Open Anyway, or <code class="language-plaintext highlighter-rouge">xattr -d com.apple.quarantine</code>); the download scripts fetch with <code class="language-plaintext highlighter-rouge">gh release download</code>, which sets no quarantine mark. <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> on a release install no longer tells the user to run <code class="language-plaintext highlighter-rouge">bun run upgrade</code>, which needs a source checkout.</li>
+</ul>
+
+<h2 id="d25-an-operating-system-boundary-around-the-berth">D25. An operating-system boundary around the Berth</h2>
+
+<ul>
+  <li>Choice: A setting the owner chooses, on the PC and the Mac, off by default.</li>
+  <li>Answered: 2026-12-01.</li>
+  <li>The Fleet Admiral’s words: “Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default.”</li>
+  <li>Plan’s reading: This answers decision 3 of <code class="language-plaintext highlighter-rouge">docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md</code>. The setting is <code class="language-plaintext highlighter-rouge">berth_sandbox</code> in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code>, set with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on|off</code> or in FleetView’s Settings; unset is off, and off leaves every Commander’s launch as it was. On, a Commander can write only inside its Berth, the repository’s git folder, the ledger and inbox, the temp folders and its harness’s own folders. macOS enforces it with <code class="language-plaintext highlighter-rouge">sandbox-exec</code>. Windows has no boundary yet: the setting cannot be turned on there, and how Windows enforces it is a separate question back to the Fleet Admiral.</li>
+</ul>
+
+<h2 id="d26-how-windows-enforces-the-berth-sandbox">D26. How Windows enforces the Berth sandbox</h2>
+
+<ul>
+  <li>Choice: A separate Windows account for Commanders.</li>
+  <li>Answered: 2026-12-01 (question P9.SS2.SH3.T10.D1).</li>
+  <li>The Fleet Admiral’s words: “A separate Windows account for Commanders”.</li>
+  <li>Plan’s reading: This completes D25 on the PC. With the setting on, the PC starts every Commander as one low-rights local account, <code class="language-plaintext highlighter-rouge">FleetCommander</code>, which may write only to the Berths (<code class="language-plaintext highlighter-rouge">.fleet\spacedock</code>), each repository’s <code class="language-plaintext highlighter-rouge">.git</code> folder and the ledger (<code class="language-plaintext highlighter-rouge">.fleet\ledger</code>). An administrator sets the account up once with <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code>; without <code class="language-plaintext highlighter-rouge">--apply</code> the command only prints what it would run. Until it is set up, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused on Windows and a dispatch with the setting on is refused. The setting stays off by default. Each harness has to be signed in again under that account. Source: <code class="language-plaintext highlighter-rouge">src/berth-sandbox-windows.ts</code>; the record is decision 3 of <code class="language-plaintext highlighter-rouge">docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md</code>.</li>
 </ul>
 
   </main>

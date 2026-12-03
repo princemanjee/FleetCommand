@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand User Manual</title>
@@ -235,7 +241,8 @@ Open it with the blue cross, or Ctrl+Shift+D.</p>
 <p><img src="../../user/img/mac-dashboard.png" alt="Dashboard on the Mac" /></p>
 <p>From top to bottom:</p>
 <ol>
-<li><strong>Spend tiles.</strong> Spent today, this week, this month, and since the first record. A &quot;~&quot; means the figure is an estimate from session logs. Click to open <a href="#21-spend">Spend</a>.</li>
+<li><strong>Spend tiles.</strong> Spent today, this week, this month, and since the first record. A &quot;~&quot; means the figure is an estimate from session logs. Click to open <a href="#21-spend">Spend</a>.
+They count every machine that can be reached, whatever <strong>Fleet</strong> is picked on another page, so the PC and the Mac show the same money.</li>
 <li><strong>Duplicate clones.</strong> Shown only when a spacedock has a stray clone on disk. It names the registered folder and each stray one. Nothing is removed for you; removing a clone needs your word each time.</li>
 <li><strong>Stat tiles,</strong> each with a small chart:
 <ul>
@@ -265,7 +272,7 @@ Each entry in the log carries an &quot;Est. cost&quot; line, and the tile sums t
 <li>Click a failure to open its detail: date, project, title, Est. cost and basis, what happened, the cause and the cost.</li>
 <li>The palette has <strong>Failures and dollars wasted</strong>.</li>
 <li>The tile reads the log again as soon as the file changes. Otherwise it reads it every 5 minutes.</li>
-<li>The fleet setting <code>failure_log</code> names the file. Unset on Windows, it is <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>. On a Mac with no setting the tile says there is no failure log on this machine.</li>
+<li>The fleet setting <code>failure_log</code> names the file. Unset on Windows, it is <code>W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md</code>. A machine with no failure log of its own shows the log of the machine that has one, and the tile says &quot;log on&quot; and that machine's name. It reads that log again every minute. Only when no machine has a log does the tile say there is no failure log on this machine.</li>
 </ul>
 <p>Keys on the Dashboard list: J and K (or the arrows) move, Enter opens, → shows actions, A approves, Esc clears.</p>
 <section class="platform" data-platform="pc">
@@ -330,6 +337,8 @@ It lists every running agent and then every spacedock's tasks, each with its sta
 <li>Click an agent to open its terminal.</li>
 <li>The page reads <code>fleetctl</code> again every few seconds while it is on screen.</li>
 <li>If <code>fleetctl</code> cannot be read, the page says why instead of showing a list.</li>
+<li>A spacedock with no plan yet says <strong>No plan yet</strong>, not a failure. Click <strong>Start a plan</strong> under it to run <code>fleetctl plan init</code> there.</li>
+<li>In demo mode the page shows only the demo project's agents and tasks, and reads nothing from <code>fleetctl</code>.</li>
 </ul>
 <h3 id="a-spacedocks-tasks-tab"><a href="#a-spacedocks-tasks-tab">A spacedock's Tasks tab</a></h3>
 <p><img src="../../user/img/mac-spacedock-tasks.png" alt="A spacedock's Tasks tab on the Mac" /></p>
@@ -499,6 +508,9 @@ Open it with the key icon, or Ctrl+Shift+A.</p>
 <li><strong>Add a secret</strong> (or the <strong>+</strong> in the header) starts the secret wizard.</li>
 <li>Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.</li>
 <li>The page shows names, never values. Values live in the operating system's secret store, never in a file.</li>
+<li>A new secret is saved on the fleets you tick under <strong>Save on fleets</strong> (every fleet is ticked at first). Each fleet keeps its own copy in its own machine's secret store.</li>
+<li>After Save the form says which fleets saved the secret and which refused it, and why. When a fleet refused, the form stays open: press Save again to try only the fleets that refused.</li>
+<li>When the Mac refuses with <code>User interaction is not allowed. (code: -25308)</code>, the Mac keychain is locked and macOS will not ask for its password from the session fleetctl runs in. At the Mac, unlock the login keychain (Keychain Access, or <code>security unlock-keychain</code> in Terminal), then press Save again.</li>
 </ul>
 <p>From a terminal, <code>fleetctl secret</code> does the same work.</p>
 <section class="platform" data-platform="pc">
@@ -628,7 +640,7 @@ Open it from the Dashboard's spend tiles, or the palette entry <strong>Spend and
 <p><img src="../../user/img/mac-spend.png" alt="Spend on the Mac" /></p>
 <ul>
 <li><strong>Fleet</strong> picks This fleet, another machine's fleet, or All fleets.</li>
-<li>The tiles show spend today, this week, this month and since the first record.</li>
+<li>The tiles show spend today, this week, this month and since the first record. On this page they follow the <strong>Fleet</strong> picked here. The Dashboard and the status line always show every machine.</li>
 <li>When spend cannot be read, a banner says why: the service is down, the read is not authorised, or something else. It says what to run to fix it.</li>
 <li><strong>Spend today</strong> explains the estimate: it is at list price, not what was paid.</li>
 <li><strong>Claude Code and Codex</strong> shows each tool's tokens today, and marks the part that did not pass through StarFleet Command.</li>

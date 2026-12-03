@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand FAQ · FleetCommand</title>
@@ -309,7 +315,7 @@
 
 <h3 id="is-anything-built-or-tested-on-github">Is anything built or tested on GitHub?</h3>
 
-<p>No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with <code class="language-plaintext highlighter-rouge">bun run pages:publish</code>, which uploads the built files. <code class="language-plaintext highlighter-rouge">bun run check</code> checks one machine; <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> checks both of yours (see <a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a>).</p>
+<p>No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with <code class="language-plaintext highlighter-rouge">bun run pages:publish</code>, which uploads the built files. FleetCommand never runs it on its own: when merged work changes the manuals, it keeps one open decision, “The manuals changed: publish the docs update?”, and publishes once when you choose to. <code class="language-plaintext highlighter-rouge">bun run check</code> checks one machine; <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> checks both of yours (see <a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a>).</p>
 
 <h3 id="what-is-the-dollars-wasted-tile">What is the Dollars wasted tile?</h3>
 
@@ -485,7 +491,7 @@ bun run upgrade
   </tbody>
 </table>
 
-<p>The watcher also raises a system alert for blocked work. <code class="language-plaintext highlighter-rouge">FLEETCTL_NO_ALERTS=1</code> turns that off.</p>
+<p>The watcher also raises a system alert for blocked work (on Linux through <code class="language-plaintext highlighter-rouge">notify-send</code>; without it the watcher logs a skip line instead). <code class="language-plaintext highlighter-rouge">FLEETCTL_NO_ALERTS=1</code> turns that off.</p>
 
 <h3 id="why-do-some-messages-have-no-approve-button">Why do some messages have no Approve button?</h3>
 
@@ -552,7 +558,7 @@ bun run upgrade
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>bun run verify:sectors
 </code></pre></div></div>
 
-<p>It runs <code class="language-plaintext highlighter-rouge">bun install &amp;&amp; bun run check</code> here and on the paired machine, then prints one <code class="language-plaintext highlighter-rouge">windows: pass|fail</code> line and one <code class="language-plaintext highlighter-rouge">macos: pass|fail</code> line. Name the other machine with <code class="language-plaintext highlighter-rouge">--machine</code> and <code class="language-plaintext highlighter-rouge">--remote-path</code>, or copy <code class="language-plaintext highlighter-rouge">verify-sectors.example.json</code> to <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>.</p>
+<p>It runs <code class="language-plaintext highlighter-rouge">bun install &amp;&amp; bun run check</code> here and on the paired machine, then prints one <code class="language-plaintext highlighter-rouge">windows: pass|fail</code> line and one <code class="language-plaintext highlighter-rouge">macos: pass|fail</code> line. A fleet with a Linux Sector lists its Sectors in the fleet setting <code class="language-plaintext highlighter-rouge">paired_sectors</code> and gets one line for each (see <code class="language-plaintext highlighter-rouge">docs/adr/0003-sectors-past-two-machines.md</code>). Name the other machine with <code class="language-plaintext highlighter-rouge">--machine</code> and <code class="language-plaintext highlighter-rouge">--remote-path</code>, or copy <code class="language-plaintext highlighter-rouge">verify-sectors.example.json</code> to <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>.</p>
 
 <h3 id="how-do-i-wait-until-something-changes-on-either-machine">How do I wait until something changes on either machine?</h3>
 
@@ -566,7 +572,7 @@ bun run upgrade
 
 <h3 id="where-are-secrets-stored">Where are secrets stored?</h3>
 
-<p>In the system’s own secret store: Windows Credential Manager on a PC, the Keychain on a Mac. The fleet home keeps only each secret’s name and who it is shared with, never the value.</p>
+<p>In the system’s own secret store: Windows Credential Manager on a PC; on a Mac, FleetCommand’s own keychain file (<code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code>), which only your user can read and which FleetCommand unlocks itself, so secrets work from FleetView and over SSH too. The fleet home keeps only each secret’s name and who it is shared with, never the value.</p>
 
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl secret <span class="nb">set </span>github-token -
 fleetctl secret list
@@ -602,7 +608,7 @@ fleetctl <span class="nt">--version</span>
 
 <h3 id="how-do-i-let-the-pc-reach-my-mac">How do I let the PC reach my Mac?</h3>
 
-<p>Turn on <strong>System Settings &gt; General &gt; Sharing &gt; Remote Login</strong>. The setup script <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code> tries to do this for you, and prints the <code class="language-plaintext highlighter-rouge">hc machine add</code> line to run on the other machine.</p>
+<p>Turn on <strong>System Settings &gt; General &gt; Sharing &gt; Remote Login</strong>. The setup script <code class="language-plaintext highlighter-rouge">scripts/new-machine.sh</code> tries to do this for you, and prints the <code class="language-plaintext highlighter-rouge">hc machine add</code> line to run on the other machine. From a machine already in the fleet, <code class="language-plaintext highlighter-rouge">fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> installs and joins the new Mac in one step once Remote Login is on.</p>
 
 <h3 id="why-does-the-dock-still-show-the-old-herdr-icon">Why does the Dock still show the old Herdr icon?</h3>
 
@@ -640,7 +646,7 @@ fleetctl <span class="nt">--version</span>
 
 <h3 id="how-do-i-let-the-mac-reach-my-pc">How do I let the Mac reach my PC?</h3>
 
-<p>Run <code class="language-plaintext highlighter-rouge">scripts/new-machine.ps1</code> as administrator. It installs and starts the OpenSSH server (<code class="language-plaintext highlighter-rouge">sshd</code>) and prints the <code class="language-plaintext highlighter-rouge">hc machine add</code> line to run on the Mac. If you sign in to the PC as an administrator, Windows reads SSH keys from <code class="language-plaintext highlighter-rouge">C:\ProgramData\ssh\administrators_authorized_keys</code>, not from your own folder. Put the Mac’s public key there.</p>
+<p>Run <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> (or <code class="language-plaintext highlighter-rouge">scripts/new-machine.ps1</code>, which forwards to it) as administrator. It installs and starts the OpenSSH server (<code class="language-plaintext highlighter-rouge">sshd</code>). If you sign in to the PC as an administrator, Windows reads SSH keys from <code class="language-plaintext highlighter-rouge">C:\ProgramData\ssh\administrators_authorized_keys</code>, not from your own folder. Put the Mac’s public key there.</p>
 
 <h3 id="ssh-to-the-mac-fails-with-exit-code-255-what-now">ssh to the Mac fails with exit code 255. What now?</h3>
 
@@ -653,7 +659,9 @@ fleetctl <span class="nt">--version</span>
 
 <h3 id="why-does-the-install-say-ghidra-or-jadx-is-not-installed">Why does the install say Ghidra or JADX is not installed?</h3>
 
-<p>winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (<code class="language-plaintext highlighter-rouge">fleetctl doctor</code> lists them). The rest of the install completes either way.</p>
+<p>winget has no Ghidra package, and the JADX winget install failed on the PC. Install them by hand if you need REA (<code class="language-plaintext highlighter-rouge">fleetctl doctor --rea</code> lists them). The rest of the install completes either way.</p>
+
+<p>On Linux, <code class="language-plaintext highlighter-rouge">fleetctl install ui</code> runs no package manager for these tools. It prints <code class="language-plaintext highlighter-rouge">REA program &lt;name&gt;: skipped on Linux</code> with where to get each one. Install them with your distribution’s packages (Frida with <code class="language-plaintext highlighter-rouge">pipx install frida-tools</code>) if you need REA.</p>
 
 <h3 id="why-does-codex-on-windows-run-without-its-sandbox">Why does Codex on Windows run without its sandbox?</h3>
 

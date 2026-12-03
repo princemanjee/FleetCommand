@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>FleetCommand Standing Operating Instructions · FleetCommand</title>
@@ -146,7 +152,7 @@
 
 <p>Standing operating instructions for the <strong>owner (Fleet Admiral)</strong> and the <strong>First Mate</strong> (fleet supervisor). These rules govern daily work, the chain of command, decision boundaries, and safety across every machine in the fleet.</p>
 
-<p>Every rule here matches <code class="language-plaintext highlighter-rouge">docs/supervisor-contract.md</code>, <code class="language-plaintext highlighter-rouge">AGENTS.md</code>, <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> (decisions D1 to D18), and live <code class="language-plaintext highlighter-rouge">fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code class="language-plaintext highlighter-rouge">GLOSSARY.md</code>).</p>
+<p>Every rule here matches <code class="language-plaintext highlighter-rouge">docs/supervisor-contract.md</code>, <code class="language-plaintext highlighter-rouge">AGENTS.md</code>, <code class="language-plaintext highlighter-rouge">docs/decisions.md</code> (decisions D1 to D23), and live <code class="language-plaintext highlighter-rouge">fleetctl</code> commands. Plain words and FleetCommand screen names are paired throughout (see <code class="language-plaintext highlighter-rouge">GLOSSARY.md</code>).</p>
 
 <h2 id="table-of-contents">Table of Contents</h2>
 
@@ -750,7 +756,7 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
   <li><strong>Never touch another agent’s Berth.</strong> Every Commander is isolated to its own copy.</li>
   <li><strong>Run the repo check before reporting done.</strong> For FleetCommand, run <code class="language-plaintext highlighter-rouge">bun run check</code> (lint, format check, typecheck, tests, and <code class="language-plaintext highlighter-rouge">fleetctl --version</code>) and run the Task’s try-it steps before running <code class="language-plaintext highlighter-rouge">fleetctl report done</code>.</li>
   <li><strong>Discoveries stay out of scope.</strong> An idea for extra cleanup or follow-up work goes into a report or a new Task, never into the current Task’s branch.</li>
-  <li><strong>Never change the checking rules.</strong> Do not add, delete or change <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> or the <code class="language-plaintext highlighter-rouge">scripts</code> of a <code class="language-plaintext highlighter-rouge">package.json</code> unless the Task names that file. The merge guard refuses such a branch.</li>
+  <li><strong>Never change the checking rules.</strong> Do not add, delete or change a guarded file (<code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">Makefile</code>, <code class="language-plaintext highlighter-rouge">justfile</code>, <code class="language-plaintext highlighter-rouge">.pre-commit-config.yaml</code>, and each present ecosystem’s lint and test configs, such as <code class="language-plaintext highlighter-rouge">eslint.config.*</code>, <code class="language-plaintext highlighter-rouge">ruff.toml</code>, <code class="language-plaintext highlighter-rouge">.golangci.yml</code> or <code class="language-plaintext highlighter-rouge">clippy.toml</code>) or the <code class="language-plaintext highlighter-rouge">scripts</code> of a <code class="language-plaintext highlighter-rouge">package.json</code> or the tool sections of a <code class="language-plaintext highlighter-rouge">pyproject.toml</code> or <code class="language-plaintext highlighter-rouge">setup.cfg</code> unless the Task names that file. The merge guard refuses such a branch.</li>
 </ul>
 
 <h3 id="secrets-and-public-history-cleanliness">Secrets and Public-History Cleanliness</h3>
@@ -798,7 +804,7 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
 <p><code class="language-plaintext highlighter-rouge">fleetctl ship merge</code> and <code class="language-plaintext highlighter-rouge">fleetctl berth merge</code> refuse, moving nothing, when:</p>
 
 <ol>
-  <li>the branch changes a checking-rules file (<code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">package.json</code> scripts) its Task does not name; or</li>
+  <li>the branch changes a checking-rules file (<code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code>, <code class="language-plaintext highlighter-rouge">package.json</code> scripts, the tool sections of <code class="language-plaintext highlighter-rouge">pyproject.toml</code> or <code class="language-plaintext highlighter-rouge">setup.cfg</code>, <code class="language-plaintext highlighter-rouge">Makefile</code>, <code class="language-plaintext highlighter-rouge">justfile</code>, <code class="language-plaintext highlighter-rouge">.pre-commit-config.yaml</code>, or a present ecosystem’s lint or test config) its Task does not name; or</li>
   <li>the repository’s check (<code class="language-plaintext highlighter-rouge">[verify] check</code>, else the <code class="language-plaintext highlighter-rouge">check</code> script) fails on the merged tree, run in <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>.</li>
 </ol>
 
@@ -807,7 +813,7 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
 <h3 id="on-a-mac-3">On a Mac</h3>
 
 <ul>
-  <li><strong>Secret store:</strong> macOS Keychain (service <code class="language-plaintext highlighter-rouge">fleetctl</code>). Never store raw tokens in <code class="language-plaintext highlighter-rouge">~/.zshrc</code> or repo files.</li>
+  <li><strong>Secret store:</strong> FleetCommand’s own keychain file, <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code> (service <code class="language-plaintext highlighter-rouge">fleetctl</code>), which works from FleetView and over SSH. Never store raw tokens in <code class="language-plaintext highlighter-rouge">~/.zshrc</code> or repo files.</li>
   <li><strong>Repos folder:</strong> <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/</code> (fleet home at <code class="language-plaintext highlighter-rouge">~/Documents/GitHub/FleetCommand/.fleet/home</code>).</li>
   <li><strong>Pre-commit check:</strong> Run <code class="language-plaintext highlighter-rouge">bun run check:secrets</code> and <code class="language-plaintext highlighter-rouge">bun run check</code> in <code class="language-plaintext highlighter-rouge">zsh</code>.</li>
 </ul>

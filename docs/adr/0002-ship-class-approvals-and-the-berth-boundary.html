@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How each Ship Class answers approvals, and the Berth is not an operating-system boundary · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/adr/0002-ship-class-approvals-and-the-berth-boundary.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">How each Ship Class answers approvals, and the Berth is not an operating-system boundary</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="how-each-ship-class-answers-approvals-and-the-berth-is-not-an-operating-system-boundary">How each Ship Class answers approvals, and the Berth is not an operating-system boundary</h1>
+
+<p>Status: accepted. Decision 3 (an operating-system boundary around the Berth) was answered on 2026-12-01 and is D25 in <code class="language-plaintext highlighter-rouge">docs/decisions.md</code>: the boundary is a fleet setting, the Berth sandbox, off by default; on Windows it is a separate account for Commanders (D26). What follows describes Commanders with the setting off, which is how they start unless the owner turns it on.</p>
+
+<p>A Commander works with nobody at the keyboard. When its harness stops to ask a person whether a command may run, the Task stalls until someone answers. Over time each Ship Class was given launch arguments that keep it from stopping, and some of those arguments also turn off the harness’s own sandbox. This record writes down, for each Ship Class, how approvals are answered and what, if anything, stops a write outside the Berth.</p>
+
+<h2 id="the-berth-is-a-convention-not-an-operating-system-boundary">The Berth is a convention, not an operating-system boundary</h2>
+
+<p>A Berth is a git worktree under <code class="language-plaintext highlighter-rouge">.fleet/spacedock/</code> on its own <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch. <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> starts the harness with the Berth as its working folder and the brief tells the Commander to work there. That is all. The Commander’s processes run as the owner’s own user account, with the owner’s full file access, network and credentials. Nothing in FleetCommand, and nothing at the operating-system level, keeps a Commander from writing to the primary checkout, another Berth, the fleet home or any other folder the owner can write to. Where a harness’s own sandbox is on, it is the only thing that narrows this, and FleetCommand neither turns it on nor checks it. With the Berth sandbox on (<code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code>, or Settings in FleetView), see “Decision 3” below.</p>
+
+<p>What FleetCommand does check comes afterwards: a Commander’s work reaches the main branch only through the First Mate’s check, <code class="language-plaintext highlighter-rouge">fleetctl task accept</code> and <code class="language-plaintext highlighter-rouge">fleetctl ship merge</code>. A write outside the Berth never goes through that path, so nothing catches it.</p>
+
+<h2 id="what-fleetcommand-answers-itself">What FleetCommand answers itself</h2>
+
+<p><code class="language-plaintext highlighter-rouge">launchAgent</code> in <code class="language-plaintext highlighter-rouge">src/adapters.ts</code> answers only the questions a harness asks while it starts (each class’s <code class="language-plaintext highlighter-rouge">trustPrompts</code>: folder trust, outside <code class="language-plaintext highlighter-rouge">CLAUDE.md</code> imports, MCP servers in the project, Codex hooks), and only until the harness is ready. After that, nothing in FleetCommand answers a prompt. A harness that stops on a command approval shows as <code class="language-plaintext highlighter-rouge">blocked</code> (kind <code class="language-plaintext highlighter-rouge">permission</code>) in <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> and on the event stream, and stays there until a person answers it in its terminal or the First Mate steers it.</p>
+
+<h2 id="each-ship-class">Each Ship Class</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Ship Class</th>
+      <th>Launch arguments that bear on approvals</th>
+      <th>How approvals are answered unattended</th>
+      <th>What stops a write outside the Berth</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">claude-code</code></td>
+      <td>none</td>
+      <td>Not by FleetCommand. Claude Code starts in the permission mode its own settings give it (<code class="language-plaintext highlighter-rouge">permissions.defaultMode</code> and allow rules in the owner’s <code class="language-plaintext highlighter-rouge">~/.claude/settings.json</code>, and in the project’s <code class="language-plaintext highlighter-rouge">.claude/settings.json</code>, which the Berth carries because it is a checkout of the repo). In the default mode it asks before a file edit or a Bash command that no rule allows, and the Commander sits <code class="language-plaintext highlighter-rouge">blocked</code> until answered.</td>
+      <td>Nothing at the operating-system level. In the default mode the approval prompt is the only check, and only for tools that prompt. Claude Code’s sandboxed Bash is opt-in in its settings and FleetCommand does not turn it on.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">codex</code></td>
+      <td>none on the StarFleet Command route; <code class="language-plaintext highlighter-rouge">-c windows.sandbox="unelevated"</code> on Windows (<code class="language-plaintext highlighter-rouge">codexRouting</code>)</td>
+      <td>Codex’s own defaults: in a trusted folder it runs with the <code class="language-plaintext highlighter-rouge">workspace-write</code> sandbox and the <code class="language-plaintext highlighter-rouge">on-request</code> approval policy, so it asks a person before a command that needs more than the sandbox allows (a write outside the folder, the network). The <code class="language-plaintext highlighter-rouge">--dangerously-bypass-approvals-and-sandbox</code> flag in <code class="language-plaintext highlighter-rouge">LOCAL_ROUTES.codex</code> (<code class="language-plaintext highlighter-rouge">src/local-route.ts</code>, Windows only) is never reached by dispatch: a local route runs only through OpenCode, and <code class="language-plaintext highlighter-rouge">providerRouteProblem</code> refuses <code class="language-plaintext highlighter-rouge">--class codex --local</code> in <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent launch</code>.</td>
+      <td>Codex’s own sandbox: writes are limited to the working folder and the temp folders, and <code class="language-plaintext highlighter-rouge">.git</code>, the worktree’s <code class="language-plaintext highlighter-rouge">gitdir:</code> target and <code class="language-plaintext highlighter-rouge">.codex</code> are kept read-only (macOS Seatbelt; the unelevated sandbox on Windows). This is the only Ship Class with a sandbox on by default. Because the Berth’s <code class="language-plaintext highlighter-rouge">gitdir:</code> target is in the primary repository’s <code class="language-plaintext highlighter-rouge">.git</code>, a <code class="language-plaintext highlighter-rouge">git commit</code> in the Berth needs an approval, so an unattended Codex Commander can stop there.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">antigravity</code></td>
+      <td><code class="language-plaintext highlighter-rouge">--dangerously-skip-permissions</code></td>
+      <td>Every approval is skipped. The flag was added because agy’s auto mode asked a person before <code class="language-plaintext highlighter-rouge">fleetctl report done</code> and the Commander sat blocked (plan task P8.SS1.SH1.T50).</td>
+      <td>Nothing. FleetCommand turns on no sandbox for agy, and the record has no evidence that agy has one of its own.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">opencode</code></td>
+      <td><code class="language-plaintext highlighter-rouge">run --standalone --auto</code></td>
+      <td><code class="language-plaintext highlighter-rouge">--auto</code> approves the tools an unattended Commander runs (<code class="language-plaintext highlighter-rouge">fleetctl report</code>, git, bun); <code class="language-plaintext highlighter-rouge">run</code> works the brief and ends.</td>
+      <td>Nothing. OpenCode is started with no sandbox, and FleetCommand passes no permission settings in <code class="language-plaintext highlighter-rouge">OPENCODE_CONFIG_CONTENT</code>.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">gemini</code></td>
+      <td><code class="language-plaintext highlighter-rouge">--approval-mode yolo --skip-trust</code></td>
+      <td><code class="language-plaintext highlighter-rouge">yolo</code> approves every tool call. The owner set Gemini aside on 2026-11-28 and its sign-in is refused, so every launch is blocked today.</td>
+      <td>Nothing. Gemini CLI’s own sandbox (<code class="language-plaintext highlighter-rouge">--sandbox</code>) is not passed.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">perplexity</code></td>
+      <td><code class="language-plaintext highlighter-rouge">--chrome</code> (the program is <code class="language-plaintext highlighter-rouge">claude</code>)</td>
+      <td>As for <code class="language-plaintext highlighter-rouge">claude-code</code>: the settings decide, and FleetCommand answers nothing. The worker drives the owner’s own Chrome, already signed in, through Claude in Chrome.</td>
+      <td>As for <code class="language-plaintext highlighter-rouge">claude-code</code>. In addition, by design it acts outside the Berth in the owner’s browser session.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Sources: <code class="language-plaintext highlighter-rouge">SHIP_CLASSES</code>, <code class="language-plaintext highlighter-rouge">CLAUDE_START_PROMPTS</code>, <code class="language-plaintext highlighter-rouge">codexRouting</code> and <code class="language-plaintext highlighter-rouge">launchAgent</code> in <code class="language-plaintext highlighter-rouge">src/adapters.ts</code>; <code class="language-plaintext highlighter-rouge">LOCAL_ROUTES</code> and <code class="language-plaintext highlighter-rouge">prepareLocalRoute</code> in <code class="language-plaintext highlighter-rouge">src/local-route.ts</code>; the provider-route check in <code class="language-plaintext highlighter-rouge">src/dispatch.ts</code> and <code class="language-plaintext highlighter-rouge">src/dispatch-cli.ts</code>; the class notes in <code class="language-plaintext highlighter-rouge">docs/development.md</code>; Claude Code’s permission-mode, settings and sandboxing documentation (code.claude.com/docs); Codex’s sandbox documentation and <code class="language-plaintext highlighter-rouge">workspace_write</code> policy (github.com/openai/codex, <code class="language-plaintext highlighter-rouge">codex-rs/core/README.md</code> and <code class="language-plaintext highlighter-rouge">codex-rs/protocol/src/permissions.rs</code>). No agent program was started to write this record; the harness behaviour comes from their own documentation and has not been tried here.</p>
+
+<h2 id="decision-3-an-operating-system-boundary-around-the-berth">Decision 3: an operating-system boundary around the Berth</h2>
+
+<p>Answered on 2026-12-01 (D25). The Fleet Admiral’s words: “Turn this Sandboxing into a setting the user can choose, on PC and Mac editions.  I want it off for me by default.”</p>
+
+<p>The options that were put to him were: keep the convention; a sandbox wrapper on macOS first; both systems. His answer is a setting rather than one of them:</p>
+
+<ul>
+  <li>The setting is <code class="language-plaintext highlighter-rouge">berth_sandbox</code> in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code>, set with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on|off</code> or the Berth sandbox card in FleetView’s Settings. Unset means off. Off, a Commander starts exactly as before.</li>
+  <li>On, on macOS, <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> (and the watcher’s restart of a Commander) starts the harness under <code class="language-plaintext highlighter-rouge">sandbox-exec</code> with a profile that allows everything except writing files, and allows writing only inside the Berth, the repository’s git folder (the Berth’s <code class="language-plaintext highlighter-rouge">gitdir:</code> target), <code class="language-plaintext highlighter-rouge">.fleet/ledger</code> (the ledger and the inbox), the temp folders, the shared caches (<code class="language-plaintext highlighter-rouge">~/Library/Caches</code>, <code class="language-plaintext highlighter-rouge">~/.cache</code>, <code class="language-plaintext highlighter-rouge">~/.local/state</code>, bun’s and npm’s) and the Ship Class’s own folders (<code class="language-plaintext highlighter-rouge">~/.claude</code> and <code class="language-plaintext highlighter-rouge">~/.claude.json</code>, <code class="language-plaintext highlighter-rouge">~/.codex</code>, <code class="language-plaintext highlighter-rouge">~/.gemini</code>, OpenCode’s). The rest of the repository, the other Berths and the fleet home are outside it. The terminal carries the label <code class="language-plaintext highlighter-rouge">fleet.sandbox=on</code>. Source: <code class="language-plaintext highlighter-rouge">src/berth-sandbox.ts</code>.</li>
+  <li>Codex starts its own Seatbelt sandbox for each command, and macOS does not start a sandbox inside another, so inside the Berth sandbox Codex is started with <code class="language-plaintext highlighter-rouge">--sandbox danger-full-access</code> and the Berth’s boundary takes the place of its own. With the setting off its launch arguments are unchanged.</li>
+  <li>On Windows the boundary is a separate account (D26, answered 2026-12-01; the Fleet Admiral’s words: “A separate Windows account for Commanders”). With the setting on, every Commander starts as one low-rights local account, <code class="language-plaintext highlighter-rouge">FleetCommander</code>, a member of Users only. The boundary is that account’s file rights, not a per-launch profile: on each registered Spacedock’s repository it may read everything and write nowhere (an inherited deny of write, delete and delete-child), except the Berths (<code class="language-plaintext highlighter-rouge">.fleet\spacedock</code>), the repository’s <code class="language-plaintext highlighter-rouge">.git</code> folder and the ledger (<code class="language-plaintext highlighter-rouge">.fleet\ledger</code>), which it may modify. It may also read and run the program folders under the owner’s home that hold fleetctl, bun, git and the harnesses; it cannot read the rest of the owner’s profile, so its temp folder, caches and harness state are its own. Because all Commanders share the account, one Commander can write to another Berth; the boundary keeps them out of the primary checkouts, the fleet home and the owner’s files.</li>
+  <li>An administrator sets this up once: <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup</code> prints the Windows PowerShell script and changes nothing; <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> from an administrator prompt runs it. It creates the account with a random password nobody keeps, turns on Windows’ OpenSSH server, makes a key the owner alone can read (<code class="language-plaintext highlighter-rouge">~\.ssh\fleet-commander_ed25519</code>) that the server accepts for the account only from 127.0.0.1 and ::1 and never with a password (a <code class="language-plaintext highlighter-rouge">Match User FleetCommander</code> block in <code class="language-plaintext highlighter-rouge">sshd_config</code>), and sets the rights above. It can be run again after a Spacedock is added (<code class="language-plaintext highlighter-rouge">--repo &lt;path&gt;</code> names repositories; the default is every registered Spacedock). FleetCommand’s tests never run it: they go through <code class="language-plaintext highlighter-rouge">fleetctl</code> with stand-ins for the administrator check and the script run.</li>
+  <li>How a Commander starts as the account and keeps its terminal: dispatch (and the watcher’s restart) runs <code class="language-plaintext highlighter-rouge">ssh -tt FleetCommander@localhost</code> with that key, so the harness runs as the account inside the same terminal. The program, its folder and its arguments (the brief) go in a launch file in the repository’s git folder (<code class="language-plaintext highlighter-rouge">.git\fleet-sandbox\</code>), which removes itself when read; the environment, which can hold a route’s key, goes only on the command line, encoded, never in a file. Git is told to trust the owner’s folders for that command only (<code class="language-plaintext highlighter-rouge">safe.directory</code>). Until the account and key exist, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused and a dispatch with the setting on is refused before anything starts.</li>
+  <li>Each harness keeps its sign-in in the user profile, so each one (Claude Code, Codex, Antigravity, OpenCode, Gemini) has to be signed in again as <code class="language-plaintext highlighter-rouge">FleetCommander</code> before a sandboxed Commander of that class can work, and so does git’s own sign-in for <code class="language-plaintext highlighter-rouge">fleetctl report</code>’s push. None of this has been tried on a real account: the Task forbade creating it on the PC.</li>
+</ul>
+
+<h2 id="consequences">Consequences</h2>
+
+<ul>
+  <li>With the setting off (the default) nothing changes: no wrapper, and every class’s launch arguments are as in the table.</li>
+  <li>A Ship Class’s launch arguments that skip approvals or turn off a sandbox are changed only with this record updated in the same change.</li>
+  <li>Anything a sandboxed Commander needs to write outside its Berth has to be added to the boundary in <code class="language-plaintext highlighter-rouge">src/berth-sandbox.ts</code> (macOS) or to the setup script in <code class="language-plaintext highlighter-rouge">src/berth-sandbox-windows.ts</code> (Windows, which then has to be run again as administrator), with this record updated in the same change.</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.1.0</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>
