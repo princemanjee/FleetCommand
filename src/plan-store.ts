@@ -971,6 +971,11 @@ export interface ListFilter {
  * still open keeps its epic open); with every child backlog or todo it is not started (backlog);
  * otherwise it is in progress (doing). A parent with no child (or only Targets) keeps its own
  * status, and so does a Task or Target itself.
+ *
+ * A parent the plan itself marks done stays done (bug B33): history added as done, or a Ship
+ * closed while some of its Tasks were left behind as stale, is finished work. Only an open Task
+ * below it that was added or started after the parent was completed reopens it; a parent done
+ * with no completion time (imported history) stays done.
  */
 export function rolledStatus(plan: Plan, item: PlanItem): Status {
   if (item.level === "task" || item.level === "item") return item.status;
@@ -1000,8 +1005,34 @@ function rollUp(
   }
   if (statuses.length === 0) return item.status;
   if (statuses.every((s) => s === "done")) return "done";
+  if (item.status === "done" && !openTaskSince(item, kids, item.completed))
+    return "done";
   if (statuses.every((s) => s === "backlog" || s === "todo")) return "backlog";
   return "doing";
+}
+
+/**
+ * Whether an open Task below `item` was added or started after `since` (bug B33). With no
+ * `since` (a parent done before the plan kept dates) nothing reopens it.
+ */
+function openTaskSince(
+  item: PlanItem,
+  kids: Map<string, PlanItem[]>,
+  since: string | undefined,
+  seen: Set<string> = new Set(),
+): boolean {
+  if (since === undefined || seen.has(item.id)) return false;
+  seen.add(item.id);
+  for (const k of kids.get(item.id) ?? []) {
+    if (k.level === "item") continue;
+    if (k.level !== "task") {
+      if (openTaskSince(k, kids, since, seen)) return true;
+      continue;
+    }
+    if (k.status === "done") continue;
+    if ((k.created ?? "") > since || (k.started ?? "") > since) return true;
+  }
+  return false;
 }
 
 /** The plan's items with each Epic, Feature and Ship carrying the status its children give it. */

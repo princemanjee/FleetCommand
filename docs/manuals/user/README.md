@@ -541,6 +541,8 @@ Open them with the page icon.
 - Each plan has three views: **Plan**, **Breakdown** (with its item count) and **Map**.
 - The map draws the plan as a star system: the Planet in the middle, its Space Stations around it.
   The legend explains each ship: Epic, Feature not finished, Feature finished, Target not reached, Work item still open, Under attack, Blocked: waiting on you, Destroyed (done).
+- An Epic, Feature or Ship shows the status `fleetctl plan list` gives it: Done when every child is done, or when the plan marks it done.
+  One marked done reopens only when a Task under it is added or started after it was finished.
 - "This is *name*'s plan" marks a spacedock's own plan.
 - **Convert** turns a report's breakdown into a spacedock's plan.
 
