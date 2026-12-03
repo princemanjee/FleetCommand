@@ -16,8 +16,10 @@ import {
   type AccessCheck,
   allOn,
   checksFromEnv,
+  ENV,
   hardenDataFolder,
   listensBeyondLoopback,
+  LOOPBACK_BIND,
   mergeChecks,
   type Probes,
   probeAccess,
@@ -863,6 +865,10 @@ async function runDetect(f: Flags, o: RouteCommandOptions): Promise<number> {
 }
 
 async function runStart(f: Flags, o: RouteCommandOptions): Promise<number> {
+  // The address the service binds, set as HOSTNAME in its terminal. Never left to
+  // the core's own HOSTNAME: Fedora and Rocky export the machine name there, which
+  // moves a loopback route off loopback (Linux parity gap G4).
+  let bind = LOOPBACK_BIND;
   if (f.shared || f.listen !== undefined) {
     if (f.on !== undefined) {
       o.err(
@@ -881,6 +887,11 @@ async function runStart(f: Flags, o: RouteCommandOptions): Promise<number> {
         if (c.on !== true) o.err(`  ${c.name}: ${c.detail}`);
       return 1;
     }
+    // A shared service binds where `route harden` wrote it; --listen names it here.
+    bind =
+      f.listen ??
+      (folder === null ? undefined : readServiceEnv(folder)[ENV.bind]) ??
+      LOOPBACK_BIND;
   }
   const found = detectProgram({ env: o.env });
   // On another Sector the program name is looked up on that Sector's own PATH.
@@ -909,6 +920,7 @@ async function runStart(f: Flags, o: RouteCommandOptions): Promise<number> {
         outlive_parent: true,
         no_notify: true,
         labels: { [ROLE_LABEL]: ROLE_VALUE },
+        env: { [ENV.bind]: bind },
         ...(f.on === undefined ? {} : { on: f.on }),
       });
       const target = resolveTarget({ ...f, home: o.home, env: o.env });
