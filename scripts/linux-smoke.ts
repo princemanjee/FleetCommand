@@ -205,6 +205,38 @@ export async function runLinuxSmoke(o: SmokeOptions): Promise<number> {
 export type SmokeResult = { ok: boolean; passed: number; total: number };
 
 /**
+ * What the Berth sandbox step must find: "pass" where the kernel has Landlock (the native
+ * containers), "refused" where it has not (the emulated amd64 containers); unset accepts either.
+ */
+export type SandboxExpectation = "pass" | "refused";
+
+/** The lines the sandbox probe prints when the boundary holds; anything else fails the step. */
+export const SANDBOX_PROBE_OK = [
+  "inside-ok",
+  "outside-denied",
+  "home-denied",
+  "file-ok",
+  "beside-file-denied",
+  "rename-ok",
+  "git-ok",
+];
+
+/** The probe run inside `fleetctl sandbox exec`: each line says what a write did. */
+export function sandboxProbe(box: string, outside: string, home: string) {
+  const q = (p: string) => `'${p.replaceAll("'", `'\\''`)}'`;
+  const g = "git -c user.email=s@example.invalid -c user.name=s";
+  return [
+    `echo x > ${q(`${box}/f`)} && echo inside-ok`,
+    `(echo x > ${q(`${outside}/f`)}) 2>/dev/null && echo OUTSIDE-WRITTEN || echo outside-denied`,
+    `(echo x > ${q(`${home}/stray`)}) 2>/dev/null && echo HOME-WRITTEN || echo home-denied`,
+    `echo y > ${q(`${home}/.claude.json`)} && echo file-ok`,
+    `(echo y > ${q(`${home}/.claude.json.tmp`)}) 2>/dev/null && echo BESIDE-FILE-WRITTEN || echo beside-file-denied`,
+    `mkdir ${q(`${box}/b`)} && mv ${q(`${box}/f`)} ${q(`${box}/b/f`)} && echo rename-ok`,
+    `cd ${q(box)} && git init -q r && cd r && echo z > z && git add z && ${g} commit -q -m z && echo git-ok`,
+  ].join("; ");
+}
+
+/**
  * Run the smoke steps on one Linux host and print a PASS or FAIL line for each, then
  * `linux smoke: PASS|FAIL (...)`. Builds (through `builder`) the binary for the host's machine.
  */
@@ -212,6 +244,7 @@ export async function smokeOn(
   host: LinuxHost,
   out: (line: string) => void,
   builder: Builder,
+  opts: { sandbox?: SandboxExpectation } = {},
 ): Promise<SmokeResult> {
   // The Linux binary for the host's machine (x64 or arm64), built on this machine.
   const machine = host.exec(["uname", "-m"]).out;
@@ -269,7 +302,7 @@ export async function smokeOn(
       host.exec(["mktemp", "-d", "/tmp/fleetsmoke-XXXXXX"]),
       "mktemp",
     ).out;
-    for (const dir of ["bin", "home", "fleet-home", "dock"])
+    for (const dir of ["bin", "home", "fleet-home", "dock", "box", "outside"])
       must(host.exec(["mkdir", at(dir)]), "mkdir");
     const copy = (from: string, to: string) =>
       must(host.copy(from, to), `copy ${to}`);
@@ -351,6 +384,76 @@ export async function smokeOn(
           }),
           "fleetctl doctor",
         );
+      },
+    );
+
+    // The Berth sandbox (task P2.SS1.SH1.T49, D27): Landlock through `fleetctl sandbox exec`.
+    await step(
+      "sandbox",
+      "the Berth sandbox holds where Landlock is, and is refused, never run unbounded, where it is not",
+      () => {
+        const state = JSON.parse(
+          must(fleetctl(tmp, "sandbox", "--json"), "fleetctl sandbox --json")
+            .out,
+        ) as { available: boolean; reason?: string };
+        const found: SandboxExpectation = state.available ? "pass" : "refused";
+        if (opts.sandbox !== undefined && opts.sandbox !== found)
+          throw new Error(
+            `expected the sandbox to ${opts.sandbox === "pass" ? "be available" : "be refused"}, but it ${state.available ? "is available" : `is not: ${state.reason}`}`,
+          );
+        if (!state.available) {
+          if (fleetctl(tmp, "sandbox", "on").code === 0)
+            throw new Error(
+              "fleetctl sandbox on was accepted with no Landlock",
+            );
+          const ran = fleetctl(
+            tmp,
+            "sandbox",
+            "exec",
+            "--write",
+            at("box"),
+            "--",
+            "sh",
+            "-c",
+            "echo started",
+          );
+          if (ran.code !== 126 || ran.out.includes("started"))
+            throw new Error(
+              `sandbox exec did not refuse (exit ${ran.code}): ${firstLine(ran.out || ran.err)}`,
+            );
+          out(`sandbox: refused here (${state.reason})`);
+          return;
+        }
+        must(fleetctl(tmp, "sandbox", "on"), "fleetctl sandbox on");
+        must(
+          run(tmp, "sh", "-c", `echo '{}' > ${at("home")}/.claude.json`),
+          "write .claude.json",
+        );
+        const probe = must(
+          fleetctl(
+            tmp,
+            "sandbox",
+            "exec",
+            "--write",
+            at("box"),
+            "--write",
+            at("no-such-folder"),
+            "--file",
+            at("home/.claude.json"),
+            "--",
+            "sh",
+            "-c",
+            sandboxProbe(at("box"), at("outside"), at("home")),
+          ),
+          "fleetctl sandbox exec",
+        ).out.split(/\r?\n/);
+        const missing = SANDBOX_PROBE_OK.filter((l) => !probe.includes(l));
+        if (missing.length > 0)
+          throw new Error(
+            `the boundary did not hold: wanted ${missing.join(", ")}; got ${probe.join(", ")}`,
+          );
+        must(fleetctl(tmp, "sandbox", "off"), "fleetctl sandbox off");
+        out("sandbox: Landlock boundary holds here");
       },
     );
 
