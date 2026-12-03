@@ -90,9 +90,9 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     expect(first.out).toContain(`installing ${head.slice(0, 7)}`);
     expect(first.out).toContain(`installed ${head.slice(0, 7)}: 0.7.3`);
     expect(t.runs()).toBe(1);
-    expect(
-      readFileSync(join(t.state, "installed-commit"), "utf8").trim(),
-    ).toBe(head);
+    expect(readFileSync(join(t.state, "installed-commit"), "utf8").trim()).toBe(
+      head,
+    );
     // The clone's old place is a link to the installer's clone.
     expect(existsSync(join(t.home, "FleetCommand", ".git"))).toBe(true);
 
