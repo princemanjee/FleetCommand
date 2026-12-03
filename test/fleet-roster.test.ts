@@ -142,6 +142,19 @@ describe("the member list's rules", () => {
       ["macstudio", "direct", ""],
       ["prince-desktop", "this_machine", ""],
     ]);
+    // A machine with the same name under another id still shows once (B43: doubled container rows).
+    const sameName = memberRows(
+      observeCore(
+        emptyRoster(),
+        mac,
+        [view("UBU-OLD", "fc-ubuntu", "ssh://old")],
+        8,
+      ),
+      pc,
+      [view("UBU", "fc-ubuntu", "ssh://fleet@127.0.0.1:2221")],
+    );
+    expect(sameName.filter((x) => x.name === "fc-ubuntu")).toHaveLength(1);
+    expect(sameName.find((x) => x.name === "fc-ubuntu")?.how).toBe("direct");
     // The Mac reaches the PC its own way; it is never re-added or changed there.
     const macCore = [
       view("ROG", "10.0.0.177", "prince@10.0.0.177"),

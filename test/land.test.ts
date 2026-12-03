@@ -64,7 +64,25 @@ import type { MergeResult } from "../src/ship-merge.ts";
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-land-")));
 process.env.FLEET_HOME = join(base, "home");
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+// B43: the Linux containers have no git user.name or user.email, so every git commit this file
+// makes (including the plain `git merge` calls and the landing's own merges) names its own identity.
+const GIT_IDENTITY = {
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@x.invalid",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@x.invalid",
+};
+const savedIdentity = Object.fromEntries(
+  Object.keys(GIT_IDENTITY).map((k) => [k, process.env[k]]),
+);
+Object.assign(process.env, GIT_IDENTITY);
+afterAll(() => {
+  for (const [k, v] of Object.entries(savedIdentity)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  rmSync(base, { recursive: true, force: true });
+});
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync(
