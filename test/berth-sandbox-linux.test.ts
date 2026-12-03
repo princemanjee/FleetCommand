@@ -24,23 +24,25 @@ type Call = [string, ...unknown[]];
 function standIn(abi: number, fail: Partial<Record<string, true>> = {}) {
   const calls: Call[] = [];
   let next = 10;
+  /** Record a call and answer it, failing (-1) when `fail` names it. */
+  const rec = (name: string, answer: number, ...args: unknown[]): number => {
+    calls.push([name, ...args]);
+    return fail[name] ? -1 : answer;
+  };
   const sys: LandlockSys = {
-    abi: () => (calls.push(["abi"]), abi),
-    createRuleset: (h) => (
-      calls.push(["createRuleset", h]), fail.createRuleset ? -1 : 3
-    ),
-    openPath: (p) => (calls.push(["openPath", p]), fail.openPath ? -1 : next++),
-    addRule: (rs, a, fd) => (
-      calls.push(["addRule", rs, a, fd]), fail.addRule ? -1 : 0
-    ),
+    abi: () => rec("abi", abi),
+    createRuleset: (h) => rec("createRuleset", 3, h),
+    openPath: (p) => rec("openPath", next++, p),
+    addRule: (rs, a, fd) => rec("addRule", 0, rs, a, fd),
     close: (fd) => {
-      calls.push(["close", fd]);
+      rec("close", 0, fd);
     },
-    noNewPrivs: () => (calls.push(["noNewPrivs"]), fail.noNewPrivs ? -1 : 0),
-    restrictSelf: (rs) => (
-      calls.push(["restrictSelf", rs]), fail.restrictSelf ? -1 : 0
-    ),
-    execvp: (argv) => (calls.push(["execvp", [...argv]]), -1),
+    noNewPrivs: () => rec("noNewPrivs", 0),
+    restrictSelf: (rs) => rec("restrictSelf", 0, rs),
+    execvp: (argv) => {
+      rec("execvp", 0, [...argv]);
+      return -1;
+    },
     errno: () => 13,
   };
   return { sys, calls };

@@ -150,10 +150,7 @@ export function realLandlockSys(): LandlockSys {
     restrictSelf: (ruleset) => sys(SYS_RESTRICT_SELF, BigInt(ruleset), 0n),
     execvp: (argv) => {
       const bufs = argv.map(cstr);
-      const list = new BigUint64Array([
-        ...bufs.map((b) => BigInt(ptr(b))),
-        0n,
-      ]);
+      const list = new BigUint64Array([...bufs.map((b) => BigInt(ptr(b))), 0n]);
       return libc.execvp(bufs[0] as Buffer, ptr(list));
     },
     errno: () => {
@@ -262,9 +259,10 @@ export function runLandlocked(
     return refuse(`the Landlock ruleset was not made (errno ${sys.errno()})`);
   try {
     const rules: [string, bigint][] = [
-      ...[...ALWAYS_WRITABLE, ...req.folders].map(
-        (p): [string, bigint] => [p, dirRights],
-      ),
+      ...[...ALWAYS_WRITABLE, ...req.folders].map((p): [string, bigint] => [
+        p,
+        dirRights,
+      ]),
       ...req.files.map((p): [string, bigint] => [p, fileRights(abi)]),
     ];
     for (const [path, wanted] of rules) {
@@ -286,7 +284,9 @@ export function runLandlocked(
     if (sys.noNewPrivs() < 0)
       return refuse(`no_new_privs was not set (errno ${sys.errno()})`);
     if (sys.restrictSelf(ruleset) < 0)
-      return refuse(`the Landlock boundary was not applied (errno ${sys.errno()})`);
+      return refuse(
+        `the Landlock boundary was not applied (errno ${sys.errno()})`,
+      );
   } finally {
     sys.close(ruleset);
   }
@@ -329,4 +329,3 @@ export function runSandboxExec(
   }
   return runLandlocked(req, o.err, sys, o.kind);
 }
-
