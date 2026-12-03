@@ -106,10 +106,19 @@ export function osFromUname(text: string): TargetOs | undefined {
  *  cmd form for a PC whose ssh shell is PowerShell. */
 export const PC_PROBES: readonly string[][] = [["ver"], ["cmd", "/c", "ver"]];
 
-/** The PowerShell bootstrap: run the script arriving on standard input as a script block. Progress
- *  bars are off: over ssh PowerShell would write them to stderr as raw CLIXML. */
-const PS_BOOTSTRAP =
-  "$ProgressPreference = 'SilentlyContinue'; & ([scriptblock]::Create([Console]::In.ReadToEnd()))";
+/** The PowerShell bootstrap: save the script arriving on standard input to a temp file and run it
+ *  with `powershell -File`, the installer's own local mode, passing its exit code back (B40). A
+ *  PowerShell started with -EncodedCommand writes its host and error streams to stderr as raw
+ *  CLIXML, and a script block cannot `exit` with a code; the -File child does neither. */
+const PS_BOOTSTRAP = [
+  "$ProgressPreference = 'SilentlyContinue'",
+  "$f = Join-Path ([IO.Path]::GetTempPath()) ('fleetcommand-install-' + [guid]::NewGuid() + '.ps1')",
+  "[IO.File]::WriteAllText($f, [Console]::In.ReadToEnd(), (New-Object Text.UTF8Encoding $true))",
+  "$code = 1",
+  "try { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $f; if ($null -ne $LASTEXITCODE) { $code = $LASTEXITCODE } }",
+  "finally { Remove-Item -Force $f -ErrorAction SilentlyContinue }",
+  "exit $code",
+].join("\n");
 
 /** The remote command that runs each installer, read from standard input. */
 export function installerCommand(os: TargetOs): {
