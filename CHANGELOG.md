@@ -2,6 +2,10 @@
 
 What changed in each FleetCommand release. The newest release comes first.
 
+## Unreleased
+
+- FleetView (bug B31): the Ship's Log no longer stops drawing with "this input state has been released". Its reply field belongs to each copy of the screen and is made again when its copy closed; the Dashboard, Mailbox, review and Assimilations fields check theirs the same way.
+
 ## 0.7.3 - 2026-12-03
 
 The version now comes from the plan (decision D27): 0.7.3 is seven finished phase epics (P1 to P7) and three finished features in the epics still open (P8.SS1, P8.SS2 and P9.SS1). 0.1.0 below was prepared but never published, so this is the first release a download can find.
