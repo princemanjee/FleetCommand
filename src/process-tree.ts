@@ -1,9 +1,11 @@
 // The process tree: the parent of every process and whether a process descends from a root.
 // The phase 3 gate's PowerShell watch (dev/dev-gate3.ts) counts only processes under its own
 // run with these, and the test preload (test/preload.ts) finds the processes a test file
-// left behind with them. Nothing here starts a shell: `ps` is started directly, and Windows
-// reads the kernel32 process snapshot so no PowerShell is ever launched.
+// left behind with them. Nothing here starts a shell: Linux reads /proc (some images, such as
+// Fedora's and Rocky's, have no `ps`), the Mac starts `ps` directly, and Windows reads the
+// kernel32 process snapshot so no PowerShell is ever launched.
 import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 
 /**
  * Parent of every process, read with no process started; `undefined` where the system
@@ -11,6 +13,10 @@ import { spawnSync } from "node:child_process";
  */
 export function sampleParents(): Map<number, number> | undefined {
   if (process.platform === "win32") return sampleParentsWindows();
+  if (process.platform === "linux") {
+    const fromProc = sampleParentsProc();
+    if (fromProc !== undefined) return fromProc;
+  }
   const r = spawnSync("ps", ["-eo", "pid=,ppid="], {
     encoding: "utf8",
     windowsHide: true,
@@ -23,6 +29,39 @@ export function sampleParents(): Map<number, number> | undefined {
     if (a === undefined || b === undefined) continue;
     if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) continue;
     parents.set(Number(a), Number(b));
+  }
+  return parents.size > 0 ? parents : undefined;
+}
+
+/**
+ * Linux: the parent of each process from `/proc/<pid>/stat`, with no program started. The
+ * parent is the second field after the command name, which is in parentheses and may itself
+ * hold spaces or parentheses, so the fields are read after its last `)`.
+ */
+export function sampleParentsProc(
+  procDir = "/proc",
+): Map<number, number> | undefined {
+  let names: string[];
+  try {
+    names = readdirSync(procDir);
+  } catch {
+    return undefined;
+  }
+  const parents = new Map<number, number>();
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat: string;
+    try {
+      stat = readFileSync(`${procDir}/${name}/stat`, "utf8");
+    } catch {
+      continue; // the process ended while the folder was read
+    }
+    const ppid = stat
+      .slice(stat.lastIndexOf(")") + 1)
+      .trim()
+      .split(/\s+/)[1];
+    if (ppid !== undefined && /^\d+$/.test(ppid))
+      parents.set(Number(name), Number(ppid));
   }
   return parents.size > 0 ? parents : undefined;
 }
