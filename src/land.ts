@@ -62,6 +62,7 @@ import type { MergeResult } from "./ship-merge.ts";
 import { selfCommand } from "./self-command.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
+import type { SectorRun } from "./land-sectors.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -133,11 +134,9 @@ export interface LandDeps {
     args: string[],
     o: { cwd: string; shell?: boolean; timeoutMs?: number },
   ) => Promise<{ code: number; output: string }>;
-  /** Runs one `sectors:` command on every other paired Sector; resolves with one line per Sector. */
-  onSectors?: (
-    root: string,
-    command: string,
-  ) => Promise<{ sector: string; code: number; output: string }[]>;
+  /** Runs one `sectors:` command on every other paired Sector and every other machine herdr-core
+   *  knows (B41); one result per Sector, `skipped` with why for one it could not run on. */
+  onSectors?: (root: string, command: string) => Promise<SectorRun[]>;
   /** Dispatches the catch-up worker on the Task's branch; resolves with one line saying where. */
   dispatchCatchup?: (root: string, task: string) => Promise<string>;
   now?: () => Date;
@@ -508,7 +507,7 @@ async function defaultOnSectors(
   root: string,
   command: string,
   run: NonNullable<LandDeps["run"]>,
-): Promise<{ sector: string; code: number; output: string }[]> {
+): Promise<SectorRun[]> {
   const { getFleetHome, readFleetSettings } = await import("./fleet-home.ts");
   const { localSectorName, pairedSectors } = await import("./sector-names.ts");
   const { configFor, DEFAULT_CONFIG_FILE, loadConfigSource, remoteArgv } =
@@ -525,12 +524,13 @@ async function defaultOnSectors(
   const source = loadConfigSource([], () =>
     existsSync(file) ? readFileSync(file, "utf8") : null,
   );
-  const out: { sector: string; code: number; output: string }[] = [];
+  const out: SectorRun[] = [];
+  const covered = [...remotes];
   for (const s of remotes) {
     try {
-      const { cmd, args } = remoteArgv(s, configFor(source, s, remotes), [
-        command,
-      ]);
+      const cfg = configFor(source, s, remotes);
+      covered.push(cfg.machine);
+      const { cmd, args } = remoteArgv(s, cfg, [command]);
       const r = await run(cmd, args, {
         cwd: root,
         timeoutMs: AFTER_TIMEOUT_MS,
@@ -539,6 +539,36 @@ async function defaultOnSectors(
     } catch (e) {
       out.push({ sector: s, code: 1, output: problem(e) });
     }
+  }
+  // B41: every other machine in the fleet too (a Windows laptop added with `sector add`), each
+  // one it could not run on said as not upgraded.
+  try {
+    const { createHcClient } = await import("./herdr/client.ts");
+    const { connectHc } = await import("./herdr/transport.ts");
+    const { runOnOtherMachines } = await import("./land-sectors.ts");
+    const { listSpacedocks } = await import("./fleet-home.ts");
+    const { sameFolder } = await import("./clones.ts");
+    const dock =
+      listSpacedocks().find((d) =>
+        sameFolder(d.path, root, process.platform as Platform),
+      )?.name ?? (root.split(/[\\/]/).filter(Boolean).pop() as string);
+    const session = await connectHc({ timeoutMs: 10_000 });
+    try {
+      const client = createHcClient(session);
+      await client.hello();
+      out.push(
+        ...(await runOnOtherMachines(client, { command, dock, covered })),
+      );
+    } finally {
+      session.close();
+    }
+  } catch (e) {
+    out.push({
+      sector: "other machines",
+      code: 0,
+      output: `herdr-core did not list them: ${problem(e)}`,
+      skipped: true,
+    });
   }
   return out;
 }
@@ -748,6 +778,13 @@ async function landOne(
         o.onSectors ?? ((r, c) => defaultOnSectors(r, c, run))
       )(root, cmd);
       for (const r of remote) {
+        if (r.skipped === true) {
+          // Not run there (B41): said in the step and the warnings, never passed over in silence.
+          const why = tail(r.output);
+          lines.push(`${r.sector}: not run (${why})`);
+          warnings.push(`${command}: not run on ${r.sector}: ${why}`);
+          continue;
+        }
         lines.push(`${r.sector}: exit ${r.code}`);
         if (r.code !== 0 && failed === "")
           failed = `${cmd} failed on ${r.sector} (exit ${r.code}): ${tail(r.output)}`;

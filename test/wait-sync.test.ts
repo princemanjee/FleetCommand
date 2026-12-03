@@ -34,6 +34,7 @@ import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { sectorSshHost } from "../src/sector.ts";
+import { PATH_REFRESH } from "../src/windows-path.ts";
 
 setDefaultTimeout(60_000);
 
@@ -444,9 +445,11 @@ describe("sync: helpers", () => {
     expect(mac.slice(0, 2)).toEqual(["zsh", "-lc"]);
     expect(mac[2]).toContain(`cd "$HOME"/'FC' && a && b`);
     const win = remoteShell("Windows", "W:\\FC", ["a"]);
-    expect(win[0]).toBe("pwsh");
-    expect(win[3]).toContain(
-      "Set-Location -LiteralPath 'W:\\FC'; a; if ($LASTEXITCODE -ne 0)",
+    // Bug B41: Windows PowerShell (every Windows has it), the registry PATH loaded first.
+    expect(win[0]).toBe("powershell");
+    expect(win.at(-1)).toContain(PATH_REFRESH);
+    expect(win.at(-1)).toContain(
+      "Set-Location -LiteralPath 'W:\\FC' -ErrorAction Stop; a; if (-not $?)",
     );
     expect(onBranchGuard("macOS", "main")).toContain("= 'main'");
   });
