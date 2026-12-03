@@ -372,7 +372,7 @@ Teardown saves the Commander's report to `.fleet/reports/<task>.json`, files it 
 
 ### Secrets without command-line exposure
 
-Secrets live in the OS secret store (Windows Credential Manager; on a Mac, FleetCommand's own keychain file `~/Library/Application Support/FleetCommand/secrets.keychain-db`, which works from FleetView and over SSH). On a Mac that saved secrets with an older build, run `fleetctl secret migrate` once in Terminal at the Mac. The fleet home stores metadata only:
+Secrets live in the OS secret store (Windows Credential Manager; on a Mac, FleetCommand's own keychain file `~/Library/Application Support/FleetCommand/secrets.keychain-db`, which works from FleetView and over SSH; on Linux, the Secret Service where one answers, otherwise the owner-only file `~/.local/share/FleetCommand/secret-values.json`, and `fleetctl doctor` says which). On a Mac that saved secrets with an older build, run `fleetctl secret migrate` once in Terminal at the Mac. The fleet home stores metadata only:
 
 ```sh
 fleetctl secret set github-token -          # reads value from stdin

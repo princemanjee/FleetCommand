@@ -2,7 +2,9 @@
 // secret store. On Windows that is Windows Credential Manager, through `Bun.secrets`
 // (`docs/spikes/secret-store.md`). On macOS it is FleetCommand's own keychain file,
 // through `security` (`src/mac-secrets.ts`, bug B20): the login keychain `Bun.secrets`
-// uses is closed to FleetView's core, to SSH and to calls from another machine. Only the metadata — name, kind, owning agent and sharing — is written to
+// uses is closed to FleetView's core, to SSH and to calls from another machine. On Linux it is the
+// Secret Service where one answers, otherwise FleetCommand's own owner-only value file
+// (`src/linux-secrets.ts`, gap G3). Only the metadata — name, kind, owning agent and sharing — is written to
 // the fleet home as `secrets.json`, never the value, so a search of the fleet home
 // finds names but no value. Each secret is one entry in the OS store under the
 // service `fleetctl`. Standard library only.
@@ -20,6 +22,7 @@ import {
   setSecret,
 } from "../spikes/secret-store/secret-store.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
+import { linuxSecretBackend } from "./linux-secrets.ts";
 import { macSecretBackend, type MigrateOutcome } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 
@@ -46,7 +49,8 @@ export class SecretError extends Error {}
 
 /**
  * The value store. The default is the operating system's own (Windows Credential
- * Manager on Windows, the Keychain on macOS); tests inject a fake so they never
+ * Manager on Windows, FleetCommand's keychain file on macOS, the Secret Service or
+ * FleetCommand's value file on Linux); tests inject a fake so they never
  * write to the real one.
  */
 export interface SecretBackend {
@@ -71,9 +75,13 @@ const bunSecretBackend: SecretBackend = {
 /**
  * The value store of a platform. A Mac keeps its values in FleetCommand's own keychain file
  * (bug B20): the login keychain is closed to everything outside the owner's screen session.
+ * Linux uses the Secret Service where one answers and FleetCommand's own value file where none
+ * does, as on a headless Sector (gap G3).
  */
 export function osSecretBackendFor(platform: Platform): SecretBackend {
-  return platform === "darwin" ? macSecretBackend() : bunSecretBackend;
+  if (platform === "darwin") return macSecretBackend();
+  if (platform === "linux") return linuxSecretBackend();
+  return bunSecretBackend;
 }
 
 /** The one that talks to this machine's operating system. */
