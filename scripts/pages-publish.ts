@@ -180,11 +180,7 @@ function git(cwd: string, ...args: string[]): string {
   return r.stdout.trim();
 }
 
-function build(
-  repo: string,
-  dirs: ReturnType<typeof pagesDirs>,
-  ref = "HEAD",
-) {
+function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   rmSync(dirs.src, { recursive: true, force: true });
   rmSync(dirs.site, { recursive: true, force: true });
   mkdirSync(dirs.src, { recursive: true });

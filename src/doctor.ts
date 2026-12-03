@@ -47,6 +47,11 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { installedFleetctl } from "./upgrade.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 import {
+  checkPagesSource,
+  ghPagesProbe,
+  type PagesProbe,
+} from "./pages-source.ts";
+import {
   checkEssentials,
   checkGitVersion,
   type Essentials,
@@ -566,6 +571,12 @@ export interface DoctorCommandOptions {
    * runs doctor through main() never looks at the real core, PATH, app or watcher).
    */
   essentials?: EssentialsProbe;
+  /**
+   * How GitHub is asked where Pages serves from (task P2.SS1.SH1.T42); tests pass stand-ins. Defaults to
+   * `gh api` unless FLEETCTL_NO_PAGES_CHECK=1 (the test preload sets it, so a test never asks GitHub).
+   * Its line is a warning: it never changes the exit code.
+   */
+  pages?: PagesProbe;
 }
 
 /** The line doctor prints for a folder that holds no Spacedock. */
@@ -642,6 +653,13 @@ function finishDoctor(
   const showRea =
     json || wantRea || (res !== undefined && holdsAssimilation(res.root));
   const rea = showRea ? reaStatus(o.rea ?? makeRunner()) : undefined;
+  const pagesProbe =
+    o.pages ??
+    (process.env.FLEETCTL_NO_PAGES_CHECK === "1" ? undefined : ghPagesProbe);
+  const pages =
+    res === undefined || pagesProbe === undefined
+      ? undefined
+      : checkPagesSource(res.root, pagesProbe);
   // D21: a missing core, a missing app or no Ship Class program at all fails the run.
   const machineOk = essentials === undefined || essentials.fatal.length === 0;
   const spacedockOk =
@@ -658,6 +676,7 @@ function finishDoctor(
           findings: (res?.remaining ?? []).map((f) => f.line),
           fixed: res?.fixed ?? [],
           base: res?.base ?? null,
+          pages: pages ?? null,
           rea,
         },
         null,
@@ -685,6 +704,7 @@ function finishDoctor(
     if (res.remaining.length > 0) code = 1;
   }
   if (res !== undefined) o.out(baseLine(res.base));
+  if (pages !== undefined) o.out(pages.line);
   if (rea !== undefined) for (const line of reaLines(rea)) o.out(line);
   return code;
 }

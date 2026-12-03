@@ -535,8 +535,11 @@ describe("the docs update decision's publish on the Decisions page", () => {
       text: `${failed.line} (2026-12-03 00:21)`,
     });
     expect(
-      m.publishNote({ ...failed, state: "running", line: "Publishing 6b935d1." })
-        ?.tone,
+      m.publishNote({
+        ...failed,
+        state: "running",
+        line: "Publishing 6b935d1.",
+      })?.tone,
     ).toBe("info");
     expect(
       m.publishNote({
