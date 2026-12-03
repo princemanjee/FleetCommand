@@ -20,6 +20,8 @@ import {
 import {
   type LinuxHost,
   type LinuxResult,
+  SANDBOX_PROBE_OK,
+  sandboxProbe,
   type Wsl,
   smokeOn,
   wslHost,
@@ -240,8 +242,17 @@ test("the container run lists what it still does not test, without the suite", (
   ).toBe(false);
 });
 
+/** How the stand-in host's kernel answers the sandbox step. */
+type SandboxHost = {
+  available: boolean;
+  /** What `sandbox exec` prints; default every probe line passing. */
+  probe?: string[];
+  /** Exit code of `sandbox on` and `sandbox exec` where Landlock is missing. */
+  refusedCode?: number;
+};
+
 /** A Linux host where every fleetctl step answers as a working one would. */
-function workingHost(): {
+function workingHost(sandbox: SandboxHost = { available: true }): {
   host: LinuxHost;
   execs: string[][];
   envs: string[][];
@@ -269,6 +280,22 @@ function workingHost(): {
       }
       const sub = argv.slice(1).join(" ");
       if (sub === "--version") return ok(`${pkg.version} (abc1234 2026-12-02)`);
+      if (sub === "sandbox --json")
+        return ok(
+          JSON.stringify({
+            sandbox: "off",
+            available: sandbox.available,
+            ...(sandbox.available ? {} : { reason: "no Landlock (stand-in)" }),
+          }),
+        );
+      if (!sandbox.available && /^sandbox (on|exec)/.test(sub))
+        return {
+          code: sandbox.refusedCode ?? (sub === "sandbox on" ? 1 : 126),
+          out: "",
+          err: "refused",
+        };
+      if (sub.startsWith("sandbox exec"))
+        return ok((sandbox.probe ?? SANDBOX_PROBE_OK).join("\n"));
       if (sub.startsWith("task show")) return ok(TASK);
       if (sub.startsWith("dispatch"))
         return ok(JSON.stringify({ berth: { path: berth }, address: "t1" }));
@@ -307,9 +334,10 @@ test("on a working host every smoke step passes, and doctor checks the repositor
     binaryFor: (t) => `/build/${t.file}`,
     dispose: () => {},
   });
-  expect(r).toEqual({ ok: true, passed: 12, total: 12 });
+  expect(r).toEqual({ ok: true, passed: 13, total: 13 });
   expect(lines[0]).toBe("fleetctl linux smoke (in fc-test over SSH)");
-  expect(lines).toContain("linux smoke: PASS (12 of 12 steps)");
+  expect(lines).toContain("linux smoke: PASS (13 of 13 steps)");
+  expect(lines).toContain("sandbox: Landlock boundary holds here");
   expect(lines).toContain(
     "cleanup: removed /tmp/fleetsmoke-t in the distribution",
   );
@@ -319,4 +347,74 @@ test("on a working host every smoke step passes, and doctor checks the repositor
   expect(
     envs.filter((e) => e.includes("FLEETCTL_NO_ESSENTIALS_CHECK=1")),
   ).toHaveLength(1);
+});
+
+const STAND_IN_BUILDER = {
+  binaryFor: () => "/build/fleetctl",
+  dispose: () => {},
+};
+
+test("the sandbox step: where Landlock is missing, sandbox on and sandbox exec must both refuse", async () => {
+  const { host } = workingHost({ available: false });
+  const lines: string[] = [];
+  const r = await smokeOn(host, (l) => lines.push(l), STAND_IN_BUILDER, {
+    sandbox: "refused",
+  });
+  expect(r.ok).toBe(true);
+  expect(lines).toContain("sandbox: refused here (no Landlock (stand-in))");
+});
+
+test("the sandbox step fails when the container's answer is not the one expected of it", async () => {
+  for (const [available, want] of [
+    [false, "pass"],
+    [true, "refused"],
+  ] as const) {
+    const lines: string[] = [];
+    const r = await smokeOn(
+      workingHost({ available }).host,
+      (l) => lines.push(l),
+      STAND_IN_BUILDER,
+      { sandbox: want },
+    );
+    expect(r.ok).toBe(false);
+    expect(lines.find((l) => l.startsWith("FAIL sandbox"))).toContain(
+      "expected the sandbox",
+    );
+  }
+});
+
+test("the sandbox step fails when a write outside the boundary got through", async () => {
+  const lines: string[] = [];
+  const probe = SANDBOX_PROBE_OK.map((l) =>
+    l === "home-denied" ? "HOME-WRITTEN" : l,
+  );
+  const r = await smokeOn(
+    workingHost({ available: true, probe }).host,
+    (l) => lines.push(l),
+    STAND_IN_BUILDER,
+    { sandbox: "pass" },
+  );
+  expect(r.ok).toBe(false);
+  expect(lines.find((l) => l.startsWith("FAIL sandbox"))).toContain(
+    "wanted home-denied",
+  );
+});
+
+test("the sandbox step fails when a program started where Landlock is missing", async () => {
+  const lines: string[] = [];
+  const r = await smokeOn(
+    workingHost({ available: false, refusedCode: 0 }).host,
+    (l) => lines.push(l),
+    STAND_IN_BUILDER,
+  );
+  expect(r.ok).toBe(false);
+  expect(lines.find((l) => l.startsWith("FAIL sandbox"))).toContain(
+    "accepted with no Landlock",
+  );
+});
+
+test("the sandbox probe quotes its paths for the shell", () => {
+  const p = sandboxProbe("/t/it's", "/t/out", "/t/home");
+  expect(p).toContain(`'/t/it'\\''s/f'`);
+  expect(p).toContain("echo git-ok");
 });
