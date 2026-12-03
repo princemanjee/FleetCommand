@@ -132,7 +132,7 @@ describe("the member list's rules", () => {
         kind: "add",
         id: "ROG",
         name: "10.0.0.177",
-        target: "prince@10.0.0.177",
+        targets: ["prince@10.0.0.177"],
       },
     ]);
     const rows = memberRows(r, pc, pcCore);
@@ -162,6 +162,8 @@ interface FakeMachine {
   home: string;
   online: boolean;
   machines: MachineView[];
+  /** Its own network addresses, as its fleetctl reads them (B42). */
+  addresses?: string[];
 }
 
 /** Every machine by id, and what each address dials (`only`: dialled from that machine alone). */
@@ -199,6 +201,7 @@ async function fleetctl(
     interactive: false,
     hereHost: `${x.name}-host`,
     readInput: async () => input,
+    addresses: () => x.addresses ?? [],
   };
   let code: number;
   if (args[0] === "sector") code = await runSectorCommand(args.slice(1), base);
