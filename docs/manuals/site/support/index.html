@@ -316,7 +316,10 @@ fleetctl exec --on &lt;machine&gt; -- git --version   # can it run a program?
 <h3 id="on-windows-pc-1"><a href="#on-windows-pc-1">On Windows (PC)</a></h3>
 <ul>
 <li>
-<p>The Mac reaches the PC through the OpenSSH server. Run <code>scripts/new-machine.ps1</code> as administrator: it installs <code>sshd</code>, sets it to start automatically and starts it. Run without administrator rights, it skips this step and says so.</p>
+<p>The Mac reaches the PC through the OpenSSH server. Run <code>scripts/new-machine.ps1</code> as administrator: it installs <code>sshd</code>, sets it to start automatically, starts it and opens port 22 in the firewall. Run without administrator rights, it skips this step and says so.</p>
+</li>
+<li>
+<p>If the SSH step cannot install OpenSSH Server (bug B39), the installer no longer stops. It tries <code>Add-WindowsCapability</code>, then <code>dism.exe</code>, then <code>winget install --id Microsoft.OpenSSH.Preview</code>. When all three fail it prints why each failed and the command to run by hand, marks <code>FAILED: SSH server (OpenSSH Server)</code> in its <strong>Summary</strong>, and finishes the rest. The usual cause is a PC that cannot download Features on Demand (<code>0x800f0954</code> or <code>0x800f0950</code>): group policy or WSUS, the Windows Update service turned off, or a metered connection. Fix that, then run <code>dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0</code> in an elevated Windows PowerShell, or run the installer again. <code>fleetctl sandbox setup --apply</code> uses the same steps and stops with the same message, since the Commander account needs <code>sshd</code>.</p>
 </li>
 <li>
 <p>If you sign in to the PC as an administrator, Windows reads SSH keys from <code>C:\ProgramData\ssh\administrators_authorized_keys</code>, not from your own <code>.ssh</code> folder. Put the Mac's public key there.</p>
