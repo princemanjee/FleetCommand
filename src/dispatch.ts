@@ -150,6 +150,11 @@ export interface DispatchInput {
   localRoute?: LocalRoute;
   /** How long to wait for the harness to be idle. */
   readyTimeoutMs?: number;
+  /**
+   * A fixed brief sent instead of the one rendered from the plan (and no Subspace Sitrep): the
+   * landing queue's catch-up worker (task P2.SS1.SH1.T57) gets one fixed line.
+   */
+  brief?: string;
 }
 
 /** The model a REA task's worker runs on when none is chosen (REA ticket 04). */
@@ -367,20 +372,22 @@ export async function dispatchTask(
   const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
   const tab = item.id;
-  const sitrep = await (deps.sitrep ?? defaultSitrepFetch({ home: deps.home }))(
-    plan,
-    item,
-    spacedock,
-  );
-  if (sitrep.skipped !== undefined && sitrep.quiet !== true)
-    warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
-  const message = renderBrief({
-    kind: input.kind,
-    plan,
-    item,
-    charter,
-    ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
-  });
+  let message: string;
+  if (input.brief !== undefined) message = input.brief;
+  else {
+    const sitrep = await (
+      deps.sitrep ?? defaultSitrepFetch({ home: deps.home })
+    )(plan, item, spacedock);
+    if (sitrep.skipped !== undefined && sitrep.quiet !== true)
+      warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
+    message = renderBrief({
+      kind: input.kind,
+      plan,
+      item,
+      charter,
+      ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+    });
+  }
   if (deps.routeGate !== undefined) {
     const gate = await deps.routeGate({ repo, ship, charter });
     if (gate.hold !== undefined) throw new DispatchError("held", gate.hold);

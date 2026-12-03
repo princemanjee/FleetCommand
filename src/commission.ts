@@ -30,8 +30,11 @@ export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
 export const SILO_FOLDERS = ["ships", "spacedock", "ledger", "palace"] as const;
 
-/** The charter holds only what is known at commission time. */
-export const OPS_TOML = "schema_version = 1\n";
+/**
+ * The charter holds only what is known at commission time, and the owner's standing order that
+ * accepted work lands at once (task P2.SS1.SH1.T57, decision D29).
+ */
+export const OPS_TOML = "schema_version = 1\n\n[land]\nauto = true\n";
 
 /** The palace folder holds only a pointer to Memory Alpha (decision D17). */
 export const PALACE_POINTER = `schema_version = 1
