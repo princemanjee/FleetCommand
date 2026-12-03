@@ -231,7 +231,10 @@ export async function runSectorAdd(
   if (uname.code === 255) return unreachable(uname);
   let os = uname.code === 0 ? osFromUname(uname.stdout) : undefined;
   if (uname.code !== 0) {
-    const ver = await ssh({ argv: sshArgv(["cmd", "/c", "ver"]), target: dest });
+    const ver = await ssh({
+      argv: sshArgv(["cmd", "/c", "ver"]),
+      target: dest,
+    });
     if (ver.code === 255) return unreachable(ver);
     if (ver.code === 0 && /Windows/i.test(ver.stdout)) os = "pc";
   }
