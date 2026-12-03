@@ -303,10 +303,7 @@ test("bugs made in the same millisecond, in two projects, list in the order they
   const delta = makeRepo("delta");
   const sameMs = () => new Date("2026-12-01T10:00:00.000Z");
   const add = (root: string, project: string) =>
-    addBug(
-      { root, project, title: "t", happens: "h", should: "s" },
-      sameMs,
-    );
+    addBug({ root, project, title: "t", happens: "h", should: "s" }, sameMs);
   const g1 = await add(gamma, "gamma");
   const d1 = await add(delta, "delta");
   const g2 = await add(gamma, "gamma");
