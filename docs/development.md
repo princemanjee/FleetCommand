@@ -70,6 +70,17 @@ GitHub Actions is never used, so GitHub never builds the site. `bun run pages:pu
 
 `--dry-run` does everything but the push and prints the built file list. `--no-build` publishes the last build as it is. Docker Desktop must be running. How GitHub Pages serves the site (the branch it publishes from) is a repository setting the owner chooses. The check is `bun test test/pages-publish.test.ts`.
 
+### The docs update decision (task P2.SS1.SH1.T20)
+
+FleetCommand never rebuilds or publishes the manuals site on its own, and never through GitHub Actions. When merged work changes what the site build reads (`docs/` except the generated `docs/manuals/site/`, `GLOSSARY.md`, the root site's pages and theme, and `scripts/docs-site.ts`, `scripts/pages-site.ts`, `scripts/pages-publish.ts`; the list is `DOCS_SOURCES` in `src/docs-publish.ts`), it keeps **one** open owner decision, "The manuals changed: publish the docs update?", on the Decisions page:
+
+- Its reasons list every commit that changed those sources since the last publish. A later change joins that same decision; it never opens a second one. `fleetctl ship merge` into the default branch updates it after the merge, and `fleetctl bearings` (which the Decisions page reads) updates it for any other way main moved. Only a repository with a `pages:publish` script gets it.
+- The decision holds the standing Task "Publish the docs update" in the plan's standing `Owner decisions` group. Between decisions that Task waits in the backlog, so there is nothing to dispatch.
+- **Publish the docs update** (recommended) starts `bun run pages:publish` once, in the background on this machine (no window), for every change listed; its output goes to `.fleet/pages/publish.log`. **Not now** builds and publishes nothing; the next manuals change brings the decision back listing all the unpublished changes.
+- `pages:publish` records the commit it published in `.fleet/pages/published.json`; the list starts again from there. With no record yet, counting starts at the commit the first merge started from (or the branch as it is when `bearings` runs first). A publish that fails records nothing, so the next manuals change lists everything still unpublished.
+
+The check is `bun test test/docs-publish-decision.test.ts`: three tasks merge (two change manuals, one does not) into one decision, nothing is built or published, answering it starts the stand-in publish once, and a later change opens a fresh decision with only the unpublished change.
+
 ## Release binaries
 
 `bun run release` builds one single-file executable per supported system into `dist/` (ignored by git), using `bun build --compile`:
