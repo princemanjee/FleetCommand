@@ -1,6 +1,6 @@
 {
   "name": "fleetctl",
-  "version": "0.1.0",
+  "version": "0.7.3",
   "description": "FleetCommand command line tool",
   "type": "module",
   "private": true,

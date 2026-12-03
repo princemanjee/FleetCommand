@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the twenty-six decisions (D1 to D26) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10) and say how an answer was read or what it changed.
+This file records the twenty-seven decisions (D1 to D27) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -196,6 +196,13 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Answered: 2026-12-01 (question P9.SS2.SH3.T10.D1).
 - The Fleet Admiral's words: "A separate Windows account for Commanders".
 - Plan's reading: This completes D25 on the PC. With the setting on, the PC starts every Commander as one low-rights local account, `FleetCommander`, which may write only to the Berths (`.fleet\spacedock`), each repository's `.git` folder and the ledger (`.fleet\ledger`). An administrator sets the account up once with `fleetctl sandbox setup --apply`; without `--apply` the command only prints what it would run. Until it is set up, `fleetctl sandbox on` is refused on Windows and a dispatch with the setting on is refused. The setting stays off by default. Each harness has to be signed in again under that account. Source: `src/berth-sandbox-windows.ts`; the record is decision 3 of `docs/adr/0002-ship-class-approvals-and-the-berth-boundary.md`.
+
+## D27. The version number comes from the plan
+
+- Choice: MAJOR.MINOR.PATCH counted from the plan's epics and features, starting at 0.7.3.
+- Answered: 2026-12-03.
+- The Fleet Admiral's words: "shouldnt we update the versio number to match the updates cause both computers have said version 0.1.0 and they have no been the same version so that seeems out of sync too... lets recalculate the version number based on epics features and then update the docs and release as well to prepare for publishing docs and commit push and merge to github so everything is aligned and organized".
+- Plan's reading: MAJOR stays 0 until the Fleet Admiral calls a 1.0 release. MINOR is the number of finished phase epics (P1 to P7 on 3 Dec 2026); the standing epics, Bugs, Default epic and Owner decisions, never count, and P8 Delivery stays open while Linux is in progress. PATCH is the number of finished features in the phase epics still open (P8.SS1, P8.SS2 and P9.SS1 on 3 Dec 2026). A feature is finished when it is done or every one of its Tasks is. So the version is 0.7.3. The number changes only when an epic or a feature finishes; `fleetctl --version` keeps printing the commit and date, which tell two builds of one number apart. `bun run version:plan` counts it from the PC's plan (`fleetctl plan export`), and `--write` sets `package.json` and the changelog. The release now carries the Linux archives as well as macOS and Windows, which D22 left out of 0.1.0. Mirror of PC task P9.SS2.SH3.T11, built as P2.SS1.SH1.T50.
 
 ## D28. How Linux enforces the Berth sandbox
 

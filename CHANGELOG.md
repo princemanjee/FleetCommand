@@ -2,8 +2,17 @@
 
 What changed in each FleetCommand release. The newest release comes first.
 
-## Unreleased
+## 0.7.3 - 2026-12-03
 
+The version now comes from the plan (decision D27): 0.7.3 is seven finished phase epics (P1 to P7) and three finished features in the epics still open (P8.SS1, P8.SS2 and P9.SS1). 0.1.0 below was prepared but never published, so this is the first release a download can find.
+
+- `bun run version:plan [--write] [--plan <export.json>]` prints the version the plan earns and the epics and features it counted; `--write` sets `package.json` and turns the Unreleased heading here into the version and date.
+- Downloads: the release carries the Linux builds too, `fleetctl-linux-x64.tar.gz` and `fleetctl-linux-arm64.tar.gz`, beside the macOS and Windows archives. Linux support is still in progress (P8.SS3): the installers do not run on Linux yet.
+- Linux parity: the secret store (Secret Service, or an owner-only file), watcher alerts through `notify-send`, the process tree read from `/proc`, a Berth sandbox through Landlock, and `smoke:linux` against the Mac's Linux containers, which join the fleet as Sectors.
+- Sectors: a Sector is named by its herdr-core machine name (ADR 0003), a fleet can pair more than two, and `fleetctl sector set-name` and `fleetctl sector pair` write them.
+- The Berth sandbox is a setting, off by default (D25): `sandbox-exec` on macOS and a separate `FleetCommander` account on Windows (D26).
+- Docs publish: the answer on the Decisions page runs the publish where Docker answers and shows it running, published or failed.
+- `fleetctl --version` reports `0.7.3` with the commit and date of the build.
 - One-line installers now sit at the root of the Pages site: `install.sh` for a Mac, `install.ps1` and `install.cmd` for a PC. Each one installs the whole suite and ends with a sign-in checklist. Running it again repairs or updates the machine.
 - The installers can install from the published release (`--download` or `-Download`, no Bun needed) or from a clone you build yourself (`--clone` or `-Clone`). Each takes `--dry-run`, which prints every step and changes nothing.
 - A Mac or PC downloaded from the release is checked against `SHA256SUMS` before it is installed.
@@ -24,6 +33,7 @@ What changed in each FleetCommand release. The newest release comes first.
 - The Spacedocks list says when a fleet filter hides other machines.
 - A Mac's secrets are kept in FleetCommand's own keychain file, which works from FleetView and over SSH. Run `fleetctl secret migrate` once on a Mac that saved secrets with an older build.
 - A branch that changes a guarded file (a lint, test or check config) is refused at merge unless its Task names that file. The charter can add to the list but cannot remove the defaults.
+
 
 ## 0.1.0
 

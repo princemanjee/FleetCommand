@@ -391,8 +391,8 @@ fleetctl fleet ls
 ```
 
 ```text
-local                    0.1.0 (3210c34 2026-11-28)     reachable
-<machine>                0.1.0 (3210c34 2026-11-28)     reachable
+local                    0.7.3 (3210c34 2026-12-03)     reachable
+<machine>                0.7.3 (3210c34 2026-12-03)     reachable
 ```
 
 The part in brackets is the build's commit and date. Two builds of the same release work together, but the same commit on both is the safe state.
@@ -572,7 +572,7 @@ The first lines are the machine essentials, one line each, saying `ok` or what i
 $ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
-fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (<build>)
+fleetctl: ok, ~/.local/bin/fleetctl 0.7.3 (<build>)
 git: ok, git version 2.47.1
 ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
 ship class codex: codex not on PATH (optional; install it to use this class)
