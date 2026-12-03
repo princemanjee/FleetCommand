@@ -198,6 +198,15 @@ const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filt
 // from `fleetctl hold suggest`, which asks the cheap model once and keeps the answer on disk.
 G.sug ??= {};
 const sugKey = (fleet, path, id) => `${fleet ?? "local"}|${normPath(path)}|${id}`;
+// Answers recorded from this page and confirmed on their spacedock (task P2.SS1.SH1.T41), by sugKey: the answer.
+// A reload that read the bearings before the answer (one already running when it was made) cannot show the
+// decision open again; an entry goes once the bearings list it answered, or after DONE_MS.
+G.done ??= new Map();
+export const DONE_MS = 10 * 60 * 1000;
+const doneAnswer = (fleet, path, id) => {
+  const e = G.done.get(sugKey(fleet, path, id));
+  return e && Date.now() - e.at < DONE_MS ? e.answer : null;
+};
 // A model that did not answer (or only the fixed fallback came back) is never final: asked again after this long.
 // The fallback drop-down shows meanwhile (P8.SS1.SH1.T52; it was 10 minutes of a text box only).
 export const RETRY_MS = 60 * 1000;
@@ -280,6 +289,8 @@ export function build(projects) {
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
   }
+  // Answered from here and confirmed, though the bearings read last still list it open (task P2.SS1.SH1.T41).
+  for (const g of groups.values()) for (const m of g.items) if (!m.answer) m.answer = doneAnswer(m.fleet, m.path ?? g.path, m.key);
   // Plan task P8.SS1.SH1.T52: a decision with fewer than two options on record shows the suggested ones, else
   // the fixed fallback (its question as Yes, go ahead / No / Not now), so every row and dialog has a drop-down.
   for (const g of groups.values()) for (const m of g.items) {
@@ -349,7 +360,7 @@ export function openDecisionCount(projects) {
 function publishShared(projects) {
   const all = build(projects);
   const n = all.reduce((s, g) => s + g.waiting, 0);
-  const openHolds = (G.raw ?? []).reduce((s, r) => s + (r.items ?? []).filter((x) => !x.answer && x.state !== "deferred").length, 0);
+  const openHolds = (G.raw ?? []).reduce((s, r) => s + (r.items ?? []).filter((x) => !x.answer && x.state !== "deferred" && !doneAnswer(x.fleet ?? r.fleet, x.path ?? r.path, x.key)).length, 0);
   try {
     setShared("mp.decisionsN", openHolds);
     setShared("mp.decisions", { n, level: all.some((g) => g.level === "red") ? "red" : n ? "yellow" : null });
@@ -365,8 +376,16 @@ export async function loadDecisions(force = false) {
     return [];
   }
   if (!force && Date.now() - G.at < EVERY) return G.raw;
-  if (G.busy && Date.now() - G.busy < 30000) return G.raw;
+  if (G.busy && Date.now() - G.busy < 30000) {
+    // A forced reload (after an answer) waits for the running one, which may have read the bearings before the
+    // answer, and then reads again; it used to return at once (task P2.SS1.SH1.T41).
+    if (!force || !G.flight) return G.raw;
+    await G.flight.catch(() => {});
+    if (G.busy && Date.now() - G.busy < 30000) return G.raw;
+  }
   G.busy = Date.now();
+  let release = () => {};
+  G.flight = new Promise((r) => { release = r; });
   try {
     // Each fleet's `bearings --json` comes with the fleet-wide refresh (plan task 157); their groups stay apart.
     const sel = selectedFleet();
@@ -376,6 +395,9 @@ export async function loadDecisions(force = false) {
     if (ok.length || !got.length) G.raw = bearingsToRaw(mergeBearings(ok));
     else G.raw = [];
     G.sel = sel;
+    // A confirmed answer the bearings now list as answered needs no holding up any more.
+    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+    for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
     // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.
     const listed = await listProjects().catch(() => null);
     if (listed) G.projects = await Promise.all(listed.map(async (p) => (p.loose ? p : { ...p, ...((await loadProject(p.slug).catch(() => null)) ?? {}) })));
@@ -385,6 +407,8 @@ export async function loadDecisions(force = false) {
   }
   G.at = Date.now();
   G.busy = 0;
+  G.flight = null;
+  release();
   return G.raw;
 }
 
@@ -459,10 +483,33 @@ export async function saveDecision(given, choice, text) {
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
   const r = await fleetctlFor(fleet, args);
-  if (!r.ok) return r.err || "Could not record the decision.";
+  return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "));
+}
+
+// Whether `fleetctl hold list --json` (one spacedock's open decisions) still lists decision `id`.
+export function stillOpen(out, id) {
+  let list;
+  try { list = JSON.parse(String(out ?? "")); } catch { return false; }
+  return Array.isArray(list) && list.some((h) => String(h?.id ?? "") === String(id));
+}
+// After `fleetctl answer`: an error message for the dialog, or null once the answer is on record. Task
+// P2.SS1.SH1.T41: the dialog closed as saved on fleetctl's exit code alone and the decision could stay open, so
+// the decision's own spacedock is read again and must no longer list it open; then the page shows it decided at
+// once, even before the bearings catch up.
+async function lockIn(fleet, path, id, r, said) {
+  let err = null;
+  if (!r?.ok) err = r?.err || "Could not record the decision.";
+  else {
+    const check = await fleetctlFor(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"]);
+    if (check.ok && stillOpen(check.out, id)) {
+      const told = String(r.out ?? "").trim();
+      err = `Not recorded: ${path || "its spacedock"} still lists ${id} as open after fleetctl answer${told ? ` (it said: ${told})` : ""}. Try Record decision again; if it stays open, answer it in a terminal: fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
+    } else G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
+  }
+  // Read again either way: after a failure the page must know a decision put on record half way (task P8.SS1.SH1.T70).
   G.at = 0;
   await loadDecisions(true).catch(() => {});
-  return null;
+  return err;
 }
 
 // A decision on a blocked plan task with no decision on record: the question goes on record with
@@ -482,9 +529,7 @@ async function savePlanDecision(d, text, picked = []) {
   if (open) {
     const said = [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". ");
     const r = await fleetctlFor(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
-    G.at = 0;
-    await loadDecisions(true).catch(() => {});
-    return r.ok ? null : r.err || "Could not record the decision.";
+    return lockIn(fleet, open.path || d.path, open.key, r, said);
   }
   // The question goes on record with its options (suggested ones, or the one placeholder), then it is answered.
   const held = await fleetctlFor(fleet, withOptions ? planOptionHoldArgs(d, opts) : planHoldArgs(d));
@@ -495,9 +540,7 @@ async function savePlanDecision(d, text, picked = []) {
     ? answerArgs({ path: d.path }, { id, options: opts.map((o) => o.text) }, { mode: "option", indexes: idxs, words })
     : answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
   const r = await fleetctlFor(fleet, answer);
-  G.at = 0;
-  await loadDecisions(true).catch(() => {});
-  return r.ok ? null : r.err || "Could not record the decision.";
+  return lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "));
 }
 
 // The decision a row's Decide button opens in the dialog.

@@ -66,7 +66,7 @@ let calls: string[][] = [];
 let answerResult = { code: 0, stdout: `answered ${ID}: Keep both\n`, stderr: "" };
 let listAfter: unknown[] = [];
 let answered = false;
-// `screen fleet` answers with this bearings document (the page's reload).
+// `bearings --json` answers with this document (the page's reload).
 let screenBearings: unknown = openBearings;
 
 beforeEach(() => {
@@ -101,15 +101,9 @@ beforeEach(() => {
         stdout: JSON.stringify({ fleets: [{ name: "local", local: true, reachable: true, compatible: true }] }),
         stderr: "",
       };
-    if (a[0] === "screen" && a[1] === "fleet")
-      return {
-        code: 0,
-        stdout: JSON.stringify({
-          groups: [{ fleet: "local", ok: true, err: "", spacedocks: [], agents: [], bearings: screenBearings }],
-          terminals: {},
-        }),
-        stderr: "",
-      };
+    // The page's reload (the test fake builds `screen fleet` from this).
+    if (a[0] === "bearings")
+      return { code: 0, stdout: JSON.stringify(screenBearings), stderr: "" };
     return { code: 0, stdout: "{}", stderr: "" };
   });
 });
@@ -175,7 +169,7 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
     G.busy = 0;
     release();
     expect(await saving).toBeNull();
-    expect(calls.some((c) => c[0] === "screen" && c[1] === "fleet")).toBe(true);
+    expect(calls.some((c) => c[0] === "bearings")).toBe(true);
   });
 
   test("a decision of the other machine is confirmed on that machine", async () => {
