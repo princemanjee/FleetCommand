@@ -1,8 +1,8 @@
 // Install Issue 04: `fleetctl sector add <user@host> [--name <name>]`, run from any machine already in
 // the fleet. It reaches the new machine over SSH, tells its OS, streams the matching one-line installer
 // there and runs it, then joins it with herdr-core's machine.add so it shows in `fleetctl sector ls`.
-// A Linux machine is refused as not ready (it waits on Linux parity). Run again on a joined machine it
-// repairs: the installer runs again (it skips what is there) and the machine is reconnected, never added
+// A Linux machine gets the same POSIX installer as a Mac (Install Issue 13). A target may carry an SSH
+// port (`user@host:2221`), as herdr-core's own targets do. Run again on a joined machine it repairs: the installer runs again (it skips what is there) and the machine is reconnected, never added
 // twice. Every program starts from an argument list; the installers ride in on standard input.
 import { spawn } from "node:child_process";
 import pcInstaller from "../scripts/install.ps1" with { type: "text" };
@@ -19,7 +19,7 @@ import {
 export const SECTOR_ADD_USAGE =
   "Usage: fleetctl sector add <user@host> [--name <name>]";
 
-/** One ssh run: `argv` is everything after `ssh`; `target` is the user@host inside it. */
+/** One ssh run: `argv` is everything after `ssh`; `target` is the user@host inside it (no port). */
 export interface SshCall {
   argv: string[];
   target: string;
@@ -83,6 +83,16 @@ const OS_LABEL: Record<TargetOs, string> = {
   linux: "Linux",
 };
 
+/** `user@host:port` as ssh takes it: the destination and, when given, `-p <port>`. */
+export function sshDestination(target: string): {
+  dest: string;
+  port?: string;
+} {
+  const m = /^(.*):(\d+)$/.exec(target);
+  if (m === null || (m[1] ?? "").includes(":")) return { dest: target };
+  return { dest: m[1] as string, port: m[2] as string };
+}
+
 /** What `uname -s` printed, as a target OS; Git Bash or Cygwin as a PC's ssh shell is still a PC. */
 export function osFromUname(text: string): TargetOs | undefined {
   const s = text.trim();
@@ -96,11 +106,12 @@ export function osFromUname(text: string): TargetOs | undefined {
 const PS_BOOTSTRAP = "& ([scriptblock]::Create([Console]::In.ReadToEnd()))";
 
 /** The remote command that runs each installer, read from standard input. */
-export function installerCommand(os: "mac" | "pc"): {
+export function installerCommand(os: TargetOs): {
   remote: string[];
   script: string;
 } {
-  if (os === "mac") return { remote: ["sh", "-s"], script: macInstaller };
+  // One POSIX installer serves a Mac and Linux; it tells them apart itself.
+  if (os !== "pc") return { remote: ["sh", "-s"], script: macInstaller };
   // Encoded, so neither cmd.exe nor PowerShell as the ssh shell can split or reinterpret it.
   const encoded = Buffer.from(PS_BOOTSTRAP, "utf16le").toString("base64");
   return {
@@ -126,11 +137,14 @@ export function sectorNameFor(target: string): string {
 }
 
 function unreachableFix(target: string): string {
+  const { dest, port } = sshDestination(target);
+  const ssh = port === undefined ? dest : `-p ${port} ${dest}`;
   return [
-    `Fix: make \`ssh ${target}\` work from this machine without a password, then run this again.`,
+    `Fix: make \`ssh ${ssh}\` work from this machine without a password, then run this again.`,
     "  On a Mac: System Settings > General > Sharing > Remote Login on.",
     "  On a PC: Settings > System > Optional features > add OpenSSH Server, then start the sshd service.",
-    `  Then put this machine's public key there (from a Mac or Linux: \`ssh-copy-id ${target}\`).`,
+    "  On Linux: install and start the SSH server (for example: sudo systemctl enable --now ssh, or sshd).",
+    `  Then put this machine's public key there (from a Mac or Linux: \`ssh-copy-id ${ssh}\`).`,
   ].join("\n");
 }
 
@@ -198,7 +212,13 @@ export async function runSectorAdd(
     o.err(`fleetctl sector add: ${kind}: ${message}`);
     return 1;
   };
-  const sshArgv = (remote: string[]) => [...SSH_OPTIONS, target, ...remote];
+  const { dest, port } = sshDestination(target);
+  const sshArgv = (remote: string[]) => [
+    ...SSH_OPTIONS,
+    ...(port === undefined ? [] : ["-p", port]),
+    dest,
+    ...remote,
+  ];
   const unreachable = (r: SshResult) =>
     fail(
       "unreachable",
@@ -207,33 +227,49 @@ export async function runSectorAdd(
 
   // 1. Tell its OS: uname on a Mac or Linux (or Git Bash), `ver` from cmd.exe on a PC.
   o.out(`== Reaching ${target} over SSH`);
-  const uname = await ssh({ argv: sshArgv(["uname", "-s"]), target });
+  const uname = await ssh({ argv: sshArgv(["uname", "-s"]), target: dest });
   if (uname.code === 255) return unreachable(uname);
   let os = uname.code === 0 ? osFromUname(uname.stdout) : undefined;
   if (uname.code !== 0) {
-    const ver = await ssh({ argv: sshArgv(["cmd", "/c", "ver"]), target });
+    const ver = await ssh({ argv: sshArgv(["cmd", "/c", "ver"]), target: dest });
     if (ver.code === 255) return unreachable(ver);
     if (ver.code === 0 && /Windows/i.test(ver.stdout)) os = "pc";
   }
   if (os === undefined)
     return fail(
       "unknown_os",
-      `cannot tell what ${target} runs (uname said "${uname.stdout.trim() || uname.stderr.trim()}"); only a Mac or a PC can be added. Nothing was installed.`,
-    );
-  if (os === "linux")
-    return fail(
-      "not_ready",
-      `${target} runs Linux; adding a Linux machine is not ready yet (it waits on the Linux parity work). Nothing was installed.`,
+      `cannot tell what ${target} runs (uname said "${uname.stdout.trim() || uname.stderr.trim()}"); only a Mac, a PC or a Linux machine can be added. Nothing was installed.`,
     );
   const label = OS_LABEL[os];
   o.out(`${target} runs ${label}.`);
+
+  // On Linux the installer installs missing packages with sudo, which cannot ask for a password over
+  // this connection. Say so before it starts; it stops at the first package it cannot install.
+  let sudoNote = "";
+  if (os === "linux") {
+    const id = await ssh({ argv: sshArgv(["id", "-u"]), target: dest });
+    if (id.code === 255) return unreachable(id);
+    if (id.stdout.trim() !== "0") {
+      const sudo = await ssh({
+        argv: sshArgv(["sudo", "-n", "true"]),
+        target: dest,
+      });
+      if (sudo.code === 255) return unreachable(sudo);
+      if (sudo.code !== 0) {
+        sudoNote = `\nOn Linux the installer needs sudo without a password to install missing packages. Fix: on ${target} run \`echo "$USER ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/fleetcommand\` (or install the packages it named yourself), then run this again.`;
+        o.out(
+          `note: ${target} has no sudo without a password; the installer stops if it must install a package.`,
+        );
+      }
+    }
+  }
 
   // 2. Run the matching installer there. It is safe to run again: it skips what is installed.
   o.out(`== Installing FleetCommand on ${target} (${label} installer)`);
   const inst = installerCommand(os);
   const run = await ssh({
     argv: sshArgv(inst.remote),
-    target,
+    target: dest,
     input: inst.script,
     stream: true,
   });
@@ -242,7 +278,7 @@ export async function runSectorAdd(
   if (run.code !== 0)
     return fail(
       "install_failed",
-      `the installer on ${target} stopped (exit ${run.code}); its output above says what to do. Fix that and run fleetctl sector add ${target} again.`,
+      `the installer on ${target} stopped (exit ${run.code}); its output above says what to do. Fix that and run fleetctl sector add ${target} again.${sudoNote}`,
     );
 
   // 3. Join it with herdr-core's machine.add (or reconnect it when it is already joined).
