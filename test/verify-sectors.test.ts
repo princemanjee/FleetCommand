@@ -29,7 +29,11 @@ async function run(
   platform: string,
   localCode: number,
   remoteCode: number,
-  o: { args?: string[]; settings?: SectorSettings | null } = {},
+  o: {
+    args?: string[];
+    settings?: SectorSettings | null;
+    readConfig?: (p: string) => string | null;
+  } = {},
 ) {
   const { exec, calls } = stub(localCode, remoteCode);
   const out: string[] = [];
@@ -41,9 +45,17 @@ async function run(
     exec,
     platform,
     o.settings ?? null,
+    o.readConfig ?? (() => null),
   );
   return { code, out, err, calls };
 }
+
+/** A real .verify-sectors.json with a sectors map for Sectors these tests never reach. */
+const REAL_FILE_WITH_SECTORS = JSON.stringify({
+  sectors: {
+    "other-box": { machine: "pc", remotePath: "C:/fc", os: "windows" },
+  },
+});
 
 test("sectorOf maps platforms", () => {
   expect(sectorOf("win32")).toBe("windows");
@@ -186,4 +198,16 @@ test("formatLines prints one line per sector", () => {
   expect(formatLines([{ sector: "windows", pass: true, output: "" }])).toEqual([
     "windows: pass",
   ]);
+});
+
+test("a real .verify-sectors.json with a sectors map does not change the results", async () => {
+  const args = ["--sectors", "macos,fc-fedora", "--remote-path", "/srv/fc"];
+  const without = await run("darwin", 0, 1, { args });
+  const withFile = await run("darwin", 0, 1, {
+    args,
+    readConfig: () => REAL_FILE_WITH_SECTORS,
+  });
+  expect(withFile.out).toEqual(without.out);
+  expect(withFile.code).toBe(without.code);
+  expect(withFile.calls).toEqual(without.calls);
 });
