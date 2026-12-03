@@ -127,7 +127,6 @@ export const HELP_LINES: readonly string[] = [
   "  report <state> <line>       Report status from inside an agent's copy",
   "  berth diff <task>           Review an agent's branch: its commits and changes against main",
   "  ship merge <task>           Merge an accepted task branch into the default branch",
-  "  land status                 Accepted work not landed yet, and how long it has waited",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
   "  status [--task <id>]        Where every task is, what is open, what was decided",
@@ -135,7 +134,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
   "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
-  "  hc, hold, hp, hq, icon, import, install, lint, mailbox, memory, migrate, orchestrator, owner,",
+  "  hc, hold, hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner,",
   "  plan, pr, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector,",
   "  source, spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];

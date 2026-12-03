@@ -184,24 +184,39 @@ describe("the charter's [land] table", () => {
     ).toThrow(/land\.auto.*\n.*land\.after\[0\]|land\.when/s);
   });
 
-  test("land setup writes [land] once: MemPalace never pushes, FleetCommand upgrades every Sector", () => {
-    expect(landTableFor("MemPalace")).toContain("push = false");
-    expect(landTableFor("FleetCommand")).toContain(
-      'after = ["sectors: git pull --ff-only && bun run upgrade"]',
+  test("land setup writes the land setting once, before any table: MemPalace never pushes, FleetCommand upgrades every Sector", () => {
+    expect(landTableFor("MemPalace")).toBe(
+      "land = { auto = true, push = false }",
     );
-    expect(landTableFor("wipEout")).toBe("[land]\nauto = true\n");
+    expect(landTableFor("FleetCommand")).toBe(
+      'land = { auto = true, after = ["sectors: git pull --ff-only && bun run upgrade"] }',
+    );
+    expect(landTableFor("wipEout")).toBe("land = { auto = true }");
     const file = join(base, `ops${n++}.toml`);
-    writeFileSync(file, 'schema_version = 1\nname = "MemPalace"\n');
+    writeFileSync(
+      file,
+      'schema_version = 1\nname = "MemPalace"\n[merge]\npolicy = "squash"\n',
+    );
     expect(addLandTable(file, "MemPalace", true)).toBe("added");
-    expect(readFileSync(file, "utf8")).not.toContain("[land]");
+    expect(readFileSync(file, "utf8")).not.toContain("land");
     expect(addLandTable(file, "MemPalace")).toBe("added");
-    expect(parseCharter(readFileSync(file, "utf8")).land).toEqual({
-      auto: true,
-      push: false,
-      after: [],
-    });
+    expect(readFileSync(file, "utf8")).toBe(
+      'schema_version = 1\nname = "MemPalace"\nland = { auto = true, push = false }\n[merge]\npolicy = "squash"\n',
+    );
+    const c = parseCharter(readFileSync(file, "utf8"));
+    expect(c.land).toEqual({ auto: true, push: false, after: [] });
+    expect(c.merge.policy).toBe("squash");
     expect(addLandTable(file, "MemPalace")).toBe("present");
+    const t = join(base, `ops${n++}.toml`);
+    writeFileSync(t, "schema_version = 1\n[land]\nauto = false\n");
+    expect(addLandTable(t, "x")).toBe("present");
     expect(addLandTable(join(base, "none.toml"), "x")).toBe("no charter");
+  });
+
+  test("a key added at the end of a commissioned charter stays top-level", () => {
+    const c = parseCharter(`${OPS_TOML}name = "dock"\n`);
+    expect(c.name).toBe("dock");
+    expect(c.land.auto).toBe(true);
   });
 });
 
