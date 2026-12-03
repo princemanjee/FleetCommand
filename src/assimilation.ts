@@ -703,7 +703,13 @@ export async function applyScanChoice(
     );
   if (choice !== "retry" && sp.state === "skipped")
     throw new AssimilationError(`${species} was continued without already`);
-  const at = new Date().toISOString();
+  // A retry's attempt begins after the failure it answers, even in the same millisecond: the
+  // ledger keeps milliseconds, and a failed report stamped at `since` would still count and
+  // keep the Scan paused (seen on the fast Linux containers, P2.SS1.SH1.T53).
+  const answered = choice === "retry" ? failedReport(root, sp) : null;
+  const at = new Date(
+    Math.max(Date.now(), answered === null ? 0 : Date.parse(answered.at) + 1),
+  ).toISOString();
   const use =
     model ?? nextModel(sp.models.length > 0 ? sp.models : [SCAN_MODELS[0]]);
   await updatePlan(root, {}, (plan) => {

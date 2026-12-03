@@ -215,6 +215,14 @@ export function resolveConfig(
   return configFor(loadConfigSource(args, readFile), remote);
 }
 
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Read a file relative to the repository root; null when it is absent. */
+export function readRepoFile(p: string): string | null {
+  const full = resolve(REPO_ROOT, p);
+  return existsSync(full) ? readFileSync(full, "utf8") : null;
+}
+
 function fleetSettings(): SectorSettings | null {
   try {
     return readFleetSettings(getFleetHome());
@@ -250,8 +258,9 @@ export async function main(
   exec: Exec = realExec,
   platform: string = process.platform,
   settings: SectorSettings | null = fleetSettings(),
+  readConfig: (p: string) => string | null = readRepoFile,
 ): Promise<number> {
-  const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const repoRoot = REPO_ROOT;
   const listFlag = flagOf(args, "--sectors");
   const sectors =
     listFlag === undefined
@@ -261,10 +270,7 @@ export async function main(
     flagOf(args, "--sector") ?? localSectorName({ platform, settings });
   let results: SectorResult[];
   try {
-    const source = loadConfigSource(args, (p) => {
-      const full = resolve(repoRoot, p);
-      return existsSync(full) ? readFileSync(full, "utf8") : null;
-    });
+    const source = loadConfigSource(args, readConfig);
     results = await verifySectors({ local, sectors, source, repoRoot, exec });
   } catch (e) {
     err(`verify:sectors: ${(e as Error).message}\n`);

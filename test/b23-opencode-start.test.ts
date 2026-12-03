@@ -23,6 +23,7 @@ import {
   buildArgv,
   findShipClass,
   launchAgent,
+  probeProgram,
   supportedArgs,
 } from "../src/adapters.ts";
 import { listBerths } from "../src/berth.ts";
@@ -145,6 +146,18 @@ describe("OpenCode's --standalone goes only to a version that has it", () => {
       "--standalone",
       "--auto",
     ]);
+  });
+
+  // Bun under x86_64 emulation (the Linux containers on the Mac) reports a program it cannot
+  // start as exit 127 with no output, not as ENOENT (P2.SS1.SH1.T53). That is help that cannot
+  // be read too, never help that names no flag.
+  test("a program that cannot be started (ENOENT, or exit 127 with no output) gives no help", () => {
+    expect(probeProgram(["/no/such/opencode-t53", "run", "--help"])).toBeNull();
+    const bun = process.execPath;
+    expect(probeProgram([bun, "-e", "process.exit(127)"])).toBeNull();
+    expect(
+      probeProgram([bun, "-e", "console.log('usage'); process.exit(127)"]),
+    ).toBe("usage\n");
   });
 });
 
