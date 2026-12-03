@@ -373,11 +373,14 @@ export async function dispatchTask(
   const space = spacedock;
   const tab = item.id;
   let message: string;
+  let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
   if (input.brief !== undefined) message = input.brief;
   else {
-    const sitrep = await (
-      deps.sitrep ?? defaultSitrepFetch({ home: deps.home })
-    )(plan, item, spacedock);
+    sitrep = await (deps.sitrep ?? defaultSitrepFetch({ home: deps.home }))(
+      plan,
+      item,
+      spacedock,
+    );
     if (sitrep.skipped !== undefined && sitrep.quiet !== true)
       warnings.push(`no Subspace Sitrep: ${sitrep.skipped}`);
     message = renderBrief({
@@ -700,7 +703,8 @@ export async function dispatchTask(
         ),
         deps.ledger ?? popts,
       );
-    await recordSitrep(repo, item.id, sitrep, deps.ledger ?? popts);
+    if (sitrep !== undefined)
+      await recordSitrep(repo, item.id, sitrep, deps.ledger ?? popts);
     if (r.mirrorError !== undefined)
       warnings.push(`ledger mirror not updated: ${r.mirrorError}`);
   } catch (e) {
