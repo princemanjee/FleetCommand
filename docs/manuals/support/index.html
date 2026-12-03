@@ -173,6 +173,7 @@
     </ul>
   </li>
   <li><a href="#macos-will-not-let-fleetview-read-documents">macOS will not let FleetView read Documents</a></li>
+  <li><a href="#a-mac-blocks-fleetctl">A Mac blocks fleetctl</a></li>
   <li><a href="#a-stuck-or-silent-worker">A stuck or silent worker</a>
     <ul>
       <li><a href="#read-the-agents-state">Read the agent’s state</a></li>
@@ -195,6 +196,7 @@
   <li><a href="#tests-touched-the-real-fleet-home">Tests touched the real fleet home</a></li>
   <li><a href="#a-merge-was-refused">A merge was refused</a></li>
   <li><a href="#dispatch-refused-provider_route">Dispatch refused: provider_route</a></li>
+  <li><a href="#dispatch-refused-the-berth-sandbox-is-on">Dispatch refused: the Berth sandbox is on</a></li>
   <li><a href="#a-report-warns-that-the-push-failed">A report warns that the push failed</a></li>
   <li><a href="#assimilations-bugs-and-dollars-wasted">Assimilations, Bugs and Dollars wasted</a></li>
   <li><a href="#logs-and-where-to-look">Logs and where to look</a></li>
@@ -386,6 +388,14 @@ herdr-app status       <span class="c"># what the window shows, and any errors</
 <h3 id="on-windows-pc">On Windows (PC)</h3>
 
 <p>Windows has no such block. A <code class="language-plaintext highlighter-rouge">cannot read</code> error on a PC is an ordinary file permission problem on that folder.</p>
+
+<h2 id="a-mac-blocks-fleetctl">A Mac blocks fleetctl</h2>
+
+<p><strong>What you see:</strong> macOS says it cannot verify that <code class="language-plaintext highlighter-rouge">fleetctl</code> is free of malware, or <code class="language-plaintext highlighter-rouge">fleetctl</code> waits with no output on its first run. This happens to a release downloaded in a browser.</p>
+
+<p><strong>Why:</strong> the browser marks the download. The Mac release is ad hoc signed and not notarized (decision D24), so macOS stops it once.</p>
+
+<p><strong>What to do:</strong> click <strong>Open Anyway</strong> next to the blocked <code class="language-plaintext highlighter-rouge">fleetctl</code> in <strong>System Settings &gt; Privacy &amp; Security</strong>. Or, in Terminal, run <code class="language-plaintext highlighter-rouge">xattr -d com.apple.quarantine ~/.local/bin/fleetctl</code> (<code class="language-plaintext highlighter-rouge">No such xattr</code> means the mark is already gone). The <a href="../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Installation Guide</a> explains both.</p>
 
 <h2 id="a-stuck-or-silent-worker">A stuck or silent worker</h2>
 
@@ -627,8 +637,8 @@ fleetctl <span class="nb">exec</span> <span class="nt">--on</span> &lt;machine&g
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fleet <span class="nb">ls</span>
 </code></pre></div></div>
 
-<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>local                    0.1.0 (3210c34 2026-11-28)     reachable
-&lt;machine&gt;                0.1.0 (3210c34 2026-11-28)     reachable
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>local                    0.7.3 (3210c34 2026-12-03)     reachable
+&lt;machine&gt;                0.7.3 (3210c34 2026-12-03)     reachable
 </code></pre></div></div>
 
 <p>The part in brackets is the build’s commit and date. Two builds of the same release work together, but the same commit on both is the safe state.</p>
@@ -750,6 +760,14 @@ bun run upgrade
 <p><strong>Why:</strong> the owner’s provider routes are enforced: oMLX only through OpenCode, Antigravity through its login, Perplexity in Chrome, never an API key. Nothing was made.</p>
 
 <p><strong>What to do:</strong> use <code class="language-plaintext highlighter-rouge">--local --class opencode</code> (or <code class="language-plaintext highlighter-rouge">--local</code> alone) for oMLX. A charter whose <code class="language-plaintext highlighter-rouge">[routes]</code> gives <code class="language-plaintext highlighter-rouge">omlx</code>, <code class="language-plaintext highlighter-rouge">antigravity</code> or <code class="language-plaintext highlighter-rouge">perplexity</code> any value other than <code class="language-plaintext highlighter-rouge">"opencode"</code>, <code class="language-plaintext highlighter-rouge">"login"</code> or <code class="language-plaintext highlighter-rouge">"chrome"</code> fails <code class="language-plaintext highlighter-rouge">fleetctl charter check</code>; correct it.</p>
+
+<h2 id="dispatch-refused-the-berth-sandbox-is-on">Dispatch refused: the Berth sandbox is on</h2>
+
+<p><strong>What you see:</strong> <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> fails with <code class="language-plaintext highlighter-rouge">the Berth sandbox is on but Windows has no Berth sandbox yet: ...</code>. Nothing was started.</p>
+
+<p><strong>Why:</strong> the Berth sandbox setting is on, but this system cannot give the boundary yet. On Windows the boundary is the <code class="language-plaintext highlighter-rouge">FleetCommander</code> account, which an administrator sets up once. Linux has no sandbox.</p>
+
+<p><strong>What to do:</strong> on Windows, open PowerShell as administrator and run <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once; the <a href="../installation/README.md#the-berth-sandbox">Installation Guide</a> has the steps. To dispatch without the boundary instead, run <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, and know the agent then runs without it.</p>
 
 <h2 id="a-report-warns-that-the-push-failed">A report warns that the push failed</h2>
 
@@ -908,14 +926,14 @@ bun run upgrade
 
 <h2 id="fleetctl-doctor">fleetctl doctor</h2>
 
-<p><code class="language-plaintext highlighter-rouge">fleetctl doctor [path] [--fix] [--json] [--rea]</code> checks this machine first, then one commissioned repository. It prints <code class="language-plaintext highlighter-rouge">doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It also lists any other copies of the repository. The REA tools are listed only with <code class="language-plaintext highlighter-rouge">--rea</code> or when the plan holds an Assimilation; <code class="language-plaintext highlighter-rouge">--json</code> always carries them as the <code class="language-plaintext highlighter-rouge">rea</code> object.</p>
+<p><code class="language-plaintext highlighter-rouge">fleetctl doctor [path] [--fix] [--json] [--rea]</code> checks this machine first, then one commissioned repository. It prints <code class="language-plaintext highlighter-rouge">doctor ok: &lt;repo&gt;</code> and exits 0 when healthy, and exits non-zero while it finds a problem. It exits 1 at once when FleetCommand cannot run on this machine: herdr-core missing or stopped, herdr-app missing, git missing or older than 2.20, or no agent program installed. It also lists any other copies of the repository. The REA tools are listed only with <code class="language-plaintext highlighter-rouge">--rea</code> or when the plan holds an Assimilation; <code class="language-plaintext highlighter-rouge">--json</code> always carries them as the <code class="language-plaintext highlighter-rouge">rea</code> object.</p>
 
 <p>The first lines are the machine essentials, one line each, saying <code class="language-plaintext highlighter-rouge">ok</code> or what is missing and how to fix it. They run from any folder; outside a git repository doctor prints one <code class="language-plaintext highlighter-rouge">not a Spacedock</code> line with the <code class="language-plaintext highlighter-rouge">fleetctl commission</code> hint instead of the repository checks.</p>
 
 <div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>$ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
-fleetctl: ok, ~/.local/bin/fleetctl 0.1.0 (&lt;build&gt;)
+fleetctl: ok, ~/.local/bin/fleetctl 0.7.3 (&lt;build&gt;)
 git: ok, git version 2.47.1
 ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
 ship class codex: codex not on PATH (optional; install it to use this class)
@@ -1114,6 +1132,8 @@ P1.SS2.SH1.T13: running: wait for its report (fleetctl inbox send P1.SS2.SH1.T13
   <li><strong>Antigravity</strong> — <a href="#dispatch-failed-still-blocked">Dispatch failed: still blocked</a>, <a href="#the-agent-program-is-asking-a-person">The agent program is asking a person</a></li>
   <li><strong>approve / reject</strong> — <a href="#an-approval-request-waits-for-you">An approval request waits for you</a></li>
   <li><strong>Assimilation</strong> — <a href="#assimilations-bugs-and-dollars-wasted">Assimilations, Bugs and Dollars wasted</a></li>
+  <li><strong>Berth sandbox</strong> — <a href="#dispatch-refused-the-berth-sandbox-is-on">Dispatch refused: the Berth sandbox is on</a></li>
+  <li><strong>Gatekeeper</strong> — <a href="#a-mac-blocks-fleetctl">A Mac blocks fleetctl</a></li>
   <li><strong>blank page</strong> — <a href="#blank-or-empty-screens">Blank or empty screens</a>, <a href="#past-blank-screen-faults">Past blank-screen faults</a></li>
   <li><strong>blocked</strong> — <a href="#read-the-agents-state">Read the agent’s state</a>, <a href="#the-agent-program-is-asking-a-person">The agent program is asking a person</a></li>
   <li><strong>bug</strong> — <a href="#assimilations-bugs-and-dollars-wasted">Assimilations, Bugs and Dollars wasted</a></li>
@@ -1183,7 +1203,7 @@ P1.SS2.SH1.T13: running: wait for its report (fleetctl inbox send P1.SS2.SH1.T13
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

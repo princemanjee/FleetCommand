@@ -155,7 +155,7 @@ It is for people who run FleetCommand and want to know what happens under the sc
 To change the code, read the <a href="../development/README.md">Development Manual</a>.</p>
 
 <p>Words such as Commander, Berth and Ship are defined in <a href="../../glossary.md">the Glossary</a>.
-The owner’s recorded choices (D1 to D23) are in <a href="../../decisions.md"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
+The owner’s recorded choices (D1 to D26) are in <a href="../../decisions.md"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
 
 <p>This manual gathers the architecture parts of two older documents, which stay in place:
 <a href="../../development.md"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a> has the full detail of every command and check, and
@@ -354,7 +354,8 @@ Each block names the mod and a role, such as <code class="language-plaintext hig
 <p>The screens do not keep their own state.
 They run <code class="language-plaintext highlighter-rouge">fleetctl ... --json</code> and draw the answer.
 For example, the Board tab runs <code class="language-plaintext highlighter-rouge">fleetctl board --json --root &lt;spacedock folder&gt;</code> every few seconds while it is open.
-For another machine, the screen runs the same command in that fleet (see <a href="#13-two-machines-over-ssh">Two machines over ssh</a>).</p>
+For another machine, the screen runs the same command in that fleet (see <a href="#13-two-machines-over-ssh">Two machines over ssh</a>).
+In demo mode (<code class="language-plaintext highlighter-rouge">shared("mp.demo")</code>) the screens draw in-memory demo data and write nothing to disk.</p>
 
 <pre><code class="language-mermaid">sequenceDiagram
   participant S as Board tab (boardview.js)
@@ -410,8 +411,19 @@ It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.j
   </tbody>
 </table>
 
-<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.1.0 (abc1234 2026-11-24)</code>.
-A run from source prints <code class="language-plaintext highlighter-rouge">0.1.0 (source checkout)</code>.</p>
+<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.7.3 (abc1234 2026-12-03)</code>.
+A run from source prints <code class="language-plaintext highlighter-rouge">0.7.3 (source checkout)</code>.</p>
+
+<p><code class="language-plaintext highlighter-rouge">bun run release:publish</code> (with <code class="language-plaintext highlighter-rouge">--dry-run</code> to only check) runs the checks, builds the binaries, packs the macOS and Windows ones with the program bit set, tags the commit and creates a GitHub pre-release.
+It refuses a tag that already exists here or on origin, and a local <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. The Linux binaries are built by <code class="language-plaintext highlighter-rouge">bun run release</code> but are not published (decision D22).
+<code class="language-plaintext highlighter-rouge">bun run release:verify</code> runs this machine’s build and checks its <code class="language-plaintext highlighter-rouge">--version</code> output.</p>
+
+<p>The one-line installers are <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> (Mac), <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> and <code class="language-plaintext highlighter-rouge">scripts/install.cmd</code> (PC).
+<code class="language-plaintext highlighter-rouge">bun run pages:publish</code> copies them to the root of the Pages site and stops if one is missing.
+The Pages site leaves out <code class="language-plaintext highlighter-rouge">dev/</code>, <code class="language-plaintext highlighter-rouge">src/</code>, <code class="language-plaintext highlighter-rouge">containers/</code> and <code class="language-plaintext highlighter-rouge">CHANGELOG.md</code>.</p>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl dev ...</code> runs the dev commands (the dev gates, the zero-token check and the stand-in harness, decision D23).
+Only a source checkout has them: a compiled <code class="language-plaintext highlighter-rouge">fleetctl</code> says that dev commands need a source checkout.</p>
 
 <pre><code class="language-mermaid">flowchart LR
   cli[src/cli.ts] --&gt; plan[plan-store.ts]
@@ -455,7 +467,7 @@ The paths for each system are under <a href="#14-on-a-mac">On a Mac</a> and <a h
   <tbody>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">settings.json</code></td>
-      <td>The fleet’s settings, such as <code class="language-plaintext highlighter-rouge">fleet_name</code>, <code class="language-plaintext highlighter-rouge">starfleet_command</code> and <code class="language-plaintext highlighter-rouge">memory_alpha_sector</code></td>
+      <td>The fleet’s settings, such as <code class="language-plaintext highlighter-rouge">fleet_name</code>, <code class="language-plaintext highlighter-rouge">starfleet_command</code>, <code class="language-plaintext highlighter-rouge">memory_alpha_sector</code>, <code class="language-plaintext highlighter-rouge">sector</code> (this machine’s Sector name), <code class="language-plaintext highlighter-rouge">paired_sectors</code> (the Sectors the merge guard needs) and <code class="language-plaintext highlighter-rouge">berth_sandbox</code> (see <a href="#the-berth-sandbox">The Berth sandbox</a>)</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">fleet.name</code></td>
@@ -468,6 +480,10 @@ The paths for each system are under <a href="#14-on-a-mac">On a Mac</a> and <a h
     <tr>
       <td><code class="language-plaintext highlighter-rouge">secrets.json</code></td>
       <td>Each secret’s name, kind and owner. Never the value, which stays in the system’s secret store</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">linux/</code></td>
+      <td>The SSH host keys of the Linux containers, kept here so they survive a rebuild (Mac only; see <a href="#linux-machines">Linux machines</a>)</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">mirror/&lt;spacedock&gt;-&lt;hash&gt;/</code></td>
@@ -720,7 +736,7 @@ Code: <code class="language-plaintext highlighter-rouge">src/berth.ts</code>. Co
 <p>Both run the <strong>merge guard</strong> first (<code class="language-plaintext highlighter-rouge">src/merge-guard.ts</code>):</p>
 
 <pre><code class="language-mermaid">flowchart LR
-  a[accepted task] --&gt; b{changes biome.json, tsconfig.json&lt;br/&gt;or package.json scripts&lt;br/&gt;not named by the Task?}
+  a[accepted task] --&gt; b{changes a guarded file&lt;br/&gt;not named by the Task?}
   b -- yes --&gt; no[refused: nothing was merged]
   b -- no --&gt; c[build the merge commit in the object database]
   c --&gt; d[check out that commit in .fleet/merge-check/task]
@@ -729,11 +745,56 @@ Code: <code class="language-plaintext highlighter-rouge">src/berth.ts</code>. Co
   e -- yes --&gt; f[move the branch by merge.policy]
 </code></pre>
 
+<p>The built-in guarded files are these (<code class="language-plaintext highlighter-rouge">src/merge-guard.ts</code>). A file of an ecosystem counts only when the merge base holds one of that ecosystem’s marker files or one of its guarded files, at any depth.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Files</th>
+      <th>Guarded when</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">biome.jsonc</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code></td>
+      <td>Always</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">Makefile</code>, <code class="language-plaintext highlighter-rouge">justfile</code>, <code class="language-plaintext highlighter-rouge">.pre-commit-config.yaml</code></td>
+      <td>Always</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">package.json</code> scripts</td>
+      <td>Always: a branch may not change the <code class="language-plaintext highlighter-rouge">scripts</code> of a <code class="language-plaintext highlighter-rouge">package.json</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">eslint.config.*</code>, <code class="language-plaintext highlighter-rouge">.eslintrc*</code>, <code class="language-plaintext highlighter-rouge">vitest.config.*</code>, <code class="language-plaintext highlighter-rouge">jest.config.*</code></td>
+      <td>JavaScript or TypeScript (<code class="language-plaintext highlighter-rouge">package.json</code>)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">ruff.toml</code>, <code class="language-plaintext highlighter-rouge">.ruff.toml</code>, <code class="language-plaintext highlighter-rouge">pytest.ini</code>, <code class="language-plaintext highlighter-rouge">tox.ini</code>, <code class="language-plaintext highlighter-rouge">mypy.ini</code>, <code class="language-plaintext highlighter-rouge">.flake8</code></td>
+      <td>Python (<code class="language-plaintext highlighter-rouge">pyproject.toml</code>, <code class="language-plaintext highlighter-rouge">setup.cfg</code>, <code class="language-plaintext highlighter-rouge">setup.py</code> or <code class="language-plaintext highlighter-rouge">requirements.txt</code>)</td>
+    </tr>
+    <tr>
+      <td>The tool sections of <code class="language-plaintext highlighter-rouge">pyproject.toml</code> and <code class="language-plaintext highlighter-rouge">setup.cfg</code> (not the whole file)</td>
+      <td>Python</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">.golangci.yml</code>, <code class="language-plaintext highlighter-rouge">.golangci.yaml</code></td>
+      <td>Go (<code class="language-plaintext highlighter-rouge">go.mod</code>)</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">clippy.toml</code>, <code class="language-plaintext highlighter-rouge">rustfmt.toml</code>, <code class="language-plaintext highlighter-rouge">.rustfmt.toml</code></td>
+      <td>Rust (<code class="language-plaintext highlighter-rouge">Cargo.toml</code>)</td>
+    </tr>
+  </tbody>
+</table>
+
 <p>The guarded files are the built-in ones plus any the charter lists under <code class="language-plaintext highlighter-rouge">[verify] guarded</code> (section 6). The charter’s list only adds: guarding one extra file never unguards a built-in one. A change to a charter-listed file is refused, with the same wording and the same <code class="language-plaintext highlighter-rouge">ship.merge-refused</code> record, unless the Task names the file.</p>
 
 <p>The files the charter’s <code class="language-plaintext highlighter-rouge">[verify] check</code> runs are guarded too, so a branch cannot hollow out the check by editing the script it calls. A word of a step (or the value after its <code class="language-plaintext highlighter-rouge">=</code>) that names a file at the merge base, written with or without <code class="language-plaintext highlighter-rouge">./</code>, is guarded: <code class="language-plaintext highlighter-rouge">bun scripts/check.js</code> guards <code class="language-plaintext highlighter-rouge">scripts/check.js</code>, and <code class="language-plaintext highlighter-rouge">make -f build/ci.mk check</code> guards <code class="language-plaintext highlighter-rouge">build/ci.mk</code>. A <code class="language-plaintext highlighter-rouge">make</code> step also guards the root <code class="language-plaintext highlighter-rouge">GNUmakefile</code>, <code class="language-plaintext highlighter-rouge">makefile</code> or <code class="language-plaintext highlighter-rouge">Makefile</code>. A step that runs only an outside program, such as <code class="language-plaintext highlighter-rouge">ruff check .</code>, adds nothing.</p>
 
-<p>Before the check runs, <code class="language-plaintext highlighter-rouge">src/merge-guard.ts</code> inspects the merged tree’s <code class="language-plaintext highlighter-rouge">package.json</code> scripts and refuses any script cycle (such as <code class="language-plaintext highlighter-rouge">a -&gt; b -&gt; a</code> or <code class="language-plaintext highlighter-rouge">check -&gt; check</code>) without starting a process. Each <code class="language-plaintext highlighter-rouge">&amp;&amp;</code> step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, <code class="language-plaintext highlighter-rouge">processTreeEnd</code> (<code class="language-plaintext highlighter-rouge">src/proc.ts</code>) kills the entire process tree (<code class="language-plaintext highlighter-rouge">taskkill /F /T</code> plus a kernel32 descendant sweep on Windows; process-group <code class="language-plaintext highlighter-rouge">SIGKILL</code> plus a <code class="language-plaintext highlighter-rouge">ps</code> descendant sweep on macOS).</p>
+<p>Before the check runs, <code class="language-plaintext highlighter-rouge">src/merge-guard.ts</code> inspects the merged tree’s <code class="language-plaintext highlighter-rouge">package.json</code> scripts and refuses any script cycle (such as <code class="language-plaintext highlighter-rouge">a -&gt; b -&gt; a</code> or <code class="language-plaintext highlighter-rouge">check -&gt; check</code>) without starting a process. Each <code class="language-plaintext highlighter-rouge">&amp;&amp;</code> step runs under a 30-minute time limit; when a step times out, ends with stray children, or its caller exits mid-step, <code class="language-plaintext highlighter-rouge">processTreeEnd</code> (<code class="language-plaintext highlighter-rouge">src/proc.ts</code>) kills the entire process tree (<code class="language-plaintext highlighter-rouge">taskkill /F /T</code> plus a kernel32 descendant sweep on Windows; process-group <code class="language-plaintext highlighter-rouge">SIGKILL</code> plus a sweep of the descendants found in <code class="language-plaintext highlighter-rouge">ps</code> on macOS and in <code class="language-plaintext highlighter-rouge">/proc</code> on Linux, the helpers in <code class="language-plaintext highlighter-rouge">src/process-tree.ts</code>).</p>
 
 <p>A refusal writes <code class="language-plaintext highlighter-rouge">ship.merge-refused</code> with the reason. <code class="language-plaintext highlighter-rouge">--skip-check "&lt;the owner's words&gt;"</code> skips both checks, only on the owner’s explicit word, and stores the words as <code class="language-plaintext highlighter-rouge">skip_check</code> on the <code class="language-plaintext highlighter-rouge">ship.merge</code> record.</p>
 
@@ -761,6 +822,19 @@ Each class is one plain data entry in <code class="language-plaintext highlighte
 
 <p><strong>Provider routes are enforced, not remembered</strong> (<code class="language-plaintext highlighter-rouge">src/provider-routes.ts</code>). oMLX runs only through OpenCode, at its OpenAI-style API <code class="language-plaintext highlighter-rouge">http://127.0.0.1:8000/v1</code> with no real key; Antigravity uses its existing login; Perplexity runs in Chrome; no route offers an API key. <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent launch</code> refuse any class other than <code class="language-plaintext highlighter-rouge">opencode</code> with a local flag (<code class="language-plaintext highlighter-rouge">--local</code>, <code class="language-plaintext highlighter-rouge">--local-server</code>, …) before anything is made, with the error kind <code class="language-plaintext highlighter-rouge">provider_route</code>. <code class="language-plaintext highlighter-rouge">--local</code> alone picks OpenCode.</p>
 
+<h3 id="the-berth-sandbox">The Berth sandbox</h3>
+
+<p>The Berth sandbox puts an operating-system boundary around each Commander. It is off by default (decision D25; <a href="../../adr/0002-ship-class-approvals-and-the-berth-boundary.md">ADR 0002</a>, decision 3).
+Turn it on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> or <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, or with the Berth sandbox card in FleetView’s Settings. <code class="language-plaintext highlighter-rouge">fleetctl sandbox</code> alone shows the setting. The setting is <code class="language-plaintext highlighter-rouge">berth_sandbox</code> in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code>.</p>
+
+<ul>
+  <li><strong>On a Mac</strong>, dispatch (and the watcher’s restart of a Commander) starts the harness under <code class="language-plaintext highlighter-rouge">/usr/bin/sandbox-exec</code>. The profile allows everything except writing files. Writing is allowed only in the Berth, the repository’s git folder for it, <code class="language-plaintext highlighter-rouge">.fleet/ledger</code>, the temp folders, the shared caches and the Ship Class’s own folders. Other Berths and the fleet home are outside it. The terminal carries the label <code class="language-plaintext highlighter-rouge">fleet.sandbox=on</code>. Code: <code class="language-plaintext highlighter-rouge">src/berth-sandbox.ts</code>.</li>
+  <li>Codex runs with <code class="language-plaintext highlighter-rouge">--sandbox danger-full-access</code> inside the sandbox, because macOS cannot start one sandbox inside another. The Berth’s boundary takes its place. With the setting off, Codex’s launch arguments do not change.</li>
+  <li><strong>On Windows</strong>, the boundary is a separate local account, <code class="language-plaintext highlighter-rouge">FleetCommander</code>, which is a member of Users only. Its file rights let it read the repositories and write only to the Berths, each repository’s git folder and the ledger. An administrator sets it up once. <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup</code> prints the Windows PowerShell script and changes nothing; <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> from a PowerShell opened as administrator runs it. Until the account exists, <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused, and a dispatch with the setting on is refused too. Each harness must be signed in again as that account. Code: <code class="language-plaintext highlighter-rouge">src/berth-sandbox-windows.ts</code>.</li>
+  <li><strong>On Linux</strong> there is no Berth sandbox yet, so <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused.</li>
+  <li>Anything a sandboxed Commander needs to write outside its Berth must be added to the boundary in <code class="language-plaintext highlighter-rouge">src/berth-sandbox.ts</code> (macOS) or to the setup script in <code class="language-plaintext highlighter-rouge">src/berth-sandbox-windows.ts</code> (Windows), with ADR 0002 updated in the same change.</li>
+</ul>
+
 <h2 id="11-the-watcher">11. The watcher</h2>
 
 <p>The watcher is one background process per machine. Code: <code class="language-plaintext highlighter-rouge">src/watcher.ts</code>.
@@ -774,6 +848,8 @@ Its state is in <code class="language-plaintext highlighter-rouge">&lt;fleet hom
   <li>It wakes the First Mate when a report needs action (<code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">done</code>, <code class="language-plaintext highlighter-rouge">failed</code>), and runs health checks.</li>
   <li>Every 5 minutes it pushes each local <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from <code class="language-plaintext highlighter-rouge">origin</code>, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git’s remote-tracking refs say what origin has.</li>
 </ol>
+
+<p>When a Commander turns <code class="language-plaintext highlighter-rouge">blocked</code>, or a decision opens, the watcher raises one alert: a notification with a sound (and the dock badge) on a Mac, a toast on Windows, and <code class="language-plaintext highlighter-rouge">notify-send</code> on Linux when it is installed. Without <code class="language-plaintext highlighter-rouge">notify-send</code> it logs one plain line instead. The open alerts are kept in <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/alerts.json</code>, so a restart never repeats one.</p>
 
 <pre><code class="language-mermaid">flowchart LR
   subgraph inputs
@@ -915,9 +991,27 @@ FleetCommand keeps no machine list of its own. herdr-core’s machines are the o
 
 <p><code class="language-plaintext highlighter-rouge">fleetctl topology</code> shows every fleet in one tree, each starting with its own First Mate.
 FleetView’s left rail shows both fleets the same way: “This fleet” is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
-A spacedock that both machines hold is marked “also on This fleet”.</p>
+A spacedock that both machines hold is marked “also on This fleet”. <code class="language-plaintext highlighter-rouge">fleetctl shipslog --all</code> reads the Ship’s Log of every spacedock in one call; <code class="language-plaintext highlighter-rouge">--root &lt;path&gt;</code> names one.</p>
 
 <p><img src="img/mac-two-fleets-rail.png" alt="The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's" /></p>
+
+<h3 id="sectors">Sectors</h3>
+
+<p>A Sector is named by its herdr-core machine name (<code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> shows the names; <a href="../../adr/0003-sectors-past-two-machines.md">ADR 0003</a>).
+This machine’s own Sector name is the fleet setting <code class="language-plaintext highlighter-rouge">sector</code>. When it is unset, the name is <code class="language-plaintext highlighter-rouge">windows</code> on a PC, <code class="language-plaintext highlighter-rouge">macos</code> on a Mac, and otherwise the fleet’s <code class="language-plaintext highlighter-rouge">name</code> or the host name.
+The merge guard needs a pass from every Sector in the fleet setting <code class="language-plaintext highlighter-rouge">paired_sectors</code>. When it is unset, the list is <code class="language-plaintext highlighter-rouge">windows</code> and <code class="language-plaintext highlighter-rouge">macos</code>.
+Memory Alpha can be designated on this machine’s Sector or on any Sector in that list without a running core.</p>
+
+<h3 id="linux-machines">Linux machines</h3>
+
+<ul>
+  <li>A Linux machine that herdr-core knows as a machine is a Sector like any other. It takes part in the merge guard once its name is in <code class="language-plaintext highlighter-rouge">paired_sectors</code>. <code class="language-plaintext highlighter-rouge">fleetctl sector add</code> does not add a Linux machine yet; it refuses and installs nothing.</li>
+  <li>The Linux containers are the exception: <code class="language-plaintext highlighter-rouge">bun run linux:containers</code> runs six of them on the Mac (Ubuntu, Debian, Fedora, Rocky, Arch and x86_64 Ubuntu), checks each over SSH and joins each as a Sector named <code class="language-plaintext highlighter-rouge">fc-&lt;name&gt;</code>, such as <code class="language-plaintext highlighter-rouge">fc-ubuntu</code>. Docker runs on the Mac only. Their state, including the SSH host keys, is kept in the fleet home’s <code class="language-plaintext highlighter-rouge">linux/</code> folder, so a rebuild keeps it.</li>
+  <li>The process tree and command lines are read from <code class="language-plaintext highlighter-rouge">/proc</code>, so Linux needs no <code class="language-plaintext highlighter-rouge">ps</code> (<code class="language-plaintext highlighter-rouge">src/process-tree.ts</code>). A few images have no <code class="language-plaintext highlighter-rouge">ps</code> at all.</li>
+  <li>Secret values stay in the Secret Service (GNOME Keyring, KWallet and the like) wherever one answers. Where none answers, which is common on a server, the values go to an owner-only file, <code class="language-plaintext highlighter-rouge">$XDG_DATA_HOME/FleetCommand/secret-values.json</code> (default <code class="language-plaintext highlighter-rouge">~/.local/share/FleetCommand</code>), in a folder of mode 700 and a file of mode 600. The value is stored base64-coded, which hides it from a plain search but is not encryption. <code class="language-plaintext highlighter-rouge">FLEETCTL_SECRET_STORE=file</code> or <code class="language-plaintext highlighter-rouge">=secret-service</code> forces one store (<code class="language-plaintext highlighter-rouge">src/linux-secrets.ts</code>).</li>
+  <li>herdr-core lives only as long as the process that started it, unless systemd keeps it. <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> says which. Where systemd does not keep it, herdr-core ends at the last logout; to keep agents running on their own, run <code class="language-plaintext highlighter-rouge">sudo loginctl enable-linger &lt;user&gt;</code>.</li>
+  <li>The Linux x64 and arm64 binaries are built by <code class="language-plaintext highlighter-rouge">bun run release</code>. They are not published by <code class="language-plaintext highlighter-rouge">release:publish</code> yet.</li>
+</ul>
 
 <h2 id="14-on-a-mac">14. On a Mac</h2>
 
@@ -928,6 +1022,9 @@ A spacedock that both machines hold is marked “also on This fleet”.</p>
   <li>The release build is <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code>.</li>
   <li>herdr-core’s socket path must stay under 104 bytes. Tests that start their own core keep its state folder under <code class="language-plaintext highlighter-rouge">/tmp</code> for this reason.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl watch stop</code> sends a signal, and the watcher shuts down cleanly.</li>
+  <li>Secret values are kept in FleetCommand’s own keychain file, <code class="language-plaintext highlighter-rouge">~/Library/Application Support/FleetCommand/secrets.keychain-db</code>, readable only by the owner. Values from the login keychain move across on first read, or all at once with <code class="language-plaintext highlighter-rouge">fleetctl secret migrate</code> (<code class="language-plaintext highlighter-rouge">src/mac-secrets.ts</code>).</li>
+  <li>The Berth sandbox uses <code class="language-plaintext highlighter-rouge">/usr/bin/sandbox-exec</code>; see <a href="#the-berth-sandbox">The Berth sandbox</a>.</li>
+  <li>The macOS release binary is ad hoc signed, with no Apple Developer ID and no notarization (decision D24). A binary downloaded in a browser is stopped by Gatekeeper. Open it with Open Anyway in System Settings, or remove its quarantine mark with <code class="language-plaintext highlighter-rouge">xattr -d com.apple.quarantine &lt;file&gt;</code>. The one-line installer <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> fetches with <code class="language-plaintext highlighter-rouge">gh release download</code>, which sets no quarantine mark.</li>
 </ul>
 
 <h2 id="15-on-windows-pc">15. On Windows (PC)</h2>
@@ -1010,6 +1107,7 @@ The release build is <code class="language-plaintext highlighter-rouge">dist/fle
 <h3 id="processes-on-the-pc">Processes on the PC</h3>
 
 <ul>
+  <li>With the Berth sandbox on, every Commander runs as the local account <code class="language-plaintext highlighter-rouge">FleetCommander</code> (see <a href="#the-berth-sandbox">The Berth sandbox</a>). The one-line installers <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> and <code class="language-plaintext highlighter-rouge">scripts/install.cmd</code> are at the root of the Pages site.</li>
   <li>Programs start from argument lists, never a shell string. Helper windows start hidden, so no console window flashes up.</li>
   <li><code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> renames the running <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> to <code class="language-plaintext highlighter-rouge">fleetctl.exe.old</code> first, because a running program cannot be overwritten. If that <code class="language-plaintext highlighter-rouge">.old</code> file is still in use, the old copy gets a dated name (<code class="language-plaintext highlighter-rouge">.old-&lt;time&gt;</code>).</li>
   <li>Only <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> changes the user <code class="language-plaintext highlighter-rouge">PATH</code>, and only when the installed folder is missing from it.</li>
@@ -1112,6 +1210,7 @@ The ssh settings are in the <a href="../instructions/README.md">Instructions man
   <li>acceptance: <a href="#8-the-plan-store">The plan store</a></li>
   <li>Admiral: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
   <li>agent ls: <a href="#terminals-and-labels">Terminals and labels</a></li>
+  <li>Berth sandbox: <a href="#the-berth-sandbox">The Berth sandbox</a></li>
   <li>berth: <a href="#9-berths">Berths</a></li>
   <li>Board tab: <a href="#where-the-screens-get-their-data">Where the screens get their data</a></li>
   <li>Codex on Windows: <a href="#codex-on-the-pc">Codex on the PC</a></li>
@@ -1121,6 +1220,7 @@ The ssh settings are in the <a href="../instructions/README.md">Instructions man
   <li>Captain: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
   <li>chain of command: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
   <li>charter (<code class="language-plaintext highlighter-rouge">ops.toml</code>): <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li><code class="language-plaintext highlighter-rouge">[verify] guarded</code>: <a href="#9-berths">Berths</a></li>
   <li>Commander: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
   <li>commission: <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
   <li>dispatch: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
@@ -1132,27 +1232,45 @@ The ssh settings are in the <a href="../instructions/README.md">Instructions man
   <li><code class="language-plaintext highlighter-rouge">--fleet</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
   <li>FleetView mod: <a href="#3-herdr-app-and-the-fleetview-mod">herdr-app and the FleetView mod</a></li>
   <li><code class="language-plaintext highlighter-rouge">FLEET_HOME</code>: <a href="#5-the-fleet-home">The fleet home</a></li>
+  <li><code class="language-plaintext highlighter-rouge">FLEETCTL_SECRET_STORE</code>: <a href="#linux-machines">Linux machines</a></li>
   <li>fleetctl: <a href="#4-fleetctl">fleetctl</a></li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl dev</code>: <a href="#4-fleetctl">fleetctl</a></li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sandbox</code>: <a href="#the-berth-sandbox">The Berth sandbox</a></li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl sector add</code>: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li><code class="language-plaintext highlighter-rouge">FleetCommander</code>: <a href="#the-berth-sandbox">The Berth sandbox</a></li>
+  <li>Gatekeeper: <a href="#14-on-a-mac">On a Mac</a></li>
+  <li>guarded files: <a href="#9-berths">Berths</a></li>
   <li>herdr-app: <a href="#3-herdr-app-and-the-fleetview-mod">herdr-app and the FleetView mod</a></li>
   <li>herdr-core (<code class="language-plaintext highlighter-rouge">hc</code>): <a href="#2-herdr-core">herdr-core</a></li>
   <li>install ui: <a href="#installing-the-mod">Installing the mod</a></li>
+  <li>installers: <a href="#4-fleetctl">fleetctl</a></li>
   <li>JSON-RPC: <a href="#how-fleetctl-talks-to-herdr-core">How fleetctl talks to herdr-core</a></li>
+  <li><code class="language-plaintext highlighter-rouge">linux/</code> folder: <a href="#5-the-fleet-home">The fleet home</a></li>
+  <li>Linux machines: <a href="#linux-machines">Linux machines</a></li>
   <li>labels: <a href="#terminals-and-labels">Terminals and labels</a></li>
   <li>ledger: <a href="#7-the-event-ledger">The event ledger</a></li>
+  <li><code class="language-plaintext highlighter-rouge">loginctl enable-linger</code>: <a href="#linux-machines">Linux machines</a></li>
   <li>Mac paths: <a href="#14-on-a-mac">On a Mac</a></li>
   <li>merge guard: <a href="#9-berths">Berths</a></li>
   <li>merge policy: <a href="#9-berths">Berths</a></li>
   <li>never lose work: <a href="#9-berths">Berths</a>, <a href="#11-the-watcher">The watcher</a></li>
+  <li><code class="language-plaintext highlighter-rouge">notify-send</code>: <a href="#11-the-watcher">The watcher</a></li>
   <li>mirror: <a href="#5-the-fleet-home">The fleet home</a></li>
   <li>owner_orders: <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
+  <li><code class="language-plaintext highlighter-rouge">/proc</code>: <a href="#linux-machines">Linux machines</a></li>
   <li>Orchestrator: <a href="#12-the-chain-of-command-d18">The chain of command (D18)</a></li>
+  <li><code class="language-plaintext highlighter-rouge">paired_sectors</code>: <a href="#sectors">Sectors</a></li>
   <li>PC paths: <a href="#15-on-windows-pc">On Windows (PC)</a></li>
   <li><code class="language-plaintext highlighter-rouge">.local</code> name: <a href="#reaching-the-mac-from-the-pc">Reaching the Mac from the PC</a></li>
   <li>provider routes: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
   <li>plan store: <a href="#8-the-plan-store">The plan store</a></li>
+  <li>release:publish: <a href="#4-fleetctl">fleetctl</a></li>
   <li>report: <a href="#7-the-event-ledger">The event ledger</a></li>
   <li>safefs: <a href="#where-the-screens-get-their-data">Where the screens get their data</a></li>
+  <li><code class="language-plaintext highlighter-rouge">sandbox-exec</code>: <a href="#the-berth-sandbox">The Berth sandbox</a></li>
   <li>sector: <a href="#13-two-machines-over-ssh">Two machines over ssh</a></li>
+  <li>Sectors: <a href="#sectors">Sectors</a></li>
+  <li>Secret Service: <a href="#linux-machines">Linux machines</a></li>
   <li>Ship Class: <a href="#10-dispatch-how-a-commander-starts">Dispatch: how a Commander starts</a></li>
   <li>spacedock: <a href="#6-a-spacedocks-fleet-folder">A spacedock’s <code class="language-plaintext highlighter-rouge">.fleet/</code> folder</a></li>
   <li>spacedocks.json: <a href="#5-the-fleet-home">The fleet home</a></li>
@@ -1171,7 +1289,7 @@ The ssh settings are in the <a href="../instructions/README.md">Instructions man
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.1.0</span>
+    <span>FleetCommand 0.7.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
