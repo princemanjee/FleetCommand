@@ -11,6 +11,7 @@ import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
+import type { CatchupReportOptions } from "./land.ts";
 import {
   type AppendResult,
   appendEvent,
@@ -72,6 +73,8 @@ export interface ReportOptions extends LedgerOptions {
   cwd?: string;
   /** Push the berth's branch to origin after the record lands (P8.SS1.SH1.T67). Default true. */
   push?: boolean;
+  /** The landing a catch-up worker's report resumes (bug B37); tests pass stand-ins. */
+  land?: CatchupReportOptions;
 }
 
 export interface ReportResult extends AppendResult {
@@ -84,6 +87,13 @@ export interface ReportResult extends AppendResult {
   pushed?: string;
   /** Why the push to origin failed; the report itself still landed. */
   pushWarning?: string;
+  /**
+   * The landing this report took up (bug B37): `queued` (a catch-up worker's `done` put the Task
+   * back on the landing queue and started it), `landed`, or `stuck` (it reported failed or blocked).
+   */
+  landing?: string;
+  /** Why the landing could not be taken up; the report itself still landed. */
+  landingWarning?: string;
 }
 
 /** Check the input; throws {@link ReportError} naming what is wrong. */
@@ -266,7 +276,10 @@ export async function report(
       : undefined;
   // Every report from a berth pushes its branch to origin, so no work lives only on this
   // machine (P8.SS1.SH1.T67). A failed push is a warning; the record has already landed.
-  const pushed: Pick<ReportResult, "pushed" | "pushWarning"> = {};
+  const pushed: Pick<
+    ReportResult,
+    "pushed" | "pushWarning" | "landing" | "landingWarning"
+  > = {};
   if (berthTask !== undefined && o.push !== false) {
     try {
       const top = git(
@@ -283,6 +296,26 @@ export async function report(
       }
     } catch (e) {
       pushed.pushWarning = `could not push to origin: ${(e as Error).message}`;
+    }
+  }
+  // A catch-up worker's done, failed or blocked is taken up by the landing queue now, not at the
+  // watcher's next look (bug B37). Never fails the report.
+  if (
+    berthTask !== undefined &&
+    (input.state === "done" ||
+      input.state === "failed" ||
+      input.state === "blocked")
+  ) {
+    try {
+      const { catchupReported } = await import("./land.ts");
+      const state = await catchupReported(root, berthTask, {
+        platform: o.platform,
+        home: o.home,
+        ...o.land,
+      });
+      if (state !== undefined) pushed.landing = state;
+    } catch (e) {
+      pushed.landingWarning = `the landing was not resumed: ${(e as Error).message}`;
     }
   }
   // A finished report from a task's berth leaves the task ready for the owner's review. It

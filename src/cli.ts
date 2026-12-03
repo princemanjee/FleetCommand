@@ -228,6 +228,13 @@ async function runReport(
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
     if (r.pushWarning !== undefined)
       err(`fleetctl report: warning: ${r.pushWarning}`);
+    if (r.landing === "queued" || r.landing === "landing")
+      out("the catch-up worker reported done: the landing queue runs now");
+    else if (r.landing === "landed") out("landed");
+    else if (r.landing === "stuck")
+      out("the landing is stuck on this report; fleetctl land status shows it");
+    if (r.landingWarning !== undefined)
+      err(`fleetctl report: warning: ${r.landingWarning}`);
     // Keep .fleet/status.md current, so where things are is surfaced without asking. Best
     // effort: a digest that cannot be written never fails the report.
     try {
