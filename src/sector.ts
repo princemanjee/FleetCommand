@@ -35,6 +35,17 @@ import type {
 } from "./herdr/types.ts";
 import { runSectorAdd, type SshRunner } from "./sector-add.ts";
 import {
+  idFor,
+  type MembersOptions,
+  memberLine,
+  membersHere,
+  runSectorMerge,
+  runSectorRename,
+  runSectorSync,
+  shareChange,
+} from "./sector-members.ts";
+import { observeCore, readRoster, selfCore } from "./fleet-roster.ts";
+import {
   DEFAULT_PAIRED_SECTORS,
   localSectorName,
   pairedSectors,
@@ -45,7 +56,7 @@ import { updateSettingsFile } from "./sector-settings.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
 export const SECTOR_USAGE =
-  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json] | sector set-name [<name>] [--json] | sector pair [<a> <b> [...]] [--json]";
+  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json] | sector rename <machine> <new-name> [--json] | sector sync [--json] | sector set-name [<name>] [--json] | sector pair [<a> <b> [...]] [--json]";
 export const SET_NAME_USAGE =
   "Usage: fleetctl sector set-name [<name>] [--json]";
 export const PAIR_USAGE =
@@ -314,11 +325,18 @@ export async function withClient(
   }
 }
 
-/** `fleetctl sector ls|here|add|import|rm`; `ls --json` prints what `hc machine ls --json` prints. */
+/**
+ * `fleetctl sector ls|here|add|import|rm|rename|sync|merge`. `ls --json` prints what
+ * `hc machine ls --json` prints (`machines`) and, when the core gives its id, every member of the
+ * fleet as this machine sees it (`members`, task P2.SS1.SH1.T65).
+ */
 export async function runSectorCommand(
   args: string[],
-  o: SectorCommandOptions,
+  o: MembersOptions,
 ): Promise<number> {
+  if (args[0] === "sync") return runSectorSync(args.slice(1), o);
+  if (args[0] === "merge") return runSectorMerge(args.slice(1), o);
+  if (args[0] === "rename") return runSectorRename(args.slice(1), o);
   if (args[0] === "import") return runSectorImport(args.slice(1), o);
   if (args[0] === "rm") return runSectorRm(args.slice(1), o);
   if (args[0] === "add") return runSectorAdd(args.slice(1), o);
@@ -355,7 +373,15 @@ export async function runSectorCommand(
     json,
     async (client) => {
       const list = await listSectors(client);
-      if (json) o.out(JSON.stringify(list));
+      const members = await membersHere(client, list.machines, o.fleetHome);
+      if (json)
+        o.out(
+          JSON.stringify(
+            members === null ? list : { ...list, members: members.rows },
+          ),
+        );
+      else if (members !== null)
+        for (const r of members.rows) o.out(memberLine(r));
       else if (list.machines.length === 0) o.out("no sectors added");
       else
         for (const m of list.machines)
@@ -387,7 +413,7 @@ function askLine(question: string): boolean {
  */
 async function runSectorRm(
   args: string[],
-  o: SectorCommandOptions,
+  o: MembersOptions,
 ): Promise<number> {
   let yes = false;
   let json = false;
@@ -434,8 +460,37 @@ async function runSectorRm(
     o,
     json,
     async (client) => {
-      await client.call("machine.rm", { machine: name });
-      o.out(json ? JSON.stringify({ removed: name }) : `removed ${name}`);
+      // Shared membership (task P2.SS1.SH1.T65): the removal is recorded and reaches every machine.
+      const self = await selfCore(client);
+      const machines =
+        self === null ? [] : (await listSectors(client)).machines;
+      const roster =
+        self === null
+          ? null
+          : observeCore(readRoster(o.fleetHome), self, machines, Date.now());
+      const id = roster === null ? undefined : idFor(name, machines, roster);
+      if (self !== null && id === self.id)
+        return fail(
+          "this_machine",
+          `${name} is this machine; only another machine can be removed`,
+        );
+      if (id === undefined || machines.some((m) => m.name === name))
+        await client.call("machine.rm", { machine: name });
+      const notes: string[] = [];
+      if (!json) o.out(`removed ${name}`);
+      if (id !== undefined)
+        await shareChange(
+          client,
+          { ...o, out: (l) => (json ? notes.push(l) : o.out(l)) },
+          { id, name, removed: true },
+          self,
+        );
+      if (json)
+        o.out(
+          JSON.stringify(
+            notes.length === 0 ? { removed: name } : { removed: name, notes },
+          ),
+        );
       return 0;
     },
     "sector rm",

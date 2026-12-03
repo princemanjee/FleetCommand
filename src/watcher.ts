@@ -38,6 +38,8 @@ import {
 import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
+import { selfCore, syncFleet } from "./fleet-roster.ts";
+import { execSender } from "./sector-members.ts";
 import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import {
@@ -97,6 +99,8 @@ export const STALE_MS = 30_000;
 export const MONITOR_EVERY_MS = 60_000;
 /** How often registered spacedocks are scanned for stray clones (reads disk only, no git starts). */
 export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
+/** How often the fleet's member list is shared with every reachable machine (task P2.SS1.SH1.T65). */
+export const ROSTER_SYNC_EVERY_MS = 5 * 60_000;
 
 export interface WatcherPaths {
   dir: string;
@@ -259,6 +263,12 @@ export interface WatchOptions {
   landMs?: number | null;
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
+  /**
+   * How often the fleet's member list is applied here and shared with every reachable machine, so a
+   * machine that was offline catches up (task P2.SS1.SH1.T65); `null` never. Default 5 min
+   * (ROSTER_SYNC_EVERY_MS). Off while FLEETCTL_NO_ROSTER_SYNC=1.
+   */
+  rosterMs?: number | null;
   /** How often registered spacedocks are scanned for stray clones (no git starts); `null` never. Default 5 min (CLONE_SCAN_EVERY_MS). */
   clonesMs?: number | null;
   /** How often the inference providers are checked and a change written to provider-health.jsonl; `null` never. Default 60 s. */
@@ -422,6 +432,27 @@ async function scanScreens(
   }
 }
 
+/** One sync of the fleet's member list: applied here, then shared with every connected machine. */
+async function rosterPass(o: WatchOptions): Promise<void> {
+  if (o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const self = await selfCore(client);
+    if (self === null) return;
+    const s = await syncFleet(client, self, execSender(client), {
+      fleetHome: o.fleetHome,
+    });
+    for (const l of [...s.done, ...s.failed]) o.log?.(`members: ${l}`);
+  } catch (e) {
+    o.log?.(`members: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
 /** One supervisor pass (auto-restart, task/ready/unblocked nudges, stuck check, leases). */
 async function supervisePass(
   wakes: ReturnType<typeof wakeQueuePaths>,
@@ -540,6 +571,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastVerify = 0;
   let lastMonitor = 0;
   let lastClones = 0;
+  let lastRoster = 0;
+  let rosterRun: Promise<void> | undefined;
   let lastBerthPush = 0;
   let berthPushing: Promise<void> | undefined;
   let lastLand = 0;
@@ -780,6 +813,18 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             lastRoute = Date.now();
             routing = undefined;
           });
+      }
+      // Shared fleet membership (task P2.SS1.SH1.T65): never blocks the loop.
+      if (
+        o.rosterMs !== null &&
+        process.env.FLEETCTL_NO_ROSTER_SYNC === undefined &&
+        rosterRun === undefined &&
+        Date.now() - lastRoster >= (o.rosterMs ?? ROSTER_SYNC_EVERY_MS)
+      ) {
+        lastRoster = Date.now();
+        rosterRun = rosterPass(o).finally(() => {
+          rosterRun = undefined;
+        });
       }
       // Memory Alpha upkeep (plan task 116): the filed-entry queue and the scheduled backup. It
       // does nothing when the queue is empty and no schedule is set, and never blocks the loop.

@@ -93,7 +93,10 @@ describe("fleetctl sector rm", () => {
       machine: "mac-studio",
     });
     // Only the machine list is touched: nothing runs, reads or writes on the other machine.
-    expect(r.calls.filter((m) => m !== "hello")).toEqual(["machine.rm"]);
+    // (server.status asks this core for its id, for the shared member list; this fake gives none.)
+    expect(
+      r.calls.filter((m) => m !== "hello" && m !== "server.status"),
+    ).toEqual(["machine.rm"]);
   });
 
   test("not interactive and no --yes: refuses and removes nothing", async () => {
