@@ -1,11 +1,6 @@
 // `fleetctl plan ...` and `fleetctl task ...` (plan task P2.SS3.SH2.T1): the command line over
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
-import {
-  autoLandOn,
-  enqueueLanding,
-  type LandDeps,
-  runLandQueue,
-} from "./land.ts";
+
 import { readFileSync, writeFileSync } from "node:fs";
 import { BerthError, listBerths } from "./berth.ts";
 import { LABEL_ROLE } from "./dispatch.ts";
@@ -13,6 +8,13 @@ import { repoName } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
+import {
+  autoLandOn,
+  enqueueLanding,
+  type LandDeps,
+  landElsewhereAt,
+  runLandQueue,
+} from "./land.ts";
 import { LedgerError } from "./ledger.ts";
 import { ADMIRAL, MailboxError, say } from "./mailbox.ts";
 import {
@@ -34,7 +36,6 @@ import {
   LEVELS,
   type Level,
   listItems,
-  rolledStatus,
   moveItem,
   noteItem,
   type Plan,
@@ -47,6 +48,7 @@ import {
   removeItem,
   requirePlan,
   requireTaskItem,
+  rolledStatus,
   STATUSES,
   type Status,
   type StatusVerb,
@@ -151,6 +153,14 @@ async function landAccepted(
 ): Promise<void> {
   const deps = o.land === false || o.land === undefined ? {} : o.land;
   const opts = { ...so, ...deps, log: (l: string) => o.out(`landing: ${l}`) };
+  // One machine lands for a spacedock (bug B36): elsewhere the acceptance stands and nothing queues.
+  const away = landElsewhereAt(root, opts);
+  if (away !== undefined) {
+    o.out(
+      `landing: ${id} is not queued here: ${away}; hand its branch to that machine to land, or land it there with fleetctl land retry`,
+    );
+    return;
+  }
   try {
     await enqueueLanding(root, id, opts);
     const r = await runLandQueue(root, opts);
