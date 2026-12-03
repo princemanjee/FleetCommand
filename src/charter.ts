@@ -107,6 +107,14 @@ export interface Charter {
    * Absent or empty means none.
    */
   owner_orders: string[];
+  /**
+   * `[land]` (task P2.SS1.SH1.T57, decision D29): `auto` lands accepted work at once (`fleetctl task
+   * accept` runs the landing queue: merge, done, teardown, push, the `after` steps); `push = false`
+   * keeps the default branch off origin (a fork whose origin is someone else's); `after` is the list of
+   * commands run in the repository after each landing, each one line. An entry starting `sectors:` runs
+   * its command here and on every other paired Sector. Absent means `auto = false`, `push = true`, none.
+   */
+  land: { auto: boolean; push: boolean; after: string[] };
 }
 
 /** Applied to every key the charter leaves out. */
@@ -254,6 +262,7 @@ export function validateCharter(data: TomlTable): Charter {
       "routes",
       "verify",
       "owner_orders",
+      "land",
     ],
     "",
   );
@@ -465,6 +474,28 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [land]: landing accepted work automatically (task P2.SS1.SH1.T57)
+  let landAuto = false;
+  let landPush = true;
+  const landAfter: string[] = [];
+  const ld = c.table(data, "land", "land");
+  if (ld) {
+    c.unknownKeys(ld, ["auto", "push", "after"], "land.");
+    landAuto = c.bool(ld, "auto", "land.auto") ?? landAuto;
+    landPush = c.bool(ld, "push", "land.push") ?? landPush;
+    const list = ld.after;
+    if (list !== undefined) {
+      if (!Array.isArray(list))
+        c.bad("land.after", "an array of commands, one line each", list);
+      else
+        list.forEach((v, i) => {
+          if (typeof v !== "string" || v.trim() === "" || /[\r\n\0]/.test(v))
+            c.bad(`land.after[${i}]`, "one non-empty line of command", v);
+          else landAfter.push(v.trim());
+        });
+    }
+  }
+
   if (c.problems.length > 0) throw new CharterError(c.problems);
 
   const out: Charter = {
@@ -481,6 +512,7 @@ export function validateCharter(data: TomlTable): Charter {
     routes,
     provider_routes: PROVIDER_ROUTES,
     owner_orders: ownerOrders,
+    land: { auto: landAuto, push: landPush, after: landAfter },
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (name !== undefined) out.name = name;
