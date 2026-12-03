@@ -303,6 +303,8 @@ describe("route start and stop with a scripted core", () => {
       keep: true,
       outlive_parent: true,
       labels: { "fleet.role": "starfleet-command" },
+      // A loopback route binds to the loopback address, whatever HOSTNAME the core has.
+      env: { HOSTNAME: "127.0.0.1" },
     });
     expect(await runRouteCommand(["start", "--program", "omni-x"], o)).toBe(1);
     expect(await runRouteCommand(["stop"], o)).toBe(0);
@@ -325,7 +327,12 @@ describe("route start and stop with a scripted core", () => {
 describe.skipIf(findHc() === undefined)("route in a private core", () => {
   let core: PrivateCore;
   beforeAll(() => {
-    core = startPrivateCore(findHc() as string);
+    // Fedora and Rocky export HOSTNAME=<machine name> from /etc/profile, so the
+    // core and every terminal it starts carry it (Linux parity gap G4). A name
+    // that is not the loopback address must not move the server off loopback.
+    core = startPrivateCore(findHc() as string, {
+      HOSTNAME: "fc-not-loopback.invalid",
+    });
   });
   afterAll(() => core?.stop());
 
