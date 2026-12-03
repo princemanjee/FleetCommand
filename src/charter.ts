@@ -113,8 +113,11 @@ export interface Charter {
    * keeps the default branch off origin (a fork whose origin is someone else's); `after` is the list of
    * commands run in the repository after each landing, each one line. An entry starting `sectors:` runs
    * its command here and on every other paired Sector. Absent means `auto = false`, `push = true`, none.
+   * `machine` (bug B36, task P2.SS1.SH1.T62) names the one Sector that lands for this spacedock (the
+   * one that can push, which `fleetctl land setup` records); any other machine never lands. Absent
+   * means whichever machine accepts the work lands it, as before.
    */
-  land: { auto: boolean; push: boolean; after: string[] };
+  land: { auto: boolean; push: boolean; after: string[]; machine?: string };
 }
 
 /** Applied to every key the charter leaves out. */
@@ -478,9 +481,23 @@ export function validateCharter(data: TomlTable): Charter {
   let landAuto = false;
   let landPush = true;
   const landAfter: string[] = [];
+  let landMachine: string | undefined;
   const ld = c.table(data, "land", "land");
   if (ld) {
-    c.unknownKeys(ld, ["auto", "push", "after"], "land.");
+    c.unknownKeys(ld, ["auto", "push", "after", "machine"], "land.");
+    if (ld.machine !== undefined) {
+      if (
+        typeof ld.machine !== "string" ||
+        !/^[A-Za-z0-9._-]+$/.test(ld.machine) ||
+        ld.machine.startsWith("-")
+      )
+        c.bad(
+          "land.machine",
+          "a Sector name (letters, digits, . _ -)",
+          ld.machine,
+        );
+      else landMachine = ld.machine;
+    }
     landAuto = c.bool(ld, "auto", "land.auto") ?? landAuto;
     landPush = c.bool(ld, "push", "land.push") ?? landPush;
     const list = ld.after;
@@ -512,7 +529,12 @@ export function validateCharter(data: TomlTable): Charter {
     routes,
     provider_routes: PROVIDER_ROUTES,
     owner_orders: ownerOrders,
-    land: { auto: landAuto, push: landPush, after: landAfter },
+    land: {
+      auto: landAuto,
+      push: landPush,
+      after: landAfter,
+      ...(landMachine === undefined ? {} : { machine: landMachine }),
+    },
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (name !== undefined) out.name = name;
