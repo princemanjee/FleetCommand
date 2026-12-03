@@ -541,7 +541,22 @@ export function memberRows(
         state: x.state,
         target: x.target,
       });
-  return rows.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  // One row per member name (B43): a machine shared through D30 can show up as a roster entry
+  // reached through another machine and as this core's own direct machine. Keep the best-placed row.
+  const rank: Record<MemberRow["how"], number> = {
+    this_machine: 0,
+    direct: 1,
+    through: 2,
+    waiting: 3,
+  };
+  const best = new Map<string, MemberRow>();
+  for (const r of rows) {
+    const cur = best.get(r.name);
+    if (cur === undefined || rank[r.how] < rank[cur.how]) best.set(r.name, r);
+  }
+  return [...best.values()].sort((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
 }
 
 export function rosterPath(fleetHome?: string): string {
