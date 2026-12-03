@@ -294,10 +294,23 @@ interface Machine {
   clone?: boolean;
   /** A Herdr.app already in ~/Applications. */
   herdrApp?: boolean;
+  /** Linux only: the package manager there (default apt-get), or none. */
+  pm?: "apt-get" | "dnf" | "pacman" | "none";
+  /** Linux only: whether the Herdr app's desktop libraries are installed. */
+  libraries?: boolean;
+  /** Linux only: the user id (`0` is root) and whether sudo is there. */
+  uid?: string;
+  sudo?: boolean;
 }
 
+// Under x86_64 emulation on Apple silicon, Rosetta keeps a cache in the home of every program it
+// runs (`~/.cache/rosetta`); that is the emulator's, not the installer's, so it is left out.
 function tree(dir: string): string[] {
-  return (readdirSync(dir, { recursive: true }) as string[]).sort();
+  const all = (readdirSync(dir, { recursive: true }) as string[])
+    .map((p) => p.replaceAll("\\", "/"))
+    .filter((p) => !p.startsWith(".cache/rosetta"));
+  const cache = all.some((p) => p.startsWith(".cache/"));
+  return all.filter((p) => cache || p !== ".cache").sort();
 }
 
 // Runs install.sh on a made-up Mac. Every stand-in writes its name and arguments to a log
@@ -328,7 +341,7 @@ function install(args: string[], m: Machine = {}) {
   };
   standIn(
     "uname",
-    'case "$1" in -s) echo "$FAKE_SYSTEM" ;; -m) echo "$FAKE_ARCH" ;; esac',
+    'case "$1" in -s) echo "$FAKE_SYSTEM" ;; -m) echo "$FAKE_ARCH" ;; -n) echo test-box ;; esac',
   );
   standIn("xcode-select", 'exit "$FAKE_TOOLS_EXIT"');
   standIn("scutil", "echo Test-Mac");
@@ -346,11 +359,41 @@ function install(args: string[], m: Machine = {}) {
     );
   }
 
+  // Only the stand-ins and a few plain tools are on PATH, so a machine running the suite never
+  // lends its own git, hc, apt-get or sudo to the made-up one (a Linux machine has them in
+  // /usr/bin). Git for Windows' usr/bin holds none of them, so Windows keeps it whole.
+  let path = `${bin}${delimiter}${shell.basics}`;
+  if (process.platform !== "win32" || m.system === "Linux") {
+    const basics = join(box, "basics");
+    mkdirSync(basics);
+    for (const tool of ["dirname", "sed", "cut", "grep", "cat", "hostname"]) {
+      const real = Bun.which(tool, { PATH: shell.basics });
+      if (real === null) continue;
+      const file = join(basics, tool);
+      writeFileSync(
+        file,
+        `#!/bin/sh\nexec "${real.replaceAll("\\", "/")}" "$@"\n`,
+      );
+      chmodSync(file, 0o755);
+    }
+    path = `${bin}${delimiter}${basics}`;
+  }
+  if (m.system === "Linux") {
+    standIn("id", 'echo "$FAKE_UID"');
+    if (m.sudo !== false) standIn("sudo", "");
+    const pm = m.pm ?? "apt-get";
+    const query = { "apt-get": "dpkg", dnf: "rpm", pacman: "pacman" } as const;
+    if (pm !== "none") {
+      if (pm !== "pacman") standIn(pm, "");
+      standIn(query[pm], 'exit "$FAKE_LIBS_EXIT"');
+    }
+  }
+
   const before = tree(home);
   const r = spawnSync(shell.sh, [installSh, ...args], {
     encoding: "utf8",
     env: {
-      PATH: `${bin}${delimiter}${shell.basics}`,
+      PATH: path,
       HOME: home.replaceAll("\\", "/"),
       USER: "tester",
       FLEET_INSTALL_ROOT: sysroot.replaceAll("\\", "/"),
@@ -359,6 +402,8 @@ function install(args: string[], m: Machine = {}) {
       FAKE_SYSTEM: m.system ?? "Darwin",
       FAKE_ARCH: m.arch ?? "arm64",
       FAKE_TOOLS_EXIT: m.tools === false ? "1" : "0",
+      FAKE_LIBS_EXIT: m.libraries === true ? "0" : "1",
+      FAKE_UID: m.uid ?? "1000",
     },
   });
   const started = existsSync(log)
@@ -432,7 +477,8 @@ describe.skipIf(shell === undefined)("the Mac installer's dry run", () => {
       "No release is published yet, so the repository is cloned and built.",
       "would run: curl -fsSL https://bun.sh/install | bash",
       "would run: git clone https://github.com/princemanjee/FleetCommand.git",
-      "bun install && bun run upgrade)",
+      // No fleetctl yet, so the upgrade is told where to put it.
+      "bun install && bun run upgrade -- --to ",
       "== 5. Agent programs",
     ]);
     expect(r.out).not.toContain("xcode-select --install");
@@ -552,12 +598,14 @@ describe.skipIf(shell === undefined)("the Mac installer's dry run", () => {
     );
   });
 
-  test("it refuses a machine that is not a Mac, and an option it does not know", () => {
-    const linux = install(["--dry-run"], { system: "Linux" });
-    expect(linux.code).toBe(1);
-    expect(linux.err).toContain("This installer is for a Mac.");
-    expect(linux.err).toContain("Linux is not ready yet.");
-    expect(linux.out).not.toContain("== 1.");
+  test("it refuses a machine that is neither a Mac nor Linux, and an option it does not know", () => {
+    const bsd = install(["--dry-run"], { system: "FreeBSD" });
+    expect(bsd.code).toBe(1);
+    expect(bsd.err).toContain(
+      "This installer is for a Mac or a Linux machine.",
+    );
+    expect(bsd.err).toContain("install.ps1");
+    expect(bsd.out).not.toContain("== 1.");
 
     const bad = install(["--nope"]);
     expect(bad.code).toBe(2);
@@ -565,6 +613,164 @@ describe.skipIf(shell === undefined)("the Mac installer's dry run", () => {
       "Usage: sh install.sh [--dry-run] [--download | --clone]",
     );
     expect(bad.started).toEqual([]);
+  });
+});
+
+// Programs a Linux dry run may start: they only read.
+const LINUX_READ_ONLY =
+  /^(uname -[smn]|id -u|dpkg -s .*|rpm -q .*|pacman -Q .*|gh auth status)$/;
+
+describe.skipIf(shell === undefined)("the Linux installer's dry run", () => {
+  const linux = (args: string[], m: Machine = {}) =>
+    install(args, { system: "Linux", arch: "aarch64", ...m });
+  const apt =
+    "sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends";
+
+  test("on a bare Ubuntu machine it prints every step in order and changes nothing", () => {
+    const r = linux(["--dry-run"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    inOrder(r.out, [
+      "DRY RUN: every step is printed and nothing is changed.",
+      "== 1. Git and base tools",
+      "git: missing",
+      "tar: missing",
+      "unzip: missing",
+      "bash: missing",
+      "would run: sudo apt-get update",
+      `would run: ${apt} git tar unzip bash`,
+      "== 2. Herdr app",
+      "desktop libraries: missing; installing them with apt",
+      `would run: ${apt} libxcb1 libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 libegl1 libvulkan1 mesa-vulkan-drivers libwayland-client0 libwayland-egl1 fonts-dejavu-core`,
+      "would run: curl -fsSL https://releases.herdr.dev/app/install.sh | sh",
+      "== 3. Herdr core",
+      "would run: curl -fsSL https://releases.herdr.dev/core/install.sh | sh",
+      "== 4. fleetctl and FleetView",
+      "No FleetCommand download is published for Linux, so the repository is cloned and built.",
+      "would run: curl -fsSL https://bun.sh/install | bash",
+      "would run: git clone https://github.com/princemanjee/FleetCommand.git",
+      "bun install && bun run upgrade -- --to ",
+      "== 5. Agent programs",
+      "would run: curl -fsSL https://claude.ai/install.sh | bash",
+      "would run: curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+      "would run: curl -fsSL https://opencode.ai/v2/install | bash",
+      "would run: curl -fsSL https://antigravity.google/cli/install.sh | bash",
+      "== 6. Left for you: sign in",
+      "Herdr: open it once from your apps (it needs a desktop: X11 or Xwayland).",
+      "Claude Code: run 'claude' and sign in.",
+      "Codex: run 'codex' and sign in.",
+      "Antigravity: run 'agy' and sign in.",
+      "gh auth login",
+      "hc machine add tester@test-box --install",
+      "sudo loginctl enable-linger tester",
+      "DRY RUN finished: nothing was changed.",
+    ]);
+    // The package lists are read once; no release is looked for, since none is published.
+    expect(r.out.split("apt-get update").length).toBe(2);
+    expect(r.out).not.toContain("xcode-select");
+    expect(r.out).not.toContain("releases/download");
+    expect(r.out).not.toContain("== 7.");
+    expect(r.homeUnchanged).toBe(true);
+    for (const line of r.started) expect(line).toMatch(LINUX_READ_ONLY);
+  });
+
+  test("on Fedora or Rocky as root it uses dnf, without sudo", () => {
+    const r = linux(["--dry-run"], {
+      pm: "dnf",
+      uid: "0",
+      sudo: false,
+      have: ["git", "tar", "unzip", "bash"],
+    });
+    expect(r.code).toBe(0);
+    inOrder(r.out, [
+      "git: already installed",
+      "bash: already installed",
+      "== 2. Herdr app",
+      "would run: dnf install -y libxcb fontconfig libxkbcommon libxkbcommon-x11 mesa-libEGL vulkan-loader mesa-vulkan-drivers libwayland-client libwayland-egl dejavu-sans-fonts",
+    ]);
+    expect(r.out).not.toContain("sudo dnf");
+    expect(r.out).not.toContain("apt-get");
+    expect(r.homeUnchanged).toBe(true);
+  });
+
+  test("on Arch it uses pacman and installs only what is missing", () => {
+    const r = linux(["--dry-run"], {
+      pm: "pacman",
+      have: ["git", "tar", "bash"],
+    });
+    expect(r.code).toBe(0);
+    inOrder(r.out, [
+      "unzip: missing",
+      "would run: sudo pacman -S --needed --noconfirm unzip",
+      "== 2. Herdr app",
+      "would run: sudo pacman -S --needed --noconfirm libxcb fontconfig libxkbcommon libxkbcommon-x11 mesa vulkan-icd-loader vulkan-swrast wayland ttf-dejavu",
+    ]);
+    expect(r.homeUnchanged).toBe(true);
+    for (const line of r.started) expect(line).toMatch(LINUX_READ_ONLY);
+  });
+
+  test("run again on a machine that has everything, it skips each part and installs nothing", () => {
+    const r = linux(["--dry-run"], {
+      have: [
+        "git",
+        "tar",
+        "unzip",
+        "bash",
+        "herdr-app",
+        "hc",
+        "bun",
+        "fleetctl",
+        "claude",
+        "codex",
+        "opencode",
+        "agy",
+      ],
+      libraries: true,
+      clone: true,
+      tag: "v0.1.0",
+    });
+    expect(r.code).toBe(0);
+    inOrder(r.out, [
+      "git: already installed",
+      "desktop libraries: already installed",
+      "Herdr app: already installed",
+      "Herdr core: already installed",
+      "A clone is already at",
+      "bun: already installed",
+      "bun install && bun run upgrade)",
+      "Claude Code (claude): already installed",
+      "Antigravity (agy): already installed",
+    ]);
+    const would = r.lines.filter((l) => l.includes("would run:"));
+    expect(would.filter((l) => /curl|apt-get|git clone/.test(l))).toEqual([]);
+    expect(r.out).toMatch(/would run: git -C \S+FleetCommand pull --ff-only/);
+    expect(r.homeUnchanged).toBe(true);
+    for (const line of r.started) expect(line).toMatch(LINUX_READ_ONLY);
+  });
+
+  test("--download stops, since no Linux release is published", () => {
+    const r = linux(["--dry-run", "--download"], { tag: "v0.1.0" });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("STOPPED at step 4 (fleetctl and FleetView)");
+    expect(r.err).toContain("No FleetCommand download is published for Linux.");
+    expect(r.err).toContain("What to do: Run this again without --download");
+  });
+
+  test("with no package manager, or no root and no sudo, it stops and says what to do", () => {
+    const none = linux(["--dry-run"], { pm: "none" });
+    expect(none.code).toBe(1);
+    expect(none.err).toContain(
+      "No apt-get, dnf or pacman was found on this Linux machine.",
+    );
+    expect(none.out).not.toContain("== 1.");
+
+    const noSudo = linux(["--dry-run"], { sudo: false });
+    expect(noSudo.code).toBe(1);
+    expect(noSudo.err).toContain("STOPPED at step 1 (Git and base tools)");
+    expect(noSudo.err).toContain("sudo is not on this machine");
+    expect(noSudo.err).toContain(
+      "What to do: Run this again as root, or install sudo first.",
+    );
   });
 });
 
