@@ -556,7 +556,7 @@ FleetCommand keeps no machine list of its own. herdr-core's machines are the onl
   fc2 -- stdout, stderr, exit code --&gt; core1
 </pre>
 <ol>
-<li><code>fleetctl sector import</code> reads <code>~/.ssh/config</code> and adds each host to herdr-core as a machine. <code>--dry-run</code> only lists. <code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> instead installs FleetCommand on one new Mac or PC over SSH and then adds it (a Linux machine is refused as not ready yet).</li>
+<li><code>fleetctl sector import</code> reads <code>~/.ssh/config</code> and adds each host to herdr-core as a machine. <code>--dry-run</code> only lists. <code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> instead installs FleetCommand on one new Mac, PC or Linux machine over SSH and then adds it.</li>
 <li><code>fleetctl sector ls</code> lists the machines herdr-core knows.</li>
 <li><code>fleetctl fleet ls</code> lists <code>local</code> and every machine whose own <code>fleetctl --version</code> answers. A machine with another version is shown as incompatible and is not commanded.</li>
 <li><code>fleetctl --fleet &lt;machine&gt; &lt;command&gt;</code> runs the command with that machine's own <code>fleetctl</code>. Add <code>--fleet-cwd &lt;path&gt;</code> when the command needs a folder there. The output and exit code come back unchanged.</li>

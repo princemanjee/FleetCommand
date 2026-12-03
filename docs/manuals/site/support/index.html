@@ -298,7 +298,7 @@ fleetctl exec --on &lt;machine&gt; -- git --version   # can it run a program?
 <tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr>
 </thead>
 <tbody>
-<tr><td>The machine is not in <code>hc machine ls</code></td><td>It was never added</td><td><code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> (installs and joins a Mac or PC), or <code>fleetctl sector import --dry-run</code> then <code>fleetctl sector import</code>, or <code>hc machine add &lt;user&gt;@&lt;host&gt; --install</code></td></tr>
+<tr><td>The machine is not in <code>hc machine ls</code></td><td>It was never added</td><td><code>fleetctl sector add &lt;user&gt;@&lt;host&gt;</code> (installs and joins a Mac, a PC or a Linux machine), or <code>fleetctl sector import --dry-run</code> then <code>fleetctl sector import</code>, or <code>hc machine add &lt;user&gt;@&lt;host&gt; --install</code></td></tr>
 <tr><td><code>core_not_running</code></td><td>herdr-core is not running here</td><td>Open Herdr, or <code>hc server start</code></td></tr>
 <tr><td>Listed, but <code>fleet ls</code> does not show it</td><td>Its <code>fleetctl</code> is not on its PATH</td><td>Install it there; or set <code>FLEETCTL_REMOTE_PROGRAM</code> here to its path</td></tr>
 <tr><td>Listed as incompatible</td><td>Different release</td><td><a href="#build-mismatch-between-machines">Build mismatch between machines</a></td></tr>
