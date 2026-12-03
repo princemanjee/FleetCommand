@@ -31,21 +31,57 @@ import {
 } from "./plan-store.ts";
 import {
   type Config,
+  type ConfigSource,
+  configFor,
   type Exec,
+  loadConfigSource,
   type RunResult,
   type Sector,
-  otherSector,
   remoteArgv,
-  resolveConfig,
   runLocal,
-  sectorOf,
 } from "./verify-sectors.ts";
+import { readFleetSettings } from "./fleet-home.ts";
+import {
+  DEFAULT_PAIRED_SECTORS,
+  isSectorName,
+  localSectorName,
+  pairedSectors,
+} from "./sector-names.ts";
 import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 export const VERIFY_KIND = "pr.verify";
 export const APPROVE_KIND = "pr.approve";
 export const MERGE_KIND = "pr.merge";
-export const SECTORS: Sector[] = ["windows", "macos"];
+/** The default paired Sectors (ADR 0003); `guardSectors` gives the fleet's own list. */
+export const SECTORS: Sector[] = [...DEFAULT_PAIRED_SECTORS];
+
+/** This fleet's settings, or null when its home has none or cannot be read. */
+function settingsOf(o: PrOptions & { fleetHome?: string }) {
+  try {
+    return readFleetSettings(
+      o.fleetHome ?? getFleetHome({ platform: o.platform, home: o.home }),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** The Sectors the merge guard needs a pass from: the fleet setting `paired_sectors` (ADR 0003). */
+export function guardSectors(
+  o: PrOptions & { fleetHome?: string } = {},
+): Sector[] {
+  return pairedSectors(settingsOf(o));
+}
+
+/** This machine's Sector name (ADR 0003). */
+export function hereSector(
+  o: PrOptions & { fleetHome?: string } = {},
+): Sector {
+  return localSectorName({
+    platform: o.platform ?? process.platform,
+    settings: settingsOf(o),
+  });
+}
 
 export type Verdict = "pass" | "fail" | "not-run" | "running";
 
@@ -135,7 +171,7 @@ export function readFacts(
     else if (
       rec.kind === VERIFY_KIND &&
       d.head === head &&
-      (d.sector === "windows" || d.sector === "macos") &&
+      isSectorName(d.sector) &&
       isVerdict(d.result)
     )
       facts.verdicts[d.sector] = d.result;
@@ -173,7 +209,7 @@ export function readTaskVerifications(
     if (
       d === undefined ||
       typeof d.item !== "string" ||
-      (d.sector !== "windows" && d.sector !== "macos") ||
+      !isSectorName(d.sector) ||
       !isVerdict(d.result)
     )
       continue;
@@ -255,9 +291,12 @@ export async function syncTaskVerifications(
 }
 
 /** Why a merge is refused, or undefined when the ledger allows it. */
-export function mergeRefusal(facts: VerifyFacts): string | undefined {
+export function mergeRefusal(
+  facts: VerifyFacts,
+  sectors: Sector[] = SECTORS,
+): string | undefined {
   if (facts.merged === true) return "this pull request is already merged";
-  const missing = SECTORS.filter((s) => facts.verdicts[s] !== "pass");
+  const missing = sectors.filter((s) => facts.verdicts[s] !== "pass");
   if (missing.length > 0)
     return `no recorded pass for the head commit on ${missing
       .map((s) => `${s} (${facts.verdicts[s] ?? "no result"})`)
@@ -305,43 +344,38 @@ export interface SectorOutcome {
 const tail = (s: string): string =>
   s.trim().split(/\r?\n/).slice(-5).join("\n").slice(-600);
 
-/** Run the check on `head` here and on the paired machine. Never throws for a failed machine. */
+/**
+ * Run the check on `head` on every paired Sector (ADR 0003): here when this machine is one of
+ * them, through herdr-core on each other one. Never throws for a failed machine. The outcomes
+ * come in the order of the fleet's `paired_sectors`.
+ */
 export async function runBothSectors(
   root: string,
   head: string,
   steps: string[],
   o: PrOptions & {
     fleetHome?: string;
-    config?: Config | null;
+    config?: ConfigSource | null;
     onStart?: (sector: Sector) => void | Promise<void>;
   } = {},
 ): Promise<SectorOutcome[]> {
   const exec = o.exec ?? realExec;
   const platform = o.platform ?? (process.platform as Platform);
-  const local = sectorOf(platform);
-  const outcomes: SectorOutcome[] = [];
-  if (local === null)
-    return SECTORS.map((sector) => ({
-      sector,
-      result: "not-run",
-      detail: `unsupported local platform ${platform}`,
-    }));
-  const remote = otherSector(local);
+  const sectors = guardSectors(o);
+  const local = hereSector(o);
+  const remotes = sectors.filter((s) => s !== local);
 
-  let cfg: Config | null = o.config ?? null;
+  let source: ConfigSource | null = o.config ?? null;
+  let sourceError = "";
   if (o.config === undefined) {
     try {
-      cfg = resolveConfig([], (p) => {
+      source = loadConfigSource([], (p) => {
         const f = joinPath({ platform }, root, p);
         return existsSync(f) ? readFileSync(f, "utf8") : null;
       });
     } catch (e) {
-      cfg = null;
-      outcomes.push({
-        sector: remote,
-        result: "not-run",
-        detail: (e as Error).message,
-      });
+      source = null;
+      sourceError = (e as Error).message;
     }
   }
 
@@ -384,7 +418,14 @@ export async function runBothSectors(
     }
   };
 
-  const remoteRun = async (c: Config): Promise<SectorOutcome> => {
+  const remoteRun = async (remote: Sector): Promise<SectorOutcome> => {
+    let c: Config;
+    try {
+      if (source === null) throw new Error(sourceError);
+      c = configFor(source, remote, remotes);
+    } catch (e) {
+      return { sector: remote, result: "not-run", detail: (e as Error).message };
+    }
     // A probe first: a machine that cannot be reached is "not run", not a failed check.
     const probe = await exec("hc", [
       "exec",
@@ -418,14 +459,8 @@ export async function runBothSectors(
     };
   };
 
-  const [l, r] = await Promise.all([
-    localRun(),
-    cfg === null ? Promise.resolve(undefined) : remoteRun(cfg),
-  ]);
-  outcomes.push(l);
-  if (r !== undefined) outcomes.push(r);
-  return SECTORS.map(
-    (s) => outcomes.find((x) => x.sector === s) as SectorOutcome,
+  return Promise.all(
+    sectors.map((s) => (s === local ? localRun() : remoteRun(s))),
   );
 }
 
@@ -447,7 +482,7 @@ export async function verifyItem(
   item: PlanItem,
   o: PrOptions & {
     fleetHome?: string;
-    config?: Config | null;
+    config?: ConfigSource | null;
     steps?: string[];
   } = {},
 ): Promise<VerifyResult> {
@@ -468,7 +503,7 @@ export async function verifyItem(
     };
   const before = readFacts(root, pr, head, o);
   if (
-    SECTORS.every(
+    guardSectors(o).every(
       (s) => before.verdicts[s] === "pass" || before.verdicts[s] === "fail",
     )
   ) {
@@ -660,7 +695,10 @@ export async function mergeItem(
   const item = resolveItem(root, t, o);
   const pr = item.pr as string;
   const head = headCommit(root, item);
-  const refusal = mergeRefusal(readFacts(root, pr, head, o));
+  const refusal = mergeRefusal(
+    readFacts(root, pr, head, o),
+    guardSectors(o),
+  );
   if (refusal !== undefined)
     throw new PrVerifyError(`refusing to merge ${pr}: ${refusal}`);
   const { charter } = loadCharter(root, { platform: o.platform, home: o.home });

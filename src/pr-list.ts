@@ -28,7 +28,7 @@ import {
   type PrOptions,
   PrVerifyError,
   readFacts,
-  SECTORS,
+  guardSectors,
   type Verdict,
 } from "./pr-verify.ts";
 import { RESOLVED } from "./report.ts";
@@ -67,7 +67,8 @@ export interface ListedPr {
   approved: boolean;
   merged: boolean;
   signoff: OfficerSignoff;
-  verification: { windows: ListedVerdict; macos: ListedVerdict };
+  /** One verdict for each paired Sector (ADR 0003), in the fleet's order; default windows and macos. */
+  verification: Record<string, ListedVerdict>;
 }
 
 /** Read the Ship commanding officer's recorded sign-off for a pull request item. */
@@ -137,6 +138,7 @@ export function readOfficerSignoff(
 /** The open pull requests of the spacedock at `root`, in plan order. */
 export function listPullRequests(root: string, o: PrOptions = {}): ListedPr[] {
   const plan = readPlan(root, o);
+  const sectors = guardSectors(o);
   return itemsWithPullRequests(root, o).map((item) => {
     let head: string | null = null;
     try {
@@ -145,11 +147,8 @@ export function listPullRequests(root: string, o: PrOptions = {}): ListedPr[] {
       head = null;
     }
     const facts = readFacts(root, item.pr as string, head ?? "", o);
-    const verification = { windows: "none", macos: "none" } as {
-      windows: ListedVerdict;
-      macos: ListedVerdict;
-    };
-    for (const s of SECTORS)
+    const verification: Record<string, ListedVerdict> = {};
+    for (const s of sectors)
       verification[s] = (facts.verdicts[s] ?? "none") as ListedVerdict;
     return {
       item: item.id,
@@ -192,7 +191,9 @@ export function runPrListCommand(
     else
       for (const r of rows)
         o.out(
-          `${r.item}  windows:${r.verification.windows}  macos:${r.verification.macos}${r.signoff.signed_off ? `  ${r.signoff.officer ?? "officer"}:signed-off` : ""}${r.approved ? "  approved" : ""}${r.merged ? "  merged" : ""}  ${r.url}  ${r.title}`,
+          `${r.item}  ${Object.entries(r.verification)
+            .map(([s, v]) => `${s}:${v}`)
+            .join("  ")}${r.signoff.signed_off ? `  ${r.signoff.officer ?? "officer"}:signed-off` : ""}${r.approved ? "  approved" : ""}${r.merged ? "  merged" : ""}  ${r.url}  ${r.title}`,
         );
     return 0;
   } catch (e) {
