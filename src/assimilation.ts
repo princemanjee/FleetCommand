@@ -279,7 +279,8 @@ function failedReport(
   for (const r of readLedger(ledgerPath(root)).records) {
     if (r.kind !== REPORT_KIND || r.actor !== `${BERTH_PREFIX}${sp.task}`)
       continue;
-    if (Date.parse(r.ts) < Date.parse(sp.since)) continue;
+    // A report in the attempt's own millisecond came before it: the retry follows the failure.
+    if (Date.parse(r.ts) <= Date.parse(sp.since)) continue;
     const d = r.data as { state?: string; line?: string } | undefined;
     if (d?.state === "failed")
       hit = { line: String(d.line ?? "the Scan failed"), at: r.ts };
