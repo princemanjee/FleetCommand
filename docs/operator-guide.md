@@ -50,7 +50,7 @@ The installer installs Herdr, `fleetctl`, FleetView and the agent programs, and 
 xattr -d com.apple.quarantine ~/.local/bin/fleetctl
 ```
 
-**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has no installer and no download yet, so build it from a clone with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
+**Linux.** `fleetctl` runs on Linux (it is smoke-tested with `bun run smoke:linux`). Linux has the one-line installer (`install.sh`, above) and no download yet, so it clones and builds with Bun (Option B). `fleetctl sector add` refuses a Linux machine for now.
 
 ### Verify `fleetctl` on `PATH`
 
