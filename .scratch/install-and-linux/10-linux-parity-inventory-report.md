@@ -102,6 +102,7 @@ Suite totals (T24 run): Ubuntu arm64 2507 pass / 24 fail · Debian 2505 / 26 · 
 **G11. `bug list` ordering ties on fast machines.** Ubuntu, Debian, Fedora and Rocky (native arm64). It is not specific to Linux.
 - Cause: `newestFirst` (`src/bugs.ts:238`) sorts by `created` (millisecond ISO), then by the bug number. Bugs from two projects created in the same millisecond sort by number (`alpha:B2` before `beta:B1`), not by the order they were made in.
 - Fix direction: a finer or monotonic creation order, or a test that does not depend on timing.
+- Also on the Mac: it was the only failure in `bun run check` (twice) in this berth on `main` `e4362dd` (2530 pass, 1 fail).
 
 **G12. Flaky under parallel load (watch item).** `a failed Scan pauses only itself` (Fedora) and `end-to-end budget hold` (Ubuntu x86_64, emulated) each failed once while all six suites ran together. Each passed on re-run: the Scan test once and the budget hold twice. File one low-priority Task to harden their timing if they fail again.
 
