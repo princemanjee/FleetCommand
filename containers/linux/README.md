@@ -37,6 +37,16 @@ Every container that passes joins the Mac's fleet as a Sector named after it (`f
 
 Then any Commander on the Mac reaches it like any other Sector: `fleetctl sector ls`, `fleetctl exec --on fc-rocky -- uname -a`. The script joins the Mac's core only; to join one from the PC, trust its host key and run `hc machine add fleet@10.0.0.214:<port> --name fc-<name>` there.
 
+## The smoke run and the test suite in each
+
+```sh
+bun run smoke:linux                    # every container: the Linux smoke steps, then bun run test
+bun run smoke:linux -- --only debian   # one container (repeatable)
+bun run smoke:linux -- --no-suite      # the smoke steps only
+```
+
+It runs on the Mac against the running containers (start them first with `bun run linux:containers`) and ends with one `pass` or `FAIL` line per distribution and the failing tests by name. The suite runs this checkout's commit in a throwaway clone under `/tmp`; each container's output is kept in `.fleet/linux/smoke/<container>-suite.log`. See "Linux smoke test" in `docs/development.md`.
+
 ## What is in each container
 
 - `sshd` with key login only (no passwords, no root), user `fleet`. The allowed keys are the Mac's `~/.ssh/authorized_keys` and `~/.ssh/*.pub`, so whatever already reaches the Mac (the PC's Commanders, the Mac itself) reaches the containers. No private key, token or sign-in is ever put in a container.
