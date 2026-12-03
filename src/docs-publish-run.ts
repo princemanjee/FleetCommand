@@ -127,6 +127,18 @@ export function pushStagedHere(root: string, run: Run = realRun): PushHere {
       await g("fetch", "--quiet", stagedUrl, `${PAGES_BRANCH}:refs/staged`);
       const tree = await g("rev-parse", "refs/staged^{tree}");
       const message = await g("log", "-1", "--format=%B", "refs/staged");
+      // The new commit is made as the staged commit's author, so the machine that pushes needs
+      // no git identity of its own (a fresh Linux machine has none and commit-tree would refuse).
+      await g(
+        "config",
+        "user.name",
+        await g("log", "-1", "--format=%an", "refs/staged"),
+      );
+      await g(
+        "config",
+        "user.email",
+        await g("log", "-1", "--format=%ae", "refs/staged"),
+      );
       const heads = await g("ls-remote", "--heads", "origin", PAGES_BRANCH);
       let parent: string[] = [];
       if (heads !== "") {

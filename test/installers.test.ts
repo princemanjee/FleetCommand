@@ -9,6 +9,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -263,11 +264,37 @@ test("no installer holds a control character other than tab, newline or carriage
 
 // --- The Mac installer's dry run, with stand-in tools ---------------------------------------
 
+// The programs the installer looks for. A test machine has none of them unless it says so.
+const MODELLED = new Set([
+  "bun",
+  "gh",
+  "hc",
+  "herdr-core",
+  "herdr-app",
+  "brew",
+  "claude",
+  "codex",
+  "opencode",
+  "agy",
+]);
+
 // A POSIX sh and the folder of its basic tools (sed, cut, hostname). On Windows that is Git for
 // Windows' usr\bin, which holds no git, gh, bun or agent program, so only stand-ins are found.
+// Elsewhere it is a private folder linking every program in /usr/bin and /bin except those the
+// installer looks for: a Linux machine may keep bun or hc there (the Arch container links both
+// into /usr/bin, P2.SS1.SH1.T53), and then a "bare Mac" would find them installed.
 function findShell(): { sh: string; basics: string } | undefined {
-  if (process.platform !== "win32")
-    return { sh: "/bin/sh", basics: "/usr/bin:/bin" };
+  if (process.platform !== "win32") {
+    const basics = mkdtempSync(join(tmpdir(), "fc-install-basics-"));
+    for (const dir of ["/usr/bin", "/bin"]) {
+      if (!existsSync(dir)) continue;
+      for (const name of readdirSync(dir)) {
+        if (MODELLED.has(name) || existsSync(join(basics, name))) continue;
+        symlinkSync(join(dir, name), join(basics, name));
+      }
+    }
+    return { sh: "/bin/sh", basics };
+  }
   const exec = spawnSync("git", ["--exec-path"], { encoding: "utf8" });
   if (exec.status !== 0) return undefined;
   const usrBin = resolve(exec.stdout.trim(), "..", "..", "..", "usr", "bin");
@@ -276,6 +303,8 @@ function findShell(): { sh: string; basics: string } | undefined {
 }
 const shell = findShell();
 const scratch: string[] = [];
+if (shell !== undefined && process.platform !== "win32")
+  scratch.push(shell.basics);
 afterAll(() => {
   for (const d of scratch) rmSync(d, { recursive: true, force: true });
 });
@@ -303,12 +332,15 @@ interface Machine {
   sudo?: boolean;
 }
 
-// Under x86_64 emulation on Apple silicon, Rosetta keeps a cache in the home of every program it
-// runs (`~/.cache/rosetta`); that is the emulator's, not the installer's, so it is left out.
+// Under Docker/Rosetta emulation (x86_64 Linux containers on Apple silicon), the emulator keeps a
+// cache in the home of every program it runs (`~/.cache/rosetta`); that is the emulator's, not the
+// installer's change, so it is left out (P2.SS1.SH1.T53). Anything else under .cache still counts.
+const EMULATOR_CACHE = /^\.cache\/rosetta(\/.*)?$/;
+
 function tree(dir: string): string[] {
   const all = (readdirSync(dir, { recursive: true }) as string[])
     .map((p) => p.replaceAll("\\", "/"))
-    .filter((p) => !p.startsWith(".cache/rosetta"));
+    .filter((p) => !EMULATOR_CACHE.test(p));
   const cache = all.some((p) => p.startsWith(".cache/"));
   return all.filter((p) => cache || p !== ".cache").sort();
 }
