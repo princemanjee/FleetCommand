@@ -16,7 +16,11 @@ import {
   type TaskVerification,
   type VerificationState,
 } from "./plan-store.ts";
-import { headCommit, readTaskVerifications, SECTORS } from "./pr-verify.ts";
+import {
+  guardSectors,
+  headCommit,
+  readTaskVerifications,
+} from "./pr-verify.ts";
 import { type ShipSummary, listShips } from "./ship.ts";
 import {
   execOnSector,
@@ -41,14 +45,18 @@ export interface TopologyTaskVerification {
   head?: string;
   windows: MachineVerificationState;
   macos: MachineVerificationState;
+  /** Paired Sectors other than windows and macos (ADR 0003); absent when there are none. */
+  others?: Record<string, MachineVerificationState>;
   mark: ShipVerificationMark;
 }
 
 export interface TopologyShipVerification {
-  /** Overall mark for the Ship row: failed if any task failed, pass if all passed on both machines, else running. */
+  /** Overall mark for the Ship row: failed if any task failed, pass if all passed on every paired Sector, else running. */
   mark: ShipVerificationMark;
   windows: MachineVerificationState;
   macos: MachineVerificationState;
+  /** Paired Sectors other than windows and macos (ADR 0003); absent when there are none. */
+  others?: Record<string, MachineVerificationState>;
   tasks: TopologyTaskVerification[];
 }
 
@@ -236,6 +244,15 @@ export function verificationMark(
   return "running";
 }
 
+/** One mark from the states of every paired Sector (ADR 0003): failed, pass or running. */
+export function sectorsMark(
+  states: MachineVerificationState[],
+): ShipVerificationMark {
+  if (states.includes("fail")) return "failed";
+  if (states.length > 0 && states.every((v) => v === "pass")) return "pass";
+  return "running";
+}
+
 function rollupMachine(
   vals: MachineVerificationState[],
 ): MachineVerificationState {
@@ -253,12 +270,22 @@ export function rollupShipVerification(
   if (tasks.length === 0) return undefined;
   const windows = rollupMachine(tasks.map((t) => t.windows));
   const macos = rollupMachine(tasks.map((t) => t.macos));
+  const names = [...new Set(tasks.flatMap((t) => Object.keys(t.others ?? {})))];
+  const others: Record<string, MachineVerificationState> = {};
+  for (const s of names)
+    others[s] = rollupMachine(tasks.map((t) => t.others?.[s] ?? "none"));
   const mark: ShipVerificationMark = tasks.some((t) => t.mark === "failed")
     ? "failed"
     : tasks.every((t) => t.mark === "pass")
       ? "pass"
       : "running";
-  return { mark, windows, macos, tasks };
+  return {
+    mark,
+    windows,
+    macos,
+    ...(names.length === 0 ? {} : { others }),
+    tasks,
+  };
 }
 
 /**
@@ -273,6 +300,7 @@ export function shipVerifications(
   const plan = readPlan(root, o);
   if (plan === undefined) return out;
   const fromLedger = readTaskVerifications(root, o);
+  const sectors = guardSectors(o);
   const effectiveOf = (
     item: (typeof plan.items)[number],
   ): TaskVerification | undefined => {
@@ -301,15 +329,22 @@ export function shipVerifications(
     for (const it of subjects) {
       const v = effectiveOf(it);
       if (v === undefined) continue;
-      if (SECTORS.every((s) => v[s] === undefined)) continue;
+      if (sectors.every((s) => v[s] === undefined)) continue;
       const windows: MachineVerificationState = v.windows ?? "none";
       const macos: MachineVerificationState = v.macos ?? "none";
+      const others: Record<string, MachineVerificationState> = {};
+      for (const s of sectors)
+        if (s !== "windows" && s !== "macos")
+          others[s] = (v[s] ?? "none") as MachineVerificationState;
       entries.push({
         task: it.id,
         ...(v.head === undefined ? {} : { head: v.head }),
         windows,
         macos,
-        mark: verificationMark(windows, macos),
+        ...(Object.keys(others).length === 0 ? {} : { others }),
+        mark: sectorsMark(
+          sectors.map((s) => (v[s] ?? "none") as MachineVerificationState),
+        ),
       });
     }
     const rolled = rollupShipVerification(entries);

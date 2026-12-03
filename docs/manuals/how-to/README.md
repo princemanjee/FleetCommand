@@ -565,6 +565,8 @@ flowchart TD
 
   On Windows, Bun 1.4.2 occasionally hits a segmentation fault mid-suite; `bun run test` splits tests into four groups and automatically reruns a crashed group. If one group still exits, run `bun run check` again.
 - **Check both machines from the PC:** run `bun run verify:sectors` to run checks on Windows and on the paired Mac through `hc exec --on`, printing `windows: pass|fail` and `macos: pass|fail`. Pass `--machine macstudios-mac-studio --remote-path ~/Documents/GitHub/FleetCommand`, or copy `verify-sectors.example.json` to `.verify-sectors.json`.
+- **Rebuild the Linux containers on the Mac:** run `bun run linux:containers` on the Mac (never the PC). It rebuilds the six containers, prints one `pass` or `FAIL` line each and joins each to the Mac's fleet as a Sector (`fc-ubuntu` to `fc-ubuntu-x64`, shown by `fleetctl sector ls`); reach one with `ssh -p <port> fleet@10.0.0.214` (ports 2221 to 2226, listed in `containers/linux/README.md`).
+- **Run the Linux smoke test and test suite in the containers:** on the Mac, run `bun run smoke:linux` (add `-- --only <name>` for one container, `-- --no-suite` for the smoke steps only). It prints one `pass` or `FAIL` line per distribution and names the failing tests; logs are in `.fleet/linux/smoke/`. Commit first: the suite runs the last commit.
 - **Run the Linux smoke test from Windows:** run `bun run smoke:linux` (requires WSL with `git`, `sh`, and `node`; prints `linux smoke: SKIPPED (<reason>)` when WSL is absent).
 - **Build the Windows release and restore icons:** run `bun run release` then `bun run release:verify` to build `dist\fleetctl-windows-x64.exe` (with the insignia icon) alongside the macOS, Linux, and UI packages. To put the original Herdr icon back on Windows, run `fleetctl icon restore`.
 - If the default branch is checked out in your main working tree, make sure it has no uncommitted tracked edits before running `fleetctl ship merge` or `fleetctl ship land`; git refuses to overwrite uncommitted files and leaves branches unchanged.
@@ -663,7 +665,7 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
    fleetctl sector import
    ```
 
-   (You can also add a single machine directly with `hc machine add <name> <target>`.)
+   (You can also add a single machine directly with `hc machine add <name> <target>`, or install FleetCommand on a Mac or PC and join it in one step with `fleetctl sector add <user>@<host>`; it refuses a Linux machine as not ready yet.)
 4. Check connected Sectors and reachable fleets:
 
    ```sh
@@ -700,7 +702,7 @@ Each machine (**Sector**) runs its own independent fleet with its own fleet home
    ```
 
 > [!NOTE]
-> The UI form for adding a machine with SSH or `sudo` passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and `fleetctl sector import` or `hc machine add`.
+> The UI form for adding a machine with SSH or `sudo` passwords stays hidden by design because machine passwords require the owner's decision. Always connect machines via SSH keys and `fleetctl sector add`, `fleetctl sector import` or `hc machine add`.
 
 ### On a Mac
 

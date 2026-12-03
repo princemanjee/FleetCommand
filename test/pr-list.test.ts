@@ -18,7 +18,7 @@ import { listPullRequests } from "../src/pr-list.ts";
 import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { launchShip } from "../src/ship.ts";
 import { shipReport } from "../src/ship-report.ts";
-import { otherSector, sectorOf } from "../src/verify-sectors.ts";
+import { pairThisMachine } from "./sector-pair.ts";
 
 setDefaultTimeout(120_000);
 
@@ -28,8 +28,9 @@ process.env.FLEET_HOME = fleetHome;
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const PR = "https://github.com/scratch/demo/pull/7";
-const localSector = sectorOf(process.platform) as "windows" | "macos";
-const remoteSector = otherSector(localSector);
+const pair = pairThisMachine(fleetHome);
+const localSector = pair.local;
+const remoteSector = pair.remote;
 
 function git(cwd: string, ...args: string[]): string {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -133,7 +134,7 @@ describe("pr list", () => {
       url: PR,
       branch: `fleet/cmd/${T}`,
       approved: false,
-      verification: { windows: "none", macos: "none" },
+      verification: Object.fromEntries(pair.sectors.map((s) => [s, "none"])),
     });
     expect(rows[0]?.head).toBe(
       git(work, "rev-parse", `refs/heads/fleet/cmd/${T}`),

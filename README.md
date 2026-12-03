@@ -126,19 +126,39 @@ The PC screenshots use the LCARS frame (`fleet-view-lcars` layout). Every screen
 
 ## Install
 
-Install Herdr (`herdr-app` and `herdr-core`) from [herdr.dev](https://herdr.dev) and open it once. Then one script per system, in `scripts/`, installs the rest (Git, the GitHub command line, Node, Claude Code) and FleetCommand itself. It skips anything already there, so it is safe to run again.
+One line installs the whole suite. On a Mac, in Terminal, as the user who will run the agents:
+
+```sh
+curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+```
+
+On a PC, in PowerShell:
+
+```powershell
+irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex
+```
+
+If security software blocks `irm | iex` on the PC, use the Command Prompt line instead:
+
+```cmd
+curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
+```
+
+Each installs Herdr's app and core (through Herdr's own installers), Git and Bun when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It skips anything already there, so running it again is safe and is how a machine is repaired or brought up to date. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. The same installers are in `scripts/` (`install.sh`, `install.ps1`, `install.cmd`) for a machine that has the repository; each takes `--dry-run`, which prints every step and changes nothing.
 
 ### Download
 
 Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
-On a Mac, in Terminal, as the user who will run the agents:
+On a Mac, in Terminal, as the user who will run the agents, from a copy of `scripts/install.sh`:
 
 ```sh
-zsh new-machine.sh --download
+sh install.sh
 ```
 
-It installs `fleetctl` in `~/.local/bin`, keeps the unpacked release in `~/.local/share/fleetcommand/release`, and asks for your password once to switch on Remote Login (SSH).
+It downloads the newest release when one is published (and clones and builds with Bun when none is, or on an Intel Mac), installs `fleetctl` in `~/.local/bin` and keeps the unpacked release in `~/.local/share/fleetcommand/release`. `--download` and `--clone` pick one way. While the repository is private, sign in to GitHub first (`gh auth login`), or the installer stops and says so.
+
+`zsh new-machine.sh --download` (with `install.sh` beside it) is the same install for a Mac you set up at the keyboard: it first installs Homebrew, the GitHub command line and Node 26, signs you in to GitHub, and asks for your password once to switch on Remote Login (SSH).
 
 The Mac release is ad hoc signed, not signed by an Apple developer or notarized (decision D24). The script downloads it with `gh release download`, which sets no quarantine mark, so macOS runs it without asking. If you download the archive with a browser instead, macOS marks it, and Gatekeeper stops the first run of `fleetctl` with a message that it cannot check the program for malware. Either open **System Settings > Privacy & Security**, click **Open Anyway** next to `fleetctl` and confirm, or remove the mark in Terminal before you run it:
 
@@ -148,17 +168,23 @@ xattr -d com.apple.quarantine ~/.local/bin/fleetctl
 
 Because the signature is ad hoc, the keychain may ask for your password after each release upgrade; answer **Always Allow**. A clone (below) signs `fleetctl` on your Mac so the answer lasts.
 
-On Windows, in PowerShell opened with **Run as administrator** (so it can switch on the SSH server):
+On Windows, in PowerShell (use **Run as administrator** if you also want it to switch on the SSH server; pass `--dry-run` to preview every step without changing anything):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File new-machine.ps1 -Download
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -Download
 ```
 
-It installs `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl` and adds that folder to your path.
+If security software blocks `irm | iex`, run the Command Prompt fallback instead:
+
+```cmd
+scripts\install.cmd --download
+```
+
+`install.ps1` installs Herdr's app and core via Herdr's official installers, missing base tools, `fleetctl.exe` in `%LOCALAPPDATA%\Programs\fleetctl` (added to your path) with FleetView, and the agent programs (`claude`, `codex`, `opencode`, `agy`), ending with a sign-in checklist without signing in or storing keys. `scripts\new-machine.ps1` forwards to `scripts\install.ps1`.
 
 ### Clone (for contributors)
 
-To change FleetCommand itself, clone and build it with Bun instead: `zsh new-machine.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `new-machine.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The script installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option a script keeps a clone it finds, and otherwise asks, with download as the default.
+To change FleetCommand itself, clone and build it with Bun instead: `sh scripts/install.sh --clone` on a Mac (into `~/Documents/GitHub/FleetCommand`) or `scripts\install.ps1 -Clone` on Windows (into `~/Code/FleetCommand`). The installer installs Bun too, then runs `bun install` and `bun run upgrade`. With neither option an installer keeps a clone it finds, downloads the latest published release when one exists, and clones and builds when none is.
 
 ### Check it
 
