@@ -57,6 +57,20 @@ If security software on the PC blocks `irm | iex`, run this in Command Prompt in
 curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
 ```
 
+On Linux, in a terminal, run the Mac's line:
+
+```sh
+curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+```
+
+It works on Ubuntu and Debian (`apt-get`), Fedora and Rocky Linux (`dnf`), and Arch (`pacman`). The steps are the Mac's, with three differences:
+
+- It starts with **Git and base tools**: it installs git, tar, unzip and bash when they are missing, with `sudo` and the system's package manager (run it as root on a machine without `sudo`). Herdr's installers need tar, so this step comes first.
+- Before the Herdr app, it installs the desktop libraries the app needs (`libxcb`, `fontconfig`, `libxkbcommon`, EGL, Vulkan, Wayland and a font), skipped when they are all installed. The app itself needs a desktop (X11 or Xwayland) to open.
+- No Linux release is published, so `fleetctl` and FleetView are always cloned into `~/Documents/GitHub/FleetCommand` and built with Bun; `--download` stops and says so.
+
+Its checklist also names how to let other machines reach this one (start the SSH server) and, on a systemd machine, `sudo loginctl enable-linger <user>` so herdr-core keeps agents running after you log out. Afterwards `fleetctl doctor` checks the install.
+
 The installer installs Herdr's app and core through Herdr's own installers, Git and Bun when they are missing, `fleetctl` and the FleetView UI, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It downloads the newest published release when there is one, and otherwise clones the repository and builds it with Bun. Anything already installed is skipped, so running the line again is safe and is how you repair or update a machine. It never signs in for you and never stores a key: it ends with a checklist of what is left to sign in to.
 
 These are the same files as `scripts/install.sh`, `scripts/install.ps1` and `scripts/install.cmd` in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.

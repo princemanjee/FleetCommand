@@ -81,6 +81,12 @@ One line installs everything: Herdr's app and core, Git and Bun when missing, `f
   curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd
   ```
 
+- **Linux** (Ubuntu or Debian, Fedora or Rocky, Arch; a terminal): the Mac's line. It uses `sudo` and the system's package manager for git and the other base tools and for the Herdr app's desktop libraries, then clones FleetCommand and builds it with Bun (no Linux release is published).
+
+  ```sh
+  curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
+  ```
+
 The installer never signs in for you and never stores a key; work through the sign-in checklist it prints last. The sections below are the same installers run from a copy of the repository's `scripts/` folder, with the steps they take.
 
 ### On a Mac
