@@ -105,6 +105,7 @@ Suite totals (T24 run): Ubuntu arm64 2507 pass / 24 fail · Debian 2505 / 26 · 
 - Also on the Mac: it was the only failure in `bun run check` (twice) in this berth on `main` `e4362dd` (2530 pass, 1 fail).
 
 **G12. Flaky under parallel load (watch item).** `a failed Scan pauses only itself` (Fedora) and `end-to-end budget hold` (Ubuntu x86_64, emulated) each failed once while all six suites ran together. Each passed on re-run: the Scan test once and the budget hold twice. File one low-priority Task to harden their timing if they fail again.
+- Hardened in P2.SS1.SH1.T44. The Scan test's retry could be stamped in the same millisecond as the failed report, and the report then still paused the Scan; a report in the attempt's own millisecond now counts as before it (`src/assimilation.ts`, with a test that pins the tie). The budget hold test now fails plainly when the hold is never reached, and waits for one quiet second, not a fixed 300 ms, before it counts requests while held.
 
 ### Carried from Report 11 (Herdr app on Linux, branch `fleet/cmd/P2.SS1.SH1.T27`)
 
