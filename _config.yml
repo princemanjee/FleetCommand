@@ -10,7 +10,7 @@ baseurl: /FleetCommand
 repository: princemanjee/FleetCommand
 
 # The version the site describes. A test checks it against package.json.
-fleet_version: 0.1.0
+fleet_version: 0.7.3
 
 markdown: kramdown
 kramdown:
