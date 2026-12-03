@@ -382,8 +382,11 @@ Each step is a `land.step` record in the ledger. A conflict, a default branch th
 fleetctl land status [--root DIR] [--json]   # everything accepted and not landed, with how long it waited
 fleetctl land retry <task>                   # run a stuck landing again from the step it stopped at
 fleetctl land run                            # run this spacedock's queue now
-fleetctl land setup [--dry-run]              # write the land setting into every registered spacedock's charter
+fleetctl land cancel <task>                  # drop a task from the landing queue (nothing is undone)
+fleetctl land setup [--dry-run] [--machine SECTOR]  # write the land setting, and the machine that lands, into every registered spacedock's charter
 ```
+
+**One machine lands for each spacedock (bug B36).** The land setting's `machine` names it, for example `land = { auto = true, machine = "windows" }`. `fleetctl land setup` records it: this machine when `git push --dry-run` to origin works, otherwise the other paired machine (or the one you name with `--machine`). On any other machine `fleetctl task accept` still records your words but queues nothing and says which machine lands; `land run` and `land retry` refuse there, and the watcher leaves that queue alone. Run `fleetctl land setup` on each machine once, then `fleetctl land cancel <task>` for anything a machine that cannot push had queued.
 
 `fleetctl bearings` and the Dashboard's **Not landed** tile show the same list; the tile turns amber, and the watcher wakes the First Mate, once a Task has waited more than 10 minutes.
 
