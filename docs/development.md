@@ -1655,7 +1655,9 @@ Still needs a look in the real app (the harness cannot see the screens): New Tas
 
 ## Waiting for the owner
 
-A step that opens a real Herdr window, takes a screenshot or moves the mouse or focus goes through one shared step, `holdForOwner(what)` (`src/owner-wait.ts`). It reads when the owner last used the keyboard or mouse (Windows: `GetLastInputInfo`; macOS: `HIDIdleTime` from `ioreg`). If that was within the idle time (default 180 seconds), a small always-on-top pop-up in the bottom-right corner, which takes no focus, says what wants to run and counts down (default 30 seconds). The step runs when the countdown ends or he presses "Run now", unless he presses "Hold": then it waits until he presses "Run now" or has been idle for the idle time. With no one at the computer, or when the idle time cannot be read, it runs without asking. The dev gate 5 `--shot` step, and the colours, install and LCARS screenshot tests, use it; a test that opens no window and moves nothing does not.
+A step that opens a real Herdr window, takes a screenshot or moves the mouse or focus goes through one shared step, `holdForOwner(what)` (`src/owner-wait.ts`). It reads when the owner last used the keyboard or mouse (Windows: `GetLastInputInfo`; macOS: `HIDIdleTime` from `ioreg`; a Linux desktop: GNOME's `org.gnome.Mutter.IdleMonitor`, then the freedesktop `org.freedesktop.ScreenSaver` that KDE answers, both through `gdbus call`, then `xprintidle` when `DISPLAY` is set). If that was within the idle time (default 180 seconds), a small always-on-top pop-up in the bottom-right corner, which takes no focus, says what wants to run and counts down (default 30 seconds). The step runs when the countdown ends or he presses "Run now", unless he presses "Hold": then it waits until he presses "Run now" or has been idle for the idle time. With no one at the computer, or when the idle time cannot be read, it runs without asking. The dev gate 5 `--shot` step, and the colours, install and LCARS screenshot tests, use it; a test that opens no window and moves nothing does not.
+
+On Linux (gap G7, task P2.SS1.SH1.T45) the pop-up is `zenity` (`LINUX_PROMPT_SCRIPT`, run by `sh -c`): a question with "Hold" and "Run now" that gives up after the countdown (`--timeout`), and on Hold a second dialog with only "Run now". What the step is goes in through `FLEET_WAIT_WHAT` with `--no-markup`, never into the script text. Unlike the Windows pop-up, a zenity dialog can take focus and is not kept on top. A desktop without `zenity` shows no pop-up and the step still holds until the owner is idle (install the distribution's `zenity` package to get one). A Linux machine with no desktop (neither `DISPLAY` nor `WAYLAND_DISPLAY` set: a server, a container, an SSH-only Sector) has no screen to disturb, so the step neither reads the idle time nor shows anything: it runs at once, prints the one line `no desktop on this machine, so nothing can open on the owner's screen: <what> runs without asking` on standard error, and `fleetctl owner wait` prints `headless`.
 
 ### Real Herdr UI tests require `FLEET_UI_TESTS=1` (P8.SS1.SH1.T72)
 
@@ -1670,11 +1672,11 @@ FLEET_UI_TESTS=1 bun test test/lcars-frame.test.ts
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl owner wait <what>` | Hold until the step may run, then print `clear`, `idle`, `run-now` or `off`. Use it before any script step that opens a window. |
+| `fleetctl owner wait <what>` | Hold until the step may run, then print `clear`, `idle`, `run-now`, `off` or `headless` (a Linux machine with no desktop). Use it before any script step that opens a window. |
 | `fleetctl owner set <on\|off> [--countdown <seconds>] [--idle <seconds>]` | The setting, kept in the fleet home's `settings.json` (`owner_wait`, `owner_countdown_seconds`, `owner_idle_seconds`). Turn it `off` on an unattended machine. |
 | `fleetctl owner show` | Print the setting. |
 
-The environment overrides the setting: `FLEET_OWNER_WAIT=off|on`, `FLEET_OWNER_COUNTDOWN_SECONDS` and `FLEET_OWNER_IDLE_SECONDS`. The same commands work on the PC and the Mac. The check (`bun test test/owner-wait.test.ts`) uses a stand-in for the idle time and for the pop-up and opens no window.
+The environment overrides the setting: `FLEET_OWNER_WAIT=off|on`, `FLEET_OWNER_COUNTDOWN_SECONDS` and `FLEET_OWNER_IDLE_SECONDS`. The same commands work on the PC, the Mac and Linux. The check (`bun test test/owner-wait.test.ts`) uses a stand-in for the idle time and for the pop-up and opens no window; the Linux pop-up script is run against a stand-in `zenity` (a shell script that records its arguments and exits with a chosen code), so its answers to Run now, the countdown, Hold and a closed dialog are checked on the Mac and Linux without a desktop.
 
 ## One copy of each project per machine
 
