@@ -62,11 +62,17 @@ export const asksSomething = (e) => Boolean(e) && (e.type === "approval" || e.ki
 // takes a message id or a thread id).
 export const replyThread = (e) => (e && (e.thread ?? e.msgId ?? e.id)) || undefined;
 
+// The fleet watcher (`fleetctl watch`, fleet.role=watcher) is the fleet's own background process, not an agent (bugs B7, B11).
+export const isWatcher = (a) => a?.role === "watcher" || a?.term?.role === "watcher" || a?.labels?.["fleet.role"] === "watcher";
+
 // Agents are fleet-wide, so a spacedock list repeats the same agents: count each (fleet, name) once.
 export function agentCount(projects) {
   const seen = new Set();
   for (const p of Array.isArray(projects) ? projects : []) {
-    for (const a of Array.isArray(p?.agents) ? p.agents : []) seen.add(`${a?.fleet ?? "local"}\t${a?.name ?? ""}`);
+    for (const a of Array.isArray(p?.agents) ? p.agents : []) {
+      if (isWatcher(a)) continue;
+      seen.add(`${a?.fleet ?? "local"}\t${a?.name ?? ""}`);
+    }
   }
   return seen.size;
 }

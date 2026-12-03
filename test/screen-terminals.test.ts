@@ -76,6 +76,26 @@ describe("agent terminals (plan task 159)", () => {
         }),
       ),
     ).toBe(false);
+    // Bug B11: the fleet watcher is the fleet's background process, never an agent terminal.
+    expect(
+      isAgentTerminal(
+        term({
+          address: "t6s",
+          name: "fleet-watcher",
+          labels: { "fleet.role": "watcher" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isAgentTerminal(
+        term({
+          address: "macstudios-mac-studio/t176",
+          name: "fleet-watcher",
+          labels: { "fleet.role": "watcher" },
+          status: { app: "zsh", state: "working" } as never,
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("places each agent in its fleet's spacedock by folder or label, else loose", () => {
