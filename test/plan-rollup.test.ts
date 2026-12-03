@@ -53,12 +53,14 @@ const want: Record<string, string> = {
   P1: "done",
   "P1.SS1": "done",
   "P1.SS1.SH1": "done",
-  P2: "doing",
-  "P2.SS1": "doing",
-  "P2.SS1.SH1": "doing",
-  P3: "backlog",
-  "P3.SS1": "backlog",
-  "P3.SS1.SH1": "backlog",
+  // Bug B33: a Ship the plan marks done stays done though a Task under it was left todo or backlog
+  // (no completion time here, so nothing added later can reopen it); its parents roll up done from it.
+  P2: "done",
+  "P2.SS1": "done",
+  "P2.SS1.SH1": "done",
+  P3: "done",
+  "P3.SS1": "done",
+  "P3.SS1.SH1": "done",
   P4: "blocked",
   "P1.SS1.SH1.T2.TG1": "backlog",
   "P2.SS1.SH1.T2": "todo",
@@ -76,7 +78,7 @@ describe("bug B4: parent status rolls up from its tasks", () => {
     // --status filters on the status shown.
     expect(
       listItems(plan, { level: "epic", status: "done" }).map((i) => i.id),
-    ).toEqual(["P1"]);
+    ).toEqual(["P1", "P2", "P3"]);
     // The stored plan is not changed.
     expect(items[0]?.status).toBe("backlog");
   });
@@ -94,7 +96,7 @@ describe("bug B4: parent status rolls up from its tasks", () => {
       expect([id, rolled.find((i) => i.id === id)?.status]).toEqual([id, s]);
     const model = m.buildPlanModel(items, null);
     expect(model.byId.get("P1")?.status).toBe("done");
-    expect(model.byId.get("P2.SS1")?.status).toBe("doing");
+    expect(model.byId.get("P2.SS1")?.status).toBe("done");
   });
 });
 
