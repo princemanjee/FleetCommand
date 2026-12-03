@@ -13,7 +13,7 @@ import {
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
   machineOnline, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
 } from "./lib.js";
-import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
+import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
@@ -122,6 +122,7 @@ function refresh(cx) {
       S.projects = await load((part) => { S.projects = part; stamp(); });
     } catch {}
     try { S.machines = await loadMachines(); } catch {}
+    try { S.landing = landingSummary(await selectedBearings(ALL)); } catch {}
     try {
       const mb = await loadMailbox(); // same items as the Mailbox: questions, approvals, blocked and review tasks
       S.mail = needsYouItems(mb.items, mb.done);
@@ -131,6 +132,21 @@ function refresh(cx) {
     S.loading = 0;
     stamp();
   });
+}
+
+// P2.SS1.SH1.T57: accepted work not landed yet, from each fleet's `bearings --json` `landing` (fleetctl land
+// status): how many Tasks wait, whether any has waited past 10 minutes (when the watcher wakes the First Mate),
+// and one line each, longest wait first.
+export const LAND_OVERDUE_MS = 10 * 60 * 1000;
+export function landingSummary(docs) {
+  const all = [];
+  for (const d of arr(docs)) for (const g of arr(d?.json?.landing)) for (const w of arr(g?.waiting)) all.push({ ...w, spacedock: g.spacedock });
+  all.sort((a, b) => (Number(b.waited_ms) || 0) - (Number(a.waited_ms) || 0));
+  return {
+    n: all.length,
+    overdue: all.filter((w) => (Number(w.waited_ms) || 0) > LAND_OVERDUE_MS).length,
+    lines: all.map((w) => `${w.spacedock} ${String(w.line ?? w.task).replace(/\s+/g, " ")}`),
+  };
 }
 
 const ms = (ts) => (ts ? new Date(ts).getTime() : 0);
@@ -510,6 +526,9 @@ function tiles(t, G, X, cw) {
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
     ...((w) => [{ label: "Dollars wasted", value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
       onClick: () => openWasteList() }])(wasteTile()),
+    // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
+    ...((L) => [{ label: "Not landed", value: L.n, color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : "all accepted work has landed", values: [L.n, L.n], spark: WARN,
+      onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : "Everything accepted has landed.", "info") }])(S.landing ?? landingSummary([])),
     { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.gemini[i]), spark: CLAUDE,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } },
   ];
