@@ -9,7 +9,11 @@ import {
   remoteArgv,
   resolveConfig,
   sectorOf,
+  UNTRACKED_EXIT,
+  UNTRACKED_MARK,
+  untrackedIn,
 } from "../src/verify-sectors.ts";
+import { fleetctlArgvs, jsonIn, pickCheckout } from "../src/sector-checkout.ts";
 import type { SectorSettings } from "../src/sector-names.ts";
 
 const BS = String.fromCharCode(92);
@@ -100,14 +104,18 @@ test("Linux outside the paired list checks windows and macos remotely, each by i
   expect(r.calls.filter((c) => c.cmd === "bun")).toEqual([]);
 });
 
-test("a paired Sector with no way to reach it exits 2 without running anything", async () => {
+test("a paired Sector neither the file nor the fleet places exits 2 without running the check", async () => {
   const r = await run("linux", 0, 0, {
     args: ["--config", "no-such-file.json"],
     settings: { name: "fc-ubuntu", paired_sectors: ["fc-ubuntu", "macos"] },
   });
   expect(r.code).toBe(2);
   expect(r.err.join("")).toContain("macos Sector");
-  expect(r.calls).toEqual([]);
+  expect(r.err.join("")).toContain("herdr-core did not list its machines");
+  expect(r.calls.filter((c) => c.cmd === "bun")).toEqual([]);
+  expect(r.calls.some((c) => c.args.join(" ").includes("bun run check"))).toBe(
+    false,
+  );
 });
 
 test("a Linux Sector in paired_sectors runs here and checks macOS remotely (ADR 0003)", async () => {
@@ -210,4 +218,205 @@ test("a real .verify-sectors.json with a sectors map does not change the results
   expect(withFile.out).toEqual(without.out);
   expect(withFile.code).toBe(without.code);
   expect(withFile.calls).toEqual(without.calls);
+});
+
+// Bug B34: with no flags and no .verify-sectors.json, the Sectors come from the fleet.
+
+const MACHINES = JSON.stringify({
+  machines: [
+    { name: "prince-desktop", state: "connected" },
+    { name: "studio", state: "connected" },
+    { name: "fc-ubuntu", state: "connected" },
+    { name: "gone-box", state: "disconnected" },
+  ],
+});
+
+/** A fake fleet: herdr-core's machines and each machine's fleetctl answers. */
+function fleetStub(o: {
+  checkCode?: number;
+  checkOutput?: string;
+  /** Machines where only the install-path shell (`sh -c`) starts fleetctl. */
+  shOnly?: string[];
+  docks?: Record<string, unknown>;
+}) {
+  const calls: { cmd: string; args: string[] }[] = [];
+  const here: Record<string, unknown> = {
+    "prince-desktop": { name: "windows", os: "Windows" },
+    studio: { name: "macos", os: "macOS" },
+  };
+  const docks: Record<string, unknown> = o.docks ?? {
+    "prince-desktop": [
+      {
+        name: "wipEout",
+        path: "W:\\Code\\wipEout",
+        remote: "github.com/p/wipeout",
+      },
+      {
+        name: "FleetCommand",
+        path: "W:\\Code\\FleetCommand",
+        remote: "github.com/p/fleetcommand",
+      },
+    ],
+    studio: [
+      {
+        name: "FleetCommand",
+        path: "/Users/me/FleetCommand",
+        remote: "github.com/p/fleetcommand",
+      },
+    ],
+  };
+  const exec: Exec = async (cmd, args) => {
+    calls.push({ cmd, args });
+    if (cmd === "git")
+      return { code: 0, output: "git@github.com:p/FleetCommand.git\n" };
+    if (cmd !== "hc") return { code: 0, output: "" };
+    if (args[0] === "machine") return { code: 0, output: MACHINES };
+    const machine = args[2] as string;
+    const rest = args.slice(6);
+    const text = rest.join(" ");
+    if (text.includes("bun run check"))
+      return { code: o.checkCode ?? 0, output: o.checkOutput ?? "ok\n" };
+    if (machine === "fc-ubuntu") return { code: 127, output: "spawn_failed" };
+    const viaSh = rest[0] === "sh";
+    if (o.shOnly?.includes(machine) && !viaSh)
+      return { code: 127, output: "cannot start fleetctl" };
+    if (text.includes("sector here"))
+      return { code: 0, output: `${JSON.stringify(here[machine])}\n` };
+    if (text.includes("spacedock ls"))
+      return { code: 0, output: JSON.stringify(docks[machine] ?? []) };
+    return { code: 1, output: "" };
+  };
+  return { exec, calls };
+}
+
+async function runFleet(platform: string, stub: ReturnType<typeof fleetStub>) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    [],
+    (l) => out.push(l),
+    (t) => err.push(t),
+    stub.exec,
+    platform,
+    null,
+    () => null,
+  );
+  const checks = stub.calls.filter(
+    (c) => c.cmd === "hc" && c.args.join(" ").includes("bun run check"),
+  );
+  return { code, out, err: err.join(""), checks };
+}
+
+test("B34: from the Mac with no config file, Windows is found from the fleet", async () => {
+  const r = await runFleet("darwin", fleetStub({}));
+  expect(r.code).toBe(0);
+  expect(r.out).toEqual(["windows: pass", "macos: pass"]);
+  expect(r.checks).toHaveLength(1);
+  const args = r.checks[0]?.args ?? [];
+  expect(args.slice(0, 3)).toEqual(["exec", "--on", "prince-desktop"]);
+  expect(args).toContain("pwsh");
+  expect(args.at(-1)).toContain(`'W:${BS}Code${BS}FleetCommand'`);
+  expect(r.err).toContain("windows is machine prince-desktop");
+});
+
+test("B34: from the PC, the Mac's fleetctl is started from its install path", async () => {
+  const stub = fleetStub({ shOnly: ["studio"] });
+  const r = await runFleet("win32", stub);
+  expect(r.code).toBe(0);
+  expect(r.out).toEqual(["windows: pass", "macos: pass"]);
+  const args = r.checks[0]?.args ?? [];
+  expect(args.slice(0, 3)).toEqual(["exec", "--on", "studio"]);
+  expect(args).toContain("zsh");
+  expect(args.at(-1)).toContain("'/Users/me/FleetCommand'");
+});
+
+test("B34: a fleet with no FleetCommand Spacedock exits 2 naming the machine", async () => {
+  const r = await runFleet("darwin", fleetStub({ docks: {} }));
+  expect(r.code).toBe(2);
+  expect(r.err).toContain("windows Sector");
+  expect(r.err).toContain("no FleetCommand Spacedock registered");
+  expect(r.checks).toEqual([]);
+});
+
+test("B34: flags or the file still win; the fleet is not asked", async () => {
+  const stub = fleetStub({});
+  const out: string[] = [];
+  const code = await main(
+    [],
+    (l) => out.push(l),
+    () => {},
+    stub.exec,
+    "darwin",
+    null,
+    () => JSON.stringify({ machine: "pc", remotePath: "C:/fc" }),
+  );
+  expect(code).toBe(0);
+  expect(stub.calls.some((c) => c.args[0] === "machine")).toBe(false);
+  expect(stub.calls.find((c) => c.cmd === "hc")?.args[2]).toBe("pc");
+});
+
+test("pickCheckout prefers the Spacedock with this origin, then the name FleetCommand", () => {
+  const list = [
+    { name: "FleetCommand", path: "/old", remote: "github.com/x/other" },
+    { name: "fc", path: "/mine", remote: "github.com/p/fleetcommand" },
+    { name: "gone", path: "/gone", exists: false },
+  ];
+  expect(pickCheckout(list, "https://github.com/p/FleetCommand.git")).toBe(
+    "/mine",
+  );
+  expect(pickCheckout(list, "")).toBe("/old");
+  expect(pickCheckout(list.slice(2), "")).toBeUndefined();
+  expect(pickCheckout(null, "")).toBeUndefined();
+});
+
+test("jsonIn skips text printed around the JSON", () => {
+  expect(jsonIn('warning\n{"name":"macos"}\n')).toEqual({ name: "macos" });
+  expect(jsonIn("no json")).toBeUndefined();
+});
+
+test("fleetctlArgvs tries the bare name, then the install paths, then PowerShell", () => {
+  const ways = fleetctlArgvs("m", ["sector", "here", "--json"]);
+  expect(ways[0]?.slice(-4)).toEqual(["fleetctl", "sector", "here", "--json"]);
+  expect(ways[1]?.at(-1)).toContain("/opt/homebrew/bin/fleetctl");
+  expect(ways[2]).toContain("pwsh");
+});
+
+// Bug B34: untracked files in the remote checkout are named as the cause, not a test failure.
+
+test("untracked files in the remote checkout are a clear cause", async () => {
+  const output = `${UNTRACKED_MARK}\n?? herdr-shot.png\n?? "${BS}private${BS}var${BS}init-test"/\n`;
+  const r = await runFleet(
+    "darwin",
+    fleetStub({ checkCode: UNTRACKED_EXIT, checkOutput: output }),
+  );
+  expect(r.code).toBe(1);
+  expect(r.out[0]).toStartWith("windows: fail (untracked files in W:");
+  expect(r.out[0]).toContain("herdr-shot.png");
+  expect(r.out[0]).toContain("init-test");
+  expect(r.out[1]).toBe("macos: pass");
+});
+
+test("untrackedIn reads only a guarded stop", () => {
+  expect(
+    untrackedIn({
+      code: UNTRACKED_EXIT,
+      output: `${UNTRACKED_MARK}\n?? a.png\n`,
+    }),
+  ).toEqual(["a.png"]);
+  expect(
+    untrackedIn({ code: 1, output: `${UNTRACKED_MARK}\n?? a.png\n` }),
+  ).toBeNull();
+  expect(
+    untrackedIn({ code: UNTRACKED_EXIT, output: "test failed" }),
+  ).toBeNull();
+});
+
+test("remoteArgv guards untracked files only when asked, in both shells", () => {
+  expect(remoteArgv("macos", cfg).args.at(-1)).not.toContain("git status");
+  const mac = remoteArgv("macos", cfg, undefined, { guardUntracked: true });
+  expect(mac.args.at(-1)).toContain("git status --porcelain");
+  expect(mac.args.at(-1)).toContain(`exit ${UNTRACKED_EXIT}`);
+  const win = remoteArgv("windows", cfg, undefined, { guardUntracked: true });
+  expect(win.args.at(-1)).toContain("git status --porcelain");
+  expect(win.args.at(-1)).toContain(`exit ${UNTRACKED_EXIT}`);
 });
