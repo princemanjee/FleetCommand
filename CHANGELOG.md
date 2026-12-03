@@ -2,6 +2,10 @@
 
 What changed in each FleetCommand release. The newest release comes first.
 
+## Unreleased
+
+- Accepted work lands by itself (decision D29): with the charter's `[land] auto = true`, which `fleetctl commission` now writes, `fleetctl task accept` merges, marks done, tears down, pushes `main` (unless `[land] push = false`) and runs the charter's `[land] after` steps, one landing at a time per project. A conflict or a failed check sends a catch-up worker on the same branch, and the task lands when it reports done. `fleetctl land status` lists anything accepted and not landed, with how long; `fleetctl land retry <task>` runs a stuck one again; `fleetctl land setup` turns it on in every registered project. Bearings and the Dashboard's Not landed tile show what waits, and the watcher wakes the First Mate after 10 minutes.
+
 ## 0.7.3 - 2026-12-03
 
 The version now comes from the plan (decision D27): 0.7.3 is seven finished phase epics (P1 to P7) and three finished features in the epics still open (P8.SS1, P8.SS2 and P9.SS1). 0.1.0 below was prepared but never published, so this is the first release a download can find.
