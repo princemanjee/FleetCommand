@@ -20,30 +20,29 @@ export function levelNames(labels) {
 // "Space Station" -> "Space Stations" (a name that ends in s, x or h gets "es").
 export const plural = (name, n) => (n === 1 ? name : /(s|x|ch|sh)$/i.test(name) ? `${name}es` : `${name}s`);
 
-// The status a parent's Tasks give it (bug B4), the same rule as `fleetctl plan list`: every Task under it
-// done is done; none started (all backlog or todo) is not started (backlog); otherwise in progress (doing).
-// Only Tasks count, at any depth; an item with no Task under it, and a Task or Target, keeps its own status.
+// The status a parent's children give it (bugs B4 and B30), the same rule as `fleetctl plan list`: every child
+// counts, a Task by its own status and any other parent by the status its children give it. A parent is done
+// only when every child is done; all backlog or todo is not started (backlog); otherwise in progress (doing).
+// A parent with no child (or only Targets) keeps its own status, and so does a Task or Target.
 export function rollUpStatuses(items) {
   const list = arr(items);
   const kids = new Map();
   for (const i of list) if (i?.parent != null) (kids.get(String(i.parent)) ?? kids.set(String(i.parent), []).get(String(i.parent))).push(i);
-  const rolled = (item) => {
-    const tasks = [], seen = new Set();
-    const walk = (x) => {
-      if (seen.has(String(x.id))) return;
-      seen.add(String(x.id));
-      if (x.level === "task") tasks.push(x);
-      else if (x.level !== "item") for (const k of kids.get(String(x.id)) ?? []) walk(k);
-    };
-    for (const k of kids.get(String(item.id)) ?? []) walk(k);
-    if (!tasks.length) return item.status;
-    if (tasks.every((t) => t.status === "done")) return "done";
-    if (tasks.every((t) => t.status === "backlog" || t.status === "todo" || t.status == null)) return "backlog";
+  const rolled = (item, path) => {
+    path.add(String(item.id));
+    const statuses = [];
+    for (const k of kids.get(String(item.id)) ?? []) {
+      if (k.level === "item" || path.has(String(k.id))) continue;
+      statuses.push(k.level === "task" ? k.status : rolled(k, new Set(path)));
+    }
+    if (!statuses.length) return item.status;
+    if (statuses.every((s) => s === "done")) return "done";
+    if (statuses.every((s) => s === "backlog" || s === "todo" || s == null)) return "backlog";
     return "doing";
   };
   return list.map((i) => {
     if (!i || i.level === "task" || i.level === "item") return i;
-    const status = rolled(i);
+    const status = rolled(i, new Set());
     return status === i.status ? i : { ...i, status };
   });
 }

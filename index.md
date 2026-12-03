@@ -17,7 +17,7 @@ class: home blueprint
 
 <p class="deck">You command as <strong>Fleet Admiral</strong>. You talk to one supervisor, the <strong>First Mate</strong>, and it plans the work, starts agents, answers their questions and brings finished work back to you. <strong>Admirals</strong> hold <strong>Planets</strong> (epics), <strong>Captains</strong> hold <strong>Ships</strong> (sprints), <strong>Commanders</strong> work <strong>Tasks</strong> and <strong>Fighters</strong> take <strong>Targets</strong> (work items), each in its own isolated copy of your repository, on a Mac and a PC, inside the project folders you already have.</p>
 
-This site describes FleetCommand **0.1.0**, for **macOS and Windows**. New here? Start with the [Quick Start](docs/manuals/quick-start/README.md), or read [what FleetCommand is](about.md).
+This site describes FleetCommand **0.7.3**, for **macOS and Windows**. New here? Start with the [Quick Start](docs/manuals/quick-start/README.md), or read [what FleetCommand is](about.md).
 
 <p class="docs-cta"><a class="docs-cta-link" href="docs/">Open the Docs Library</a> every manual, guide, decision and record, at <code>/docs/</code>.</p>
 
@@ -222,9 +222,11 @@ Agents never accept their own work. Only you, or the First Mate on your behalf, 
 | See where things stand | `fleetctl status`, `fleetctl bearings` | Dashboard, Ship's Log |
 | See what failures cost | `fleetctl waste` | Dashboard: Dollars wasted |
 | Command the other machine | `fleetctl --fleet <machine> <command>` | Topology, Machines |
+| Add a Mac or PC to the fleet | `fleetctl sector add <user@host>` | |
+| Limit Commanders to their Berths | `fleetctl sandbox on`, `off` (off by default) | Settings |
 | Recover after a restart | `fleetctl recover`, `fleetctl doctor --fix` | |
 
-Install in one line. On a Mac, in Terminal: `curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh`. On a PC, in PowerShell: `irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex` (or, where security software blocks that, `curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd` in Command Prompt). Each installs Herdr, `fleetctl`, FleetView and the agent programs, and ends with a checklist of what to sign in to. The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
+Install in one line. On a Mac, in Terminal: `curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh`. On a PC, in PowerShell: `irm https://cv.princerehman.com/FleetCommand/install.ps1 | iex` (or, where security software blocks that, `curl.exe -fsSLo install.cmd https://cv.princerehman.com/FleetCommand/install.cmd && install.cmd && del install.cmd` in Command Prompt). Each installs Herdr, `fleetctl`, FleetView and the agent programs, and ends with a checklist of what to sign in to. On Linux the same one-line installer runs (it clones and builds, since no Linux download is published yet). The [Installation Guide](docs/manuals/installation/README.md) gives every step for both, and the [Operator Guide](docs/operator-guide.md) is the full command reference.
 
 </section>
 
