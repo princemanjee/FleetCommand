@@ -20,6 +20,12 @@
 // report and every minute, and `fleetctl land run` looks at once. Anything else that stops a landing leaves it
 // `stuck` with the step and the reason; `fleetctl land status` lists every Task accepted and not
 // landed, with how long it has waited, and the watcher wakes the First Mate after 10 minutes.
+//
+// One machine lands for a spacedock (bug B36, task P2.SS1.SH1.T62): `[land] machine` names it (the
+// Sector that can push, which `fleetctl land setup` records). On any other machine accept does not
+// queue, the queue never runs and the watcher leaves it alone, so a machine that cannot push never
+// merges, pushes or sends catch-up workers for work the owning machine already landed.
+// `fleetctl land cancel <task>` drops an entry from the queue.
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -35,6 +41,7 @@ import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import {
   appendEvent,
   ledgerPath,
@@ -50,6 +57,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
+import { localSectorName } from "./sector-names.ts";
 import type { MergeResult } from "./ship-merge.ts";
 import { selfCommand } from "./self-command.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
@@ -65,6 +73,7 @@ export const LAND_STEP_EVENT = "land.step";
 export const LAND_CATCHUP_EVENT = "land.catchup";
 export const LAND_STUCK_EVENT = "land.stuck";
 export const LAND_LANDED_EVENT = "land.landed";
+export const LAND_CANCELLED_EVENT = "land.cancelled";
 /** After this long accepted and not landed, the watcher wakes the First Mate. */
 export const LAND_OVERDUE_MS = 10 * 60_000;
 /** Catch-up workers dispatched for one Task before its landing is left stuck. */
@@ -133,9 +142,52 @@ export interface LandDeps {
   dispatchCatchup?: (root: string, task: string) => Promise<string>;
   now?: () => Date;
   log?: (line: string) => void;
+  /** This machine's Sector name; default from the fleet settings (`localSectorName`). */
+  sector?: string;
 }
 
 export interface LandOptions extends PlanOptions, LandDeps {}
+
+/** This machine's Sector name, as the landing owner is recorded. */
+export function localLandSector(
+  o: { sector?: string; home?: string } = {},
+): string {
+  if (o.sector !== undefined) return o.sector;
+  let settings: ReturnType<typeof readFleetSettings> = null;
+  try {
+    settings = readFleetSettings(getFleetHome({ home: o.home }));
+  } catch {
+    settings = null;
+  }
+  return localSectorName({ settings });
+}
+
+/**
+ * Why this machine does not land for the spacedock whose charter is `charter`, or undefined when it
+ * does: `[land] machine` names another Sector. With no machine recorded, every machine lands.
+ */
+export function landElsewhere(
+  charter: Charter,
+  o: { sector?: string; home?: string } = {},
+): string | undefined {
+  const owner = charter.land.machine;
+  if (owner === undefined) return undefined;
+  const here = localLandSector(o);
+  if (owner === here) return undefined;
+  return `${owner} lands for this spacedock, not this machine (${here})`;
+}
+
+/** `landElsewhere` for the spacedock at `root`; a charter that does not load says nothing. */
+export function landElsewhereAt(
+  root: string,
+  o: LandOptions = {},
+): string | undefined {
+  try {
+    return landElsewhere(loadCharter(root, o).charter, o);
+  } catch {
+    return undefined;
+  }
+}
 
 function popts(o: LandOptions): { platform: Platform; home?: string } {
   return {
@@ -279,6 +331,37 @@ export async function enqueueLanding(
   return e;
 }
 
+/**
+ * Drop `task`'s open entry from the landing queue (`fleetctl land cancel`): nothing is merged,
+ * pushed or undone, and the Task stays as the plan has it. Refused while that very Task is landing
+ * under a live run. Resolves with the dropped entry, or undefined when none was open.
+ */
+export async function cancelLanding(
+  root: string,
+  task: string,
+  o: LandOptions = {},
+): Promise<LandEntry | undefined> {
+  const dropped = await updateQueue(root, (entries) => {
+    const i = entries.findIndex((x) => x.task === task && x.state !== "landed");
+    if (i < 0) return undefined;
+    const e = entries[i] as LandEntry;
+    if (e.state === "landing" && lockHeld(root))
+      throw new Error(
+        `${task} is landing now; wait for it to finish or stop, then cancel`,
+      );
+    entries.splice(i, 1);
+    return e;
+  });
+  if (dropped !== undefined)
+    await record(
+      root,
+      LAND_CANCELLED_EVENT,
+      { task, state: dropped.state, steps: dropped.steps },
+      o,
+    );
+  return dropped;
+}
+
 // ---------------------------------------------------------------------------
 // The run lock: one landing at a time per spacedock.
 
@@ -312,6 +395,19 @@ function tryLock(root: string): string | undefined {
     }
   }
   return undefined;
+}
+
+/** Whether a live process other than this one holds the run lock. */
+function lockHeld(root: string): boolean {
+  try {
+    const pid = Number(
+      (JSON.parse(readFileSync(lockPath(root), "utf8")) as { pid?: number })
+        .pid,
+    );
+    return pid > 0 && pid !== process.pid && processAlive(pid);
+  } catch {
+    return false;
+  }
 }
 
 function unlock(root: string, token: string): void {
@@ -857,6 +953,8 @@ export interface LandRun {
   landed: string[];
   stuck: { task: string; step: string; reason: string }[];
   catchingUp: { task: string; reason: string }[];
+  /** Set when another machine lands for this spacedock: this run did nothing (bug B36). */
+  elsewhere?: string;
 }
 
 /**
@@ -874,6 +972,11 @@ export async function runLandQueue(
     stuck: [],
     catchingUp: [],
   };
+  const away = landElsewhereAt(root, o);
+  if (away !== undefined) {
+    result.elsewhere = away;
+    return result;
+  }
   for (;;) {
     const token = tryLock(root);
     if (token === undefined) {
@@ -1058,6 +1161,8 @@ export async function landPass(
   o: LandOptions = {},
 ): Promise<WakeEntry[]> {
   if (!autoLandOn(root, o)) return [];
+  // Another machine lands here: its queue, its catch-up workers and its wakes are that machine's.
+  if (landElsewhereAt(root, o) !== undefined) return [];
   const q = readLandQueue(root);
   if (q.some((e) => e.state === "queued" || e.state === "catching-up"))
     try {
