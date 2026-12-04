@@ -381,7 +381,7 @@ export const openSettings = () => setShared("mp.view", { kind: "settings" });
 export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
-export const openDecisions = () => setShared("mp.view", { kind: "decisions" });
+export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
 export const openPalette = () => import("./palette.js").then((m) => m.openPaletteToggle());
