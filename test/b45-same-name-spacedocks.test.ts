@@ -21,7 +21,11 @@ import {
 const PLAN_CLONE = "/Users/someone/Documents/GitHub/firstmate/projects/wipEout";
 const BUILD = "/Users/someone/Documents/GitHub/wipEout";
 const DOCKS = [
-  { name: "wipEout", path: PLAN_CLONE, portable: "~/firstmate/projects/wipEout" },
+  {
+    name: "wipEout",
+    path: PLAN_CLONE,
+    portable: "~/firstmate/projects/wipEout",
+  },
   { name: "wipEout", path: BUILD, portable: "~/wipEout" },
   { name: "other", path: "/Users/someone/Documents/GitHub/other" },
 ];
@@ -63,36 +67,41 @@ describe("screen fleet --snapshots with two spacedocks of one name (B45)", () =>
         err: () => {},
       },
       {
-        listing: async () => ({
-          fleets: [
-            {
-              name: "local",
-              displayName: "local",
-              label: "This fleet",
-              local: true,
-              version: "1",
-              reachable: true,
-              compatible: true,
-            },
-            {
-              name: "mac",
-              displayName: "mac",
-              label: "mac",
-              local: false,
-              version: "1",
-              reachable: true,
-              compatible: true,
-            },
-          ],
-          unreachable: [],
-          // biome-ignore lint/suspicious/noExplicitAny: a stand-in listing
-        }) as any,
+        listing: async () =>
+          ({
+            fleets: [
+              {
+                name: "local",
+                displayName: "local",
+                label: "This fleet",
+                local: true,
+                version: "1",
+                reachable: true,
+                compatible: true,
+              },
+              {
+                name: "mac",
+                displayName: "mac",
+                label: "mac",
+                local: false,
+                version: "1",
+                reachable: true,
+                compatible: true,
+              },
+            ],
+            unreachable: [],
+            // biome-ignore lint/suspicious/noExplicitAny: a stand-in listing
+          }) as any,
         run: async (_fleet, args) => {
           if (args[0] === "spacedock")
             return { code: 0, stdout: JSON.stringify(DOCKS), stderr: "" };
           if (args[0] === "screen" && args[1] === "snapshot") {
             const root = args[args.indexOf("--root") + 1] as string;
-            return { code: 0, stdout: JSON.stringify(snapOf(root)), stderr: "" };
+            return {
+              code: 0,
+              stdout: JSON.stringify(snapOf(root)),
+              stderr: "",
+            };
           }
           return { code: 0, stdout: "[]", stderr: "" };
         },
@@ -122,14 +131,40 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
       const out: Record<string, unknown> = {
         fleets: {
           fleets: [
-            { name: "local", local: true, version: "1", compatible: true, reachable: true },
-            { name: "mac", local: false, version: "1", compatible: true, reachable: true },
+            {
+              name: "local",
+              local: true,
+              version: "1",
+              compatible: true,
+              reachable: true,
+            },
+            {
+              name: "mac",
+              local: false,
+              version: "1",
+              compatible: true,
+              reachable: true,
+            },
           ],
           unreachable: [],
         },
         groups: [
-          { fleet: "local", ok: true, err: "", spacedocks: [], agents: [], bearings: { groups: [] } },
-          { fleet: "mac", ok: true, err: "", spacedocks: DOCKS, agents: [], bearings: { groups: [] } },
+          {
+            fleet: "local",
+            ok: true,
+            err: "",
+            spacedocks: [],
+            agents: [],
+            bearings: { groups: [] },
+          },
+          {
+            fleet: "mac",
+            ok: true,
+            err: "",
+            spacedocks: DOCKS,
+            agents: [],
+            bearings: { groups: [] },
+          },
         ],
         sectors: { machines: [] },
         here: { name: "this-pc", host: "this-pc", os: "Windows" },
@@ -142,7 +177,11 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
           local: {},
           mac: Object.fromEntries(DOCKS.map((d) => [d.path, snapOf(d.path)])),
         };
-      return Promise.resolve({ code: 0, stdout: JSON.stringify(out), stderr: "" });
+      return Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify(out),
+        stderr: "",
+      });
     }
     return Promise.resolve({ code: 1, stdout: "", stderr: "not in this test" });
   }
@@ -150,13 +189,16 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
     base = mkdtempSync(join(tmpdir(), "fv-b45-"));
     home = join(base, "fleet-home");
     mkdirSync(join(home, "screen", "projects"), { recursive: true });
-    mkdirSync(join(base, "app", "mods", "fleet-view", ".gen"), { recursive: true });
+    mkdirSync(join(base, "app", "mods", "fleet-view", ".gen"), {
+      recursive: true,
+    });
     setHomes({ home: base, appHome: join(base, "app") });
     setReadTextFileHandler(async () => null);
     setTerminalsList([]);
     setExecHandler(fake, { raw: true });
     lib = await import(
-      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js")).href
+      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "lib.js"))
+        .href
     );
     lib.resetStore();
   });
@@ -179,7 +221,9 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
     ]);
     // A name its fleet holds once keeps its plain slug and label.
     // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
-    const other = (await lib.listProjects()).find((p: any) => p.name === "other");
+    const other = (await lib.listProjects()).find(
+      (p: any) => p.name === "other",
+    );
     expect(other.slug).toBe("mac:other");
     expect(lib.spacedockLabel(other)).toBe("other");
     expect(new Set(two.map(lib.projectBase)).size).toBe(2);
@@ -198,7 +242,9 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
 
   it("Tasks shows both as two repos", async () => {
     const tv = await import(
-      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "tasksview.js")).href
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "tasksview.js"),
+      ).href
     );
     const repos = (await tv.otherMachineRepos()).filter(
       (r: { path: string }) => r.path === PLAN_CLONE || r.path === BUILD,
@@ -207,12 +253,16 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
       "wipEout (~/firstmate/projects/wipEout)",
       "wipEout (~/wipEout)",
     ]);
-    expect(repos.every((r: { tasks?: unknown[] }) => r.tasks?.length === 1)).toBe(true);
+    expect(
+      repos.every((r: { tasks?: unknown[] }) => r.tasks?.length === 1),
+    ).toBe(true);
   });
 
   it("Decisions shows the blocked and the review task, each in its own group", async () => {
     const dec = await import(
-      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js")).href
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
+      ).href
     );
     const projects = await Promise.all(
       (await wipeouts()).map(async (p: { slug: string }) => ({
@@ -236,7 +286,9 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
 
   it("Dashboard draws two activity series and Artifacts two plans", async () => {
     const dash = await import(
-      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "dashboard.js")).href
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "dashboard.js"),
+      ).href
     );
     const two = await wipeouts();
     const series = dash.activityByProject(
@@ -249,7 +301,9 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
       "wipEout (~/wipEout)",
     ]);
     const art = await import(
-      pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "artifacts.js")).href
+      pathToFileURL(
+        join(import.meta.dir, "..", "mods", "fleet-view", "artifacts.js"),
+      ).href
     );
     const entries = two.map((p: object) => art.spacedockPlanEntry(p, []));
     expect(new Set(entries.map((e: { key: string }) => e.key)).size).toBe(2);
