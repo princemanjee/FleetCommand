@@ -18,7 +18,7 @@ import { skeleton } from "./ide.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
 import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE } from "./decisionspec.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
-import { selectedFleet, selectedBearings, mergeBearings, filterByFleet, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
+import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -280,8 +280,9 @@ function matchProject(r, projects) {
 
 // The page's whole content, from `fleetctl bearings --json` and the spacedocks (`listProjects`): one group
 // per spacedock, open holds first then answered holds, then every blocked plan task (`lib.taskSets`, epics
-// skipped) that no decision covers ("From the plan").
-export function build(projects) {
+// skipped) that no decision covers ("From the plan"). `sel`: the fleet selector's choice; the bearings of the
+// fleets it does not show are left out (the callers filter `projects` themselves).
+export function build(projects, sel = ALL_FLEETS) {
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
@@ -290,6 +291,7 @@ export function build(projects) {
     return g;
   };
   for (const r of G.raw ?? []) {
+    if (!showsFleet(sel, r.fleet)) continue;
     const mp = matchProject(r, projects);
     const key = mp ? projectBase(mp) : `${r.fleet && r.fleet !== "local" ? `${r.fleet}:` : ""}fm:${r.project}`;
     const g = groupOf(key, r.project, r.path ?? mp?.path ?? "", r.fleet);
@@ -365,6 +367,24 @@ export function build(projects) {
 
 // What waits on the Fleet Admiral, exactly as the Decisions page counts it (all spacedocks): open decisions
 // plus blocked plan tasks no decision covers.
+// Bug B44: what a one-fleet choice in the selector hides from the page, so the page can say so. null when every
+// fleet is shown or nothing is hidden; else { n, names, fleet, label }: how many waiting items and which spacedocks.
+export function hiddenByFleet(projects, sel, choices = []) {
+  const s = String(sel || ALL_FLEETS);
+  if (s === ALL_FLEETS) return null;
+  const shown = new Map(build(filterByFleet(projects, s), s).map((g) => [g.key, g.waiting]));
+  const names = [];
+  let n = 0;
+  for (const g of build(projects)) {
+    const d = g.waiting - (shown.get(g.key) ?? 0);
+    if (d > 0) { n += d; names.push(g.project); }
+  }
+  if (!n) return null;
+  const c = arr(choices).find((x) => x?.value === s);
+  const name = c?.label ?? (s === "local" ? "This fleet" : s);
+  return { n, names, fleet: s, label: `Showing ${name} only · ${n} waiting on other machines hidden (${names.join(", ")}) · click to show all fleets` };
+}
+
 export function openDecisionCount(projects) {
   return build(Array.isArray(projects) ? projects : G.projects).reduce((s, g) => s + g.waiting, 0);
 }
@@ -400,8 +420,10 @@ export async function loadDecisions(force = false) {
   G.flight = new Promise((r) => { release = r; });
   try {
     // Each fleet's `bearings --json` comes with the fleet-wide refresh (plan task 157); their groups stay apart.
+    // Every fleet's bearings, whatever the selector shows: the page filters them, and the badge and the note of what
+    // a one-fleet choice hides count them all (bug B44: "This fleet" hid ToolManager's question with nothing saying so).
     const sel = selectedFleet();
-    const got = await selectedBearings(sel, force);
+    const got = await selectedBearings(ALL_FLEETS, force);
     const ok = got.filter((g) => g.ok);
     G.error = got.filter((g) => !g.ok).map((g) => `${g.fleet}: ${g.err}`).join("; ") || null;
     if (ok.length || !got.length) G.raw = bearingsToRaw(mergeBearings(ok));
@@ -413,7 +435,7 @@ export async function loadDecisions(force = false) {
     // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.
     const listed = await listProjects().catch(() => null);
     if (listed) G.projects = await Promise.all(listed.map(async (p) => (p.loose ? p : { ...p, ...((await loadProject(p.slug).catch(() => null)) ?? {}) })));
-    publishShared(filterByFleet(G.projects, sel));
+    publishShared(G.projects);
   } catch (e) {
     G.error = String(e?.message ?? e);
   }
@@ -580,7 +602,8 @@ export function rowDecision(g, d) {
 // so a check can show it without the pointer. Returns the decision, or null when nothing open has that id.
 export async function decisionById(id) {
   if (!G.at) await loadDecisions(true);
-  for (const g of build(filterByFleet(G.projects, selectedFleet()))) {
+  const sel = selectedFleet();
+  for (const g of build(filterByFleet(G.projects, sel), sel)) {
     const d = g.items.find((x) => x.key === id && !x.answer);
     if (d) return rowDecision(g, d);
     const it = g.plan.find((x) => String(x.x.id) === id);
@@ -614,13 +637,18 @@ export function decisionsView(ws, t, cx, openForm) {
   }
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const projects = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], sel);
-  const groups = build(projects);
+  const groups = build(projects, sel);
+  const all = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], ALL_FLEETS);
+  const hidden = hiddenByFleet(all, sel, fleetChoicesNow());
   // The header and the activity-bar badge say what this page lists (task 166: the title said 14 while the page
   // listed 15, the count published at the last load lagging the plans read since).
-  const shownN = groups.reduce((s, g) => s + g.waiting, 0);
+  // Bug B44: counted over every fleet, whatever the selector shows (a one-fleet choice made the header say 1 while
+  // the Mac had three more waiting).
+  const allGroups = sel === ALL_FLEETS ? groups : build(all);
+  const shownN = allGroups.reduce((s, g) => s + g.waiting, 0);
   const pub = shared("mp.decisions");
-  if (sel === ALL_FLEETS && pub?.n !== shownN) {
-    const level = groups.some((g) => g.level === "red") ? "red" : shownN ? "yellow" : null;
+  if (pub?.n !== shownN) {
+    const level = allGroups.some((g) => g.level === "red") ? "red" : shownN ? "yellow" : null;
     cx.timer.after(1, () => { try { setShared("mp.decisions", { n: shownN, level }); } catch {} });
   }
   const v = shared("mp.view") ?? {};
@@ -629,7 +657,12 @@ export function decisionsView(ws, t, cx, openForm) {
     const p = v.slug ? (projects ?? []).find((x) => x.slug === v.slug) : null;
     G.filter = p ? projectBase(p) : null;
   }
-  const bar = fleetBar(t, cx, "mp-dec-fleet");
+  const bar0 = fleetBar(t, cx, "mp-dec-fleet");
+  // Bug B44: what the one-fleet choice hides, said on the page with one click back to every fleet.
+  const note = hidden ? h_flex().id("mp-dec-hidden").gap(T.sp.sm).items_center().cursor_pointer().tooltip("The fleet selector shows one fleet, so other machines' decisions are not listed. Click to show every fleet.")
+    .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
+    .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(hidden.label)) : null;
+  const bar = note ? v_flex().gap(T.sp.sm).child(bar0).child(note) : bar0;
   // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
   // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.
   const grill = grillingSection(t);
@@ -638,7 +671,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, "Nothing waits on you.")));
+      .when(!grill, (el) => el.child(empty(t, hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
   const total = groups.reduce((s, g) => s + g.waiting, 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
