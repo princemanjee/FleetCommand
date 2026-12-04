@@ -8,8 +8,9 @@
 //   sectors     `sector ls --json`, here `sector here --json`, home `fleet home --json`
 //   supervisor  `watch supervisor --json`, stats `stats --json --path <path>` (with --stats-path)
 //   secrets     `secret list --json` (names and sharing only, never a value)
-//   snapshots   with --snapshots: { <fleet>: { <spacedock>: <screen snapshot> } } for every
-//               spacedock of every group (another fleet's with its last ledger records)
+//   snapshots   with --snapshots: { <fleet>: { <spacedock path>: <screen snapshot> } } for every
+//               spacedock of every group (another fleet's with its last ledger records). Keyed by
+//               path, not name: one machine may hold two spacedocks of one name (bug B45).
 // A part that failed is null.
 //
 // `fleetctl --fleet <sector> screen snapshot ...`: the other fleet's own snapshot. When that
@@ -408,13 +409,13 @@ export async function runScreenFleet(
         all[g.fleet] = mine;
         if (g.fleet === "local") {
           for (const s of list)
-            mine[s.name] = await assembleSnapshot(local, s.path, s.name);
+            mine[s.path] = await assembleSnapshot(local, s.path, s.name);
         } else {
           const snaps = await inPool(list, 2, (s) =>
             remoteSnapshot(remote.run, g.fleet, s.path, s.name, true, older),
           );
           list.forEach((s, i) => {
-            mine[s.name] = snaps[i] ?? null;
+            mine[s.path] = snaps[i] ?? null;
           });
         }
       }
