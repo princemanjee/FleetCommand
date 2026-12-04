@@ -165,10 +165,12 @@ describe("fleet selector (plan task 120)", () => {
     await dec.loadDecisions(true);
     // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
     const G = (globalThis as any).__fvDec3;
+    // Every fleet is read (bug B44); the page lists the chosen fleet's decisions only.
+    const shown = dec.build([], "pc");
     expect(
-      G.raw.map((r: Mod) => [r.fleet, r.items.map((i: Mod) => i.key)]),
+      shown.map((g: Mod) => [g.fleet, g.items.map((i: Mod) => i.key)]),
     ).toEqual([["pc", ["D9"]]]);
-    expect(G.raw[0].items[0].fleet).toBe("pc");
+    expect(shown[0].items[0].fleet).toBe("pc");
     sel.setSelectedFleet("all");
     await dec.loadDecisions(true);
     expect(G.raw.map((r: Mod) => r.fleet).sort()).toEqual(["local", "pc"]);
