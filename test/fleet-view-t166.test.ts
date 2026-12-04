@@ -125,13 +125,13 @@ describe("a mod reload drops the old copy's running refreshes (t166)", () => {
 });
 
 describe("Decisions title (t166)", () => {
-  // Bug B44: over every fleet; a one-fleet choice says on the page how many it hides.
+  // Bug B46: the header, the badge and the rows all come from decisionsWaiting; the page publishes nothing itself
+  // (test/decisions-b46-one-count.test.ts renders them from one fixture).
   it("the header count follows what the page lists", () => {
     const d = src("decisions.js");
-    expect(d).toContain(
-      "const shownN = allGroups.reduce((s, g) => s + g.waiting, 0);",
-    );
-    expect(d).toContain('setShared("mp.decisions", { n: shownN, level })');
+    expect(d).toContain("const groups = decisionsWaiting(all, sel).groups;");
+    expect(d.match(/setShared\("mp\.decisions"/g)).toHaveLength(1);
+    expect(src("toolbar.js")).toContain("decisionsHeader()");
   });
 });
 
