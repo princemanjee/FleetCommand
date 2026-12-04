@@ -315,7 +315,8 @@ describe("decisions: options, answers and the screen's logic", () => {
       expect(groups[0]?.waiting).toBe(1);
       expect(groups[0]?.level).toBe("red");
       expect(sharedStore.get("mp.decisions")).toEqual({ n: 1, level: "red" });
-      expect(sharedStore.get("mp.decisionsN")).toBe(1);
+      // Bug B46: one published count; the second key ("mp.decisionsN", holds only) is gone.
+      expect(sharedStore.has("mp.decisionsN")).toBe(false);
 
       // A Commander still working in the spacedock: yellow alert; once it stops: red alert.
       const proj = [
@@ -354,7 +355,7 @@ describe("decisions: options, answers and the screen's logic", () => {
         ),
       ).toBe(true);
       expect(sharedStore.get("mp.decisions")).toEqual({ n: 0, level: null });
-      expect(sharedStore.get("mp.decisionsN")).toBe(0);
+      expect(sharedStore.has("mp.decisionsN")).toBe(false);
 
       const after = JSON.parse((await run("bearings", "--json")).out);
       expect(
