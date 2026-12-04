@@ -13,6 +13,7 @@ import {
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
+import { decisionsHeader, mailboxHeader } from "./decisions.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
 // ------------------------------------------------------------ collapsing panels
@@ -470,11 +471,12 @@ export class Header {
     }
     if (v.kind === "mailbox") {
       const n = shared("mp.mailboxN") ?? 0;
-      return this.frame(t, crumbs(["Mailbox"]), null, seg, n ? `${n} open` : "All clear");
+      // Bug B46: the decisions it names are the Decisions page's own count (decisions.js decisionsWaiting).
+      return this.frame(t, crumbs(["Mailbox"]), null, seg, mailboxHeader(n));
     }
     if (v.kind === "decisions") {
-      const n = shared("mp.decisions")?.n ?? shared("mp.decisionsN") ?? 0;
-      return this.frame(t, crumbs(["Decisions"]), null, seg, n ? `${n} waiting on you` : "Nothing waiting");
+      // Bug B46: the number the page's rows and the badge come from (decisions.js decisionsWaiting).
+      return this.frame(t, crumbs(["Decisions"]), null, seg, decisionsHeader());
     }
     if (v.kind === "shipslog") {
       const n = shared("mp.shipslogN") ?? 0;
