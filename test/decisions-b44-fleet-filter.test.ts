@@ -159,15 +159,16 @@ describe("bug B44: a one-fleet choice never hides another machine's decisions si
     expect(mod.hiddenByFleet(G.projects, sel.ALL)).toBeNull();
   });
 
-  test("with 'This fleet' chosen, the badge still counts the Mac and the page says what is hidden", async () => {
+  test("with 'This fleet' chosen, the page says what is hidden on the Mac", async () => {
     await sel.loadFleetChoices(true);
     sel.setSelectedFleet("local");
     expect(sel.selectedFleet()).toBe("local");
     await mod.loadDecisions(true);
     // The Mac's bearings are read whatever the selector shows (today's main read the PC's alone).
     expect(G.raw.some((r: Mod) => r.fleet === MAC)).toBe(true);
-    // The header and the activity-bar badge count every fleet: the hold and the blocked task (main said 0).
-    expect((sharedStore.get("mp.decisions") as Mod)?.n).toBe(2);
+    // Bug B46 (P10.SS1.SH1.T59): the header and the badge count the fleets the page shows, as its rows do; the
+    // Mac's two are named by the note below instead (B44 had the badge count every fleet, so it said 2 over 0 rows).
+    expect((sharedStore.get("mp.decisions") as Mod)?.n).toBe(0);
     // The page itself lists this fleet only ...
     const shown = mod.build(sel.filterByFleet(G.projects, "local"), "local");
     expect(waiting(shown)).toBe(0);
