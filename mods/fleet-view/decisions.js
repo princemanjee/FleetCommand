@@ -11,7 +11,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, button, card, empty, iconEl,
-  listProjects, loadProject, liveAgent, projectBase, taskSets, selectProject, showCenter,
+  listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, selectProject, showCenter,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
@@ -266,12 +266,14 @@ export function coveringDecision(g, x) {
   return best;
 }
 
+// The path decides first, over every spacedock, so of two spacedocks with one name in one fleet (bug B45) a
+// decision lands in its own; the name is the fallback for a record that carries no path.
 function matchProject(r, projects) {
   const rp = r.path ? normPath(r.path) : "";
-  for (const p of projects ?? []) {
-    if (p.loose) continue;
-    if ((isLocalFleet(p.fleet) ? "local" : String(p.fleet)) !== (r.fleet ?? "local")) continue;
-    if (rp && p.path && normPath(p.path) === rp) return p;
+  const same = (projects ?? []).filter((p) => !p.loose && (isLocalFleet(p.fleet) ? "local" : String(p.fleet)) === (r.fleet ?? "local"));
+  if (rp) for (const p of same) if (p.path && normPath(p.path) === rp) return p;
+  for (const p of same) {
+    if (rp && p.dupe) continue; // another folder of the same name
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
     if (name === r.project || p.slug === r.project) return p;
   }
@@ -292,7 +294,7 @@ export function build(projects) {
   for (const r of G.raw ?? []) {
     const mp = matchProject(r, projects);
     const key = mp ? projectBase(mp) : `${r.fleet && r.fleet !== "local" ? `${r.fleet}:` : ""}fm:${r.project}`;
-    const g = groupOf(key, r.project, r.path ?? mp?.path ?? "", r.fleet);
+    const g = groupOf(key, mp ? spacedockLabel(mp) : r.project, r.path ?? mp?.path ?? "", r.fleet);
     for (const id of r.tasks ?? []) g.tasks.add(id);
     for (const it of r.items ?? []) {
       const fleet = itemFleet(it.fleet ?? r.fleet, g);
@@ -333,12 +335,12 @@ export function build(projects) {
   for (const p of projects ?? []) {
     if (p.loose) continue;
     const key = projectBase(p);
-    const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : p.name;
+    const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : spacedockLabel(p);
     if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked" || x.status === "review")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
   }
   for (const it of taskSets(projects ?? []).blocked) {
     const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "", it.p.fleet);
+    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     const d = coveringDecision(g, it.x);
     if (d) d.also.push(it); else g.plan.push(it);
@@ -347,7 +349,7 @@ export function build(projects) {
   // the page showed the blocked tasks only, while the Dashboard and the Mailbox counted these as needing him too).
   for (const it of taskSets(projects ?? []).review) {
     const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : it.p.name, it.p.path ?? "", it.p.fleet);
+    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     // Decided on this page already (its decision names the task): the row is covered, not offered again
     // (task P8.SS1.SH1.T70: each Decide on a Review row made one more decision and the row stayed).

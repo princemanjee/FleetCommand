@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet } from "./lib.js";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS, rollUpStatuses } from "./planmodel.js";
 import { DEMO_PROJECT } from "./demo.js";
 
@@ -68,9 +68,10 @@ export function spacedockPlanEntry(sd, items) {
     .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
   const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
   const tasks = tree.filter((x) => x.level === "task").length;
-  const text = `# ${sd.name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}`;
-  return { key: `sd|${sd.slug}`, id: sd.name, h: { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet) }, mtime: "", hasTree: tree.length > 0, hasTasks: false,
-    title: `${sd.name} plan`, project: sd.name, planOf: sd.name, spacedock: true, body: { text, tree, labels: null, project: sd.name, at: Date.now() } };
+  const name = spacedockLabel(sd); // with its folder when its fleet holds two of its name (bug B45)
+  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}`;
+  return { key: `sd|${sd.slug}`, id: name, h: { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet) }, mtime: "", hasTree: tree.length > 0, hasTasks: false,
+    title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
   const out = [];
