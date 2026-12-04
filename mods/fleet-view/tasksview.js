@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel } from "./lib.js";
 import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan } from "./tasksmodel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
@@ -32,8 +32,10 @@ export async function otherMachineRepos() {
     if (!p || p.loose || isLocalFleet(p.fleet)) continue;
     const full = await loadProject(p.slug).catch(() => null);
     const items = Array.isArray(full?.planItems) ? full.planItems : null;
-    out.push(items ? { name: p.name, machine: p.fleet, path: p.path, tasks: items }
-      : { name: p.name, machine: p.fleet, path: p.path, error: `The plan of ${p.name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
+    // Bug B45: two spacedocks of one name on that machine are two repos, named with their folders.
+    const name = spacedockLabel(p);
+    out.push(items ? { name, machine: p.fleet, path: p.path, tasks: items }
+      : { name, machine: p.fleet, path: p.path, error: `The plan of ${name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
   }
   return out;
 }
