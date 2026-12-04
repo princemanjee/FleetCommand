@@ -149,7 +149,9 @@ export async function openMode(mode) {
   const go = (v) => { setShared("mp.view", v); showCenter("mp-view"); };
   const last = modeViews()[mode];
   if (mode === "dash") return go({ kind: "dashboard" });
-  if (mode === "mailbox" || mode === "clipboard" || mode === "artifacts" || mode === "decisions" || mode === "shipslog") return go({ kind: mode });
+  // Decisions opens afresh each time, every spacedock shown (bug B46: a spacedock chip picked earlier stayed on).
+  if (mode === "decisions") return go({ kind: mode, at: Date.now() });
+  if (mode === "mailbox" || mode === "clipboard" || mode === "artifacts" || mode === "shipslog") return go({ kind: mode });
   if (mode === "tokens") return go({ kind: "secrets" });
   if (mode === "map") return go({ kind: "map" });
   if (mode === "assimilations") return go({ kind: "assimilations" });

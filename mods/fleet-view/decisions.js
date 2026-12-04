@@ -4,7 +4,8 @@
 // with the chosen option and/or custom words.
 // Alert (shared "mp.decisions", drawn on the activity bar icon): yellow = decisions wait and the spacedock
 // still has an agent working; red = decisions wait and nothing in that spacedock is working.
-// Shared "mp.decisionsN" holds the open bearings decision count.
+// Bug B46: `decisionsWaiting` is the one definition of the number; the badge, the page header, the page's rows,
+// the Dashboard tile and the Mailbox header all come from it, and `publishShared` is its only publisher.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -387,17 +388,36 @@ export function hiddenByFleet(projects, sel, choices = []) {
   return { n, names, fleet: s, label: `Showing ${name} only · ${n} waiting on other machines hidden (${names.join(", ")}) · click to show all fleets` };
 }
 
-export function openDecisionCount(projects) {
-  return build(Array.isArray(projects) ? projects : G.projects).reduce((s, g) => s + g.waiting, 0);
+// Bug B46: THE definition of "decisions waiting", used by the activity-bar badge (through publishShared), the
+// page header, the page's rows, the Dashboard tile and the Mailbox header: open holds plus blocked plan tasks no
+// decision covers, plus tasks in review (they carry a Decide button too, task 166), minus answered and deferred
+// holds, across the fleets the selector shows. `groups` are the page's groups; `n` is the number of rows with a
+// Decide button on the page (every spacedock shown).
+export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
+  const s = String(sel || ALL_FLEETS);
+  const groups = build(filterByFleet(Array.isArray(projects) ? projects : [], s), s);
+  const n = groups.reduce((t, g) => t + g.waiting, 0);
+  return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups };
+}
+export const openDecisionCount = (projects, sel) => decisionsWaiting(Array.isArray(projects) ? projects : G.projects, sel).n;
+// The page header (toolbar.js): the same number the badge and the rows show.
+export function decisionsHeader() {
+  const n = decisionsWaiting().n;
+  return n ? `${n} waiting on you` : "Nothing waiting";
 }
 
+// The Mailbox header: its open items, and the decisions waiting as the Decisions page counts them.
+export function mailboxHeader(open) {
+  const d = decisionsWaiting().n;
+  return [open ? `${open} open` : "All clear", d ? `${d} decision${d === 1 ? "" : "s"} waiting` : ""].filter(Boolean).join(" · ");
+}
+
+// The only writer of shared "mp.decisions" (bug B46: the page render wrote a second, differently counted number).
 function publishShared(projects) {
-  const all = build(projects);
-  const n = all.reduce((s, g) => s + g.waiting, 0);
-  const openHolds = (G.raw ?? []).reduce((s, r) => s + (r.items ?? []).filter((x) => !x.answer && x.state !== "deferred" && !doneAnswer(x.fleet ?? r.fleet, x.path ?? r.path, x.key)).length, 0);
+  const { n, level } = decisionsWaiting(projects);
   try {
-    setShared("mp.decisionsN", openHolds);
-    setShared("mp.decisions", { n, level: all.some((g) => g.level === "red") ? "red" : n ? "yellow" : null });
+    const was = shared("mp.decisions");
+    if (was?.n !== n || was?.level !== level) setShared("mp.decisions", { n, level });
   } catch {}
 }
 
@@ -638,24 +658,19 @@ export function decisionsView(ws, t, cx, openForm) {
     cx.spawn(async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
   }
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
-  const projects = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], sel);
-  const groups = build(projects, sel);
-  const all = filterByFleet(G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [], ALL_FLEETS);
+  const all = G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [];
+  const projects = filterByFleet(all, sel);
+  // Bug B46: the rows come from the one definition the badge and the header use (decisionsWaiting); the page no
+  // longer publishes a count of its own.
+  const groups = decisionsWaiting(all, sel).groups;
   const hidden = hiddenByFleet(all, sel, fleetChoicesNow());
-  // The header and the activity-bar badge say what this page lists (task 166: the title said 14 while the page
-  // listed 15, the count published at the last load lagging the plans read since).
-  // Bug B44: counted over every fleet, whatever the selector shows (a one-fleet choice made the header say 1 while
-  // the Mac had three more waiting).
-  const allGroups = sel === ALL_FLEETS ? groups : build(all);
-  const shownN = allGroups.reduce((s, g) => s + g.waiting, 0);
-  const pub = shared("mp.decisions");
-  if (pub?.n !== shownN) {
-    const level = allGroups.some((g) => g.level === "red") ? "red" : shownN ? "yellow" : null;
-    cx.timer.after(1, () => { try { setShared("mp.decisions", { n: shownN, level }); } catch {} });
-  }
+  // A spacedock filter (a chip, or a spacedock's own Decisions button) lasts while the page stays open: opening
+  // Decisions again (the activity bar, a new mp.view) shows every spacedock (bug B46: a chip picked earlier stayed
+  // on, so the page listed one spacedock's rows under a badge that counted them all).
   const v = shared("mp.view") ?? {};
-  if (v.slug !== G.lastSlug) {
-    G.lastSlug = v.slug;
+  const vKey = `${v.slug ?? ""}|${v.at ?? ""}`;
+  if (vKey !== G.lastSlug) {
+    G.lastSlug = vKey;
     const p = v.slug ? (projects ?? []).find((x) => x.slug === v.slug) : null;
     G.filter = p ? projectBase(p) : null;
   }

@@ -771,7 +771,7 @@ function blockedPanel(t, G, list) {
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(t.foreground)
         .child(`${list.length} blocked task${list.length === 1 ? "" : "s"} · waiting on you${fp ? ` · ${rows.filter((r) => mine(r.p)).length} in ${fp.name}` : ""}`))
       .child(div().id("mp-map-blocked-dec").flex_none().text_size(T.text.xs).text_color(t.accent).cursor_pointer().tooltip("Decisions: what firstmate asks you")
-        .on_click(() => { setShared("mp.view", { kind: "decisions" }); showCenter("mp-view"); }).child("Decisions"))
+        .on_click(() => { setShared("mp.view", { kind: "decisions", at: Date.now() }); showCenter("mp-view"); }).child("Decisions"))
       .child(iconButton(t, "mp-map-blocked-x", "x", (_e, cx) => { S.blList = false; cx.notify(); }, "Hide the list (the objects stay)", { size: 18 })))
     .child(v_flex().id("mp-map-blocked-list").h(rowsH).overflow_y_scrollbar()
       .children(rows.map((it, i) => h_flex().id(`mp-map-bt-${i}`).flex_none().h(ROW - 2).px(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.chip).cursor_pointer()

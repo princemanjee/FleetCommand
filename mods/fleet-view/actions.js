@@ -113,7 +113,7 @@ async function machineActions({ name }) {
 // Firstmate projects and Herdr spaces: their menus list what works for them, plus one line saying where the rest is done.
 const whyItem = (p) => ({ id: "why", title: projectKind(p).startsWith("fm-") ? "Tasks and workers are firstmate's" : "A plain Herdr space", icon: "alert",
   sub: projectKind(p).startsWith("fm-") ? "why there is no New task, Pause, Rename…" : "no tasks or team here", go: () => toast(p.name, engineRefusal(p, p.name), "info") });
-const openDecisions = () => { setShared("mp.view", { kind: "decisions" }); center(); };
+const openDecisions = () => { setShared("mp.view", { kind: "decisions", at: Date.now() }); center(); };
 function otherProjectActions(p) {
   const slug = p.slug, fm = projectKind(p).startsWith("fm-");
   const tab = (k, label, icon) => ({ id: `tab-${k}`, title: `Open ${label}`, icon, go: () => { selectProject(slug, k); center(); } });
