@@ -913,7 +913,7 @@ export async function fleetData({ fresh = false } = {}) {
   }
   return fromEntry(f, FLEET_EVERY, () => fetchFleet(false));
 }
-// The snapshot of every spacedock (the last answer of `screen fleet --snapshots`): { fleet: { name: snapshot } }.
+// The snapshot of every spacedock (the last answer of `screen fleet --snapshots`): { fleet: { path: snapshot } }.
 async function othersData() {
   ST.wantSnaps = Date.now();
   const s = ST.snaps;
@@ -929,12 +929,19 @@ export function slugOnScreen() {
   return v.kind === "project" && v.slug ? v.slug : null;
 }
 const snapKey = (sd) => (isLocalFleet(sd.fleet) ? "local" : String(sd.fleet));
+// Bug B45: a fleet's snapshots are keyed by the spacedock's path, so two spacedocks of one name on one machine
+// (the Mac's two wipEouts) no longer hide each other. A name key is read only from an older fleetctl's answer,
+// and never for a spacedock whose name its fleet holds twice (that answer cannot tell the two apart).
+const snapOf = (all, sd) => {
+  const m = all?.[snapKey(sd)];
+  return okSnap(m?.[sd.path]) ?? (sd.dupe ? null : okSnap(m?.[sd.name]));
+};
 const okSnap = (j) => (j && typeof j === "object" && !Array.isArray(j) && "plan" in j ? j : null);
 // One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
 // the newest answer there is, or null.
 export async function spacedockData(sd) {
   if (!sd?.path || demo()) return null;
-  const fromOthers = () => okSnap(ST.snaps.val?.snapshots?.[snapKey(sd)]?.[sd.name]);
+  const fromOthers = () => snapOf(ST.snaps.val?.snapshots, sd);
   if (slugOnScreen() === sd.slug) {
     let e = ST.sd.get(sd.slug);
     if (!e) ST.sd.set(sd.slug, (e = entry()));
@@ -948,7 +955,7 @@ export async function spacedockData(sd) {
   }
   const all = await othersData();
   const own = ST.sd.get(sd.slug);
-  const other = okSnap(all?.[snapKey(sd)]?.[sd.name]);
+  const other = snapOf(all, sd);
   return own?.val && own.endAt > ST.snaps.endAt ? own.val : other ?? own?.val ?? null;
 }
 // For the status bar's tooltip: what each refresh did last.
@@ -1086,9 +1093,14 @@ export async function loadSecretUses() {
   await primeFleetHome();
   return jsonl(await readBig(`${fleetHome()}/secret-uses.jsonl`)).slice(-500);
 }
-export function spacedockSlug(fleet, name) {
-  return `${isLocalFleet(fleet) ? "local" : String(fleet)}:${String(name)}`;
+// `path` is given only for a spacedock whose name its fleet holds twice (bug B45): "<fleet>:<name>@<path>".
+export function spacedockSlug(fleet, name, path) {
+  return `${isLocalFleet(fleet) ? "local" : String(fleet)}:${String(name)}${path ? `@${String(path)}` : ""}`;
 }
+// The folder a spacedock is shown by when its fleet holds two of its name: `~/<rest>` as the machine writes it.
+const shortPath = (s) => String(s?.portable || s?.path || "");
+// A spacedock's name on screen: with its folder when its fleet holds another spacedock of the same name (B45).
+export const spacedockLabel = (p) => (p?.label ? String(p.label) : String(p?.name ?? ""));
 export function parseSpacedockSlug(slug) {
   const s = String(slug ?? "");
   const i = s.indexOf(":");
@@ -2111,11 +2123,18 @@ export async function listSpacedockGroups() {
       const agRes = { ok: Array.isArray(g?.agents), json: g?.agents ?? null };
       const rawList = sdRes.ok && Array.isArray(sdRes.json) ? sdRes.json : [];
       const fleetAgents = keepAgents(agRes.ok && Array.isArray(agRes.json) ? agRes.json.map((a) => normalizeAgent(a, f.name)) : [], f.name, answerAt(data));
-      const spacedocks = rawList
-        .filter((s) => s && typeof s === "object" && s.name)
-        .map((s) => ({
+      const listed = rawList.filter((s) => s && typeof s === "object" && s.name);
+      // Bug B45: two spacedocks of one name in one fleet (the Mac's plan clone and build checkout of wipEout)
+      // each keep their own slug, snapshot and group, told apart by their folder.
+      const seen = new Map();
+      for (const s of listed) seen.set(String(s.name).toLowerCase(), (seen.get(String(s.name).toLowerCase()) ?? 0) + 1);
+      const spacedocks = listed
+        .map((s) => ({ s, dupe: seen.get(String(s.name).toLowerCase()) > 1 }))
+        .map(({ s, dupe }) => ({
           name: String(s.name),
-          slug: spacedockSlug(f.name, s.name),
+          slug: spacedockSlug(f.name, s.name, dupe ? String(s.path ?? "") : undefined),
+          dupe,
+          ...(dupe ? { label: `${String(s.name)} (${shortPath(s)})` } : {}),
           path: String(s.path ?? ""),
           dir: String(s.path ?? ""),
           // The folder as every machine writes it (`~/<rest>` under that machine's projects folder).
@@ -2136,7 +2155,7 @@ export async function listSpacedockGroups() {
           machines: [],
           agents: withTerminals(withCommanders(fleetAgents, f.name, String(s.name)), f.name, String(s.name)),
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
       return {
         fleet: f.name,
         displayName: f.displayName,
@@ -2916,7 +2935,9 @@ export function spaceTermChoices(spaceId) {
 // The folder of a spacedock as the screens show it: the portable form, the same on every machine, when
 // its fleet gives one; commands still get `path`, the folder's own name on the machine that holds it.
 export const shownPath = (p) => String(p?.portable || p?.dir || p?.path || "");
-export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.fleet != null && !p.loose && !p.herdr && p.name ? `sd:${String(p.name).toLowerCase()}` : p?.slug);
+// Same-named spacedocks of different fleets share one base (bug B28); two of one name in one fleet keep their
+// own, by fleet and path (bug B45).
+export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").split("/").pop()}` : p?.fleet != null && !p.loose && !p.herdr && p.name ? `sd:${String(p.name).toLowerCase()}${p.dupe ? `@${isLocalFleet(p.fleet) ? "local" : String(p.fleet)}:${String(p.path ?? "")}` : ""}` : p?.slug);
 // The clones of one project on several machines hold the same task under the same id and title; two different
 // plans that share a name (this PC's FleetCommand and the Mac's) reuse ids for other tasks, so the title is part
 // of the key (task 166: a Mac task in review was hidden behind the PC's finished task with the same id).

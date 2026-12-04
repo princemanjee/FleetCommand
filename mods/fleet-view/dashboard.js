@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, isWatcher, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, machineShort, shortAgentName,
@@ -158,7 +158,7 @@ function rel(ts) {
   if (s < 86400) { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return m && h < 10 ? `${h}h ${m}m` : `${h}h`; }
   return `${Math.floor(s / 86400)}d`;
 }
-const who = (p) => (p.loose ? "loose" : p.name);
+const who = (p) => (p.loose ? "loose" : spacedockLabel(p));
 const jump = (p, name, live) => () => showAgentTerminal(p, name, live);
 const openTask = (slug, id) => () => { selectProject(slug, "tasks"); openTaskPanel(slug, id); showCenter("mp-view"); };
 function openAgent(p, name) {
@@ -405,9 +405,10 @@ function sample(G) {
 export function activityByProject(spacedocks, n, dayIndex) {
   const by = new Map();
   for (const p of spacedocks) {
-    const key = String(p.name ?? "").toLowerCase();
+    // Two spacedocks of one name on one machine (bug B45) are two projects, two series named with their folders.
+    const key = `${String(p.name ?? "").toLowerCase()}${p.dupe ? `@${p.fleet}:${p.path}` : ""}`;
     let x = by.get(key);
-    if (!x) { x = { name: p.name, slug: p.slug, color: projColor(p), v: new Array(n).fill(0) }; by.set(key, x); }
+    if (!x) { x = { name: spacedockLabel(p), slug: p.slug, color: projColor(p), v: new Array(n).fill(0) }; by.set(key, x); }
     for (const e of p.events ?? []) { const i = dayIndex(e.ts); if (i >= 0) x.v[i]++; }
   }
   return [...by.values()];
@@ -598,10 +599,10 @@ function boardPanel(t, cw) {
     const [, pc] = PRIO[x.priority] ?? PRIO.normal;
     return v_flex().id(`mp-dk-b-${p.slug}-${x.id}`).w_full().min_w(0).px(T.sp.md).py(T.sp.sm).gap(T.sp.xs).rounded(T.r.ctrl).bg(t.background).border_1().border_color(t.border)
       .cursor_pointer().hover((s) => s.border_color(t.input)).on_click((_e, cx) => { openTask(p.slug, x.id)(); cx.notify(); })
-      .tooltip(`#${x.id} ${x.title}${x.agent ? ` · ${x.agent}` : ""} · ${p.name}`)
+      .tooltip(`#${x.id} ${x.title}${x.agent ? ` · ${x.agent}` : ""} · ${spacedockLabel(p)}`)
       .child(txt(T.text.sm, t.foreground).truncate().child(x.title))
       .child(h_flex().gap(T.sp.sm).items_center()
-        .child(tile(p.name, { kind: "project", size: 12, color: p.color }))
+        .child(tile(spacedockLabel(p), { kind: "project", size: 12, color: p.color }))
         .child(txt(T.text.xs, t.dim).flex_none().child(`#${x.ref ?? x.id}`))
         .when(x.priority === "urgent" || x.priority === "high", (e) => e.child(div().flex_none().size(T.dot).rounded_full().bg(pc)))
         .when(x.status === "doing" && x.progress, (e) => e.child(txt(T.text.xs, t.muted).flex_none().child(`${x.progress}%`)))
