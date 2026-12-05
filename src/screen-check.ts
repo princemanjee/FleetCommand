@@ -686,9 +686,13 @@ async function checkMachine(
   const machine = render
     ? canonHost(render.here?.host ?? render.here?.name ?? fleet)
     : canonHost(fleet);
+  // B49: a machine whose pages took longer than the time limit is named as the slow one.
+  const reason = /timed out/i.test(why(r))
+    ? `too slow: its pages were not drawn within the time limit (${why(r)})`
+    : why(r);
   return render
     ? { machine, fleet, ok: true, reason: "", note, render }
-    : { machine, fleet, ok: false, reason: why(r), note, render: null };
+    : { machine, fleet, ok: false, reason, note, render: null };
 }
 
 /** The machines to check: this one and every Sector machine (not the containers reached through one). */
