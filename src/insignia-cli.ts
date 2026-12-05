@@ -1,9 +1,13 @@
 // `fleetctl icon` and the hooks `fleetctl install ui` and `fleetctl upgrade` call to put the
 // Starfleet insignia on the install (ticket 34); the work is in ./insignia.ts.
-//   fleetctl icon apply [--wait] [--only <path>]   put the insignia on herdr-app and the shortcuts
+//   fleetctl icon apply [--wait] [--only <path>] [--if-changed]
+//                                                  put the insignia on herdr-app and the shortcuts
 //   fleetctl icon restore                          put the original program file back
 // `--wait` (the helper an open Herdr starts) polls until Herdr is closed and then swaps; it
-// never closes or restarts anything.
+// never closes or restarts anything. `--if-changed` (every landing, on every machine) does the
+// whole apply only when the Herdr app no longer carries the insignia, such as after a Herdr update.
+// Bug B48: the pictures are recorded in the fleet home whenever a UI package is at hand, so an
+// installed compiled fleetctl and the waiter's private copy, which have none beside them, find them.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
@@ -20,16 +24,21 @@ import {
   INSIGNIA_ASSET_DIR,
   type InsigniaContext,
   ensureExeIcon,
+  herdrIconState,
   isIconedCopyOf,
+  RECORDED_PICTURES_DIR,
+  readInsigniaPngs,
   realContext,
+  recordInsigniaPictures,
   recordPlacedFrom,
   restoreInsignia,
   sha256,
+  waiterAlive,
 } from "./insignia.ts";
 import type { Platform } from "./paths.ts";
 
 export const ICON_USAGE =
-  "Usage: fleetctl icon apply [--wait] [--only <path>] | fleetctl icon restore";
+  "Usage: fleetctl icon apply [--wait] [--only <path>] [--if-changed] | fleetctl icon restore";
 
 export interface IconHookOptions {
   out: (line: string) => void;
@@ -39,8 +48,8 @@ export interface IconHookOptions {
   env?: Record<string, string | undefined>;
   srcDir?: string;
   execPath?: string;
-  /** Replace the real context (tests). */
-  context?: (uiRoot: string, quiet: boolean) => InsigniaContext;
+  /** Replace the real context (tests); `assetsDir` is the folder of the pictures in use. */
+  context?: (assetsDir: string, quiet: boolean) => InsigniaContext;
 }
 
 export interface IconHooks {
@@ -69,15 +78,59 @@ function versionRuns(copy: string): boolean {
   return r.status === 0;
 }
 
-function contextFor(
-  opts: IconHookOptions,
-  uiRoot: string,
-  quiet: boolean,
-): InsigniaContext {
-  if (opts.context !== undefined) return opts.context(uiRoot, quiet);
+function scopeOf(opts: IconHookOptions): {
+  platform: Platform;
+  env: Record<string, string | undefined>;
+  home: string;
+} {
   const platform = opts.platform ?? (process.platform as Platform);
   const env = opts.env ?? process.env;
   const home = opts.home ?? env.USERPROFILE ?? env.HOME ?? "";
+  return { platform, env, home };
+}
+
+/** The insignia's folder in the fleet home: backups, state, and the recorded pictures. */
+export function insigniaDir(opts: IconHookOptions): string {
+  const { platform, env, home } = scopeOf(opts);
+  return join(getFleetHome({ platform, home, env }), "insignia");
+}
+
+/** Where the pictures are recorded in the fleet home (bug B48). */
+export function recordedPicturesDir(opts: IconHookOptions): string {
+  return join(insigniaDir(opts), RECORDED_PICTURES_DIR);
+}
+
+/**
+ * The folder of the pictures to use: the UI package's when one is at hand (the source tree, beside
+ * the binary, `FLEETCTL_UI_DIR`), and it is recorded in the fleet home then; otherwise the recorded
+ * copy (bug B48). Undefined when neither holds a picture.
+ */
+export function insigniaPictures(
+  opts: IconHookOptions,
+  uiRoot: string | undefined,
+): string | undefined {
+  if (uiRoot !== undefined) {
+    const assets = join(uiRoot, INSIGNIA_ASSET_DIR);
+    if (readInsigniaPngs(assets).length > 0) {
+      try {
+        recordInsigniaPictures(assets, recordedPicturesDir(opts));
+      } catch {
+        // A copy that cannot be kept never stops the swap at hand.
+      }
+      return assets;
+    }
+  }
+  const recorded = recordedPicturesDir(opts);
+  return readInsigniaPngs(recorded).length > 0 ? recorded : undefined;
+}
+
+function contextFor(
+  opts: IconHookOptions,
+  assetsDir: string,
+  quiet: boolean,
+): InsigniaContext {
+  if (opts.context !== undefined) return opts.context(assetsDir, quiet);
+  const { platform, env, home } = scopeOf(opts);
   const invocation = fleetctlInvocation({
     platform,
     home,
@@ -86,14 +139,19 @@ function contextFor(
   });
   return realContext({
     platform,
-    dir: join(getFleetHome({ platform, home, env }), "insignia"),
-    assetsDir: join(uiRoot, INSIGNIA_ASSET_DIR),
+    dir: insigniaDir(opts),
+    assetsDir,
     env,
     home,
     out: quiet ? () => {} : opts.out,
     err: opts.err,
     self: invocation,
   });
+}
+
+/** The assets folder for a UI package root: its recorded copy when the package has none. */
+function assetsFor(opts: IconHookOptions, uiRoot: string): string {
+  return insigniaPictures(opts, uiRoot) ?? join(uiRoot, INSIGNIA_ASSET_DIR);
 }
 
 /** The hooks for this machine; `install` and `upgrade` take them as `icons`. */
@@ -106,10 +164,12 @@ export function makeIconHooks(opts: IconHookOptions): IconHooks {
     };
   return {
     install: ({ herdrApp, uiRoot, quiet }) =>
-      applyInsignia(contextFor(opts, uiRoot, quiet), { herdrApp }),
+      applyInsignia(contextFor(opts, assetsFor(opts, uiRoot), quiet), {
+        herdrApp,
+      }),
     placed: ({ target, running, uiRoot }) => {
       if ((opts.platform ?? process.platform) !== "win32") return true;
-      const ctx = contextFor(opts, uiRoot, false);
+      const ctx = contextFor(opts, assetsFor(opts, uiRoot), false);
       const r = ensureExeIcon(ctx, target, {
         label: target,
         verify: versionRuns,
@@ -119,7 +179,11 @@ export function makeIconHooks(opts: IconHookOptions): IconHooks {
       return r !== "failed";
     },
     isIconedCopy: ({ target, running, uiRoot }) =>
-      isIconedCopyOf(contextFor(opts, uiRoot, true), target, sha256(running)),
+      isIconedCopyOf(
+        contextFor(opts, assetsFor(opts, uiRoot), true),
+        target,
+        sha256(running),
+      ),
   };
 }
 
@@ -131,19 +195,19 @@ export function runIconCommand(args: string[], opts: IconHookOptions): number {
     return 1;
   }
   let wait = false;
+  let ifChanged = false;
   let only: string | undefined;
   for (let i = 1; i < args.length; i++) {
     const a = args[i] as string;
     if (a === "--wait") wait = true;
+    else if (a === "--if-changed") ifChanged = true;
     else if (a === "--only" && args[i + 1] !== undefined) only = args[++i];
     else {
       opts.err(ICON_USAGE);
       return 1;
     }
   }
-  const platform = opts.platform ?? (process.platform as Platform);
-  const env = opts.env ?? process.env;
-  const home = opts.home ?? env.USERPROFILE ?? env.HOME ?? "";
+  const { platform, env, home } = scopeOf(opts);
   const uiRoot = uiPackageRoot({
     platform,
     home,
@@ -151,19 +215,34 @@ export function runIconCommand(args: string[], opts: IconHookOptions): number {
     srcDir: opts.srcDir,
     execPath: opts.execPath,
   });
-  if (uiRoot === undefined) {
+  const assets = insigniaPictures(opts, uiRoot);
+  if (assets === undefined) {
     opts.err(
-      "fleetctl icon: no insignia pictures found (run from the source tree or beside the binary, or set FLEETCTL_UI_DIR)",
+      `fleetctl icon: no insignia pictures found (none beside this program and none recorded in ${recordedPicturesDir(opts)}; run bun run upgrade, or set FLEETCTL_UI_DIR)`,
     );
     return 1;
   }
   const herdrApp = findHerdrApp({ platform, home, env });
-  const ctx = contextFor(opts, uiRoot, false);
+  const ctx = contextFor(opts, assets, false);
   if (herdrApp === undefined && only === undefined) {
+    if (ifChanged) {
+      // A machine without the Herdr app has nothing to keep: a landing passes over it.
+      opts.out("icon: no herdr-app program on this machine; nothing to do");
+      return 0;
+    }
     opts.err(
       "fleetctl icon: no herdr-app program found (set HERDR_APP_PATH or put it on PATH)",
     );
     return 1;
+  }
+  if (
+    ifChanged &&
+    sub === "apply" &&
+    herdrApp !== undefined &&
+    herdrIconState(ctx, herdrApp) === "insignia"
+  ) {
+    opts.out("icon: herdr-app unchanged and carries the insignia");
+    return 0;
   }
   const result =
     sub === "restore"
@@ -172,4 +251,42 @@ export function runIconCommand(args: string[], opts: IconHookOptions): number {
         ? applyWhenClosed(ctx, { herdrApp, only })
         : applyInsignia(ctx, { herdrApp, only });
   return result.failed ? 1 : 0;
+}
+
+/**
+ * The `fleetctl doctor` line for the Herdr app's icon (bug B48): ok when it carries the insignia;
+ * otherwise it says Herdr's own icon is back and whether a swap is already waiting for Herdr to be
+ * closed. Information only: it never fails doctor. Undefined when no Herdr app is found.
+ */
+export function herdrIconLine(
+  opts: IconHookOptions & { herdrApp?: string },
+): { ok: boolean; line: string } | undefined {
+  const { platform, env, home } = scopeOf(opts);
+  const herdrApp = opts.herdrApp ?? findHerdrApp({ platform, home, env });
+  if (herdrApp === undefined) return undefined;
+  const uiRoot = uiPackageRoot({
+    platform,
+    home,
+    uiDir: env[FLEETCTL_UI_DIR_ENV],
+    srcDir: opts.srcDir,
+    execPath: opts.execPath,
+  });
+  const assets =
+    (uiRoot === undefined ? undefined : join(uiRoot, INSIGNIA_ASSET_DIR)) ??
+    recordedPicturesDir(opts);
+  const ctx = contextFor(opts, assets, true);
+  const state = herdrIconState(ctx, herdrApp);
+  if (state === "insignia")
+    return { ok: true, line: "herdr-app icon: ok, the FleetCommand insignia" };
+  if (state === "unknown")
+    return {
+      ok: false,
+      line: "herdr-app icon: not checked (no insignia pictures recorded; run bun run upgrade)",
+    };
+  return {
+    ok: false,
+    line: waiterAlive(ctx)
+      ? "herdr-app icon: Herdr's own icon (a Herdr update put it back); the insignia swap waits for Herdr to be closed"
+      : "herdr-app icon: Herdr's own icon (a Herdr update put it back); run fleetctl icon apply",
+  };
 }
