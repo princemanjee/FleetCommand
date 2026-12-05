@@ -12,7 +12,7 @@
 # The port is never published on the Mac: only the Guacamole container on the same Docker network
 # reaches it (containers/guacamole/), and the owner reaches Guacamole. So neither asks a password.
 # The FleetCommand window is the Herdr app the Linux installer put in ~/.local/bin, switched to the
-# FleetView layout, on display :0 in both kinds; when it closes or crashes it is opened again within
+# FleetView layout, with its first-run welcome marked finished, on display :0 in both kinds; when it closes or crashes it is opened again within
 # 15 seconds.
 set -u
 
@@ -27,10 +27,26 @@ say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
 window_open() { pgrep -u "$(id -u)" -x herdr-app >/dev/null 2>&1; }
 
+# The Herdr app's first-run welcome covers the pages, and a closed one comes back at the next start;
+# finishing it is recorded in its shared.json as "frame.welcomed", so that is set before it opens.
+welcomed() {
+  HERDR_SHARED="$HOME/.config/herdr-app/shared.json" bun -e '
+    const fs = require("node:fs");
+    const p = process.env.HERDR_SHARED;
+    let j = {};
+    try { j = JSON.parse(fs.readFileSync(p, "utf8")); } catch {}
+    if (j["frame.welcomed"] !== "finished") {
+      j["frame.welcomed"] = "finished";
+      fs.mkdirSync(require("node:path").dirname(p), { recursive: true });
+      fs.writeFileSync(p, JSON.stringify(j));
+    }' >/dev/null 2>&1 || true
+}
+
 # Open the window (when the installer has put the app in place) and show FleetView in it.
 window() {
   [ -x "$app" ] || { say "window: no Herdr app yet (fleet-install has not finished)"; return 1; }
   if ! window_open; then
+    welcomed
     say "window: opening the Herdr app"
     nohup "$app" >>"$state/window.log" 2>&1 &
   fi
@@ -43,10 +59,6 @@ window() {
   done
   if ! "$app" status 2>/dev/null | grep -q '"layout": *"fleet-view"'; then
     "$app" do layout.switch --name fleet-view >/dev/null 2>&1 && say "window: FleetView layout on"
-  fi
-  # The first-run welcome dialog covers the pages; close it.
-  if "$app" status 2>/dev/null | grep -q 'frame-welcome'; then
-    "$app" do overlay.close >/dev/null 2>&1 || true
   fi
   return 0
 }
