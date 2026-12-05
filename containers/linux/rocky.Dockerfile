@@ -17,8 +17,15 @@ RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VER
 # The `fleet` user Commanders sign in as over SSH (key only; "*" is no password, not a locked account).
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
+# The desktop the owner reaches through Guacamole (fleet-desktop, task P2.SS1.SH1.T69): an Xfce
+# session on TigerVNC's X server, with the FleetCommand window in it.
+# Xfce is in EPEL, which needs the CodeReady Builder repository on.
+RUN dnf install -y epel-release dnf-plugins-core && dnf config-manager --set-enabled crb \
+ && dnf install -y tigervnc-server-minimal xfce4-session xfwm4 xfce4-panel xfdesktop xfce4-settings xfce4-terminal dbus-x11 procps-ng && dnf clean all
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
 # The keeper that installs FleetCommand with the Linux installer and keeps it current.
 COPY fleet-install.sh /usr/local/bin/fleet-install
-EXPOSE 22
+# The desktop and its FleetCommand window.
+COPY fleet-desktop.sh /usr/local/bin/fleet-desktop
+EXPOSE 22 5900
 ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]
