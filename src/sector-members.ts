@@ -5,18 +5,19 @@
 // and `sector rm` record and share. Standard library only.
 
 import {
+  type ApplyOptions,
   applyRoster,
-  memberRows,
   type MemberRow,
+  memberRows,
   observeCore,
   parseRoster,
-  readRoster,
-  recordChange,
   type Roster,
   type RosterSender,
+  readRoster,
+  recordChange,
   type SelfCore,
-  selfCore,
   type SyncResult,
+  selfCore,
   syncFleet,
   writeRoster,
 } from "./fleet-roster.ts";
@@ -83,6 +84,10 @@ export interface MembersOptions extends SectorCommandOptions {
   now?: () => number;
   /** This machine's own network addresses (default: its network interfaces); tests pass their own. */
   addresses?: () => string[];
+  /** This machine's Tailscale name and address (default: `tailscale status`); tests pass their own. */
+  tailscale?: ApplyOptions["tailscale"];
+  /** Whether a host answers on a port (default: a TCP connect); tests pass their own. */
+  dial?: ApplyOptions["dial"];
 }
 
 function senderFor(client: HcClient, o: MembersOptions): RosterSender {
@@ -120,6 +125,8 @@ async function share(
       fleetHome: o.fleetHome,
       now: o.now,
       addresses: o.addresses,
+      tailscale: o.tailscale,
+      dial: o.dial,
     });
   } catch (e) {
     o.err(
@@ -219,6 +226,8 @@ export async function runSectorSync(
         fleetHome: o.fleetHome,
         now: o.now,
         addresses: o.addresses,
+        tailscale: o.tailscale,
+        dial: o.dial,
       });
       if (json) o.out(JSON.stringify(syncJson(s)));
       else {
@@ -285,6 +294,8 @@ export async function runSectorMerge(
         incoming,
         now: o.now,
         addresses: o.addresses,
+        tailscale: o.tailscale,
+        dial: o.dial,
       });
       o.out(
         JSON.stringify({ roster: a.roster, done: a.done, failed: a.failed }),
