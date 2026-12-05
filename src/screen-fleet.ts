@@ -39,6 +39,7 @@ import {
   inPool,
   localPart,
   parseSnapshotArgs,
+  planWrittenAt,
   type ReadPart,
   type Run,
   SNAPSHOT_USAGE,
@@ -86,11 +87,18 @@ export function hcRemote(
     version?: string;
     /** Seconds one remote command may run. */
     timeout?: number;
+    /** The fleet listing (tests); `fleets.ts` listFleets by default. */
+    listFleets?: typeof listFleets;
   } = {},
 ): Remote {
   let session: HcSession | undefined;
   let client: Promise<HcClient> | undefined;
   const versions = new Map<string, Promise<string | { reason: string }>>();
+  // Bug B47: a member reached through another machine (the fc-* containers behind the Mac) is run
+  // through that machine, as `--fleet` does (fleets.ts runInFleet). This core does not know it as a
+  // machine, so every read of it failed with machine_unknown and the PC listed none of its
+  // spacedocks while the Mac listed them all. Learned from the listing: fleet -> relay.
+  const relays = new Map<string, string>();
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
   const open = () => {
@@ -130,11 +138,17 @@ export function hcRemote(
             stdout: "",
             stderr: `fleet ${fleet} runs fleetctl ${v}, this is ${mine}: refusing to command it`,
           };
+        const relay = relays.get(fleet);
+        const on = relay ?? fleet;
         const r = await execOnSector(
           c,
-          [await fleetctlOn(c, fleet, program), ...args],
+          [
+            await fleetctlOn(c, on, program),
+            ...(relay === undefined ? [] : ["--fleet", fleet]),
+            ...args,
+          ],
           {
-            on: fleet,
+            on,
             timeout: o.timeout ?? 120,
           },
         );
@@ -161,9 +175,15 @@ export function hcRemote(
     async listing() {
       try {
         const c = await open();
-        const l = await listFleets(c, { version: mine, env: o.env });
-        for (const f of l.fleets)
-          if (!f.local) versions.set(f.name, Promise.resolve(f.version));
+        const l = await (o.listFleets ?? listFleets)(c, {
+          version: mine,
+          env: o.env,
+        });
+        for (const f of l.fleets) {
+          if (f.local) continue;
+          versions.set(f.name, Promise.resolve(f.version));
+          if (f.via !== undefined) relays.set(f.name, f.via);
+        }
         return l;
       } catch {
         return null;
@@ -408,8 +428,14 @@ export async function runScreenFleet(
         const mine: Record<string, unknown> = {};
         all[g.fleet] = mine;
         if (g.fleet === "local") {
+          // Bug B47: planAt as `screen snapshot` gives it. Without it this machine's copy of a project
+          // held on two machines never counted (lib.js newerCopy reads planAt), so each machine counted
+          // the other's copy and the two windows' numbers differed whenever the copies did.
           for (const s of list)
-            mine[s.path] = await assembleSnapshot(local, s.path, s.name);
+            mine[s.path] = {
+              ...(await assembleSnapshot(local, s.path, s.name)),
+              planAt: planWrittenAt(s.path),
+            };
         } else {
           const snaps = await inPool(list, 2, (s) =>
             remoteSnapshot(remote.run, g.fleet, s.path, s.name, true, older),
