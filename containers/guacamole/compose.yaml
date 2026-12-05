@@ -1,0 +1,36 @@
+# Apache Guacamole on the Mac (task P2.SS1.SH1.T69): the owner's remote desktop into each of the six
+# Linux containers (containers/linux/), in a web browser. Run on the Mac only, never on the PC:
+# `bun run linux:desktops` writes the sign-in file and starts it (containers/linux/README.md).
+#   FC_GUACAMOLE_HOME  the fleet home's linux/guacamole folder: user-mapping.xml, the one user (its
+#                      password a SHA-256 hash; the password itself is only in `fleetctl secret`)
+#                      and one VNC connection per container
+#   FC_GUACAMOLE_PORT  the Mac port the web app is published on (8095)
+# It joins the containers' own network (fc-linux_default), so it reaches each desktop by its
+# container name on VNC port 5900, which is never published on the Mac. Reach it from the home
+# network or the owner's tailnet: http://<the Mac>:8095/guacamole/. Never put it on the public
+# internet (no router port forward, no Tailscale Funnel).
+name: fc-guacamole
+services:
+  guacd:
+    image: guacamole/guacd:1.6.0
+    container_name: fc-guacd
+    networks: [fc-linux]
+    restart: unless-stopped
+  guacamole:
+    image: guacamole/guacamole:1.6.0
+    container_name: fc-guacamole
+    depends_on: [guacd]
+    environment:
+      GUACD_HOSTNAME: fc-guacd
+      GUACAMOLE_HOME: /etc/fleet-guacamole
+      WEBAPP_CONTEXT: guacamole
+    volumes:
+      - ${FC_GUACAMOLE_HOME:?run bun run linux:desktops}:/etc/fleet-guacamole:ro
+    ports:
+      - "${FC_GUACAMOLE_PORT:-8095}:8080"
+    networks: [fc-linux]
+    restart: unless-stopped
+networks:
+  fc-linux:
+    name: fc-linux_default
+    external: true

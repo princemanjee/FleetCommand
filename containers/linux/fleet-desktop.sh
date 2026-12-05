@@ -5,11 +5,15 @@
 #   fleet-desktop          serve the desktop and keep the FleetCommand window open (the entrypoint)
 #   fleet-desktop window   open the FleetCommand window now if it is not open (what linux:desktops asks)
 #
-# The desktop is an Xfce session on TigerVNC's X server (Xvnc), display :0, VNC port 5900. That port
-# is never published on the Mac: only the Guacamole container on the same Docker network reaches it
-# (containers/guacamole/), and the owner reaches Guacamole. So the VNC server asks no password.
+# Two kinds of desktop (FLEET_DESKTOP_KIND, set by the image):
+#   xfce    (default) an Xfce session on TigerVNC's X server (Xvnc), display :0, VNC port 5900
+#   weston  Weston, a Wayland desktop, served over RDP on port 3389, with Xwayland as display :0
+#           (Rocky 10, which has no X server to serve over VNC)
+# The port is never published on the Mac: only the Guacamole container on the same Docker network
+# reaches it (containers/guacamole/), and the owner reaches Guacamole. So neither asks a password.
 # The FleetCommand window is the Herdr app the Linux installer put in ~/.local/bin, switched to the
-# FleetView layout; when it closes or crashes it is opened again within 15 seconds.
+# FleetView layout, on display :0 in both kinds; when it closes or crashes it is opened again within
+# 15 seconds.
 set -u
 
 export DISPLAY=:0
@@ -17,6 +21,7 @@ export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.bun/bin:/usr/local/bin:
 state="$HOME/.local/state/fleetcommand"
 mkdir -p "$state"
 app="$HOME/.local/bin/herdr-app"
+kind="${FLEET_DESKTOP_KIND:-xfce}"
 
 say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -46,19 +51,50 @@ window() {
   return 0
 }
 
-desktop() {
-  say "desktop: Xvnc on :0, VNC port 5900"
-  Xvnc :0 -geometry "${FLEET_DESKTOP_SIZE:-1600x1000}" -depth 24 -rfbport 5900 \
-    -SecurityTypes None -localhost=0 -AlwaysShared -desktop "$(hostname)" \
-    >>"$state/xvnc.log" 2>&1 &
+# Wait up to 30 seconds for display :0's socket.
+wait_display() {
   tries=0
   until [ -e /tmp/.X11-unix/X0 ]; do
     tries=$((tries + 1))
-    [ "$tries" -ge 30 ] && { say "desktop: PROBLEM: Xvnc did not start (see $state/xvnc.log)"; break; }
+    [ "$tries" -ge 30 ] && { say "desktop: PROBLEM: display :0 did not start ($1)"; return 1; }
     sleep 1
   done
-  say "desktop: Xfce session"
+}
+
+xfce() {
+  say "desktop: Xfce on Xvnc, display :0, VNC port 5900"
+  Xvnc :0 -geometry "${FLEET_DESKTOP_SIZE:-1600x1000}" -depth 24 -rfbport 5900 \
+    -SecurityTypes None -localhost=0 -AlwaysShared -desktop "$(hostname)" \
+    >>"$state/xvnc.log" 2>&1 &
+  wait_display "see $state/xvnc.log" || true
   nohup dbus-launch --exit-with-session startxfce4 >>"$state/xfce.log" 2>&1 &
+}
+
+weston_desktop() {
+  say "desktop: Weston over RDP, port 3389, Xwayland as display :0"
+  # Weston's own runtime folder, for it alone: the window keeps the usual environment, so it finds
+  # herdr-core where the core started.
+  run="/tmp/weston-$(id -u)"
+  mkdir -p -m 700 "$run"
+  tls="$state/rdp"
+  if [ ! -s "$tls/cert.pem" ]; then
+    mkdir -p -m 700 "$tls"
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$tls/key.pem" -out "$tls/cert.pem" \
+      -days 3650 -subj "/CN=$(hostname)" >/dev/null 2>&1
+  fi
+  size="${FLEET_DESKTOP_SIZE:-1600x1000}"
+  XDG_RUNTIME_DIR="$run" nohup weston --backend=rdp --port=3389 \
+    --rdp-tls-cert="$tls/cert.pem" --rdp-tls-key="$tls/key.pem" \
+    --width="${size%x*}" --height="${size#*x}" --xwayland >>"$state/weston.log" 2>&1 &
+  # Weston starts Xwayland at the first X client; the window is that client.
+  sleep 3
+}
+
+desktop() {
+  case "$kind" in
+    weston) weston_desktop ;;
+    *) xfce ;;
+  esac
   while :; do
     window_open || window >>"$state/desktop.log" 2>&1 || true
     sleep 15
