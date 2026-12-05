@@ -1,0 +1,409 @@
+// The after-landing screen check, part 2 (task P10.SS1.SH1.T60): draws the owner's FleetView pages on this
+// machine, from live data, with the FleetView code the window here runs (the installed mod), once for every
+// choice of the fleet selector, and reads back what each page shows: its counts, its row ids and the project
+// names per fleet. The window's own path is followed: the page is put on screen (shared "mp.view"), the
+// center view (workspace.js Workspace) draws it, the loads it starts run against the real fleetctl, and it is
+// drawn again until nothing more arrives. Herdr's app modules are given by screen-check-host.ts.
+import { pathToFileURL } from "node:url";
+import {
+  allText,
+  childrenOf,
+  hostShared,
+  type HostOptions,
+  idOf,
+  refusedCalls,
+  installHost,
+  installedModDir,
+  ownText,
+  tooltipOf,
+  walk,
+} from "./screen-check-host.ts";
+import { joinPath, type Platform } from "./paths.ts";
+
+export const PAGES = ["decisions", "dashboard", "tasks", "machines"] as const;
+export type PageName = (typeof PAGES)[number];
+const VIEW_KIND: Record<PageName, string> = {
+  decisions: "decisions",
+  dashboard: "dashboard",
+  tasks: "tasks-page",
+  machines: "machines",
+};
+
+/** What one page showed for one fleet choice. Fleet names are this machine's ("local" is this machine). */
+export interface PageRecord {
+  page: PageName;
+  /** The fleet selector's value: "all", "local" or another fleet's name. */
+  choice: string;
+  /** Named numbers the page shows (and, for Decisions, the sidebar badge beside it). */
+  counts: Record<string, number>;
+  /** One id per row the page lists, "<fleet>|<project>|<item>". */
+  rows: string[];
+  /** The projects the page names, per fleet. */
+  projects: Record<string, string[]>;
+  /** What the page said went wrong, if it said so. */
+  problems: string[];
+  /** The page's text, in order (for the picture of the page and for reading a difference). */
+  text: string[];
+  /** Decisions: rows listed but not waiting (answered or deferred), so a row that left has its reason. */
+  closed?: string[];
+  /** Tasks: each task row's state, so a Decisions row that left can be matched to its task's new state. */
+  status?: Record<string, string>;
+  ms: number;
+}
+
+export interface RenderResult {
+  modDir: string;
+  choices: Array<{
+    value: string;
+    label: string;
+    reachable: boolean;
+    reason: string;
+  }>;
+  pages: PageRecord[];
+  /** Calls the pages tried that change things or are not fleetctl reads: refused, never made. */
+  refused: string[];
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
+type Mod = any;
+
+/** The window's context object for one view: spawned work is awaited by the check, timers of more than 2 s and
+ * repeating timers are left (the check draws each page until its loads are done, not for ever). */
+export function headlessCx() {
+  const pending = new Set<Promise<unknown>>();
+  // Work started while the view was set up that never ends (the fleet home's folder watch): not waited for.
+  const background = new Set<Promise<unknown>>();
+  let dirty = false;
+  const track = (p: Promise<unknown>) => {
+    const q = p.catch(() => {}).finally(() => pending.delete(q));
+    pending.add(q);
+    return q;
+  };
+  const cx: Record<string, unknown> = {
+    notify: () => {
+      dirty = true;
+    },
+    spawn: (fn: (cx: unknown) => unknown) => {
+      const p = Promise.resolve().then(() => fn(cx));
+      track(p);
+      return { cancel: () => {}, detach: () => {} };
+    },
+    stop_propagation: () => {},
+    focus_handle: () => ({ is_focused: () => false, focus: () => {} }),
+    bind_keys: () => {},
+    write_to_clipboard: () => {},
+    sleep: (ms: number) =>
+      new Promise((r) => setTimeout(r, Math.min(Number(ms) || 0, 2000))),
+    timer: {
+      after: (ms: number, fn: (cx: unknown) => unknown) => {
+        if (Number(ms) <= 2000)
+          track(
+            new Promise((r) => setTimeout(r, Number(ms) || 0)).then(() =>
+              fn(cx),
+            ),
+          );
+        return { cancel: () => {} };
+      },
+      every: () => ({ cancel: () => {} }),
+    },
+  };
+  return {
+    cx,
+    /** Waits until every spawned piece of work has finished, or the time is up. */
+    async settle(limitMs: number): Promise<boolean> {
+      const end = Date.now() + limitMs;
+      const open = () => [...pending].filter((p) => !background.has(p));
+      while (open().length && Date.now() < end) {
+        await Promise.race([
+          Promise.all(open()),
+          new Promise((r) => setTimeout(r, Math.max(1, end - Date.now()))),
+        ]);
+      }
+      return open().length === 0;
+    },
+    /** Everything running now is background work: never waited for. */
+    markBackground() {
+      for (const p of pending) background.add(p);
+    },
+    takeDirty() {
+      const d = dirty;
+      dirty = false;
+      return d;
+    },
+  };
+}
+
+export interface FleetViewMods {
+  ws: Mod;
+  sb: Mod;
+  sel: Mod;
+  dec: Mod;
+  dash: Mod;
+  tasks: Mod;
+  lib: Mod;
+}
+
+/** Loads the FleetView code from `modDir` (default: the mod installed for the window on this machine). */
+export async function loadFleetView(
+  o: HostOptions & { modDir?: string } = {},
+): Promise<{ modDir: string; m: FleetViewMods }> {
+  installHost(o);
+  const platform = o.platform ?? (process.platform as Platform);
+  const modDir = o.modDir ?? installedModDir({ platform, appHome: o.appHome });
+  const url = (f: string) =>
+    pathToFileURL(joinPath({ platform }, modDir, f)).href;
+  const [ws, sb, sel, dec, dash, tasks, lib] = await Promise.all(
+    [
+      "workspace.js",
+      "sidebar.js",
+      "fleetsel.js",
+      "decisions.js",
+      "dashboard.js",
+      "tasksview.js",
+      "lib.js",
+    ].map((f) => import(url(f))),
+  );
+  return { modDir, m: { ws, sb, sel, dec, dash, tasks, lib } };
+}
+
+const num = (s: string | undefined) =>
+  s === undefined ? Number.NaN : Number(s);
+const add = (o: Record<string, string[]>, fleet: unknown, name: unknown) => {
+  const f = String(fleet ?? "local") || "local";
+  const n = String(name ?? "").trim();
+  if (!n) return;
+  o[f] ??= [];
+  if (!o[f].includes(n)) o[f].push(n);
+};
+const sortProjects = (o: Record<string, string[]>) =>
+  Object.fromEntries(
+    Object.entries(o)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => [k, [...v].sort()]),
+  );
+const fleetOf = (lib: Mod, f: unknown) =>
+  lib.isLocalFleet?.(f) || f == null || f === "" ? "local" : String(f);
+
+/** The activity bar's Decisions cell: its badge and the number its tooltip names. */
+function sidebarBadge(m: FleetViewMods): { badge: number; tooltip: number } {
+  const view = Object.create(m.sb.Sidebar.prototype);
+  const bar = m.sb.Sidebar.prototype.activityBar.call(view, hostTheme(m), {
+    kind: "decisions",
+  });
+  const cell = walk(bar).find((e) => idOf(e) === "mp-act-decisions");
+  const tip = tooltipOf(cell);
+  const badge = walk(cell)
+    .map(ownText)
+    .find((s) => /^\d+$/.test(s));
+  return {
+    badge: Number(badge ?? 0),
+    tooltip: Number(/: (\d+) waiting on you/.exec(tip)?.[1] ?? 0),
+  };
+}
+const hostTheme = (m: FleetViewMods) => m.lib.theme?.() ?? {};
+
+function decisionsRecord(m: FleetViewMods, tree: unknown, rec: PageRecord) {
+  const all = walk(tree);
+  const decide = (e: unknown) => /^mp-dec-(b|pd)-/.test(idOf(e));
+  const rowEls = all.filter(
+    (e) =>
+      /^mp-dec-p-/.test(idOf(e)) ||
+      childrenOf(e).some((k) => childrenOf(k).some(decide)),
+  );
+  const drawn = rowEls.filter(
+    (r) => !walk(r).some((x) => ownText(x).startsWith("Deferred until")),
+  ).length;
+  const w = m.dec.decisionsWaiting();
+  const header = String(m.dec.decisionsHeader?.() ?? "");
+  const s = sidebarBadge(m);
+  rec.counts = {
+    waiting: Number(w.n),
+    pageRows: drawn,
+    header: /^(\d+) waiting on you$/.exec(header)
+      ? num(/^(\d+)/.exec(header)?.[1])
+      : 0,
+    sidebarBadge: s.badge,
+    sidebarTooltip: s.tooltip,
+  };
+  const projects: Record<string, string[]> = {};
+  const closed: string[] = [];
+  rec.closed = closed;
+  for (const g of w.groups ?? []) {
+    const fleet = fleetOf(m.lib, g.fleet);
+    add(projects, fleet, g.project);
+    const at = `${fleet}|${g.project}|`;
+    for (const d of g.items ?? [])
+      if (!d.answer && d.state !== "deferred") rec.rows.push(`${at}${d.key}`);
+      else closed.push(`${at}${d.key}`);
+    for (const it of g.plan ?? []) rec.rows.push(`${at}${it.x?.id}`);
+    for (const it of g.review ?? []) rec.rows.push(`${at}${it.x?.id}`);
+  }
+  rec.projects = sortProjects(projects);
+}
+
+function dashboardRecord(m: FleetViewMods, _tree: unknown, rec: PageRecord) {
+  const G = m.dash.dashboardRows();
+  rec.counts = {
+    needsYou: G.needs.filter((r: Mod) => !r.waiting).length,
+    working: G.working.length,
+    ready: G.ready.length,
+    done7Days: G.done.length,
+    decisionsTile: Number(m.dec.decisionsWaiting().n),
+  };
+  const projects: Record<string, string[]> = {};
+  for (const [k, list] of Object.entries(G) as Array<[string, Mod[]]>)
+    for (const r of list ?? []) {
+      const fleet = fleetOf(m.lib, r.p?.fleet);
+      const name = r.p?.name ?? "";
+      add(projects, fleet, name);
+      rec.rows.push(
+        `${fleet}|${name}|${k}:${r.taskId ?? r.key ?? r.name ?? ""}`,
+      );
+    }
+  rec.projects = sortProjects(projects);
+}
+
+function tasksRecord(m: FleetViewMods, _tree: unknown, rec: PageRecord) {
+  const S = m.tasks.tasksPage();
+  const repos: Mod[] = S.repos ?? [];
+  rec.counts = {
+    repos: repos.length,
+    tasks: (S.tasks ?? []).length,
+    agents: (S.agents ?? []).length,
+    reposUnread: repos.filter((r) => r.error).length,
+  };
+  if (S.error) rec.problems.push(String(S.error));
+  for (const r of repos) if (r.error) rec.problems.push(String(r.error));
+  const projects: Record<string, string[]> = {};
+  const status: Record<string, string> = {};
+  rec.status = status;
+  for (const r of repos) {
+    const fleet = fleetOf(m.lib, r.machine);
+    add(projects, fleet, r.name);
+    for (const t of r.tasks ?? [])
+      if (t && (t.level == null || t.level === "task")) {
+        const id = `${fleet}|${r.name}|${t.id}`;
+        rec.rows.push(id);
+        status[id] = String(t.status ?? "");
+      }
+  }
+  rec.projects = sortProjects(projects);
+}
+
+function machinesRecord(_m: FleetViewMods, tree: unknown, rec: PageRecord) {
+  const text = allText(tree);
+  const head = text.find((s) => /^\d+ machines? · \d+ online/.test(s)) ?? "";
+  // "online" is left out: it comes from Herdr's live machine stats, which only the running app has.
+  rec.counts = { machines: num(/^(\d+) machines?/.exec(head)?.[1]) };
+  // Each machine's cell in the heat grid carries a tooltip that starts with its name.
+  const names = new Set<string>();
+  for (const e of walk(tree)) {
+    const tip = tooltipOf(e);
+    const name = /^([^·]+?) · (CPU|Offline|Checking)/.exec(tip)?.[1];
+    if (name) names.add(name.trim());
+  }
+  rec.rows = [...names].sort().map((n) => `machine|${n}|`);
+  rec.projects = {};
+}
+
+const RECORDERS: Record<
+  PageName,
+  (m: FleetViewMods, tree: unknown, rec: PageRecord) => void
+> = {
+  decisions: decisionsRecord,
+  dashboard: dashboardRecord,
+  tasks: tasksRecord,
+  machines: machinesRecord,
+};
+
+/** Draws one page for the current fleet choice until it stops changing; returns the drawn tree. */
+async function drawPage(
+  m: FleetViewMods,
+  page: PageName,
+  ws: Mod,
+  h: ReturnType<typeof headlessCx>,
+  limitMs: number,
+) {
+  hostShared.set("mp.view", { kind: VIEW_KIND[page], at: Date.now() });
+  const end = Date.now() + limitMs;
+  let tree: unknown = null;
+  let last = "";
+  // Drawn, then every load the draw started is waited for, then drawn again: the page has arrived when a draw
+  // shows what the one before it showed and started nothing new.
+  for (let round = 0; round < 40 && Date.now() < end; round++) {
+    tree = ws.render(h.cx);
+    const idle = await h.settle(Math.max(1, end - Date.now()));
+    const sig = JSON.stringify(allText(tree));
+    const moved = h.takeDirty();
+    if (sig === last && !moved && idle) break;
+    last = sig;
+  }
+  return tree;
+}
+
+export interface RenderOptions extends HostOptions {
+  modDir?: string;
+  pages?: readonly PageName[];
+  /** The fleet choices to draw; default every choice the selector offers. */
+  choices?: string[];
+  /** Time each page may take to arrive, ms. */
+  pageLimitMs?: number;
+}
+
+/** Draws every page for every fleet choice on this machine. */
+export async function renderPages(
+  o: RenderOptions = {},
+): Promise<RenderResult> {
+  const { modDir, m } = await loadFleetView(o);
+  const h = headlessCx();
+  const ws = new m.ws.Workspace();
+  ws.contentW = () => 1400;
+  try {
+    ws.init(h.cx);
+  } catch {}
+  await h.settle(3000);
+  h.markBackground();
+  const listed = await m.sel.loadFleetChoices(true);
+  const choices = (listed as Mod[]).map((c) => ({
+    value: String(c.value),
+    label: String(c.label),
+    reachable: Boolean(c.reachable),
+    reason: String(c.reason ?? ""),
+  }));
+  const wanted =
+    o.choices ?? choices.filter((c) => c.reachable).map((c) => c.value);
+  const pages: PageRecord[] = [];
+  for (const choice of wanted) {
+    m.sel.setSelectedFleet(choice);
+    for (const page of o.pages ?? PAGES) {
+      const t0 = Date.now();
+      const rec: PageRecord = {
+        page,
+        choice,
+        counts: {},
+        rows: [],
+        projects: {},
+        problems: [],
+        text: [],
+        ms: 0,
+      };
+      try {
+        if (page === "tasks") await m.tasks.refreshTasksPage();
+        const tree = await drawPage(m, page, ws, h, o.pageLimitMs ?? 120000);
+        rec.text = allText(tree);
+        RECORDERS[page](m, tree, rec);
+        rec.rows.sort();
+        const problem = m.lib.fleetctlProblemText?.();
+        if (problem) rec.problems.push(String(problem));
+      } catch (e) {
+        rec.problems.push(
+          `the page could not be drawn: ${String((e as Error)?.message ?? e)}`,
+        );
+      }
+      rec.ms = Date.now() - t0;
+      pages.push(rec);
+    }
+  }
+  m.sel.setSelectedFleet("all");
+  return { modDir, choices, pages, refused: [...new Set(refusedCalls)].sort() };
+}
