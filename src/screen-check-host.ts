@@ -197,11 +197,110 @@ const readFile = async (path: string): Promise<string | null> => {
     return null;
   }
 };
-const exec = (
+// The fleetctl calls the check lets the pages make: reads only (the mod's own list of read calls, lib.js
+// READ_ONLY). Anything else a page starts (`hold suggest`, which asks a model and writes the suggestions file;
+// an answer; any other program) is refused and counted, so a check never changes the fleet or spends tokens.
+export const READ_CALLS: readonly string[][] = [
+  ["screen", "snapshot"],
+  ["screen", "fleet"],
+  ["screen", "assimilations"],
+  ["screen", "events"],
+  ["assimilation", "list"],
+  ["assimilation", "show"],
+  ["bug", "list"],
+  ["bug", "show"],
+  ["shipslog"],
+  ["spacedock", "ls"],
+  ["spacedock", "list"],
+  ["spacedock", "show"],
+  ["fleet", "ls"],
+  ["fleet", "home"],
+  ["sector", "ls"],
+  ["sector", "here"],
+  ["agent", "ls"],
+  ["agent", "list"],
+  ["plan", "ls"],
+  ["plan", "list"],
+  ["plan", "health"],
+  ["plan", "export"],
+  ["task", "list"],
+  ["ship", "ls"],
+  ["berth", "ls"],
+  ["hold", "list"],
+  ["fighter", "reservations"],
+  ["pr", "list"],
+  ["board"],
+  ["topology"],
+  ["secret", "list"],
+  ["usage"],
+  ["stats"],
+  ["spend"],
+  ["waste"],
+  ["limits"],
+  ["watch", "supervisor"],
+  ["bearings"],
+  ["--version"],
+];
+const isFleetctlProgram = (command: string) =>
+  /(^|[\\/])fleetctl(\.exe)?$/i.test(String(command));
+/** Is this fleetctl argument list a read? Leading `--fleet <name>` pairs are skipped. */
+export function isReadOnlyCall(args: string[]): boolean {
+  const a = args.map(String);
+  let i = 0;
+  while (a[i] === "--fleet") i += 2;
+  return READ_CALLS.some((w) => w.every((x, k) => a[i + k] === x));
+}
+function recordedFleetctl(): { command: string; args: string[] } | null {
+  try {
+    const dir = installedModDir({
+      platform: H.o.platform,
+      appHome: H.o.appHome,
+    });
+    const j = JSON.parse(
+      readFileSync(
+        joinPath(
+          { platform: (H.o.platform ?? process.platform) as Platform },
+          dir,
+          "fleetctl.json",
+        ),
+        "utf8",
+      ).replace(/^﻿/, ""),
+    );
+    if (!j || typeof j.command !== "string") return null;
+    return {
+      command: j.command,
+      args: Array.isArray(j.args) ? j.args.map(String) : [],
+    };
+  } catch {
+    return null;
+  }
+}
+/** The calls refused while drawing (program and its words), for the report. */
+export const refusedCalls: string[] = [];
+const exec = async (
   command: string,
   args?: string[],
   options?: { timeout?: number; cwd?: string; stdin?: string },
-) => (H.o.exec ?? runProgram)(command, args ?? [], options ?? {});
+): Promise<ExecResult> => {
+  const a = (args ?? []).map(String);
+  // The fleetctl `fleetctl install ui` recorded for the window (fleetctl.json: a program and leading words).
+  const rec = recordedFleetctl();
+  const lead =
+    rec && rec.command === command && rec.args.every((x, k) => a[k] === x)
+      ? rec.args.length
+      : 0;
+  const isFc =
+    isFleetctlProgram(command) || (rec !== null && rec.command === command);
+  if (!isFc || !isReadOnlyCall(a.slice(lead))) {
+    refusedCalls.push([command, ...a].join(" "));
+    return {
+      code: 1,
+      stdout: "",
+      stderr: "the screen check only reads: this call was not made",
+    };
+  }
+  return (H.o.exec ?? runProgram)(command, a, options ?? {});
+};
 
 function herdrModule(): Record<string, unknown> {
   const appHome = () =>
