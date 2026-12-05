@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start-up for every FleetCommand Linux container (containers/linux/README.md). Runs as root:
 # puts the SSH host key and the allowed public keys in place, starts herdr-core and the FleetCommand
-# keeper for the `fleet` user, then runs sshd in the foreground. The keeper (fleet-install) installs
+# keeper and the desktop for the `fleet` user, then runs sshd in the foreground. The keeper (fleet-install) installs
 # FleetCommand with the published Linux installer at first start, catches up at every start, and
 # again whenever the Mac's main moves. No sign-in or private key is ever put in the container;
 # Commanders on the PC and the Mac reach it over SSH.
@@ -36,6 +36,15 @@ su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc se
 # while it builds. Its one-line log: ~fleet/.local/state/fleetcommand/install.log.
 su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/fleetcommand \
   && exec /usr/local/bin/fleet-install --watch ${FLEET_CATCHUP_EVERY:-300} >>~/.local/state/fleetcommand/install.log 2>&1" &
+
+# The desktop (fleet-desktop): Xfce on Xvnc, VNC port 5900 on the containers' own Docker network
+# only, with the FleetCommand window kept open in it; Guacamole on the Mac serves it to the owner.
+# FLEET_DESKTOP=off leaves it out.
+if [ "${FLEET_DESKTOP:-on}" != off ] && [ -x /usr/local/bin/fleet-desktop ]; then
+  mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+  su -s /bin/sh fleet -c "mkdir -p ~/.local/state/fleetcommand \
+    && exec /usr/local/bin/fleet-desktop >>~/.local/state/fleetcommand/desktop.log 2>&1" &
+fi
 
 # Dropbear where OpenSSH's sshd cannot run (the emulated Arch container; see arch.Dockerfile):
 # keys only (-s), no root (-w), the same host key converted to Dropbear's format.
