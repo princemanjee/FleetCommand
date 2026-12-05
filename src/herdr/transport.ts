@@ -83,6 +83,34 @@ interface RpcMessage {
   error?: { code: number; message?: string; data?: unknown };
 }
 
+/** Added to a request's own time limit: the answer still has to come back (over ssh from a slow machine). */
+export const REPLY_MARGIN_MS = 30_000;
+/** herdr-core's machine.exec ends its program after this many seconds when the request names none. */
+const EXEC_DEFAULT_SECONDS = 60;
+
+/**
+ * How long to wait for the reply to one request (bug B49). machine.exec answers only when its
+ * program ends, and a request may name how long it may take (`timeout`, in seconds); such a
+ * request waits that long plus a margin. Every other request waits the session's limit, and no
+ * request waits less than that.
+ */
+export function replyWaitMs(
+  method: string,
+  params: object,
+  sessionMs: number,
+): number {
+  const t = (params as { timeout?: unknown }).timeout;
+  const seconds =
+    typeof t === "number" && Number.isFinite(t) && t > 0
+      ? t
+      : method === "machine.exec"
+        ? EXEC_DEFAULT_SECONDS
+        : undefined;
+  return seconds === undefined
+    ? sessionMs
+    : Math.max(sessionMs, seconds * 1000 + REPLY_MARGIN_MS);
+}
+
 /**
  * The JSON-RPC 2.0 line protocol both routes share: requests out through
  * `write`, replies in through `feed`, one message per line. A line that is not
@@ -149,14 +177,17 @@ function createRpc(
         return;
       }
       const id = ++nextId;
+      const waitMs = replyWaitMs(method, params, timeoutMs);
+      const on = (params as { on?: unknown }).on;
+      const where = typeof on === "string" && on !== "" ? ` on ${on}` : "";
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(
           new HcError(
-            `timed out after ${timeoutMs} ms waiting for a reply to ${method}`,
+            `timed out after ${waitMs} ms waiting for a reply to ${method}${where}`,
           ),
         );
-      }, timeoutMs);
+      }, waitMs);
       pending.set(id, { resolve, reject, timer });
       const line = `${JSON.stringify({
         jsonrpc: "2.0",
