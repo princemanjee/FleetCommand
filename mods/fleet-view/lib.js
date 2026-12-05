@@ -1038,8 +1038,19 @@ export async function loadMachines() {
   if (list === null) {
     try { list = arr(JSON.parse((await hc(["machine", "ls", "--json"])).stdout || "{}").machines); } catch { list = []; }
   }
-  const others = list.filter((m) => m?.name && m.name !== here.name).map(coreRow).sort((a, b) => a.name.localeCompare(b.name));
-  return [here, ...others];
+  const others = list.filter((m) => m?.name && m.name !== here.name).map(coreRow);
+  return [here, ...others, ...relayedMachines(f?.fleets, [here, ...others])].sort((a, b) => (a === here ? -1 : b === here ? 1 : a.name.localeCompare(b.name)));
+}
+// Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
+// fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and
+// the PC 3. Each is a row too, online when its relay reaches it.
+export function relayedMachines(listing, have = []) {
+  const names = new Set(arr(have).map((m) => m?.name));
+  const row = (name, via, ok, why) => coreRow({ name, via, state: ok ? "connected" : "unreachable", desc: `Reached through ${via}${ok ? "" : ` · ${why}`}` });
+  const out = [];
+  for (const f of arr(listing?.fleets)) if (f?.via && f.name && !names.has(f.name)) { names.add(f.name); out.push(row(f.name, f.via, f.reachable !== false, "")); }
+  for (const u of arr(listing?.unreachable)) if (u?.via && u.name && !names.has(u.name)) { names.add(u.name); out.push(row(u.name, u.via, false, u.reason ?? "not reachable")); }
+  return out;
 }
 // Herdr's own machines that Fleet-View has no entry for, shaped like machine rows.
 // `herdr: true` marks them: probed through Herdr's connection (status.js) instead of the ssh alias.
@@ -1422,6 +1433,7 @@ export function machineOnline(m, stats) {
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
+  if (m?.via) return m.state === "connected"; // a member reached through another machine (bug B47): its relay's word
   const x = (stats ?? {})[name];
   return x ? Boolean(x.ok) : (m?.local ? true : null);
 }
