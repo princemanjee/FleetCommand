@@ -288,6 +288,23 @@ describe("--fleet", () => {
     ).toEqual({ error: "cannot read --value-file /no/such/file" });
   });
 
+  test("waits for a long command's reply as long as the command may run", async () => {
+    const c = core([{ name: "bare", version: null }]);
+    const cap = capture();
+    const seen: (number | undefined)[] = [];
+    const connect = (opts?: { timeoutMs?: number }) => {
+      seen.push(opts?.timeoutMs);
+      return c.connect();
+    };
+    await runInFleet("bare", ["hq"], { ...cap.opts, connect });
+    await runInFleet("bare", ["hq"], {
+      ...cap.opts,
+      connect,
+      commandTimeout: 30,
+    });
+    expect(seen).toEqual([660_000, 90_000]);
+  });
+
   test("refuses a fleet that does not answer", async () => {
     const c = core([{ name: "bare", version: null }]);
     const cap = capture();
