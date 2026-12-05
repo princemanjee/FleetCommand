@@ -100,7 +100,13 @@ const canonRow = (r: MachineRender, row: string): string => {
   const at = row.indexOf("|");
   if (at < 0) return row;
   const head = row.slice(0, at);
-  return head === "machine" ? row : `${canonFleet(r, head)}${row.slice(at)}`;
+  if (head !== "machine") return `${canonFleet(r, head)}${row.slice(at)}`;
+  // The machine list names this machine by its Sector name ("windows") and the others by theirs.
+  const name = row.slice(
+    at + 1,
+    row.indexOf("|", at + 1) < 0 ? undefined : row.indexOf("|", at + 1),
+  );
+  return `machine|${name === r.here?.name ? canonFleet(r, "local") : canonFleet(r, name)}|`;
 };
 /** A page record with every fleet named as every machine names it. */
 export function canonRecord(r: MachineRender, p: PageRecord): PageRecord {
@@ -172,7 +178,7 @@ export function pageProblems(
   const out: Difference[] = [];
   const seen = new Set<string>();
   for (const p of pages)
-    for (const problem of p.problems) {
+    for (const problem of [...p.problems, ...shownProblems(p)]) {
       const key = `${p.page}\t${problem}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -422,7 +428,48 @@ export function compareRun(
         ),
       );
   out.push(...vanishedDifferences(before, machines));
-  return out;
+  // A machine drawn here with its data (its fleetctl cannot draw its own pages yet) is named so on each line.
+  const via = new Map(
+    machines.filter((m) => m.render?.via).map((m) => [m.machine, m.note]),
+  );
+  for (const d of out)
+    for (const [name] of via)
+      if (d.machine.split("/").includes(name))
+        d.text = `${d.text} [${name} drawn on this machine with its data, not by its own window's code]`;
+  return mergeChoices(out);
+}
+
+/** One line for a difference that every fleet choice repeats (a page that does not filter by fleet). */
+export function mergeChoices(list: Difference[]): Difference[] {
+  const groups = new Map<string, { d: Difference; choices: string[] }>();
+  const out: Array<{ d: Difference; choices: string[] } | Difference> = [];
+  for (const d of list) {
+    if (d.choice === undefined) {
+      out.push(d);
+      continue;
+    }
+    const word = `(${choiceWord(d.choice)})`;
+    const key = `${d.kind}	${d.machine}	${d.page}	${d.text.replace(word, "(#)")}`;
+    const g = groups.get(key);
+    if (g) g.choices.push(d.choice);
+    else {
+      const entry = { d, choices: [d.choice] };
+      groups.set(key, entry);
+      out.push(entry);
+    }
+  }
+  return out.map((x) => {
+    if (!("choices" in x)) return x;
+    if (x.choices.length === 1) return x.d;
+    const word = `(${choiceWord(x.d.choice as string)})`;
+    return {
+      ...x.d,
+      text: x.d.text.replace(
+        word,
+        `(${x.choices.length} fleet choices: ${few(x.choices.map(choiceWord), 4)})`,
+      ),
+    };
+  });
 }
 
 // ------------------------------------------------------------ the picture of a page
