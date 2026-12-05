@@ -531,6 +531,8 @@ Each machine keeps its own way of reaching the others. A machine reached at `127
 
 An address one machine uses may not work from another: the Mac knows the PC as `PRINCE-Desktop.local`, a name the ROG laptop cannot look up. Each machine also shares its own network addresses, and a sync tries every address a member is known by, keeping the first that works from that machine. A member that stays `not added` is one no address worked for; `fleetctl sector sync` prints `could not add <machine>: tried ...` with each address and why.
 
+When Tailscale runs on a machine, it also shares its Tailscale name and Tailscale address. Adding a member tries them after its home addresses. And when a machine stops answering at its home address (the ROG away from home), the next sync (the watcher runs one every five minutes, or `fleetctl sector sync`) moves it to its Tailscale name, or to its Tailscale address when the name cannot be looked up, as long as one of them answers. The sync says `<machine> did not answer at <old>: reached through Tailscale (<new>)`. A machine that is switched off is left as it is.
+
 `fleetctl sector add` and `fleetctl sector sync` never hang: an ssh or Herdr call that does not answer in time is stopped, and the command says which one and why (`timed_out`).
 
 ### Step 2: List reachable fleets
