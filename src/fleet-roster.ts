@@ -29,9 +29,11 @@
 // first that herdr-core accepts is the one this core keeps and records. Standard library only.
 //
 // Tailscale (task P10.SS1.SH1.T64): a machine running Tailscale also records its Tailscale name
-// (`tailscale`, written only by that machine). Adding a member tries that name after every home
-// address, and a member this core holds that has become unreachable at its home address is moved
-// to its Tailscale name when that name answers on ssh's port (and put back if herdr-core refuses).
+// and Tailscale address (`tailscale`, written only by that machine). Adding a member tries the
+// name, then the address, after every home address. A member this core holds that has become
+// unreachable at its home address is moved to the first of them that answers on ssh's port (and
+// put back if herdr-core refuses). The address is kept too because a tailnet with MagicDNS turned
+// off gives its machines names that do not resolve.
 
 import {
   closeSync,
@@ -77,8 +79,17 @@ export interface RosterMember {
   reach: Record<string, Reach>;
   /** The member's own network addresses, as it last recorded them (only it writes them; B42). */
   addresses?: { list: string[]; at_ms: number };
-  /** The member's Tailscale name (MagicDNS), as it last recorded it (only it writes it). */
-  tailscale?: { name: string; at_ms: number };
+  /** The member's Tailscale name and IPv4 address, as it last recorded them (only it writes them). */
+  tailscale?: TailscaleRecord;
+}
+
+/** A machine's own Tailscale name (MagicDNS) and Tailscale IPv4 address. */
+export interface TailscaleSelf {
+  name: string;
+  ip?: string;
+}
+export interface TailscaleRecord extends TailscaleSelf {
+  at_ms: number;
 }
 
 export interface Roster {
@@ -144,6 +155,9 @@ export function parseRoster(raw: unknown): Roster {
         ? {
             tailscale: {
               name: tsName,
+              ...(typeof ts.ip === "string" && ts.ip !== ""
+                ? { ip: ts.ip }
+                : {}),
               at_ms: typeof ts.at_ms === "number" ? ts.at_ms : 0,
             },
           }
@@ -304,8 +318,8 @@ export type RosterAction =
   | { kind: "add"; id: string; name: string; targets: string[] }
   | { kind: "rename"; id: string; from: string; to: string }
   | { kind: "rm"; id: string; name: string }
-  /** An unreachable member moved to its Tailscale name (`from` is put back if `to` is refused). */
-  | { kind: "move"; id: string; name: string; from: string; to: string };
+  /** An unreachable member moved to the first of `to` that answers (`from` is put back if refused). */
+  | { kind: "move"; id: string; name: string; from: string; to: string[] };
 
 /** The targets other machines recorded that this one can use too, best first. */
 export function usableTargets(m: RosterMember, selfId: string): string[] {
@@ -383,14 +397,12 @@ export function candidateTargets(
       const g = withHost(t, a);
       if (g !== undefined) guesses.push(g);
     }
-  // Its Tailscale name last: the fallback when no home address answers.
-  const ts = m.tailscale?.name;
-  const tailnet =
-    ts === undefined
-      ? []
-      : usable
-          .map((t) => withHost(t, ts))
-          .filter((g): g is string => g !== undefined);
+  // Its Tailscale name and address last: the fallback when no home address answers.
+  const tailnet = tailscaleHosts(m).flatMap((h) =>
+    usable
+      .map((t) => withHost(t, h))
+      .filter((g): g is string => g !== undefined),
+  );
   return [
     ...usable,
     ...guesses.slice(0, MAX_ADDRESS_GUESSES),
@@ -398,19 +410,28 @@ export function candidateTargets(
   ].filter((t, i, all) => all.indexOf(t) === i);
 }
 
+/** A member's Tailscale name, then its Tailscale address. */
+function tailscaleHosts(m: RosterMember): string[] {
+  const t = m.tailscale;
+  if (t === undefined) return [];
+  return t.ip === undefined ? [t.name] : [t.name, t.ip];
+}
+
 /**
- * Where a member this core holds should be moved: its Tailscale name, when the core says its home
- * address is unreachable and it is not already reached by that name. Undefined otherwise.
+ * Where a member this core holds may be moved, best first: its Tailscale name and address, when
+ * the core says it is unreachable where it is and it is not already reached by one of them.
  */
-export function tailscaleTarget(
+export function tailscaleTargets(
   m: RosterMember,
   local: MachineView,
-): string | undefined {
-  const ts = m.tailscale?.name;
-  if (ts === undefined || local.via === true || local.state !== "unreachable")
-    return undefined;
-  if (targetHost(local.target) === ts.toLowerCase()) return undefined;
-  return withHost(local.target, ts);
+): string[] {
+  if (local.via === true || local.state !== "unreachable") return [];
+  const hosts = tailscaleHosts(m);
+  const now = targetHost(local.target);
+  if (hosts.some((h) => h.toLowerCase() === now)) return [];
+  return hosts
+    .map((h) => withHost(local.target, h))
+    .filter((t): t is string => t !== undefined);
 }
 
 /** The port an ssh target dials: its `:port`, else 22. */
@@ -449,26 +470,37 @@ function tailscaleProgram(): string | undefined {
   return known.find((f) => existsSync(f));
 }
 
-/** The Tailscale name from `tailscale status --json` output: Self.DNSName without its dot, when Tailscale is running. */
-export function parseTailscaleName(stdout: string): string | undefined {
+/**
+ * This machine's Tailscale name and IPv4 address from `tailscale status --json` output (Self.DNSName
+ * without its dot, the first IPv4 of Self.TailscaleIPs), when Tailscale is running.
+ */
+export function parseTailscaleSelf(stdout: string): TailscaleSelf | undefined {
   try {
     const s = JSON.parse(stdout) as {
       BackendState?: string;
-      Self?: { DNSName?: string };
+      Self?: { DNSName?: string; TailscaleIPs?: unknown };
     };
     if (s.BackendState !== "Running") return undefined;
     const name = String(s.Self?.DNSName ?? "")
       .trim()
       .replace(/\.$/, "")
       .toLowerCase();
-    return name === "" ? undefined : name;
+    if (name === "") return undefined;
+    const ips: unknown[] = Array.isArray(s.Self?.TailscaleIPs)
+      ? s.Self.TailscaleIPs
+      : [];
+    const ip = ips.find(
+      (x): x is string =>
+        typeof x === "string" && /^\d+\.\d+\.\d+\.\d+$/.test(x),
+    );
+    return ip === undefined ? { name } : { name, ip };
   } catch {
     return undefined;
   }
 }
 
-/** This machine's Tailscale name, or undefined when Tailscale is not installed or not running. */
-export function localTailscaleName(): string | undefined {
+/** This machine's Tailscale name and address, or undefined when Tailscale is not installed or not running. */
+export function localTailscale(): TailscaleSelf | undefined {
   const program = tailscaleProgram();
   if (program === undefined) return undefined;
   try {
@@ -477,7 +509,7 @@ export function localTailscaleName(): string | undefined {
       timeout: 5000,
       windowsHide: true,
     });
-    return r.status === 0 ? parseTailscaleName(r.stdout) : undefined;
+    return r.status === 0 ? parseTailscaleSelf(r.stdout) : undefined;
   } catch {
     return undefined;
   }
@@ -502,16 +534,17 @@ export function canDial(
   });
 }
 
-/** The roster with this machine's Tailscale name recorded; unchanged when it is the same or unknown. */
+/** The roster with this machine's Tailscale name and address recorded; unchanged when the same or unknown. */
 export function noteTailscale(
   roster: Roster,
   self: SelfCore,
-  name: string | undefined,
+  ts: TailscaleSelf | undefined,
   now: number,
 ): Roster {
-  if (name === undefined || name === "") return roster;
+  if (ts === undefined || ts.name === "") return roster;
   const have = member(roster, self.id)?.tailscale;
-  if (have !== undefined && have.name === name) return roster;
+  if (have !== undefined && have.name === ts.name && have.ip === ts.ip)
+    return roster;
   return mergeRosters(roster, {
     schema_version: 1,
     members: [
@@ -522,7 +555,11 @@ export function noteTailscale(
         changed_ms: -1,
         changed_by: self.name,
         reach: {},
-        tailscale: { name, at_ms: Math.max(now, (have?.at_ms ?? 0) + 1) },
+        tailscale: {
+          name: ts.name,
+          ...(ts.ip === undefined ? {} : { ip: ts.ip }),
+          at_ms: Math.max(now, (have?.at_ms ?? 0) + 1),
+        },
       },
     ],
   });
@@ -616,8 +653,8 @@ export function planActions(
         names.delete(local.name);
         names.add(m.name);
       }
-      const to = tailscaleTarget(m, local);
-      if (to !== undefined)
+      const to = tailscaleTargets(m, local);
+      if (to.length > 0)
         actions.push({
           kind: "move",
           id: m.id,
@@ -806,8 +843,8 @@ export interface ApplyOptions {
   addresses?: () => string[];
   /** How long one machine.add may take before the next address is tried (default 60 s). */
   addTimeoutMs?: number;
-  /** This machine's Tailscale name (default: asked of `tailscale status`). */
-  tailscale?: () => string | undefined;
+  /** This machine's Tailscale name and address (default: asked of `tailscale status`). */
+  tailscale?: () => TailscaleSelf | undefined;
   /** Whether a host answers on a port (default: a TCP connect, 3 s). */
   dial?: (host: string, port: number) => Promise<boolean>;
 }
@@ -867,7 +904,7 @@ export async function applyRoster(
   roster = noteTailscale(
     roster,
     self,
-    (o.tailscale ?? localTailscaleName)(),
+    (o.tailscale ?? localTailscale)(),
     now(),
   );
   const done: string[] = [];
@@ -885,18 +922,24 @@ export async function applyRoster(
         if (used !== null) done.push(`added ${a.name} (${used})`);
       } else if (a.kind === "move") {
         const dial = o.dial ?? ((h, p) => canDial(h, p, 3000));
-        // Only when its Tailscale name answers: a machine that is off stays as it is.
-        if (!(await dial(targetHost(a.to), targetPort(a.to)))) continue;
+        // Only to a Tailscale name or address that answers: a machine that is off stays as it is.
+        let to: string | undefined;
+        for (const t of a.to)
+          if (await dial(targetHost(t), targetPort(t))) {
+            to = t;
+            break;
+          }
+        if (to === undefined) continue;
         const ms = o.addTimeoutMs ?? ADD_TIMEOUT_MS;
         await client.call("machine.rm", { machine: a.name });
         try {
           await withTimeLimit(
-            client.call("machine.add", { name: a.name, target: a.to }),
+            client.call("machine.add", { name: a.name, target: to }),
             ms,
-            `herdr-core adding ${a.name} at ${a.to}`,
+            `herdr-core adding ${a.name} at ${to}`,
           );
           done.push(
-            `${a.name} did not answer at ${a.from}: reached by its Tailscale name (${a.to})`,
+            `${a.name} did not answer at ${a.from}: reached through Tailscale (${to})`,
           );
         } catch (e) {
           await withTimeLimit(
@@ -904,7 +947,7 @@ export async function applyRoster(
             ms,
             `herdr-core adding ${a.name} back at ${a.from}`,
           ).catch(() => {});
-          throw new Error(`${a.to}: ${message(e)} (kept ${a.from})`);
+          throw new Error(`${to}: ${message(e)} (kept ${a.from})`);
         }
       } else if (a.kind === "rename") {
         await client.call("machine.rename", {
@@ -923,7 +966,7 @@ export async function applyRoster(
           : a.kind === "rename"
             ? `rename ${a.from} to ${a.to}`
             : a.kind === "move"
-              ? `reach ${a.name} by its Tailscale name`
+              ? `reach ${a.name} through Tailscale`
               : `remove ${a.name}`;
       failed.push(`could not ${what}: ${message(e)}`);
     }
