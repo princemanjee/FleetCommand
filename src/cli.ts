@@ -86,6 +86,7 @@ import {
   runScreenFleet,
   spacedockTerminals,
 } from "./screen-fleet.ts";
+import { runScreenCheck } from "./screen-check.ts";
 import { runScreenCommand } from "./screen-helpers.ts";
 import { runScreenSnapshot } from "./screen-snapshot.ts";
 import {
@@ -498,6 +499,9 @@ export function main(
       out,
       err,
     });
+  // The after-landing screen check (task P10.SS1.SH1.T60).
+  if (args[0] === "screen" && args[1] === "check")
+    return runScreenCheck(args.slice(2), { out, err });
   if (args[0] === "screen") return runScreenCommand(args.slice(1), out, err);
   if (args[0] === "report") return runReport(args.slice(1), out, err);
   if (
