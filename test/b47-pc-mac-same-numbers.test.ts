@@ -223,6 +223,99 @@ describe("bug B47: the PC's window and the Mac's show the same numbers", () => {
     expect(pc).toEqual({ spacedocks: 2, open: 1, blocked: 0, review: 1 });
   });
 
+  test("Machines online: a member reached through another machine is a machine on both windows", async () => {
+    const dir = join(import.meta.dir, "..", "mods", "fleet-view");
+    const lib = await import(pathToFileURL(join(dir, "lib.js")).href);
+    const machines = async (j: Record<string, unknown>) => {
+      resetSharedStore();
+      (globalThis as { __fvStoreReset?: () => void }).__fvStoreReset?.();
+      setExecHandler(
+        async (_c: string, args: string[] = []) =>
+          args.includes("screen") && args.includes("fleet")
+            ? { code: 0, stdout: JSON.stringify(j), stderr: "" }
+            : { code: 1, stdout: "", stderr: "" },
+        // biome-ignore lint/suspicious/noExplicitAny: the mock's options
+        { raw: true } as any,
+      );
+      const list = await lib.loadMachines();
+      // What the status bar measured on each machine: every machine it probes answered.
+      const stats = {
+        windows: { ok: true },
+        macos: { ok: true },
+        mac: { ok: true },
+        pc: { ok: true },
+        "fc-a": { ok: true },
+      };
+      return {
+        all: list.length,
+        online: list.filter((m: unknown) => lib.machineOnline(m, stats)).length,
+      };
+    };
+    const fleet = (name: string, extra = {}) => ({
+      name,
+      local: false,
+      version: V,
+      reachable: true,
+      compatible: true,
+      ...extra,
+    });
+    const base = { groups: [], snapshots: {}, terminals: [] };
+    // The PC's core holds the Mac (and rog, off); the container fc-a is reached through the Mac.
+    const pc = await machines({
+      ...base,
+      here: { name: "windows", host: "PC", os: "Windows" },
+      sectors: {
+        machines: [
+          { name: "mac", state: "connected" },
+          { name: "rog", state: "unreachable" },
+        ],
+      },
+      fleets: {
+        fleets: [
+          {
+            name: "local",
+            local: true,
+            version: V,
+            reachable: true,
+            compatible: true,
+          },
+          fleet("mac"),
+          fleet("fc-a", { via: "mac" }),
+        ],
+        unreachable: [{ name: "rog", reason: "sector is unreachable" }],
+      },
+    });
+    // The Mac's core holds the PC, rog and fc-a itself.
+    const mac = await machines({
+      ...base,
+      here: { name: "macos", host: "Mac", os: "macOS" },
+      sectors: {
+        machines: [
+          { name: "pc", state: "connected" },
+          { name: "rog", state: "unreachable" },
+          { name: "fc-a", state: "connected" },
+        ],
+      },
+      fleets: {
+        fleets: [
+          {
+            name: "local",
+            local: true,
+            version: V,
+            reachable: true,
+            compatible: true,
+          },
+          fleet("pc"),
+          fleet("fc-a"),
+        ],
+        unreachable: [{ name: "rog", reason: "sector is unreachable" }],
+      },
+    });
+    expect(pc).toEqual(mac);
+    // This machine, the other one, rog and fc-a; fc-a is online on both (through the Mac on the PC).
+    expect(pc.all).toBe(4);
+  });
+
   test("a member reached through another machine is read through that machine, as --fleet does", async () => {
     const execs: { on: string; argv: string[] }[] = [];
     const session: HcSession = {
