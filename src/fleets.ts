@@ -15,10 +15,10 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { HcRpcError } from "./herdr/client.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
-import { HcRpcError } from "./herdr/client.ts";
 import {
   execLineOnSector,
   execOnSector,
@@ -501,8 +501,17 @@ export async function runInFleet(
   }
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
+  // The command may run for commandTimeout seconds on the other machine, so the reply is waited for
+  // that long and a minute more, not the client's usual 10 s (a screen check there takes longer).
+  const seconds = o.commandTimeout ?? 600;
   return withClient(
-    o,
+    {
+      ...o,
+      connectOptions: {
+        ...o.connectOptions,
+        timeoutMs: o.connectOptions?.timeoutMs ?? (seconds + 60) * 1000,
+      },
+    },
     false,
     async (client) => {
       // A member reached through another machine is commanded through it (task P2.SS1.SH1.T65).
@@ -537,7 +546,7 @@ export async function runInFleet(
         on,
         input: carried.input ?? null,
         cwd: relay === undefined ? (o.cwd ?? null) : null,
-        timeout: o.commandTimeout ?? 600,
+        timeout: seconds,
       });
       await (o.writeOut ?? writeStdout)(r.stdout);
       await (o.writeErr ?? writeStderr)(r.stderr);
