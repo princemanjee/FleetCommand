@@ -332,7 +332,13 @@ export function vanishedDifferences(
   if (!before) return [];
   const out: Difference[] = [];
   const unreadFleets = new Set<string>();
-  for (const m of after) if (!m.ok) unreadFleets.add(m.machine);
+  // A machine not read this time, by its own name and by the name each drawn machine gives it.
+  for (const m of after)
+    if (!m.ok) {
+      unreadFleets.add(m.machine);
+      for (const r of after)
+        if (r.render) unreadFleets.add(canonFleet(r.render, m.fleet));
+    }
   for (const m of after) {
     if (!m.render) continue;
     const old = before.machines.find((x) => x.machine === m.machine)?.render;
@@ -689,7 +695,7 @@ async function checkMachine(
 async function machinesToCheck(
   o: Args,
   io: CheckIo,
-): Promise<Array<{ fleet: string; reason?: string }>> {
+): Promise<Array<{ fleet: string; host?: string; reason?: string }>> {
   const r = await (io.fleetctl ?? runSelf)(
     ["sector", "ls", "--json"],
     120000,
@@ -697,7 +703,12 @@ async function machinesToCheck(
   const ls =
     r && r.code === 0
       ? parse<{
-          machines?: Array<{ name: string; state?: string; why?: string }>;
+          machines?: Array<{
+            name: string;
+            host?: string;
+            state?: string;
+            why?: string;
+          }>;
         }>(r.stdout)
       : null;
   const all = [
@@ -706,6 +717,7 @@ async function machinesToCheck(
       .filter((m) => m?.name)
       .map((m) => ({
         fleet: m.name,
+        host: m.host,
         reason: m.state === "unreachable" ? m.why || "unreachable" : undefined,
       })),
   ];
@@ -742,7 +754,7 @@ export async function runScreenCheck(
     list.map((m) =>
       m.reason
         ? Promise.resolve<MachineResult>({
-            machine: canonHost(m.fleet),
+            machine: canonHost(m.host ?? m.fleet),
             fleet: m.fleet,
             ok: false,
             reason: m.reason,
