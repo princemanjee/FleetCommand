@@ -34,15 +34,28 @@ import {
   linuxStateDir,
   sectorName,
 } from "./linux-containers.ts";
-import { sshLongRun } from "./linux-smoke-containers.ts";
 import type { LinuxResult } from "./linux-smoke.ts";
+import { sshLongRun } from "./linux-smoke-containers.ts";
 
 export const GUAC_PROJECT = "fc-guacamole";
 export const GUAC_PORT = 8095;
 export const GUAC_USER = "fleet";
 export const GUAC_SECRET = "guacamole-password";
-/** The VNC port each container's desktop serves on the containers' Docker network (never published). */
-export const VNC_PORT = 5900;
+/**
+ * How each container serves its desktop on the containers' Docker network (never published on the
+ * Mac): Xfce on VNC, except Rocky 10, which has no X server to serve, so Weston on RDP. Keep in step
+ * with FLEET_DESKTOP_KIND in the Dockerfiles.
+ */
+export type Desktop = {
+  kind: "xfce" | "weston";
+  protocol: "vnc" | "rdp";
+  port: number;
+};
+export const XFCE: Desktop = { kind: "xfce", protocol: "vnc", port: 5900 };
+export const WESTON: Desktop = { kind: "weston", protocol: "rdp", port: 3389 };
+export function desktopOf(c: Container): Desktop {
+  return c.name === "rocky" ? WESTON : XFCE;
+}
 /** The PC's Sector name in the owner's fleet. */
 export const DEFAULT_PC = "prince-desktop";
 
@@ -115,17 +128,25 @@ export function connectionName(c: Container): string {
 export function userMapping(user: string, hash: string): string {
   if (!/^[0-9a-f]{64}$/.test(hash))
     throw new Error("linux:desktops: not a SHA-256 hash");
-  const conns = CONTAINERS.map((c) =>
-    [
+  const conns = CONTAINERS.map((c) => {
+    const k = desktopOf(c);
+    return [
       `    <connection name="${xml(connectionName(c))}">`,
-      "      <protocol>vnc</protocol>",
+      `      <protocol>${k.protocol}</protocol>`,
       `      <param name="hostname">${sectorName(c)}</param>`,
-      `      <param name="port">${VNC_PORT}</param>`,
+      `      <param name="port">${k.port}</param>`,
       '      <param name="color-depth">24</param>',
-      '      <param name="resize-method">display-update</param>',
+      ...(k.protocol === "rdp"
+        ? [
+            // Weston's certificate is its own, made in the container; it asks no sign-in.
+            '      <param name="security">tls</param>',
+            '      <param name="ignore-cert">true</param>',
+            '      <param name="resize-method">display-update</param>',
+          ]
+        : []),
       "    </connection>",
-    ].join("\n"),
-  );
+    ].join("\n");
+  });
   return [
     "<!-- Written by bun run linux:desktops (scripts/linux-desktops.ts); written again at each run. -->",
     "<!-- The password is only a SHA-256 hash here; the password is in fleetctl secret (guacamole-password). -->",
@@ -146,11 +167,12 @@ export function guacComposeArgs(composeFile: string): string[] {
 /** What a container is asked: open the window if it is not, then say whether Xvnc runs and what the window shows. */
 export const DESKTOP_PROBE =
   "/usr/local/bin/fleet-desktop window >/dev/null 2>&1; " +
-  'if pgrep -x Xvnc >/dev/null; then echo "xvnc=up"; else echo "xvnc=down"; fi; ' +
+  'if pgrep -x Xvnc >/dev/null || pgrep -x weston >/dev/null; then echo "desktop=up"; else echo "desktop=down"; fi; ' +
   "DISPLAY=:0 ~/.local/bin/herdr-app status 2>&1";
 
 export type WindowState = {
-  xvnc: boolean;
+  /** The desktop's display server (Xvnc or Weston) runs. */
+  desktop: boolean;
   layout?: string;
   errors: string[];
   overlays: string[];
@@ -158,18 +180,18 @@ export type WindowState = {
   unread?: string;
 };
 
-/** Read DESKTOP_PROBE's output: the xvnc line, then `herdr-app status`'s JSON. */
+/** Read DESKTOP_PROBE's output: the desktop line, then `herdr-app status`'s JSON. */
 export function parseWindow(out: string): WindowState {
-  const xvnc = /^xvnc=up$/m.test(out);
+  const desktop = /^desktop=up$/m.test(out);
   const at = out.indexOf("{");
   if (at < 0)
     return {
-      xvnc,
+      desktop,
       errors: [],
       overlays: [],
       unread:
         out
-          .replace(/^xvnc=\w+$/m, "")
+          .replace(/^desktop=\w+$/m, "")
           .trim()
           .split(/\r?\n/)
           .pop() || "the window did not answer",
@@ -181,7 +203,7 @@ export function parseWindow(out: string): WindowState {
       overlays?: string[];
     };
     return {
-      xvnc,
+      desktop,
       layout: s.layout,
       errors: (s.errors ?? []).map((e) =>
         typeof e === "string" ? e : JSON.stringify(e),
@@ -190,7 +212,7 @@ export function parseWindow(out: string): WindowState {
     };
   } catch {
     return {
-      xvnc,
+      desktop,
       errors: [],
       overlays: [],
       unread: "the window's status is not JSON",
@@ -201,7 +223,8 @@ export function parseWindow(out: string): WindowState {
 /** What is wrong with a container's desktop and window, or an empty list. */
 export function windowProblems(w: WindowState): string[] {
   const out: string[] = [];
-  if (!w.xvnc) out.push("the desktop's X server (Xvnc) is not running");
+  if (!w.desktop)
+    out.push("the desktop's display server (Xvnc or Weston) is not running");
   if (w.unread !== undefined) {
     out.push(`the FleetCommand window is not open (${w.unread})`);
     return out;
@@ -411,7 +434,7 @@ export async function checkDesktops(
     d.out(
       `check: Guacamole sign-in as ${GUAC_USER} and its connections at ${base()}/api`,
     );
-    d.out("check: docker exec fc-guacamole: each desktop's VNC port");
+    d.out("check: docker exec fc-guacamole: each desktop's VNC or RDP port");
     if (o.numbers)
       d.out(`check: fleetctl ${screenCheckArgs(o.pc, chosen).join(" ")}`);
     return rows;
@@ -447,16 +470,17 @@ export async function checkDesktops(
   if (!g.problem)
     for (const row of rows) {
       // Guacamole reaches each desktop by its container name on the containers' network.
+      const k = desktopOf(row.c);
       const reach = d.run("docker", [
         "exec",
         "fc-guacamole",
         "bash",
         "-c",
-        `exec 3<>/dev/tcp/${sectorName(row.c)}/${VNC_PORT}`,
+        `exec 3<>/dev/tcp/${sectorName(row.c)}/${k.port}`,
       ]);
       if (reach.code !== 0)
         row.problems.push(
-          `Guacamole cannot reach its desktop at ${sectorName(row.c)}:${VNC_PORT}`,
+          `Guacamole cannot reach its desktop at ${sectorName(row.c)}:${k.port} (${k.protocol.toUpperCase()})`,
         );
     }
 
@@ -506,7 +530,8 @@ export function desktopLines(rows: DesktopRow[]): string[] {
       );
     else {
       lines.push(`${name} FAIL  ${r.problems[0]}`);
-      for (const p of r.problems.slice(1)) lines.push(`${"".padEnd(15)}       ${p}`);
+      for (const p of r.problems.slice(1))
+        lines.push(`${"".padEnd(15)}       ${p}`);
     }
   }
   return lines;
@@ -605,6 +630,9 @@ if (import.meta.main) {
     process.exit(2);
   }
   process.exit(
-    await runLinuxDesktops(o, realDesktopDeps(resolve(dirname(import.meta.dir)))),
+    await runLinuxDesktops(
+      o,
+      realDesktopDeps(resolve(dirname(import.meta.dir))),
+    ),
   );
 }
