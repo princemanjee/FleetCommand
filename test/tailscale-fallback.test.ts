@@ -1,9 +1,10 @@
-// Task P10.SS1.SH1.T64: the fleet reaches a machine that has Tailscale by its Tailscale name when
-// its home address does not answer. Each machine records its own Tailscale name in the member
-// list; adding a member tries that name after every home address; and a member this core holds
-// that is unreachable at its home address is moved to its Tailscale name when that name answers
-// (and put back where it was if herdr-core will not take it). No real machine, core, ssh or
-// Tailscale is touched.
+// Task P10.SS1.SH1.T64: the fleet reaches a machine that has Tailscale through Tailscale when its
+// home address does not answer. Each machine records its own Tailscale name and address in the
+// member list; adding a member tries them after every home address; and a member this core holds
+// that is unreachable at its home address is moved to the first of them that answers (and put back
+// where it was if herdr-core will not take it). The address is tried after the name because a
+// tailnet with MagicDNS off (the owner's, 5 Dec 2026) gives names that do not resolve. No real
+// machine, core, ssh or Tailscale is touched.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ import {
   mergeRosters,
   noteTailscale,
   parseRoster,
-  parseTailscaleName,
+  parseTailscaleSelf,
   type RosterMember,
   targetPort,
 } from "../src/fleet-roster.ts";
@@ -27,6 +28,7 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const pc = { id: "PC", name: "prince-desktop" };
 const TS = "laptop-tp0nnl4l.tail3f217.ts.net";
+const IP = "100.106.214.69";
 
 function rogMember(): RosterMember {
   return {
@@ -36,38 +38,43 @@ function rogMember(): RosterMember {
     changed_ms: 0,
     changed_by: "prince-desktop",
     reach: { PC: { target: "prince@10.0.0.177", at_ms: 5 } },
-    tailscale: { name: TS, at_ms: 9 },
+    tailscale: { name: TS, ip: IP, at_ms: 9 },
   };
 }
 
-describe("Tailscale: each machine records its own Tailscale name", () => {
-  test("the name comes from tailscale status --json, only while Tailscale is running", () => {
+describe("Tailscale: each machine records its own Tailscale name and address", () => {
+  test("they come from tailscale status --json, only while Tailscale is running", () => {
     const status = (state: string) =>
       JSON.stringify({
         BackendState: state,
-        Self: { DNSName: "Prince-Desktop.tail3f217.ts.net." },
+        Self: {
+          DNSName: "Prince-Desktop.tail3f217.ts.net.",
+          TailscaleIPs: ["fd7a:115c:a1e0::163a:5015", "100.122.80.20"],
+        },
       });
-    expect(parseTailscaleName(status("Running"))).toBe(
-      "prince-desktop.tail3f217.ts.net",
-    );
-    expect(parseTailscaleName(status("Stopped"))).toBeUndefined();
-    expect(parseTailscaleName("not json")).toBeUndefined();
+    expect(parseTailscaleSelf(status("Running"))).toEqual({
+      name: "prince-desktop.tail3f217.ts.net",
+      ip: "100.122.80.20",
+    });
+    expect(parseTailscaleSelf(status("Stopped"))).toBeUndefined();
+    expect(parseTailscaleSelf("not json")).toBeUndefined();
   });
 
-  test("recorded once, the newer name wins either way round, and it survives a round trip", () => {
-    const a = noteTailscale(emptyRoster(), pc, "pc.ts.net", 100);
-    expect(a.members[0]?.tailscale).toEqual({ name: "pc.ts.net", at_ms: 100 });
-    expect(noteTailscale(a, pc, "pc.ts.net", 200)).toEqual(a);
+  test("recorded once, the newer record wins either way round, and it survives a round trip", () => {
+    const one = { name: "pc.ts.net", ip: "100.1.1.1" };
+    const a = noteTailscale(emptyRoster(), pc, one, 100);
+    expect(a.members[0]?.tailscale).toEqual({ ...one, at_ms: 100 });
+    expect(noteTailscale(a, pc, { ...one }, 200)).toEqual(a);
     expect(noteTailscale(a, pc, undefined, 200)).toEqual(a);
-    const b = noteTailscale(a, pc, "pc2.ts.net", 300);
-    expect(mergeRosters(a, b).members[0]?.tailscale?.name).toBe("pc2.ts.net");
-    expect(mergeRosters(b, a).members[0]?.tailscale?.name).toBe("pc2.ts.net");
+    const b = noteTailscale(a, pc, { name: "pc.ts.net", ip: "100.2.2.2" }, 300);
+    expect(mergeRosters(a, b).members[0]?.tailscale?.ip).toBe("100.2.2.2");
+    expect(mergeRosters(b, a).members[0]?.tailscale?.ip).toBe("100.2.2.2");
     expect(parseRoster(JSON.parse(JSON.stringify(b)))).toEqual(b);
   });
 });
 
-describe("Tailscale: adding a member tries its Tailscale name last", () => {
-  test("after the home address, with the same user and port", () => {
+describe("Tailscale: adding a member tries it through Tailscale last", () => {
+  test("the name, then the address, after the home address, with the same user and port", () => {
     const m: RosterMember = {
       ...rogMember(),
       reach: { MAC: { target: "prince@10.0.0.177:2222", at_ms: 5 } },
@@ -75,6 +82,7 @@ describe("Tailscale: adding a member tries its Tailscale name last", () => {
     expect(candidateTargets(m, pc.id)).toEqual([
       "prince@10.0.0.177:2222",
       `prince@${TS}:2222`,
+      `prince@${IP}:2222`,
     ]);
     expect(targetPort(`prince@${TS}:2222`)).toBe(2222);
     expect(targetPort(`prince@${TS}`)).toBe(22);
@@ -82,7 +90,7 @@ describe("Tailscale: adding a member tries its Tailscale name last", () => {
 });
 
 /** A fake core that holds the ROG at its home address, unreachable; machine.add answers per target. */
-function coreWithRogAway(answers: Record<string, "ok" | "refuse">) {
+function coreWithRogAway(answers: Record<string, "ok">) {
   const machines: MachineView[] = [
     {
       id: "ROG",
@@ -134,12 +142,15 @@ function coreWithRogAway(answers: Record<string, "ok" | "refuse">) {
   return { client, calls, machines };
 }
 
-describe("Tailscale: an unreachable member is moved to its Tailscale name", () => {
+describe("Tailscale: an unreachable member is moved to its Tailscale name or address", () => {
   const incoming = { schema_version: 1 as const, members: [rogMember()] };
   const base = {
     incoming,
     addresses: () => [],
-    tailscale: () => "prince-desktop.tail3f217.ts.net",
+    tailscale: () => ({
+      name: "prince-desktop.tail3f217.ts.net",
+      ip: "100.122.80.20",
+    }),
   };
 
   test("its Tailscale name answers: moved there, and that is what this machine records", async () => {
@@ -156,19 +167,34 @@ describe("Tailscale: an unreachable member is moved to its Tailscale name", () =
     expect(dialled).toEqual([`${TS}:22`]);
     expect(f.calls).toEqual(["rm rog", `add prince@${TS}`]);
     expect(r.done).toEqual([
-      `rog did not answer at prince@10.0.0.177: reached by its Tailscale name (prince@${TS})`,
+      `rog did not answer at prince@10.0.0.177: reached through Tailscale (prince@${TS})`,
     ]);
     expect(r.failed).toEqual([]);
     expect(f.machines[0]?.state).toBe("connected");
     const rog = r.roster.members.find((m) => m.id === "ROG");
     expect(rog?.reach.PC?.target).toBe(`prince@${TS}`);
-    // This machine's own Tailscale name is in the list for the others.
-    expect(r.roster.members.find((m) => m.id === "PC")?.tailscale?.name).toBe(
-      "prince-desktop.tail3f217.ts.net",
-    );
+    // This machine's own Tailscale name and address are in the list for the others.
+    expect(r.roster.members.find((m) => m.id === "PC")?.tailscale).toEqual({
+      name: "prince-desktop.tail3f217.ts.net",
+      ip: "100.122.80.20",
+      at_ms: expect.any(Number),
+    });
   });
 
-  test("its Tailscale name does not answer either: left as it is, nothing removed", async () => {
+  test("its name does not resolve (MagicDNS off) but its Tailscale address answers: moved to the address", async () => {
+    const f = coreWithRogAway({ [`prince@${IP}`]: "ok" });
+    const r = await applyRoster(f.client, pc, {
+      ...base,
+      fleetHome: join(tmp, "by-address"),
+      dial: async (h) => h === IP,
+    });
+    expect(f.calls).toEqual(["rm rog", `add prince@${IP}`]);
+    expect(r.done).toEqual([
+      `rog did not answer at prince@10.0.0.177: reached through Tailscale (prince@${IP})`,
+    ]);
+  });
+
+  test("nothing answers through Tailscale either: left as it is, nothing removed", async () => {
     const f = coreWithRogAway({});
     const r = await applyRoster(f.client, pc, {
       ...base,
@@ -180,7 +206,7 @@ describe("Tailscale: an unreachable member is moved to its Tailscale name", () =
     expect(r.failed).toEqual([]);
   });
 
-  test("herdr-core refuses the Tailscale name: put back at its home address, and said", async () => {
+  test("herdr-core refuses it: put back at its home address, and said", async () => {
     const f = coreWithRogAway({});
     const r = await applyRoster(f.client, pc, {
       ...base,
@@ -194,7 +220,7 @@ describe("Tailscale: an unreachable member is moved to its Tailscale name", () =
     ]);
     expect(f.machines.map((m) => m.target)).toEqual(["prince@10.0.0.177"]);
     expect(r.failed).toHaveLength(1);
-    expect(r.failed[0]).toContain("could not reach rog by its Tailscale name");
+    expect(r.failed[0]).toContain("could not reach rog through Tailscale");
     expect(r.failed[0]).toContain("(kept prince@10.0.0.177)");
   });
 
