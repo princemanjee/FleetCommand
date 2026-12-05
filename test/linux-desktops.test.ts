@@ -461,6 +461,13 @@ describe("bun run linux:desktops", () => {
 
   test("reads the window's state and the screen check's lines about one container", () => {
     expect(windowProblems(parseWindow(GOOD_WINDOW))).toEqual([]);
+    expect(
+      windowProblems(
+        parseWindow(
+          'desktop=up\n{"layout":"fleet-view","overlays":["frame-welcome"],"errors":[]}',
+        ),
+      ),
+    ).toEqual(["the Herdr app's first-run welcome covers the window"]);
     expect(parseWindow("desktop=up\nnot json {").unread).toBe(
       "the window's status is not JSON",
     );

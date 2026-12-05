@@ -141,7 +141,6 @@ export function userMapping(user: string, hash: string): string {
             // Weston's certificate is its own, made in the container; it asks no sign-in.
             '      <param name="security">tls</param>',
             '      <param name="ignore-cert">true</param>',
-            '      <param name="resize-method">display-update</param>',
           ]
         : []),
       "    </connection>",
@@ -233,6 +232,8 @@ export function windowProblems(w: WindowState): string[] {
     out.push(
       `the window shows layout ${w.layout ?? "none"}, not FleetView (fleet-view)`,
     );
+  if (w.overlays.includes("frame-welcome"))
+    out.push("the Herdr app's first-run welcome covers the window");
   for (const e of w.errors) out.push(`the window reports: ${e}`);
   return out;
 }
