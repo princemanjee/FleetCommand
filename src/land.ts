@@ -143,7 +143,16 @@ export interface LandDeps {
   log?: (line: string) => void;
   /** This machine's Sector name; default from the fleet settings (`localSectorName`). */
   sector?: string;
+  /**
+   * Bug B48: the last step of every landing puts the insignia back on the Herdr app of every
+   * machine whose app a Herdr update changed. False skips it; default on, except where
+   * FLEETCTL_NO_ICON=1 (the test preload sets it, so a test never reaches a real app).
+   */
+  icon?: boolean;
 }
+
+/** The command the landing's `icon` step runs here and on every other machine (bug B48). */
+export const LAND_ICON_COMMAND = "fleetctl icon apply --if-changed";
 
 export interface LandOptions extends PlanOptions, LandDeps {}
 
@@ -795,6 +804,47 @@ async function landOne(
       return { kind: "stuck", step: `${step} (${command})`, reason: failed };
     }
     await done(step, `${command}: ${lines.join(", ")}`);
+  }
+
+  // Bug B48: a Herdr update puts Herdr's own icon back and nothing restored the insignia. Each
+  // landing checks every machine and swaps where the app changed (an open Herdr gets a helper that
+  // swaps once it is closed). Its trouble is a warning; it never stops a landing.
+  const icon = o.icon ?? process.env.FLEETCTL_NO_ICON !== "1";
+  if (icon && !has("icon")) {
+    const here = await run(LAND_ICON_COMMAND, [], {
+      cwd: root,
+      shell: true,
+      timeoutMs: AFTER_TIMEOUT_MS,
+    });
+    const lines = [`here: exit ${here.code}`];
+    if (here.code !== 0)
+      warnings.push(
+        `${LAND_ICON_COMMAND} failed here (exit ${here.code}): ${tail(here.output)}`,
+      );
+    let remote: SectorRun[] = [];
+    try {
+      remote = await (o.onSectors ?? ((r, c) => defaultOnSectors(r, c, run)))(
+        root,
+        LAND_ICON_COMMAND,
+      );
+    } catch (e) {
+      warnings.push(`${LAND_ICON_COMMAND}: other machines: ${problem(e)}`);
+    }
+    for (const r of remote) {
+      if (r.skipped === true) {
+        lines.push(`${r.sector}: not run (${tail(r.output)})`);
+        warnings.push(
+          `${LAND_ICON_COMMAND}: not run on ${r.sector}: ${tail(r.output)}`,
+        );
+        continue;
+      }
+      lines.push(`${r.sector}: exit ${r.code}`);
+      if (r.code !== 0)
+        warnings.push(
+          `${LAND_ICON_COMMAND} failed on ${r.sector} (exit ${r.code}): ${tail(r.output)}`,
+        );
+    }
+    await done("icon", `${LAND_ICON_COMMAND}: ${lines.join(", ")}`);
   }
   return { kind: "landed" };
 }

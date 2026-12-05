@@ -16,6 +16,7 @@ import {
   secretValuesFile,
 } from "./linux-secrets.ts";
 import { secretsKeychain } from "./mac-secrets.ts";
+import { herdrIconLine } from "./insignia-cli.ts";
 import { findHerdrApp } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
@@ -74,6 +75,11 @@ export interface EssentialsProbe {
   hcProgram: () => string | undefined;
   /** The `herdr-app` program, or undefined when it is not installed. */
   herdrApp: () => string | undefined;
+  /**
+   * Whether the Herdr app shows the FleetCommand insignia or Herdr's own icon (bug B48). Only
+   * looks; never changes the app. Information: it never fails the run. Absent where not checked.
+   */
+  herdrIcon?: (app: string) => { ok: boolean; line: string } | undefined;
   /** A program on PATH, or undefined. Only looks; never runs it. */
   which: (program: string) => string | undefined;
   /** The `--version` output of fleetctl or git; undefined when it cannot be run. Never an agent program. */
@@ -150,6 +156,16 @@ export function machineProbe(
       return which("hc") ?? (isFile(fallback) ? fallback : undefined);
     },
     herdrApp: () => findHerdrApp({ platform, home, env }),
+    herdrIcon: (app) =>
+      herdrIconLine({
+        out: () => {},
+        err: () => {},
+        platform,
+        home,
+        env,
+        herdrApp: app,
+        execPath: process.execPath,
+      }),
     which,
     version: (program) => {
       const r = spawnSync(program, ["--version"], {
@@ -231,9 +247,12 @@ export async function checkEssentials(
   }
 
   const app = probe.herdrApp();
-  if (app !== undefined)
+  if (app !== undefined) {
     lines.push({ name: "herdr-app", ok: true, line: `herdr-app: ok, ${app}` });
-  else {
+    const icon = probe.herdrIcon?.(app);
+    if (icon !== undefined)
+      lines.push({ name: "herdr-app icon", ok: icon.ok, line: icon.line });
+  } else {
     const line =
       "herdr-app: not found; install Herdr from https://herdr.dev (or set HERDR_APP_PATH)";
     lines.push({ name: "herdr-app", ok: false, line });

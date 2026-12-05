@@ -49,6 +49,31 @@ export function readInsigniaPngs(dir: string): PngImage[] {
   return out.sort((a, b) => a.size - b.size);
 }
 
+/** The folder of the insignia state that keeps its own copy of the pictures (bug B48). */
+export const RECORDED_PICTURES_DIR = "pictures";
+
+/**
+ * Keep a copy of the insignia pictures in `toDir` (bug B48): an installed compiled fleetctl has no
+ * UI package beside it, nor has the waiter's private copy, so `fleetctl icon apply` run from either
+ * found no pictures and the swap after a Herdr update never happened. Copies only what differs;
+ * returns how many pictures are recorded.
+ */
+export function recordInsigniaPictures(fromDir: string, toDir: string): number {
+  const pngs = readInsigniaPngs(fromDir);
+  if (pngs.length === 0) return 0;
+  mkdirSync(toDir, { recursive: true });
+  for (const img of pngs) {
+    const file = join(toDir, `insignia-${img.size}.png`);
+    try {
+      if (readFileSync(file).equals(img.bytes)) continue;
+    } catch {
+      // Not recorded yet.
+    }
+    writeFileSync(file, img.bytes);
+  }
+  return pngs.length;
+}
+
 /** A Windows icon file holding each picture as a PNG (sizes up to 256). */
 export function buildIco(images: PngImage[]): Buffer {
   const list = images.filter((i) => i.size <= 256);
@@ -502,16 +527,56 @@ function spawnDefaultWaiter(
       // No copy possible: run in place rather than not wait at all.
     }
   }
-  const child = spawn(
-    command,
-    [...self.args, "icon", "apply", "--wait", "--only", target],
-    { detached: true, stdio: "ignore", windowsHide: true },
-  );
-  child.unref();
-  if (child.pid !== undefined) {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(lock, JSON.stringify({ pid: child.pid, target }), "utf8");
+  const args = [...self.args, "icon", "apply", "--wait", "--only", target];
+  // Bug B48: on Windows a landing reaches the machine over SSH, and everything that session
+  // starts is ended with it, so a helper started the ordinary way died before Herdr was closed.
+  // Started through WMI it belongs to no session's job and waits as long as Herdr stays open.
+  let pid: number | undefined =
+    process.platform === "win32"
+      ? spawnOutsideSession(command, args)
+      : undefined;
+  if (pid === undefined) {
+    const child = spawn(command, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.unref();
+    pid = child.pid;
   }
+  if (pid !== undefined) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(lock, JSON.stringify({ pid, target }), "utf8");
+  }
+}
+
+const WMI_START_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:FLEET_CMDLINE; ProcessStartupInformation = $si }
+if ($r.ReturnValue -ne 0) { exit 1 }
+'pid|' + $r.ProcessId
+`;
+
+/** A Windows command line: each argument quoted (paths here hold no quote marks). */
+export function windowsCommandLine(command: string, args: string[]): string {
+  return [command, ...args]
+    .map((a) =>
+      /[\s"]/.test(a) || a === "" ? `"${a.replace(/"/g, '\\"')}"` : a,
+    )
+    .join(" ");
+}
+
+/** Start a hidden program through WMI, outside this session; its pid, or undefined when that failed. */
+function spawnOutsideSession(
+  command: string,
+  args: string[],
+): number | undefined {
+  const r = runPowerShell(WMI_START_SCRIPT, {
+    FLEET_CMDLINE: windowsCommandLine(command, args),
+  });
+  const m = /pid\|(\d+)/.exec(r.stdout);
+  return r.status === 0 && m !== null ? Number(m[1]) : undefined;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -583,7 +648,13 @@ export function ensureExeIcon(
     ctx.err(`icon: no insignia pictures found in ${ctx.assetsDir}`);
     return "failed";
   }
-  if (exeHasInsignia(ctx, exe, ico)) return "current";
+  if (exeHasInsignia(ctx, exe, ico)) {
+    // Remembered, so the next `--if-changed` run knows this file without asking PowerShell.
+    const now = sha256(exe);
+    if (readState(ctx)[keyOf(exe, ctx.platform)]?.swapped !== now)
+      updateEntry(ctx, exe, { swapped: now });
+    return "current";
+  }
   if (ctx.isRunning(exe)) {
     if (!opts.noWaiter) ctx.spawnWaiter(exe);
     return "waiting";
@@ -1283,14 +1354,19 @@ export function applyInsignia(
   return result;
 }
 
-/** Wait (polling, never closing anything) until the program is closed, then apply the swap. */
+/**
+ * Wait (polling, never closing anything) until the program is closed, then apply the swap. Bug
+ * B48: the helper survives Herdr staying open: it has no time limit by default, and a swap that
+ * still finds the program in use (Herdr reopened at once, the file locked) waits again instead of
+ * ending with the swap undone.
+ */
 export function applyWhenClosed(
   ctx: InsigniaContext,
   input: ApplyInput,
   opts: { pollMs?: number; maxMs?: number; sleep?: (ms: number) => void } = {},
 ): ApplyResult {
   const poll = opts.pollMs ?? 2000;
-  const max = opts.maxMs ?? 24 * 60 * 60 * 1000;
+  const max = opts.maxMs ?? Number.POSITIVE_INFINITY;
   const sleep =
     opts.sleep ??
     ((ms: number) => {
@@ -1301,19 +1377,84 @@ export function applyWhenClosed(
     (ctx.platform === "darwin" && input.herdrApp
       ? bundleOf(input.herdrApp)
       : input.herdrApp);
+  const inner: InsigniaContext = { ...ctx, spawnWaiter: () => {} };
   let waited = 0;
-  while (target !== undefined && ctx.isRunning(target) && waited < max) {
+  let r: ApplyResult;
+  for (;;) {
+    while (target !== undefined && ctx.isRunning(target) && waited < max) {
+      sleep(poll);
+      waited += poll;
+    }
+    r = applyInsignia(inner, input);
+    if (!r.waiting || waited >= max) break;
     sleep(poll);
     waited += poll;
   }
-  const inner: InsigniaContext = { ...ctx, spawnWaiter: () => {} };
-  const r = applyInsignia(inner, input);
   try {
     rmSync(join(ctx.dir, "waiter.json"), { force: true });
   } catch {
     // Nothing to clear.
   }
   return r;
+}
+
+/** What the Herdr app shows: the insignia, Herdr's own icon, or `unknown` (no pictures to compare). */
+export type HerdrIconState = "insignia" | "herdr" | "unknown";
+
+/**
+ * Whether the Herdr app carries the insignia, told without PowerShell or any change (bug B48):
+ * on Windows the program file is the one the last swap left (its digest is remembered), on macOS
+ * the bundle's icon file holds the insignia. A Herdr update replaces the file, so it reads `herdr`.
+ */
+export function herdrIconState(
+  ctx: InsigniaContext,
+  herdrApp: string,
+): HerdrIconState {
+  if (ctx.platform === "win32") {
+    const now = sha256(herdrApp);
+    if (now === undefined) return "unknown";
+    const e = readState(ctx)[keyOf(herdrApp, ctx.platform)];
+    return e?.swapped === now ? "insignia" : "herdr";
+  }
+  if (ctx.platform === "darwin") {
+    const bundle = bundleOf(herdrApp);
+    if (bundle === undefined) return "unknown";
+    const pngs = readInsigniaPngs(ctx.assetsDir);
+    if (pngs.length === 0) return "unknown";
+    const plist = join(bundle, "Contents", "Info.plist");
+    const named = ctx.run("/usr/libexec/PlistBuddy", [
+      "-c",
+      "Print :CFBundleIconFile",
+      plist,
+    ]);
+    let name = named.status === 0 ? named.stdout.trim() : "";
+    if (name === "") name = "AppIcon";
+    if (!name.endsWith(".icns")) name = `${name}.icns`;
+    try {
+      return readFileSync(join(bundle, "Contents", "Resources", name)).equals(
+        buildIcns(pngs),
+      )
+        ? "insignia"
+        : "herdr";
+    } catch {
+      return "herdr";
+    }
+  }
+  return "unknown";
+}
+
+/** True while a waiting helper (the swap once Herdr is closed) is alive. */
+export function waiterAlive(ctx: InsigniaContext): boolean {
+  try {
+    const v = JSON.parse(
+      readFileSync(join(ctx.dir, "waiter.json"), "utf8"),
+    ) as {
+      pid?: number;
+    };
+    return typeof v.pid === "number" && pidAlive(v.pid);
+  } catch {
+    return false;
+  }
 }
 
 /** Put the original program file (and icon) back, everything the state remembers. */
