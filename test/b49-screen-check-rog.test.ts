@@ -11,6 +11,7 @@ import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openSocketSession, replyWaitMs } from "../src/herdr/transport.ts";
+import { type MachineRender, runScreenCheck } from "../src/screen-check.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-b49-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -109,5 +110,56 @@ describe("B49: a request that runs a program waits as long as the program may ru
     } finally {
       await core.close();
     }
+  });
+});
+
+describe("B49: screen check names the machine that was too slow", () => {
+  test("a timed-out machine is reported as too slow, by name, and not redrawn here", async () => {
+    const home = join(base, "home");
+    const lines: string[] = [];
+    const asked: string[][] = [];
+    const pc: MachineRender = {
+      modDir: "x",
+      choices: [],
+      pages: [],
+      refused: [],
+      here: { name: "windows", host: "PRINCE-Desktop" },
+      sectors: { rog: "laptop-1" },
+      version: "t",
+    };
+    const code = await runScreenCheck([], {
+      out: (l) => lines.push(l),
+      err: (l) => lines.push(l),
+      fleetHome: home,
+      fleetctl: async (a) => {
+        asked.push(a);
+        if (a[0] === "sector")
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              machines: [{ name: "rog", host: "laptop-1", state: "connected" }],
+            }),
+            stderr: "",
+          };
+        if (a[0] === "--fleet")
+          return {
+            code: 1,
+            stdout: "",
+            stderr:
+              "fleetctl --fleet rog: hc_error: timed out after 630000 ms waiting for a reply to machine.exec on rog",
+          };
+        return { code: 0, stdout: JSON.stringify(pc), stderr: "" };
+      },
+    });
+    expect(code).toBe(1);
+    expect(
+      lines.some((l) =>
+        /rog could not be checked: too slow: its pages were not drawn within the time limit \(.*machine\.exec on rog\)/.test(
+          l,
+        ),
+      ),
+    ).toBe(true);
+    // A slow machine is not drawn again here with its data (that would only be slower).
+    expect(asked.some((a) => a.includes("--via"))).toBe(false);
   });
 });
