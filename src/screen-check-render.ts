@@ -11,6 +11,7 @@ import {
   hostShared,
   type HostOptions,
   idOf,
+  refusedCalls,
   installHost,
   installedModDir,
   ownText,
@@ -59,6 +60,8 @@ export interface RenderResult {
     reason: string;
   }>;
   pages: PageRecord[];
+  /** Calls the pages tried that change things or are not fleetctl reads: refused, never made. */
+  refused: string[];
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
@@ -402,5 +405,5 @@ export async function renderPages(
     }
   }
   m.sel.setSelectedFleet("all");
-  return { modDir, choices, pages };
+  return { modDir, choices, pages, refused: [...new Set(refusedCalls)].sort() };
 }
