@@ -32,6 +32,7 @@ import {
   LAND_RUN_LOG,
   LAND_STEP_EVENT,
   type LandOptions,
+  LAND_ICON_COMMAND,
   landDir,
   landingWakes,
   landPass,
@@ -966,5 +967,41 @@ describe("one machine lands for a spacedock (bug B36)", () => {
       result: "present",
       machine: "windows",
     });
+  });
+});
+
+describe("bug B48: every landing puts the insignia back on each machine's Herdr app", () => {
+  test("the icon step runs here and on the other machines; its trouble is a warning, never stuck", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    const ran: string[] = [];
+    const s = stubs({
+      icon: true,
+      run: async (cmd, args) => {
+        ran.push([cmd, ...args].join(" "));
+        return { code: 0, output: "icon: herdr-app unchanged" };
+      },
+      onSectors: async (_root, command) => {
+        ran.push(`sectors ${command}`);
+        return [
+          { sector: "macos", code: 0, output: "" },
+          { sector: "rog", code: 1, output: "could not swap" },
+          { sector: "ghost", code: 0, output: "unreachable", skipped: true },
+        ];
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(ran).toEqual([LAND_ICON_COMMAND, `sectors ${LAND_ICON_COMMAND}`]);
+    const step = events(dir, LAND_STEP_EVENT).find(
+      (e) => e.data?.step === "icon",
+    );
+    expect(step?.data?.ok).toBe(true);
+    expect(String(step?.data?.detail)).toContain("macos: exit 0");
+    expect(String(step?.data?.detail)).toContain("rog: exit 1");
+    const [entry] = readLandQueue(dir);
+    expect(entry?.steps).toContain("icon");
+    expect(entry?.warnings.join("\n")).toContain("failed on rog");
+    expect(entry?.warnings.join("\n")).toContain("not run on ghost");
   });
 });
