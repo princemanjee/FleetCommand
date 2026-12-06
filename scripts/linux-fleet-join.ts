@@ -114,9 +114,7 @@ type Member = {
 export function fleetTargets(stdout: string): Target[] {
   let members: Member[] = [];
   try {
-    members =
-      (JSON.parse(stdout) as { members?: Member[] }).members ??
-      [];
+    members = (JSON.parse(stdout) as { members?: Member[] }).members ?? [];
   } catch {
     return [];
   }
@@ -178,7 +176,8 @@ export function prepareContainerKey(
       "-f",
       key,
     ]);
-    if (r.code !== 0) return { problem: "ssh-keygen failed for the container key" };
+    if (r.code !== 0)
+      return { problem: "ssh-keygen failed for the container key" };
   }
   // sshd runs a forced command through a shell without quoting it, and the fleet home's path
   // holds a space (Application Support), so the relay sits in ~/.ssh, which is owner-only.
@@ -186,23 +185,25 @@ export function prepareContainerKey(
   const relay = join(d.home, ".ssh", "fleet-container-relay.sh");
   writeFileSync(relay, relayScript(targets), { mode: 0o755 });
   writeFileSync(join(dir, "via.sh"), viaScript(macUser), { mode: 0o755 });
-  const hostPub = ["/etc/ssh/ssh_host_ed25519_key.pub"].find((p) =>
-    existsSync(p),
-  );
+  const hostPub = [
+    d.macHostKeyFile ?? "/etc/ssh/ssh_host_ed25519_key.pub",
+  ].find((p) => existsSync(p));
   if (!hostPub)
-    return { problem: "no /etc/ssh/ssh_host_ed25519_key.pub: is Remote Login on?" };
+    return {
+      problem: "no /etc/ssh/ssh_host_ed25519_key.pub: is Remote Login on?",
+    };
   const [type, blob] = readFileSync(hostPub, "utf8").trim().split(/\s+/);
-  writeFileSync(
-    join(dir, "known_hosts"),
-    `${MAC_HOST} ${type} ${blob}\n`,
-    { mode: 0o644 },
-  );
+  writeFileSync(join(dir, "known_hosts"), `${MAC_HOST} ${type} ${blob}\n`, {
+    mode: 0o644,
+  });
   const authFile = join(d.home, ".ssh", "authorized_keys");
   const line = authorizedLine(readFileSync(`${key}.pub`, "utf8"), relay);
   const current = existsSync(authFile) ? readFileSync(authFile, "utf8") : "";
   const next = withContainerKey(current, line);
   if (next !== current) {
-    d.out(`container key: authorize it in ${authFile} (Docker's addresses only, relay only)`);
+    d.out(
+      `container key: authorize it in ${authFile} (Docker's addresses only, relay only)`,
+    );
     mkdirSync(join(d.home, ".ssh"), { recursive: true, mode: 0o700 });
     writeFileSync(authFile, next, { mode: 0o600 });
   }
@@ -256,7 +257,9 @@ export function joinFleet(
     const have = listMachines(exec(["hc", "machine", "ls", "--json"]).stdout);
     if (!have) {
       failed.push(c.name);
-      d.out(`${box.padEnd(15)} FAIL  fleet not joined: its herdr-core did not answer`);
+      d.out(
+        `${box.padEnd(15)} FAIL  fleet not joined: its herdr-core did not answer`,
+      );
       continue;
     }
     const problems: string[] = [];
@@ -266,7 +269,9 @@ export function joinFleet(
       if (known) exec(["hc", "machine", "rm", t.name, "--json"]);
       const r = exec(["hc", ...joinArgs(t)]);
       if (r.code !== 0 && !t.optional)
-        problems.push(`${t.name}: ${r.stdout.trim().slice(0, 120) || `exit ${r.code}`}`);
+        problems.push(
+          `${t.name}: ${r.stdout.trim().slice(0, 120) || `exit ${r.code}`}`,
+        );
     }
     if (problems.length) {
       failed.push(c.name);
