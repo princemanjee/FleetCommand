@@ -98,7 +98,7 @@ export function secretsView(ws, t) {
           .child(iconButton(t, `mp-sec-edit-${s.name}`, "pencil", () => openForm("secret-add", { edit: s }), "Edit (Enter)"))
           .child(ws.confirm === rm
             ? iconButton(t, `${rm}-sure`, "x", (_e, cx) => { ws.confirm = null; ws.act(cx, ["secret", "rm", s.name], {}, `Revoked ${s.name}`); }, "Click again to revoke", { color: BAD })
-            : iconButton(t, rm, "x", (_e, cx) => { ws.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rm) { ws.confirm = null; cx.notify(); } }); }, "Revoke")))));
+            : iconButton(t, rm, "x", (_e, cx) => { ws.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rm) { ws.confirm = null; cx.notify(); } }); }, "Revoke"))));
   };
 
   return v_flex().gap(16)
