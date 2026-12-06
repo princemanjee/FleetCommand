@@ -256,9 +256,8 @@ export class SecretWizard {
     // Editing with the value left as it was read: only the sharing changes, the stored value is not set again.
     let real = name;
     let report = null;
-    const untouched = this.p.edit && this.valueOrig !== null && value === (this.type.secret?.multiline ? String(this.valueOrig).replace(/
-/g, "
-").trim() : String(this.valueOrig).trim());
+    const norm = (x) => (this.type.secret?.multiline ? String(x).replace(/\r\n/g, "\n").trim() : String(x).trim());
+    const untouched = this.p.edit && this.valueOrig !== null && this.valueOrig !== undefined && value === norm(this.valueOrig);
     if (this.p.edit && value && !untouched) {
       const [r] = await saveOnFleets([{ name: "local", local: true }], name, value, this.prov.id);
       if (!r.ok) return [r.err, refusalHint(r.err)].filter(Boolean).join("\n");
