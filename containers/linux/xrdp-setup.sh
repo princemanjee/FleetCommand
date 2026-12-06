@@ -7,7 +7,8 @@
 #     programs are there at the next connection (sesman: KillDisconnected=false, no time limits);
 #   - one session per user and colour depth, whatever the window size, so the session fleet-desktop
 #     opens ahead is the one Guacamole reconnects to (Policy=UB);
-#   - a session is Xfce, started with a session bus;
+#   - a session is Xfce, started with a session bus by /etc/xrdp/startwm.sh (the distributions name
+#     their own default window manager, Fedora's a login shell that does something else);
 #   - xrdp's sign-in accepts any login (pam_permit): the port is on the private Docker network and
 #     the account `fleet` has no password; the owner reaches it only through Guacamole's sign-in.
 set -eu
@@ -17,6 +18,8 @@ sed -i -E \
   -e 's/^;?KillDisconnected=.*/KillDisconnected=false/' \
   -e 's/^;?DisconnectedTimeLimit=.*/DisconnectedTimeLimit=0/' \
   -e 's/^;?IdleTimeLimit=.*/IdleTimeLimit=0/' \
+  -e 's#^;?DefaultWindowManager=.*#DefaultWindowManager=/etc/xrdp/startwm.sh#' \
+  -e 's/^;?EnableUserWindowManager=.*/EnableUserWindowManager=false/' \
   "$sesman"
 cat >/etc/xrdp/startwm.sh <<'WM'
 #!/bin/sh

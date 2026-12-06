@@ -119,9 +119,12 @@ weston_desktop() {
     mkdir -p "$HOME/.config"
     {
       echo "[shell]"; echo "panel-position=top"
-      for p in "firefox:firefox" "nautilus:org.gnome.Nautilus" "gnome-text-editor:org.gnome.TextEditor"; do
+      # Weston's launchers take PNG icons only (the programs' own are SVG): Firefox's, and Weston's.
+      for p in "firefox:/usr/share/icons/hicolor/48x48/apps/firefox.png" \
+               "nautilus:/usr/share/weston/home.png" \
+               "gnome-text-editor:/usr/share/weston/icon_editor.png"; do
         cmd="${p%%:*}"; icon="${p#*:}"
-        printf '[launcher]\npath=/usr/bin/%s\nicon=/usr/share/icons/hicolor/48x48/apps/%s.png\n\n' "$cmd" "$icon"
+        printf '[launcher]\npath=/usr/bin/%s\nicon=%s\n\n' "$cmd" "$icon"
       done
     } >"$HOME/.config/weston.ini"
   fi
@@ -136,7 +139,7 @@ weston_desktop() {
 ensure_session() {
   [ "$(pick_display)" != ":0" ] && return 0
   tries=0
-  until [ -S /run/xrdp/sockdir/sesman.socket ]; do
+  until [ -S /run/xrdp/sockdir/sesman.socket ] || [ -S /run/xrdp/sesman.socket ]; do
     tries=$((tries + 1))
     [ "$tries" -ge 30 ] && { say "desktop: PROBLEM: xrdp-sesman did not answer"; return 1; }
     sleep 1
