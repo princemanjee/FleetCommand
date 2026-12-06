@@ -66,9 +66,7 @@ export function secretsView(ws, t) {
     // The value in place of the kind label while shown; "no value stored" with a Remove when the store has none.
     const valueCell = (s, kind) => {
       const v = shownValue(s);
-      if (v !== null) return div().id(`mp-sec-val-${s.name}`).min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).font_family("JetBrains Mono").child(v.includes("
-") ? `${v.split("
-")[0]} …` : v);
+      if (v !== null) return div().id(`mp-sec-val-${s.name}`).min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).font_family("JetBrains Mono").child(v.includes("\n") ? `${v.split("\n")[0]} …` : v);
       if (hasNoValue(s)) return h_flex().min_w(0).gap(8).items_center()
         .child(div().flex_none().text_size(T.text.xs).text_color(WARN).child(NO_VALUE_STORED))
         .child(ws.confirm === rm
