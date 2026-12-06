@@ -157,6 +157,11 @@ export function userMapping(
             // The certificate is the container's own, made there.
             '      <param name="security">tls</param>',
             '      <param name="ignore-cert">true</param>',
+            // Weston's RDP does not do the graphics pipeline guacd asks for first: the screen stays black.
+            '      <param name="disable-gfx">true</param>',
+            // Weston's output has one fixed size (fleet-desktop.sh), so the viewer asks for it.
+            '      <param name="width">1600</param>',
+            '      <param name="height">1000</param>',
           ]
         : []),
       ...(k.xrdp

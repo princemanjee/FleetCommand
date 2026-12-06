@@ -128,7 +128,8 @@ weston_desktop() {
       done
     } >"$HOME/.config/weston.ini"
   fi
-  XDG_RUNTIME_DIR="$run" nohup weston --backend=rdp --port=3389 \
+  # No idle blanking or lock: left alone, Weston turns the screen off and asks to "Unlock your desktop".
+  XDG_RUNTIME_DIR="$run" nohup weston --backend=rdp --port=3389 --idle-time=0 \
     --rdp-tls-cert="$tls/cert.pem" --rdp-tls-key="$tls/key.pem" \
     --width="${size%x*}" --height="${size#*x}" --xwayland >>"$state/weston.log" 2>&1 &
   # Weston starts Xwayland at the first X client; the window is that client.
