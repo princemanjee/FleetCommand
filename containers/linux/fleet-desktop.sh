@@ -4,8 +4,14 @@
 #
 #   fleet-desktop          serve the desktop and keep the FleetCommand window open (the entrypoint)
 #   fleet-desktop window   open the FleetCommand window now if it is not open (what linux:desktops asks)
+#   fleet-desktop display  print the display the window is on (:0, or the xrdp session's)
 #
-# Two kinds of desktop (FLEET_DESKTOP_KIND, set by the image):
+# Two modes (FLEET_DESKTOP_MODE, set by the image's build argument DESKTOP): "window" (default) is
+# the FleetCommand window alone on a plain desktop; "full" is Xfce with a browser, file manager and
+# editor over xrdp, started by the entrypoint (as root); fleet-desktop opens its session ahead
+# (xrdp-sesrun) so the window is there before anyone connects, and the session stays when the viewer
+# leaves. Rocky has no Xfce or X server, so its full desktop is Weston with the programs in it.
+# Kinds of desktop (FLEET_DESKTOP_KIND, set by the image):
 #   xfce    (default) an Xfce session on TigerVNC's X server (Xvnc), display :0, VNC port 5900
 #   weston  Weston, a Wayland desktop, served over RDP on port 3389, with Xwayland as display :0
 #           (Rocky 10, which has no X server to serve over VNC)
@@ -16,12 +22,22 @@
 # 15 seconds.
 set -u
 
-export DISPLAY=:0
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
 state="$HOME/.local/state/fleetcommand"
 mkdir -p "$state"
 app="$HOME/.local/bin/herdr-app"
 kind="${FLEET_DESKTOP_KIND:-xfce}"
+mode="${FLEET_DESKTOP_MODE:-window}"
+[ "$mode" = full ] && [ "$kind" = xfce ] && command -v xrdp-sesrun >/dev/null 2>&1 && kind=xrdp
+
+# The display the window is on: :0 for Xvnc and Xwayland, the lowest xrdp session (:10 up) for xrdp.
+pick_display() {
+  if [ "$kind" = xrdp ]; then
+    d=$(ls /tmp/.X11-unix 2>/dev/null | sed -n 's/^X\(1[0-9]\|[2-9][0-9]\)$/\1/p' | sort -n | head -1)
+    [ -n "$d" ] && { echo ":$d"; return; }
+  fi
+  echo ":0"
+}
 
 say() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -45,6 +61,9 @@ welcomed() {
 # Open the window (when the installer has put the app in place) and show FleetView in it.
 window() {
   [ -x "$app" ] || { say "window: no Herdr app yet (fleet-install has not finished)"; return 1; }
+  if [ "$kind" = xrdp ]; then ensure_session || return 1; fi
+  DISPLAY=$(pick_display)
+  export DISPLAY
   if ! window_open; then
     welcomed
     say "window: opening the Herdr app"
@@ -95,6 +114,17 @@ weston_desktop() {
       -days 3650 -subj "/CN=$(hostname)" >/dev/null 2>&1
   fi
   size="${FLEET_DESKTOP_SIZE:-1600x1000}"
+  # The full desktop's programs, as launchers on Weston's panel.
+  if [ "$mode" = full ]; then
+    mkdir -p "$HOME/.config"
+    {
+      echo "[shell]"; echo "panel-position=top"
+      for p in "firefox:firefox" "nautilus:org.gnome.Nautilus" "gnome-text-editor:org.gnome.TextEditor"; do
+        cmd="${p%%:*}"; icon="${p#*:}"
+        printf '[launcher]\npath=/usr/bin/%s\nicon=/usr/share/icons/hicolor/48x48/apps/%s.png\n\n' "$cmd" "$icon"
+      done
+    } >"$HOME/.config/weston.ini"
+  fi
   XDG_RUNTIME_DIR="$run" nohup weston --backend=rdp --port=3389 \
     --rdp-tls-cert="$tls/cert.pem" --rdp-tls-key="$tls/key.pem" \
     --width="${size%x*}" --height="${size#*x}" --xwayland >>"$state/weston.log" 2>&1 &
@@ -102,9 +132,30 @@ weston_desktop() {
   sleep 3
 }
 
+# xrdp: the session the owner will find is opened ahead, as the viewer would open it.
+ensure_session() {
+  [ "$(pick_display)" != ":0" ] && return 0
+  tries=0
+  until (exec 3<>/dev/tcp/127.0.0.1/3350) 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 30 ] && { say "desktop: PROBLEM: xrdp-sesman did not answer"; return 1; }
+    sleep 1
+  done
+  say "desktop: opening the xrdp session"
+  size="${FLEET_DESKTOP_SIZE:-1600x1000}"
+  xrdp-sesrun -g "$size" -b 24 "$(id -un)" x >>"$state/xrdp.log" 2>&1 || true
+  tries=0
+  while [ "$(pick_display)" = ":0" ]; do
+    tries=$((tries + 1))
+    [ "$tries" -ge 30 ] && { say "desktop: PROBLEM: the xrdp session did not start"; return 1; }
+    sleep 1
+  done
+}
+
 desktop() {
   case "$kind" in
     weston) weston_desktop ;;
+    xrdp) say "desktop: Xfce over xrdp, port 3389 (full desktop)" ;;
     *) xfce ;;
   esac
   while :; do
@@ -116,8 +167,9 @@ desktop() {
 case "${1:-}" in
   "") desktop ;;
   window) window ;;
+  display) pick_display ;;
   *)
-    echo "Usage: fleet-desktop [window]" >&2
+    echo "Usage: fleet-desktop [window|display]" >&2
     exit 2
     ;;
 esac

@@ -52,6 +52,13 @@ su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/f
 # FLEET_DESKTOP=off leaves it out.
 if [ "${FLEET_DESKTOP:-on}" != off ] && [ -x /usr/local/bin/fleet-desktop ]; then
   mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+  # The full desktop (DESKTOP=full at build, xrdp-setup.sh): xrdp and its session manager run as
+  # root; fleet-desktop opens the session as `fleet`.
+  if [ "${FLEET_DESKTOP_MODE:-window}" = full ] && command -v xrdp >/dev/null 2>&1; then
+    mkdir -p /var/run/xrdp /run/xrdp
+    xrdp-sesman >/var/log/xrdp-sesman.out 2>&1 || echo "PROBLEM: xrdp-sesman did not start"
+    xrdp >/var/log/xrdp.out 2>&1 || echo "PROBLEM: xrdp did not start"
+  fi
   su -s /bin/sh fleet -c "mkdir -p ~/.local/state/fleetcommand \
     && exec /usr/local/bin/fleet-desktop >>~/.local/state/fleetcommand/desktop.log 2>&1" &
 fi

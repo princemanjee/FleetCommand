@@ -130,12 +130,12 @@ function fake(opts: Opts = {}, platform = "darwin") {
           status: 200,
           body: JSON.stringify(
             Object.fromEntries(
-              (opts.connections ?? CONTAINERS.map(connectionName)).map(
-                (n, i) => [
-                  String(i + 1),
-                  { name: n, identifier: String(i + 1) },
-                ],
-              ),
+              (
+                opts.connections ?? CONTAINERS.map((c) => connectionName(c))
+              ).map((n, i) => [
+                String(i + 1),
+                { name: n, identifier: String(i + 1) },
+              ]),
             ),
           ),
         };
@@ -176,15 +176,26 @@ describe("the desktops in the container definitions", () => {
       "COPY fleet-desktop.sh /usr/local/bin/fleet-desktop",
     );
     expect(desktopOf(byName("rocky"))).toEqual({
-      kind: "weston",
       protocol: "rdp",
       port: 3389,
+      xrdp: false,
+      mode: "window",
     });
     expect(desktopOf(byName("arch"))).toEqual({
-      kind: "xfce",
       protocol: "vnc",
       port: 5900,
+      xrdp: false,
+      mode: "window",
     });
+    // The full desktop: xrdp (RDP) where the distribution has it, Rocky's Weston, Arch's VNC.
+    expect(desktopOf(byName("ubuntu"), "full")).toEqual({
+      protocol: "rdp",
+      port: 3389,
+      xrdp: true,
+      mode: "full",
+    });
+    expect(desktopOf(byName("arch"), "full").protocol).toBe("vnc");
+    expect(desktopOf(byName("rocky"), "full").xrdp).toBe(false);
   });
 
   test("no desktop port is published on the Mac; Guacamole joins the containers' network", () => {
@@ -252,6 +263,34 @@ describe("bun run linux:desktops", () => {
     expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(1);
     expect(x.match(/<protocol>vnc<\/protocol>/g)?.length).toBe(5);
     expect(() => userMapping("fleet", "plain")).toThrow("not a SHA-256 hash");
+  });
+
+  test("a full desktop is an xrdp connection with sound, resizing and a file folder; no secret in it", () => {
+    const x = userMapping("fleet", passwordHash("s3cret"), {
+      ubuntu: "full",
+      arch: "full",
+    });
+    expect(x).toContain(
+      '<connection name="fc-ubuntu (Ubuntu LTS, full desktop)">',
+    );
+    const ubuntu = x.slice(
+      x.indexOf("fc-ubuntu (Ubuntu LTS, full"),
+      x.indexOf("</connection>"),
+    );
+    for (const p of [
+      "<protocol>rdp</protocol>",
+      '<param name="resize-method">display-update</param>',
+      '<param name="enable-audio">true</param>',
+      '<param name="enable-drive">true</param>',
+      '<param name="drive-path">/var/lib/guacd/drive/fc-ubuntu</param>',
+    ])
+      expect(ubuntu).toContain(p);
+    // Arch has no xrdp: still VNC, named as full
+    expect(x).toContain(
+      '<connection name="fc-arch (Arch Linux, full desktop)">',
+    );
+    expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(2);
+    expect(x).not.toContain("s3cret");
   });
 
   test("makes the password once, keeps it in the secret store, never prints it, starts Guacamole and passes", async () => {
@@ -341,8 +380,8 @@ describe("bun run linux:desktops", () => {
         },
         arch: { code: 255, out: "", err: "Connection refused" },
       },
-      connections: CONTAINERS.filter((c) => c.name !== "ubuntu").map(
-        connectionName,
+      connections: CONTAINERS.filter((c) => c.name !== "ubuntu").map((c) =>
+        connectionName(c),
       ),
       unreachable: ["rocky"],
       screen: {

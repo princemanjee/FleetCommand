@@ -14,6 +14,9 @@ services:
   guacd:
     image: guacamole/guacd:1.6.0
     container_name: fc-guacd
+    volumes:
+      # The "Fleet files" folder of the full desktops (Guacamole's file transfer).
+      - fc-guac-drive:/var/lib/guacd
     networks: [fc-linux]
     restart: unless-stopped
   guacamole:
@@ -30,6 +33,9 @@ services:
       - "${FC_GUACAMOLE_PORT:-8095}:8080"
     networks: [fc-linux]
     restart: unless-stopped
+volumes:
+  fc-guac-drive:
+    name: fc-guac-drive
 networks:
   fc-linux:
     name: fc-linux_default

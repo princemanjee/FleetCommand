@@ -24,6 +24,14 @@ RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
 RUN dnf install -y epel-release dnf-plugins-core && dnf config-manager --set-enabled crb \
  && dnf install -y weston xorg-x11-server-Xwayland openssl procps-ng && dnf clean all
 ENV FLEET_DESKTOP_KIND=weston
+# The full desktop (DESKTOP=full: bun run linux:containers -- --desktop rocky=full): Firefox, a file
+# manager and an editor in Weston. Rocky 10 has no Xfce, no X server and no xrdp, so no sound or
+# file transfer here; Weston's RDP carries the clipboard. The default, DESKTOP=window, leaves them out.
+ARG DESKTOP=window
+RUN if [ "$DESKTOP" = full ]; then \
+   dnf install -y firefox nautilus gnome-text-editor google-noto-sans-fonts dbus-x11 && dnf clean all; \
+ fi
+ENV FLEET_DESKTOP_MODE=$DESKTOP
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
 # The keeper that installs FleetCommand with the Linux installer and keeps it current.
 COPY fleet-install.sh /usr/local/bin/fleet-install
