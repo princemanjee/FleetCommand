@@ -239,7 +239,11 @@ export function windowProblems(w: WindowState): string[] {
 }
 
 /** One difference from `fleetctl screen check --json`. */
-export type ScreenDifference = { machine: string; text: string };
+export type ScreenDifference = {
+  kind?: string;
+  machine: string;
+  text: string;
+};
 export type ScreenMachine = {
   machine: string;
   fleet: string;
@@ -274,8 +278,15 @@ export function numbersProblems(c: Container, s: ScreenCheck): string[] {
   const m = s.machines.find((x) => x.fleet === name || x.machine === name);
   if (!m) out.push("the screen check did not draw its pages");
   else if (!m.ok) out.push(`its pages could not be drawn: ${m.reason}`);
+  // The numbers are what the owner compares. The row lists are left out: each machine writes
+  // its own fleet's rows its own way ("local" there, its name here), so they differ on every pair.
   for (const d of s.differences)
-    if (d.machine.split("/").includes(name)) out.push(d.text);
+    if (
+      d.machine.split("/").includes(name) &&
+      /the numbers differ/.test(d.text)
+    )
+      out.push(d.text);
+    else if (d.kind === "unreachable" && d.machine === name) out.push(d.text);
   return out;
 }
 
@@ -488,32 +499,45 @@ export async function checkDesktops(
   if (o.numbers) {
     const live = rows.filter((r) => r.problems.length === 0).map((r) => r.c);
     if (live.length) {
-      const s = fleetctl(d, screenCheckArgs(o.pc, live));
-      let check: ScreenCheck | null = null;
-      try {
-        check = JSON.parse(s.stdout) as ScreenCheck;
-      } catch {}
-      if (!check) {
-        for (const row of rows)
-          if (live.includes(row.c))
-            row.problems.push(
+      // The pages are drawn a minute apart and agents start and stop meanwhile, so a container
+      // whose numbers differ is drawn again, up to three times, before it fails.
+      const added = new Map<Container, string[]>();
+      let todo = live;
+      for (let attempt = 1; attempt <= 3 && todo.length; attempt++) {
+        const s = fleetctl(d, screenCheckArgs(o.pc, todo));
+        let check: ScreenCheck | null = null;
+        try {
+          check = JSON.parse(s.stdout) as ScreenCheck;
+        } catch {}
+        const again: Container[] = [];
+        for (const row of rows) {
+          if (!todo.includes(row.c)) continue;
+          const earlier = added.get(row.c) ?? [];
+          row.problems = row.problems.filter((p) => !earlier.includes(p));
+          const found: string[] = [];
+          if (!check)
+            found.push(
               `fleetctl screen check gave no answer: ${(s.stderr || s.stdout).trim().split(/\r?\n/).pop() ?? `exit ${s.code}`}`,
             );
-      } else {
-        const pcRow = check.machines.find((m) => m.fleet === o.pc);
-        const pcDown = !pcRow || !pcRow.ok;
-        for (const row of rows) {
-          if (!live.includes(row.c)) continue;
-          if (pcDown)
-            row.problems.push(
-              `the PC (${o.pc}) could not be drawn to compare with: ${pcRow?.reason ?? "not in the screen check"}`,
-            );
-          row.problems.push(...numbersProblems(row.c, check));
-          if (row.problems.length === 0)
+          else {
+            const pcRow = check.machines.find((m) => m.fleet === o.pc);
+            if (!pcRow || !pcRow.ok)
+              found.push(
+                `the PC (${o.pc}) could not be drawn to compare with: ${pcRow?.reason ?? "not in the screen check"}`,
+              );
+            found.push(...numbersProblems(row.c, check));
+          }
+          if (found.length === 0) {
             row.notes.push(
-              "Decisions and Dashboard (all fleets) the same as the PC",
+              "Decisions and Dashboard (all fleets) numbers the same as the PC",
             );
+          } else {
+            added.set(row.c, found);
+            row.problems.push(...found);
+            again.push(row.c);
+          }
         }
+        todo = again;
       }
     }
   }
