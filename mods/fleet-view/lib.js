@@ -734,11 +734,9 @@ export async function readSecretValue(name, fleet) {
   const prefix = !fleet || fleet === "local" ? [] : ["--fleet", String(fleet)];
   let r;
   try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000 }); } catch (e) {
-    return { ok: false, missing: false, err: `Could not run fleetctl: ${String(e?.message ?? e).split(/?
-/)[0]}` };
+    return { ok: false, missing: false, err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
   }
-  if (r?.code === 0) return { ok: true, value: stripBom(r.stdout).replace(/?
-$/, "") };
+  if (r?.code === 0) return { ok: true, value: stripBom(r.stdout).replace(/\r?\n$/, "") };
   const err = cleanFleetctlErr(stripBom(r?.stderr).trim()) || `exit code ${r?.code ?? 1}`;
   if (/is missing from the operating system's secret store/i.test(err)) return { ok: false, missing: true, err: NO_VALUE_STORED };
   return { ok: false, missing: false, err };
