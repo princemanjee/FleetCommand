@@ -26,7 +26,7 @@ RUN dnf install -y tigervnc-server-minimal xfce4-session xfwm4 xfce4-panel xfdes
 ARG DESKTOP=window
 COPY xrdp-setup.sh /usr/local/lib/xrdp-setup.sh
 RUN if [ "$DESKTOP" = full ]; then \
-   dnf install -y xrdp xorgxrdp pulseaudio-module-xrdp thunar mousepad xclip gvfs google-noto-sans-fonts xfce4-whiskermenu-plugin firefox \
+   dnf install -y xrdp xorgxrdp pipewire-module-xrdp pipewire-pulseaudio pulseaudio-utils thunar mousepad xclip gvfs google-noto-sans-fonts xfce4-whiskermenu-plugin firefox \
    && dnf clean all \
    && /usr/local/lib/xrdp-setup.sh; \
  fi
