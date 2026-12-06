@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
 import { theme, closeOverlay, exec, appHome, writeTextFile, setShared } from "herdr";
 import { scrollY, hp, toast, iconEl, tile, button, BAD, OK, WARN, INFO, clear, loadSecrets, listProjects, listFleets, isLocalFleet, openPath } from "./lib.js";
+import { readSecretValue, NO_VALUE_STORED } from "./lib.js";
 import { PROVIDERS, SECRET_GROUPS, providerOf, typeOf, typeLabel, daysLeft } from "./secretkinds.js";
 import { kbd } from "./ide.js";
 
@@ -111,7 +112,7 @@ export class SecretWizard {
     this.share = new Set(this.p.edit?.projects ?? (this.p.project ? [this.p.project] : []));
     this.step = 1;
     const e = this.p.edit;
-    if (e) { const { prov, type } = typeOf(e); this.pick(prov, type, e); }
+    if (e) { const { prov, type } = typeOf(e); this.pick(prov, type, e); this.loadValue(cx); }
     else if (this.p.provider) {
       // Dev / deep link: { provider, type? } opens a later step directly.
       const prov = providerOf(this.p.provider);
@@ -130,6 +131,35 @@ export class SecretWizard {
   }
 
   close() { closeOverlay(this.p.overlay); }
+
+  // Task P10.SS1.SH1.T66: an edit shows the stored value in the value box, masked, with an eye to show it. The
+  // value is read through `fleetctl secret get` (the machine that holds it) and lives only in the box; it is
+  // saved again only when the owner changed it.
+  loadValue(cx) {
+    const e = this.p.edit;
+    this.valueOrig = null; this.valueNote = ""; this.valueShown = false;
+    cx.spawn(async (cx) => {
+      const r = await readSecretValue(e.name, e.fleet);
+      if (!r.ok) { this.valueNote = r.missing ? NO_VALUE_STORED : `Could not read the value: ${r.err}`; cx.notify(); return; }
+      this.valueOrig = r.value;
+      // A box that cannot be masked (a key or a certificate) fills in when the eye is first pressed.
+      if (!this.type.secret?.multiline) this.fillValue(r.value);
+      cx.notify();
+    });
+  }
+  fillValue(text) {
+    this.values.value = text;
+    this.inputs.value?.set_value(text);
+  }
+  toggleValue(cx) {
+    this.valueShown = !this.valueShown;
+    const st = this.inputs.value;
+    if (this.type.secret?.multiline) {
+      if (this.valueShown && this.valueOrig !== null && !String(this.values.value ?? "")) this.fillValue(this.valueOrig);
+      else if (!this.valueShown && this.valueOrig !== null && this.values.value === this.valueOrig) this.fillValue("");
+    } else st?.set_masked?.(!this.valueShown);
+    cx.notify();
+  }
 
   suggestName() {
     const base = this.prov.types.length > 1 ? `${this.prov.id}-${this.type.id}` : this.prov.id;
@@ -167,7 +197,7 @@ export class SecretWizard {
       else this.input(f.key, pre(f), f.ph);
     }
     const s = type.secret ?? { label: "Value" };
-    this.input("value", "", meta ? "unchanged" : (s.ph ?? ""), { masked: !s.multiline, multiline: Boolean(s.multiline), rows: 5 });
+    this.input("value", "", meta ? "" : (s.ph ?? ""), { masked: !s.multiline, multiline: Boolean(s.multiline), rows: 5 });
     this.input("expires", meta?.expires ?? "", "YYYY-MM-DD");
     this.input("desc", meta?.desc ?? "", "What it is for");
     this.scopes = new Set(meta?.scopes ?? []);
@@ -223,10 +253,13 @@ export class SecretWizard {
     const value = this.type.secret?.multiline ? raw.replace(/\r\n/g, "\n").trim() : raw.trim();
     // fleetctl's form: secret set <name> --value-file <path> [--kind <kind>]. Herdr's exec() has no standard
     // input, so the value goes in a file of the app's own (never on a command line), which fleetctl reads and deletes.
-    // Editing with the value left "unchanged": only the sharing changes, the stored value is not set again.
+    // Editing with the value left as it was read: only the sharing changes, the stored value is not set again.
     let real = name;
     let report = null;
-    if (this.p.edit && value) {
+    const untouched = this.p.edit && this.valueOrig !== null && value === (this.type.secret?.multiline ? String(this.valueOrig).replace(/
+/g, "
+").trim() : String(this.valueOrig).trim());
+    if (this.p.edit && value && !untouched) {
       const [r] = await saveOnFleets([{ name: "local", local: true }], name, value, this.prov.id);
       if (!r.ok) return [r.err, refusalHint(r.err)].filter(Boolean).join("\n");
       real = r.real;
@@ -332,7 +365,13 @@ export class SecretWizard {
       if (f.join && i > 0 && !vis[i - 1].join) rows[rows.length - 1] = h_flex().gap(8).items_start().child(field(vis[i - 1]).flex_1()).child(field(f).w(f.join).flex_none());
       else rows.push(field(f));
     });
-    rows.push(v_flex().child(this.label(t, s.label)).child(this.box(t, "value", { multiline: Boolean(s.multiline) })));
+    const eye = edit && this.valueOrig != null
+      ? h_flex().id("mp-sw-eye").h(22).w(22).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.muted)
+        .hover((st) => st.bg(t.hover).text_color(t.foreground)).tooltip(this.valueShown ? "Hide the value" : "Show the value")
+        .on_click((_e, cx) => this.toggleValue(cx)).child(iconEl(this.valueShown ? "eye-off" : "eye", null, 14))
+      : null;
+    rows.push(v_flex().child(this.label(t, s.label, eye)).child(this.box(t, "value", { multiline: Boolean(s.multiline) }))
+      .when(Boolean(edit && this.valueNote), (el) => el.child(div().pt(4).text_size(T.text.xs).text_color(this.valueNote === NO_VALUE_STORED ? WARN : BAD).whitespace_normal().child(this.valueNote))));
     if (x.scopes) {
       rows.push(v_flex().child(this.label(t, `${x.scopes.label} (notes only — not enforced)`))
         .child(h_flex().flex_wrap().gap(4).children(x.scopes.list.map((sc) => this.chip(t, `mp-sw-s-${sc}`, sc, this.scopes.has(sc), () => {
