@@ -11,9 +11,22 @@
 # internet (no router port forward, no Tailscale Funnel).
 name: fc-guacamole
 services:
+  # The drive folder is made by guacd (user guacd) at each full desktop's first connection, and a
+  # fresh volume is root's, so RDP closed at once ("cannot create /var/lib/guacd/drive/...").
+  guacd-drive:
+    image: guacamole/guacd:1.6.0
+    container_name: fc-guacd-drive
+    user: root
+    entrypoint: ["sh", "-c", "mkdir -p /var/lib/guacd/drive && chown -R guacd:guacd /var/lib/guacd"]
+    volumes:
+      - fc-guac-drive:/var/lib/guacd
+    restart: "no"
   guacd:
     image: guacamole/guacd:1.6.0
     container_name: fc-guacd
+    depends_on:
+      guacd-drive:
+        condition: service_completed_successfully
     volumes:
       # The "Fleet files" folder of the full desktops (Guacamole's file transfer).
       - fc-guac-drive:/var/lib/guacd
