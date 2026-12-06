@@ -235,6 +235,7 @@ describe("bun run linux:containers", () => {
       checkOnly: false,
       only: [],
       join: true,
+      desktops: [],
     });
     expect(
       parseArgs(["--dry-run", "--only", "arch", "--only", "rocky"]),
@@ -243,6 +244,7 @@ describe("bun run linux:containers", () => {
       checkOnly: false,
       only: ["arch", "rocky"],
       join: true,
+      desktops: [],
     });
     expect(parseArgs(["--no-join"]).join).toBe(false);
     expect(() => parseArgs(["--only", "alpine"])).toThrow("--only takes");

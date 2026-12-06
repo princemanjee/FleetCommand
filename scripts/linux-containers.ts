@@ -33,6 +33,13 @@ import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
 import {
+  type Mode,
+  overrideYaml,
+  parseDesktopFlag,
+  readModes,
+  writeModes,
+} from "./linux-desktop-mode.ts";
+import {
   isContainerKeyLine,
   joinFleet,
   prepareContainerKey,
@@ -75,6 +82,8 @@ export type Options = {
   only: string[];
   /** Join each passing container to this Mac's fleet as a Sector (default on; --no-join). */
   join: boolean;
+  /** Desktop kinds to keep (--desktop <name>=<window|full>), applied to the chosen containers. */
+  desktops: [string, Mode][];
 };
 
 export function parseArgs(argv: string[]): Options {
@@ -83,13 +92,20 @@ export function parseArgs(argv: string[]): Options {
     checkOnly: false,
     only: [],
     join: true,
+    desktops: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--dry-run") o.dryRun = true;
     else if (a === "--check") o.checkOnly = true;
     else if (a === "--no-join") o.join = false;
-    else if (a === "--only") {
+    else if (a === "--desktop") {
+      try {
+        o.desktops.push(parseDesktopFlag(argv[++i]));
+      } catch (e) {
+        throw new Error(`linux:containers: ${(e as Error).message}`);
+      }
+    } else if (a === "--only") {
       const name = argv[++i];
       if (!name || !CONTAINERS.some((c) => c.name === name))
         throw new Error(
@@ -230,11 +246,16 @@ export function sshOptions(c: Container, keyFile?: string): string[] {
 }
 
 /** The `docker compose` arguments that rebuild and recreate the chosen containers. */
-export function composeArgs(composeFile: string, names: string[]): string[] {
+export function composeArgs(
+  composeFile: string,
+  names: string[],
+  override?: string | null,
+): string[] {
   return [
     "compose",
     "-f",
     composeFile,
+    ...(override ? ["-f", override] : []),
     "-p",
     PROJECT,
     "up",
@@ -253,8 +274,10 @@ export function runLinuxContainers(o: Options, d: Deps): number {
     );
     return 1;
   }
-  const chosen = o.only.length
-    ? CONTAINERS.filter((c) => o.only.includes(c.name))
+  // --desktop alone rebuilds only the containers it names.
+  const only = o.only.length ? o.only : o.desktops.map(([n]) => n);
+  const chosen = only.length
+    ? CONTAINERS.filter((c) => only.includes(c.name))
     : CONTAINERS;
   const names = chosen.map((c) => c.name);
   const composeFile = join(d.repo, "containers", "linux", "compose.yaml");
@@ -340,7 +363,26 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       }
       fleetTargets = prepared.targets;
     }
-    const args = composeArgs(composeFile, names);
+    // The desktop kind of each container (kept in desktops.json); full ones build with DESKTOP=full.
+    const modes = readModes(state);
+    for (const [n, m] of o.desktops) {
+      if (m === "full") modes[n] = "full";
+      else delete modes[n];
+      d.out(
+        `desktop: ${n} is ${m === "full" ? "the full desktop" : "FleetCommand only"}`,
+      );
+    }
+    let override: string | null = null;
+    const yaml = overrideYaml(modes);
+    if (yaml) {
+      override = join(state, "compose.desktops.yaml");
+      d.out(`desktop: full: ${Object.keys(modes).join(", ")} (${override})`);
+    }
+    if (!o.dryRun) {
+      if (o.desktops.length) writeModes(state, modes);
+      if (yaml && override) writeFileSync(override, yaml);
+    }
+    const args = composeArgs(composeFile, names, override);
     d.out(`run: docker ${args.join(" ")}`);
     if (!o.dryRun) {
       const r = d.run("docker", args, {
