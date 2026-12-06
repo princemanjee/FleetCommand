@@ -33,7 +33,7 @@ ARG DESKTOP=window
 COPY xrdp-setup.sh /usr/local/lib/xrdp-setup.sh
 RUN if [ "$DESKTOP" = full ]; then \
    apt-get update \
-   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xrdp xorgxrdp pulseaudio pulseaudio-module-xrdp thunar mousepad xclip gvfs fonts-noto-core xfce4-goodies firefox-esr \
+   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xrdp xorgxrdp pipewire pipewire-pulse wireplumber pipewire-module-xrdp pulseaudio-utils thunar mousepad xclip gvfs fonts-noto-core xfce4-goodies firefox-esr \
    && rm -rf /var/lib/apt/lists/* \
    && /usr/local/lib/xrdp-setup.sh; \
  fi
