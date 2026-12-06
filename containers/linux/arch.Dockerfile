@@ -35,7 +35,7 @@ RUN pacman -S --needed --noconfirm tigervnc xfce4 && pacman -Scc --noconfirm
 # them out.
 ARG DESKTOP=window
 RUN if [ "$DESKTOP" = full ]; then \
-   pacman -S --needed --noconfirm firefox thunar mousepad gvfs xclip noto-fonts && pacman -Scc --noconfirm; \
+   pacman -Syu --needed --noconfirm firefox thunar mousepad gvfs xclip noto-fonts && pacman -Scc --noconfirm; \
  fi
 ENV FLEET_DESKTOP_MODE=$DESKTOP
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
