@@ -199,7 +199,7 @@ export function guacComposeArgs(composeFile: string): string[] {
 export const DESKTOP_PROBE =
   "/usr/local/bin/fleet-desktop window >/dev/null 2>&1; " +
   'if pgrep -x Xvnc >/dev/null || pgrep -x weston >/dev/null || pgrep -x Xorg >/dev/null; then echo "desktop=up"; else echo "desktop=down"; fi; ' +
-  "DISPLAY=$(/usr/local/bin/fleet-desktop display) ~/.local/bin/herdr-app status 2>&1";
+  "DISPLAY=$(/usr/local/bin/fleet-desktop display 2>/dev/null || echo :0) ~/.local/bin/herdr-app status 2>&1";
 
 export type WindowState = {
   /** The desktop's display server (Xvnc or Weston) runs. */
