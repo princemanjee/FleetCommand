@@ -29,6 +29,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
 import {
+  connectionOf,
+  type Mode,
+  type Modes,
+  modeOf,
+  readModes,
+} from "./linux-desktop-mode.ts";
+import {
   CONTAINERS,
   type Container,
   linuxStateDir,
@@ -43,18 +50,19 @@ export const GUAC_USER = "fleet";
 export const GUAC_SECRET = "guacamole-password";
 /**
  * How each container serves its desktop on the containers' Docker network (never published on the
- * Mac): Xfce on VNC, except Rocky 10, which has no X server to serve, so Weston on RDP. Keep in step
- * with FLEET_DESKTOP_KIND in the Dockerfiles.
+ * Mac): Xfce on VNC, except Rocky 10, which has no X server to serve, so Weston on RDP; and the
+ * full desktop over xrdp (RDP), except Arch, which has no xrdp and stays on VNC
+ * (scripts/linux-desktop-mode.ts). Keep in step with the Dockerfiles.
  */
 export type Desktop = {
-  kind: "xfce" | "weston";
   protocol: "vnc" | "rdp";
   port: number;
+  /** xrdp serves it: it asks a sign-in and carries sound and file transfer. */
+  xrdp: boolean;
+  mode: Mode;
 };
-export const XFCE: Desktop = { kind: "xfce", protocol: "vnc", port: 5900 };
-export const WESTON: Desktop = { kind: "weston", protocol: "rdp", port: 3389 };
-export function desktopOf(c: Container): Desktop {
-  return c.name === "rocky" ? WESTON : XFCE;
+export function desktopOf(c: Container, mode: Mode = "window"): Desktop {
+  return { ...connectionOf(c, mode), mode };
 }
 /** The PC's Sector name in the owner's fleet. */
 export const DEFAULT_PC = "prince-desktop";
@@ -120,29 +128,53 @@ const xml = (s: string) =>
     .replace(/"/g, "&quot;");
 
 /** The connection name Guacamole shows for a container. */
-export function connectionName(c: Container): string {
-  return `${sectorName(c)} (${c.distro})`;
+export function connectionName(c: Container, mode: Mode = "window"): string {
+  return `${sectorName(c)} (${c.distro}${mode === "full" ? ", full desktop" : ""})`;
 }
 
-/** Guacamole's user-mapping.xml: one user (password by hash only) and one VNC connection per container. */
-export function userMapping(user: string, hash: string): string {
+/** The sign-in xrdp's login asks; any is accepted (xrdp-setup.sh), so it carries no secret. */
+export const XRDP_LOGIN = { username: "fleet", password: "not-checked" };
+
+/** Guacamole's user-mapping.xml: one user (password by hash only) and one connection per container. */
+export function userMapping(
+  user: string,
+  hash: string,
+  modes: Modes = {},
+): string {
   if (!/^[0-9a-f]{64}$/.test(hash))
     throw new Error("linux:desktops: not a SHA-256 hash");
   const conns = CONTAINERS.map((c) => {
-    const k = desktopOf(c);
+    const mode = modeOf(modes, c);
+    const k = desktopOf(c, mode);
     return [
-      `    <connection name="${xml(connectionName(c))}">`,
+      `    <connection name="${xml(connectionName(c, mode))}">`,
       `      <protocol>${k.protocol}</protocol>`,
       `      <param name="hostname">${sectorName(c)}</param>`,
       `      <param name="port">${k.port}</param>`,
       '      <param name="color-depth">24</param>',
       ...(k.protocol === "rdp"
         ? [
-            // Weston's certificate is its own, made in the container; it asks no sign-in.
+            // The certificate is the container's own, made there.
             '      <param name="security">tls</param>',
             '      <param name="ignore-cert">true</param>',
           ]
         : []),
+      ...(k.xrdp
+        ? [
+            `      <param name="username">${XRDP_LOGIN.username}</param>`,
+            `      <param name="password">${XRDP_LOGIN.password}</param>`,
+            // The window follows the browser's size; sound, clipboard and a file transfer folder
+            // (Guacamole's file browser; guacd keeps it in the fc-guac-drive volume).
+            '      <param name="resize-method">display-update</param>',
+            '      <param name="enable-audio">true</param>',
+            '      <param name="enable-drive">true</param>',
+            '      <param name="drive-name">Fleet files</param>',
+            `      <param name="drive-path">/var/lib/guacd/drive/${sectorName(c)}</param>`,
+            '      <param name="create-drive-path">true</param>',
+          ]
+        : mode === "full" && k.protocol === "vnc"
+          ? ['      <param name="clipboard-encoding">UTF-8</param>']
+          : []),
       "    </connection>",
     ].join("\n");
   });
@@ -166,8 +198,8 @@ export function guacComposeArgs(composeFile: string): string[] {
 /** What a container is asked: open the window if it is not, then say whether Xvnc runs and what the window shows. */
 export const DESKTOP_PROBE =
   "/usr/local/bin/fleet-desktop window >/dev/null 2>&1; " +
-  'if pgrep -x Xvnc >/dev/null || pgrep -x weston >/dev/null; then echo "desktop=up"; else echo "desktop=down"; fi; ' +
-  "DISPLAY=:0 ~/.local/bin/herdr-app status 2>&1";
+  'if pgrep -x Xvnc >/dev/null || pgrep -x weston >/dev/null || pgrep -x Xorg >/dev/null; then echo "desktop=up"; else echo "desktop=down"; fi; ' +
+  "DISPLAY=$(/usr/local/bin/fleet-desktop display) ~/.local/bin/herdr-app status 2>&1";
 
 export type WindowState = {
   /** The desktop's display server (Xvnc or Weston) runs. */
@@ -364,7 +396,10 @@ export async function startGuacamole(
     `Guacamole sign-in: user ${GUAC_USER}, password from fleetctl secret ${GUAC_SECRET}; ${mapping} holds its hash`,
   );
   if (!o.dryRun)
-    d.writeFile(mapping, userMapping(GUAC_USER, passwordHash(pw.password)));
+    d.writeFile(
+      mapping,
+      userMapping(GUAC_USER, passwordHash(pw.password), readModes(d.state)),
+    );
   const composeFile = join(d.repo, "containers", "guacamole", "compose.yaml");
   const args = guacComposeArgs(composeFile);
   d.out(`run: docker ${args.join(" ")}`);
@@ -464,6 +499,7 @@ export async function checkDesktops(
     }),
   );
 
+  const modes = readModes(d.state);
   const pw = fleetctl(d, ["secret", "get", GUAC_SECRET]);
   const password = pw.stdout.replace(/\r?\n$/, "");
   const g =
@@ -474,15 +510,15 @@ export async function checkDesktops(
         };
   for (const row of rows) {
     if (g.problem) row.problems.push(g.problem);
-    else if (!g.names?.includes(connectionName(row.c)))
+    else if (!g.names?.includes(connectionName(row.c, modeOf(modes, row.c))))
       row.problems.push(
-        `Guacamole has no connection "${connectionName(row.c)}"`,
+        `Guacamole has no connection "${connectionName(row.c, modeOf(modes, row.c))}" (run bun run linux:desktops to write it)`,
       );
   }
   if (!g.problem)
     for (const row of rows) {
       // Guacamole reaches each desktop by its container name on the containers' network.
-      const k = desktopOf(row.c);
+      const k = desktopOf(row.c, modeOf(modes, row.c));
       const reach = d.run("docker", [
         "exec",
         "fc-guacamole",
