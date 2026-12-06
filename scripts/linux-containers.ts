@@ -122,6 +122,8 @@ export type Deps = {
    * so it must not sit in an agent's isolated copy, which is removed at clean-up.
    */
   state: string;
+  /** The Mac's SSH host key (public), which the containers pin; /etc/ssh/ssh_host_ed25519_key.pub. */
+  macHostKeyFile?: string;
 };
 
 /** The state folder in a fleet home. */
@@ -145,7 +147,12 @@ export function collectPublicKeys(home: string): string[] {
     if (!existsSync(p)) continue;
     for (const line of readFileSync(p, "utf8").split(/\r?\n/)) {
       const t = line.trim();
-      if (t && !t.startsWith("#") && !isContainerKeyLine(t) && !keys.includes(t))
+      if (
+        t &&
+        !t.startsWith("#") &&
+        !isContainerKeyLine(t) &&
+        !keys.includes(t)
+      )
         keys.push(t);
     }
   }
@@ -321,7 +328,12 @@ export function runLinuxContainers(o: Options, d: Deps): number {
     }
     // The key the containers reach the rest of the fleet with, ready before they start.
     if (o.join) {
-      const prepared = prepareContainerKey(state, d, userInfo().username, o.dryRun);
+      const prepared = prepareContainerKey(
+        state,
+        d,
+        userInfo().username,
+        o.dryRun,
+      );
       if ("problem" in prepared) {
         d.out(`linux:containers: PROBLEM: ${prepared.problem}`);
         return 1;
@@ -380,14 +392,21 @@ export function runLinuxContainers(o: Options, d: Deps): number {
     const notJoined = joinSectors(o.dryRun ? chosen : passed, o, d, state);
     failed += notJoined.length;
     if (o.checkOnly && !o.dryRun) {
-      const prepared = prepareContainerKey(state, d, userInfo().username, false);
+      const prepared = prepareContainerKey(
+        state,
+        d,
+        userInfo().username,
+        false,
+      );
       if ("problem" in prepared) {
         d.out(`linux:containers: PROBLEM: ${prepared.problem}`);
         return 1;
       }
       fleetTargets = prepared.targets;
     }
-    const joined = (o.dryRun ? chosen : passed).filter((c) => !notJoined.includes(c.name));
+    const joined = (o.dryRun ? chosen : passed).filter(
+      (c) => !notJoined.includes(c.name),
+    );
     failed += joinFleet(joined, fleetTargets, d, o.dryRun).length;
   }
   if (o.dryRun) d.out("dry run: nothing was changed");

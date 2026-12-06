@@ -474,18 +474,35 @@ describe("bun run linux:desktops", () => {
     const s: ScreenCheck = {
       ok: false,
       differences: [
-        { machine: "prince-desktop/fc-arch", text: "a" },
-        { machine: "fc-arch", text: "b" },
-        { machine: "prince-desktop/fc-debian", text: "c" },
+        {
+          machine: "prince-desktop/fc-arch",
+          text: "Dashboard: the numbers differ: a",
+        },
+        {
+          kind: "unreachable",
+          machine: "fc-arch",
+          text: "fc-arch could not be checked: b",
+        },
+        {
+          machine: "prince-desktop/fc-arch",
+          text: "Dashboard: 2 row(s) on prince-desktop missing on fc-arch: x",
+        },
+        {
+          machine: "prince-desktop/fc-debian",
+          text: "Dashboard: the numbers differ: c",
+        },
       ],
       machines: [
         { machine: "fc-arch", fleet: "fc-arch", ok: true, reason: "" },
       ],
     };
-    expect(numbersProblems(byName("arch"), s)).toEqual(["a", "b"]);
+    expect(numbersProblems(byName("arch"), s)).toEqual([
+      "Dashboard: the numbers differ: a",
+      "fc-arch could not be checked: b",
+    ]);
     expect(numbersProblems(byName("debian"), s)).toEqual([
       "the screen check did not draw its pages",
-      "c",
+      "Dashboard: the numbers differ: c",
     ]);
   });
 
