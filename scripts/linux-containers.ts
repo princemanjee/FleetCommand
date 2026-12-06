@@ -29,9 +29,15 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
+import {
+  isContainerKeyLine,
+  joinFleet,
+  prepareContainerKey,
+  type Target,
+} from "./linux-fleet-join.ts";
 
 export type Container = {
   name: string;
@@ -139,7 +145,8 @@ export function collectPublicKeys(home: string): string[] {
     if (!existsSync(p)) continue;
     for (const line of readFileSync(p, "utf8").split(/\r?\n/)) {
       const t = line.trim();
-      if (t && !t.startsWith("#") && !keys.includes(t)) keys.push(t);
+      if (t && !t.startsWith("#") && !isContainerKeyLine(t) && !keys.includes(t))
+        keys.push(t);
     }
   }
   return keys;
@@ -248,6 +255,7 @@ export function runLinuxContainers(o: Options, d: Deps): number {
   // State an earlier version kept in the checkout (.fleet/linux/): its host keys are taken over
   // once, so a container keeps the host key ~/.ssh/known_hosts already trusts.
   const oldState = join(d.repo, ".fleet", "linux");
+  let fleetTargets: Target[] = [];
 
   if (!o.checkOnly) {
     const gitDir = d.run(
@@ -311,6 +319,15 @@ export function runLinuxContainers(o: Options, d: Deps): number {
         return 1;
       }
     }
+    // The key the containers reach the rest of the fleet with, ready before they start.
+    if (o.join) {
+      const prepared = prepareContainerKey(state, d, userInfo().username, o.dryRun);
+      if ("problem" in prepared) {
+        d.out(`linux:containers: PROBLEM: ${prepared.problem}`);
+        return 1;
+      }
+      fleetTargets = prepared.targets;
+    }
     const args = composeArgs(composeFile, names);
     d.out(`run: docker ${args.join(" ")}`);
     if (!o.dryRun) {
@@ -362,6 +379,16 @@ export function runLinuxContainers(o: Options, d: Deps): number {
   if (o.join) {
     const notJoined = joinSectors(o.dryRun ? chosen : passed, o, d, state);
     failed += notJoined.length;
+    if (o.checkOnly && !o.dryRun) {
+      const prepared = prepareContainerKey(state, d, userInfo().username, false);
+      if ("problem" in prepared) {
+        d.out(`linux:containers: PROBLEM: ${prepared.problem}`);
+        return 1;
+      }
+      fleetTargets = prepared.targets;
+    }
+    const joined = (o.dryRun ? chosen : passed).filter((c) => !notJoined.includes(c.name));
+    failed += joinFleet(joined, fleetTargets, d, o.dryRun).length;
   }
   if (o.dryRun) d.out("dry run: nothing was changed");
   else

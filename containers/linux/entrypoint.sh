@@ -21,6 +21,16 @@ if [ -f /run/fleet/authorized_keys ]; then
   install -m 600 -o fleet -g fleet /run/fleet/authorized_keys /home/fleet/.ssh/authorized_keys
 fi
 
+# The key this container reaches the rest of the fleet with, through the Mac (scripts/linux-fleet-join.ts):
+# the folder is mounted read-only and the key must belong to `fleet` to be used. Only what the Mac's
+# relay allows is reachable with it.
+if [ -f /run/fleet/mac/key ]; then
+  install -d -m 700 -o fleet -g fleet /home/fleet/.ssh/mac
+  for f in key via.sh known_hosts; do
+    [ -f "/run/fleet/mac/$f" ] && install -m 600 -o fleet -g fleet "/run/fleet/mac/$f" "/home/fleet/.ssh/mac/$f"
+  done
+fi
+
 # Where the Linux installer puts programs for the `fleet` user: fleetctl, Herdr's app and Claude
 # Code, Codex and Antigravity in ~/.local/bin, OpenCode in ~/.opencode/bin.
 FLEET_PATH=/home/fleet/.local/bin:/home/fleet/.opencode/bin:/home/fleet/.bun/bin:/usr/local/bin:/usr/bin:/bin
