@@ -136,14 +136,15 @@ weston_desktop() {
 ensure_session() {
   [ "$(pick_display)" != ":0" ] && return 0
   tries=0
-  until (exec 3<>/dev/tcp/127.0.0.1/3350) 2>/dev/null; do
+  until [ -S /run/xrdp/sockdir/sesman.socket ]; do
     tries=$((tries + 1))
     [ "$tries" -ge 30 ] && { say "desktop: PROBLEM: xrdp-sesman did not answer"; return 1; }
     sleep 1
   done
   say "desktop: opening the xrdp session"
   size="${FLEET_DESKTOP_SIZE:-1600x1000}"
-  xrdp-sesrun -g "$size" -b 24 "$(id -un)" x >>"$state/xrdp.log" 2>&1 || true
+  # -p is for testing only, and is no secret here: xrdp's sign-in accepts any login (xrdp-setup.sh).
+  xrdp-sesrun -g "$size" -b 24 -p x "$(id -un)" >>"$state/xrdp.log" 2>&1 || true
   tries=0
   while [ "$(pick_display)" = ":0" ]; do
     tries=$((tries + 1))
