@@ -20,6 +20,7 @@ import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
 import { secretsView, settingsView } from "./secrets.js";
+import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
@@ -249,6 +250,7 @@ export class Workspace {
     K(this).nav = [];
     this.navKeys = null; this.navEsc = null; // list-level keys / Esc of the view being drawn (agents table, activity)
     this.navView = `${tabKey}:${this.taskMode}`;
+    if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     let body;
     if (v.kind === "vm") body = vmView(this, t, v);
     else if (v.kind === "machines") body = machinesOverview(this, t, cx);

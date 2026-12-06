@@ -14,6 +14,7 @@ import {
   BRIDGE_COLOUR_OPTIONS, colourFromThemeName, layoutWithColour, normalizeBridgeColour, themeActionsFor,
 } from "./bridgecolours.js";
 import { isLcarsFrameOn, setLcarsFrame, lcarsLayoutName } from "./lcars.js";
+import { showSecret, copySecret, hide as hideSecret, shownValue, hasNoValue, problemOf, NO_VALUE_STORED, SHOW_MS, CLIP_MS } from "./secretreveal.js";
 import { editorsCard } from "./editorpick.js";
 import { sandboxCard } from "./sandboxpick.js";
 
@@ -25,6 +26,18 @@ function expiryEl(t, s) {
   if (d < 0) return pill(t, "Expired", BAD);
   if (d < 14) return pill(t, d === 0 ? "Expires today" : `${d} day${d === 1 ? "" : "s"} left`, WARN);
   return div().text_size(T.text.xs).text_color(t.muted).truncate().child(date);
+}
+
+// Show / Copy (task P10.SS1.SH1.T66): the value goes to the row or the clipboard and nowhere else; the messages
+// name the secret, never its value.
+async function doShow(s, cx) {
+  const r = await showSecret(s, cx);
+  if (!r.ok && !r.missing && r.err !== "busy") toast(`Could not read ${s.name}`, r.err, "error");
+}
+async function doCopy(s, cx) {
+  const r = await copySecret(s, cx);
+  if (r.ok) toast(`Copied ${s.name}`, `It leaves the clipboard after ${CLIP_MS / 1000} seconds if nothing else was copied.`, "success");
+  else if (!r.missing && r.err !== "busy") toast(`Could not copy ${s.name}`, r.err, "error");
 }
 
 export function secretsView(ws, t) {
@@ -39,7 +52,7 @@ export function secretsView(ws, t) {
   // IDE list (VS Code / Zed panels): one 32px line per secret, columns aligned under a quiet header,
   // row actions as icon buttons that appear on hover (keyboard: Enter edits, → actions).
   const W = ws.width, showWhere = W > 980, showUse = W > 820;
-  const COLS = [["Name", "grow"], ...(showWhere ? [["Where", 200]] : []), ["Shared with", 180], ["Expires", 110], ...(showUse ? [["Last used", 156]] : []), ["", 52]];
+  const COLS = [["Name", "grow"], ...(showWhere ? [["Where", 200]] : []), ["Shared with", 180], ["Expires", 110], ...(showUse ? [["Last used", 156]] : []), ["", 108]];
   const row = (s) => {
     const { prov } = typeOf(s);
     const kind = typeLabel(s), color = s.kind === "sudo" ? WARN : prov.color, glyph = s.kind === "sudo" ? "shield" : prov.glyph;
@@ -49,11 +62,27 @@ export function secretsView(ws, t) {
     const shared = s.projects.length ? s.projects.map(projName).join(", ") : s.agents.join(", ");
     const rm = `mp-sec-rm-${s.name}`;
     const hot = hovered("sec", s.name) || ws.confirm === rm;
+    const shown = shownValue(s) !== null;
+    // The value in place of the kind label while shown; "no value stored" with a Remove when the store has none.
+    const valueCell = (s, kind) => {
+      const v = shownValue(s);
+      if (v !== null) return div().id(`mp-sec-val-${s.name}`).min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).font_family("JetBrains Mono").child(v.includes("
+") ? `${v.split("
+")[0]} …` : v);
+      if (hasNoValue(s)) return h_flex().min_w(0).gap(8).items_center()
+        .child(div().flex_none().text_size(T.text.xs).text_color(WARN).child(NO_VALUE_STORED))
+        .child(ws.confirm === rm
+          ? button(t, `${rm}-gone`, "Click again to remove", (_e, cx) => { ws.confirm = null; ws.act(cx, ["secret", "rm", s.name], {}, `Removed ${s.name}`); }, { small: true, danger: true })
+          : button(t, `${rm}-gone`, "Remove", (_e, cx) => { ws.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rm) { ws.confirm = null; cx.notify(); } }); }, { small: true, danger: true }));
+      const problem = problemOf(s);
+      if (problem) return div().min_w(0).truncate().text_size(T.text.xs).text_color(BAD).tooltip(problem).child(problem);
+      return div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(kind);
+    };
     return trackHover(h_flex().id(`mp-sec-${s.name}`).h(T.h.row).px(12).gap(12).items_center().border_t_1().border_color(t.border).hover((st) => st.bg(t.hover)), "sec", s.name)
       .child(h_flex().flex_1().min_w(0).gap(8).items_center()
         .child(tile(s.name, { size: 16, glyph, color, radius: 4 }))
         .child(div().flex_none().max_w(260).truncate().text_size(T.text.sm).font_medium().child(s.name))
-        .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(kind)))
+        .child(valueCell(s, kind)))
       .when(showWhere, (el) => el.child(div().w(200).flex_none().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(where || "—")))
       .child(h_flex().id(`mp-sec-sh-${s.name}`).w(180).flex_none().min_w(0).when(Boolean(shared), (el) => el.tooltip(shared))
         .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(shared ? t.muted : t.dim).child(shared || "Not shared")))
@@ -61,11 +90,17 @@ export function secretsView(ws, t) {
       .when(showUse, (el) => el.child(h_flex().w(156).flex_none().min_w(0).gap(6).items_center()
         .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(u ? t.muted : t.dim).child(u ? (u.by === "ty" ? "You" : u.by) : "Never"))
         .when(Boolean(u), (el) => el.child(relTime(t, `mp-sec-u-${s.name}`, u.ts, { text: `${relShort(u.ts)} · ${n}×` })))))
-      .child(h_flex().w(52).flex_none().gap(4).justify_end().when(hot, (el) => el
-        .child(iconButton(t, `mp-sec-edit-${s.name}`, "pencil", () => openForm("secret-add", { edit: s }), "Edit (Enter)"))
-        .child(ws.confirm === rm
-          ? iconButton(t, `${rm}-sure`, "x", (_e, cx) => { ws.confirm = null; ws.act(cx, ["secret", "rm", s.name], {}, `Revoked ${s.name}`); }, "Click again to revoke", { color: BAD })
-          : iconButton(t, rm, "x", (_e, cx) => { ws.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rm) { ws.confirm = null; cx.notify(); } }); }, "Revoke"))));
+      .child(h_flex().w(108).flex_none().gap(4).justify_end()
+        // Show and Copy are always there (task P10.SS1.SH1.T66); Edit and Revoke appear on hover as before.
+        .child(shown
+          ? iconButton(t, `mp-sec-hide-${s.name}`, "eye-off", (_e, cx) => { hideSecret(s); cx.notify(); }, "Hide the value")
+          : iconButton(t, `mp-sec-show-${s.name}`, "eye", (_e, cx) => doShow(s, cx), `Show the value (hides again after ${SHOW_MS / 1000} seconds)`))
+        .child(iconButton(t, `mp-sec-copy-${s.name}`, "copy", (_e, cx) => doCopy(s, cx), `Copy the value (clears from the clipboard after ${CLIP_MS / 1000} seconds)`))
+        .when(hot, (el) => el
+          .child(iconButton(t, `mp-sec-edit-${s.name}`, "pencil", () => openForm("secret-add", { edit: s }), "Edit (Enter)"))
+          .child(ws.confirm === rm
+            ? iconButton(t, `${rm}-sure`, "x", (_e, cx) => { ws.confirm = null; ws.act(cx, ["secret", "rm", s.name], {}, `Revoked ${s.name}`); }, "Click again to revoke", { color: BAD })
+            : iconButton(t, rm, "x", (_e, cx) => { ws.confirm = rm; cx.notify(); cx.timer.after(3000, (cx) => { if (ws.confirm === rm) { ws.confirm = null; cx.notify(); } }); }, "Revoke")))));
   };
 
   return v_flex().gap(16)
