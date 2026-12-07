@@ -75,17 +75,11 @@ describe("Machines overview keys and the Editor command (t166)", () => {
 });
 
 describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
-  it("tasks in review wait for his review and merge word, beside the blocked ones", async () => {
+  // Since P2.SS1.SH1.T75 neither is a decision: the watcher and the First Mate take them.
+  it("a blocked or reviewed task with no decision on record is not listed", async () => {
     const mod = (await import(
       pathToFileURL(joinPath(p, modDir, "decisions.js")).href
-    )) as {
-      build: (ps: unknown[]) => {
-        project: string;
-        waiting: number;
-        plan: unknown[];
-        review: { x: { id: string } }[];
-      }[];
-    };
+    )) as { build: (ps: unknown[]) => { project: string }[] };
     const groups = mod.build([
       {
         // A name no other test uses: the module is shared with decisions.test.ts, whose bearings it still holds.
@@ -99,10 +93,9 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
         ],
       },
     ]);
-    const g = groups.find((x) => x.project === "t166-review-only");
-    expect(g?.plan).toHaveLength(1);
-    expect(g?.review.map((r) => r.x.id)).toEqual(["T2"]);
-    expect(g?.waiting).toBe(2);
+    expect(
+      groups.find((x) => x.project === "t166-review-only"),
+    ).toBeUndefined();
   });
 });
 

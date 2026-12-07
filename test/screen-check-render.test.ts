@@ -49,25 +49,16 @@ describe("screen check: the pages drawn by the window's own code", () => {
     ]);
     for (const x of r.pages)
       expect(x.problems, `${x.page} ${x.choice}`).toEqual([]);
-    // PC: one open hold, two blocked tasks, one in review; Mac: one open hold, one blocked, one in review.
-    // Deferred and answered holds never wait.
+    // One open hold each. Blocked and review tasks (P2.SS1.SH1.T75), deferred and answered holds never wait.
     const all = page(r, "decisions", "all");
     expect(all.counts).toEqual({
-      waiting: 7,
-      pageRows: 7,
-      header: 7,
-      sidebarBadge: 7,
-      sidebarTooltip: 7,
+      waiting: 2,
+      pageRows: 2,
+      header: 2,
+      sidebarBadge: 2,
+      sidebarTooltip: 2,
     });
-    expect(all.rows).toEqual([
-      "b60-mac|Orchard|P1.SS1.SH1.T1",
-      "b60-mac|Orchard|P1.SS1.SH1.T4",
-      "b60-mac|Orchard|P8.D1",
-      "local|Lantern|P1.SS1.SH1.T1",
-      "local|Lantern|P1.SS1.SH1.T2",
-      "local|Lantern|P1.SS1.SH1.T4",
-      "local|Lantern|P9.D1",
-    ]);
+    expect(all.rows).toEqual(["b60-mac|Orchard|P8.D1", "local|Lantern|P9.D1"]);
     expect(all.projects).toEqual({
       "b60-mac": ["Orchard"],
       local: ["Lantern"],
@@ -76,9 +67,9 @@ describe("screen check: the pages drawn by the window's own code", () => {
       expect.arrayContaining(["local|Lantern|P9.D19", "local|Lantern|P9.D18"]),
     );
     // One fleet chosen: the badge, the header and the rows all count that fleet only.
-    expect(page(r, "decisions", "local").counts.sidebarBadge).toBe(4);
-    expect(page(r, "decisions", "local").counts.pageRows).toBe(4);
-    expect(page(r, "decisions", "b60-mac").counts.sidebarBadge).toBe(3);
+    expect(page(r, "decisions", "local").counts.sidebarBadge).toBe(1);
+    expect(page(r, "decisions", "local").counts.pageRows).toBe(1);
+    expect(page(r, "decisions", "b60-mac").counts.sidebarBadge).toBe(1);
     expect(page(r, "decisions", "b60-mac").projects).toEqual({
       "b60-mac": ["Orchard"],
     });
@@ -89,7 +80,7 @@ describe("screen check: the pages drawn by the window's own code", () => {
     expect(tasks.status["b60-mac|Orchard|P1.SS1.SH1.T5"]).toBe("doing");
     // The Dashboard's "needs you" lists the blocked and review tasks of both fleets.
     expect(page(r, "dashboard", "all").counts.needsYou).toBe(5);
-    expect(page(r, "dashboard", "all").counts.decisionsTile).toBe(7);
+    expect(page(r, "dashboard", "all").counts.decisionsTile).toBe(2);
     expect(page(r, "machines", "all").counts.machines).toBeGreaterThanOrEqual(
       1,
     );

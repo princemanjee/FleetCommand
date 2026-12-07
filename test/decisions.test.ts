@@ -61,11 +61,6 @@ interface Mod {
     a: { mode: string; index?: number; words?: string },
   ) => string[] | null;
   optionLabel: (h: { options: string[] }, i: number) => string;
-  planDecision: (
-    g: { project: string; path: string; fleet: string },
-    it: { x: Record<string, unknown>; p: Record<string, unknown> },
-  ) => Record<string, unknown>;
-  planHoldArgs: (d: Record<string, unknown>) => string[];
   heldId: (out: string) => string | null;
 }
 const p = { platform: process.platform as Platform };
@@ -376,85 +371,6 @@ describe("decisions: options, answers and the screen's logic", () => {
       resetSharedStore();
     }
   });
-
-  test("a blocked plan task with no decision on record is decided from its own dialog", async () => {
-    expect((await run("task", "block", T2, ...root)).code).toBe(0);
-    const calls: string[][] = [];
-    setExecHandler(async (_cmd, args = []) => {
-      calls.push(args);
-      const res = await run(...args);
-      return { code: res.code, stdout: res.out, stderr: res.err };
-    });
-    try {
-      const mod = (await import(modUrl)) as Mod;
-      const d = mod.planDecision(
-        { project: "repo", path: repo, fleet: "local" },
-        {
-          x: {
-            id: T2,
-            title: "Which store?",
-            blocked_reason: "waits on the owner",
-            desc: "Options: files or a database.\nRecommended: files.",
-          },
-          p: { name: "repo", path: repo },
-        },
-      );
-      // The dialog shows the question and everything the plan says, and (no model asked yet) the fixed
-      // blocked-task fallback, the first recommended (P8.SS1.SH1.T52).
-      expect(d).toMatchObject({
-        task: T2,
-        title: "Which store?",
-        recommended: true,
-      });
-      expect((d.options as { text: string }[]).map((o) => o.text)).toEqual([
-        "Unblock it: carry on with the recommended next step",
-        "Keep it blocked for now",
-        "Drop this task",
-      ]);
-      expect(String(d.why)).toStartWith(
-        "waits on the owner\n\nOptions: files or a database.\nRecommended: files.",
-      );
-      expect(mod.heldId("held A.B.D7: A.B waits for the Fleet Admiral")).toBe(
-        "A.B.D7",
-      );
-      expect(mod.heldId("nothing")).toBeNull();
-
-      // No words: nothing is put on record.
-      expect(await mod.saveDecision(d, "__custom", "  ")).toBe(
-        "Choose an option or write your decision.",
-      );
-      expect(calls.some((c) => c[0] === "hold")).toBe(false);
-
-      const words = "Files, and revisit after phase 2.";
-      expect(await mod.saveDecision(d, "__custom", words)).toBeNull();
-      const hold = calls.find((c) => c[0] === "hold") as string[];
-      expect(hold.slice(0, 2)).toEqual(["hold", T2]);
-      expect(hold).toContain("Which store?");
-      const answer = calls.find((c) => c[0] === "answer") as string[];
-      const id = answer[1] as string;
-      expect(id.startsWith(`${T2}.D`)).toBe(true);
-      expect(answer).toEqual(["answer", id, "--root", repo, "--words", words]);
-
-      const after = JSON.parse((await run("bearings", "--json")).out);
-      expect(
-        after.answered[0].holds.find((x: { id: string }) => x.id === id),
-      ).toMatchObject({ option: "custom", words, prompt: "Which store?" });
-      expect(after.decisions ?? []).toEqual([]);
-    } finally {
-      setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
-      const g = (
-        globalThis as unknown as {
-          __fvDec3?: { raw: unknown[]; projects: unknown[]; at: number };
-        }
-      ).__fvDec3;
-      if (g) {
-        g.raw = [];
-        g.projects = [];
-        g.at = 0;
-      }
-      resetSharedStore();
-    }
-  });
 });
 
 describe("a decision's id names its task (P1.SS2.SH1.T13)", () => {
@@ -468,16 +384,6 @@ describe("a decision's id names its task (P1.SS2.SH1.T13)", () => {
     expect(m.shortKey("P8.SS1.SH1.T19.D1")).toBe("T19·D1");
     expect(m.shortKey("D2")).toBe("D2");
     expect(m.shortKey("blocked-task")).toBe("");
-  });
-  test("a plan task's row shows its id, not a blank column", async () => {
-    const m = await import(
-      pathToFileURL(
-        join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
-      ).href
-    );
-    expect(m.shortPlanId("E4.SS1.SH1.T1")).toBe("E4·T1");
-    expect(m.shortPlanId("P1.SS1.SH1.T12")).toBe("P1·T12");
-    expect(m.shortPlanId("12")).toBe("12");
   });
 });
 

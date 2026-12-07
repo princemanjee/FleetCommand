@@ -148,13 +148,12 @@ beforeEach(() => {
 const waiting = (gs: Mod[]) => gs.reduce((s, g) => s + g.waiting, 0);
 
 describe("bug B44: a one-fleet choice never hides another machine's decisions silently", () => {
-  test("with every fleet shown, ToolManager's blocked question and its hold are on the page", async () => {
+  test("with every fleet shown, ToolManager's hold is on the page", async () => {
     await sel.loadFleetChoices(true);
     await mod.loadDecisions(true);
     const tm = mod
       .build(G.projects)
       .find((g: Mod) => g.project === "ToolManager");
-    expect(tm?.plan.map((x: Mod) => x.x.id)).toEqual(["E2.SS1.SH1.T1"]);
     expect(tm?.items.map((x: Mod) => x.key)).toEqual(["E3.SS1.SH1.T2.D1"]);
     expect(mod.hiddenByFleet(G.projects, sel.ALL)).toBeNull();
   });
@@ -172,13 +171,13 @@ describe("bug B44: a one-fleet choice never hides another machine's decisions si
     // The page itself lists this fleet only ...
     const shown = mod.build(sel.filterByFleet(G.projects, "local"), "local");
     expect(waiting(shown)).toBe(0);
-    // ... and says that two waiting items on another machine are hidden, naming ToolManager.
+    // ... and says that the waiting item on another machine are hidden, naming ToolManager.
     const hidden = mod.hiddenByFleet(
       G.projects,
       "local",
       sel.fleetChoicesNow(),
     );
-    expect(hidden?.n).toBe(2);
+    expect(hidden?.n).toBe(1);
     expect(hidden?.names).toEqual(["ToolManager"]);
     expect(hidden?.label).toContain("Showing This fleet only");
     expect(hidden?.label).toContain("ToolManager");
@@ -188,7 +187,7 @@ describe("bug B44: a one-fleet choice never hides another machine's decisions si
     await sel.loadFleetChoices(true);
     sel.setSelectedFleet(MAC);
     await mod.loadDecisions(true);
-    expect(waiting(mod.build(sel.filterByFleet(G.projects, MAC), MAC))).toBe(2);
+    expect(waiting(mod.build(sel.filterByFleet(G.projects, MAC), MAC))).toBe(1);
     expect(mod.hiddenByFleet(G.projects, MAC)).toBeNull();
   });
 });
