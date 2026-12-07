@@ -13,7 +13,13 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 import { landPass } from "./land.ts";
+import { autoApprovePass } from "./auto-approve.ts";
 import { REPORT_KIND } from "./report.ts";
+import { findShipClass } from "./adapters.ts";
+import { loadCharter } from "./charter.ts";
+import { dispatchTask, herdrAppWindow } from "./dispatch.ts";
+import { tellAgent } from "./inbox.ts";
+import { makeRouting } from "./launch-route.ts";
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -261,6 +267,11 @@ export interface WatchOptions {
    * P2.SS1.SH1.T57); null turns it off. Default 60 s. Off while FLEETCTL_NO_AUTOLAND=1.
    */
   landMs?: number | null;
+  /**
+   * How often decisions that only recommend carrying on are approved and finished tasks go to the
+   * First Mate (task P2.SS1.SH1.T75); `null` never. Default 30 s. Off while FLEETCTL_NO_AUTOAPPROVE=1.
+   */
+  approveMs?: number | null;
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
   /**
@@ -529,6 +540,61 @@ async function chatNudgePass(
   }
 }
 
+/** Type an auto-approval into the task's running Commander; false when none runs or no core. */
+async function tellCommander(
+  o: WatchOptions,
+  root: string,
+  task: string,
+  num: number,
+  line: string,
+): Promise<boolean> {
+  const connect = o.connect;
+  if (connect === null) return false;
+  const said = await tellAgent(
+    root,
+    task,
+    num,
+    line,
+    async () => {
+      const session = await connectHc({ timeoutMs: 5000, ...connect });
+      const client = createHcClient(session);
+      await client.hello();
+      return { client, close: () => session.close() };
+    },
+    PLAT.platform,
+  );
+  return said.startsWith("told the agent");
+}
+
+/** Start a Commander of the charter's default class for a task, in its own berth. */
+async function dispatchAgain(
+  o: WatchOptions,
+  root: string,
+  task: string,
+): Promise<void> {
+  const session = await connectHc({
+    timeoutMs: 10_000,
+    ...(o.connect ?? undefined),
+  });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const { charter } = loadCharter(root);
+    await dispatchTask(
+      client,
+      {
+        task,
+        repo: root,
+        kind: "build",
+        shipClass: findShipClass(charter.ship.default_class),
+      },
+      { window: herdrAppWindow(), routing: makeRouting({ client }) },
+    );
+  } finally {
+    session.close();
+  }
+}
+
 /** Run the watcher until `signal` aborts or another watcher takes over the lock. */
 export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const paths = watcherPaths(o.fleetHome ?? getFleetHome());
@@ -577,6 +643,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let berthPushing: Promise<void> | undefined;
   let lastLand = 0;
   let landing: Promise<void> | undefined;
+  let lastApprove = 0;
+  let approving: Promise<void> | undefined;
   const dirty = new Map<string, DirtyTracker>();
   let lastProviders = 0;
   let lastMemory = 0;
@@ -698,6 +766,40 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             lastLand = Date.now();
             landing = undefined;
           });
+      }
+      // Nothing that only recommends carrying on waits for the owner (P2.SS1.SH1.T75).
+      if (
+        o.approveMs !== null &&
+        process.env.FLEETCTL_NO_AUTOAPPROVE !== "1" &&
+        approving === undefined &&
+        Date.now() - lastApprove >= (o.approveMs ?? 30_000)
+      ) {
+        lastApprove = Date.now();
+        approving = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists || s.status === "paused")
+              continue;
+            await autoApprovePass(s.path, {
+              spacedock: s.name,
+              wake: (w) => enqueueWake(wakes, w),
+              log: (l) => o.log?.(`${s.name}: ${l}`),
+              ...(o.connect === null
+                ? {}
+                : {
+                    tell: (task, num, line) =>
+                      tellCommander(o, s.path, task, num, line),
+                    redispatch: (task) => dispatchAgain(o, s.path, task),
+                  }),
+            }).catch((e) =>
+              o.log?.(
+                `auto-approve ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
+          }
+        })().finally(() => {
+          lastApprove = Date.now();
+          approving = undefined;
+        });
       }
       // The Vice Admiral monitors are plain code: readiness, gates and drift, written to the
       // ledger only when something changed; the next ledger pass classifies what they wrote.
@@ -905,6 +1007,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     stop.abort();
     await core.catch(() => {});
     await berthPushing?.catch(() => {});
+    await approving?.catch(() => {});
     releaseWatcher(paths, token);
   }
   return { ok: true };

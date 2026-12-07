@@ -1,5 +1,6 @@
 // Decisions: what waits on the Fleet Admiral, by spacedock, from `fleetctl bearings --json`
-// (`decisions` and `answered`) plus any uncovered blocked plan tasks from `lib.taskSets` ("From the plan").
+// (`decisions` and `answered`). Task P2.SS1.SH1.T75: only real decisions are listed; a decision with only the generic
+// options, a blocked task with no decision and a task in review never are (the watcher and the First Mate take them).
 // Answering opens the "decision" dialog (form.js) which calls `saveDecision` -> `fleetctl answer <id>`
 // with the chosen option and/or custom words.
 // Alert (shared "mp.decisions", drawn on the activity bar icon): yellow = decisions wait and the spacedock
@@ -17,8 +18,8 @@ import {
 } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
-import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE } from "./decisionspec.js";
-export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, isGenericDecision } from "./decisionspec.js";
+export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, isGenericDecision };
 import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
@@ -71,61 +72,14 @@ export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }
   return out;
 }
 
-// A blocked plan task that no recorded decision covers has no options on file, so its dialog shows the task's
-// question and everything the plan says about it, and takes the decision in the Fleet Admiral's own words.
-export const PLAN_OPTION = "Decide in my own words";
 // The fleet that owns a spacedock or a decision ("local" for this one). Bug B28: this PC's FleetCommand and the
 // Mac's share one group on the page (`projectBase` is the name), so the group's fleet is whichever came first;
 // a task or decision of the other fleet keeps its own, and its answer goes there, never to this machine.
 const fleetName = (f) => (isLocalFleet(f) ? "local" : String(f));
 export const itemFleet = (own, g) => (own != null ? fleetName(own) : fleetName(g?.fleet));
-export function planDecision(g, it, sug) {
-  const { x, p } = it;
-  // Plan task P8.SS1.SH1.T52: the suggested options, else the fixed blocked-task fallback; never none.
-  const model = sug?.options?.length >= 2;
-  const fixed = !model || Boolean(sug?.fallback);
-  const options = model ? sug.options.map(optionDetail) : fallbackOptions("task", x.title);
-  const own = [x.blocked_reason, x.desc].map((s) => String(s ?? "").trim()).filter(Boolean).join("\n\n");
-  const why = fixed ? [own, FALLBACK_NOTE].filter(Boolean).join("\n\n") : own;
-  return {
-    project: g?.project ?? p?.name ?? "",
-    path: p?.path ?? g?.path ?? "",
-    fleet: itemFleet(p?.fleet, g),
-    task: String(x.id),
-    key: String(x.id),
-    title: x.title,
-    options,
-    recommended: options.some((o) => o.recommended),
-    blocking: true,
-    note: "",
-    why,
-    whyLabel: "What the plan says",
-    answer: null,
-  };
-}
-// The arguments of `fleetctl hold` that put such a task's question on record, so the words can be its answer.
-// `--no-suggest`: this hold is answered at once in the Fleet Admiral's own words, so no model is asked.
-export function planHoldArgs(d) {
-  const args = ["hold", String(d.task)];
-  if (d.path) args.push("--root", d.path);
-  return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record.", "--no-suggest"];
-}
-// The same with the suggested options: each with its reason, the recommended one marked.
-export function planOptionHoldArgs(d, opts) {
-  const args = ["hold", String(d.task)];
-  if (d.path) args.push("--root", d.path);
-  args.push("--prompt", String(d.title ?? d.task));
-  opts.forEach((o) => args.push("--option", o.text, "--reason", o.reason || "Suggested option."));
-  const rec = opts.map((o, i) => (o.recommended ? i + 1 : 0)).filter(Boolean);
-  (rec.length ? rec : [1]).forEach((n) => args.push("--recommend", String(n)));
-  return args;
-}
 // The task a decision was asked about: its `origin` (bearings since task P8.SS1.SH1.T70), else its id less
 // its ".D<n>" (a decision's id is always <task>.D<n>; an older fleetctl on the other machine sends no origin).
 export const originOf = (h) => String(h?.origin ?? "") || (/^(.+)\.D\d+$/.exec(String(h?.id ?? ""))?.[1] ?? "");
-// The id `fleetctl hold` gave the new decision ("held <id>: ...").
-export const heldId = (out) => /^held (\S+):/m.exec(String(out ?? ""))?.[1] ?? null;
-
 // Converts a `fleetctl bearings --json` document into the spacedock groups `build()` renders.
 // Each group carries the fleet that owns it (`fleet` on a group of a merged document, "local" otherwise), so a
 // same-named spacedock of two fleets stays two groups and an answer goes to the fleet the decision came from.
@@ -140,6 +94,7 @@ export function bearingsToRaw(bearings) {
   for (const d of decisionGroups(bearings)) {
     const g = group(d.spacedock, d.path, d.fleet);
     for (const h of d.holds) {
+      if (isGenericDecision(h.details)) continue;
       const note = h.gates ? `Waiting on ${h.gates.id}${h.gates.title ? `: ${h.gates.title}` : ""}` : "";
       g.items.push({
         project: d.spacedock,
@@ -235,15 +190,6 @@ export const shortKey = (k) => {
   const m = /(?:^|\.)([^.]+)\.(D\d+)$/.exec(s);
   return m ? `${m[1]}·${m[2]}` : "";
 };
-// A plan task's id at the row's left: short ids as they are, long ones as their first and last parts
-// ("E4.SS1.SH1.T1" reads "E4·T1"); the column was blank for every plan task (task P1.SS2.SH1.T13).
-export const shortPlanId = (id) => {
-  const s = String(id ?? "");
-  if (s.length <= 6) return s;
-  const parts = s.split(".");
-  return parts.length > 1 ? `${parts[0]}·${parts[parts.length - 1]}` : "";
-};
-
 // Does a plan task ask the same thing as a decision? Explicit links win; otherwise the task's
 // own words (minus filler and the project's name) must mostly appear in the decision's title and options.
 const FILLER = new Set("the and for with your you our are was not yet now this that what which where when how from into about choice choose call calls captain decision decisions decide owner waiting".split(" "));
@@ -289,7 +235,7 @@ export function build(projects, sel = ALL_FLEETS) {
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
-    if (!g) { g = { key, fleet: isLocalFleet(fleet) ? "local" : String(fleet), project: name, path, items: [], plan: [], review: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    if (!g) { g = { key, fleet: isLocalFleet(fleet) ? "local" : String(fleet), project: name, path, items: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
     else if (!g.path && path) g.path = path;
     return g;
   };
@@ -311,17 +257,6 @@ export function build(projects, sel = ALL_FLEETS) {
   // Plan task P8.SS1.SH1.T52: a decision with fewer than two options on record shows the suggested ones, else
   // the fixed fallback (its question as Yes, go ahead / No / Not now), so every row and dialog has a drop-down.
   for (const g of groups.values()) for (const m of g.items) {
-    if (!m.answer && m.options.length >= 2 && (m.details ?? []).some((o) => o.fallback)) {
-      // Only the fixed fallback on record: a model's answer (asked again later) replaces it on the screen too.
-      const sg = G.sug[sugKey(m.fleet, m.path ?? g.path, m.key)];
-      if (sg?.options?.length >= 2 && !sg.fallback) {
-        m.details = sg.options.map(optionDetail);
-        m.options = m.details.map((o) => o.text);
-        m.recommendation = m.details.find((o) => o.recommended)?.text ?? m.options[0];
-        m.filled = true;
-      } else m.fallback = true;
-      continue;
-    }
     if (m.answer || m.options.length >= 2) continue;
     const sg = G.sug[sugKey(m.fleet, m.path ?? g.path, m.key)];
     const model = sg?.options?.length >= 2 ? sg.options.map(optionDetail) : null;
@@ -341,35 +276,23 @@ export function build(projects, sel = ALL_FLEETS) {
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : spacedockLabel(p);
     if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked" || x.status === "review")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
   }
-  for (const it of taskSets(projects ?? []).blocked) {
-    const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
-    if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
-    const d = coveringDecision(g, it.x);
-    if (d) d.also.push(it); else g.plan.push(it);
+  // A blocked or reviewed task is never a row of its own; one a real decision covers is linked from it.
+  const sets = taskSets(projects ?? []);
+  for (const it of [...sets.blocked, ...sets.review]) {
+    const g = groups.get(projectBase(it.p));
+    if (!g || g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
+    const d = it.x.status === "blocked" ? coveringDecision(g, it.x) : g.items.find((m) => m.links.includes(String(it.x.id)));
+    if (d) d.also.push(it);
   }
-  // A task in review is done by its Commander and waits for the Fleet Admiral's review and merge word (task 166:
-  // the page showed the blocked tasks only, while the Dashboard and the Mailbox counted these as needing him too).
-  for (const it of taskSets(projects ?? []).review) {
-    const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
-    if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
-    // Decided on this page already (its decision names the task): the row is covered, not offered again
-    // (task P8.SS1.SH1.T70: each Decide on a Review row made one more decision and the row stayed).
-    const d = g.items.find((m) => m.links.includes(String(it.x.id)));
-    if (d) d.also.push(it); else g.review.push(it);
-  }
-  const out = [...groups.values()].filter((g) => g.items.length || g.plan.length || g.review.length);
+  const out = [...groups.values()].filter((g) => g.items.length);
   for (const g of out) {
     g.working = g.ps.some((p) => arr(p.agents).some((a) => liveAgent(p, a.name)?.status === "working"));
-    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length + g.review.length;
+    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length;
     g.level = !g.waiting ? null : g.working ? "yellow" : "red";
   }
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
 }
 
-// What waits on the Fleet Admiral, exactly as the Decisions page counts it (all spacedocks): open decisions
-// plus blocked plan tasks no decision covers.
 // Bug B44: what a one-fleet choice in the selector hides from the page, so the page can say so. null when every
 // fleet is shown or nothing is hidden; else { n, names, fleet, label }: how many waiting items and which spacedocks.
 export function hiddenByFleet(projects, sel, choices = []) {
@@ -389,9 +312,8 @@ export function hiddenByFleet(projects, sel, choices = []) {
 }
 
 // Bug B46: THE definition of "decisions waiting", used by the activity-bar badge (through publishShared), the
-// page header, the page's rows, the Dashboard tile and the Mailbox header: open holds plus blocked plan tasks no
-// decision covers, plus tasks in review (they carry a Decide button too, task 166), minus answered and deferred
-// holds, across the fleets the selector shows. `groups` are the page's groups; `n` is the number of rows with a
+// page header, the page's rows, the Dashboard tile and the Mailbox header: open real decisions, minus answered and
+// deferred holds, across the fleets the selector shows. `groups` are the page's groups; `n` is the number of rows with a
 // Decide button on the page (every spacedock shown).
 export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const s = String(sel || ALL_FLEETS);
@@ -468,8 +390,7 @@ export async function loadDecisions(force = false) {
   return G.raw;
 }
 
-// Suggested options for every open decision that has fewer than two options or only the fixed fallback, and every
-// blocked plan task shown. A model's answer is final (`fleetctl hold suggest` keeps it); no answer is not, and is
+// Suggested options for every open decision shown that has fewer than two options. A model's answer is final (`fleetctl hold suggest` keeps it); no answer is not, and is
 // asked again after RETRY_MS. The asks run side by side (one can take most of a minute) after the page is drawn,
 // which shows the fallback drop-down meanwhile; returns true when it learned something, so the page redraws.
 export function suggestionWanted(had, now = Date.now()) {
@@ -490,7 +411,6 @@ export async function ensureSuggestions(projects = G.projects) {
   };
   for (const g of build(projects)) {
     for (const m of g.items) if (!m.answer && m.fallback && m.state !== "deferred") add(itemFleet(m.fleet, g), m.key, m.path ?? g.path);
-    for (const it of g.plan) add(itemFleet(it.p?.fleet, g), String(it.x.id), it.p?.path ?? g.path);
   }
   for (const w of want) G.sug[w.k] = { ...(G.sug[w.k] ?? { options: null, at: 0 }), pending: true };
   const learned = await Promise.all(want.map(async (w) => {
@@ -510,7 +430,6 @@ export async function ensureSuggestions(projects = G.projects) {
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
 export async function saveDecision(given, choice, text) {
   const d = filledDecision(given ?? {});
-  if (d?.task) return savePlanDecision(d, text, Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : []);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
   // `choice` is one option's text, or a list of texts (check boxes), or "__custom" / empty for own words alone.
@@ -568,37 +487,6 @@ async function lockIn(fleet, path, id, r, said) {
   return err;
 }
 
-// A decision on a blocked plan task with no decision on record: the question goes on record with
-// `fleetctl hold <task>`, then the words are its answer. Returns an error message or null.
-async function savePlanDecision(d, text, picked = []) {
-  const words = String(text ?? "");
-  const fleet = d.fleet ?? "local";
-  const opts = (d.options ?? []).map(optionDetail).filter((o) => o.text);
-  const withOptions = opts.length >= 2;
-  const idxs = withOptions ? picked.map((c) => opts.findIndex((o) => o.text === c)).filter((i) => i >= 0) : [];
-  if (idxs.length === 0 && words.trim() === "") return withOptions ? "Choose an option or write your decision." : "Write your decision.";
-  // A decision on this task already on record and still open (an earlier answer that did not go through):
-  // answer that one, never hold a second (task P8.SS1.SH1.T70). The chosen option goes as words, since
-  // its options on record may differ from the ones this dialog showed.
-  const open = (G.raw ?? []).filter((r) => (r.fleet ?? "local") === fleet).flatMap((r) => r.items ?? [])
-    .find((m) => !m.answer && m.links.includes(String(d.task)) && (!d.path || !m.path || normPath(m.path) === normPath(d.path)));
-  if (open) {
-    const said = [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". ");
-    const r = await fleetctlFor(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
-    return lockIn(fleet, open.path || d.path, open.key, r, said);
-  }
-  // The question goes on record with its options (suggested ones, or the one placeholder), then it is answered.
-  const held = await fleetctlFor(fleet, withOptions ? planOptionHoldArgs(d, opts) : planHoldArgs(d));
-  if (!held.ok) return held.err || "Could not put the decision on record.";
-  const id = heldId(held.out ?? held.stdout);
-  if (!id) return "The decision was put on record but its id could not be read; reopen Decisions and decide it there.";
-  const answer = idxs.length
-    ? answerArgs({ path: d.path }, { id, options: opts.map((o) => o.text) }, { mode: "option", indexes: idxs, words })
-    : answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
-  const r = await fleetctlFor(fleet, answer);
-  return lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "));
-}
-
 // The decision a row's Decide button opens in the dialog.
 export function rowDecision(g, d) {
   return {
@@ -620,7 +508,7 @@ export function rowDecision(g, d) {
   };
 }
 
-// "decide:<id>" (palette.js): the dialog of an open decision or a blocked plan task, as its Decide button opens it,
+// "decide:<id>" (palette.js): the dialog of an open decision, as its Decide button opens it,
 // so a check can show it without the pointer. Returns the decision, or null when nothing open has that id.
 export async function decisionById(id) {
   if (!G.at) await loadDecisions(true);
@@ -628,8 +516,6 @@ export async function decisionById(id) {
   for (const g of build(filterByFleet(G.projects, sel), sel)) {
     const d = g.items.find((x) => x.key === id && !x.answer);
     if (d) return rowDecision(g, d);
-    const it = g.plan.find((x) => String(x.x.id) === id);
-    if (it) return planDecision(g, it, G.sug[sugKey(itemFleet(it.p?.fleet, g), it.p?.path ?? g.path, it.x.id)]);
   }
   return null;
 }
@@ -740,41 +626,16 @@ export function decisionsView(ws, t, cx, openForm) {
           .child(div().flex_none().pt(T.sp.xxs).child(iconEl(pub.icon, TONE[pub.tone], T.icon.row))).child(div().min_w(0).whitespace_normal().child(pub.text)))))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
   };
-  const planRow = (g, it, review = false) => {
-    const { x, p } = it;
-    const sg = G.sug[sugKey(itemFleet(p?.fleet, g), p?.path ?? g.path, x.id)];
-    // The suggested options, else the fixed blocked-task fallback (plan task P8.SS1.SH1.T52).
-    const opts = sg?.options?.length >= 2 ? sg.options : fallbackOptions("task", x.title);
-    const fixed = !(sg?.options?.length >= 2) || Boolean(sg?.fallback);
-    const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
-    return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
-      .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(shortPlanId(x.id)))
-      .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
-        .child(h_flex().gap(T.sp.md).items_center()
-          .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
-          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
-        .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
-        .when(!review, (el) => el.child(h_flex().gap(T.sp.md).items_start()
-          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
-          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(opts.filter((o) => o.recommended).map((o) => o.text).join(" · ") || opts[0].text))))
-        .when(!review, (el) => el.child(v_flex().gap(T.sp.xxs).children(opts.map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o.text}${o.reason ? `: ${o.reason}` : ""}`)))))
-        .when(!review && fixed && Boolean(sg), (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(FALLBACK_NOTE)))
-        .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-          .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
-      .child(h_flex().flex_none().gap(T.sp.sm).items_center()
-        .child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true }))
-        .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it, G.sug[sugKey(itemFleet(it.p?.fleet, g), it.p?.path ?? g.path, it.x.id)]) }); cx.stop_propagation(); }, { primary: true, small: true })));
-  };
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
     const held = grillingHolds();
-    const rows = [...g.items.filter((d) => !held.has(String(d.key))).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it)), ...g.review.map((it) => planRow(g, it, true))];
+    const rows = [...g.items.filter((d) => !held.has(String(d.key))).map((d) => row(g, d))];
     if (!rows.length) return div();
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : "", g.review.length ? `${g.review.length} to review` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };
