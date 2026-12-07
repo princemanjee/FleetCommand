@@ -269,13 +269,17 @@ function row(ws, t, p, f, cols, on, toggle) {
   const r = RISKS.find((x) => x[0] === f.risk);
   const cellOf = (c) => {
     switch (c[0]) {
+      // Two lines: the name keeps the column's width, its machine, harness and model tags sit under it.
       case "name": return h_flex().gap(T.sp.md).items_center().min_w(0)
         .child(agentAvatar(t, a.name, f.live, 18))
+        .child(v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().gap(T.sp.md).items_center().min_w(0)
         .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
-        .child(machineChip(t, agentMachine(p, a, f.live)))
-        .child(tagChips(t, agentTags(a, f.live)))
         .when(Boolean(a.outside), (el) => el.child(div().id(`mp-agt-out-${a.name}`).flex_none().px(4).rounded(3).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim).child("outside").tooltip("Launched outside FleetCommand")))
-        .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")));
+        .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead"))))
+          .child(h_flex().gap(3).items_center().min_w(0).overflow_hidden()
+            .child(machineChip(t, agentMachine(p, a, f.live)))
+            .child(tagChips(t, agentTags(a, f.live)))));
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
         .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.live ? t.foreground : t.muted).child(f.status));
@@ -298,7 +302,7 @@ function row(ws, t, p, f, cols, on, toggle) {
   };
   const tip = (c) => c[0] === "task" ? (f.now ? f.now.text : f.task) : c[0] === "active" ? (f.lastT ? exactTime(f.lastT) : "No activity recorded")
     : c[0] === "machines" ? (f.machines.length ? f.machines.join(", ") : "No machines") : c[0] === "risk" ? r[2] : c[0] === "engine" ? `${f.engine}${f.model ? " · " + f.model : ""}` : null;
-  const el = h_flex().id(`mp-agt-r-${a.name}`).h(T.h.row).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
+  const el = h_flex().id(`mp-agt-r-${a.name}`).h(T.h.rowTall).pl(T.sp.lg).pr(T.sp.lg).gap(T.sp.lg).items_center().border_b_1().border_color(t.border).cursor_pointer()
     .when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { open(); cx.notify(); })
     .child(checkbox(t, `mp-agt-c-${a.name}`, on, false, toggle))
