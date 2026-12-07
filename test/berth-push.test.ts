@@ -63,7 +63,7 @@ function setup(origin: boolean | string = true) {
     git(repo, "remote", "add", "origin", bare);
   } else if (typeof origin === "string")
     git(repo, "remote", "add", "origin", origin);
-  commission(repo);
+  commission(repo, { allowNested: true });
   const { berth } = getBerth(repo, "t1");
   return { repo, bare, berth: berth.path };
 }
