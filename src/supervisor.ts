@@ -47,6 +47,8 @@ import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   commanderLabels,
+  herdrTabName,
+  herdrTabOf,
   LABEL_HERDR_SPACE,
   LABEL_HERDR_TAB,
   LABEL_ROLE,
@@ -625,10 +627,16 @@ function terminalSpacedock(t: Terminal): string | undefined {
   return t.labels?.[LABEL_SPACEDOCK] ?? t.labels?.[LABEL_HERDR_SPACE];
 }
 
+/** The terminal's `herdr.tab` without the spacedock it carries since task P2.SS1.SH1.T74. */
+function terminalTab(t: Terminal): string | undefined {
+  const tab = t.labels?.[LABEL_HERDR_TAB];
+  return tab === undefined ? undefined : herdrTabName(tab, terminalSpacedock(t));
+}
+
 function terminalAgentName(t: Terminal): string {
   return (
     t.labels?.[LABEL_AGENT] ??
-    t.labels?.[LABEL_HERDR_TAB] ??
+    terminalTab(t) ??
     t.labels?.[LABEL_TASK] ??
     t.name ??
     t.address
@@ -647,7 +655,7 @@ function findLiveTerminal(
     return (
       t.labels?.[LABEL_TASK] === agentOrTask ||
       t.labels?.[LABEL_AGENT] === agentOrTask ||
-      t.labels?.[LABEL_HERDR_TAB] === agentOrTask ||
+      terminalTab(t) === agentOrTask ||
       t.name === agentOrTask ||
       t.name === terminalNameOf(agentOrTask)
     );
@@ -1284,7 +1292,7 @@ export async function runSupervisorPass(
           spacedock: dock.name,
           kind,
           space: dock.name,
-          tab: taskId,
+          tab: herdrTabOf(dock.name, taskId),
         }),
         openTasks: [item],
         ask: null,

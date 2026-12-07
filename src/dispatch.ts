@@ -15,7 +15,9 @@
 // `herdr.space` and `herdr.tab` are the labels the Herdr window reads: a terminal that
 // carries `herdr.space` is shown in that space, an id the window does not know becomes a
 // new space, and `herdr.tab` picks (or makes) its tab. Both ids are chosen here: the space
-// is the spacedock's name, the tab is the Task's id. The window names a new space after the
+// is the spacedock's name, the tab is `<spacedock>:<Task id>` (herdrTabOf). The window keeps
+// one list of tab ids for every space, so a bare Task id put two repos' P1.SS1.SH1.T1 in one
+// tab (task P2.SS1.SH1.T74). The window names a new space after the
 // folder of its first terminal, so a best-effort step afterwards renames the space to the
 // spacedock's name and the tab to the Task's title (see WindowNamer).
 // Standard library only.
@@ -107,6 +109,26 @@ export const LABEL_KIND = "fleet.kind";
 /** The labels the Herdr window reads to place a terminal. */
 export const LABEL_HERDR_SPACE = "herdr.space";
 export const LABEL_HERDR_TAB = "herdr.tab";
+
+/**
+ * The Herdr tab id of a terminal of `spacedock`: `<spacedock>:<name>`. The window's tab ids
+ * are one list for every space (its view.json keys them alone), so a bare Task id shared by
+ * two repos put both repos' terminals in one tab and the other repo showed an empty tab
+ * (task P2.SS1.SH1.T74). The repo in the id keeps each tab in its own space.
+ */
+export function herdrTabOf(spacedock: string, name: string): string {
+  return `${spacedock}:${name}`;
+}
+
+/**
+ * The name inside a `herdr.tab` label: `name` for `<spacedock>:<name>`, the label itself for
+ * a terminal labelled before the tab carried its spacedock.
+ */
+export function herdrTabName(tab: string, spacedock?: string): string {
+  if (spacedock !== undefined && tab.startsWith(`${spacedock}:`))
+    return tab.slice(spacedock.length + 1);
+  return tab;
+}
 
 /** How many times the undo step tries to return the berth before it reports it could not. */
 const BERTH_RETURN_ATTEMPTS = 5;
@@ -371,7 +393,7 @@ export async function dispatchTask(
       : undefined);
   const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
-  const tab = item.id;
+  const tab = herdrTabOf(spacedock, item.id);
   let message: string;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
   if (input.brief !== undefined) message = input.brief;

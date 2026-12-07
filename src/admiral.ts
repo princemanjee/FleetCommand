@@ -30,6 +30,7 @@ import {
   LABEL_HERDR_TAB,
   LABEL_ROLE,
   LABEL_SPACEDOCK,
+  herdrTabOf,
   type WindowNamer,
 } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
@@ -117,7 +118,7 @@ export function admiralLabels(a: {
     [LABEL_ROLE]: ROLE_ADMIRAL,
     [LABEL_RANK]: RANK_ADMIRAL,
     [LABEL_HERDR_SPACE]: a.spacedock,
-    [LABEL_HERDR_TAB]: admiralNameOf(a.planet),
+    [LABEL_HERDR_TAB]: herdrTabOf(a.spacedock, admiralNameOf(a.planet)),
   };
 }
 
@@ -359,7 +360,7 @@ export async function startAdmiral(
           terminal: address,
           space: { id: f.spacedock, name: f.spacedock },
           tab: {
-            id: name,
+            id: herdrTabOf(f.spacedock, name),
             name: `Admiral ${f.planet.id} ${f.planet.title}`.slice(0, 80),
           },
         })),

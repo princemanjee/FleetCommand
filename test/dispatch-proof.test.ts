@@ -174,7 +174,7 @@ describe.skipIf(!selected || !installed || hc === undefined)(
           "fleet.ship": "E1.F1.S1",
           "fleet.spacedock": "dock",
           "herdr.space": "dock",
-          "herdr.tab": "E1.F1.S1.T1",
+          "herdr.tab": "dock:E1.F1.S1.T1",
         });
       } catch (e) {
         // A failed check still closes the live harness.

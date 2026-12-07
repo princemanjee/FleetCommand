@@ -43,6 +43,7 @@ import {
   LABEL_ROLE,
   LABEL_SHIP,
   LABEL_SPACEDOCK,
+  herdrTabOf,
   type WindowNamer,
 } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
@@ -146,7 +147,7 @@ export function captainLabels(a: {
     [LABEL_ROLE]: ROLE_CAPTAIN,
     [LABEL_RANK]: RANK_CAPTAIN,
     [LABEL_HERDR_SPACE]: a.spacedock,
-    [LABEL_HERDR_TAB]: captainNameOf(a.ship),
+    [LABEL_HERDR_TAB]: herdrTabOf(a.spacedock, captainNameOf(a.ship)),
   };
 }
 
@@ -469,7 +470,7 @@ export async function startCaptain(
           terminal: address,
           space: { id: spacedock, name: spacedock },
           tab: {
-            id: name,
+            id: herdrTabOf(spacedock, name),
             name: `Captain ${f.ship.id} ${f.ship.title}`.slice(0, 80),
           },
         })),
