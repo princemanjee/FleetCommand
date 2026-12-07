@@ -438,6 +438,7 @@ The Berth sandbox is a fleet setting that puts an operating-system boundary arou
 
 The Decisions page lists what waits on you, by repository. Its behaviour:
 
+- Only decisions with options of their own are listed. See "What is approved without you" below.
 - An answer shows as decided at once. Its dialog closes only when the repository no longer lists the decision as open. If the decision is still open, the dialog says why.
 - A decision of another fleet, in a shared group, is recorded on that fleet, not on this one.
 - Open decisions recorded in the repository's `.scratch/` and `docs/adr/` files are held automatically, so they appear with the others. `fleetctl bearings` lists them.
@@ -447,6 +448,17 @@ When merged work changes the manuals' sources, FleetCommand does not publish the
 - `bun run pages:publish` runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.
 - If the build machine cannot push to `gh-pages`, the machine where you answered brings the staged commit back over ssh and pushes it.
 - The decision then shows whether the site was published, or why not, and where it pushed.
+
+#### What is approved without you
+
+While `fleetctl watch` runs, every 30 seconds, in each spacedock that is not paused:
+
+- A decision whose options are only the fixed fallback ones, or that recommends "Unblock it: carry on with the recommended next step", is answered with the recommended option. So is a blocked task with no decision. The words are `auto-approved: recommended route, owner order 7 Dec 07:45`.
+- The task opens again. Its running Commander is told. With none running, a task that has a berth here gets a Commander again (at most two per pass); otherwise the First Mate is woken to dispatch it.
+- Left blocked: a task that waits on another task, one you last answered "Keep it blocked for now", and one blocked again after three automatic approvals (the First Mate is woken).
+- A task its Commander finished goes to the First Mate's wake queue to review, not to you.
+
+So a question that must reach you needs options of its own: `fleetctl hold <task> --prompt ... --option ... --reason ...`. A blocked task alone no longer asks you anything. `FLEETCTL_NO_AUTOAPPROVE=1` turns this off.
 
 ### Secrets without command-line exposure
 
