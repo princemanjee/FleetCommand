@@ -134,6 +134,10 @@ function install(r: Rig): void {
   });
 }
 
+// The steps that find and swap the stand-in herdr-app.exe read it with the Windows path rules (backslashes),
+// so they can only find it on Windows, as in test/insignia.test.ts.
+const winIt = process.platform === "win32" ? it : it.skip;
+
 describe("bug B48: the installed fleetctl finds the insignia pictures", () => {
   it("an install or upgrade records the pictures in the fleet home", () => {
     const r = rig();
@@ -147,17 +151,20 @@ describe("bug B48: the installed fleetctl finds the insignia pictures", () => {
     );
   });
 
-  it("fleetctl icon apply from a compiled fleetctl with nothing beside it uses the recorded pictures", () => {
-    const r = rig();
-    install(r);
-    r.contexts.length = 0;
-    r.out.length = 0;
-    const code = runIconCommand(["apply"], r.opts);
-    expect(r.err).toEqual([]);
-    expect(code).toBe(0);
-    expect(r.contexts[0]?.assetsDir).toBe(recorded(r));
-    expect(r.out.join("\n")).toContain("herdr-app: insignia in place");
-  });
+  winIt(
+    "fleetctl icon apply from a compiled fleetctl with nothing beside it uses the recorded pictures",
+    () => {
+      const r = rig();
+      install(r);
+      r.contexts.length = 0;
+      r.out.length = 0;
+      const code = runIconCommand(["apply"], r.opts);
+      expect(r.err).toEqual([]);
+      expect(code).toBe(0);
+      expect(r.contexts[0]?.assetsDir).toBe(recorded(r));
+      expect(r.out.join("\n")).toContain("herdr-app: insignia in place");
+    },
+  );
 
   it("the waiter's private copy finds them too and swaps once Herdr is closed", () => {
     const r = rig();
@@ -188,26 +195,32 @@ describe("bug B48: the installed fleetctl finds the insignia pictures", () => {
 });
 
 describe("bug B48: a landing re-applies only when the Herdr app's file changed", () => {
-  it("--if-changed does nothing while the app is the one the last swap left", () => {
-    const r = rig();
-    install(r);
-    r.ps.length = 0;
-    expect(runIconCommand(["apply", "--if-changed"], r.opts)).toBe(0);
-    // The install's swap left the file it now is: nothing asked of PowerShell at all.
-    expect(r.ps).toEqual([]);
-    expect(r.out.join("\n")).toContain("unchanged");
-  });
+  winIt(
+    "--if-changed does nothing while the app is the one the last swap left",
+    () => {
+      const r = rig();
+      install(r);
+      r.ps.length = 0;
+      expect(runIconCommand(["apply", "--if-changed"], r.opts)).toBe(0);
+      // The install's swap left the file it now is: nothing asked of PowerShell at all.
+      expect(r.ps).toEqual([]);
+      expect(r.out.join("\n")).toContain("unchanged");
+    },
+  );
 
-  it("--if-changed swaps again after a Herdr update replaced the program file", () => {
-    const r = rig();
-    install(r);
-    writeFileSync(r.herdrApp, "Herdr 2.0, its own icon back"); // the update
-    r.ps.length = 0;
-    expect(runIconCommand(["apply", "--if-changed"], r.opts)).toBe(0);
-    expect(r.ps).toContain("apply");
-    const ctx = r.contexts[r.contexts.length - 1] as InsigniaContext;
-    expect(herdrIconState(ctx, r.herdrApp)).toBe("insignia");
-  });
+  winIt(
+    "--if-changed swaps again after a Herdr update replaced the program file",
+    () => {
+      const r = rig();
+      install(r);
+      writeFileSync(r.herdrApp, "Herdr 2.0, its own icon back"); // the update
+      r.ps.length = 0;
+      expect(runIconCommand(["apply", "--if-changed"], r.opts)).toBe(0);
+      expect(r.ps).toContain("apply");
+      const ctx = r.contexts[r.contexts.length - 1] as InsigniaContext;
+      expect(herdrIconState(ctx, r.herdrApp)).toBe("insignia");
+    },
+  );
 
   it("--if-changed on a machine without the Herdr app passes", () => {
     const r = rig();
