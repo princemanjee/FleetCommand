@@ -345,7 +345,7 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
     expect(mac.value).toBe(pc.value);
     expect(pc.sub).toBe("445 failures · newest 2026-12-02 04:39 $3.00");
     // The Mac says whose log it is; the PC's own log is not asked of the Mac.
-    expect(mac.sub).toBe(`${pc.sub} · log on prince`);
+    expect(mac.sub).toBe(`${pc.sub} · log on PC`);
   });
 
   it("cause 3: a machine that has the log asks no other machine, and a log elsewhere is read each minute", async () => {
