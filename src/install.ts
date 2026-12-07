@@ -27,6 +27,13 @@ import { join as hostJoin, posix, win32 } from "node:path";
 import type { IconHooks } from "./insignia-cli.ts";
 import type { ReaHooks } from "./rea.ts";
 import {
+  FLEET_LAYOUT,
+  FLEET_LAYOUTS,
+  SWITCH_COMMAND,
+  type SwitchWindow,
+  shownLayout,
+} from "./window-layout.ts";
+import {
   type FileProbe,
   fsIsFile,
   joinPath,
@@ -722,6 +729,9 @@ export interface InstallOptions {
   /** Install REA at the pinned version (REA ticket 01); the command line passes the real hook, a
    * library caller or test passes none. A failed step is reported and never fails the install. */
   rea?: ReaHooks;
+  /** Switch the running window to FleetView when it shows another layout; the command line passes
+   * the real one, a library caller or test passes none and no window is touched. */
+  window?: SwitchWindow;
   /** Name the package folder in place of the one beside the program. */
   uiDir?: string;
   /** Name the Herdr home in place of `HERDR_APP_HOME` or its default. */
@@ -1014,6 +1024,37 @@ export function runInstallCommand(
     });
   }
 
+  // FleetView in place is not FleetView on screen: a window on Herdr's own layout is switched.
+  // A window that cannot be reached is a line, never a failed install.
+  let windowLine: string | undefined;
+  if (
+    opts.window !== undefined &&
+    failed === undefined &&
+    entries.some(
+      (e) =>
+        e.category === "mods" && e.name === "fleet-view" && e.state !== "kept",
+    ) &&
+    existsSync(joinPath(p, home, "layouts", `${FLEET_LAYOUT}.json`))
+  ) {
+    const shown = shownLayout(home);
+    if (!FLEET_LAYOUTS.includes(shown)) {
+      const app =
+        program ??
+        (opts.herdrApp ?? findHerdrApp)({
+          ...opts,
+          includeDefault: opts.includeDefault,
+        });
+      const r =
+        app === undefined
+          ? { code: -1, lines: ["no herdr-app program"] }
+          : opts.window(app, home);
+      windowLine =
+        r.code === 0
+          ? `window: switched from layout ${shown} to ${FLEET_LAYOUT}`
+          : `window: still on layout ${shown} (${r.lines[0] ?? "herdr-app did not answer"}); with Herdr open, run: ${SWITCH_COMMAND}`;
+    }
+  }
+
   // REA comes with the install; its failure is a line, never a failed install.
   const reaStep =
     opts.rea !== undefined && failed === undefined
@@ -1026,6 +1067,7 @@ export function runInstallCommand(
         {
           home,
           rea: reaStep ?? null,
+          window: windowLine ?? null,
           source: root,
           fleetctl: invocation ?? null,
           entries: entries.map((e) => ({
@@ -1064,6 +1106,7 @@ export function runInstallCommand(
     else if (e.state === "current") opts.out(`${label} ${shown}: up to date`);
     else opts.out(`${label} ${shown}: installed`);
   }
+  if (windowLine !== undefined) opts.out(windowLine);
   if (modKeys.length > 0) {
     if (keyAdded.length > 0)
       opts.out(`keys: added ${keyAdded.length} binding(s)`);

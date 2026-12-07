@@ -10,10 +10,42 @@ import { onThisMachine, remoteShell } from "./fleet-sync.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { execOnSector, listSectors } from "./sector.ts";
-import { WINDOWS_INSTALL_CHECKOUT } from "./windows-path.ts";
+import { posixQuote } from "./verify-sectors.ts";
+import {
+  psFolder,
+  psGuardedSteps,
+  psQuote,
+  WINDOWS_INSTALL_CHECKOUT,
+  windowsShellArgv,
+} from "./windows-path.ts";
 
 /** herdr-core's longest single exec. */
 export const REMOTE_TIMEOUT = 600;
+
+/** Where the Mac and Linux installer clones FleetCommand. */
+export const POSIX_INSTALL_CHECKOUT = "~/Documents/GitHub/FleetCommand";
+
+/** Clone `url` into `dir` there and install its packages, unless the checkout is already there. */
+export function cloneArgv(os: string, dir: string, url: string): string[] {
+  if (os === "Windows") {
+    const folder = psFolder(dir);
+    return windowsShellArgv(
+      `if (Test-Path -LiteralPath (Join-Path ${folder} '.git')) { exit 0 }; ${psGuardedSteps(
+        [
+          `git clone --quiet ${psQuote(url)} ${folder}`,
+          `Set-Location -LiteralPath ${folder}`,
+          "bun install",
+        ],
+      )}; exit 0`,
+    );
+  }
+  const folder = posixQuote(dir);
+  return [
+    os === "macOS" ? "zsh" : "bash",
+    "-lc",
+    `export PATH="$HOME/.bun/bin:$PATH"; [ -d ${folder}/.git ] || { git clone --quiet ${posixQuote(url)} ${folder} && cd ${folder} && bun install; }`,
+  ];
+}
 
 /** One machine's run of a `sectors:` command; `skipped` when it could not be run there. */
 export interface SectorRun {
@@ -61,6 +93,8 @@ export async function runOnOtherMachines(
     dock: string;
     covered: readonly string[];
     env?: Record<string, string | undefined>;
+    /** Where this repository is cloned from, for a machine that has no copy of it. */
+    cloneUrl?: string;
   },
 ): Promise<SectorRun[]> {
   const { machines } = await listSectors(client);
@@ -98,9 +132,31 @@ export async function runOnOtherMachines(
         ]),
       ) as { name?: string; path?: string }[];
       let path = docks.find((d) => d.name === o.dock)?.path;
-      // A machine set up by `sector add` has the installer's clone, not a spacedock.
-      if ((path === undefined || path === "") && os === "Windows")
-        path = o.dock === "FleetCommand" ? WINDOWS_INSTALL_CHECKOUT : undefined;
+      // A machine set up by `sector add` has the installer's clone, not a spacedock; one
+      // installed from a release has neither, so the clone is made (P2.SS1.SH1.T71).
+      if (
+        (path === undefined || path === "") &&
+        o.dock === "FleetCommand" &&
+        (os === "Windows" || o.cloneUrl !== undefined)
+      ) {
+        path =
+          os === "Windows" ? WINDOWS_INSTALL_CHECKOUT : POSIX_INSTALL_CHECKOUT;
+        if (o.cloneUrl !== undefined) {
+          const c = await execOnSector(
+            client,
+            cloneArgv(os, path, o.cloneUrl),
+            { on: m.name, timeout: REMOTE_TIMEOUT },
+          );
+          if (c.timedOut || c.code !== 0) {
+            out.push({
+              sector: m.name,
+              code: c.code ?? 124,
+              output: `could not clone the repository into ${path}: ${text(c.stdout)}${text(c.stderr)}`,
+            });
+            continue;
+          }
+        }
+      }
       if (path === undefined || path === "") {
         skip(m.name, `no spacedock named ${o.dock} there`);
         continue;

@@ -192,6 +192,7 @@ export interface UpgradeOptions
     | "includeDefault"
     | "icons"
     | "rea"
+    | "window"
   > {
   platform?: Platform;
   home?: string;
@@ -428,6 +429,7 @@ export function runUpgradeCommand(
     includeDefault: opts.includeDefault,
     icons: opts.icons,
     rea: opts.rea,
+    window: opts.window,
   };
 
   // A source run: the screens run this checkout; there is no binary to place.

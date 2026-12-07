@@ -32,6 +32,8 @@ import { isDescendant, sampleParents } from "../src/process-tree.ts";
 process.env.FLEET_GATE_SLACK ??= "6";
 // 4. `fleetctl install ui` and `upgrade` run through main() never swap a real icon (ticket 34).
 process.env.FLEETCTL_NO_ICON ??= "1";
+// `install ui` through main() never switches a real Herdr window.
+process.env.FLEETCTL_NO_WINDOW_SWITCH ??= "1";
 // The Mac doctor never reads the signature of the real installed fleetctl in a test.
 process.env.FLEETCTL_NO_SIGNING_CHECK ??= "1";
 // `fleetctl doctor` run through main() never looks at the real core, PATH, Herdr app or watcher (review fix 08).
