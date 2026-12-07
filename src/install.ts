@@ -312,7 +312,7 @@ function isHomeOwnedModName(name: string): boolean {
 }
 
 /** A mod folder's files as sorted forward-slash relative paths, without home-owned names. */
-function modFiles(dir: string): string[] {
+export function modFiles(dir: string): string[] {
   const out: string[] = [];
   const walk = (d: string, rel: string): void => {
     for (const name of readdirSync(d).sort()) {
