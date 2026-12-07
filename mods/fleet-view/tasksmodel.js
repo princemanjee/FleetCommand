@@ -64,35 +64,72 @@ export const agentState = (state) => AGENT_WORDS[state] ?? String(state ?? "unkn
 export const terminalNameOf = (task) =>
   `cmd-${task}`.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 32);
 
+/** Where a path lies under a folder (either slash, any case on Windows paths). */
+const under = (path, folder) => {
+  const n = (x) => String(x ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const a = n(path), f = n(folder);
+  if (!a || !f) return false;
+  const win = /^[a-z]:\//i.test(f);
+  const [x, y] = win ? [a.toLowerCase(), f.toLowerCase()] : [a, f];
+  return x === y || x.startsWith(`${y}/`);
+};
+
 /**
  * One row for each running agent (an ended one is left out), in the order fleetctl lists them:
  * { key, address, name, repo, task, title, state }. The task is the one fleetctl names on the row, else the
  * one whose dispatch gives the terminal its name; an agent on no task has task null.
+ * Two repos can hold the same task id (GambitFighters and PRMLLMLibrary both have P1.SS1.SH1.T1), so a task is
+ * the pair of its repo and its id (task P2.SS1.SH1.T74): the agent's repo is its spacedock (fleetctl's
+ * `spacedock`, from the fleet.spacedock label), else the repo its folder is in. Only when neither names a repo
+ * does the id alone pick one, and then only when one repo has that id; never another repo's task.
  */
 export function agentRows(agents, repos) {
-  const tasks = [];
-  for (const r of arr(repos)) for (const t of arr(r.tasks)) tasks.push({ repo: repoKey(r), machine: r.machine ?? null, t });
   const rows = [];
   for (const a of arr(agents)) {
     if (!a || a.state === "exited") continue;
     const address = String(a.address ?? "");
     const machine = machineOf(address);
-    // Both machines keep a copy of the same plan, so a task id is looked up on the agent's own machine first
+    // Both machines keep a copy of the same plan, so a repo is looked up on the agent's own machine first
     // (the PC's P8 Commanders had no title on the Mac: only the Mac's repos were read; task P1.SS2.SH1.T13).
-    const same = (x) => (a.task != null ? x.t.id === a.task : terminalNameOf(x.t.id) === a.name);
-    const hit = tasks.find((x) => x.machine === machine && same(x)) ?? tasks.find(same);
+    const onMachine = arr(repos).filter((r) => (r.machine ?? null) === machine);
+    const pool = onMachine.length ? onMachine : arr(repos);
+    const dock = a.spacedock != null ? String(a.spacedock) : null;
+    let own = dock != null ? pool.filter((r) => String(r.spacedock ?? r.name) === dock) : [];
+    if (own.length > 1 && a.cwd) own = own.filter((r) => under(a.cwd, r.path)).concat(own.filter((r) => !under(a.cwd, r.path)));
+    if (!own.length && a.cwd) own = pool.filter((r) => under(a.cwd, r.path));
+    const named = dock != null || own.length > 0;
+    const same = (t) => (a.task != null ? String(t.id) === String(a.task) : terminalNameOf(t.id) === a.name);
+    let repo = own[0] ?? null;
+    let hit = repo ? arr(repo.tasks).find(same) ?? null : null;
+    if (!named) {
+      // No repo named: the id alone, and only when exactly one repo (on its machine first) has it.
+      for (const set of [pool, arr(repos)]) {
+        const has = set.filter((r) => arr(r.tasks).some(same));
+        if (has.length === 1) { repo = has[0]; hit = arr(repo.tasks).find(same); break; }
+        if (has.length > 1) break;
+      }
+    }
     rows.push({
       key: address,
       address,
       machine,
       name: String(a.name ?? address),
-      repo: hit?.repo ?? null,
-      task: hit ? String(hit.t.id) : a.task != null ? String(a.task) : null,
-      title: hit ? String(hit.t.title ?? "") : "",
+      repo: repo && (hit || named) ? repoKey(repo) : null,
+      task: hit ? String(hit.id) : a.task != null ? String(a.task) : null,
+      title: hit ? String(hit.title ?? "") : "",
       state: agentState(a.state),
     });
   }
   return rows;
+}
+
+/**
+ * The running agent of one task row ({ repo, id }): the one whose repo and task are both the row's, else null.
+ * A task id another repo shares never opens that repo's terminal (task P2.SS1.SH1.T74).
+ */
+export function taskAgent(row, agents) {
+  if (!row) return null;
+  return arr(agents).find((a) => a && a.repo === row.repo && a.task != null && String(a.task) === String(row.id)) ?? null;
 }
 
 const stripBom = (s) => String(s ?? "").replace(/^﻿/, "");

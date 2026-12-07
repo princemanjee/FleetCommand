@@ -41,6 +41,8 @@ import {
   DispatchError,
   dispatchTask,
   herdrAppWindow,
+  herdrTabName,
+  herdrTabOf,
   shipOf,
   terminalNameOf,
   type WindowNamer,
@@ -231,6 +233,61 @@ describe("pure helpers", () => {
 });
 
 describe("dispatch against a fake core", () => {
+  // Task P2.SS1.SH1.T74: the Herdr window keeps one list of tab ids for every space, so two repos'
+  // P1.SS1.SH1.T1 shared one tab and the other repo showed an empty one. Each repo's tab is its own.
+  test("two repos with the same task id get two tabs, each in its own repo's space", async () => {
+    const one = await sampleRepo();
+    const two = await sampleRepo();
+    const tabs: { space: string; tab: string }[] = [];
+    const window: WindowNamer = async (req) => {
+      tabs.push({ space: req.space.id, tab: req.tab.id });
+      return [];
+    };
+    const a = await dispatchTask(
+      fakeCore().client,
+      { task: TASK, repo: one, kind: "build", shipClass: CLASS },
+      { home: base, ledger: LEDGER, window, ...noSleep },
+    );
+    const b = await dispatchTask(
+      fakeCore().client,
+      { task: TASK, repo: two, kind: "build", shipClass: CLASS },
+      { home: base, ledger: LEDGER, window, ...noSleep },
+    );
+    expect(a.spacedock).not.toBe(b.spacedock);
+    expect(a.labels["herdr.tab"]).toBe(`${a.spacedock}:${TASK}`);
+    expect(b.labels["herdr.tab"]).toBe(`${b.spacedock}:${TASK}`);
+    expect(a.labels["herdr.tab"]).not.toBe(b.labels["herdr.tab"]);
+    expect(a.tab).toBe(a.labels["herdr.tab"]);
+    expect(tabs).toEqual([
+      { space: a.spacedock, tab: `${a.spacedock}:${TASK}` },
+      { space: b.spacedock, tab: `${b.spacedock}:${TASK}` },
+    ]);
+    // The task id stays the task: what the supervisor and the screens match on.
+    expect(a.labels["fleet.task"]).toBe(TASK);
+    expect(herdrTabName(a.labels["herdr.tab"] as string, a.spacedock)).toBe(
+      TASK,
+    );
+  });
+
+  test("herdrTabOf puts the repo in the tab id; herdrTabName reads old and new labels", () => {
+    expect(herdrTabOf("GambitFighters", "P1.SS1.SH1.T1")).toBe(
+      "GambitFighters:P1.SS1.SH1.T1",
+    );
+    expect(herdrTabOf("PRMLLMLibrary", "P1.SS1.SH1.T1")).not.toBe(
+      herdrTabOf("GambitFighters", "P1.SS1.SH1.T1"),
+    );
+    expect(herdrTabName("GambitFighters:P1.SS1.SH1.T1", "GambitFighters")).toBe(
+      "P1.SS1.SH1.T1",
+    );
+    // A terminal labelled before this change keeps its bare id.
+    expect(herdrTabName("P1.SS1.SH1.T1", "GambitFighters")).toBe(
+      "P1.SS1.SH1.T1",
+    );
+    expect(herdrTabName("Other:P1.SS1.SH1.T1", "GambitFighters")).toBe(
+      "Other:P1.SS1.SH1.T1",
+    );
+  });
+
   test("takes a berth, starts the harness there with the brief, labels it, records it", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
@@ -275,7 +332,7 @@ describe("dispatch against a fake core", () => {
       "fleet.ship": SHIP,
       "fleet.spacedock": spacedock,
       "herdr.space": spacedock,
-      "herdr.tab": TASK,
+      "herdr.tab": `${spacedock}:${TASK}`,
       [CLASS_LABEL]: "claude-code",
     });
 
@@ -293,7 +350,7 @@ describe("dispatch against a fake core", () => {
       {
         terminal: "t9",
         space: { id: spacedock, name: spacedock },
-        tab: { id: TASK, name: `${TASK} Build the tool` },
+        tab: { id: `${spacedock}:${TASK}`, name: `${TASK} Build the tool` },
       },
     ]);
 
@@ -636,7 +693,7 @@ describe("fleetctl dispatch (fake session)", () => {
     const body = JSON.parse(r.out.join("\n"));
     expect(body.task).toBe(TASK);
     expect(body.class).toBe("claude-code");
-    expect(body.labels["herdr.tab"]).toBe(TASK);
+    expect(body.labels["herdr.tab"]).toBe(`${body.spacedock}:${TASK}`);
     const text = await run([TASK, "--repo", repo], core);
     expect(text.code).toBe(1);
     expect(text.err.join(" ")).toContain("already_dispatched");
@@ -711,7 +768,7 @@ describe.skipIf(findHc() === undefined)(
           "fleet.ship": SHIP,
           "fleet.spacedock": spacedock,
           "herdr.space": spacedock,
-          "herdr.tab": TASK,
+          "herdr.tab": `${spacedock}:${TASK}`,
         });
         expect(got.name).toBe("cmd-p1.ss1.sh2.t1");
         expect(realpathSync(got.cwd)).toBe(realpathSync(r.berth.path));
