@@ -626,7 +626,7 @@ The terminal carries these labels, which `hc get <terminal> --json` shows:
 | `fleet.role`, `fleet.kind` | `commander`, and `build` or `scout`. |
 | `fleet.class` | The sprint class, from the adapter. |
 | `herdr.space` | The Herdr space: the repo's name. |
-| `herdr.tab` | The Herdr tab: the Task's id. |
+| `herdr.tab` | The Herdr tab: `<spacedock>:<Task id>` (`herdrTabOf`; task P2.SS1.SH1.T74). |
 
 `herdr.space` and `herdr.tab` are the labels the Herdr window reads: a terminal that carries `herdr.space` is shown in that space, an id the window does not know becomes a new space, and `herdr.tab` picks or makes its tab. The window names a new space after the folder of its first terminal, so once the terminal shows in the window dispatch asks `herdr-app` (`ls`, then `do space.rename` and `do tab.rename`) to name that one space after the repo and that one tab `<id> <title>`; it touches only the space and tab with those ids, only when the names differ, and never creates, closes or focuses anything. With no `herdr-app` program or no open window this step is skipped with a warning, and the labels place the terminal when a window starts. `--no-window` skips it.
 
@@ -978,8 +978,9 @@ Plan task 56. `fleetctl hq [--class C] [--model M] [--cwd DIR] [--json]` (code i
 
 | Terminal | `herdr.space` | `herdr.tab` | Named in the window |
 | --- | --- | --- | --- |
-| Agent (`fleetctl dispatch`) | the repo's name | the Task's id | the repo, `<id> <title>` |
-| Captain (`fleetctl captain start`) | the repo's name | `cpt-<ship>` (its terminal's name) | the repo, `Captain <ship> <title>` |
+| Agent (`fleetctl dispatch`) | the repo's name | `<repo>:<Task id>` | the repo, `<id> <title>` |
+| Captain (`fleetctl captain start`) | the repo's name | `<repo>:cpt-<ship>` (its terminal's name) | the repo, `Captain <ship> <title>` |
+| Admiral (`fleetctl admiral start`) | the repo's name | `<repo>:adm-<planet>` | the repo, `Admiral <planet> <title>` |
 | Supervisor (`fleetctl hq`) | `fleet-hq` | `first-mate` | `First Mate`, `First Mate` |
 
 `hq` sets the supervisor's labels at launch. On every run it also adds whichever of the two a running Supervisor lacks (`terminal.label`) and asks the core to keep it, so one started before this rule is placed without a restart; a label that is already there is left alone. The naming is the same best-effort `herdr-app` step dispatch uses (`ls`, then `space.rename` and `tab.rename` on those ids only) and a failure of any of these steps is a warning. FleetView reads `fleet.role=first-mate` as the supervisor, not as an agent with no Task, and pins it first in the Agents tree and in its zone of the map.
@@ -1856,6 +1857,18 @@ Steps in order:
 6. **Sign-in checklist**: never signs in or stores keys; prints the manual sign-in commands (`gh`, `claude`, `codex`, `opencode`, `agy`) and verification steps (`fleetctl doctor`, `fleetctl hq`).
 
 `-DryRun` / `--dry-run` (or `FLEET_DRY_RUN=1`) prints every step in order and changes nothing. The check is `bun test test/installers.test.ts` (syntax parse, control-character scan, isolated stand-in-tool dry runs for bare PC, release download, re-run skips, `install.cmd` local + local-HTTP fallback, `irm | iex` scope isolation, and `new-machine.ps1` forwarding). The OpenSSH step's check is `bun test test/openssh-server.test.ts`: it pins that `install.ps1` and the sandbox script hold the same function, then runs it under PowerShell with every cmdlet and program mocked (`Get-Service`, the DISM cmdlets, `dism.exe`, `winget`, `Start-Sleep`, the service and firewall cmdlets), one test per route: already running, one name out of two capabilities, cmdlets failing to load, dism.exe's 3010, Features on Demand blocked then winget, every route failing, waiting for the service, a service that will not start, and the firewall rule. Those run wherever `powershell.exe` (a PC) or `pwsh` is on PATH and are skipped elsewhere.
+## Tasks with the same id in two repos (task P2.SS1.SH1.T74)
+
+On the PC GambitFighters (P1.SS1.SH1.T1, T2) and PRMLLMLibrary (P1.SS1.SH1.T1..T6) hold the same task ids. The Herdr window keeps one list of tab ids for all its spaces (its `view.json` keys `tabs` by id alone), and dispatch used the bare Task id as the tab id, so the two repos' terminals met in one tab: GambitFighters showed PRMLLMLibrary's task, and PRMLLMLibrary was left an empty tab that a click did nothing on.
+
+- **The tab id carries the repo.** `herdrTabOf(spacedock, name)` in `src/dispatch.ts` gives `<spacedock>:<name>`: dispatch, the supervisor's restart of a Commander, the Captain and the Admiral all label `herdr.tab` with it and name that tab in the window. Another machine's window adds its own `<machine>/` in front. `fleet.task` stays the bare id; the supervisor reads a tab label without its spacedock (`herdrTabName`), so a terminal labelled before this change is still found.
+- **A label change does not move a terminal.** The window places a terminal when it first sees it; `hc label` afterwards changes nothing on screen (tried on 7 Dec 2026). Terminals dispatched before the change keep their tab until they end or the window adopts them again.
+- **`fleetctl agent ls --json` names the spacedock** (`spacedock`, from `fleet.spacedock`) beside `task`.
+- **The Tasks page keys a task by repo and id** (`mods/fleet-view/tasksmodel.js`). An agent's repo is its `spacedock`, else the repo its folder is in; only when neither is known does the id alone pick a repo, and only when one repo has it. A click on a task row opens the terminal of the agent on that task in that repo (another machine's as a look-only peek), or says `<id> has no terminal` and opens nothing (`openTaskTerminal`, `taskAgent`).
+- **A window tab with no terminal says so.** A click on a tab in FleetView's tab strip or the LCARS pills goes through `selectTab` in `mods/fleet-view/lib.js`: a tab with no terminal shows `<tab> has no terminal` instead of doing nothing.
+
+The check is `bun test test/tasks-page.test.ts test/dispatch.test.ts test/adapters.test.ts` (the two-repo tests fail on `main`). Screenshots of a real Herdr window (its own home and core, two throwaway repos named GambitFighters and PRMLLMLibrary with the same ids) before and after, with the window's tab list as text and the script that took them, are in `.fleet/shots/P2.SS1.SH1.T74/` of the task's copy: before, PRMLLMLibrary's T2 terminal sits in GambitFighters' T2 tab; after, each repo's space holds only its own two tabs and the Tasks page names each agent's own task.
+
 ## Tasks page with no plan (bug B16)
 
 A repository whose plan was never started shows `No plan yet` on the Tasks page, with a `Start a plan` action, not a failure (`mods/fleet-view/tasksview.js`). The check is `bun test test/tasks-page.test.ts`.
