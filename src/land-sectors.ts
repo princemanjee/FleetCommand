@@ -13,7 +13,7 @@ import { execOnSector, listSectors } from "./sector.ts";
 import { WINDOWS_INSTALL_CHECKOUT } from "./windows-path.ts";
 
 /** herdr-core's longest single exec. */
-const REMOTE_TIMEOUT = 600;
+export const REMOTE_TIMEOUT = 600;
 
 /** One machine's run of a `sectors:` command; `skipped` when it could not be run there. */
 export interface SectorRun {

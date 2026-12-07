@@ -704,7 +704,17 @@ export async function runExecCommand(
     return 1;
   }
   return withClient(
-    o,
+    // Bug B49: wait for the reply as long as the program may run (the core's limit is 600 s).
+    {
+      ...o,
+      connectOptions: {
+        ...o.connectOptions,
+        timeoutMs: Math.max(
+          o.connectOptions?.timeoutMs ?? 0,
+          (timeout ?? 600) * 1000 + 20_000,
+        ),
+      },
+    },
     false,
     async (client) => {
       const opts: ExecOptions = { on, cwd, timeout };

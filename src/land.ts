@@ -554,14 +554,19 @@ async function defaultOnSectors(
   try {
     const { createHcClient } = await import("./herdr/client.ts");
     const { connectHc } = await import("./herdr/transport.ts");
-    const { runOnOtherMachines } = await import("./land-sectors.ts");
+    const { REMOTE_TIMEOUT, runOnOtherMachines } = await import(
+      "./land-sectors.ts"
+    );
     const { listSpacedocks } = await import("./fleet-home.ts");
     const { sameFolder } = await import("./clones.ts");
     const dock =
       listSpacedocks().find((d) =>
         sameFolder(d.path, root, process.platform as Platform),
       )?.name ?? (root.split(/[\\/]/).filter(Boolean).pop() as string);
-    const session = await connectHc({ timeoutMs: 10_000 });
+    // Bug B49: the step runs up to REMOTE_TIMEOUT s there; a 10 s wait for the reply gave up first.
+    const session = await connectHc({
+      timeoutMs: REMOTE_TIMEOUT * 1000 + 20_000,
+    });
     try {
       const client = createHcClient(session);
       await client.hello();
