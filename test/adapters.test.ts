@@ -375,6 +375,35 @@ describe("launching against a scripted client", () => {
       ["t3", "codex", "exited", 0],
     ]);
   });
+
+  // Task P2.SS1.SH1.T74: two repos share task ids, so a row names the repo its task belongs to.
+  test("agent ls names each agent's spacedock beside its task", async () => {
+    const { client } = scripted([
+      term({
+        address: "t1",
+        labels: {
+          [CLASS_LABEL]: "claude-code",
+          "fleet.task": "P1.SS1.SH1.T1",
+          "fleet.spacedock": "GambitFighters",
+        },
+      }),
+      term({
+        address: "t2",
+        labels: {
+          [CLASS_LABEL]: "claude-code",
+          "fleet.task": "P1.SS1.SH1.T1",
+          "fleet.spacedock": "PRMLLMLibrary",
+        },
+      }),
+      term({ address: "t3", labels: { [CLASS_LABEL]: "codex" } }),
+    ]);
+    const rows = await listAgents(client);
+    expect(rows.map((r) => [r.address, r.task, r.spacedock])).toEqual([
+      ["t1", "P1.SS1.SH1.T1", "GambitFighters"],
+      ["t2", "P1.SS1.SH1.T1", "PRMLLMLibrary"],
+      ["t3", undefined, undefined],
+    ]);
+  });
 });
 
 describe("fleetctl agent (fake session)", () => {

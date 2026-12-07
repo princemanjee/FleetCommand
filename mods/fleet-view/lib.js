@@ -3042,6 +3042,23 @@ export function mentionsOf(project, text) {
   }
   return out;
 }
+// A click on a tab of the window (the tab strip, the LCARS pills): shows it when it holds a terminal; an empty tab
+// says so plainly instead of the click doing nothing (task P2.SS1.SH1.T74: two repos' P1.SS1.SH1.T1 shared one
+// tab id, and the other repo's tab was left empty). Answers true when it selected the tab.
+export function tabHasTerminal(tab) {
+  if (!tab) return false;
+  if (Array.isArray(tab.terminals)) return tab.terminals.length > 0;
+  try { return arr(panes()).some((p) => p.tab === tab.id && p.terminal); } catch { return true; }
+}
+export function selectTab(tab) {
+  if (!tab) return false;
+  if (!tabHasTerminal(tab)) {
+    toast(`${tab.name || tab.id} has no terminal`, "No terminal runs in this tab, so there is nothing to show. Close it, or open its task from its own repo.", "info");
+    return false;
+  }
+  run("tab.select", { id: tab.id });
+  return true;
+}
 export const projectSpace = (project) => (project?.fm ? spaces().find((s) => s.id === (project.agents ?? []).map((x) => liveAgent(project, x.name)).find((l) => l?.space)?.space) : project?.herdr ? spaces().find((s) => s.id === project.space) : spaces().find((s) => s.named && s.name === project?.name)) ?? null;
 export function openProjectSpace(project) {
   const sp = projectSpace(project);
