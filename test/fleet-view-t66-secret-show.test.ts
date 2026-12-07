@@ -202,4 +202,18 @@ describe("the edit dialog's value box", () => {
     expect(src).toContain('"eye-off"');
     expect(src).toContain("set_masked");
   });
+
+  it("Show and Copy await the read inside cx.spawn: a cx kept across an await is refused by the window", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(
+      joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "secrets.js"),
+      "utf8",
+    );
+    expect(src).toMatch(
+      /function doShow\(s, cx\) \{\s*cx\.spawn\(async \(cx\)/,
+    );
+    expect(src).toMatch(
+      /function doCopy\(s, cx\) \{\s*cx\.spawn\(async \(cx\)/,
+    );
+  });
 });
