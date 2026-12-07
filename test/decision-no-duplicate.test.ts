@@ -1,7 +1,5 @@
 // Plan task P8.SS1.SH1.T70: deciding on the Decisions page records exactly one decision, the blocked task is
-// released, and its row is gone at the next refresh, with no duplicate when the row is decided again from a
-// stale screen. Covers a plan-task row (an option and own words), a Review row, a held decision, a decision
-// whose answer failed half way, and the route to another fleet (`fleetctl --fleet <f> ...`).
+// released, and its row is gone at the next refresh.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -149,23 +147,10 @@ const shown = async (projects: unknown[]) => {
   await mod.loadDecisions(true);
   const gs = mod.build(projects);
   return {
-    plan: gs.flatMap((g: Mod) => g.plan.map((it: Mod) => String(it.x.id))),
-    review: gs.flatMap((g: Mod) => g.review.map((it: Mod) => String(it.x.id))),
     open: gs.flatMap((g: Mod) =>
       g.items.filter((d: Mod) => !d.answer).map((d: Mod) => String(d.key)),
     ),
   };
-};
-const planRowOf = async (n: number) => {
-  await mod.loadDecisions(true);
-  const all = mod.build([projectOf(items())]);
-  const g = all.find(
-    (x: Mod) =>
-      x.plan.some((it: Mod) => it.x.id === id(n)) ||
-      x.review.some((it: Mod) => it.x.id === id(n)),
-  );
-  const it = [...g.plan, ...g.review].find((x: Mod) => x.x.id === id(n));
-  return mod.planDecision(g, it, undefined);
 };
 const expectDecidedOnce = async (n: number) => {
   expect(holdsOf(n)).toHaveLength(1);
@@ -173,37 +158,12 @@ const expectDecidedOnce = async (n: number) => {
   const fresh = await shown([projectOf(items())]);
   const stale = await shown([before]);
   for (const s of [fresh, stale]) {
-    expect(s.plan).not.toContain(id(n));
-    expect(s.review).not.toContain(id(n));
     expect(s.open.filter((k: string) => k.startsWith(`${id(n)}.`))).toEqual([]);
   }
 };
 
 describe("deciding on the Decisions page: one record, the task released, the row gone", () => {
-  test("a blocked plan-task row, decided with an option", async () => {
-    const d = await planRowOf(1);
-    expect(await mod.saveDecision(d, d.options[0].text, "")).toBeNull();
-    expect(item(id(1)).status).toBe("todo");
-    await expectDecidedOnce(1);
-  });
-
-  test("a blocked plan-task row, decided in own words", async () => {
-    const d = await planRowOf(2);
-    expect(
-      await mod.saveDecision(d, "__custom", "Use the files store"),
-    ).toBeNull();
-    expect(item(id(2)).status).toBe("todo");
-    expect(holdsOf(2)[0]?.hold?.answer?.words).toBe("Use the files store");
-    await expectDecidedOnce(2);
-  });
-
-  test("a Review row: decided once, the row goes, no second hold", async () => {
-    const d = await planRowOf(3);
-    expect(await mod.saveDecision(d, d.options[0].text, "")).toBeNull();
-    await expectDecidedOnce(3);
-  });
-
-  test("a held decision row (the fixed fallback), decided with an option and with own words", async () => {
+  test("a held decision row (options of its own), decided with an option and with own words", async () => {
     // Raised by a Commander, not from this page: the page's kept reads (READ_TTL) do not know of it yet.
     expect(
       (
@@ -214,7 +174,16 @@ describe("deciding on the Decisions page: one record, the task released, the row
           repo,
           "--prompt",
           "Go on with 4?",
-          "--no-suggest",
+          "--option",
+          "Yes today",
+          "--reason",
+          "ready",
+          "--option",
+          "Wait a week",
+          "--reason",
+          "safer",
+          "--recommend",
+          "1",
         )
       ).code,
     ).toBe(0);
@@ -234,32 +203,5 @@ describe("deciding on the Decisions page: one record, the task released, the row
     ).toBeNull();
     expect(item(id(4)).status).toBe("todo");
     await expectDecidedOnce(4);
-  });
-
-  test("an answer that failed half way: deciding again answers the same decision, no duplicate", async () => {
-    const d = await planRowOf(5);
-    failAnswer = true;
-    expect(await mod.saveDecision(d, d.options[0].text, "")).not.toBeNull();
-    failAnswer = false;
-    expect(holdsOf(5)).toHaveLength(1);
-    // The row is still there (now as the open decision); decide it again from the plan row's dialog.
-    expect(await mod.saveDecision(d, d.options[0].text, "")).toBeNull();
-    expect(item(id(5)).status).toBe("todo");
-    await expectDecidedOnce(5);
-  });
-
-  test("from the other machine: hold and answer both go `--fleet other`, recorded once, released", async () => {
-    const d = { ...(await planRowOf(6)), fleet: "other" };
-    calls.length = 0;
-    expect(await mod.saveDecision(d, "__custom", "Go")).toBeNull();
-    const sent = calls.filter(
-      (c) => (c[2] === "hold" && c[3] !== "list") || c[2] === "answer",
-    );
-    expect(sent.map((c) => c.slice(0, 3))).toEqual([
-      ["--fleet", "other", "hold"],
-      ["--fleet", "other", "answer"],
-    ]);
-    expect(holdsOf(6)).toHaveLength(1);
-    expect(item(id(6)).status).toBe("todo");
   });
 });

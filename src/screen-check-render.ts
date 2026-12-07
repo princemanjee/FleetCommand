@@ -204,11 +204,9 @@ const hostTheme = (m: FleetViewMods) => m.lib.theme?.() ?? {};
 
 function decisionsRecord(m: FleetViewMods, tree: unknown, rec: PageRecord) {
   const all = walk(tree);
-  const decide = (e: unknown) => /^mp-dec-(b|pd)-/.test(idOf(e));
-  const rowEls = all.filter(
-    (e) =>
-      /^mp-dec-p-/.test(idOf(e)) ||
-      childrenOf(e).some((k) => childrenOf(k).some(decide)),
+  const decide = (e: unknown) => /^mp-dec-b-/.test(idOf(e));
+  const rowEls = all.filter((e) =>
+    childrenOf(e).some((k) => childrenOf(k).some(decide)),
   );
   const drawn = rowEls.filter(
     (r) => !walk(r).some((x) => ownText(x).startsWith("Deferred until")),
@@ -235,8 +233,6 @@ function decisionsRecord(m: FleetViewMods, tree: unknown, rec: PageRecord) {
     for (const d of g.items ?? [])
       if (!d.answer && d.state !== "deferred") rec.rows.push(`${at}${d.key}`);
       else closed.push(`${at}${d.key}`);
-    for (const it of g.plan ?? []) rec.rows.push(`${at}${it.x?.id}`);
-    for (const it of g.review ?? []) rec.rows.push(`${at}${it.x?.id}`);
   }
   rec.projects = sortProjects(projects);
 }

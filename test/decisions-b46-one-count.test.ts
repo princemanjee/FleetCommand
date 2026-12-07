@@ -318,24 +318,24 @@ describe("bug B46: one count of decisions waiting, everywhere", () => {
     await load(sel.ALL);
     const n = numbers();
     allEqual(n);
-    // PC: 1 open hold + 3 blocked + 1 review; Mac: 1 + 2 + 1. Deferred and answered holds never count.
-    expect(n.pageRows).toBe(9);
+    // One open hold each. Blocked and review tasks (P2.SS1.SH1.T75), deferred and answered holds never count.
+    expect(n.pageRows).toBe(2);
   });
 
   test("one fleet filtered (the Mac): every number is the Mac's, none counts the PC", async () => {
     await load(MAC);
     const n = numbers();
     allEqual(n);
-    expect(n.pageRows).toBe(4);
+    expect(n.pageRows).toBe(1);
     // What the filter hides is said on the page, not added to the badge.
-    expect(mod.hiddenByFleet(G.projects, MAC)?.n).toBe(5);
+    expect(mod.hiddenByFleet(G.projects, MAC)?.n).toBe(1);
   });
 
   test("one fleet filtered (this PC)", async () => {
     await load("local");
     const n = numbers();
     allEqual(n);
-    expect(n.pageRows).toBe(5);
+    expect(n.pageRows).toBe(1);
   });
 
   test("a spacedock chip picked earlier does not outlive a new opening of the page", async () => {

@@ -45,7 +45,7 @@ const snap = (tasks: Record<string, string>) => ({
 const hold = (id: string, state: string, extra = {}) => ({
   id,
   prompt: `${id}?`,
-  options: ["Yes", "No"],
+  options: ["Ship it"],
   reasons: "",
   state,
   ...extra,

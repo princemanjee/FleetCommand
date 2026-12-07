@@ -1310,7 +1310,7 @@ describe("fleet-view layout and mod", () => {
     expect(objs).toHaveLength(2);
   });
 
-  it("decisions and artifacts: blocked plan tasks merge into decisions and render on planMap", async () => {
+  it("decisions and artifacts: blocked plan tasks are linked from the decision that covers them and render on planMap", async () => {
     const decMod = (await import(
       pathToFileURL(joinPath(p, modDir, "decisions.js")).href
     )) as {
@@ -1439,10 +1439,9 @@ describe("fleet-view layout and mod", () => {
     ];
     const groups = decMod.build(projects);
     expect(groups).toHaveLength(1);
-    expect(groups[0]?.waiting).toBe(2);
+    expect(groups[0]?.waiting).toBe(1);
     expect(groups[0]?.items[0]?.also).toHaveLength(1);
-    expect(groups[0]?.plan.map((it) => it.x.id)).toEqual(["E1.T2"]);
-    expect(decMod.openDecisionCount(projects)).toBe(2);
+    expect(decMod.openDecisionCount(projects)).toBe(1);
     if (gState) gState.raw = [];
 
     // planTree and planMap render 5-level and 2-level trees with blocked targets and held items

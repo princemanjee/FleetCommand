@@ -302,99 +302,19 @@ async function refreshDecisions() {
 }
 
 describe("Decisions three-case form test (P8.SS1.SH1.T58)", () => {
-  test("Case 1: no options shows drop-down and text box, submitting either reaches fleetctl hold answer", async () => {
-    // 1a: Test submitting via drop-down option
-    const h1a = await holdTask(
+  test("Case 1: a decision with no options is never listed (P2.SS1.SH1.T75)", async () => {
+    const h = await holdTask(
       repo,
       {
         origin: "P1.SS1.SH1.T1",
-        prompt: "Proceed without options 1?",
+        prompt: "Proceed without options?",
         options: [],
-        reasons: "Hold reason 1a",
+        reasons: "Hold reason",
       },
       {},
     );
-
     await refreshDecisions();
-    const { item: item1a, group: group1a } = itemOf(h1a.id);
-    expect(item1a).toBeDefined();
-    expect(group1a).toBeDefined();
-    // Decisions without options get filled with fallback options (2+ options)
-    expect(item1a.options.length).toBeGreaterThanOrEqual(2);
-
-    const dec1a = decMod.rowDecision(group1a, item1a);
-    const f1a = newDecisionForm(dec1a);
-    verifyFormShape(f1a);
-
-    // Submit via drop-down option (option index 0)
-    calls.length = 0;
-    f1a.values.choice = "0";
-    f1a.values.text = "";
-    const err1a = await f1a.save();
-    expect(err1a).toBeNull();
-
-    // Verify it reached fleetctl answer / hold answer
-    const answerCall1a = calls.find(
-      (c) =>
-        (c[0] === "answer" || (c[0] === "hold" && c[1] === "answer")) &&
-        c.includes(h1a.id),
-    );
-    expect(answerCall1a).toBeDefined();
-
-    // Verify in bearings that hold 1a is answered
-    const b1a = JSON.parse(
-      (await run("bearings", "--json", "--root", repo)).out,
-    );
-    expect(
-      b1a.answered
-        ?.flatMap((a: any) => a.holds)
-        .some((h: any) => h.id === h1a.id),
-    ).toBe(true);
-
-    // 1b: Test submitting via write-my-own text box
-    const h1b = await holdTask(
-      repo,
-      {
-        origin: "P1.SS1.SH1.T1",
-        prompt: "Proceed without options 2?",
-        options: [],
-        reasons: "Hold reason 1b",
-      },
-      {},
-    );
-
-    await refreshDecisions();
-    const { item: item1b, group: group1b } = itemOf(h1b.id);
-    expect(item1b).toBeDefined();
-
-    const dec1b = decMod.rowDecision(group1b, item1b);
-    const f1b = newDecisionForm(dec1b);
-    verifyFormShape(f1b);
-
-    // Submit via write-my-own text box
-    calls.length = 0;
-    f1b.values.choice = "__custom";
-    f1b.values.text = "Decided in my own words for no options";
-    const err1b = await f1b.save();
-    expect(err1b).toBeNull();
-
-    const answerCall1b = calls.find(
-      (c) =>
-        (c[0] === "answer" || (c[0] === "hold" && c[1] === "answer")) &&
-        c.includes(h1b.id),
-    );
-    expect(answerCall1b).toBeDefined();
-    expect(answerCall1b).toContain("--words");
-    expect(answerCall1b).toContain("Decided in my own words for no options");
-
-    const b1b = JSON.parse(
-      (await run("bearings", "--json", "--root", repo)).out,
-    );
-    expect(
-      b1b.answered
-        ?.flatMap((a: any) => a.holds)
-        .some((h: any) => h.id === h1b.id),
-    ).toBe(true);
+    expect(itemOf(h.id).item).toBeUndefined();
   });
 
   test("Case 2: recorded options shows drop-down and text box, submitting either reaches fleetctl hold answer", async () => {
@@ -511,7 +431,7 @@ describe("Decisions three-case form test (P8.SS1.SH1.T58)", () => {
       {
         origin: "P1.SS1.SH1.T3",
         prompt: "Choose model-suggested option 1?",
-        options: [],
+        options: ["Only"],
         reasons: "Hold reason 3a",
       },
       {},
@@ -523,7 +443,7 @@ describe("Decisions three-case form test (P8.SS1.SH1.T58)", () => {
 
     const { item: item3a, group: group3a } = itemOf(h3a.id);
     expect(item3a).toBeDefined();
-    // Model suggestions replaced fallback options
+    // Model suggestions replaced the topped-up options
     expect(item3a.options).toEqual(["Suggested Store A", "Suggested Store B"]);
 
     const dec3a = decMod.rowDecision(group3a, item3a);
@@ -571,7 +491,7 @@ describe("Decisions three-case form test (P8.SS1.SH1.T58)", () => {
       {
         origin: "P1.SS1.SH1.T3",
         prompt: "Choose model-suggested option 2?",
-        options: [],
+        options: ["Only"],
         reasons: "Hold reason 3b",
       },
       {},
