@@ -6,7 +6,9 @@
 // programs are only looked up on PATH, and sign-in is reported as not checked because no check
 // exists that starts none.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { SHIP_CLASSES, type ShipClass } from "./adapters.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { coreStatus, coreStatusLine } from "./hc-cli.ts";
@@ -17,15 +19,19 @@ import {
 } from "./linux-secrets.ts";
 import { secretsKeychain } from "./mac-secrets.ts";
 import { herdrIconLine } from "./insignia-cli.ts";
-import { findHerdrApp } from "./install.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
+import { findHerdrApp, herdrHomeDir } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
   isReleaseInstall,
   releaseBinFolder,
   releaseUpgradeCommand,
 } from "./release-install.ts";
+import { installedUiDigest, memberBuildLines } from "./sector-builds.ts";
 import { getVersion } from "./version.ts";
 import { runningWatcher, watcherPaths } from "./watcher.ts";
+import { FLEET_LAYOUTS, SWITCH_COMMAND, shownLayout } from "./window-layout.ts";
 
 /** Everything below this git version is too old for the berth worktrees fleetctl builds. */
 export const MIN_GIT_MAJOR = 2;
@@ -96,6 +102,13 @@ export interface EssentialsProbe {
    * never fails the run. Absent where nothing is said.
    */
   secretStore?: () => Promise<string>;
+  /**
+   * Whether the Herdr window shows a FleetCommand layout (P2.SS1.SH1.T71); undefined where
+   * FleetView is not installed. Information only.
+   */
+  window?: () => { ok: boolean; line: string } | undefined;
+  /** One line per fleet member on its build against this machine's. Information only. */
+  members?: () => Promise<{ name: string; ok: boolean; line: string }[]>;
 }
 
 export interface EssentialLine {
@@ -131,7 +144,45 @@ export function machineProbe(
       pathExt: env.PATHEXT,
       isFile,
     });
+  const herdrHome = herdrHomeDir({ platform, home, env });
+  const version = (program: string): string | undefined => {
+    const r = spawnSync(program, ["--version"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 15_000,
+    });
+    if (r.error !== undefined || r.status !== 0) return undefined;
+    return r.stdout.trim().split("\n")[0]?.trim() || undefined;
+  };
   return {
+    window: () => {
+      if (!existsSync(join(herdrHome, "mods", "fleet-view"))) return undefined;
+      const shown = shownLayout(herdrHome);
+      return FLEET_LAYOUTS.includes(shown)
+        ? { ok: true, line: `herdr window: ok, layout ${shown}` }
+        : {
+            ok: false,
+            line: `herdr window: on layout ${shown}, not a FleetCommand layout; run: ${SWITCH_COMMAND}`,
+          };
+    },
+    members: async () => {
+      const session = await connectHc({ timeoutMs: 10_000 });
+      try {
+        const client = createHcClient(session);
+        await client.hello();
+        const fleetctl = which("fleetctl");
+        return await memberBuildLines(
+          client,
+          {
+            version: fleetctl === undefined ? getVersion() : version(fleetctl),
+            ui: installedUiDigest(herdrHome),
+          },
+          env,
+        );
+      } finally {
+        session.close();
+      }
+    },
     core: async () => {
       const r = await coreStatus();
       return r.ok
@@ -167,15 +218,7 @@ export function machineProbe(
         execPath: process.execPath,
       }),
     which,
-    version: (program) => {
-      const r = spawnSync(program, ["--version"], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 15_000,
-      });
-      if (r.error !== undefined || r.status !== 0) return undefined;
-      return r.stdout.trim().split("\n")[0]?.trim() || undefined;
-    },
+    version,
     watcher: () => runningWatcher(watcherPaths(getFleetHome())),
     release: () =>
       isReleaseInstall({ platform, home, env })
@@ -326,6 +369,21 @@ export async function checkEssentials(
           line: "watcher: not running; start it with: fleetctl watch --background",
         },
   );
+
+  const window = probe.window?.();
+  if (window !== undefined) lines.push({ name: "herdr window", ...window });
+
+  if (core.running && probe.members !== undefined) {
+    try {
+      lines.push(...(await probe.members()));
+    } catch (e) {
+      lines.push({
+        name: "sectors",
+        ok: false,
+        line: `sectors: builds not checked, ${e instanceof Error ? e.message : String(e)}`,
+      });
+    }
+  }
 
   if (probe.secretStore !== undefined) {
     const line = await probe.secretStore();

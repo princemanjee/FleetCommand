@@ -109,6 +109,7 @@ import { runLandCommand } from "./land-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
+import { switchWindow } from "./window-layout.ts";
 import { runWakeCommand } from "./wake-cli.ts";
 import { restartStaleWatcher, runWatchCommand } from "./watch-cli.ts";
 
@@ -756,17 +757,21 @@ export function main(
     srcDir: import.meta.dir,
     execPath: process.execPath,
   };
+  const windowSwitch =
+    process.env.FLEETCTL_NO_WINDOW_SWITCH === "1" ? undefined : switchWindow;
   if (args[0] === "install")
     return runInstallCommand(args.slice(1), {
       ...iconBase,
       icons: makeIconHooks(iconBase),
       rea: makeReaHooks(),
+      window: windowSwitch,
     });
   if (args[0] === "upgrade")
     return runUpgradeCommand(args.slice(1), {
       ...iconBase,
       icons: makeIconHooks(iconBase),
       rea: makeReaHooks(),
+      window: windowSwitch,
     });
   if (args[0] === "icon") return runIconCommand(args.slice(1), iconBase);
   if (args[0] === "owner") return runOwnerCommand(args.slice(1), { out, err });

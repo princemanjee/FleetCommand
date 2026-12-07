@@ -25,6 +25,9 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { herdrHomeDir } from "./install.ts";
+import { installedUiDigest } from "./sector-builds.ts";
+import { getVersion } from "./version.ts";
 import type {
   Edit,
   FileReadResult,
@@ -351,7 +354,15 @@ export async function runSectorCommand(
       return 1;
     }
     const here = hereMachine({ fleetHome: o.fleetHome });
-    if (rest.includes("--json")) o.out(JSON.stringify(here));
+    // The build travels with the answer, so another machine's doctor can compare it.
+    if (rest.includes("--json"))
+      o.out(
+        JSON.stringify({
+          ...here,
+          version: getVersion(),
+          ui: installedUiDigest(herdrHomeDir({})),
+        }),
+      );
     else
       o.out(`${here.name.padEnd(24)} this machine  ${here.host} (${here.os})`);
     return 0;
