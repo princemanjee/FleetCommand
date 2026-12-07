@@ -100,6 +100,9 @@ function rig(): Rig {
     // A compiled fleetctl: its folder holds no UI package and its own folder is Bun's virtual one.
     srcDir: "B:\\~BUN\\root",
     execPath: join(root, "bin", "fleetctl.exe"),
+    // The stand-in as found: looking it up under the Windows rules rewrites a macOS or Linux temp path
+    // ("\\var\\folders\\..."), so these tests failed everywhere but Windows.
+    herdrApp,
     context: (assetsDir) => {
       const ctx: InsigniaContext = {
         platform: "win32",
