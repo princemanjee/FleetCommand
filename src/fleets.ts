@@ -501,8 +501,22 @@ export async function runInFleet(
   }
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
+  const seconds = o.commandTimeout ?? 600;
   return withClient(
-    o,
+    // Bug B49: the session waits for each reply 10 s by default, so a command that ran longer (a
+    // `screen check --here`, the Decisions page's `screen fleet` drawn with another machine's data) failed
+    // with "timed out after 10000 ms waiting for a reply to machine.exec" while it was still running there.
+    // The wait now outlasts the command's own time limit.
+    {
+      ...o,
+      connectOptions: {
+        ...o.connectOptions,
+        timeoutMs: Math.max(
+          o.connectOptions?.timeoutMs ?? 0,
+          seconds * 1000 + 20_000,
+        ),
+      },
+    },
     false,
     async (client) => {
       // A member reached through another machine is commanded through it (task P2.SS1.SH1.T65).
@@ -537,7 +551,7 @@ export async function runInFleet(
         on,
         input: carried.input ?? null,
         cwd: relay === undefined ? (o.cwd ?? null) : null,
-        timeout: o.commandTimeout ?? 600,
+        timeout: seconds,
       });
       await (o.writeOut ?? writeStdout)(r.stdout);
       await (o.writeErr ?? writeStderr)(r.stderr);
