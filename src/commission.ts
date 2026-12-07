@@ -54,6 +54,8 @@ export interface CommissionOptions {
   env?: Record<string, string | undefined>;
   /** The folders that count as temporary; default: the system's. For tests. */
   tempRoots?: string[];
+  /** Commission a repository inside another repository anyway. For tests that work inside a checkout. */
+  allowNested?: boolean;
 }
 
 export interface CommissionResult {
@@ -159,6 +161,7 @@ export function commission(
   // commissioned stays repairable.
   const parentRepo = enclosingRepo(dirname(root));
   if (
+    opts.allowNested !== true &&
     parentRepo !== null &&
     !existsSync(joinPath(p, root, SILO_DIR, "ops.toml"))
   )
