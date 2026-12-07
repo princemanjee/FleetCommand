@@ -2608,7 +2608,7 @@ export function modelName(id) {
   return s;
 }
 const HARNESS_TAGS = {
-  "claude-code": ["Claude Code", "Claude", "#8a4f36"], claude: ["Claude Code", "Claude", "#8a4f36"],
+  "claude-code": ["Claude Code", "CC", "#8a4f36"], claude: ["Claude Code", "CC", "#8a4f36"],
   antigravity: ["Antigravity", "AG", "#35598c"], agy: ["Antigravity", "AG", "#35598c"],
   codex: ["Codex", "Codex", "#2f6b57"], opencode: ["OpenCode", "OpenCode", "#5b4a80"], gemini: ["Gemini CLI", "Gemini", "#5d4f7d"],
 };
