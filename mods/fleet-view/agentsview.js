@@ -13,7 +13,7 @@ import {
   ENGINES, STATUS_EN, statusColor, OK, WARN, BAD, INFO, popFocus, restoreFocus, leadOf,
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest,
-  agentMachine, machineChip, toolName, arr, TASK_EN, isLocalFleet,
+  agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
 } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
@@ -273,6 +273,7 @@ function row(ws, t, p, f, cols, on, toggle) {
         .child(agentAvatar(t, a.name, f.live, 18))
         .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
         .child(machineChip(t, agentMachine(p, a, f.live)))
+        .child(tagChips(t, agentTags(a, f.live)))
         .when(Boolean(a.outside), (el) => el.child(div().id(`mp-agt-out-${a.name}`).flex_none().px(4).rounded(3).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim).child("outside").tooltip("Launched outside FleetCommand")))
         .when(a.name === leadOf(p), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")));
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
@@ -338,7 +339,7 @@ export function agentsSummary(ws, t, p) {
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
           .on_click((_e, cx) => { openAgentPage(p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live)))
+          .child(agentAvatar(t, f.a.name, f.live, 16)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
         { key: `a:${f.a.name}`, open: () => openAgentPage(p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)

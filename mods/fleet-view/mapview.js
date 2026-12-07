@@ -23,7 +23,7 @@ import {
   projectKind, sendToAgent, stopAgentTerminal, hcAddress, fmRefresh, taskSets, selectProject, showCenter,
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
-  agentMachine, machineShort, machineChip, isLocalFleet,
+  agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
   shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher, } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
@@ -434,7 +434,7 @@ function ghostEl(t, G, f, dropOn) {
         .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(sel ? t.accent_foreground : "#eef3ee").child(mapShipName(f.a.name)))
         .child(machineChip(t, f.mach, T.text.micro)))
       .when(!req, (e) => e.child(div().absolute().top(16).left(0).w(labelW).text_center().truncate().text_size(T.text.micro).text_color("#c9d4cc")
-        .child([f.tool, f.state === "review" ? `✓ ${String(f.why).replace(/^finished /, "")}` : f.state === "waiting" ? "waiting for orders" : f.state === "stopped" ? "no terminal" : null].filter(Boolean).join(" · ")))));
+        .child([f.tool, agentTags(f.a, f.live)?.model, f.state === "review" ? `✓ ${String(f.why).replace(/^finished /, "")}` : f.state === "waiting" ? "waiting for orders" : f.state === "stopped" ? "no terminal" : null].filter(Boolean).join(" · ")))));
   return el;
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
@@ -645,6 +645,7 @@ function pastPanel(t, past) {
         .hover((s) => s.bg(t.hover)).tooltip(f.why).on_click(() => openPage(f))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).child(f.a.name))
         .child(machineChip(t, f.mach, T.text.micro))
+        .child(tagChips(t, agentTags(f.a, f.live), { size: T.text.micro, compact: true }))
         .child(div().flex_none().max_w(150).truncate().text_size(T.text.xs).text_color(t.muted).child(f.p.name))) : [div().text_size(T.text.xs).text_color(t.dim).child("None yet.")]));
 }
 function legend(t) {
@@ -747,6 +748,7 @@ function morePanel(t) {
         .child(div().flex_none().size(T.dot).rounded_full().bg(STATE_C[f.state]))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).child(f.a.name))
         .child(machineChip(t, f.mach, T.text.micro))
+        .child(tagChips(t, agentTags(f.a, f.live), { size: T.text.micro, compact: true }))
         .child(div().flex_none().max_w(170).truncate().text_size(T.text.xs).text_color(t.muted).child(f.why)))));
 }
 function blockedPanel(t, G, list) {
@@ -811,6 +813,7 @@ function card(t, G, f) {
           .child(div().flex_none().size(T.dot).rounded(2).bg(f.p.loose ? "#5f7f76" : f.p.color ?? colorFor(`project:${f.p.name}`)))
           .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(f.p.loose ? "loose agent" : f.p.name))
           .child(machineChip(t, f.mach))
+          .child(tagChips(t, agentTags(f.a, f.live)))
           .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("·"))
           .child(div().flex_none().size(T.dot).rounded_full().bg(c))
           .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(c).child(STATE_EN[f.state]))))

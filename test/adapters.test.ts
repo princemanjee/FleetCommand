@@ -73,6 +73,25 @@ function scripted(gets: Terminal[], screens: string[] = [""]) {
 
 const noSleep = { sleep: async () => {}, now: (() => 0) as () => number };
 
+describe("the model on the terminal", () => {
+  test("a launch records it in fleet.model, and `agent ls` gives it back", async () => {
+    const idle = term({
+      labels: { [CLASS_LABEL]: "claude-code", "fleet.model": "opus" },
+      status: { state: "idle" },
+    } as Partial<Terminal>);
+    const m = scripted([idle]);
+    await launchAgent(
+      m.client,
+      findShipClass("claude-code"),
+      { model: "opus" },
+      noSleep,
+    );
+    const run = m.calls.find((c) => c.method === "terminal.run");
+    expect(run?.params.labels).toMatchObject({ "fleet.model": "opus" });
+    expect((await listAgents(m.client))[0]).toMatchObject({ model: "opus" });
+  });
+});
+
 describe("the class table", () => {
   test("Claude Code and Codex are plain data entries", () => {
     expect(SHIP_CLASSES.map((c) => c.name)).toEqual([
@@ -286,7 +305,7 @@ describe("launching against a scripted client", () => {
       argv: ["claude", "--model", "haiku"],
       cwd: "/work",
       name: "a1",
-      labels: { [CLASS_LABEL]: "claude-code" },
+      labels: { [CLASS_LABEL]: "claude-code", "fleet.model": "haiku" },
       no_parent: true,
       no_notify: true,
     });

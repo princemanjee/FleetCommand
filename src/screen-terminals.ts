@@ -10,6 +10,7 @@
 //   spacedock  the spacedock it belongs to: its `fleet.spacedock` label, else the spacedock of its
 //              fleet whose folder holds the agent's working folder; null = a loose agent
 //   launched   "fleetcommand" (dispatched: it carries a `fleet.role` label) or "outside"
+import { modelOf, routeOf } from "./agent-model.ts";
 import type { Terminal } from "./herdr/types.ts";
 
 export interface AgentTerminal {
@@ -17,6 +18,10 @@ export interface AgentTerminal {
   machine: string | null;
   name: string | null;
   app: string | null;
+  /** The harness class it was started as (`fleet.class`, else the program it reports). */
+  harness: string | null;
+  model: string | null;
+  route: string | null;
   state: string;
   msg: string | null;
   folder: string;
@@ -107,6 +112,9 @@ export function agentTerminals(
       machine,
       name: t.name ?? null,
       app: t.status?.app ?? labels["fleet.class"] ?? t.foreground?.name ?? null,
+      harness: labels["fleet.class"] ?? t.status?.app ?? null,
+      model: modelOf(t),
+      route: routeOf(t),
       state: t.status?.state ?? "unknown",
       msg: t.status?.msg ?? null,
       folder,
