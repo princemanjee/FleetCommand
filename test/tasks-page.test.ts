@@ -19,6 +19,8 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import { acceptItem } from "../src/plan-store.ts";
 import {
   type ExecResult,
+  notifyCalls,
+  openOverlayCalls,
   resetReadTextFileHandler,
   resetSharedStore,
   runCalls,
@@ -309,6 +311,183 @@ describe("running agents with their task and state (ticket 19)", () => {
       "FleetCommand:P8.T1",
       "FleetCommand on prince-desktop:P8.T1",
     ]);
+  });
+});
+
+// Task P2.SS1.SH1.T74: on the PC GambitFighters (P1.SS1.SH1.T1, T2) and PRMLLMLibrary (P1.SS1.SH1.T1..T6)
+// share task ids. A task is its repo plus its id: an agent shows only under its own repo, and a click on a task
+// opens that repo's terminal or says plainly there is none.
+describe("two repos with the same task ids (P2.SS1.SH1.T74)", () => {
+  const PC = "prince-desktop";
+  const repos = [
+    {
+      name: "GambitFighters",
+      machine: PC,
+      path: "W:\\Code\\Github\\GambitFighters",
+      tasks: [
+        { id: "P1.SS1.SH1.T1", title: "Gambit one", status: "doing" },
+        { id: "P1.SS1.SH1.T2", title: "Gambit two", status: "review" },
+      ],
+    },
+    {
+      name: "PRMLLMLibrary",
+      machine: PC,
+      path: "W:\\Code\\Github\\PRMLLMLibrary",
+      tasks: [1, 2, 3, 4, 5, 6].map((n) => ({
+        id: `P1.SS1.SH1.T${n}`,
+        title: `Library ${n}`,
+        status: n === 5 ? "todo" : "doing",
+      })),
+    },
+  ];
+  const agents = [
+    {
+      address: `${PC}/t147`,
+      name: "cmd-p1.ss1.sh1.t1",
+      task: "P1.SS1.SH1.T1",
+      spacedock: "GambitFighters",
+      state: "blocked",
+    },
+    {
+      address: `${PC}/t148`,
+      name: "cmd-p1.ss1.sh1.t2",
+      task: "P1.SS1.SH1.T2",
+      spacedock: "GambitFighters",
+      state: "idle",
+    },
+    {
+      address: `${PC}/t14c`,
+      name: "cmd-p1.ss1.sh1.t1",
+      task: "P1.SS1.SH1.T1",
+      spacedock: "PRMLLMLibrary",
+      state: "working",
+    },
+    {
+      address: `${PC}/t14d`,
+      name: "cmd-p1.ss1.sh1.t2",
+      task: "P1.SS1.SH1.T2",
+      spacedock: "PRMLLMLibrary",
+      state: "working",
+    },
+    // No spacedock label (an older fleetctl): its berth folder names the repo.
+    {
+      address: `${PC}/t14f`,
+      name: "cmd-p1.ss1.sh1.t3",
+      task: "P1.SS1.SH1.T3",
+      cwd: "W:\\Code\\Github\\PRMLLMLibrary\\.fleet\\spacedock\\cmd-P1.SS1.SH1.T3",
+      state: "working",
+    },
+    {
+      address: `${PC}/t14g`,
+      name: "cmd-p1.ss1.sh1.t6",
+      task: "P1.SS1.SH1.T6",
+      spacedock: "PRMLLMLibrary",
+      state: "idle",
+    },
+  ];
+  let model: Mod;
+  beforeAll(async () => {
+    model = await load("tasksmodel.js");
+  });
+
+  it("puts each agent under its own repo with its own repo's title", () => {
+    const rows = model.agentRows(agents, repos);
+    expect(rows.map((r: Mod) => [r.address, r.repo, r.task, r.title])).toEqual([
+      [`${PC}/t147`, `GambitFighters on ${PC}`, "P1.SS1.SH1.T1", "Gambit one"],
+      [`${PC}/t148`, `GambitFighters on ${PC}`, "P1.SS1.SH1.T2", "Gambit two"],
+      [`${PC}/t14c`, `PRMLLMLibrary on ${PC}`, "P1.SS1.SH1.T1", "Library 1"],
+      [`${PC}/t14d`, `PRMLLMLibrary on ${PC}`, "P1.SS1.SH1.T2", "Library 2"],
+      [`${PC}/t14f`, `PRMLLMLibrary on ${PC}`, "P1.SS1.SH1.T3", "Library 3"],
+      [`${PC}/t14g`, `PRMLLMLibrary on ${PC}`, "P1.SS1.SH1.T6", "Library 6"],
+    ]);
+  });
+
+  it("never names another repo's task when the agent's repo is unknown and the id is shared", () => {
+    const rows = model.agentRows(
+      [
+        {
+          address: `${PC}/t1zz`,
+          name: "x",
+          task: "P1.SS1.SH1.T1",
+          state: "idle",
+        },
+      ],
+      repos,
+    );
+    expect(rows[0]).toMatchObject({
+      repo: null,
+      task: "P1.SS1.SH1.T1",
+      title: "",
+    });
+    // An id only one repo has is still found.
+    const only = model.agentRows(
+      [
+        {
+          address: `${PC}/t1zy`,
+          name: "y",
+          task: "P1.SS1.SH1.T6",
+          state: "idle",
+        },
+      ],
+      repos,
+    );
+    expect(only[0]).toMatchObject({
+      repo: `PRMLLMLibrary on ${PC}`,
+      title: "Library 6",
+    });
+  });
+
+  it("keys every task row by repo and id, and each row finds only its own repo's agent", () => {
+    const rows = model.taskRows(repos);
+    const keys = rows.map((r: Mod) => r.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    const live = model.agentRows(agents, repos);
+    const agentOf = (repo: string, id: string) =>
+      model.taskAgent(
+        rows.find((r: Mod) => r.repo === `${repo} on ${PC}` && r.id === id),
+        live,
+      )?.address ?? null;
+    expect(agentOf("GambitFighters", "P1.SS1.SH1.T1")).toBe(`${PC}/t147`);
+    expect(agentOf("PRMLLMLibrary", "P1.SS1.SH1.T1")).toBe(`${PC}/t14c`);
+    expect(agentOf("GambitFighters", "P1.SS1.SH1.T2")).toBe(`${PC}/t148`);
+    expect(agentOf("PRMLLMLibrary", "P1.SS1.SH1.T2")).toBe(`${PC}/t14d`);
+    expect(agentOf("PRMLLMLibrary", "P1.SS1.SH1.T5")).toBeNull();
+    // Every agent shows under exactly one repo.
+    for (const a of live)
+      expect(
+        live.filter((x: Mod) => x.address === a.address && x.repo).length,
+      ).toBe(1);
+  });
+
+  it("a click on a task opens that repo's terminal, or says plainly it has none", async () => {
+    const view = await load("tasksview.js");
+    const live = model.agentRows(agents, repos);
+    const rows = model.taskRows(repos);
+    const row = (repo: string, id: string) =>
+      rows.find((r: Mod) => r.repo === `${repo} on ${PC}` && r.id === id);
+    openOverlayCalls.length = 0;
+    expect(
+      view.openTaskTerminal(row("PRMLLMLibrary", "P1.SS1.SH1.T1"), live)
+        ?.address,
+    ).toBe(`${PC}/t14c`);
+    expect(
+      view.openTaskTerminal(row("GambitFighters", "P1.SS1.SH1.T1"), live)
+        ?.address,
+    ).toBe(`${PC}/t147`);
+    // Another machine's terminal opens as a look-only peek of exactly that terminal.
+    expect(openOverlayCalls.map((c: Mod) => c.props?.terminal)).toEqual([
+      `${PC}/t14c`,
+      `${PC}/t147`,
+    ]);
+    notifyCalls.length = 0;
+    expect(
+      view.openTaskTerminal(row("PRMLLMLibrary", "P1.SS1.SH1.T5"), live),
+    ).toBeNull();
+    expect(notifyCalls.at(-1)).toMatchObject({
+      title: "P1.SS1.SH1.T5 has no terminal",
+      body: `No agent is running P1.SS1.SH1.T5 in PRMLLMLibrary on ${PC} now, so there is nothing to open.`,
+    });
+    expect(openOverlayCalls.length).toBe(2);
   });
 });
 
