@@ -233,6 +233,26 @@ describe("--fleet", () => {
     expect(short[0] ?? 10_000).toBeGreaterThan(30_000);
   });
 
+  test("bug B49: screen fleet's reads of other fleets wait as long as one may run", async () => {
+    const c = core([{ name: "fc-fedora", version: V, stdout: "[]" }]);
+    const asked: (number | undefined)[] = [];
+    const remote = hcRemote({
+      version: V,
+      connect: async (opts) => {
+        asked.push(opts?.timeoutMs);
+        return c.connect();
+      },
+    });
+    try {
+      const r = await remote.run("fc-fedora", ["spacedock", "ls", "--json"]);
+      expect(r.code).toBe(0);
+    } finally {
+      remote.close();
+    }
+    // One read may run 120 s there; the reply is waited for longer than that.
+    expect(asked[0] ?? 10_000).toBeGreaterThan(120_000);
+  });
+
   test("carries any command, hq and status included", async () => {
     const c = core([{ name: "windows-pc", version: V, stdout: "ok\n" }]);
     for (const cmd of [["hq"], ["status", "--json"]]) {

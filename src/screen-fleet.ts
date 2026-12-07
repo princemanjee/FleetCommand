@@ -103,7 +103,16 @@ export function hcRemote(
   const program = remoteProgram(o.env ?? process.env);
   const open = () => {
     client ??= (async () => {
-      session = await (o.connect ?? connectHc)(o.connectOptions);
+      // Bug B49: the session waits for each reply 10 s by default; a fleet whose read took longer
+      // (a slow container, a machine drawing its own snapshots) came back "no answer". The wait now
+      // outlasts the time one remote command may run.
+      session = await (o.connect ?? connectHc)({
+        ...o.connectOptions,
+        timeoutMs: Math.max(
+          o.connectOptions?.timeoutMs ?? 0,
+          (o.timeout ?? 120) * 1000 + 20_000,
+        ),
+      });
       const c = createHcClient(session);
       await c.hello();
       return c;
