@@ -16,6 +16,7 @@ import {
 import {
   type BaseBranch,
   berthRootOf,
+  findStrayBerths,
   berthTaskOfWorktree,
   describeBase,
   listWorktrees,
@@ -79,6 +80,7 @@ export type DoctorKind =
   | "base-branch"
   | "ledger"
   | "orphan-berths"
+  | "berths-outside-repo"
   | "stray-clones"
   | "not-registered-copy"
   | "hooks-path"
@@ -365,6 +367,20 @@ export function findDoctorFindings(
         kind: "orphan-berths",
         line: `orphan berths: ${orphans.join(", ")} (worktree folders gone)`,
         fixable: true,
+      });
+  } catch {
+    // the worktree listing needs a working repository; its absence is reported above
+  }
+
+  // Berths outside their repository (task P10.SS1.SH1.T67): reported, never moved here, because a
+  // live terminal may hold the folder; `fleetctl berth relocate` moves them.
+  try {
+    const strays = findStrayBerths(root, { platform, home: o.home });
+    if (strays.length > 0)
+      findings.push({
+        kind: "berths-outside-repo",
+        line: `berths outside their repository: ${strays.map((b) => `${b.task} at ${b.path}`).join(", ")}; berths live in ${SILO_DIR}/spacedock: run fleetctl berth relocate (close each terminal first)`,
+        fixable: false,
       });
   } catch {
     // the worktree listing needs a working repository; its absence is reported above

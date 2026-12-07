@@ -1,10 +1,11 @@
-// Command line for `fleetctl berth get|return|ls|diff|merge`.
+// Command line for `fleetctl berth get|return|ls|relocate|diff|merge`.
 import { homedir } from "node:os";
 import {
   type Berth,
   BerthError,
   getBerth,
   listBerths,
+  relocateBerths,
   returnBerth,
 } from "./berth.ts";
 import { berthCommits, berthDiff, reviewText } from "./berth-diff.ts";
@@ -18,6 +19,7 @@ const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [-
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]
        fleetctl berth ls [--repo <path>] [--json]
        fleetctl berth diff <task> [--scope all|uncommitted] [--file <path>] [--repo <path>] [--json]
+       fleetctl berth relocate [--repo <path>] [--json]
        fleetctl berth merge <task> [--skip-check "<the owner's words>"] [--repo <path>] [--json]`;
 
 interface Parsed {
@@ -161,6 +163,23 @@ export function berthMain(
       if (p.json) out(JSON.stringify(r));
       else out(`${r.action} berth ${r.berth.task}: ${r.berth.path}`);
       return 0;
+    }
+    if (sub === "relocate") {
+      const p = parse(rest, ["--repo", "--json"]);
+      if (p.positional.length !== 0) throw new BerthError(USAGE);
+      const r = relocateBerths(p.repo);
+      if (p.json) out(JSON.stringify(r));
+      else {
+        for (const b of r.moved)
+          out(`moved berth ${b.task}: ${b.path} -> ${b.target}`);
+        for (const x of r.failed)
+          err(
+            `fleetctl berth: could not move berth ${x.berth.task} (${x.berth.path}): ${x.reason}; close its terminal and run again`,
+          );
+        if (r.moved.length === 0 && r.failed.length === 0)
+          out("every berth is inside its repository");
+      }
+      return r.failed.length === 0 ? 0 : 1;
     }
     if (sub === "ls") {
       const p = parse(rest, ["--repo", "--json"]);
