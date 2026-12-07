@@ -24,6 +24,11 @@ import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
 import {
+  type ReplicateOptions,
+  replicateLines,
+  replicateSecrets,
+} from "./secret-sync.ts";
+import {
   execOnSector,
   listSectors,
   type SectorCommandOptions,
@@ -83,6 +88,31 @@ export interface MembersOptions extends SectorCommandOptions {
   now?: () => number;
   /** This machine's own network addresses (default: its network interfaces); tests pass their own. */
   addresses?: () => string[];
+  /** How the secret store is replicated with the members (task P10.SS1.SH1.T65); tests pass stand-ins. */
+  secrets?: Pick<ReplicateOptions, "backend" | "send" | "platform" | "home">;
+}
+
+/** Reconcile the secret store with every connected machine; a problem is a line, never a throw. */
+export async function shareSecrets(
+  client: HcClient,
+  o: MembersOptions,
+): Promise<string[]> {
+  if (process.env.FLEETCTL_NO_SECRET_SYNC === "1" && o.secrets === undefined)
+    return [];
+  try {
+    return replicateLines(
+      await replicateSecrets(client, {
+        ...o.secrets,
+        fleetHome: o.fleetHome,
+        env: o.env,
+        clock: o.now,
+      }),
+    );
+  } catch (e) {
+    return [
+      `secrets: not shared (${e instanceof Error ? e.message : String(e)}); the watcher shares them at its next sync`,
+    ];
+  }
 }
 
 function senderFor(client: HcClient, o: MembersOptions): RosterSender {
@@ -149,6 +179,7 @@ export async function shareChange(
   const s = await share(client, me, o);
   if (s === undefined) return;
   for (const l of syncLines(s)) o.out(l);
+  for (const l of await shareSecrets(client, o)) o.out(l);
 }
 
 /** The id of the machine a name means: this core's machine of that name, else a member's. */
@@ -220,12 +251,13 @@ export async function runSectorSync(
         now: o.now,
         addresses: o.addresses,
       });
-      if (json) o.out(JSON.stringify(syncJson(s)));
+      const secretLines = await shareSecrets(client, o);
+      if (json) o.out(JSON.stringify({ ...syncJson(s), secrets: secretLines }));
       else {
         const lines = syncLines(s);
-        if (lines.length === 0)
+        if (lines.length === 0 && secretLines.length === 0)
           o.out("nothing to share: no other machine is connected");
-        for (const l of lines) o.out(l);
+        for (const l of [...lines, ...secretLines]) o.out(l);
       }
       return s.failed.length > 0 ? 1 : 0;
     },

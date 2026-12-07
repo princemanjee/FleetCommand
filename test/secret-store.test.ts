@@ -245,7 +245,7 @@ describe("fleetctl secret (command line)", () => {
     );
     expect(code).toBe(1);
     expect(out).toEqual([]);
-    expect(err).toHaveLength(7);
+    expect(err).toHaveLength(10);
     expect(await main(["secret", "nudge", "42"])).toBe(1);
     expect(await main(["secret", "set", "n"])).toBe(1);
     expect(await main(["secret", "set", "n", "v", "extra"])).toBe(1);
@@ -284,6 +284,8 @@ describe("fleetctl secret (command line)", () => {
       owned_by: "cmd-1",
       shared_with: ["cmd-2"],
       created_at: expect.any(String),
+      set_ms: expect.any(Number),
+      shared_ms: expect.any(Number),
     });
     expect(JSON.stringify(parsed)).not.toContain(value);
   });

@@ -39,6 +39,7 @@ import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
+import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
 import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
@@ -446,6 +447,8 @@ async function rosterPass(o: WatchOptions): Promise<void> {
       fleetHome: o.fleetHome,
     });
     for (const l of [...s.done, ...s.failed]) o.log?.(`members: ${l}`);
+    const secrets = await replicateSecrets(client, { fleetHome: o.fleetHome });
+    for (const l of replicateLines(secrets)) o.log?.(l);
   } catch (e) {
     o.log?.(`members: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
