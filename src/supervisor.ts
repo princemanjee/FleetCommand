@@ -630,7 +630,9 @@ function terminalSpacedock(t: Terminal): string | undefined {
 /** The terminal's `herdr.tab` without the spacedock it carries since task P2.SS1.SH1.T74. */
 function terminalTab(t: Terminal): string | undefined {
   const tab = t.labels?.[LABEL_HERDR_TAB];
-  return tab === undefined ? undefined : herdrTabName(tab, terminalSpacedock(t));
+  return tab === undefined
+    ? undefined
+    : herdrTabName(tab, terminalSpacedock(t));
 }
 
 function terminalAgentName(t: Terminal): string {
