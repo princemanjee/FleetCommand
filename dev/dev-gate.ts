@@ -571,7 +571,8 @@ export async function runGate(o: GateOptions): Promise<number> {
           "fleet.ship": SHIP,
           "fleet.role": "commander",
           "herdr.space": "dock",
-          "herdr.tab": TASK,
+          // The tab carries its repo (task P2.SS1.SH1.T74).
+          "herdr.tab": `dock:${TASK}`,
         };
         for (const [k, v] of Object.entries(want))
           if (got.labels[k] !== v)
