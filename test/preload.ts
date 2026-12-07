@@ -40,6 +40,8 @@ process.env.FLEETCTL_NO_ESSENTIALS_CHECK ??= "1";
 process.env.FLEETCTL_NO_PAGES_CHECK ??= "1";
 // P2.SS1.SH1.T57: `fleetctl task accept` never lands (merge, push, teardown) unless a test passes its own steps.
 process.env.FLEETCTL_NO_AUTOLAND ??= "1";
+// P2.SS1.SH1.T75: a watcher started by a test approves nothing unless the test asks.
+process.env.FLEETCTL_NO_AUTOAPPROVE ??= "1";
 // P8.SS1.SH1.T52: `fleetctl hold` and `plan block` ask a model in a detached fleetctl; never from a test.
 process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);

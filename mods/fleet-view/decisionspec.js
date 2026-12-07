@@ -43,6 +43,14 @@ export function fallbackOptions(kind, prompt = "") {
     { text: "Not now", recommended: false, reason: "Leave it open and decide later." },
   ]);
 }
+// Task P2.SS1.SH1.T75: a decision that offers only the generic fallback options, or recommends "Unblock it", is
+// approved by the watcher (fleetctl's src/auto-approve.ts `isGenericDecision`) and never shown to the owner.
+export function isGenericDecision(options) {
+  const all = normalizeOptions(options);
+  const generic = new Set([...fallbackOptions("task"), ...fallbackOptions("hold")].map((o) => o.text));
+  const unblock = fallbackOptions("task")[0].text;
+  return all.every((o) => generic.has(o.text)) || all.some((o) => o.recommended && o.text === unblock);
+}
 // The given options topped up from the fallback to 2 or more (at most 4); a given recommendation is kept.
 export function withFallback(given, kind, prompt = "") {
   const out = normalizeOptions(given).filter((o) => o.text.trim() !== "");
