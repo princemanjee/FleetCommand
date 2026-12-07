@@ -16,16 +16,12 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import {
-  getSecret,
-  removeSecret,
-  type SecretKey,
-  setSecret,
-} from "../spikes/secret-store/secret-store.ts";
+import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { readRoster } from "./fleet-roster.ts";
 import { linuxSecretBackend } from "./linux-secrets.ts";
 import { macSecretBackend, type MigrateOutcome } from "./mac-secrets.ts";
+import { windowsSecretBackend } from "./windows-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
@@ -74,13 +70,6 @@ export interface SecretBackend {
   migrate?(key: SecretKey): Promise<MigrateOutcome>;
 }
 
-/** `Bun.secrets`, through the spike's module: Windows Credential Manager on Windows. */
-const bunSecretBackend: SecretBackend = {
-  set: (key, value) => setSecret(key, value),
-  get: (key) => getSecret(key),
-  remove: (key) => removeSecret(key),
-};
-
 /**
  * The value store of a platform. A Mac keeps its values in FleetCommand's own keychain file
  * (bug B20): the login keychain is closed to everything outside the owner's screen session.
@@ -90,7 +79,7 @@ const bunSecretBackend: SecretBackend = {
 export function osSecretBackendFor(platform: Platform): SecretBackend {
   if (platform === "darwin") return macSecretBackend();
   if (platform === "linux") return linuxSecretBackend();
-  return bunSecretBackend;
+  return windowsSecretBackend();
 }
 
 /** The one that talks to this machine's operating system. */
