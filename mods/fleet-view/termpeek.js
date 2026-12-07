@@ -13,7 +13,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, hc, terminals, openOverlay } from "herdr";
-import { iconEl, rememberFocus } from "./lib.js";
+import { iconEl, rememberFocus, machineChip, agentTags, tagChips } from "./lib.js";
 
 const MOD = "fleet-view";
 export const POLL_MS = 1000;
@@ -112,6 +112,8 @@ export class TermPeek {
     return v_flex().id("fv-termpeek").size_full().bg(t.background).text_color(t.foreground)
       .child(h_flex().flex_none().px(12).h(38).gap(8).items_center().border_b_1().border_color(t.border)
         .child(div().text_size(T.text.base).font_semibold().child(String(name)))
+        .child(machineChip(t, String(this.addr).includes("/") ? String(this.addr).split("/")[0] : null))
+        .child(tagChips(t, agentTags(null, { address: this.addr, app: info?.agent })))
         .child(div().text_size(T.text.sm).text_color(t.dim).child(String(state)))
         .child(div().flex_1())
         .child(btn("fv-tp-close", "Close", "x", () => this.close())))
