@@ -86,7 +86,9 @@ describe("machine stats of a Windows machine of the core (P1.SS2.SH1.T12)", () =
     const calls: string[] = [];
     const ok = async (cmd: string) => {
       calls.push(cmd);
-      return { code: 0, stdout: "cores 8", stderr: "" };
+      const stdout =
+        "MemTotal: 100 kB\nMemAvailable: 50 kB\ndisk 100 20 80\ncores 8";
+      return { code: 0, stdout, stderr: "" };
     };
     const read = async () => {
       calls.push("fleetctl");
@@ -102,6 +104,40 @@ describe("machine stats of a Windows machine of the core (P1.SS2.SH1.T12)", () =
       err: NO_SH,
     });
   });
+
+  // The probe's real output through Git for Windows' sh on the ROG, 7 Dec (P2.SS1.SH1.T72).
+  const MSYS = `cpu 31985681 0 33904619 900526024
+cpu 31986009 0 33904994 900542571
+MemTotal:       32814364 kB
+disk Files/Git 969200964 189325024
+os MINGW64_NT-10.0-26200 3.6.5-22c95533.x86_64
+cores 16
+up 177725
+`;
+  // The same ROG through Git's usr/bin/sh without its PATH: exit 0 and no numbers at all.
+  const BARE = "os\ncores 1\nup\n";
+
+  it.each([
+    ["rog-msys", MSYS],
+    ["rog-bare", BARE],
+  ])(
+    "reads fleetctl when sh answers with bogus numbers (%s)",
+    async (name, stdout) => {
+      const calls: string[] = [];
+      const run = async () => {
+        calls.push("sh");
+        return { code: 0, stdout, stderr: "" };
+      };
+      const read = async () => {
+        calls.push("fleetctl");
+        return { ok: true, json: PC_STATS };
+      };
+      const r = await st.coreStats(run, read, name);
+      expect(r).toMatchObject({ ok: true, ram: 72.3, disk: 83 });
+      await st.coreStats(run, read, name);
+      expect(calls).toEqual(["sh", "fleetctl", "fleetctl"]);
+    },
+  );
 
   it("the probe fallback starts no PowerShell", async () => {
     const src = await Bun.file(joinPath(p, dir, "status.js")).text();
