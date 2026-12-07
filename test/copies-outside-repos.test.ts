@@ -9,9 +9,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { berthRootOf, getBerth } from "../src/berth.ts";
+import { join } from "node:path";
+import {
+  BerthError,
+  berthRootOf,
+  findStrayBerths,
+  getBerth,
+  relocateBerths,
+} from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
+import { findDoctorFindings } from "../src/doctor.ts";
 import {
   assertOutsideRepos,
   enclosingRepo,
@@ -90,26 +97,18 @@ describe("scratch copies are outside every repository", () => {
   });
 });
 
-describe("a repository inside another repository", () => {
-  test("its berths are made outside the parent repository", () => {
+describe("berths live inside their own repository", () => {
+  test("a repository inside another repository is refused and doctor lists it", () => {
     const parent = join(base, "parent");
     initRepo(parent);
-    writeFileSync(join(parent, "CLAUDE.md"), "parent contract\n");
     const inner = join(parent, "projects", "inner");
     initRepo(inner);
-    commission(inner);
-    const dir = berthRootOf(inner, process.platform as "win32");
-    expect(norm(dir).startsWith(`${norm(fleetHome)}/berths/`)).toBe(true);
-    const { berth } = getBerth(inner, "t1");
-    expect(existsSync(berth.path)).toBe(true);
-    expect(norm(berth.path).startsWith(`${norm(parent)}/`)).toBe(false);
-    // No folder above the berth belongs to a repository other than the berth itself.
-    expect(enclosingRepo(dirname(berth.path))).toBeNull();
-    expect(
-      existsSync(
-        join(parent, "projects", "inner", ".fleet", "spacedock", "cmd-t1"),
-      ),
-    ).toBe(false);
+    expect(() => commission(inner)).toThrow(/sits inside the repository/);
+    expect(existsSync(join(inner, ".fleet"))).toBe(false);
+    const f = findDoctorFindings(inner, {
+      platform: process.platform as "win32",
+    });
+    expect(f.some((x) => x.kind === "nested-spacedock")).toBe(true);
   });
 
   test("a repository that is not inside another keeps its berths under .fleet/spacedock", () => {
@@ -118,5 +117,59 @@ describe("a repository inside another repository", () => {
     commission(solo);
     const dir = berthRootOf(solo, process.platform as "win32");
     expect(norm(dir)).toBe(norm(join(solo, ".fleet", "spacedock")));
+  });
+
+  test("a charter location outside the repository is refused", () => {
+    const repo = join(base, "charter-out");
+    initRepo(repo);
+    commission(repo);
+    const ops = join(repo, ".fleet", "ops.toml");
+    const outside = join(base, "elsewhere").split("\\").join("/");
+    writeFileSync(
+      ops,
+      `[berth]
+location = "${outside}"
+`,
+    );
+    expect(() => getBerth(repo, "t1")).toThrow(BerthError);
+    expect(norm(berthRootOf(repo, process.platform as "win32"))).toBe(
+      norm(join(repo, ".fleet", "spacedock")),
+    );
+  });
+
+  test("a berth outside its repository is found, flagged by doctor and moved with its branch", () => {
+    const repo = join(base, "stray-repo");
+    initRepo(repo);
+    commission(repo);
+    const out = join(base, "app-data", "cmd-t9");
+    mkdirSync(join(base, "app-data"), { recursive: true });
+    git(repo, "worktree", "add", "-b", "fleet/cmd/t9", out);
+    expect(findStrayBerths(repo).map((b) => b.task)).toEqual(["t9"]);
+    const f = findDoctorFindings(repo, {
+      platform: process.platform as "win32",
+    });
+    expect(f.some((x) => x.kind === "berths-outside-repo")).toBe(true);
+    const r = relocateBerths(repo);
+    expect(r.failed).toEqual([]);
+    expect(r.moved.map((b) => b.task)).toEqual(["t9"]);
+    expect(existsSync(out)).toBe(false);
+    const target = join(repo, ".fleet", "spacedock", "cmd-t9");
+    expect(existsSync(join(target, "a.txt"))).toBe(true);
+    expect(git(target, "branch", "--show-current")).toBe("fleet/cmd/t9");
+    expect(findStrayBerths(repo)).toEqual([]);
+  });
+
+  test("a berth that cannot move is reported and left", () => {
+    const repo = join(base, "stray-locked");
+    initRepo(repo);
+    commission(repo);
+    const out = join(base, "app-data", "cmd-t8");
+    mkdirSync(join(base, "app-data"), { recursive: true });
+    git(repo, "worktree", "add", "-b", "fleet/cmd/t8", out);
+    git(repo, "worktree", "lock", out);
+    const r = relocateBerths(repo);
+    expect(r.moved).toEqual([]);
+    expect(r.failed.map((x) => x.berth.task)).toEqual(["t8"]);
+    expect(existsSync(out)).toBe(true);
   });
 });

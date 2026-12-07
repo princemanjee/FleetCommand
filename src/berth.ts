@@ -4,7 +4,6 @@
 // kept for reuse when returned. The charter may move berths outside the repository.
 // Standard library only; every path goes through ./paths.ts.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -15,14 +14,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname } from "node:path";
 import {
   addActiveCommander,
   removeActiveCommander,
   SHIP_BRANCH_PREFIX,
 } from "./bridge-log.ts";
 import { SILO_DIR } from "./commission.ts";
-import { getFleetHome } from "./fleet-home.ts";
 import { gitPathQuick, topLevelQuick, worktreesQuick } from "./git-disk.ts";
 import { BaseBranchError, charterBaseBranch } from "./git-refs.ts";
 import {
@@ -35,7 +32,6 @@ import {
   toLongPath,
 } from "./paths.ts";
 import { deniedMessage, folderKind } from "./plan-store.ts";
-import { enclosingRepo } from "./scratch.ts";
 
 export const BERTH_PREFIX = "cmd-";
 export const BERTH_BRANCH_PREFIX = "fleet/cmd/";
@@ -292,30 +288,25 @@ export function parseBerthLocation(opsToml: string): string | undefined {
 }
 
 /**
- * The default berth folder. A repository that sits inside another repository would put its
- * berths under that parent, where an agent loads the parent's contract (Claude Code reads
- * `CLAUDE.md` in every folder above the one it starts in), so its berths go to the fleet
- * home instead: `<fleet home>/berths/<repository name>-<hash of its path>`. Any other
- * repository keeps `.fleet/spacedock`.
+ * The berth folder: always `<repository>/.fleet/spacedock`, inside the repository and git-ignored
+ * through `/.fleet/` (task P10.SS1.SH1.T67). A berth never goes to a profile or app-data folder,
+ * not even for a repository that sits inside another repository.
  */
 export function defaultBerthDir(
-  root: string,
+  _root: string,
   silo: string,
   p: { platform: Platform; home?: string },
 ): string {
-  const parent = enclosingRepo(dirname(root));
-  if (parent === null) return joinPath(p, silo, "spacedock");
-  const hash = createHash("sha256")
-    .update(toForwardSlashes(root).toLowerCase())
-    .digest("hex")
-    .slice(0, 8);
-  const name = baseName(root).replace(/[^A-Za-z0-9_.-]/g, "_");
-  return joinPath(
-    p,
-    getFleetHome({ platform: p.platform, home: p.home }),
-    "berths",
-    `${name}-${hash}`,
-  );
+  return joinPath(p, silo, "spacedock");
+}
+
+/** Whether `dir` is `root` or a folder inside it. */
+function insideRepo(root: string, dir: string, platform: Platform): boolean {
+  const r = toForwardSlashes(root).replace(/\/+$/, "");
+  const d = toForwardSlashes(dir).replace(/\/+$/, "");
+  const [x, y] =
+    platform === "linux" ? [r, d] : [r.toLowerCase(), d.toLowerCase()];
+  return y === x || y.startsWith(`${x}/`);
 }
 
 /**
@@ -338,7 +329,8 @@ export function berthRootOf(
         const configured = parseBerthLocation(readFileSync(ops, "utf8"));
         if (configured !== undefined) {
           const n = normalizePath(configured, p);
-          dir = isAbsolutePath(n, p) ? n : joinPath(p, root, n);
+          const cand = isAbsolutePath(n, p) ? n : joinPath(p, root, n);
+          if (insideRepo(root, cand, platform)) dir = cand;
         }
       }
     }
@@ -372,6 +364,10 @@ function berthRoot(c: Ctx): string {
     dir = isAbsolutePath(n, ctxOptions(c))
       ? n
       : joinPath(ctxOptions(c), c.root, n);
+    if (!insideRepo(c.root, dir, c.platform))
+      throw new BerthError(
+        `${SILO_DIR}/ops.toml: ${BERTH_LOCATION_KEY} ${dir} is outside the repository ${c.root}; berths live inside their repository (use .fleet/spacedock)`,
+      );
   }
   try {
     mkdirSync(dir, { recursive: true });
@@ -813,4 +809,98 @@ export async function returnBerthWithRetry(
       await sleep(1000);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// berths outside their repository (task P10.SS1.SH1.T67)
+
+/** A berth worktree (a `cmd-<task>` folder on a `fleet/cmd/` branch) that sits outside its repository. */
+export interface StrayBerth {
+  task: string;
+  path: string;
+  branch: string;
+  /** Where `relocateBerths` puts it: `<repository>/.fleet/spacedock/cmd-<task>`. */
+  target: string;
+}
+
+/** The berths of the repository that sit outside it, in git's order. */
+export function findStrayBerths(
+  cwd: string,
+  opts: BerthOptions = {},
+): StrayBerth[] {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const list = listWorktrees(cwd, { platform, home });
+  const main = list[0];
+  if (main === undefined) return [];
+  const root = main.path;
+  const dir = defaultBerthDir(
+    root,
+    joinPath({ platform, home }, root, SILO_DIR),
+    {
+      platform,
+      home,
+    },
+  );
+  const out: StrayBerth[] = [];
+  for (const w of list.slice(1)) {
+    const name = baseName(w.path);
+    if (!name.startsWith(BERTH_PREFIX) || name.length === BERTH_PREFIX.length)
+      continue;
+    if (w.branch === null || !w.branch.startsWith("fleet/cmd/")) continue;
+    if (insideRepo(root, w.path, platform)) continue;
+    out.push({
+      task: name.slice(BERTH_PREFIX.length),
+      path: w.path,
+      branch: w.branch,
+      target: joinPath({ platform, home }, dir, name),
+    });
+  }
+  return out;
+}
+
+export interface RelocateResult {
+  moved: StrayBerth[];
+  /** Berths that could not move (a live terminal holds the folder, a lock, a taken target), with git's reason. */
+  failed: { berth: StrayBerth; reason: string }[];
+}
+
+/**
+ * Move every berth that sits outside its repository into `<repository>/.fleet/spacedock` with
+ * `git worktree move`, which keeps the branch and the work. One that cannot move (a live
+ * terminal holds its folder) is left where it is and reported; run again once it is closed.
+ */
+export function relocateBerths(
+  cwd: string,
+  opts: BerthOptions = {},
+): RelocateResult {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const strays = findStrayBerths(cwd, { platform, home });
+  const result: RelocateResult = { moved: [], failed: [] };
+  const root = listWorktrees(cwd, { platform, home })[0]?.path ?? cwd;
+  for (const b of strays) {
+    if (existsSync(b.target)) {
+      result.failed.push({ berth: b, reason: `${b.target} already exists` });
+      continue;
+    }
+    try {
+      mkdirSync(dirnameOf(b.target), { recursive: true });
+    } catch (e) {
+      result.failed.push({ berth: b, reason: (e as Error).message });
+      continue;
+    }
+    const r = runGit(root, ["worktree", "move", b.path, b.target]);
+    if (r.ok) result.moved.push(b);
+    else
+      result.failed.push({
+        berth: b,
+        reason: r.err || "git worktree move failed",
+      });
+  }
+  return result;
+}
+
+function dirnameOf(p: string): string {
+  return parentOf(p);
 }

@@ -290,22 +290,18 @@ describe("berth location", () => {
     );
   });
 
-  test("an absolute location outside the repository holds the berths and the surface stays clean", () => {
+  test("an absolute location outside the repository is refused (berths live inside their repository)", () => {
     const repo = sampleRepo();
     const outside = join(base, `outside${n++}`);
     writeFileSync(
       join(repo, ".fleet", "ops.toml"),
-      `schema_version = 1\n[berth]\nlocation = "${toForwardSlashes(outside)}"\n`,
+      `schema_version = 1
+[berth]
+location = "${toForwardSlashes(outside)}"
+`,
     );
-    const r = getBerth(repo, "t1");
-    expect(norm(r.berth.path)).toBe(
-      norm(join(realpathSync(outside), "cmd-t1")),
-    );
-    expect(existsSync(join(repo, ".fleet", "spacedock", "cmd-t1"))).toBe(false);
-    expect(git(repo, "status", "--porcelain")).toBe("");
-    agrees(repo, listBerths(repo));
-    returnBerth(repo, "t1");
-    expect(getBerth(repo, "t2").action).toBe("reused");
+    expect(() => getBerth(repo, "t1")).toThrow(/outside the repository/);
+    expect(existsSync(outside)).toBe(false);
   });
 
   test("a relative location is taken from the repository root", () => {
@@ -348,7 +344,8 @@ describe("refusals", () => {
     const repo = sampleRepo();
     const blocker = join(base, `blocker${n++}`);
     writeFileSync(blocker, "not a folder\n");
-    const bad = join(blocker, "berths");
+    const bad = join(repo, ".fleet", "blocker-file", "berths");
+    writeFileSync(join(repo, ".fleet", "blocker-file"), "not a folder\n");
     writeFileSync(
       join(repo, ".fleet", "ops.toml"),
       `schema_version = 1\n[berth]\nlocation = "${toForwardSlashes(bad)}"\n`,
@@ -380,30 +377,6 @@ describe("refusals", () => {
     expect(lsErr[0]).toStartWith(
       `fleetctl berth: cannot make the berth folder ${bad}:`,
     );
-
-    if (process.platform === "win32") {
-      const missing = [..."ZYXWVUTSRQPONMLKJIHGFED"].find(
-        (d) => !existsSync(`${d}:\\`),
-      );
-      if (missing !== undefined) {
-        writeFileSync(
-          join(repo, ".fleet", "ops.toml"),
-          `schema_version = 1\n[berth]\nlocation = "${missing}:/nonexistent_drive_berth"\n`,
-        );
-        const winOut: string[] = [];
-        const winErr: string[] = [];
-        const winCode = main(
-          ["berth", "get", "T1", "--repo", repo],
-          (l) => winOut.push(l),
-          (l) => winErr.push(l),
-        );
-        expect(winCode).toBe(1);
-        expect(winOut).toEqual([]);
-        expect(winErr[0]).toStartWith(
-          `fleetctl berth: cannot make the berth folder ${missing}:\\nonexistent_drive_berth:`,
-        );
-      }
-    }
   });
 });
 
