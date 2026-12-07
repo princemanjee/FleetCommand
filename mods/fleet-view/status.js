@@ -57,7 +57,11 @@ export function fleetStats(j) {
     os: [OS_NAME[j.platform] ?? j.platform, j.release].filter(Boolean).join(" "), cores: Number(j.cpu.cores) || null, uptime: Number(j.uptimeSeconds) || null,
   };
 }
-// Machines whose `sh` probe failed and whose fleetctl answered: asked through fleetctl from then on.
+// A Windows machine with Git for Windows may have an `sh` that exits 0 with bogus numbers (P2.SS1.SH1.T72: MSYS has
+// no MemAvailable and no /proc/net/dev, and its df line breaks on the space in "Program Files"). Such an answer is
+// not used: that machine is read through its own fleetctl, as one without `sh` is.
+const usableProbe = (s) => !/^(MINGW|MSYS|CYGWIN)/i.test(s.os) && [s.ram, s.disk, s.diskTotal].every(Number.isFinite);
+// Machines whose `sh` probe was no use and whose fleetctl answered: asked through fleetctl from then on.
 const FLEET_STATS = (globalThis.__fvFleetStats ??= new Set());
 // One stats read of a machine of the terminal core. `run` is herdr's exec, `readFleet(name)` fleetctl's answer.
 export async function coreStats(run, readFleet, name) {
@@ -69,8 +73,9 @@ export async function coreStats(run, readFleet, name) {
   let err;
   try {
     const r = await run("sh", ["-c", ANY_PROBE], { on: name, timeout: 14000 });
-    if (r.code === 0) return { ...parseProbe(r.stdout), ok: true };
-    err = (r.stderr || "").trim().split("\n").pop() || `exit code ${r.code}`;
+    const probe = r.code === 0 ? parseProbe(r.stdout) : null;
+    if (probe && usableProbe(probe)) return { ...probe, ok: true };
+    err = probe ? "the sh probe gave no usable memory and disk numbers" : (r.stderr || "").trim().split("\n").pop() || `exit code ${r.code}`;
   } catch (e) { err = String(e?.message ?? e); }
   let f;
   try { f = await viaFleet(); } catch { f = { ok: false }; }
