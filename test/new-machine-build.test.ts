@@ -9,7 +9,7 @@ import { createHcClient } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { runInstallCommand } from "../src/install.ts";
 import { runOnOtherMachines } from "../src/land-sectors.ts";
-import { memberBuildLines } from "../src/sector-builds.ts";
+import { installedUiDigest, memberBuildLines } from "../src/sector-builds.ts";
 
 const REPO = join(import.meta.dir, "..");
 
@@ -161,6 +161,20 @@ describe("a member with no checkout", () => {
 });
 
 describe("doctor lists members on a different build", () => {
+  test("the type files Herdr rewrites per machine are not a different build", () => {
+    withHome((home) => {
+      const mod = join(home, "mods", "fleet-view");
+      mkdirSync(mod, { recursive: true });
+      writeFileSync(join(mod, "lib.js"), "a");
+      writeFileSync(join(mod, "gpui-kit.d.ts"), "mac");
+      const first = installedUiDigest(home);
+      writeFileSync(join(mod, "gpui-kit.d.ts"), "windows");
+      expect(installedUiDigest(home)).toBe(first as string);
+      writeFileSync(join(mod, "lib.js"), "b");
+      expect(installedUiDigest(home)).not.toBe(first);
+    });
+  });
+
   test("same commit, other commit, other FleetView, unreachable", async () => {
     const c = core([
       {
