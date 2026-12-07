@@ -8,6 +8,7 @@
 // the fleet home as `secrets.json`, never the value, so a search of the fleet home
 // finds names but no value. Each secret is one entry in the OS store under the
 // service `fleetctl`. Standard library only.
+import { hostname } from "node:os";
 import {
   existsSync,
   mkdirSync,
@@ -22,6 +23,7 @@ import {
   setSecret,
 } from "../spikes/secret-store/secret-store.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
+import { readRoster } from "./fleet-roster.ts";
 import { linuxSecretBackend } from "./linux-secrets.ts";
 import { macSecretBackend, type MigrateOutcome } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
@@ -31,6 +33,9 @@ export const SECRET_SERVICE = "fleetctl";
 
 /** The fleet home registry of secret metadata; the value is never written here. */
 export const SECRETS_FILE = "secrets.json";
+
+/** The fleet home file of removal marks and what each other machine held (names and times only). */
+export const SECRETS_SYNC_FILE = "secrets-sync.json";
 
 /** One record of what the fleet home knows about a secret. */
 export interface SecretRecord {
@@ -43,6 +48,10 @@ export interface SecretRecord {
   /** The spacedocks the secret is shared with, by name: the roster is fleet-wide, so the agents alone cannot say it. */
   shared_spacedocks?: string[];
   created_at: string;
+  /** When the value (with its kind and owning agent) was last set, in ms; replication keeps the newest. */
+  set_ms?: number;
+  /** When the sharing last changed, in ms; replication keeps the newest sharing. */
+  shared_ms?: number;
 }
 
 export class SecretError extends Error {}
@@ -92,6 +101,8 @@ export const osSecretBackend: SecretBackend = osSecretBackendFor(
 export interface SecretOptions extends FleetHomeOptions {
   /** The value store; defaults to the operating system's own. */
   backend?: SecretBackend;
+  /** The clock, in ms (default: now); tests pass their own. */
+  clock?: () => number;
 }
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -162,9 +173,66 @@ export function readSecretRegistry(homeDir: string): SecretRecord[] {
   }
 }
 
-function writeSecretRegistry(homeDir: string, records: SecretRecord[]): void {
+export function writeSecretRegistry(
+  homeDir: string,
+  records: SecretRecord[],
+): void {
   mkdirSync(homeDir, { recursive: true });
   writeFileSync(secretsFile(homeDir), `${JSON.stringify(records, null, 2)}\n`);
+}
+
+/**
+ * The names removed, with when (ms): a machine that was offline learns of a removal from this, and a
+ * set made later than the removal brings the name back. Names and times only, never a value.
+ */
+export function readTombstones(homeDir: string): Record<string, number> {
+  const file = homePath(homeDir, SECRETS_SYNC_FILE);
+  if (!existsSync(file)) return {};
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8")) as {
+      removed?: Record<string, number>;
+    };
+    return j.removed && typeof j.removed === "object" ? j.removed : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The sync file as a whole, so a writer keeps what it does not change. */
+export interface SecretsSyncFile {
+  removed?: Record<string, number>;
+  /** This machine's herdr-core id, so `secret list` never shows it as another machine. */
+  self_id?: string;
+  /** What each other machine (by its herdr-core id) held at the last exchange: name to the set time it had. */
+  peers?: Record<
+    string,
+    { name: string; at_ms: number; names: Record<string, number> }
+  >;
+}
+
+export function readSecretsSync(homeDir: string): SecretsSyncFile {
+  const file = homePath(homeDir, SECRETS_SYNC_FILE);
+  if (!existsSync(file)) return {};
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8"));
+    return j && typeof j === "object" ? (j as SecretsSyncFile) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeSecretsSync(homeDir: string, f: SecretsSyncFile): void {
+  mkdirSync(homeDir, { recursive: true });
+  writeFileSync(
+    homePath(homeDir, SECRETS_SYNC_FILE),
+    `${JSON.stringify(f, null, 2)}
+`,
+  );
+}
+
+/** When a record's value was last set; a record from before the clock counts from its creation. */
+export function setMsOf(r: SecretRecord): number {
+  return r.set_ms ?? (Date.parse(r.created_at) || 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -203,18 +271,21 @@ export async function storeSecret(
   const homeDir = getFleetHome(o);
   const records = readSecretRegistry(homeDir);
   const i = records.findIndex((r) => r.name === name);
+  const nowMs = (o.clock ?? Date.now)();
   if (i === -1) {
     records.push({
       name,
       kind,
       owned_by: agent,
       shared_with: [],
-      created_at: new Date().toISOString(),
+      created_at: new Date(nowMs).toISOString(),
+      set_ms: nowMs,
     });
   } else {
     const rec = records[i] as SecretRecord;
     rec.kind = kind;
     rec.owned_by = agent;
+    rec.set_ms = nowMs;
   }
   const limit = valueLimit(o.platform ?? (process.platform as Platform));
   if (limit !== undefined && Buffer.byteLength(value, "utf8") > limit)
@@ -229,6 +300,11 @@ export async function storeSecret(
     );
   }
   writeSecretRegistry(homeDir, records);
+  const sync = readSecretsSync(homeDir);
+  if (sync.removed?.[name] !== undefined) {
+    delete sync.removed[name];
+    writeSecretsSync(homeDir, sync);
+  }
   return { created: i === -1 };
 }
 
@@ -286,6 +362,10 @@ export async function dropSecret(
     records.splice(i, 1);
     writeSecretRegistry(homeDir, records);
   }
+  // The removal is marked, so a machine that was offline is told of it and never brings the name back.
+  const sync = readSecretsSync(homeDir);
+  sync.removed = { ...sync.removed, [name]: (o.clock ?? Date.now)() };
+  writeSecretsSync(homeDir, sync);
 }
 
 /** What `secret migrate` found for one secret. */
@@ -354,7 +434,10 @@ export async function shareSecret(
       changed = true;
     }
   }
-  if (changed) writeSecretRegistry(homeDir, records);
+  if (changed) {
+    rec.shared_ms = (o.clock ?? Date.now)();
+    writeSecretRegistry(homeDir, records);
+  }
   return { shared: changed };
 }
 
@@ -394,8 +477,73 @@ export async function unshareSecret(
     if (rec.shared_spacedocks.length === 0 && agent === undefined)
       rec.shared_with = [];
   }
-  if (changed) writeSecretRegistry(homeDir, records);
+  if (changed) {
+    rec.shared_ms = (o.clock ?? Date.now)();
+    writeSecretRegistry(homeDir, records);
+  }
   return { unshared: changed };
+}
+
+// ---------------------------------------------------------------------------
+// Sync state, per machine
+
+/** How one secret stands on one other machine: it holds this very value, or it does not yet. */
+export type SyncState = "synced" | "pending";
+
+export interface SyncView {
+  /** The other machines of the fleet, by name. */
+  machines: string[];
+  /** Each secret's state on each machine. */
+  states: Record<string, Record<string, SyncState>>;
+}
+
+/**
+ * Where each secret stands on every other machine, from the roster and what each machine held at
+ * the last exchange with it. A machine not yet reached, or offline, is `pending` for every secret:
+ * it takes them at the next reconcile. Empty when the fleet has no other machine.
+ */
+export function syncView(
+  records: SecretRecord[],
+  o: { fleetHome?: string; homeDir: string; hostName?: string },
+): SyncView {
+  const sync = readSecretsSync(o.homeDir);
+  const me = (o.hostName ?? hostname()).toLowerCase();
+  const others = new Map<string, string>();
+  try {
+    for (const m of readRoster(o.fleetHome).members)
+      if (!m.removed && m.id !== sync.self_id && m.name.toLowerCase() !== me)
+        others.set(m.id, m.name);
+  } catch {}
+  for (const [id, p] of Object.entries(sync.peers ?? {}))
+    if (id !== sync.self_id && !others.has(id)) others.set(id, p.name);
+  const ids = [...others.keys()].sort((a, b) =>
+    (others.get(a) as string).localeCompare(others.get(b) as string),
+  );
+  const states: SyncView["states"] = {};
+  for (const r of records) {
+    const row: Record<string, SyncState> = {};
+    for (const id of ids)
+      row[others.get(id) as string] =
+        sync.peers?.[id]?.names[r.name] === setMsOf(r) ? "synced" : "pending";
+    states[r.name] = row;
+  }
+  return { machines: ids.map((i) => others.get(i) as string), states };
+}
+
+/** The names the fleet home lists whose value is not in this machine's secret store. */
+export async function namesWithoutValue(
+  o: SecretOptions = {},
+): Promise<string[]> {
+  const backend = o.backend ?? osSecretBackend;
+  const missing: string[] = [];
+  for (const r of listSecrets(o)) {
+    try {
+      if ((await backend.get(secretKey(r.name))) === null) missing.push(r.name);
+    } catch {
+      missing.push(r.name);
+    }
+  }
+  return missing;
 }
 
 // ---------------------------------------------------------------------------
@@ -409,6 +557,9 @@ export const SECRET_USAGE = [
   "       fleetctl secret share <name> [--with <agent>] [--spacedock <name>]",
   "       fleetctl secret unshare <name> [--with <agent>] [--spacedock <name>]",
   "       fleetctl secret migrate  (on a Mac: move values an earlier build left in the login keychain)",
+  "       fleetctl secret sync [--json]  (reconcile the store with every connected machine now)",
+  "       fleetctl secret pull <name> [--from <machine>]  (fetch a missing value from a machine that has it)",
+  "       fleetctl secret merge --json  (what another machine's sync runs here; reads a store on standard input)",
 ];
 
 export interface SecretCommandOptions {
@@ -421,6 +572,10 @@ export interface SecretCommandOptions {
   backend?: SecretBackend;
   /** Reads standard input for `secret set <name> -`; defaults to the process's own. */
   stdin?: () => Promise<string>;
+  /** The fleet home (default: the fleet home the environment names). */
+  fleetHome?: string;
+  /** The clock, in ms; tests pass their own. */
+  now?: () => number;
 }
 
 async function readProcessStdin(): Promise<string> {
@@ -512,6 +667,8 @@ export async function runSecretCommand(
       platform: o.platform,
       home: o.home,
       backend: o.backend,
+      fleetHome: o.fleetHome,
+      clock: o.now,
     };
     if (parsed.json && verb !== "list") {
       o.err(SECRET_USAGE[usageIndex] as string);
@@ -558,8 +715,20 @@ export async function runSecretCommand(
     }
     if (verb === "list" || verb === "ls") {
       const records = listSecrets(opts);
+      const view = syncView(records, {
+        fleetHome: o.fleetHome,
+        homeDir: getFleetHome(opts),
+      });
       if (parsed.json) {
-        o.out(JSON.stringify(records, null, 2));
+        o.out(
+          JSON.stringify(
+            view.machines.length === 0
+              ? records
+              : records.map((r) => ({ ...r, sync: view.states[r.name] })),
+            null,
+            2,
+          ),
+        );
       } else if (records.length === 0) {
         o.out("no secrets");
       } else {
@@ -568,8 +737,17 @@ export async function runSecretCommand(
             r.shared_with.length === 0
               ? ""
               : `  shared: ${r.shared_with.join(", ")}`;
+          const sync =
+            view.machines.length === 0
+              ? ""
+              : `  sync: ${view.machines
+                  .map(
+                    (m) =>
+                      `${m} ${view.states[r.name]?.[m] === "synced" ? "ok" : "pending"}`,
+                  )
+                  .join(", ")}`;
           o.out(
-            `${r.name.padEnd(20)} ${r.kind.padEnd(10)} ${r.owned_by}${shared}`,
+            `${r.name.padEnd(20)} ${r.kind.padEnd(10)} ${r.owned_by}${shared}${sync}`,
           );
         }
       }

@@ -16,6 +16,8 @@ import {
   secretValuesFile,
 } from "./linux-secrets.ts";
 import { secretsKeychain } from "./mac-secrets.ts";
+import { namesWithoutValue } from "./secret-store.ts";
+import { missingValuesLine } from "./secret-sync.ts";
 import { herdrIconLine } from "./insignia-cli.ts";
 import { findHerdrApp } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
@@ -96,6 +98,11 @@ export interface EssentialsProbe {
    * never fails the run. Absent where nothing is said.
    */
   secretStore?: () => Promise<string>;
+  /**
+   * The names the fleet home lists whose value is not in this machine's secret store (task
+   * P10.SS1.SH1.T65). Information with the way out; never fails the run. Absent where not checked.
+   */
+  secretsWithoutValue?: () => Promise<string[]>;
 }
 
 export interface EssentialLine {
@@ -193,6 +200,7 @@ export function machineProbe(
         ? `secret store: ok, FleetCommand's keychain file ${secretsKeychain(home)}`
         : "secret store: ok, Windows Credential Manager";
     },
+    secretsWithoutValue: () => namesWithoutValue({ platform, home }),
   };
 }
 
@@ -330,6 +338,10 @@ export async function checkEssentials(
   if (probe.secretStore !== undefined) {
     const line = await probe.secretStore();
     lines.push({ name: "secret store", ok: true, line });
+  }
+  if (probe.secretsWithoutValue !== undefined) {
+    const line = missingValuesLine(await probe.secretsWithoutValue());
+    if (line !== undefined) lines.push({ name: "secrets", ok: false, line });
   }
 
   return { lines, fatal };
