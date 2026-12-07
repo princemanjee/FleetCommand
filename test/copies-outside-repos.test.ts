@@ -17,8 +17,8 @@ import {
   getBerth,
   relocateBerths,
 } from "../src/berth.ts";
-import { findDoctorFindings } from "../src/doctor.ts";
 import { commission } from "../src/commission.ts";
+import { findDoctorFindings } from "../src/doctor.ts";
 import {
   assertOutsideRepos,
   enclosingRepo,
@@ -98,17 +98,17 @@ describe("scratch copies are outside every repository", () => {
 });
 
 describe("berths live inside their own repository", () => {
-  test("a repository inside another repository keeps its berths in its own .fleet/spacedock", () => {
+  test("a repository inside another repository is refused and doctor lists it", () => {
     const parent = join(base, "parent");
     initRepo(parent);
     const inner = join(parent, "projects", "inner");
     initRepo(inner);
-    commission(inner);
-    const dir = berthRootOf(inner, process.platform as "win32");
-    expect(norm(dir)).toBe(norm(join(inner, ".fleet", "spacedock")));
-    const { berth } = getBerth(inner, "t1");
-    expect(norm(berth.path)).toBe(norm(join(dir, "cmd-t1")));
-    expect(norm(berth.path).startsWith(`${norm(fleetHome)}/`)).toBe(false);
+    expect(() => commission(inner)).toThrow(/sits inside the repository/);
+    expect(existsSync(join(inner, ".fleet"))).toBe(false);
+    const f = findDoctorFindings(inner, {
+      platform: process.platform as "win32",
+    });
+    expect(f.some((x) => x.kind === "nested-spacedock")).toBe(true);
   });
 
   test("a repository that is not inside another keeps its berths under .fleet/spacedock", () => {
