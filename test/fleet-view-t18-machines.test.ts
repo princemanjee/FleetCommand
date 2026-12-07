@@ -70,7 +70,7 @@ describe("Machines screens fixes (P1.SS2.SH1.T18 batch 1)", () => {
     };
     const all = [macFc, pcFc, unique];
     expect(vm.attachChipLabel(unique, all)).toBe("REA");
-    expect(vm.attachChipLabel(pcFc, all)).toBe("FleetCommand · prince");
+    expect(vm.attachChipLabel(pcFc, all)).toBe("FleetCommand · PC");
     expect(vm.attachChipLabel(macFc, all)).toMatch(
       /^FleetCommand · (Mac|PC|Linux)$/,
     );

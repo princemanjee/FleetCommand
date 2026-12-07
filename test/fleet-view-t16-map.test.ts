@@ -56,7 +56,7 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
     ];
     const pcFc = map.chipLabel(named[0], named);
     const localFc = map.chipLabel(named[1], named);
-    expect(pcFc).toBe("FleetCommand · prince");
+    expect(pcFc).toBe("FleetCommand · PC");
     expect(localFc).toMatch(/^FleetCommand · (Mac|PC|Linux)$/);
     expect(pcFc).not.toBe(localFc);
     expect(map.chipLabel(named[2], named)).toBe("OmniRoute");

@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent } from "./tasksmodel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
@@ -123,7 +123,8 @@ export function tasksView(ws, t, cx, now = Date.now()) {
       .on_click((_e, cx2) => { openAgentTerminal(a.address, a.name); cx2.notify(); })
       .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(a.task ?? "no task"))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(a.title ? `${a.title} · ${a.name}` : a.name))
-      .when(Boolean(a.machine), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`on ${a.machine}`)))
+      .child(machineChip(t, a.machine))
+      .child(tagChips(t, harnessTags(a)))
       .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(a.state)));
 
   if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No repos are registered (fleetctl spacedock ls lists none)."));

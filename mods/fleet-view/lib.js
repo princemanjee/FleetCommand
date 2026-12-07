@@ -1758,6 +1758,8 @@ export function commandersOf(fleet, spacedock, list) {
       address: String(t.address ?? ""),
       role: t.labels["fleet.role"],
       class: t.labels["fleet.class"] ?? t.agent ?? "claude-code",
+      model: t.labels["fleet.model"] ?? null,
+      route: t.labels["fleet.route"] ?? null,
       task: t.labels["fleet.task"] ?? null,
       ship: t.labels["fleet.ship"] ?? null,
       kind: t.labels["fleet.kind"] ?? null,
@@ -2570,10 +2572,79 @@ export function shortAgentName(name) {
 }
 // This computer (no machine) is named by its own system: "PC" only on Windows (task 154: a Mac called itself PC).
 export const thisMachineShort = (os = hostOs()) => (os === "windows" ? "PC" : os === "macos" ? "Mac" : "Linux");
-export const machineShort = (m, os = hostOs()) => (!m ? thisMachineShort(os) : /mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
+// A machine known by any of its names gets one tag in every window (task P2.SS1.SH1.T73). The ROG laptop is "rog" to
+// the other machines and its host name to itself; each fc-* container is named by its distribution.
+function knownMachine(name) {
+  const n = String(name ?? "").toLowerCase().replace(/\.local$/, "");
+  if (/(^|[-_.])rog([-_.]|$)/.test(n) || n === "laptop-tp0nnl4l") return "ROG";
+  if (n === "prince-desktop") return "PC";
+  const box = /^fc-(.+)$/.exec(n);
+  if (box) return box[1].split("-").map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1))).join(" ");
+  return null;
+}
+// What this computer calls itself (`sector here`): its set name and its host name.
+const hereNames = () => { const h = HERE.m ?? ST.fleet?.val?.here; return [h?.name, h?.host]; };
+export function machineShort(m, os = hostOs(), here = hereNames()) {
+  if (!m) return here.map(knownMachine).find(Boolean) ?? thisMachineShort(os);
+  return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
+}
 export function machineChip(t, m, size = 10) {
-  const mac = machineShort(m) === "Mac";
-  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(mac ? "#3b4a63" : "#3d5345").text_color("#e8edf3").child(machineShort(m));
+  const tag = machineShort(m);
+  const bg = tag === "Mac" ? "#3b4a63" : tag === "ROG" ? "#6a3440" : "#3d5345";
+  return div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color("#e8edf3").child(tag);
+}
+// A model id as people say it: "claude-opus-5-5-high" -> "Opus 5.5", "gemini-4-neon-high" -> "Gemini 4 Neon".
+// A local model keeps its own name, without the route's prefixes.
+export function modelName(id) {
+  const raw = String(id ?? "").trim();
+  if (!raw) return "";
+  if (/(^|\/)(omlx|ollama|lmstudio|local)\//i.test(raw)) return raw.split("/").pop();
+  const s = raw.split("/").pop().replace(/\[[^\]]*\]$/, "").replace(/-\d{8}$/, "").replace(/-(minimal|low|medium|high|xhigh|max|thinking)$/i, "");
+  const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+  const claude = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d+(?:[-.]\d+)?))?$/i.exec(s);
+  if (claude) return [cap(claude[1].toLowerCase()), claude[2]?.replace("-", ".")].filter(Boolean).join(" ");
+  if (/^gemini-/i.test(s)) return s.split("-").map(cap).join(" ");
+  if (/^gpt-/i.test(s)) return ["GPT", ...s.split("-").slice(1).map(cap)].join(" ");
+  return s;
+}
+const HARNESS_TAGS = {
+  "claude-code": ["Claude Code", "Claude", "#8a4f36"], claude: ["Claude Code", "Claude", "#8a4f36"],
+  antigravity: ["Antigravity", "AG", "#35598c"], agy: ["Antigravity", "AG", "#35598c"],
+  codex: ["Codex", "Codex", "#2f6b57"], opencode: ["OpenCode", "OpenCode", "#5b4a80"], gemini: ["Gemini CLI", "Gemini", "#5d4f7d"],
+};
+// The harness and model of an agent: { harness, short, color, model, route }; null for a terminal that is no agent
+// harness. `rec` is a terminal record or agent row: { harness | class | app, model, route }.
+export function harnessTags(rec) {
+  const key = [rec?.harness, rec?.class, rec?.app].map((x) => String(x ?? "").toLowerCase()).find((x) => HARNESS_TAGS[x]);
+  if (!key) return null;
+  let [harness, short, color] = HARNESS_TAGS[key];
+  const id = String(rec?.model ?? "");
+  if (rec?.route === "local") { harness += " · local"; short += " local"; }
+  else if (rec?.route === "starfleet" || /^starfleet\//.test(id)) { harness += " · OmniRoute"; short += " OmniRoute"; }
+  return { harness, short, color, model: modelName(id) || "default model", id };
+}
+const BY_ADDRESS = new WeakMap();
+// What fleetctl read about the terminal at `address` (every machine's, `screen fleet`), or null.
+function terminalRecord(address) {
+  const list = fleetTerminals();
+  if (!list || !address) return null;
+  let m = BY_ADDRESS.get(list);
+  if (!m) BY_ADDRESS.set(list, (m = new Map(list.map((x) => [String(x?.address), x]))));
+  return m.get(String(address)) ?? null;
+}
+export function agentTags(a, live) {
+  const rec = terminalRecord(live?.address ?? a?.address ?? a?.term?.address) ?? a?.term;
+  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: rec.model, route: rec.route });
+  if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: a.model, route: a.route });
+  return harnessTags({ app: live?.app });
+}
+// The two chips beside the machine's: harness (coloured) and model. `compact` (narrow rows): one chip, short words.
+export function tagChips(t, tags, { size = 10, compact = false } = {}) {
+  const row = h_flex().flex_none().gap(3).items_center();
+  if (!tags) return row;
+  const chip = (text, bg, color) => div().flex_none().px(4).rounded(3).text_size(size).font_medium().bg(bg).text_color(color).child(text);
+  if (compact) return row.child(chip(`${tags.short} · ${tags.model === "default model" ? "default" : tags.model}`, tags.color, "#e8edf3"));
+  return row.child(chip(tags.harness, tags.color, "#e8edf3")).child(chip(tags.model, t.raised, t.foreground));
 }
 // The address hc understands for a live agent ("t7" here, "<machine>/t7" on another machine).
 export function hcAddress(project, name, live) {

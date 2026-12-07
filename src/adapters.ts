@@ -8,6 +8,7 @@
 // core reports for the terminal (`status`, from the program's own OSC 7501
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
+import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import {
@@ -911,6 +912,7 @@ export async function launchAgent(
     labels: {
       ...opts.labels,
       [CLASS_LABEL]: cls.name,
+      ...(opts.model === undefined ? {} : { [MODEL_LABEL]: opts.model }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_LABEL]: "on" }),
     },
     ...(opts.parent === undefined
@@ -1103,6 +1105,10 @@ export interface AgentRow {
   status: string | null;
   turn: number;
   cwd: string;
+  /** The model it was started with; absent when the harness chose its own. */
+  model?: string;
+  /** "local" or "starfleet" (OmniRoute); absent on the harness's own login. */
+  route?: string;
   /** The task the agent was started for, when it carries one. */
   task?: string;
   /**
@@ -1130,6 +1136,8 @@ export async function listAgents(
       status: t.status?.state ?? null,
       turn: t.turn ?? 0,
       cwd: t.cwd,
+      ...(modelOf(t) === null ? {} : { model: modelOf(t) as string }),
+      ...(routeOf(t) === null ? {} : { route: routeOf(t) as string }),
       ...(typeof t.labels[TASK_LABEL] === "string"
         ? { task: t.labels[TASK_LABEL] }
         : {}),
