@@ -115,6 +115,10 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "secret-show:<name>", "secret-copy:<name>", "secret-hide:<name>", "secret-edit:<name>" press that secret's button on
+  // Tokens & Access without the pointer, so a check can drive the real window (task P10.SS1.SH1.T66).
+  const sm = /^secret-(show|copy|hide|edit)[:=](.+)$/.exec(String(c));
+  if (sm) { setShared("mp.view", { kind: "secrets" }); showCenter("mp-view"); setShared("mp.secretCmd", { op: sm[1], name: sm[2].trim(), at: Date.now() }); return; }
   // "map-zoom:<percent>" sets the agent map's zoom (60-260 %, the wheel's and the +/- buttons' range); the page is not changed.
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
