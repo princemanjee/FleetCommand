@@ -460,8 +460,7 @@ Open it with the warning-sign icon.
 - The spacedock chips pick one spacedock. Each shows its count.
 - Each spacedock heading says how many wait and how many you decided.
   "Red alert · work is stopped waiting on you" means nothing in that spacedock is working.
-- **From the plan** marks a blocked plan task with no decision of its own.
-- **Open task** opens the task.
+- Only real questions are listed. A question with nothing but the stock options ("Unblock it", "Yes, go ahead"), and a blocked task with no question, are approved for you by the watcher and the work carries on. A finished task goes to the First Mate to review.
 - **Decide** opens the decision form. Pick an option, or type your own words, or both. FleetView sends it with `fleetctl answer`.
 - The dialog closes only once the decision's spacedock no longer lists it as open. If it still does, the dialog stays open and says why, and gives the `fleetctl answer` command to run by hand.
 - Once the answer is confirmed, the row shows **Decided** with your words, and it no longer counts as waiting, even before the list catches up. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
