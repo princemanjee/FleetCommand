@@ -50,6 +50,8 @@ export interface IconHookOptions {
   execPath?: string;
   /** Replace the real context (tests); `assetsDir` is the folder of the pictures in use. */
   context?: (assetsDir: string, quiet: boolean) => InsigniaContext;
+  /** The Herdr app program when it is already known (tests); default: found on this machine. */
+  herdrApp?: string;
 }
 
 export interface IconHooks {
@@ -222,7 +224,7 @@ export function runIconCommand(args: string[], opts: IconHookOptions): number {
     );
     return 1;
   }
-  const herdrApp = findHerdrApp({ platform, home, env });
+  const herdrApp = opts.herdrApp ?? findHerdrApp({ platform, home, env });
   const ctx = contextFor(opts, assets, false);
   if (herdrApp === undefined && only === undefined) {
     if (ifChanged) {
@@ -259,7 +261,7 @@ export function runIconCommand(args: string[], opts: IconHookOptions): number {
  * closed. Information only: it never fails doctor. Undefined when no Herdr app is found.
  */
 export function herdrIconLine(
-  opts: IconHookOptions & { herdrApp?: string },
+  opts: IconHookOptions,
 ): { ok: boolean; line: string } | undefined {
   const { platform, env, home } = scopeOf(opts);
   const herdrApp = opts.herdrApp ?? findHerdrApp({ platform, home, env });
