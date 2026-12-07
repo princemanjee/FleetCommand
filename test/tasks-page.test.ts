@@ -25,6 +25,7 @@ import {
   resetSharedStore,
   runCalls,
   setExecHandler,
+  setPanesList,
   setReadTextFileHandler,
   sharedStore,
 } from "./herdr-mod-mock.ts";
@@ -488,6 +489,38 @@ describe("two repos with the same task ids (P2.SS1.SH1.T74)", () => {
       body: `No agent is running P1.SS1.SH1.T5 in PRMLLMLibrary on ${PC} now, so there is nothing to open.`,
     });
     expect(openOverlayCalls.length).toBe(2);
+  });
+
+  it("a click on a window tab with no terminal says so instead of doing nothing", async () => {
+    const lib = await load("lib.js");
+    setPanesList([
+      {
+        pane: "p1",
+        tab: "GambitFighters:P1.SS1.SH1.T1",
+        terminal: `${PC}/t147`,
+      },
+    ]);
+    try {
+      runCalls.length = 0;
+      notifyCalls.length = 0;
+      expect(
+        lib.selectTab({
+          id: "GambitFighters:P1.SS1.SH1.T1",
+          name: "P1.SS1.SH1.T1 Gambit one",
+        }),
+      ).toBe(true);
+      expect(runCalls).toEqual([
+        { name: "tab.select", args: { id: "GambitFighters:P1.SS1.SH1.T1" } },
+      ]);
+      // The empty tab the shared id left in PRMLLMLibrary's space.
+      expect(
+        lib.selectTab({ id: `${PC}/P1.SS1.SH1.T1`, name: "1", terminals: [] }),
+      ).toBe(false);
+      expect(runCalls.length).toBe(1);
+      expect(notifyCalls.at(-1)).toMatchObject({ title: "1 has no terminal" });
+    } finally {
+      setPanesList([]);
+    }
   });
 });
 

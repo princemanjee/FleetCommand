@@ -9,7 +9,7 @@ import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, } from "./lib.js";
+  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -552,7 +552,7 @@ export class Tabs {
       .text_size(T.text.sm).bg(c.active ? t.surface : clear).text_color(c.active ? t.foreground : t.muted)
       .when(c.active, (el) => el.border_1().border_color(t.border))
       .hover((s) => s.bg(c.active ? t.surface : t.hover))
-      .on_click(() => run("tab.select", { id: c.id }))
+      .on_click(() => selectTab(c))
       .when(Boolean(c.status), (el) => el.child(div().size(T.dot).rounded_full().bg(c.status === "working" ? OK : c.status === "blocked" ? WARN : t.dim)))
       .child(c.name)
       .when(c.active, (el) => el.child(h_flex().id(`mp-tab-x-${c.id}`).size(16).rounded(T.r.chip).items_center().justify_center()
