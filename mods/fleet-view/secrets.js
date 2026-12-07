@@ -30,14 +30,28 @@ function expiryEl(t, s) {
 
 // Show / Copy (task P10.SS1.SH1.T66): the value goes to the row or the clipboard and nowhere else; the messages
 // name the secret, never its value.
-async function doShow(s, cx) {
-  const r = await showSecret(s, cx);
-  if (!r.ok && !r.missing && r.err !== "busy") toast(`Could not read ${s.name}`, r.err, "error");
+// A cx is only valid in the call that received it: the read is awaited inside cx.spawn and uses the cx that hands over.
+function doShow(s, cx) {
+  cx.spawn(async (cx) => {
+    const r = await showSecret(s, cx);
+    if (!r.ok && !r.missing && r.err !== "busy") toast(`Could not read ${s.name}`, r.err, "error");
+  });
 }
-async function doCopy(s, cx) {
-  const r = await copySecret(s, cx);
-  if (r.ok) toast(`Copied ${s.name}`, `It leaves the clipboard after ${CLIP_MS / 1000} seconds if nothing else was copied.`, "success");
-  else if (!r.missing && r.err !== "busy") toast(`Could not copy ${s.name}`, r.err, "error");
+function doCopy(s, cx) {
+  cx.spawn(async (cx) => {
+    const r = await copySecret(s, cx);
+    if (r.ok) toast(`Copied ${s.name}`, `It leaves the clipboard after ${CLIP_MS / 1000} seconds if nothing else was copied.`, "success");
+    else if (!r.missing && r.err !== "busy") toast(`Could not copy ${s.name}`, r.err, "error");
+  });
+}
+
+// A scripted press of a secret's button (palette.js: secret-show:<name> and the like).
+export function runSecretCommand(sc, secrets, cx) {
+  const s = (secrets ?? []).find((x) => x.name === sc.name) ?? { name: sc.name };
+  if (sc.op === "show") doShow(s, cx);
+  else if (sc.op === "copy") doCopy(s, cx);
+  else if (sc.op === "hide") { hideSecret(s); cx.notify(); }
+  else if (sc.op === "edit") openForm("secret-add", { edit: s });
 }
 
 export function secretsView(ws, t) {
