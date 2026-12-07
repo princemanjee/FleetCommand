@@ -646,13 +646,13 @@ export class Workspace {
         .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
           .child(h_flex().gap(T.sp.md).items_center()
             .child(div().min_w(0).truncate().text_size(T.text.lg).font_semibold().child(name))
-            .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
-            .child(tagChips(t, agentTags(a, live), { size: T.text.sm }))
             .child(live ? pill(t, STATUS_EN[live.status] ?? live.status, statusColor(t, live.status)) : pill(t, "Stopped", t.dim))
             // Team lead: answers team messages and plans epics (… → Set as lead on another agent).
             .when(!p.loose && leadOf(p) === name, (el) => el.child(h_flex().id("mp-ag-lead").flex_none().h(T.h.chip).px(T.sp.sm).items_center().rounded(T.r.chip).bg(t.raised)
               .tooltip("Team lead: answers the team's messages and plans epics").child(div().text_size(T.text.xs).text_color(t.muted).child("Team lead")))))
           .child(h_flex().min_w(0).gap(T.sp.sm).items_center()
+            .child(machineChip(t, agentMachine(p, a, live), T.text.sm))
+            .child(tagChips(t, agentTags(a, live), { size: T.text.sm }))
             .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(`${f.engine}${a.role ? " · " + a.role : ""}`))
             .child(badge))))
       .child(actions);

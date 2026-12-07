@@ -62,6 +62,7 @@ const K = (o) => { let s = KBS.get(o); if (!s) KBS.set(o, (s = {})); return s; }
 export const RAIL = 48;   // activity bar width
 const CELL = 40;          // activity bar cell height
 const ROW = 24;           // tree row height
+const ROW_TAGGED = 40;    // an agent's row: its name, with its machine, harness and model under it
 const INDENT = 12;        // per tree level
 // A row's status text shrinks this many times harder than its name, so it gives way first (P9.SS2.SH3.T3).
 export const STATUS_SHRINK = 1000;
@@ -517,7 +518,7 @@ export class Sidebar {
     const indent = T.sp.md + (n.level - 1) * INDENT;
     const r = n.right;
     const fg = n.sel ? t.foreground : t.muted;
-    let el = h_flex().id(`mp-tr-${n.key}`).relative().flex_none().h(ROW).pl(indent).pr(T.sp.md).gap(T.sp.sm).items_center().cursor_pointer()
+    let el = h_flex().id(`mp-tr-${n.key}`).relative().flex_none().h(r?.tags ? ROW_TAGGED : ROW).pl(indent).pr(T.sp.md).gap(T.sp.sm).items_center().cursor_pointer()
       .border_1().border_color(focus ? t.accent : clear)
       .bg(n.sel ? t.selected : clear).hover((s) => s.bg(n.sel ? t.selected : t.hover))
       .on_mouse_down("left", (_e, cx) => { this.kbSel = n.key; globalThis.__fvZone = "sidebar"; try { K(this).fh?.focus(); } catch {} cx.notify(); })
@@ -530,12 +531,17 @@ export class Sidebar {
       .on_click((_e, cx) => { cx.stop_propagation(); if (n.exp != null) { n.toggle(cx); cx.notify(); } })
       .when(n.exp != null, (c) => c.child(iconEl(n.exp ? "chevron-down" : "chevron-right", null, 12))));
     return el.when(Boolean(n.icon), (e) => e.child(n.icon()))
-      .child(this.label(t, n.display ?? n.label, fg))
+      .child(r?.tags
+        ? v_flex().flex_1().min_w(0).gap(1)
+          .child(h_flex().min_w(0).child(this.label(t, n.display ?? n.label, fg)))
+          .child(h_flex().min_w(0).gap(3).items_center().overflow_hidden()
+            .child(machineChip(t, r.mach))
+            .child(tagChips(t, r.tags, { compact: true })))
+        : this.label(t, n.display ?? n.label, fg))
       .when(Boolean(r?.lock), (e) => e.child(iconEl("lock", WARN, 11)))
       // Team lead (answers team messages, gets epics): a quiet "lead" after the name.
       .when(Boolean(r?.lead), (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("lead")))
-      .when(Boolean(r?.machOn), (e) => e.child(machineChip(t, r.mach)))
-      .when(Boolean(r?.tags), (e) => e.child(tagChips(t, r.tags, { compact: true })))
+      .when(Boolean(r?.machOn) && !r.tags, (e) => e.child(machineChip(t, r.mach)))
       .when(r?.count != null && r?.count !== 0, (e) => e.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(String(r.count))))
       // Status text shrinks first and ends in "…" (the row's tooltip has it whole); the name keeps its width.
       .when(r?.text != null, (e) => e.child(div().flex_shrink(STATUS_SHRINK).min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.text)))
