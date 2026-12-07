@@ -62,6 +62,7 @@ import type { MergeResult } from "./ship-merge.ts";
 import { selfCommand } from "./self-command.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
+import { runGitHidden } from "./git-run.ts";
 import type { SectorRun } from "./land-sectors.ts";
 
 export const LAND_DIR = "land";
@@ -570,8 +571,19 @@ async function defaultOnSectors(
     try {
       const client = createHcClient(session);
       await client.hello();
+      // Without any user and password a remote's address may carry.
+      const origin = runGitHidden(root, ["remote", "get-url", "origin"]);
+      const cloneUrl =
+        origin.code === 0 && origin.out !== ""
+          ? origin.out.replace(/^(https?:\/\/)[^@/]*@/, "$1")
+          : undefined;
       out.push(
-        ...(await runOnOtherMachines(client, { command, dock, covered })),
+        ...(await runOnOtherMachines(client, {
+          command,
+          dock,
+          covered,
+          cloneUrl,
+        })),
       );
     } finally {
       session.close();
