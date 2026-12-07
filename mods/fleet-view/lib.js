@@ -723,6 +723,24 @@ async function runFleetctlNow(positional, options, timeout, input) {
   }
 }
 export const fleetctl = hp;
+// Task P10.SS1.SH1.T66: one secret's value, read through `fleetctl secret get` (the same path as the command
+// line), on the machine that holds it (another fleet: `--fleet <name>`, so a Mac secret is read through the Mac).
+// Not through hp(): the answer is never cached, never shared with another caller and never kept by the read cache.
+// The value is returned to the caller alone. An error is a fixed sentence or fleetctl's own stderr, which names
+// the secret and never its value; standard output is dropped on a failure.
+export const NO_VALUE_STORED = "no value stored";
+export async function readSecretValue(name, fleet) {
+  if (demo()) return { ok: false, missing: false, err: "Demo data holds no secret values." };
+  const prefix = !fleet || fleet === "local" ? [] : ["--fleet", String(fleet)];
+  let r;
+  try { r = await execFleetctl([...prefix, "secret", "get", String(name)], { timeout: 30000 }); } catch (e) {
+    return { ok: false, missing: false, err: `Could not run fleetctl: ${String(e?.message ?? e).split(/\r?\n/)[0]}` };
+  }
+  if (r?.code === 0) return { ok: true, value: stripBom(r.stdout).replace(/\r?\n$/, "") };
+  const err = cleanFleetctlErr(stripBom(r?.stderr).trim()) || `exit code ${r?.code ?? 1}`;
+  if (/is missing from the operating system's secret store/i.test(err)) return { ok: false, missing: true, err: NO_VALUE_STORED };
+  return { ok: false, missing: false, err };
+}
 export const isLocalFleet = (fleet) => !fleet || fleet === "local";
 export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, input = undefined) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];

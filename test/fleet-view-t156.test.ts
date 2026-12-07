@@ -307,7 +307,8 @@ describe("secret wizard save (t156)", () => {
   it("editing with the value left unchanged only changes the sharing", () => {
     const wiz = src("secretwizard.js");
     // Bug B18: an edit sets the value again only when one was typed; a new secret is saved on the chosen fleets.
-    expect(wiz).toContain("if (this.p.edit && value) {");
+    // T66: the value is read into the box, so "left unchanged" means the text equals what was read.
+    expect(wiz).toContain("if (this.p.edit && value && !untouched) {");
     expect(wiz).toContain("} else if (!this.p.edit) {");
     // the type fields fleetctl does not keep are not asked again on an edit
     expect(wiz).toContain(

@@ -561,7 +561,12 @@ Open it with the key icon, or Ctrl+Shift+A.
 
 - **Add a secret** (or the **+** in the header) starts the secret wizard.
 - Each secret shows its name and its expiry. The expiry is amber under 14 days and red once expired.
-- The page shows names, never values. Values live in the operating system's secret store, never in a file.
+- The list shows names, never values, until you ask. Values live in the operating system's secret store, never in a file.
+- **Show** (the eye on a secret's line) puts the value on the line. It hides again after 30 seconds, when you press the eye again, or when you open another page.
+- **Copy** puts the value on the clipboard and clears the clipboard 30 seconds later, if it still holds that value. Nothing you copied since is touched.
+- Both read the value from the machine that holds it, so a Mac secret is read through the Mac. A secret whose store holds no value says **no value stored**, with a **Remove** button.
+- **Edit** shows the stored value in the value box, hidden as dots, with an eye to show it. Save sets the value again only when you changed it.
+- The value is never put in a log, a report, an event, a toast or an error message.
 - A new secret is saved on the fleets you tick under **Save on fleets** (every fleet is ticked at first). Each fleet keeps its own copy in its own machine's secret store.
 - After Save the form says which fleets saved the secret and which refused it, and why. When a fleet refused, the form stays open: press Save again to try only the fleets that refused.
 - When the Mac refuses with `User interaction is not allowed. (code: -25308)`, the Mac keychain is locked and macOS will not ask for its password from the session fleetctl runs in. At the Mac, unlock the login keychain (Keychain Access, or `security unlock-keychain` in Terminal), then press Save again.

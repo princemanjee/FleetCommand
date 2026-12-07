@@ -19,7 +19,8 @@ import {
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
-import { secretsView, settingsView } from "./secrets.js";
+import { secretsView, settingsView, runSecretCommand } from "./secrets.js";
+import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
 import { artifactsView, loadArtifacts, planTree } from "./artifacts.js";
 import { decisionsView, loadDecisions } from "./decisions.js";
@@ -232,6 +233,8 @@ export class Workspace {
     if (ca && ca !== this.clipsAt) { this.clipsAt = ca; if (v.kind === "clipboard") this.reload(cx); }
     const sa = shared("mp.secretsAt");
     if (sa && sa !== this.secretsAt) { this.secretsAt = sa; if (v.kind === "secrets") this.reload(cx); }
+    const sc = shared("mp.secretCmd"); // a scripted Show / Copy / Edit on Tokens & Access (palette.js secret-show:<name>)
+    if (sc && sc.at !== this.scAt) { this.scAt = sc.at; runSecretCommand(sc, this.secrets, cx); }
     const dm = shared("mp.devTaskMode"); // design previews only
     if (dm && dm.at !== this.dmAt) { this.dmAt = dm.at; this.taskMode = dm.mode; }
     // Agent pages are views ({ kind: "project", slug, tab: "agent", agent }); old "mp.openAgent" jumps are
@@ -249,6 +252,7 @@ export class Workspace {
     K(this).nav = [];
     this.navKeys = null; this.navEsc = null; // list-level keys / Esc of the view being drawn (agents table, activity)
     this.navView = `${tabKey}:${this.taskMode}`;
+    if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     let body;
     if (v.kind === "vm") body = vmView(this, t, v);
     else if (v.kind === "machines") body = machinesOverview(this, t, cx);

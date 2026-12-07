@@ -39,6 +39,17 @@ Line endings are LF everywhere (`.gitattributes`).
 
 The check is `bun test test/insignia.test.ts`: a copy of a system program stands in for `herdr-app.exe` (the swap, the backup, the restore, the wait, the Herdr update and the shortcuts, all in temporary folders), and a stand-in app bundle with stand-in tools covers the Mac steps. The real `herdr-app.exe` and the real shortcuts are never touched.
 
+## Security tab: show and copy a secret (task P10.SS1.SH1.T66)
+
+`mods/fleet-view/secretreveal.js` holds what the Security tab shows. `readSecretValue(name, fleet)` in `mods/fleet-view/lib.js` runs `fleetctl [--fleet <machine>] secret get <name>` straight through `execFleetctl`, not through `hp`, so the answer is never cached or shared with another caller. On a failure it returns a fixed sentence or fleetctl's own stderr and drops standard output. A store with no value answers `no value stored`.
+
+- **Show** keeps the value in memory for 30 seconds (`SHOW_MS`); `workspace.js` calls `hideAll()` whenever the page is not Tokens & Access.
+- **Copy** writes the clipboard and, 30 seconds later (`CLIP_MS`), clears it only when `read_from_clipboard()` still returns that value.
+- The edit dialog (`secretwizard.js`) loads the value into its masked box (`loadValue`), an eye toggles `set_masked`; Save calls `secret set` only when the text differs from what was read.
+- The value is never in a command line, toast, log, report, event or error text.
+
+The check is `bun test test/fleet-view-t66-secret-show.test.ts` (exec intercepted; no fleetctl runs).
+
 ## The Mac fleetctl signature (task P10.SS1.SH1.T5)
 
 `bun build --compile` signs the Mac binary ad hoc (`Identifier=a.out`, `Signature=adhoc`), so the keychain knows it only by its code hash. Every `bun run upgrade` made a new hash, the "Always Allow" given to the old binary no longer matched, and the watcher and launches reading `starfleet-admin` through `Bun.secrets` asked for the login password again.
