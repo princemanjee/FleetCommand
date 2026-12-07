@@ -201,6 +201,9 @@ export const TUNNEL_LABEL = "fleet.tunnel";
 /** On an agent started for a task: the task's id (the label dispatch sets as LABEL_TASK). */
 const TASK_LABEL = "fleet.task";
 
+/** On an agent: the spacedock it works in (the label dispatch sets as LABEL_SPACEDOCK). */
+const SPACEDOCK_LABEL = "fleet.spacedock";
+
 function record(v: unknown): Record<string, unknown> | undefined {
   return typeof v === "object" && v !== null
     ? (v as Record<string, unknown>)
@@ -1102,6 +1105,11 @@ export interface AgentRow {
   cwd: string;
   /** The task the agent was started for, when it carries one. */
   task?: string;
+  /**
+   * The spacedock (repo) the agent works in, from its `fleet.spacedock` label. Two repos can
+   * hold the same task id, so a task is the pair of this and `task` (task P2.SS1.SH1.T74).
+   */
+  spacedock?: string;
 }
 
 /** The terminals started as agents (those with a class label), with their states. */
@@ -1124,6 +1132,9 @@ export async function listAgents(
       cwd: t.cwd,
       ...(typeof t.labels[TASK_LABEL] === "string"
         ? { task: t.labels[TASK_LABEL] }
+        : {}),
+      ...(typeof t.labels[SPACEDOCK_LABEL] === "string"
+        ? { spacedock: t.labels[SPACEDOCK_LABEL] }
         : {}),
     }));
 }

@@ -4,14 +4,16 @@
 // In demo mode (shared "mp.demo") it shows the demo project's tasks and agents only and runs no fleetctl (bug B13).
 // When fleetctl cannot be read it shows why, in plain words, instead of a list, and recovers at its next read.
 // A repo whose plan was never started reads "No plan yet" with a "Start a plan" action, not a failure (B16).
-// Clicking an agent opens its terminal. View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the
+// Clicking an agent opens its terminal; clicking a task opens the terminal of the agent on that task in that repo,
+// or says plainly that the task has none (task P2.SS1.SH1.T74). View kind: { kind: "tasks-page" } (shared "mp.view"); opened from the
 // activity bar or the palette ("Tasks").
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel } from "./lib.js";
-import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan } from "./tasksmodel.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast } from "./lib.js";
+import { openTermPeek } from "./termpeek.js";
+import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent } from "./tasksmodel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
@@ -34,8 +36,9 @@ export async function otherMachineRepos() {
     const items = Array.isArray(full?.planItems) ? full.planItems : null;
     // Bug B45: two spacedocks of one name on that machine are two repos, named with their folders.
     const name = spacedockLabel(p);
-    out.push(items ? { name, machine: p.fleet, path: p.path, tasks: items }
-      : { name, machine: p.fleet, path: p.path, error: `The plan of ${name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
+    // `spacedock` is the name its agents carry (fleet.spacedock); `name` may add the folder (B45).
+    out.push(items ? { name, spacedock: p.name, machine: p.fleet, path: p.path, tasks: items }
+      : { name, spacedock: p.name, machine: p.fleet, path: p.path, error: `The plan of ${name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
   }
   return out;
 }
@@ -72,10 +75,22 @@ export async function startRepoPlan(path) {
   return r;
 }
 
-/** Opens an agent's terminal: focuses it and brings the terminals to the centre, whatever page was shown before. */
-export function openAgentTerminal(address) {
-  if (!demo()) run("agent.focus", { terminal: address }); // a demo agent has no real terminal
+/** Opens an agent's terminal: focuses it and brings the terminals to the centre, whatever page was shown before.
+ * Another machine's terminal (`<machine>/<t>`) is not a pane of this window: it opens as a look-only peek. */
+export function openAgentTerminal(address, name) {
+  const addr = String(address ?? "");
+  if (!demo() && addr.includes("/")) { openTermPeek(addr, name ?? addr); return; }
+  if (!demo()) run("agent.focus", { terminal: addr }); // a demo agent has no real terminal
   showCenter("mp-terms");
+}
+
+/** Opens the terminal of one task row: the agent on that task in that repo. A task with none says so plainly
+ * and opens nothing else (task P2.SS1.SH1.T74). Answers the agent it opened, or null. */
+export function openTaskTerminal(row, agents = S.agents) {
+  const a = taskAgent(row, agents);
+  if (a) { openAgentTerminal(a.address, a.name); return a; }
+  toast(`${row.id} has no terminal`, `No agent is running ${row.id} in ${row.repo} now, so there is nothing to open.`, "info");
+  return null;
 }
 
 const heading = (t, id, text) =>
@@ -105,7 +120,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   for (const a of S.agents)
     root.child(h_flex().id(`mp-tasks-agent-${a.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
       .cursor_pointer().hover((s) => s.opacity(0.8))
-      .on_click((_e, cx2) => { openAgentTerminal(a.address); cx2.notify(); })
+      .on_click((_e, cx2) => { openAgentTerminal(a.address, a.name); cx2.notify(); })
       .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(a.task ?? "no task"))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(a.title ? `${a.title} · ${a.name}` : a.name))
       .when(Boolean(a.machine), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`on ${a.machine}`)))
@@ -134,6 +149,8 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     if (all.length && !open.length && !shown) root.child(line(t, `mp-tasks-allfin-${k}`, t.dim, "No open tasks"));
     for (const x of rows)
       root.child(h_flex().id(`mp-tasks-${x.key}`).h(T.h.rowDense).items_center().gap(T.sp.md).min_w(0)
+        .cursor_pointer().hover((s) => s.opacity(0.8))
+        .on_click((_e, cx2) => { openTaskTerminal(x); cx2.notify(); })
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.title))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
