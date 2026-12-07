@@ -256,8 +256,8 @@ describe("dispatch against a fake core", () => {
     expect(a.spacedock).not.toBe(b.spacedock);
     expect(a.labels["herdr.tab"]).toBe(`${a.spacedock}:${TASK}`);
     expect(b.labels["herdr.tab"]).toBe(`${b.spacedock}:${TASK}`);
-    expect(a.labels["herdr.tab"]).not.toBe(b.labels["herdr.tab"]);
-    expect(a.tab).toBe(a.labels["herdr.tab"]);
+    expect(a.labels["herdr.tab"]).not.toBe(b.labels["herdr.tab"] as string);
+    expect(a.tab).toBe(`${a.spacedock}:${TASK}`);
     expect(tabs).toEqual([
       { space: a.spacedock, tab: `${a.spacedock}:${TASK}` },
       { space: b.spacedock, tab: `${b.spacedock}:${TASK}` },
