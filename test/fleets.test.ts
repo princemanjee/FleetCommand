@@ -203,6 +203,36 @@ describe("--fleet", () => {
     expect(last?.cwd).toBe("R:/repo");
   });
 
+  test("bug B49: waits for the reply as long as the command may run, not the session's 10 s", async () => {
+    // The PC's screen check asked the Mac `--fleet macstudios-mac-studio screen check --here` and, failing
+    // that, drew the Mac's Decisions page with `--fleet macstudios-mac-studio screen fleet`. Both run longer
+    // than 10 s, so the session gave up on the reply and the Mac counted 1 decision where the PC counted 26.
+    const c = core([{ name: "mac", version: V, stdout: "{}" }]);
+    const asked: (number | undefined)[] = [];
+    const cap = capture();
+    const code = await runInFleet("mac", ["screen", "fleet", "--json"], {
+      ...cap.opts,
+      connect: async (opts) => {
+        asked.push(opts?.timeoutMs);
+        return c.connect();
+      },
+    });
+    expect(code).toBe(0);
+    expect(asked).toHaveLength(1);
+    // The core lets a remote command run 600 s; the reply is waited for longer than that.
+    expect(asked[0] ?? 10_000).toBeGreaterThan(600_000);
+    const short: (number | undefined)[] = [];
+    await runInFleet("mac", ["hq"], {
+      ...cap.opts,
+      commandTimeout: 30,
+      connect: async (opts) => {
+        short.push(opts?.timeoutMs);
+        return c.connect();
+      },
+    });
+    expect(short[0] ?? 10_000).toBeGreaterThan(30_000);
+  });
+
   test("carries any command, hq and status included", async () => {
     const c = core([{ name: "windows-pc", version: V, stdout: "ok\n" }]);
     for (const cmd of [["hq"], ["status", "--json"]]) {
