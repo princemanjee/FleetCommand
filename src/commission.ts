@@ -10,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { dirname } from "node:path";
 import { homeElsewhere } from "./clones.ts";
 import {
   getFleetHome,
@@ -25,6 +26,7 @@ import {
   type PathOptions,
   type Platform,
 } from "./paths.ts";
+import { enclosingRepo } from "./scratch.ts";
 
 export const SILO_DIR = ".fleet";
 export const EXCLUDE_ENTRY = "/.fleet/";
@@ -150,6 +152,19 @@ export function commission(
   if (top === undefined || top === "")
     throw new CommissionError(`not inside a git repository: ${target}`);
   const root = normalizePath(top, p);
+
+  // A repository inside another repository would have its isolated copies under the parent,
+  // where an agent loads the parent's contract. Copies never go to a profile folder instead
+  // (task P10.SS1.SH1.T67), so a nested repository is refused: move it out. One already
+  // commissioned stays repairable.
+  const parentRepo = enclosingRepo(dirname(root));
+  if (
+    parentRepo !== null &&
+    !existsSync(joinPath(p, root, SILO_DIR, "ops.toml"))
+  )
+    throw new CommissionError(
+      `${root} sits inside the repository ${parentRepo}, whose contract an agent here would load; move it out to its own folder (not inside any repository) and commission it there`,
+    );
 
   // A project is worked from its home, `<projects folder>/<name>`. A second copy is never
   // commissioned; one registered before this rule keeps working until `fleetctl consolidate`
