@@ -60,7 +60,7 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
     expect(localFc).toMatch(/^FleetCommand · (Mac|PC|Linux)$/);
     expect(pcFc).not.toBe(localFc);
     expect(map.chipLabel(named[2], named)).toBe("OmniRoute");
-    expect(map.chipLabel(named[3], named)).toBe("firstmate · prince");
+    expect(map.chipLabel(named[3], named)).toBe("firstmate · PC");
   });
 
   it("compacts hierarchical Commander names so sprint ships stay distinguishable while plain names stay whole", () => {

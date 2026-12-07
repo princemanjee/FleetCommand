@@ -1914,3 +1914,7 @@ On the Mac, zsh does not word-split scalar variable expansions (`$files`) by def
 git grep -l <pattern> -- test | xargs bun test
 ```
 
+
+## Agent tags (task P2.SS1.SH1.T73)
+
+Every place FleetView names an agent shows its machine, harness and model. The machine tag is `machineShort` in `mods/fleet-view/lib.js`: ROG, PC, Mac, or an `fc-*` container's distribution; add a new fleet machine there. The harness and model come from the terminal itself, so they are right for agents on other machines: `launchAgent` writes `fleet.model` beside `fleet.class` and `fleet.route`, and `src/agent-model.ts` falls back to the `--model` argument for terminals started before the label. Checks: `test/agent-tags.test.ts`, `test/adapters.test.ts`.
