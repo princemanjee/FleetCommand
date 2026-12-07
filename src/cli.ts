@@ -94,7 +94,7 @@ import {
   runGitWithSecret,
   runWithSecrets,
 } from "./secret-run.ts";
-import { runSecretCommand } from "./secret-store.ts";
+import { runSecretCli } from "./secret-sync.ts";
 import { hereMachine, runExecCommand, runSectorCommand } from "./sector.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
@@ -601,7 +601,7 @@ export function main(
   if (args[0] === "decommission")
     return runDecommissionCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "secret")
-    return runSecretCommand(args.slice(1), { out, err, home: homedir() });
+    return runSecretCli(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "run")
     return runWithSecrets(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "api")
