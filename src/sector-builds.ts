@@ -1,10 +1,12 @@
 // P2.SS1.SH1.T71: doctor names every fleet member whose fleetctl or FleetView is not the build
 // this machine runs, so a machine a landing did not reach is seen. Read only.
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { onThisMachine } from "./fleet-sync.ts";
 import type { HcClient } from "./herdr/client.ts";
-import { readUiManifest, UI_MANIFEST_FILE } from "./install.ts";
-import { join } from "node:path";
+import { modFiles } from "./install.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 
 export interface Build {
@@ -20,9 +22,23 @@ export interface MemberLine {
   line: string;
 }
 
-/** The FleetView digest `install ui` recorded in a Herdr home. */
+/**
+ * A digest of the FleetView files a Herdr home holds now. The `.d.ts` type files are left out:
+ * the Herdr app rewrites them for its own system, so they differ between machines on one build.
+ */
 export function installedUiDigest(herdrHome: string): string | undefined {
-  return readUiManifest(join(herdrHome, UI_MANIFEST_FILE))["mods/fleet-view"];
+  const mod = join(herdrHome, "mods", "fleet-view");
+  try {
+    const h = createHash("sha256");
+    for (const rel of modFiles(mod)) {
+      if (rel.endsWith(".d.ts")) continue;
+      h.update(`${rel}\n`);
+      h.update(readFileSync(join(mod, ...rel.split("/"))));
+    }
+    return h.digest("hex");
+  } catch {
+    return undefined;
+  }
 }
 
 /** The version and commit; the day a machine built the same commit says nothing. */
