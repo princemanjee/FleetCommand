@@ -258,7 +258,7 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
     ).toBe(true);
   });
 
-  it("Decisions shows the blocked and the review task, each in its own group", async () => {
+  it("Decisions lists neither the blocked nor the review task (P2.SS1.SH1.T75)", async () => {
     const dec = await import(
       pathToFileURL(
         join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
@@ -271,17 +271,11 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
       })),
     );
     const groups = dec.build(projects);
-    const shown = groups
-      .map((g: { project: string; plan: unknown[]; review: unknown[] }) => [
-        g.project,
-        g.plan.length,
-        g.review.length,
-      ])
-      .sort();
-    expect(shown).toEqual([
-      ["wipEout (~/firstmate/projects/wipEout)", 1, 0],
-      ["wipEout (~/wipEout)", 0, 1],
-    ]);
+    expect(
+      groups.filter((g: { project: string }) =>
+        g.project.startsWith("wipEout"),
+      ),
+    ).toEqual([]);
   });
 
   it("Dashboard draws two activity series and Artifacts two plans", async () => {
