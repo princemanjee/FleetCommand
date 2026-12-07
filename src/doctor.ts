@@ -13,15 +13,17 @@ import {
   readFileSync,
   statSync,
 } from "node:fs";
+import { dirname } from "node:path";
+import { readStore as readAssimilations } from "./assimilation.ts";
 import {
   type BaseBranch,
   berthRootOf,
   berthTaskOfWorktree,
   describeBase,
+  findStrayBerths,
   listWorktrees,
 } from "./berth.ts";
 import { CharterError, parseCharter } from "./charter.ts";
-import { charterBaseBranch } from "./git-refs.ts";
 import {
   findStrayClones,
   homeElsewhere,
@@ -37,20 +39,6 @@ import {
   excludeFileOf,
   SILO_DIR,
 } from "./commission.ts";
-import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
-import { herdrHomeDir } from "./install.ts";
-import { isReleaseInstall } from "./release-install.ts";
-import { readStore as readAssimilations } from "./assimilation.ts";
-import { LEDGER_FILE, readLedger } from "./ledger.ts";
-import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
-import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { installedFleetctl } from "./upgrade.ts";
-import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
-import {
-  checkPagesSource,
-  ghPagesProbe,
-  type PagesProbe,
-} from "./pages-source.ts";
 import {
   checkEssentials,
   checkGitVersion,
@@ -58,6 +46,21 @@ import {
   type EssentialsProbe,
   machineProbe,
 } from "./doctor-essentials.ts";
+import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
+import { charterBaseBranch } from "./git-refs.ts";
+import { herdrHomeDir } from "./install.ts";
+import { LEDGER_FILE, readLedger } from "./ledger.ts";
+import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
+import {
+  checkPagesSource,
+  ghPagesProbe,
+  type PagesProbe,
+} from "./pages-source.ts";
+import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
+import { isReleaseInstall } from "./release-install.ts";
+import { enclosingRepo } from "./scratch.ts";
+import { installedFleetctl } from "./upgrade.ts";
 
 export type { EssentialsProbe } from "./doctor-essentials.ts";
 export {
@@ -79,6 +82,8 @@ export type DoctorKind =
   | "base-branch"
   | "ledger"
   | "orphan-berths"
+  | "berths-outside-repo"
+  | "nested-spacedock"
   | "stray-clones"
   | "not-registered-copy"
   | "hooks-path"
@@ -369,6 +374,29 @@ export function findDoctorFindings(
   } catch {
     // the worktree listing needs a working repository; its absence is reported above
   }
+
+  // Berths outside their repository (task P10.SS1.SH1.T67): reported, never moved here, because a
+  // live terminal may hold the folder; `fleetctl berth relocate` moves them.
+  try {
+    const strays = findStrayBerths(root, { platform, home: o.home });
+    if (strays.length > 0)
+      findings.push({
+        kind: "berths-outside-repo",
+        line: `berths outside their repository: ${strays.map((b) => `${b.task} at ${b.path}`).join(", ")}; berths live in ${SILO_DIR}/spacedock: run fleetctl berth relocate (close each terminal first)`,
+        fixable: false,
+      });
+  } catch {
+    // the worktree listing needs a working repository; its absence is reported above
+  }
+
+  // A spacedock inside another repository: its agents would load the parent's contract.
+  const parentRepo = enclosingRepo(dirname(root));
+  if (parentRepo !== null)
+    findings.push({
+      kind: "nested-spacedock",
+      line: `this spacedock sits inside the repository ${parentRepo}, whose contract an agent here would load; move it out to its own folder (not inside any repository)`,
+      fixable: false,
+    });
 
   // Duplicate clones: this checkout is a stray itself, or it is the registered one and has strays.
   // Both are only reported; removing a clone needs the owner's word.
