@@ -19,9 +19,79 @@ import {
   watcherPaths,
 } from "./watcher.ts";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  type AutostartDeps,
+  autostartStatus,
+  disableAutostart,
+  enableAutostart,
+  realAutostartDeps,
+} from "./watch-autostart.ts";
 
-export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background]
+/** How long `watch --ensure` waits for herdr-core after a login (the core may start after the login item). */
+export const ENSURE_WAIT_MS = 180_000;
+
+/**
+ * `watch --ensure` (task P8.SS1.SH1.T81): make sure one watcher runs in its own terminal, waiting for herdr-core
+ * to answer first. A watcher already holding the lock is enough, and no core is asked.
+ */
+export async function ensureWatcher(
+  fleetHome: string,
+  o: {
+    connect?: () => Promise<Awaited<ReturnType<typeof connectHc>>>;
+    /** A client already connected (tests); no session is opened. */
+    client?: Pick<HcClient, "call">;
+    waitMs?: number;
+    everyMs?: number;
+    argv?: string[];
+    /** How long a started watcher has to take the lock (default 10 s, 15 s in its kept terminal). */
+    startWaitMs?: number;
+  } = {},
+): Promise<
+  { ok: true; pid: number; started: boolean } | { ok: false; problem: string }
+> {
+  const held = runningWatcher(watcherPaths(fleetHome));
+  if (held !== undefined) return { ok: true, pid: held.pid, started: false };
+  const deadline = Date.now() + (o.waitMs ?? ENSURE_WAIT_MS);
+  let last = "";
+  for (;;) {
+    let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+    try {
+      let client: Pick<HcClient, "call">;
+      if (o.client !== undefined) client = o.client;
+      else {
+        session = await (o.connect ?? connectHc)();
+        const c = createHcClient(session);
+        await c.hello();
+        client = c;
+      }
+      const r = await startWatcherTerminal(client, fleetHome, {
+        argv: o.argv,
+        waitMs: o.startWaitMs,
+      });
+      if (r.ok || !r.problem.startsWith("a watcher terminal is open")) return r;
+      // A kept fleet-watcher terminal whose watcher ended holds only a shell (seen on the PC and the Mac on
+      // 8 Dec): the start line is typed into it, the same terminal, as `watch restart` does.
+      const again = await restartWatcherTerminal(client, fleetHome, {
+        argv: o.argv,
+        waitMs: o.startWaitMs,
+      });
+      return again.ok
+        ? { ok: true, pid: again.pid, started: true }
+        : { ok: false, problem: again.problem };
+    } catch (e) {
+      last = e instanceof Error ? e.message : String(e);
+    } finally {
+      session?.close();
+    }
+    if (Date.now() >= deadline)
+      return { ok: false, problem: `herdr-core did not answer: ${last}` };
+    await sleep(o.everyMs ?? 5000);
+  }
+}
+
+export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | --ensure]
        fleetctl watch stop | status | restart
+       fleetctl watch autostart [on | off | status]
        fleetctl watch supervisor [--json]
        fleetctl watch manual-stop <spacedock/agent>
        fleetctl watch reset-restarts <spacedock/agent>
@@ -32,7 +102,10 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background]
   --terminal    make sure one watcher runs, in its own Herdr terminal that stays open (the way to
                 start it: one long-lived process, checks about once a minute, no console windows)
   --background  start it detached and return (scripts and tests; a detached watcher has no
-                terminal, so prefer --terminal)`;
+                terminal, so prefer --terminal)
+  --ensure      as --terminal, but first wait up to 3 minutes for herdr-core (what the login item runs)
+  autostart     the login item that runs \`watch --ensure\` at login (macOS: also every 5 minutes),
+                so the watcher survives a reboot; install and upgrade turn it on`;
 
 export const WATCHER_TERMINAL_NAME = "fleet-watcher";
 export const WATCHER_ROLE_LABELS = { "fleet.role": "watcher" } as const;
@@ -275,11 +348,55 @@ export async function runWatchCommand(
     out: (l: string) => void;
     err: (l: string) => void;
     signal?: AbortSignal;
+    /** The installed fleetctl a login item starts; undefined when there is none (a source checkout). */
+    program?: string;
+    autostart?: AutostartDeps;
   },
 ): Promise<number> {
   const fleetHome = getFleetHome();
   const paths = watcherPaths(fleetHome);
   const sub = args[0];
+  if (sub === "autostart" && args.length <= 2) {
+    const verb = args[1] ?? "status";
+    if (!["on", "off", "status"].includes(verb)) {
+      o.err(WATCH_USAGE);
+      return 2;
+    }
+    const program = o.autostart?.program ?? o.program;
+    if (program === undefined) {
+      o.err(
+        "watch autostart: no installed fleetctl to start at login; run `fleetctl install` first",
+      );
+      return 1;
+    }
+    const d = o.autostart ?? (await realAutostartDeps(program));
+    if (verb === "status") {
+      const st = await autostartStatus(d);
+      o.out(
+        st.on
+          ? `on: ${st.where} runs ${st.command ?? "?"}${st.stale ? " (another fleetctl than the installed one: run `fleetctl watch autostart on`)" : ""}`
+          : `off (no ${st.where})`,
+      );
+      return st.on ? 0 : 1;
+    }
+    const r =
+      verb === "on" ? await enableAutostart(d) : await disableAutostart(d);
+    (r.ok ? o.out : o.err)(r.line);
+    return r.ok ? 0 : 1;
+  }
+  if (sub === "--ensure" && args.length === 1) {
+    const r = await ensureWatcher(fleetHome);
+    if (!r.ok) {
+      o.err(`watch --ensure: ${r.problem}`);
+      return 1;
+    }
+    o.out(
+      r.started
+        ? `watcher started in its own terminal, pid ${r.pid}`
+        : `watcher already running, pid ${r.pid}`,
+    );
+    return 0;
+  }
   if (sub === "status" && args.length === 1) {
     const h = runningWatcher(paths);
     o.out(h ? `running pid ${h.pid} since ${h.started}` : "not running");
