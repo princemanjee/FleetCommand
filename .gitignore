@@ -11,3 +11,7 @@ mods/fleet-view/fleetctl.json
 
 # The generated manuals site: built by bun run docs:site, published by bun run pages:publish (bug B25)
 docs/manuals/site/
+
+# The owner's plan and decisions: FleetCommand is public, so they never go into its git (task P8.SS1.SH1.T91)
+/.fleet-plan/
+/.fleet-decisions/

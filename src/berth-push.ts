@@ -12,6 +12,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { BERTH_BRANCH_PREFIX, listBerths } from "./berth.ts";
 import { sendInbox } from "./inbox.ts";
+import { publicPushProblem } from "./repo-visibility.ts";
 
 /** How long one push may take before it is given up as a warning. */
 export const PUSH_TIMEOUT_MS = 60_000;
@@ -74,6 +75,12 @@ export function pushBranches(
 ): PushResult {
   if (!hasOrigin(cwd)) return { skipped: "no origin" };
   if (branches.length === 0) return { skipped: "nothing to push" };
+  // Never the owner's plan or decisions to a public origin (task P8.SS1.SH1.T91).
+  const refused = publicPushProblem(
+    cwd,
+    branches.map((b) => `refs/heads/${b}`),
+  );
+  if (refused !== undefined) return { error: refused };
   const refspecs = branches.map((b) => `refs/heads/${b}:refs/heads/${b}`);
   const r = git(
     cwd,

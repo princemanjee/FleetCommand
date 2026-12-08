@@ -48,6 +48,8 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 process.env.FLEETCTL_NO_DECISION_COMMIT ??= "1";
 // P8.SS1.SH1.T90: the plan is shared in git (.fleet-plan/plan.json) only in a test about it (it clears the variable).
 process.env.FLEETCTL_NO_SHARED_PLAN ??= "1";
+// Tests run in repositories with no origin; a test of the public-repository rule (T91) sets its own.
+process.env.FLEETCTL_REPO_VISIBILITY ??= "private";
 // P8.SS1.SH1.T84: no recommended Unblock it is approved by itself in a test that is not about it.
 process.env.FLEETCTL_NO_AUTO_APPROVE ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);

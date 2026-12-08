@@ -64,6 +64,7 @@ import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { SectorRun } from "./land-sectors.ts";
+import { publicPushProblem } from "./repo-visibility.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -759,8 +760,16 @@ async function landOne(
       const remote = await run("git", ["remote", "get-url", "origin"], {
         cwd: root,
       });
+      // Never the owner's plan or decisions to a public origin (task P8.SS1.SH1.T91).
+      const refused =
+        remote.code === 0
+          ? publicPushProblem(root, [`refs/heads/${branch}`])
+          : undefined;
       if (remote.code !== 0) await done("push", "not pushed: no origin remote");
-      else {
+      else if (refused !== undefined) {
+        await done("push", refused, false);
+        return { kind: "stuck", step: "push", reason: refused };
+      } else {
         const p = await run(
           "git",
           [
