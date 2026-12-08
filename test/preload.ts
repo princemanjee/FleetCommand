@@ -107,6 +107,19 @@ export const LIVE_FILES: readonly string[] = [
   "route-watch.json",
 ];
 
+/**
+ * A live file, or the temporary file the running fleet writes one through (`usage-cache.json.5416.tmp`, its
+ * process id then `.tmp`, renamed over the file a moment later). Task P8.SS1.SH1.T81: with a watcher running on
+ * the PC, the run caught one between its write and its rename and failed as if a test had written it.
+ */
+export function isLiveFile(name: string): boolean {
+  return LIVE_FILES.some(
+    (f) =>
+      name === f ||
+      (name.startsWith(`${f}.`) && /^\d+\.tmp$/.test(name.slice(f.length + 1))),
+  );
+}
+
 /** Every top-level file of `folder` (not the live ones) with its contents; empty when it is absent. */
 export function snapshotFiles(folder: string): Map<string, string> {
   const files = new Map<string, string>();
@@ -117,7 +130,7 @@ export function snapshotFiles(folder: string): Map<string, string> {
     return files;
   }
   for (const name of names) {
-    if (LIVE_FILES.includes(name)) continue;
+    if (isLiveFile(name)) continue;
     const path = join(folder, name);
     try {
       if (!statSync(path).isFile()) continue;
