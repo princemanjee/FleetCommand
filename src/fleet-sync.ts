@@ -23,7 +23,9 @@ import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
 import {
+  hasGitHubOrigin,
   keepOutOfGit,
+  letIntoGit,
   publicPushProblem,
   repoVisibility,
 } from "./repo-visibility.ts";
@@ -397,6 +399,8 @@ export async function runSyncCommand(
     );
   // A plan or decision change waiting for its background commit is committed now, not counted as unfinished work
   // (task P8.SS1.SH1.T90).
+  // A private repository may still carry fleetctl's ignore lines, which hide its waiting changes (T92).
+  if (repoVisibility(root) === "private") letIntoGit(root);
   const pending = runGitHidden(root, [
     "status",
     "--porcelain",
@@ -425,8 +429,13 @@ export async function runSyncCommand(
         const remote = await findRemote(client, o, { on, remotePath, dock });
         o.out(`other sector: ${remote.name} (${remote.os}) ${remote.path}`);
         // A repository that is not private: the plan and decisions go over ssh, never through origin (T91).
-        if (repoVisibility(root) !== "private") {
-          keepOutOfGit(root);
+        const visibility = repoVisibility(root);
+        if (visibility === "unknown" && hasGitHubOrigin(root))
+          o.out(
+            "plan and decisions not shared: GitHub did not say whether this repository is private",
+          );
+        else if (visibility !== "private") {
+          keepOutOfGit(root, { untrack: visibility === "public" });
           const shared = await shareWithOther(
             root,
             o.otherSide?.(remote) ?? sectorSide(client, remote),
