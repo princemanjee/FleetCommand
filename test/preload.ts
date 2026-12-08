@@ -24,7 +24,7 @@
 // the replacement go unnoted and the folders they name would remain. The wrapper is therefore
 // re-applied before every test, and whatever FLEET_HOME the replaced object already names is
 // noted at that moment, so a value is noted even if it was set while the wrapper was gone.
-import { afterAll, beforeEach } from "bun:test";
+import { afterAll, afterEach, beforeEach } from "bun:test";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
 
 // 3. The gates' time limits ("woken within 10 s") are stretched for the tests, so a busy
@@ -47,6 +47,16 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// P8.SS1.SH1.T81: `fleetctl install` and `upgrade` run through main() never add a login item that starts the watcher.
+process.env.FLEETCTL_NO_AUTOSTART ??= "1";
+// P8.SS1.SH1.T81: Record decision no longer waits for the Decisions page's reload; it runs on after the test. The
+// test files share a Bun process, so each test waits for it here and a reload never reads the next test's fakes.
+afterEach(async () => {
+  // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod's shared state
+  const after = (globalThis as any).__fvDec3?.after;
+  if (after)
+    await Promise.race([after, new Promise((r) => setTimeout(r, 5000))]);
+});
 // P2.SS1.SH1.T65: a watcher started by a test never shares the fleet's member list with real machines.
 // B43: a test that replaces process.env with a snapshot taken before this line would drop it, so
 // keepRosterSyncOff() puts it back before every test as well.
