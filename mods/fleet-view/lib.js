@@ -114,11 +114,37 @@ export function fleetctlRate(now = Date.now()) {
   return { perMinute: SLOTS.starts.length, total: SLOTS.total, alive: SLOTS.held.size, peak: SLOTS.peak, waiting: SLOTS.queue.length, by };
 }
 export function resetFleetctlRate() { SLOTS.starts.length = 0; SLOTS.total = 0; SLOTS.peak = SLOTS.held.size; SLOTS.same.clear(); }
+// Task P8.SS1.SH1.T87: a model call (`hold suggest`, most of a minute each, one per open decision, asked after the
+// Decisions page was drawn and still asking after the owner left it) runs in its own lane of MAX_MODEL, never in
+// the screens' read slots. In the read slots, the owner's Plan page waited behind them: GambitFighters' Plan stayed
+// on its loading skeleton for minutes while its own reads take a tenth of a second.
+export const MAX_MODEL = 1;
+const MODEL_CALLS = [["hold", "suggest"]];
+export function isModelCall(args) {
+  const a = (args ?? []).map(String);
+  const i = a[0] === "--fleet" ? 2 : 0;
+  return MODEL_CALLS.some((w) => w.every((x, k) => a[i + k] === x));
+}
+const MODEL = (SLOTS.model ??= { held: new Map(), queue: [] });
+// A read for the spacedock the owner has on screen (its `--root` is that spacedock's folder) goes to the front of
+// the queue: the page he is looking at never waits behind the other screens' background reads.
+function forScreen(args) {
+  const a = (args ?? []).map(String);
+  if (!isReadCall(a)) return false;
+  const slug = slugOnScreen();
+  const path = slug ? cachedSpacedock(slug)?.path : null;
+  if (!path) return false;
+  const i = a.indexOf("--root");
+  return i >= 0 && a[i + 1] === String(path);
+}
+export const fleetctlModelLane = () => ({ alive: MODEL.held.size, waiting: MODEL.queue.length });
 // Takes back what is long overdue, then starts waiting calls while there is room.
 function pump(now = Date.now()) {
   for (const [tok, until] of SLOTS.held) if (now > until) SLOTS.held.delete(tok);
+  for (const [tok, until] of MODEL.held) if (now > until) MODEL.held.delete(tok);
   for (const [k, m] of SLOTS.same) if (now > m.until) SLOTS.same.delete(k);
   while (SLOTS.held.size < MAX_ALIVE && SLOTS.queue.length) SLOTS.queue.shift()();
+  while (MODEL.held.size < MAX_MODEL && MODEL.queue.length) MODEL.queue.shift()();
 }
 const startWords = (args) => { const a = args.map(String); const i = a[0] === "--fleet" ? 2 : 0; return a.slice(i, i + 2).join(" "); };
 function countStart(args) {
@@ -134,18 +160,23 @@ export function execFleetctl(args, options) {
   const merged = key ? SLOTS.same.get(key) : null;
   if (merged) return merged.p;
   const limit = (Number(options?.timeout) || 60000) + GRACE;
+  const model = !options?.urgent && isModelCall(args);
+  const lane = model ? MODEL : SLOTS;
   const p = new Promise((go) => {
     const start = () => {
       const tok = {};
-      SLOTS.held.set(tok, Date.now() + limit);
-      SLOTS.peak = Math.max(SLOTS.peak, SLOTS.held.size);
+      lane.held.set(tok, Date.now() + limit);
+      if (!model) SLOTS.peak = Math.max(SLOTS.peak, SLOTS.held.size);
       countStart(args);
-      go(execFleetctlNow(args, options).finally(() => { SLOTS.held.delete(tok); pump(); }));
+      go(execFleetctlNow(args, options).finally(() => { lane.held.delete(tok); pump(); }));
     };
     // An owner's action (`urgent`: Record decision) starts at once, beside whatever runs: it never waits behind
     // the screens' background reads (task P8.SS1.SH1.T81: Decide stayed on "Working…" while two `hold suggest`
     // model calls held both slots and a dozen more waited ahead of it).
-    if (options?.urgent || SLOTS.held.size < MAX_ALIVE) start(); else SLOTS.queue.push(start);
+    if (model) { if (MODEL.held.size < MAX_MODEL) start(); else MODEL.queue.push(start); }
+    else if (options?.urgent || SLOTS.held.size < MAX_ALIVE) start();
+    else if (forScreen(args)) SLOTS.queue.unshift(start);
+    else SLOTS.queue.push(start);
   });
   if (key) {
     SLOTS.same.set(key, { p, until: Date.now() + 2 * limit });
@@ -679,6 +710,10 @@ export function dropReads(minAge = 1500) {
 // A change from here: kept answers and reads still running are both from before it.
 function forgetReads() { RC.cache.clear(); RC.flight.clear(); RC.gen = (RC.gen ?? 0) + 1; }
 async function runFleetctl(positional, options, timeout, input) {
+  // A model call only keeps its suggestions (decision-suggestions.json, which no screen reads from the store): it
+  // changes nothing the screens show, so it is not a change. As one, each of the Decisions page's asks threw away
+  // every kept answer and made the page on screen wait for a new fleet-wide read (task P8.SS1.SH1.T87).
+  if (input === undefined && isModelCall(buildEngineArgs(positional, options))) return runFleetctlNow(positional, options, timeout, input);
   if (input !== undefined || !isReadCall(positional)) {
     forgetReads();
     RC.changed++;
