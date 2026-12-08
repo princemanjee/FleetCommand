@@ -183,7 +183,9 @@ describe("fleet selector (plan task 120)", () => {
     expect(ans).toContain("D9");
     expect(ans).toContain("/pc/repo");
     expect(otherHolds).toEqual([]);
-    // Reloaded: the other fleet's decision is gone there, this fleet's D1 is untouched.
+    // Reloaded (in the background since task P8.SS1.SH1.T81: waited for here): the other fleet's decision is gone
+    // there, this fleet's D1 is untouched.
+    await dec.loadDecisions(true);
     expect(
       G.raw.flatMap((r: Mod) => r.items.map((i: Mod) => `${r.fleet}:${i.key}`)),
     ).toEqual(["local:D1"]);
