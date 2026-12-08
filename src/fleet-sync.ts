@@ -22,17 +22,29 @@ import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
+import {
+  keepOutOfGit,
+  publicPushProblem,
+  repoVisibility,
+} from "./repo-visibility.ts";
+import { type OtherSide, shareWithOther } from "./private-share.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import {
   execOnSector,
   listSectors,
+  readSectorFile,
+  writeSectorFile,
   type SectorCommandOptions,
   sectorSshHost,
   withClient,
 } from "./sector.ts";
 import { posixQuote } from "./verify-sectors.ts";
-import { windowsShellArgv, windowsStepsScript } from "./windows-path.ts";
+import {
+  psQuote,
+  windowsShellArgv,
+  windowsStepsScript,
+} from "./windows-path.ts";
 
 export const SYNC_USAGE =
   "Usage: fleetctl sync [--on <sector>] [--remote-path <dir>] [--branch <name>] [--no-upgrade]";
@@ -55,6 +67,8 @@ export interface SyncOptions extends SectorCommandOptions {
   fetchUrl?: (target: string, path: string) => string;
   /** The ssh config the other Sector's host is looked up in (default: ~/.ssh/config). */
   sshConfig?: string;
+  /** The other Sector's checkout for sharing a public repository's plan and decisions; tests pass a folder. */
+  otherSide?: (remote: Remote) => OtherSide;
   /** Runs this machine's upgrade in `root`; tests pass a fake. */
   upgradeHere?: (root: string) => StepResult;
 }
@@ -149,7 +163,7 @@ function defaultUpgrade(root: string): StepResult {
   };
 }
 
-interface Remote {
+export interface Remote {
   name: string;
   target: string;
   os: string;
@@ -169,6 +183,52 @@ async function remoteRun(
   if (r.timedOut)
     return { code: 124, output: `${output}\ntimed out after ${r.ms} ms` };
   return { code: r.code ?? 1, output };
+}
+
+/** A path in the other Sector's checkout as herdr-core's file calls take it (relative paths start at its home). */
+function remoteFile(dir: string, rel: string): string {
+  const d = dir.replaceAll("\\", "/");
+  if (d === "~") return rel;
+  return `${d.startsWith("~/") ? d.slice(2) : d}/${rel}`;
+}
+
+/** The other Sector's checkout through herdr-core: read, write and list its files (T91). */
+function sectorSide(client: HcClient, remote: Remote): OtherSide {
+  return {
+    read: async (rel) => {
+      try {
+        return (
+          await readSectorFile(client, remoteFile(remote.path, rel), {
+            on: remote.name,
+          })
+        ).text;
+      } catch {
+        return undefined;
+      }
+    },
+    write: async (rel, text) => {
+      await writeSectorFile(client, remoteFile(remote.path, rel), text, {
+        on: remote.name,
+      });
+    },
+    list: async (rel) => {
+      const r = await remoteRun(
+        client,
+        remote.name,
+        remoteShell(remote.os, remote.path, [
+          remote.os === "Windows"
+            ? `Get-ChildItem -Name -Filter *.json -LiteralPath ${psQuote(rel)} -ErrorAction SilentlyContinue`
+            : `{ ls -1 ${posixQuote(rel)} 2>/dev/null || true; }`,
+        ]),
+      );
+      return r.code === 0
+        ? r.output
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean)
+        : [];
+    },
+  };
 }
 
 /** Which Sector, its ssh target, its system and where its copy of this repository is. */
@@ -364,6 +424,15 @@ export async function runSyncCommand(
       try {
         const remote = await findRemote(client, o, { on, remotePath, dock });
         o.out(`other sector: ${remote.name} (${remote.os}) ${remote.path}`);
+        // A repository that is not private: the plan and decisions go over ssh, never through origin (T91).
+        if (repoVisibility(root) !== "private") {
+          keepOutOfGit(root);
+          const shared = await shareWithOther(
+            root,
+            o.otherSide?.(remote) ?? sectorSide(client, remote),
+          );
+          o.out(shared.line);
+        }
         const url = (o.fetchUrl ?? sshFetchUrl)(remote.target, remote.path);
 
         // 1-2. Fetch the other Sector's main and origin's main.
@@ -464,8 +533,13 @@ export async function runSyncCommand(
           o.out(`this ${branch}: fast-forwarded to ${short}`);
         } else o.out(`this ${branch}: already at ${short}`);
 
-        // 4. Push origin.
+        // 4. Push origin: never with the plan or decisions in it when origin is not private (task P8.SS1.SH1.T91).
         if (shas.origin !== goal) {
+          const refused = publicPushProblem(root, [goal], "origin");
+          if (refused !== undefined)
+            throw new SyncStop(
+              `${refused}; this ${branch} is at ${short}, origin was not changed`,
+            );
           git(
             root,
             ["push", "--quiet", "origin", `${goal}:refs/heads/${branch}`],

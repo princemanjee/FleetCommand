@@ -10,6 +10,9 @@
 //     elsewhere is held here too when its task is in this plan, and an answer made elsewhere releases the task
 //     here. So the page lists the same decisions on every machine, and an answer is recorded where it is made.
 //
+// Never in a public repository (task P8.SS1.SH1.T91, src/repo-visibility.ts): there the files stay out of git and
+// `fleetctl sync` carries them between the machines over ssh.
+//
 // The plan stays the gate (a held task cannot be finished); the file is what the machines share. Which side wins:
 // a further state wins (open < deferred < answered); at the same state the machine that held the decision keeps
 // writing its content (options a model suggested, a docs publish's outcome) and every other machine takes it, so
@@ -38,6 +41,11 @@ import {
   type StoredOption,
 } from "./decision-options.ts";
 import { runGitHidden } from "./git-run.ts";
+import {
+  keepOutOfGit,
+  publicPushProblem,
+  repoVisibility,
+} from "./repo-visibility.ts";
 import {
   answeringDecision,
   type Hold,
@@ -496,6 +504,15 @@ export function commitDecisions(root: string): CommitResult {
   const dirs = sharedDirsIn(root);
   if (dirs.length === 0)
     return { committed: false, line: "no decisions or plan to commit" };
+  // Never in a repository that is not private (task P8.SS1.SH1.T91): kept out of git, shared over ssh instead.
+  const visibility = repoVisibility(root);
+  if (visibility !== "private") {
+    const did = keepOutOfGit(root);
+    return {
+      committed: false,
+      line: `kept out of git: this repository is ${visibility === "public" ? "public" : "not known to be private"}, so the plan and decisions are never committed here (fleetctl sync shares them over ssh)${did.length ? `; ${did.join("; ")}` : ""}`,
+    };
+  }
   const branch = runGitHidden(root, ["symbolic-ref", "-q", "--short", "HEAD"]);
   if (branch.code !== 0)
     return {
@@ -604,6 +621,8 @@ export function pushDecisions(root: string): CommitResult {
         line: `not pushed: ${branch.out} has other unpushed work; the normal push carries the decisions and the plan`,
       };
   }
+  const refused = publicPushProblem(root, ["HEAD"], remote);
+  if (refused !== undefined) return { committed: false, line: refused };
   const p = runGitHidden(
     root,
     ["push", "--quiet", remote, `HEAD:refs/heads/${target}`],

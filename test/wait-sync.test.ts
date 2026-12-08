@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -33,6 +34,7 @@ import {
 import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { appendEvent } from "../src/ledger.ts";
+import { folderSide } from "../src/private-share.ts";
 import { sectorSshHost } from "../src/sector.ts";
 import { PATH_REFRESH } from "../src/windows-path.ts";
 
@@ -633,6 +635,77 @@ describe("fleetctl sync", () => {
     expect(c.out[0]).toContain("committed on main: Plan:");
     expect(git(m.here, "status", "--porcelain")).toBe("");
     expect(head(m.other)).toBe(head(m.here));
+  });
+
+  test("a public repository: the plan and decisions go to the other Sector over ssh, never to origin (P8.SS1.SH1.T91)", async () => {
+    const saved = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    try {
+      const m = machines("t91-share");
+      const mine = commit(m.here, "pc work");
+      mkdirSync(join(m.here, ".fleet-decisions"));
+      const d = {
+        id: "P1.SS1.SH1.T1.D1",
+        origin: "P1.SS1.SH1.T1",
+        origin_title: "t",
+        title: "d",
+        prompt: "which?",
+        options: [{ text: "a" }],
+        reasons: [""],
+        state: "open",
+        held_on: "pc",
+      };
+      writeFileSync(
+        join(m.here, ".fleet-decisions", `${d.id}.json`),
+        `${JSON.stringify(d, null, 1)}\n`,
+      );
+      const core = macCore(m);
+      const s = syncOpts(m, core, []);
+      const c = capture();
+      const code = await runSyncCommand([], {
+        ...c.o,
+        ...s.opts,
+        otherSide: () => folderSide(m.other),
+      });
+      expect(c.err).toEqual([]);
+      expect(code).toBe(0);
+      expect(c.out.join("\n")).toContain("shared over ssh");
+      expect(
+        existsSync(join(m.other, ".fleet-decisions", `${d.id}.json`)),
+      ).toBe(true);
+      expect(head(m.origin)).toBe(mine);
+      expect(
+        git(m.origin, "ls-tree", "-r", "--name-only", "main"),
+      ).not.toContain(".fleet-decisions");
+    } finally {
+      process.env.FLEETCTL_REPO_VISIBILITY = saved;
+    }
+  });
+
+  test("a public repository: a main carrying plan or decision files is never pushed to origin (P8.SS1.SH1.T91)", async () => {
+    const saved = process.env.FLEETCTL_REPO_VISIBILITY;
+    process.env.FLEETCTL_REPO_VISIBILITY = "public";
+    try {
+      const m = machines("t91-refuse");
+      const before = head(m.origin);
+      mkdirSync(join(m.other, ".fleet-plan"));
+      writeFileSync(join(m.other, ".fleet-plan", "plan.json"), "{}\n");
+      git(m.other, "add", ".");
+      git(m.other, "commit", "-q", "-m", "Plan: shared");
+      const core = macCore(m);
+      const s = syncOpts(m, core, []);
+      const c = capture();
+      const code = await runSyncCommand([], {
+        ...c.o,
+        ...s.opts,
+        otherSide: () => folderSide(join(base, "t91-nowhere")),
+      });
+      expect(code).toBe(1);
+      expect(c.err.join("\n")).toContain("never go to a public repository");
+      expect(head(m.origin)).toBe(before);
+    } finally {
+      process.env.FLEETCTL_REPO_VISIBILITY = saved;
+    }
   });
 
   test("refuses a checkout that is not on main or has uncommitted changes", async () => {
