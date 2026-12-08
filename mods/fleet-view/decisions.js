@@ -559,6 +559,9 @@ export function stillOpen(out, id) {
 // once, even before the bearings catch up.
 async function lockIn(fleet, path, id, r, said) {
   let err = null;
+  // Pressed twice (two dialogs, or a second press while the first answer went through): the decision is on record,
+  // which is what was asked, so it counts as recorded (task P8.SS1.SH1.T81).
+  if (!r?.ok && /is already answered/i.test(String(r?.err ?? ""))) r = { ...r, ok: true, out: r.err };
   if (!r?.ok) err = r?.err || "Could not record the decision.";
   else {
     const check = await fleetctlUrgent(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"], { write: false });
