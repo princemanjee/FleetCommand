@@ -1,5 +1,11 @@
 // `fleetctl plan ...` and `fleetctl task ...` (plan task P2.SS3.SH2.T1): the command line over
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
+import {
+  autoLandOn,
+  enqueueLanding,
+  type LandDeps,
+  runLandQueue,
+} from "./land.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { BerthError, listBerths } from "./berth.ts";
 import { LABEL_ROLE } from "./dispatch.ts";
@@ -68,6 +74,11 @@ export interface PlanCommandOptions {
    * HC_TERMINAL_ID. Tests pass a stand-in.
    */
   callerRole?: () => Promise<string | undefined>;
+  /**
+   * The landing queue's steps for `task accept` (task P2.SS1.SH1.T57); `false` never lands. Default:
+   * the real steps, unless FLEETCTL_NO_AUTOLAND=1 (the test preload sets it). Tests pass stand-ins.
+   */
+  land?: LandDeps | false;
 }
 
 /** The roles of agents' terminals; the owner's own terminals carry none of them. */
@@ -125,6 +136,42 @@ async function assertNotAgent(
     throw new PlanError(
       `this runs in an agent's terminal (${role}), and only the owner or the supervisor ${verb} work; run it from your own terminal`,
     );
+}
+
+/**
+ * `[land] auto = true`: the accepted Task lands at once, through the spacedock's landing queue
+ * (merge, done, teardown, push, the charter's after steps). The acceptance stands whatever the
+ * landing does; what stopped it is said, and `fleetctl land status` keeps showing it.
+ */
+async function landAccepted(
+  root: string,
+  id: string,
+  so: { platform: Platform; home?: string },
+  o: PlanCommandOptions,
+): Promise<void> {
+  const deps = o.land === false || o.land === undefined ? {} : o.land;
+  const opts = { ...so, ...deps, log: (l: string) => o.out(`landing: ${l}`) };
+  try {
+    await enqueueLanding(root, id, opts);
+    const r = await runLandQueue(root, opts);
+    if (r.busy)
+      o.out(
+        `landing: queued ${id}; another landing is running in this spacedock and lands it next`,
+      );
+    for (const t of r.landed) o.out(`landed ${t}`);
+    for (const c of r.catchingUp)
+      o.out(
+        `landing: ${c.task} waits for its catch-up worker (${c.reason.split(/\r?\n/)[0]}); it lands when the worker reports done`,
+      );
+    for (const s of r.stuck)
+      o.err(
+        `landing: ${s.task} stopped at ${s.step}: ${s.reason}; fleetctl land status shows it, fleetctl land retry ${s.task} runs it again`,
+      );
+  } catch (e) {
+    o.err(
+      `landing: ${id} was accepted but not landed: ${(e as Error).message}; fleetctl land retry ${id} runs it again`,
+    );
+  }
 }
 
 type Group = "plan" | "task";
@@ -656,6 +703,13 @@ export async function runPlanCommand(
         const words = p.positional.slice(1).join(" ");
         const item = await acceptItem(root, id, words, so);
         o.out(`accepted ${id}: "${item.accepted?.words}"`);
+        if (
+          o.land !== false &&
+          (o.land !== undefined ||
+            (o.env ?? process.env).FLEETCTL_NO_AUTOLAND !== "1") &&
+          autoLandOn(root, so)
+        )
+          await landAccepted(root, id, so, o);
         return 0;
       }
       case "reject": {

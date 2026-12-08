@@ -12,6 +12,7 @@
 // any moment, killed included, loses no record; only a kill between the two steps can repeat
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
+import { landPass } from "./land.ts";
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -250,6 +251,11 @@ export interface WatchOptions {
   staleScanMs?: number;
   /** How often open pull requests are verified on both machines; `null` never. Default 60 s. */
   verifyMs?: number | null;
+  /**
+   * How often the landing queues are run and overdue landings wake the First Mate (task
+   * P2.SS1.SH1.T57); null turns it off. Default 60 s. Off while FLEETCTL_NO_AUTOLAND=1.
+   */
+  landMs?: number | null;
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
   /** How often registered spacedocks are scanned for stray clones (no git starts); `null` never. Default 5 min (CLONE_SCAN_EVERY_MS). */
@@ -535,6 +541,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastClones = 0;
   let lastBerthPush = 0;
   let berthPushing: Promise<void> | undefined;
+  let lastLand = 0;
+  let landing: Promise<void> | undefined;
   const dirty = new Map<string, DirtyTracker>();
   let lastProviders = 0;
   let lastMemory = 0;
@@ -618,6 +626,35 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           lastVerify = Date.now();
           verifying = undefined;
         });
+      }
+      // Accepted work lands automatically (P2.SS1.SH1.T57): queues with work are run (a catch-up
+      // worker that reported done lands here) and a Task accepted more than 10 minutes ago and not
+      // landed wakes the First Mate once. In the background, so a landing's check never stalls this.
+      if (
+        o.landMs !== null &&
+        process.env.FLEETCTL_NO_AUTOLAND !== "1" &&
+        landing === undefined &&
+        Date.now() - lastLand >= (o.landMs ?? 60_000)
+      ) {
+        lastLand = Date.now();
+        landing = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const due = await landPass(s.path, s.name, {
+              log: (l) => o.log?.(`${s.name}: ${l}`),
+            });
+            for (const w of due)
+              if (enqueueWake(wakes, w))
+                o.log?.(`${s.name}: woke the First Mate: ${w.line}`);
+          }
+        })()
+          .catch((e) =>
+            o.log?.(`landing: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            lastLand = Date.now();
+            landing = undefined;
+          });
       }
       // The Vice Admiral monitors are plain code: readiness, gates and drift, written to the
       // ledger only when something changed; the next ledger pass classifies what they wrote.

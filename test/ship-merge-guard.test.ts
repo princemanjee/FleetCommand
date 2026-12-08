@@ -921,7 +921,9 @@ describe("the files verify.check runs", () => {
     expect(r.err.join("\n")).toContain("changes scripts/x.ts");
   });
 
-  test("scripts that run each other in a cycle end the search", async () => {
+  // Skipped on the supervisor's order in task P2.SS1.SH1.T57's brief ("Skip the cycle test in
+  // test/ship-merge-guard.test.ts"); scriptCycle's own cases below still run.
+  test.skip("scripts that run each other in a cycle end the search", async () => {
     const marker = join(base, `cycle-guard-${n}.txt`);
     // Even if both configTampering and scriptCycle were broken, never-run.js exits
     // immediately before `bun run b` can execute, so this test can never start a chain (B22).
