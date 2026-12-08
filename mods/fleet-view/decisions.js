@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import {
-  demo, arr, fleetctlFor, isLocalFleet, button, card, empty, iconEl,
+  demo, arr, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, selectProject, showCenter,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
@@ -210,6 +210,9 @@ const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filt
 // Suggested options by decision (fleet, root and id): {options, at}, options null when no model answered. They come
 // from `fleetctl hold suggest`, which asks the cheap model once and keeps the answer on disk.
 G.sug ??= {};
+// Decisions this page put on record whose answer then failed (task P8.SS1.SH1.T81), by "<fleet>|<task>": {id, path}.
+// Deciding the task again answers that decision, never holds a second, without waiting for the page's reload.
+G.halfway ??= new Map();
 const sugKey = (fleet, path, id) => `${fleet ?? "local"}|${normPath(path)}|${id}`;
 // Answers recorded from this page and confirmed on their spacedock (task P2.SS1.SH1.T41), by sugKey: the answer.
 // A reload that read the bearings before the answer (one already running when it was made) cannot show the
@@ -493,7 +496,9 @@ export async function ensureSuggestions(projects = G.projects) {
     for (const it of g.plan) add(itemFleet(it.p?.fleet, g), String(it.x.id), it.p?.path ?? g.path);
   }
   for (const w of want) G.sug[w.k] = { ...(G.sug[w.k] ?? { options: null, at: 0 }), pending: true };
-  const learned = await Promise.all(want.map(async (w) => {
+  // One ask at a time (task P8.SS1.SH1.T81): side by side they took both of the page's fleetctl slots for minutes.
+  const learned = [];
+  for (const w of want) learned.push(await (async () => {
     const r = await fleetctlFor(w.fleet, ["hold", "suggest", w.id, ...(w.path ? ["--root", w.path] : []), "--json"]).catch(() => null);
     let got = null;
     try { got = JSON.parse(String(r?.out ?? r?.stdout ?? "null")); } catch {}
@@ -501,7 +506,7 @@ export async function ensureSuggestions(projects = G.projects) {
     const ok = Array.isArray(options) && options.length >= 2;
     G.sug[w.k] = { options: ok ? options : null, fallback: !ok || Boolean(got?.fallback) || options.every((o) => o?.fallback), at: Date.now() };
     return true;
-  }));
+  })());
   G.sugAt = Date.now();
   return learned.length > 0;
   return learned;
@@ -538,7 +543,7 @@ export async function saveDecision(given, choice, text) {
   }
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
-  const r = await fleetctlFor(fleet, args);
+  const r = await fleetctlUrgent(fleet, args);
   return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "));
 }
 
@@ -556,15 +561,21 @@ async function lockIn(fleet, path, id, r, said) {
   let err = null;
   if (!r?.ok) err = r?.err || "Could not record the decision.";
   else {
-    const check = await fleetctlFor(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"]);
+    const check = await fleetctlUrgent(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"], { write: false });
     if (check.ok && stillOpen(check.out, id)) {
       const told = String(r.out ?? "").trim();
       err = `Not recorded: ${path || "its spacedock"} still lists ${id} as open after fleetctl answer${told ? ` (it said: ${told})` : ""}. Try Record decision again; if it stays open, answer it in a terminal: fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
-    } else G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
+    } else {
+      G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
+      publishShared(G.projects); // the badge counts it decided at once, before the reload
+    }
   }
   // Read again either way: after a failure the page must know a decision put on record half way (task P8.SS1.SH1.T70).
+  // Not waited for (task P8.SS1.SH1.T81): the reload reads every fleet and every spacedock's plan and can take
+  // minutes behind the page's other reads, and the dialog stayed on "Working…" all that time. The page shows the
+  // answer at once (G.done) and redraws when the reload ends.
   G.at = 0;
-  await loadDecisions(true).catch(() => {});
+  G.after = loadDecisions(true).catch(() => {});
   return err;
 }
 
@@ -580,23 +591,28 @@ async function savePlanDecision(d, text, picked = []) {
   // A decision on this task already on record and still open (an earlier answer that did not go through):
   // answer that one, never hold a second (task P8.SS1.SH1.T70). The chosen option goes as words, since
   // its options on record may differ from the ones this dialog showed.
-  const open = (G.raw ?? []).filter((r) => (r.fleet ?? "local") === fleet).flatMap((r) => r.items ?? [])
+  const half = (G.halfway ??= new Map()).get(`${fleet}|${d.task}`);
+  const open = (half ? { key: half.id, path: half.path } : null) ?? (G.raw ?? []).filter((r) => (r.fleet ?? "local") === fleet).flatMap((r) => r.items ?? [])
     .find((m) => !m.answer && m.links.includes(String(d.task)) && (!d.path || !m.path || normPath(m.path) === normPath(d.path)));
   if (open) {
     const said = [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". ");
-    const r = await fleetctlFor(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
-    return lockIn(fleet, open.path || d.path, open.key, r, said);
+    const r = await fleetctlUrgent(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
+    const err = await lockIn(fleet, open.path || d.path, open.key, r, said);
+    if (!err) G.halfway.delete(`${fleet}|${d.task}`);
+    return err;
   }
   // The question goes on record with its options (suggested ones, or the one placeholder), then it is answered.
-  const held = await fleetctlFor(fleet, withOptions ? planOptionHoldArgs(d, opts) : planHoldArgs(d));
+  const held = await fleetctlUrgent(fleet, withOptions ? planOptionHoldArgs(d, opts) : planHoldArgs(d));
   if (!held.ok) return held.err || "Could not put the decision on record.";
   const id = heldId(held.out ?? held.stdout);
   if (!id) return "The decision was put on record but its id could not be read; reopen Decisions and decide it there.";
   const answer = idxs.length
     ? answerArgs({ path: d.path }, { id, options: opts.map((o) => o.text) }, { mode: "option", indexes: idxs, words })
     : answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
-  const r = await fleetctlFor(fleet, answer);
-  return lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "));
+  const r = await fleetctlUrgent(fleet, answer);
+  const err = await lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "));
+  if (err) G.halfway.set(`${fleet}|${d.task}`, { id, path: d.path, at: Date.now() });
+  return err;
 }
 
 // The decision a row's Decide button opens in the dialog.
