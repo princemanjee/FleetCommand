@@ -572,7 +572,7 @@ function signs(t, G, counts, dropZone) {
   });
 }
 // When the same project exists on both machines (or lives on another machine), name the machine on the filter
-// chip so "FleetCommand · Mac" and "FleetCommand · prince" are never two identical chips.
+// chip so "FleetCommand · Mac" and "FleetCommand · PC" are never two identical chips.
 export function chipLabel(p, named = []) {
   const dup = arr(named).filter((q) => q?.name === p?.name).length > 1;
   if (!dup && p?.local !== false) return p?.name ?? "";
