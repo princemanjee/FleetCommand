@@ -277,7 +277,8 @@ describe("P8.SS1.SH1.T81: Record decision never waits behind the page's reads", 
   test("an answer to a Mac decision is sent and confirmed while both slots are taken by model asks", async () => {
     const { d } = decisionOf("macstudios-mac-studio");
     hangOn("hold suggest");
-    // Three asks: two take the slots, the third waits in the queue, as on the owner's page.
+    // Three asks: one runs, the others wait in the model lane, as on the owner's page (since task
+    // P8.SS1.SH1.T87 model asks no longer take the read slots; the answer must still not wait behind them).
     for (const id of ["P1.SS1.SH1.T1", "P1.SS1.SH1.T2", "P1.SS1.SH1.T3"])
       lib.fleetctlFor("macstudios-mac-studio", [
         "hold",
@@ -286,7 +287,7 @@ describe("P8.SS1.SH1.T81: Record decision never waits behind the page's reads", 
         "--json",
       ]);
     await new Promise((r) => setTimeout(r, 10));
-    expect(lib.fleetctlAlive().waiting).toBeGreaterThan(0);
+    expect(lib.fleetctlModelLane().waiting).toBeGreaterThan(0);
     expect(await settle(mod.saveDecision(d, "Keep both", ""))).toBeNull();
     expect(answerCalls()[0]?.slice(0, 3)).toEqual([
       "--fleet",
