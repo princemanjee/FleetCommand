@@ -31,18 +31,44 @@ export function githubSlug(url: string): string | undefined {
   return m ? `${m[1]}/${m[2]}` : undefined;
 }
 
-/** What GitHub says of `owner/repo`: gh (authenticated: sees private repositories), else the public API. */
-function askGitHub(slug: string): Visibility {
-  const gh = spawnSync("gh", ["api", `repos/${slug}`, "--jq", ".private"], {
+/**
+ * The `gh` to run: the one on PATH, else at its usual install paths. fleetctl started by the watcher or
+ * `fleetctl exec` on the Mac has no /opt/homebrew/bin on PATH (P8.SS1.SH1.T92).
+ */
+export function findGh(
+  env: Record<string, string | undefined> = process.env,
+  which: () => string | null = () =>
+    Bun.which("gh", { PATH: env.PATH ?? env.Path ?? "" }),
+  exists: (file: string) => boolean = existsSync,
+): string {
+  const usual = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"];
+  for (const p of [env.ProgramFiles, env["ProgramFiles(x86)"]])
+    if (p) usual.push(join(p, "GitHub CLI", "gh.exe"));
+  return which() ?? usual.find(exists) ?? "gh";
+}
+
+type Run = (
+  cmd: string,
+  args: string[],
+  timeout: number,
+) => { status: number | null; stdout: string | null };
+
+const runHidden: Run = (cmd, args, timeout) =>
+  spawnSync(cmd === "gh" ? findGh() : cmd, args, {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 20_000,
+    timeout,
   });
+
+/** What GitHub says of `owner/repo`: gh (authenticated: sees private repositories), else the public API. */
+export function askGitHub(slug: string, run: Run = runHidden): Visibility {
+  const gh = run("gh", ["api", `repos/${slug}`, "--jq", ".private"], 20_000);
   const said = (gh.stdout ?? "").trim();
   if (gh.status === 0 && said === "true") return "private";
   if (gh.status === 0 && said === "false") return "public";
-  // No gh, or not logged in: the public API answers for a public repository only (a private one is a 404).
-  const curl = spawnSync(
+  // No gh, or not logged in: the public API answers for a public repository only. Its 404 therefore means the
+  // repository is not public, so a push to it shows nobody anything (P8.SS1.SH1.T92).
+  const curl = run(
     "curl",
     [
       "-s",
@@ -56,10 +82,11 @@ function askGitHub(slug: string): Visibility {
       "Accept: application/vnd.github+json",
       `https://api.github.com/repos/${slug}`,
     ],
-    { encoding: "utf8", windowsHide: true, timeout: 25_000 },
+    25_000,
   );
   const lines = (curl.stdout ?? "").trimEnd().split("\n");
   const code = lines.pop();
+  if (curl.status === 0 && code === "404") return "private";
   if (curl.status === 0 && code === "200") {
     try {
       const v = JSON.parse(lines.join("\n")) as { private?: boolean };
@@ -70,6 +97,12 @@ function askGitHub(slug: string): Visibility {
     }
   }
   return "unknown";
+}
+
+/** Whether `origin` is a GitHub repository: then "unknown" only means GitHub did not answer. */
+export function hasGitHubOrigin(root: string): boolean {
+  const url = runGitHidden(root, ["remote", "get-url", "origin"]);
+  return url.code === 0 && githubSlug(url.out) !== undefined;
 }
 
 /** The git dir shared by every checkout of the repository (worktrees included). */
@@ -128,12 +161,41 @@ export function repoVisibility(
   return said;
 }
 
+const EXCLUDE_NOTE =
+  "# The owner's plan and decisions never go to a public repository (fleetctl, P8.SS1.SH1.T91)";
+
+/**
+ * Undo fleetctl's own ignore lines, for a repository that is private after all (one hit by the T92 defect, or one
+ * made private): without this git refuses to add the plan and decisions again. Lines it did not write stay.
+ */
+export function letIntoGit(root: string): void {
+  const dir = commonDir(root);
+  if (dir === undefined) return;
+  const exclude = join(dir, "info", "exclude");
+  try {
+    const lines = readFileSync(exclude, "utf8").split("\n");
+    const at = lines.findIndex((l) => l.trim() === EXCLUDE_NOTE);
+    if (at < 0) return;
+    const ours = new Set<string>(PRIVATE_DIRS.map((d) => `/${d}/`));
+    let end = at + 1;
+    while (ours.has((lines[end] ?? "").trim())) end++;
+    lines.splice(at, end - at);
+    writeFileSync(exclude, lines.join("\n"));
+  } catch {
+    // no ignore list
+  }
+}
+
 /**
  * Keep the plan and decisions out of git in a repository that is not private: list both folders in
  * `.git/info/exclude` and take any tracked file under them out of the index (the files stay on disk).
+ * With `untrack: false` (visibility not known) tracked files are left tracked.
  * Returns what it changed, for the caller's line.
  */
-export function keepOutOfGit(root: string): string[] {
+export function keepOutOfGit(
+  root: string,
+  o: { untrack?: boolean } = {},
+): string[] {
   const done: string[] = [];
   const dir = commonDir(root);
   if (dir !== undefined) {
@@ -151,7 +213,7 @@ export function keepOutOfGit(root: string): string[] {
         mkdirSync(dirname(exclude), { recursive: true });
         writeFileSync(
           exclude,
-          `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}# The owner's plan and decisions never go to a public repository (fleetctl, P8.SS1.SH1.T91)\n${add.join("\n")}\n`,
+          `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${EXCLUDE_NOTE}\n${add.join("\n")}\n`,
         );
         done.push(`ignored ${add.join(" ")}`);
       } catch {
@@ -159,6 +221,7 @@ export function keepOutOfGit(root: string): string[] {
       }
     }
   }
+  if (o.untrack === false) return done;
   const tracked = runGitHidden(root, ["ls-files", "--", ...PRIVATE_DIRS]);
   if (tracked.code === 0 && tracked.out !== "") {
     const rm = runGitHidden(root, [
