@@ -481,6 +481,50 @@ export function carryValueFile(
 }
 
 /**
+ * Git Bash's own install folders, as it writes them when it rewrites a POSIX path (`/Users/<you>` becomes
+ * `C:/Program Files/Git/Users/<you>`): from EXEPATH (`C:\Program Files\Git\bin`) and from PATH entries in
+ * the install (`...\Git\usr\bin`, `...\Git\mingw64\bin`). Empty outside Git Bash (no MSYSTEM).
+ */
+export function msysRoots(env: Record<string, string | undefined>): string[] {
+  if (!env.MSYSTEM) return [];
+  const roots = new Set<string>();
+  const add = (dir: string, tail: RegExp) => {
+    const d = dir.replace(/\\/g, "/").replace(/\/+$/, "");
+    if (tail.test(d)) roots.add(d.replace(tail, ""));
+  };
+  if (env.EXEPATH) add(env.EXEPATH, /\/(usr\/)?bin$/i);
+  for (const dir of String(env.PATH ?? env.Path ?? "").split(";"))
+    add(dir, /\/(usr\/bin|mingw64\/bin|mingw32\/bin|cmd)$/i);
+  return [...roots].filter((r) => /^[A-Za-z]:\//.test(r));
+}
+
+/**
+ * Task P8.SS1.SH1.T81: from Git Bash, `fleetctl --fleet <mac> answer <id> --root /Users/<you>/...` reached the
+ * Mac as `--root C:/Program Files/Git/Users/<you>/...` (Git Bash rewrites a word that looks like a POSIX path
+ * before the program starts) and the Mac said "not a folder"; only MSYS_NO_PATHCONV=1 got it through. A word
+ * for another machine that starts with Git Bash's install folder is put back as the POSIX path it was typed as
+ * (also after `--name=`). Nothing else changes, and nothing changes outside Git Bash.
+ */
+export function undoMsysPaths(
+  args: string[],
+  env: Record<string, string | undefined>,
+): string[] {
+  const roots = msysRoots(env);
+  if (roots.length === 0) return args;
+  const back = (w: string): string => {
+    const f = w.replace(/\\/g, "/");
+    for (const r of roots)
+      if (f.toLowerCase().startsWith(`${r.toLowerCase()}/`))
+        return f.slice(r.length);
+    return w;
+  };
+  return args.map((a) => {
+    const eq = /^(--[A-Za-z0-9-]+=)(.*)$/.exec(a);
+    return eq ? `${eq[1]}${back(eq[2] as string)}` : back(a);
+  });
+}
+
+/**
  * Run a fleetctl command in another fleet: that Sector's own fleetctl runs it
  * through herdr-core, its output and exit code come back unchanged. Refuses a
  * fleet that does not answer or whose version differs from this one.
@@ -494,7 +538,7 @@ export async function runInFleet(
     o.err(FLEET_FLAG_USAGE);
     return 1;
   }
-  const carried = carryValueFile(args);
+  const carried = carryValueFile(undoMsysPaths(args, o.env ?? process.env));
   if ("error" in carried) {
     o.err(`fleetctl secret set: ${carried.error}`);
     return 1;
