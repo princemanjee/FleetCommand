@@ -19,6 +19,9 @@ export function runGitHidden(
     cwd,
     encoding: "utf8",
     windowsHide: true,
+    // A shared plan read back from git (`git show :2:.fleet-plan/plan.json`) is over 1 MB, spawnSync's default
+    // limit, for FleetCommand (task P8.SS1.SH1.T90).
+    maxBuffer: 256 * 1024 * 1024,
     ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
   });
   // A time limit (B42) ends git with ETIMEDOUT: say so rather than report a plain failure.
