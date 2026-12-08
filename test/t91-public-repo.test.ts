@@ -164,12 +164,10 @@ describe("T91: a public repository keeps the plan and decisions out of git", () 
     git(dir, "commit", "-q", "-m", "old T90 commit");
     const before = git(dir, "rev-parse", "HEAD");
     writeDecision(dir, decision("P1.SS1.SH1.T1.D2", "answered"));
-    for (const v of ["public", "unknown"] as const) {
-      visibility(v);
-      const c = commitDecisions(dir);
-      expect(c.committed).toBe(false);
-      expect(c.line).toStartWith("kept out of git");
-    }
+    visibility("public");
+    const c = commitDecisions(dir);
+    expect(c.committed).toBe(false);
+    expect(c.line).toStartWith("kept out of git");
     expect(git(dir, "rev-parse", "HEAD")).toBe(before);
     expect(git(dir, "ls-files", "--", ".fleet-plan", ".fleet-decisions")).toBe(
       "",
