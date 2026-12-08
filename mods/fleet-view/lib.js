@@ -142,7 +142,10 @@ export function execFleetctl(args, options) {
       countStart(args);
       go(execFleetctlNow(args, options).finally(() => { SLOTS.held.delete(tok); pump(); }));
     };
-    if (SLOTS.held.size < MAX_ALIVE) start(); else SLOTS.queue.push(start);
+    // An owner's action (`urgent`: Record decision) starts at once, beside whatever runs: it never waits behind
+    // the screens' background reads (task P8.SS1.SH1.T81: Decide stayed on "Working…" while two `hold suggest`
+    // model calls held both slots and a dozen more waited ahead of it).
+    if (options?.urgent || SLOTS.held.size < MAX_ALIVE) start(); else SLOTS.queue.push(start);
   });
   if (key) {
     SLOTS.same.set(key, { p, until: Date.now() + 2 * limit });
@@ -709,13 +712,13 @@ async function runFleetctl(positional, options, timeout, input) {
   }
   return p;
 }
-async function runFleetctlNow(positional, options, timeout, input) {
+async function runFleetctlNow(positional, options, timeout, input, urgent = false) {
   const missing = engineMissing(positional);
   if (missing) return missing;
   const args = buildEngineArgs(positional, options);
   RC.started++;
   try {
-    const r = await execFleetctl(args, input === undefined ? { timeout } : { timeout, stdin: String(input) });
+    const r = await execFleetctl(args, { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
     return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
   } catch (e) {
     const msg = String(e?.message ?? e);
@@ -742,6 +745,23 @@ export async function readSecretValue(name, fleet) {
   return { ok: false, missing: false, err };
 }
 export const isLocalFleet = (fleet) => !fleet || fleet === "local";
+// Task P8.SS1.SH1.T81: one fleetctl call the owner is waiting on (Record decision): it starts at once, never queued
+// behind the screens' reads, is never cached or merged, and has its own time limit, after which the call fails
+// with a sentence instead of leaving the dialog on "Working…". `write`: it changes something, so the screens'
+// kept answers are dropped as for any other change.
+export const URGENT_TIMEOUT = 45000;
+export async function fleetctlUrgent(fleet, positional, { timeout = URGENT_TIMEOUT, write = true } = {}) {
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  const all = [...prefix, ...(positional ?? []).map(String)];
+  if (write) { forgetReads(); RC.changed++; storeChanged(); }
+  const r = await runFleetctlNow(all, {}, timeout, undefined, true);
+  if (write) { forgetReads(); storeChanged(); }
+  if (!r.ok && isTimeoutError(r.err)) {
+    const where = isLocalFleet(fleet) ? "this computer" : String(fleet);
+    return { ...r, err: `fleetctl ${(positional ?? []).slice(0, 2).join(" ")} on ${where} did not answer within ${Math.round(timeout / 1000)} s (${r.err}).` };
+  }
+  return r;
+}
 export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, input = undefined) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   return fleetctl([...prefix, ...(positional ?? [])], options, timeout, input);
