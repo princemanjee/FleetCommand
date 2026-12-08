@@ -402,6 +402,21 @@ describe("one plan on every machine", () => {
     expect(commitDecisions(pc).line).toContain(`Plan: ${T2}`);
   });
 
+  test("a shared plan over 1 MB is read back from git whole (FleetCommand's is)", async () => {
+    const many = Array.from({ length: 400 }, (_, i) =>
+      task(`P1.SS1.SH1.T${i + 1}`, `Task ${i + 1}`, { desc: "x".repeat(3000) }),
+    );
+    const { pc } = fleet(planOf([...ship(), ...many]), undefined);
+    await syncPlan(pc);
+    expect(readFileSync(sharedPlanPath(pc), "utf8").length).toBeGreaterThan(
+      1024 * 1024,
+    );
+    expect(commitDecisions(pc).committed).toBe(true);
+    await setItem(pc, "P1.SS1.SH1.T7", { title: "Changed" });
+    // The subject names the one item changed: HEAD's copy was read whole.
+    expect(commitDecisions(pc).line).toContain("Plan: P1.SS1.SH1.T7");
+  });
+
   test("a machine with no plan of its own reads the shared one after a pull", async () => {
     const { pc, mac } = fleet(startPlan(), undefined);
     await syncPlan(pc);
