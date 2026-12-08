@@ -42,7 +42,9 @@ import {
 } from "./decision-options.ts";
 import { runGitHidden } from "./git-run.ts";
 import {
+  hasGitHubOrigin,
   keepOutOfGit,
+  letIntoGit,
   publicPushProblem,
   repoVisibility,
 } from "./repo-visibility.ts";
@@ -506,8 +508,15 @@ export function commitDecisions(root: string): CommitResult {
     return { committed: false, line: "no decisions or plan to commit" };
   // Never in a repository that is not private (task P8.SS1.SH1.T91): kept out of git, shared over ssh instead.
   const visibility = repoVisibility(root);
-  if (visibility !== "private") {
-    const did = keepOutOfGit(root);
+  // No answer from a GitHub origin (no network): it may well be private, so nothing is changed (T92).
+  if (visibility === "unknown" && hasGitHubOrigin(root))
+    return {
+      committed: false,
+      line: "skipped: GitHub did not say whether this repository is private; nothing was committed or untracked (tried again at the next change)",
+    };
+  if (visibility === "private") letIntoGit(root);
+  else {
+    const did = keepOutOfGit(root, { untrack: visibility === "public" });
     return {
       committed: false,
       line: `kept out of git: this repository is ${visibility === "public" ? "public" : "not known to be private"}, so the plan and decisions are never committed here (fleetctl sync shares them over ssh)${did.length ? `; ${did.join("; ")}` : ""}`,
