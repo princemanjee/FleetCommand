@@ -199,6 +199,54 @@ describe("a decision is a file in the repository", () => {
 });
 
 describe("one list on every machine, through commit, push and merge", () => {
+  test("hold commit pushes when only decisions wait to go, and never pushes other work", async () => {
+    const { pc } = fleet();
+    await hold(pc, T1);
+    const r = await run("hold", "commit", "--root", pc);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`committed on main: Decisions: ${T1}.D1`);
+    expect(r.out).toContain("pushed to origin/main");
+    expect(git(pc, "rev-parse", "HEAD")).toBe(
+      git(pc, "rev-parse", "origin/main"),
+    );
+    // The owner's own unpushed commit is not pushed by a decision.
+    writeFileSync(join(pc, "work.txt"), "mine\n");
+    git(pc, "add", "work.txt");
+    git(pc, "commit", "-q", "-m", "my work");
+    await hold(pc, T2, PC, { prompt: "Second question" });
+    const r2 = await run("hold", "commit", "--root", pc);
+    expect(r2.out).toContain("not pushed: main has other unpushed work");
+    expect(git(pc, "rev-list", "--count", "origin/main..HEAD")).toBe("2");
+  });
+
+  test("a hold from before decisions had files gets one only when it is next answered", async () => {
+    const { pc } = fleet();
+    const p = plan();
+    p.items.push({
+      id: `${T1}.D1`,
+      level: "task",
+      parent: "P1.SS1.SH1",
+      title: "Decision: old",
+      status: "blocked",
+      desc: "r",
+      ref: 3,
+      after: [],
+      priority: "high",
+      hold: {
+        origin: T1,
+        prompt: "Old question",
+        options: ["Yes", "No"],
+        reasons: "r",
+        state: "open",
+      },
+    });
+    writeFileSync(planPath(pc), `${JSON.stringify(p, null, 1)}\n`);
+    expect((await syncDecisions(pc, PC)).written).toEqual([]);
+    expect(readDecisionFiles(pc).size).toBe(0);
+    await answerHold(pc, { id: `${T1}.D1`, option: "1", words: "Yes" }, PC);
+    expect(readDecisionFiles(pc).get(`${T1}.D1`)?.state).toBe("answered");
+  });
+
   test("held on the Mac, answered on the PC, released on the Mac", async () => {
     const { pc, mac } = fleet();
     const h = await hold(mac, T1, MAC);
