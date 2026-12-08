@@ -88,16 +88,33 @@ export const realRegistry = join(realHome, "spacedocks.json");
 
 /**
  * Top-level files the running fleet (FleetView, the watcher) rewrites on its own while a test run
- * is under way; a change to one of them is not the run's doing.
+ * is under way; a change to one of them (or an atomic temp sibling like `usage-cache.json.<pid>.tmp`
+ * written while replacing it) is not the run's doing.
  */
 export const LIVE_FILES: readonly string[] = [
   "usage-cache.json",
+  "spend-history.json",
   "strays.json",
   "daily-report.json",
   "route-watch.json",
+  "decision-suggestions.json",
+  "fleet-members.json",
 ];
 
-/** Every top-level file of `folder` (not the live ones) with its contents; empty when it is absent. */
+/**
+ * Whether `name` is one of the live files (`LIVE_FILES`) or an atomic temp sibling written beside
+ * one while replacing it (e.g. `usage-cache.json.5416.tmp`, `fleet-members.json.1234.1700000.tmp`).
+ */
+export function isLiveFile(name: string): boolean {
+  return LIVE_FILES.some(
+    (live) =>
+      name === live ||
+      (name.startsWith(`${live}.`) && name.endsWith(".tmp")) ||
+      name.startsWith(`${live}.tmp-`),
+  );
+}
+
+/** Every top-level file of `folder` (not the live ones or their temp siblings) with its contents; empty when it is absent. */
 export function snapshotFiles(folder: string): Map<string, string> {
   const files = new Map<string, string>();
   let names: string[];
@@ -107,7 +124,7 @@ export function snapshotFiles(folder: string): Map<string, string> {
     return files;
   }
   for (const name of names) {
-    if (LIVE_FILES.includes(name)) continue;
+    if (isLiveFile(name)) continue;
     const path = join(folder, name);
     try {
       if (!statSync(path).isFile()) continue;
