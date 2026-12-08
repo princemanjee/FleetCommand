@@ -71,6 +71,7 @@ Confirm `fleetctl` resolves to FleetCommand and that no unrelated `fleetctl` pre
 
 `fleetctl doctor` prints the machine's essentials first, from any folder: herdr-core (and, on Linux, whether it outlives the login that started it), herdr-app, the installed `fleetctl` and its version, git, each Ship Class program on `PATH`, the watcher and where secret values are kept. Inside a Spacedock it then checks the repository. Its exit code is 1 only when FleetCommand cannot run: a missing herdr-core or herdr-app, a git too old to use, or no Ship Class program at all. A missing optional Ship Class program is reported as information and does not fail the run.
 
+- It reports a Herdr window that is not on a FleetCommand layout, and one line per fleet member: same build, different build (`fleetctl` commit, or FleetView files other than the type files Herdr rewrites), or not checked and why. Containers on this machine and members reached only through another machine are left out. These lines never change the exit code.
 - `fleetctl doctor --rea` adds the REA (Reverse Engineer Anything) lines. They also appear by themselves when the plan holds an Assimilation, and `--json` always includes them. REA never changes the exit code.
 - On a Linux machine where herdr-core does not outlive the login, doctor names `loginctl enable-linger` as the fix.
 - On a release install, doctor tells you to run the download script to upgrade, not `bun run upgrade`, which needs a source checkout.
@@ -114,7 +115,7 @@ fleetctl install ui
 - Running it again upgrades FleetCommand's own copies: the `fleet-view` mod, and every layout and theme still as an earlier `fleetctl install ui` left it (recorded in `fleetcommand-ui.json` in the Herdr home). Only files whose content changed are written. Anything else under a name the package also uses (for example HyperView's `hyper-view-dark` and `hyper-view-light` themes, or a layout you edited) is kept untouched unless you pass `--force`, which replaces all of them.
 - Missing keybindings are added to `keys.json`; conflicting bindings prompt before replacing (or replace automatically with `--force`).
 - `fleetctl install ui` automatically runs `herdr-app check` on the installed mod and exits non-zero if `herdr-app` is missing or the check fails. (Set `HERDR_APP_PATH` if `herdr-app` is installed in a non-standard path.)
-- Switch the open Herdr window to FleetView with `Ctrl+Shift+L` → `fleet-view`, or from the command line:
+- `fleetctl install ui` (and `fleetctl upgrade`) switches an open Herdr window to `fleet-view` when it shows a layout that is not FleetCommand's. With Herdr closed it says so; open Herdr and switch with `Ctrl+Shift+L` → `fleet-view`, or from the command line:
 
 ```sh
 herdr-app do layout.switch --name fleet-view
