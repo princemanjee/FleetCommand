@@ -240,6 +240,7 @@ export function setExecHandler(
       same?: Map<string, unknown>;
       held?: Map<unknown, number>;
       queue?: unknown[];
+      model?: { held: Map<unknown, number>; queue: unknown[] };
     };
   };
   g.__fvReads?.cache.clear();
@@ -248,6 +249,8 @@ export function setExecHandler(
   // them until 2031) and every later call would wait for ever (B25 round: fleet-view-t159 on the PC).
   g.__fvSlots2?.held?.clear();
   if (g.__fvSlots2?.queue) g.__fvSlots2.queue.length = 0;
+  g.__fvSlots2?.model?.held.clear();
+  if (g.__fvSlots2?.model) g.__fvSlots2.model.queue.length = 0;
   g.__fvStoreReset?.();
 }
 
