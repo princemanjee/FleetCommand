@@ -1,0 +1,246 @@
+// Task P8.SS1.SH1.T81: the watcher runs on every machine. On 7 Dec no machine ran `fleetctl watch` (only
+// `fleetctl hq` started it, nothing after a reboot), so the owner's recommended "Unblock it" decisions were
+// never auto-approved. install and upgrade now add a per-user login item that runs `fleetctl watch --ensure`,
+// and `--ensure` waits for herdr-core and starts the watcher in its kept terminal.
+// Pure: a stand-in runner and file store; no login item, registry value or launchd job is ever touched.
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type AutostartDeps,
+  autostartStatus,
+  disableAutostart,
+  enableAutostart,
+  launchAgentPlist,
+  type Platform,
+  plistPath,
+  RUN_KEY,
+  RUN_VALUE,
+  runValue,
+} from "../src/watch-autostart.ts";
+import { ensureWatcher, runWatchCommand } from "../src/watch-cli.ts";
+import { watcherPaths } from "../src/watcher.ts";
+
+const HOME = join(tmpdir(), "t81-home");
+function fake(platform: Platform, program = "/opt/fleet/bin/fleetctl") {
+  const files = new Map<string, string>();
+  const ran: string[][] = [];
+  let reg: string | undefined;
+  const d: AutostartDeps = {
+    platform,
+    home: HOME,
+    program,
+    uid: 501,
+    run: async (argv) => {
+      ran.push(argv);
+      if (argv[0] === "reg" && argv[1] === "add") {
+        reg = argv[argv.indexOf("/d") + 1];
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (argv[0] === "reg" && argv[1] === "query")
+        return reg === undefined
+          ? { code: 1, stdout: "", stderr: "not found" }
+          : {
+              code: 0,
+              stdout: `\r\n${RUN_KEY}\r\n    ${RUN_VALUE}    REG_SZ    ${reg}\r\n`,
+              stderr: "",
+            };
+      if (argv[0] === "reg" && argv[1] === "delete") {
+        reg = undefined;
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    files: {
+      read: (p) => files.get(p),
+      write: (p, t) => {
+        files.set(p, t);
+      },
+      remove: (p) => {
+        files.delete(p);
+      },
+    },
+  };
+  return { d, files, ran };
+}
+
+describe("P8.SS1.SH1.T81: a login item keeps the watcher running on every machine", () => {
+  test("macOS: a LaunchAgent that runs `watch --ensure` at login and every 5 minutes, loaded with launchctl", async () => {
+    const { d, files, ran } = fake("darwin");
+    expect((await autostartStatus(d)).on).toBe(false);
+    const r = await enableAutostart(d);
+    expect(r.ok).toBe(true);
+    const plist = files.get(plistPath(HOME)) ?? "";
+    expect(plist).toContain("<string>/opt/fleet/bin/fleetctl</string>");
+    expect(plist).toContain("<string>--ensure</string>");
+    expect(plist).toContain("<key>RunAtLoad</key>");
+    expect(plist).toContain("<integer>300</integer>");
+    expect(ran).toContainEqual([
+      "launchctl",
+      "bootstrap",
+      "gui/501",
+      plistPath(HOME),
+    ]);
+    expect(await autostartStatus(d)).toMatchObject({ on: true, stale: false });
+    // A second install changes nothing.
+    ran.length = 0;
+    expect((await enableAutostart(d)).line).toContain("already on");
+    expect(ran).toEqual([]);
+  });
+
+  test("macOS: an item left by another fleetctl is brought up to date", async () => {
+    const { d, files } = fake("darwin");
+    files.set(plistPath(HOME), launchAgentPlist("/old/fleetctl", HOME));
+    expect(await autostartStatus(d)).toMatchObject({ on: true, stale: true });
+    await enableAutostart(d);
+    expect(await autostartStatus(d)).toMatchObject({ on: true, stale: false });
+  });
+
+  test("Windows: a Run value (no administrator) through a headless console, so no window opens", async () => {
+    const { d } = fake("win32", "D:/Fleet/bin/fleetctl.exe");
+    expect((await enableAutostart(d)).ok).toBe(true);
+    const st = await autostartStatus(d);
+    expect(st.on).toBe(true);
+    expect(st.command).toBe(runValue(d.program));
+    expect(st.command).toStartWith("conhost.exe --headless ");
+    expect(st.command).toEndWith(" watch --ensure");
+    expect((await disableAutostart(d)).ok).toBe(true);
+    expect((await autostartStatus(d)).on).toBe(false);
+  });
+
+  test("Linux: a systemd user timer; a machine with no user session says so and adds nothing", async () => {
+    const { d, files, ran } = fake("linux");
+    expect((await enableAutostart(d)).ok).toBe(true);
+    expect(
+      [...files.keys()].some((k) => k.endsWith("fleet-watcher.timer")),
+    ).toBe(true);
+    expect(ran).toContainEqual([
+      "systemctl",
+      "--user",
+      "enable",
+      "--now",
+      "fleet-watcher.timer",
+    ]);
+    const none = fake("linux");
+    none.d.run = async () => ({ code: 1, stdout: "", stderr: "no bus" });
+    const r = await enableAutostart(none.d);
+    expect(r.ok).toBe(false);
+    expect(r.line).toContain("no systemd user session");
+    expect(none.files.size).toBe(0);
+  });
+
+  test("`fleetctl watch autostart on|status` goes through the same steps", async () => {
+    const { d } = fake("darwin");
+    const out: string[] = [];
+    const o = {
+      out: (l: string) => out.push(l),
+      err: (l: string) => out.push(l),
+      autostart: d,
+    };
+    expect(await runWatchCommand(["autostart", "status"], o)).toBe(1);
+    expect(await runWatchCommand(["autostart", "on"], o)).toBe(0);
+    expect(await runWatchCommand(["autostart"], o)).toBe(0);
+    expect(out.at(-1)).toContain("--ensure");
+    expect(await runWatchCommand(["autostart", "sideways"], o)).toBe(2);
+  });
+});
+
+describe("P8.SS1.SH1.T81: watch --ensure", () => {
+  test("a watcher holding the lock is enough: herdr-core is not asked", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t81-ensure-"));
+    try {
+      const paths = watcherPaths(home);
+      mkdirSync(paths.dir, { recursive: true });
+      writeFileSync(
+        paths.pid,
+        JSON.stringify({
+          pid: process.pid,
+          token: "t81",
+          started: new Date().toISOString(),
+        }),
+      );
+      let asked = 0;
+      const r = await ensureWatcher(home, {
+        connect: async () => {
+          asked++;
+          throw new Error("no core");
+        },
+      });
+      expect(r).toMatchObject({ ok: true, pid: process.pid, started: false });
+      expect(asked).toBe(0);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("waits for herdr-core after a login, then gives up with the reason", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t81-ensure-"));
+    try {
+      let asked = 0;
+      const r = await ensureWatcher(home, {
+        waitMs: 60,
+        everyMs: 10,
+        connect: async () => {
+          asked++;
+          throw new Error("connect ENOENT");
+        },
+      });
+      expect(r.ok).toBe(false);
+      expect(asked).toBeGreaterThan(1);
+      if (!r.ok) expect(r.problem).toContain("connect ENOENT");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("a kept fleet-watcher terminal holding only a shell gets the start line typed into it", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t81-ensure-"));
+    try {
+      const paths = watcherPaths(home);
+      const sent: unknown[] = [];
+      const started: unknown[] = [];
+      const client = {
+        call: (async (method: string, params: Record<string, unknown>) => {
+          if (method === "terminal.list")
+            return {
+              terminals: [
+                {
+                  address: "t6s",
+                  state: "live",
+                  foreground: { argv: ["pwsh"] },
+                },
+              ],
+            };
+          if (method === "terminal.send") {
+            sent.push(params);
+            // The watcher the line starts takes the lock.
+            mkdirSync(paths.dir, { recursive: true });
+            writeFileSync(
+              paths.pid,
+              JSON.stringify({
+                pid: process.pid,
+                token: "t81",
+                started: "now",
+              }),
+            );
+            return {};
+          }
+          if (method === "terminal.run") started.push(params);
+          return {};
+        }) as never,
+      };
+      const r = await ensureWatcher(home, {
+        client,
+        waitMs: 0,
+        startWaitMs: 50,
+        argv: ["fleetctl", "watch"],
+      });
+      expect(r).toMatchObject({ ok: true, pid: process.pid, started: true });
+      expect(sent).toHaveLength(1);
+      expect(started).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
