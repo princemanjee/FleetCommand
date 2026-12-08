@@ -54,6 +54,10 @@ import { stripBom } from "./paths.ts";
 
 /** The folder of decision files at a repository's root; tracked by git, unlike `.fleet/`. */
 export const DECISIONS_DIR = ".fleet-decisions";
+/** The shared plan's folder (task P8.SS1.SH1.T90, src/plan-share.ts): committed and pushed with the decisions. */
+export const SHARED_PLAN_DIR = ".fleet-plan";
+/** Every folder the background commit carries. */
+export const SHARED_DIRS = [DECISIONS_DIR, SHARED_PLAN_DIR] as const;
 /** The one option that is approved automatically when it is the recommended one. */
 export const UNBLOCK_TEXT =
   "Unblock it: carry on with the recommended next step";
@@ -408,7 +412,8 @@ const RETRY_MS = 10 * 60_000;
 /** Decision files git has not committed, when the last try was long enough ago; the try is noted. */
 function pendingCommit(root: string): boolean {
   if (process.env.FLEETCTL_NO_DECISION_COMMIT) return false;
-  if (!existsSync(decisionsDir(root))) return false;
+  const dirs = sharedDirsIn(root);
+  if (dirs.length === 0) return false;
   const mark = join(root, ".fleet", "decisions-commit-tried");
   try {
     const at = Number(readFileSync(mark, "utf8"));
@@ -416,7 +421,7 @@ function pendingCommit(root: string): boolean {
   } catch {
     // never tried
   }
-  const st = runGitHidden(root, ["status", "--porcelain", "--", DECISIONS_DIR]);
+  const st = runGitHidden(root, ["status", "--porcelain", "--", ...dirs]);
   if (st.code !== 0 || st.out === "") return false;
   try {
     writeFileSync(mark, String(Date.now()));
@@ -452,17 +457,52 @@ export interface CommitResult {
   line: string;
 }
 
-/** Commit every change under `.fleet-decisions/` and nothing else. Never on a detached HEAD or mid-merge. */
+/** The shared folders that exist in a checkout. */
+function sharedDirsIn(root: string): string[] {
+  return SHARED_DIRS.filter((d) => existsSync(join(root, d)));
+}
+
+/** The ids of the plan items a commit of `.fleet-plan/plan.json` changes, against the last commit. */
+function planChanges(root: string): string[] {
+  const file = `${SHARED_PLAN_DIR}/plan.json`;
+  const ids = (text: string | undefined): Map<string, string> => {
+    const out = new Map<string, string>();
+    try {
+      const v = JSON.parse(stripBom(text ?? "")) as { items?: PlanItem[] };
+      for (const i of v.items ?? []) out.set(i.id, JSON.stringify(i));
+    } catch {
+      // no plan there
+    }
+    return out;
+  };
+  const head = runGitHidden(root, ["show", `HEAD:${file}`]);
+  let now: string | undefined;
+  try {
+    now = readFileSync(join(root, file), "utf8");
+  } catch {
+    now = undefined;
+  }
+  const a = ids(head.code === 0 ? head.out : undefined);
+  const b = ids(now);
+  const changed: string[] = [];
+  for (const [id, v] of b) if (a.get(id) !== v) changed.push(id);
+  for (const id of a.keys()) if (!b.has(id)) changed.push(id);
+  return changed;
+}
+
+/** Commit every change under `.fleet-decisions/` and `.fleet-plan/` and nothing else. Never on a detached HEAD or mid-merge. */
 export function commitDecisions(root: string): CommitResult {
-  if (!existsSync(decisionsDir(root)))
-    return { committed: false, line: "no decisions to commit" };
+  const dirs = sharedDirsIn(root);
+  if (dirs.length === 0)
+    return { committed: false, line: "no decisions or plan to commit" };
   const branch = runGitHidden(root, ["symbolic-ref", "-q", "--short", "HEAD"]);
   if (branch.code !== 0)
     return {
       committed: false,
       line: "not committed: the checkout is on no branch (detached HEAD)",
     };
-  const add = runGitHidden(root, ["add", "-A", "--", DECISIONS_DIR]);
+  const plan = dirs.includes(SHARED_PLAN_DIR) ? planChanges(root) : [];
+  const add = runGitHidden(root, ["add", "-A", "--", ...dirs]);
   if (add.code !== 0)
     return { committed: false, line: `not committed: git add: ${add.err}` };
   const staged = runGitHidden(root, [
@@ -470,12 +510,13 @@ export function commitDecisions(root: string): CommitResult {
     "--cached",
     "--name-only",
     "--",
-    DECISIONS_DIR,
+    ...dirs,
   ]);
   const names = staged.out.split(/\r?\n/).filter(Boolean);
   if (names.length === 0)
     return { committed: false, line: "nothing to commit" };
   const ids = names
+    .filter((n) => n.startsWith(`${DECISIONS_DIR}/`))
     .map(
       (n) =>
         n
@@ -484,30 +525,29 @@ export function commitDecisions(root: string): CommitResult {
           ?.replace(/\.json$/, "") ?? "",
     )
     .filter((n) => n !== "");
-  const subject =
-    ids.length <= 3
-      ? `Decisions: ${ids.join(", ")}`
-      : `Decisions: ${ids.length} recorded`;
+  const parts: string[] = [];
+  if (names.some((n) => n.startsWith(`${SHARED_PLAN_DIR}/`)))
+    parts.push(
+      plan.length === 0
+        ? "Plan: shared"
+        : plan.length <= 3
+          ? `Plan: ${plan.join(", ")}`
+          : `Plan: ${plan.length} items changed`,
+    );
+  if (ids.length > 0)
+    parts.push(
+      ids.length <= 3
+        ? `Decisions: ${ids.join(", ")}`
+        : `Decisions: ${ids.length} recorded`,
+    );
+  const subject = parts.join("; ");
   // `--only` commits these paths alone, whatever else is staged; git refuses it during a merge. Another git
   // command holding the index (a second fleetctl committing at the same moment) is waited for, a few times.
-  let c = runGitHidden(root, [
-    "commit",
-    "--only",
-    "-m",
-    subject,
-    "--",
-    DECISIONS_DIR,
-  ]);
+  const args = ["commit", "--only", "-m", subject, "--", ...dirs];
+  let c = runGitHidden(root, args);
   for (let i = 0; i < 5 && c.code !== 0 && /index\.lock/.test(c.err); i++) {
     Bun.sleepSync(1000);
-    c = runGitHidden(root, [
-      "commit",
-      "--only",
-      "-m",
-      subject,
-      "--",
-      DECISIONS_DIR,
-    ]);
+    c = runGitHidden(root, args);
   }
   if (c.code !== 0)
     return {
@@ -554,11 +594,13 @@ export function pushDecisions(root: string): CommitResult {
     ]).out.split(/\r?\n/);
     if (
       parents.length !== 2 ||
-      files.some((f) => f !== "" && !f.startsWith(`${DECISIONS_DIR}/`))
+      files.some(
+        (f) => f !== "" && !SHARED_DIRS.some((d) => f.startsWith(`${d}/`)),
+      )
     )
       return {
         committed: false,
-        line: `not pushed: ${branch.out} has other unpushed work; the normal push carries the decisions`,
+        line: `not pushed: ${branch.out} has other unpushed work; the normal push carries the decisions and the plan`,
       };
   }
   const p = runGitHidden(
@@ -578,7 +620,7 @@ export function pushDecisions(root: string): CommitResult {
  * Commit in a detached `fleetctl hold commit`, so a hold or an answer never waits on the repository's hooks.
  * Off when FLEETCTL_NO_DECISION_COMMIT is set (the test preload sets it).
  */
-export function commitInBackground(root: string): boolean {
+export function commitInBackground(root: string, delayS = 0): boolean {
   if (process.env.FLEETCTL_NO_DECISION_COMMIT) return false;
   try {
     const entry = join(import.meta.dir, "cli.ts");
@@ -587,7 +629,14 @@ export function commitInBackground(root: string): boolean {
       : [process.execPath];
     const kid = spawn(
       program as string,
-      [...lead, "hold", "commit", "--root", root],
+      [
+        ...lead,
+        "hold",
+        "commit",
+        "--root",
+        root,
+        ...(delayS > 0 ? ["--delay", String(delayS)] : []),
+      ],
       { detached: true, stdio: "ignore", windowsHide: true },
     );
     kid.on("error", () => {});
@@ -595,6 +644,43 @@ export function commitInBackground(root: string): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+/** How long a plan change waits before its commit, so a burst of plan writes makes one commit. */
+export const PLAN_COMMIT_DELAY_S = 10;
+
+function pendingMark(root: string): string {
+  return join(root, ".fleet", "shared-commit-pending");
+}
+
+/**
+ * Commit the shared plan (and decisions) soon: one detached `fleetctl hold commit --delay` for a burst of plan
+ * writes; another is started only when none is waiting (task P8.SS1.SH1.T90).
+ */
+export function commitSharedSoon(root: string): boolean {
+  if (process.env.FLEETCTL_NO_DECISION_COMMIT) return false;
+  const mark = pendingMark(root);
+  try {
+    const at = Number(readFileSync(mark, "utf8"));
+    if (Date.now() - at < (PLAN_COMMIT_DELAY_S + 50) * 1000) return false;
+  } catch {
+    // none waiting
+  }
+  try {
+    writeFileSync(mark, String(Date.now()));
+  } catch {
+    // no silo: start one each time
+  }
+  return commitInBackground(root, PLAN_COMMIT_DELAY_S);
+}
+
+/** The waiting commit is starting: later writes start their own. */
+export function clearCommitPending(root: string): void {
+  try {
+    unlinkSync(pendingMark(root));
+  } catch {
+    // none
   }
 }
 

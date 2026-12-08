@@ -3,6 +3,7 @@
 // pushes the question to a date, and completing the work the hold came from is refused while it
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
+import { finishUnmergedPlan } from "./plan-share.ts";
 import { landStatus, waitingLine } from "./land.ts";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -34,6 +35,7 @@ import {
   BLOCKED_PROMPT,
   blockedTaskOptions,
   blockedWithoutDecision,
+  clearCommitPending,
   commitDecisions,
   type DecisionFileOptions,
   pushDecisions,
@@ -68,6 +70,7 @@ import {
   type PlanOptions,
   readPlan,
   stampStatus,
+  syncPlan,
   updatePlan,
 } from "./plan-store.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
@@ -882,7 +885,11 @@ async function decisionFilesCommand(
 ): Promise<number> {
   const name = `fleetctl hold ${sub}`;
   try {
-    const f = parseFlags(args, ["root"], sub === "commit" ? ["no-push"] : []);
+    const f = parseFlags(
+      args,
+      sub === "commit" ? ["root", "delay"] : ["root"],
+      sub === "commit" ? ["no-push"] : [],
+    );
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
     if (f.positional.length > 0)
@@ -894,6 +901,10 @@ async function decisionFilesCommand(
       );
       return 0;
     }
+    // A plan change waits a few seconds, so a burst of plan writes makes one commit (task P8.SS1.SH1.T90).
+    const delay = Number(one(f, "delay") ?? 0);
+    if (delay > 0) await Bun.sleep(Math.min(delay, 300) * 1000);
+    clearCommitPending(root);
     const c = commitDecisions(root);
     (c.committed || !c.line.startsWith("not committed") ? o.out : o.err)(
       c.line,
@@ -1117,6 +1128,16 @@ export async function runBearingsCommand(
       }
       let holds: BearingHold[];
       try {
+        // Task P8.SS1.SH1.T90: the shared plan first (a pulled plan taken in, this plan shared, a merge git left
+        // unfinished on it completed), so the decisions below sit under the same tasks on every machine.
+        try {
+          const fixed = finishUnmergedPlan(d.path);
+          if (fixed !== undefined) o.err(`${d.name}: ${fixed}`);
+          await syncPlan(d.path, po);
+        } catch (e) {
+          if (!(e instanceof PlanError) && !(e instanceof LedgerError)) throw e;
+          o.err(`${d.name}: plan not synced: ${(e as Error).message}`);
+        }
         // Task P8.SS1.SH1.T84: the decisions on file (from git, held or answered on any machine) and this
         // plan are brought together first, then each blocked task gets the decision the standing order answers.
         await syncDecisions(d.path, po).catch((e: unknown) => {
