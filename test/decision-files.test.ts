@@ -32,11 +32,16 @@ import {
   commitDecisions,
   DECISIONS_DIR,
   readDecisionFiles,
-  setAutoApprove,
+  autoApproveSkip,
   syncDecisions,
   UNBLOCK_TEXT,
 } from "../src/decision-files.ts";
-import { answerHold, holdBlockedTasks, holdTask } from "../src/hold.ts";
+import {
+  addHold,
+  answerHold,
+  holdBlockedTasks,
+  holdTask,
+} from "../src/hold.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
@@ -390,66 +395,152 @@ describe("auto-approve runs inside fleetctl when a hold is made", () => {
     expect(readDecisionFiles(pc).get(`${T1}.D1`)?.state).toBe("answered");
   });
 
-  test("never for another recommendation, outward work, the docs decision, --no-auto, or with it off", async () => {
+  // Each skip is a real hold that stays open for the owner, in a repository where the rule is on.
+  const stays = async (
+    why: string,
+    input: {
+      prompt?: string;
+      options?: typeof unblock;
+      source?: string;
+      noAuto?: boolean;
+    },
+    originTitle = "",
+  ) => {
     const { pc } = fleet();
-    // Unblock it offered but not the recommended one.
+    const options = input.options ?? unblock;
+    const prompt = input.prompt ?? "Blocked: waits on a library choice";
     expect(
-      autoApprovable({
-        prompt: "q",
-        options: unblock.map((o, i) => ({ ...o, recommended: i === 1 })),
-      }),
-    ).toBe(false);
-    // Recommended together with another option.
+      autoApproveSkip({ prompt, options, source: input.source }, originTitle),
+    ).toBe(why);
+    const h = await holdTask(
+      pc,
+      {
+        origin: T1,
+        prompt,
+        options,
+        reasons: "r",
+        ...(input.noAuto ? { noAuto: true } : {}),
+      },
+      PC,
+    );
+    expect(h.hold?.state).toBe("open");
+    expect(item(pc, T1)?.status).toBe("blocked");
+  };
+
+  test("skip: Unblock it offered but not the recommended option", async () => {
+    await stays("the recommended option is not Unblock it", {
+      options: unblock.map((o, i) => ({ ...o, recommended: i === 1 })),
+    });
+  });
+
+  test("skip: Unblock it recommended together with another option", async () => {
+    await stays("the recommended option is not Unblock it", {
+      options: unblock.map((o, i) => ({ ...o, recommended: i < 2 })),
+    });
+  });
+
+  test("skip: a hold with real options (wipEout's CDN question), even with Unblock it recommended", async () => {
+    await stays("it has real options", {
+      prompt: "Which CDN serves the wipEout assets?",
+      options: [
+        unblock[0] as (typeof unblock)[number],
+        { text: "Cloudflare", recommended: false, reason: "Free tier" },
+        { text: "Bunny", recommended: false, reason: "Cheaper egress" },
+      ],
+    });
+  });
+
+  test("skip: the docs update decision", async () => {
     expect(
-      autoApprovable({
-        prompt: "q",
-        options: unblock.map((o, i) => ({ ...o, recommended: i < 2 })),
-      }),
-    ).toBe(false);
-    // Outward work, in the question or in the task it gates.
-    expect(
-      autoApprovable({
-        prompt: "Merge the pull request #12?",
-        options: unblock,
-      }),
-    ).toBe(false);
-    expect(
-      autoApprovable(
-        { prompt: "Blocked", options: unblock },
-        "Publish the docs update",
-      ),
-    ).toBe(false);
-    expect(
-      autoApprovable({
+      autoApproveSkip({
         prompt: "q",
         options: unblock,
         source: "docs-publish:main",
       }),
-    ).toBe(false);
-    expect(autoApprovable({ prompt: "Blocked", options: unblock })).toBe(true);
-    // The page's own hold, answered next by the owner's choice.
-    const kept = await holdTask(
+    ).toBe("it is the docs update decision");
+    // Held as the docs decision is (addHold, with its source): bearings' sync never answers it either.
+    const { pc } = fleet();
+    const p = readPlan(pc) as Plan;
+    const { plan: next } = addHold(p, {
+      origin: T1,
+      prompt: "q",
+      options: unblock,
+      reasons: "r",
+      source: "docs-publish:main",
+    });
+    writeFileSync(planPath(pc), `${JSON.stringify(next, null, 1)}\n`);
+    await run("bearings", "--json", "--root", pc);
+    expect(item(pc, `${T1}.D1`)?.hold?.state).toBe("open");
+  });
+
+  test("skip: a pull-request merge in the question", async () => {
+    await stays("it is about outward work", {
+      prompt: "Merge the pull request #12 into main?",
+    });
+  });
+
+  test("skip: publishing, in the title of the task it gates", async () => {
+    expect(
+      autoApproveSkip(
+        { prompt: "Blocked in the plan", options: unblock },
+        "Publish the docs update",
+      ),
+    ).toBe("it is about outward work");
+    // T2 is "Publish the docs update": held with the fixed options, it stays open and T2 stays blocked.
+    const { pc } = fleet();
+    const h = await holdTask(
       pc,
       {
-        origin: T1,
-        prompt: "Blocked",
+        origin: T2,
+        prompt: "Blocked in the plan",
         options: unblock,
         reasons: "r",
-        noAuto: true,
       },
       PC,
     );
-    expect(kept.hold?.state).toBe("open");
-    // Turned off for the repository (a deferred project): it waits for the owner.
-    setAutoApprove(pc, false);
-    const off = await run("hold", "auto-approve", "--root", pc);
-    expect(off.out).toContain("auto-approve off");
-    const waits = await holdTask(
+    expect(h.hold?.state).toBe("open");
+    expect(item(pc, T2)?.status).toBe("blocked");
+  });
+
+  test("skip: other outward work (send, post, release, deploy)", async () => {
+    for (const prompt of [
+      "Send the newsletter to testers?",
+      "Post the Discord announcement?",
+      "Release 0.8.0?",
+      "Deploy the site?",
+    ])
+      expect(autoApproveSkip({ prompt, options: unblock })).toBe(
+        "it is about outward work",
+      );
+    await stays("it is about outward work", {
+      prompt: "Send the privacy notice to testers?",
+    });
+  });
+
+  test("skip: the page's own hold (--no-auto), which the owner's choice answers next", async () => {
+    const { pc } = fleet();
+    const r = await run(
+      "hold",
+      T1,
+      "--root",
       pc,
-      { origin: T1, prompt: "Blocked", options: unblock, reasons: "r" },
-      PC,
+      "--prompt",
+      "Blocked",
+      ...unblock.flatMap((o) => ["--option", o.text, "--reason", o.reason]),
+      "--recommend",
+      "1",
+      "--no-auto",
     );
-    expect(waits.hold?.state).toBe("open");
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain("approved");
+    expect(item(pc, `${T1}.D1`)?.hold?.state).toBe("open");
+  });
+
+  test("no per-repository switch: hold auto-approve is not a command", async () => {
+    const { pc } = fleet();
+    const r = await run("hold", "auto-approve", "off", "--root", pc);
+    expect(r.code).toBe(1);
+    expect(existsSync(join(pc, DECISIONS_DIR, "settings.json"))).toBe(false);
   });
 
   test("bearings gives each blocked task its decision, approved; outward work and a kept block stay", async () => {
