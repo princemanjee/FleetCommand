@@ -622,6 +622,19 @@ describe("fleetctl sync", () => {
     expect(head(m.other)).toBe(goal);
   });
 
+  test("a plan change waiting for its commit is committed, not refused (P8.SS1.SH1.T90)", async () => {
+    const m = machines("plan-pending");
+    mkdirSync(join(m.here, ".fleet-plan"));
+    writeFileSync(join(m.here, ".fleet-plan", "plan.json"), "{}\n");
+    const core = macCore(m);
+    const s = syncOpts(m, core, []);
+    const c = capture();
+    expect(await runSyncCommand([], { ...c.o, ...s.opts })).toBe(0);
+    expect(c.out[0]).toContain("committed on main: Plan:");
+    expect(git(m.here, "status", "--porcelain")).toBe("");
+    expect(head(m.other)).toBe(head(m.here));
+  });
+
   test("refuses a checkout that is not on main or has uncommitted changes", async () => {
     const m = machines("notmain");
     git(m.here, "checkout", "-q", "-b", "side");
