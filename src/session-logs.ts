@@ -12,6 +12,7 @@ import {
   readFileSync,
   readSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -253,13 +254,18 @@ function readCache(file: string): Cache {
 }
 
 function writeCache(file: string, cache: Cache): void {
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(cache));
     renameSync(tmp, file);
   } catch {
     // The cache only saves time; the totals are still right without it.
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // Leave cleanup failure quiet; the cache write already failed.
+    }
   }
 }
 
