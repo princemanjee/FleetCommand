@@ -108,7 +108,7 @@ export function planDecision(g, it, sug) {
 export function planHoldArgs(d) {
   const args = ["hold", String(d.task)];
   if (d.path) args.push("--root", d.path);
-  return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record.", "--no-suggest"];
+  return [...args, "--prompt", String(d.title ?? d.task), "--option", PLAN_OPTION, "--reasons", String(d.why ?? "").trim() || "Blocked in the plan with no options on record.", "--no-suggest", "--no-auto"];
 }
 // The same with the suggested options: each with its reason, the recommended one marked.
 export function planOptionHoldArgs(d, opts) {
@@ -118,6 +118,8 @@ export function planOptionHoldArgs(d, opts) {
   opts.forEach((o) => args.push("--option", o.text, "--reason", o.reason || "Suggested option."));
   const rec = opts.map((o, i) => (o.recommended ? i + 1 : 0)).filter(Boolean);
   (rec.length ? rec : [1]).forEach((n) => args.push("--recommend", String(n)));
+  // The owner's own choice answers it next, so the standing order must not answer it first (task P8.SS1.SH1.T84).
+  args.push("--no-auto");
   return args;
 }
 // The task a decision was asked about: its `origin` (bearings since task P8.SS1.SH1.T70), else its id less
@@ -288,6 +290,10 @@ function matchProject(r, projects) {
 // per spacedock, open holds first then answered holds, then every blocked plan task (`lib.taskSets`, epics
 // skipped) that no decision covers ("From the plan"). `sel`: the fleet selector's choice; the bearings of the
 // fleets it does not show are left out (the callers filter `projects` themselves).
+// Two fleets' rows are one decision when they name the same decision of the same task with the same question.
+export function sameDecision(a, b) {
+  return String(a.key) === String(b.key) && String(a.title ?? "") === String(b.title ?? "") && String(a.links?.[0] ?? "") === String(b.links?.[0] ?? "");
+}
 export function build(projects, sel = ALL_FLEETS) {
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
@@ -304,8 +310,11 @@ export function build(projects, sel = ALL_FLEETS) {
     for (const id of r.tasks ?? []) g.tasks.add(id);
     for (const it of r.items ?? []) {
       const fleet = itemFleet(it.fleet ?? r.fleet, g);
-      let m = g.items.find((x) => x.key === it.key && x.fleet === fleet);
+      // Task P8.SS1.SH1.T84: decisions travel with the project in git, so every machine with the project lists the
+      // same decision. It is one row; the copy on this machine wins, so its answer is recorded here, not sent away.
+      let m = g.items.find((x) => x.key === it.key && (x.fleet === fleet || sameDecision(x, it)));
       if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); }
+      else if (m.fleet !== fleet && fleet === "local") Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
       if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
     }
   }
