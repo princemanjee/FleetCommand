@@ -19,7 +19,9 @@ import { spawnSync } from "node:child_process";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
+import { SHARED_DIRS } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
+import { ensureMergeDriver } from "./plan-share.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -87,6 +89,21 @@ function rev(root: string, ref: string): string | null {
 
 function isAncestor(root: string, a: string, b: string): boolean {
   return runGitHidden(root, ["merge-base", "--is-ancestor", a, b]).code === 0;
+}
+
+/**
+ * Whether `side` changed only the shared plan and decision files since it parted from `other` (task P8.SS1.SH1.T90):
+ * then the two can be merged by sync with nobody's code in the merge.
+ */
+function onlySharedSince(root: string, other: string, side: string): boolean {
+  const mb = runGitHidden(root, ["merge-base", other, side]);
+  if (mb.code !== 0 || mb.out === "") return false;
+  const d = runGitHidden(root, ["diff", "--name-only", mb.out, side]);
+  if (d.code !== 0) return false;
+  return d.out
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .every((f) => SHARED_DIRS.some((s) => f.startsWith(`${s}/`)));
 }
 
 /** The scp-like git address of `path` on the ssh host `target`: `host:path`, `~/x` as `x`. */
@@ -372,6 +389,37 @@ export async function runSyncCommand(
           if (sha === null)
             throw new SyncStop(`could not read ${who}'s ${branch}`);
         const shas = heads as Record<string, string>;
+
+        // 3a. Mains that parted only over the shared plan and decisions (each machine commits its own plan
+        // changes, task P8.SS1.SH1.T90) are merged here first, with the plan's merge driver: nobody's code is in it.
+        for (const [who, sha] of Object.entries(shas)) {
+          if (who === "here" || isAncestor(root, sha, shas.here as string))
+            continue;
+          const here = shas.here as string;
+          if (isAncestor(root, here, sha)) continue; // a fast-forward: step 3 takes it
+          if (
+            !onlySharedSince(root, here, sha) &&
+            !onlySharedSince(root, sha, here)
+          )
+            continue;
+          ensureMergeDriver(root);
+          const m = runGitHidden(root, [
+            "merge",
+            "--no-edit",
+            "--quiet",
+            "-m",
+            `Merge the plan and decisions from ${who}`,
+            sha,
+          ]);
+          if (m.code !== 0) {
+            runGitHidden(root, ["merge", "--abort"]);
+            throw new SyncStop(
+              `this ${branch} and ${who} parted only over the plan and decisions, but merging them failed (nothing was changed): ${(m.err || m.out).split(/\r?\n/).slice(-2).join(" ")}`,
+            );
+          }
+          shas.here = rev(root, "HEAD") as string;
+          o.out(`this ${branch}: merged ${who}'s plan and decisions`);
+        }
 
         // 3. The one main that holds the other two, or stop.
         const names = Object.keys(shas);

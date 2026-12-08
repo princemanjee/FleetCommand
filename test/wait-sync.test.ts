@@ -600,6 +600,28 @@ describe("fleetctl sync", () => {
     );
   });
 
+  test("mains apart only over the shared plan and decisions are merged, then synced (P8.SS1.SH1.T90)", async () => {
+    const m = machines("plan-apart");
+    commit(m.here, "pc work");
+    const mine = head(m.here);
+    // The Mac's only new commit is a decision file (its plan and decisions commit on main by themselves).
+    mkdirSync(join(m.other, ".fleet-decisions"));
+    writeFileSync(join(m.other, ".fleet-decisions", "P1.T1.D1.json"), "{}\n");
+    git(m.other, "add", ".");
+    git(m.other, "commit", "-q", "-m", "Decisions: P1.T1.D1");
+    const theirs = head(m.other);
+    const core = macCore(m);
+    const s = syncOpts(m, core, []);
+    const c = capture();
+    expect(await runSyncCommand([], { ...c.o, ...s.opts })).toBe(0);
+    expect(c.out).toContain("this main: merged mac's plan and decisions");
+    const goal = head(m.here);
+    expect(git(m.here, "rev-parse", `${goal}^1`)).toBe(mine);
+    expect(git(m.here, "rev-parse", `${goal}^2`)).toBe(theirs);
+    expect(head(m.origin)).toBe(goal);
+    expect(head(m.other)).toBe(goal);
+  });
+
   test("refuses a checkout that is not on main or has uncommitted changes", async () => {
     const m = machines("notmain");
     git(m.here, "checkout", "-q", "-b", "side");
