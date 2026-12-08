@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
-import { SHARED_DIRS } from "./decision-files.ts";
+import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -335,6 +335,18 @@ export async function runSyncCommand(
     return stop(
       `${root} has ${current.out || "a detached HEAD"} checked out, not ${branch}; nothing was changed`,
     );
+  // A plan or decision change waiting for its background commit is committed now, not counted as unfinished work
+  // (task P8.SS1.SH1.T90).
+  const pending = runGitHidden(root, [
+    "status",
+    "--porcelain",
+    "--",
+    ...SHARED_DIRS,
+  ]);
+  if (pending.code === 0 && pending.out !== "") {
+    const c = commitDecisions(root);
+    if (c.committed) o.out(c.line);
+  }
   const dirty = runGitHidden(root, [
     "status",
     "--porcelain",
