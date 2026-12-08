@@ -482,7 +482,8 @@ function planChanges(root: string): string[] {
   } catch {
     now = undefined;
   }
-  const a = ids(head.code === 0 ? head.out : undefined);
+  if (head.code !== 0) return ["shared"]; // the first commit of the shared plan
+  const a = ids(head.out);
   const b = ids(now);
   const changed: string[] = [];
   for (const [id, v] of b) if (a.get(id) !== v) changed.push(id);
@@ -528,7 +529,7 @@ export function commitDecisions(root: string): CommitResult {
   const parts: string[] = [];
   if (names.some((n) => n.startsWith(`${SHARED_PLAN_DIR}/`)))
     parts.push(
-      plan.length === 0
+      plan.length === 0 || plan[0] === "shared"
         ? "Plan: shared"
         : plan.length <= 3
           ? `Plan: ${plan.join(", ")}`

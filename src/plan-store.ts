@@ -772,8 +772,7 @@ function takeIncoming(root: string, file: string, inc: Incoming): void {
   if (inc.first) keepBeforeShared(root, file);
   writeAtomic(file, serializePlan(inc.plan));
   writeShared(root, inc.plan, inc.conflicts);
-  if (inc.merge !== undefined && inc.merge.renamed.length > 0)
-    moveDecisionFiles(root, inc.plan, inc.merge.renamed);
+  if (inc.renamed.length > 0) moveDecisionFiles(root, inc.plan, inc.renamed);
 }
 
 /**

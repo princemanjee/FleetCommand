@@ -182,6 +182,23 @@ export interface Incoming {
   merge?: MergeResult;
   /** No base: this machine's plan meets a shared one for the first time. */
   first: boolean;
+  /** Ids moved by this merge or by the merge that made the incoming file (git's merge driver on any machine). */
+  renamed: MergeResult["renamed"];
+}
+
+/** The ids the incoming file's merges moved: its "renumbered" conflicts that the base did not list yet. */
+function renamesSince(
+  base: SharedPlan | undefined,
+  shared: SharedPlan,
+): MergeResult["renamed"] {
+  const had = new Set((base?.conflicts ?? []).map(stable));
+  return (shared.conflicts ?? [])
+    .filter((c) => c.kind === "renumbered" && !had.has(stable(c)))
+    .map((c) => ({
+      from: String(c.other),
+      to: String(c.kept),
+      side: "theirs" as const,
+    }));
 }
 
 export function thisMachine(): string {
@@ -211,23 +228,27 @@ export function incoming(
     return undefined;
   }
   const base = parseShared(baseText);
+  const renamed = renamesSince(base, shared);
   if (local === undefined)
     return {
       plan: stripConflicts(shared),
       conflicts: shared.conflicts ?? [],
       first: false,
+      renamed,
     };
   if (base !== undefined && stable(stripConflicts(base)) === stable(local))
     return {
       plan: stripConflicts(shared),
       conflicts: shared.conflicts ?? [],
       first: false,
+      renamed,
     };
   if (base === undefined && stable(stripConflicts(shared)) === stable(local))
     return {
       plan: local,
       conflicts: shared.conflicts ?? [],
       first: true,
+      renamed: [],
     };
   const merge = mergePlans(
     base,
@@ -252,6 +273,7 @@ export function incoming(
     conflicts: merge.plan.conflicts ?? [],
     merge,
     first: base === undefined,
+    renamed: [...renamed, ...merge.renamed],
   };
 }
 
@@ -286,18 +308,20 @@ export function ensureMergeDriver(root: string): void {
   // A driver set by the installed fleetctl stays when this run is from source.
   if (have.code === 0 && (have.out === want || want.startsWith("fleetctl ")))
     return;
-  runGitHidden(root, [
-    "config",
-    "--local",
-    `merge.${MERGE_DRIVER}.name`,
-    "fleetctl plan merge (task P8.SS1.SH1.T90)",
-  ]);
-  runGitHidden(root, [
+  // The command first: a driver with a name and no command stops every merge of the file.
+  const set = runGitHidden(root, [
     "config",
     "--local",
     `merge.${MERGE_DRIVER}.driver`,
     want,
   ]);
+  if (set.code === 0)
+    runGitHidden(root, [
+      "config",
+      "--local",
+      `merge.${MERGE_DRIVER}.name`,
+      "fleetctl plan merge (task P8.SS1.SH1.T90)",
+    ]);
 }
 
 /**
