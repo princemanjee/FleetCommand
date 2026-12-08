@@ -135,7 +135,9 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
     ]);
   });
 
-  test("a Mac decision on record in the shared group keeps its fleet; one with the PC's id stays apart", async () => {
+  // Task P8.SS1.SH1.T84: decisions travel in git, so the same decision (same id, task and question) on both
+  // machines is one row, answered on this machine; a decision only the Mac has keeps the Mac's fleet.
+  test("a Mac decision on record in the shared group keeps its fleet; the same decision on both is one row, local", async () => {
     const hold = (id: string) => ({
       id,
       prompt: `Question ${id}`,
@@ -158,7 +160,6 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
     const g = groupOf();
     expect(g.items.map((m: Mod) => `${m.fleet}:${m.key}`).sort()).toEqual([
       "local:X.D1",
-      "mac:X.D1",
       "mac:Y.D2",
     ]);
     const m = g.items.find((x: Mod) => x.key === "Y.D2");
