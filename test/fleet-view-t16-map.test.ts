@@ -1,10 +1,10 @@
 // P1.SS2.SH1.T16 batch 1: Mac Agent map screen fixes — distinct project filter chips across machines,
 // readable ship labels (wide slots + compact Commander names), zoomed sector sign placement above ships,
 // and Esc closing open map popovers.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
-import { resetSharedStore, setZoom } from "./herdr-mod-mock.ts";
+import { resetSharedStore, setHomes, setZoom } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
@@ -12,10 +12,17 @@ const modDir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
 type Mod = any;
 
 describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
+  let lib: Mod;
   let map: Mod;
   beforeAll(async () => {
     resetSharedStore();
+    lib = await import(pathToFileURL(joinPath(p, modDir, "lib.js")).href);
+    lib.resetStore();
     map = await import(pathToFileURL(joinPath(p, modDir, "mapview.js")).href);
+  });
+  afterEach(() => {
+    setHomes({ home: null });
+    lib?.resetHere?.();
   });
   afterAll(() => {
     const S = (globalThis as unknown as { __fvMap?: Mod }).__fvMap;
@@ -28,7 +35,12 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
   });
 
   it("distinguishes duplicate and remote project filter chips by machine", () => {
-    const named = [
+    // From a Mac viewing a remote PC (prince-desktop) and local Mac spacedocks:
+    const macHome = ["", "Users", "mac-host"].join("/");
+    const winHome = "C:\\work";
+    setHomes({ home: macHome });
+    lib.resetHere();
+    const fromMac = [
       {
         slug: "prince-desktop:FleetCommand",
         name: "FleetCommand",
@@ -54,13 +66,58 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
         local: false,
       },
     ];
-    const pcFc = map.chipLabel(named[0], named);
-    const localFc = map.chipLabel(named[1], named);
+    const pcFc = map.chipLabel(fromMac[0], fromMac);
+    const macFc = map.chipLabel(fromMac[1], fromMac);
     expect(pcFc).toBe("FleetCommand · PC");
-    expect(localFc).toMatch(/^FleetCommand · (Mac|PC|Linux)$/);
-    expect(pcFc).not.toBe(localFc);
-    expect(map.chipLabel(named[2], named)).toBe("OmniRoute");
-    expect(map.chipLabel(named[3], named)).toBe("firstmate · PC");
+    expect(macFc).toBe("FleetCommand · Mac");
+    expect(pcFc).not.toBe(macFc);
+    expect(map.chipLabel(fromMac[2], fromMac)).toBe("OmniRoute");
+    expect(map.chipLabel(fromMac[3], fromMac)).toBe("firstmate · PC");
+
+    // From a Windows PC viewing remote Mac and ROG spacedocks alongside local PC ones:
+    setHomes({ home: winHome });
+    lib.resetHere();
+    const fromPc = [
+      {
+        slug: "macstudios-mac-studio:FleetCommand",
+        name: "FleetCommand",
+        fleet: "macstudios-mac-studio",
+        local: false,
+      },
+      {
+        slug: "rog:FleetCommand",
+        name: "FleetCommand",
+        fleet: "rog",
+        local: false,
+      },
+      {
+        slug: "local:FleetCommand",
+        name: "FleetCommand",
+        fleet: "local",
+        local: true,
+      },
+      {
+        slug: "local:OmniRoute",
+        name: "OmniRoute",
+        fleet: "local",
+        local: true,
+      },
+      {
+        slug: "macstudios-mac-studio:firstmate",
+        name: "firstmate",
+        fleet: "macstudios-mac-studio",
+        local: false,
+      },
+    ];
+    const remoteMac = map.chipLabel(fromPc[0], fromPc);
+    const remoteRog = map.chipLabel(fromPc[1], fromPc);
+    const localPc = map.chipLabel(fromPc[2], fromPc);
+    expect(remoteMac).toBe("FleetCommand · Mac");
+    expect(remoteRog).toBe("FleetCommand · ROG");
+    expect(localPc).toBe("FleetCommand · PC");
+    expect(new Set([remoteMac, remoteRog, localPc]).size).toBe(3);
+    expect(map.chipLabel(fromPc[3], fromPc)).toBe("OmniRoute");
+    expect(map.chipLabel(fromPc[4], fromPc)).toBe("firstmate · Mac");
   });
 
   it("compacts hierarchical Commander names so sprint ships stay distinguishable while plain names stay whole", () => {

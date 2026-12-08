@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -561,13 +562,18 @@ function readHistoryCache(file: string): HistoryCache | null {
 }
 
 function writeHistoryCache(file: string, c: HistoryCache): void {
+  const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(c));
     renameSync(tmp, file);
   } catch {
     // Without the cache the next read reads MemPalace again; the numbers are the same.
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // Leave cleanup failure quiet; the cache write already failed.
+    }
   }
 }
 
