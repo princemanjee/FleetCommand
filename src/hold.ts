@@ -910,6 +910,7 @@ async function decisionFilesCommand(
       c.line,
     );
     if (c.line.startsWith("not committed")) return 1;
+    if (c.line.startsWith("kept out of git")) return 0; // a public repository: nothing to push (task P8.SS1.SH1.T91)
     // Only decision commits waiting to go: they go at once, so the other machines' next pull has them.
     if (!f.noPush) o.out(pushDecisions(root).line);
     return 0;
