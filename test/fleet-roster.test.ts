@@ -215,6 +215,7 @@ async function fleetctl(
     hereHost: `${x.name}-host`,
     readInput: async () => input,
     addresses: () => x.addresses ?? [],
+    tailscale: () => undefined,
   };
   let code: number;
   if (args[0] === "sector") code = await runSectorCommand(args.slice(1), base);
