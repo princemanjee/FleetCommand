@@ -27,6 +27,22 @@ import {
   type SuggestDeps,
   withFallback,
 } from "./decision-options.ts";
+import {
+  AUTO_WORDS,
+  autoApprovable,
+  autoApproveOn,
+  BLOCKED_PROMPT,
+  blockedTaskOptions,
+  blockedWithoutDecision,
+  commitDecisions,
+  type DecisionFileOptions,
+  pushDecisions,
+  fileOnlyDecisions,
+  readDecisionFiles,
+  recordDecision,
+  syncDecisions,
+  UNBLOCK_TEXT,
+} from "./decision-files.ts";
 import { suggestedFor } from "./decision-suggest-cache.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { LedgerError } from "./ledger.ts";
@@ -66,6 +82,11 @@ export interface HoldInput {
   /** Whether the answer may choose more than one option. */
   multi?: boolean;
   reasons: string;
+  /**
+   * Never approve it automatically: the hold is made only so the owner's own choice can answer it at once (the
+   * Decisions page's "From the plan" rows), so the standing order must not answer it first (task P8.SS1.SH1.T84).
+   */
+  noAuto?: boolean;
 }
 
 function requirePlanIn(plan: import("./plan-store.ts").Plan | undefined) {
@@ -81,11 +102,15 @@ function cleanTitle(prompt: string): string {
   return `Decision: ${one.length > 80 ? `${one.slice(0, 77)}...` : one}`;
 }
 
-/** Hold a task for the Fleet Admiral: add the decision task and return it. */
+/**
+ * Hold a task for the Fleet Admiral: add the decision task and return it. Its file is written at once (task
+ * P8.SS1.SH1.T84), and a decision whose one recommended option is Unblock it is answered with it at once (the
+ * owner's standing order), unless the repository turned that off; the answered item is returned then.
+ */
 export async function holdTask(
   root: string,
   input: HoldInput,
-  o: PlanOptions = {},
+  o: DecisionFileOptions = {},
 ): Promise<PlanItem> {
   if (input.prompt.trim() === "") throw new PlanError("a hold needs a prompt");
   const texts = optionTexts(input.options);
@@ -94,16 +119,33 @@ export async function holdTask(
     throw new PlanError("an option of a hold is empty");
   if (new Set(texts).size !== texts.length)
     throw new PlanError("the options must differ");
-  return updatePlan(root, o, (current) => {
-    const { plan, item } = addHold(requirePlanIn(current), input);
-    return { plan, result: item };
+  // An id another machine already gave a decision (its file came in by git) is not given again.
+  const taken = new Set(readDecisionFiles(root).keys());
+  const { item, originTitle } = await updatePlan(root, o, (current) => {
+    const { plan, item } = addHold(requirePlanIn(current), input, taken);
+    const originTitle =
+      plan.items.find((i) => i.id === input.origin)?.title ?? "";
+    return { plan, result: { item, originTitle } };
   });
+  if (
+    input.noAuto !== true &&
+    autoApproveOn() &&
+    autoApprovable(item.hold as Hold, originTitle)
+  )
+    return answerHold(
+      root,
+      { id: item.id, option: UNBLOCK_TEXT, words: AUTO_WORDS },
+      o,
+    );
+  await recordDecision(root, item.id, o);
+  return item;
 }
 
 /** The plan with a decision task held on `input.origin` added (no write); the hold's `source` is kept. */
 export function addHold(
   plan: import("./plan-store.ts").Plan,
   input: HoldInput & { source?: string },
+  taken: Set<string> = new Set(),
 ): { plan: import("./plan-store.ts").Plan; item: PlanItem } {
   const origin = findItem(plan, input.origin);
   if (origin.level !== "task")
@@ -114,7 +156,7 @@ export function addHold(
     throw new PlanError(`${origin.id} is already done; nothing to hold`);
   const parent = origin.parent as string;
   let n = 0;
-  for (const i of plan.items) {
+  for (const i of [...plan.items, ...[...taken].map((id) => ({ id }))]) {
     const m = new RegExp(`^${origin.id.replace(/\./g, "\\.")}\\.D(\\d+)$`).exec(
       i.id,
     );
@@ -179,7 +221,17 @@ export const CUSTOM_OPTION = "custom";
 export async function answerHold(
   root: string,
   input: AnswerInput,
-  o: PlanOptions = {},
+  o: DecisionFileOptions = {},
+): Promise<PlanItem> {
+  const done = await answerInPlan(root, input, o);
+  await recordDecision(root, done.id, o);
+  return done;
+}
+
+function answerInPlan(
+  root: string,
+  input: AnswerInput,
+  o: PlanOptions,
 ): Promise<PlanItem> {
   return updatePlan(root, answeringDecision(o), (current) => {
     const plan = requirePlanIn(current);
@@ -260,7 +312,7 @@ export async function deferHold(
   root: string,
   id: string,
   until: string,
-  o: PlanOptions = {},
+  o: DecisionFileOptions = {},
 ): Promise<PlanItem> {
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(until) ||
@@ -270,7 +322,7 @@ export async function deferHold(
     throw new PlanError(
       `--until: expected a real date as YYYY-MM-DD, got "${until}"`,
     );
-  return updatePlan(root, o, (current) => {
+  const deferred = await updatePlan(root, o, (current) => {
     const plan = requirePlanIn(current);
     const item = heldItem(plan, id);
     const hold = item.hold as Hold;
@@ -288,6 +340,45 @@ export async function deferHold(
       result: next,
     };
   });
+  await recordDecision(root, id, o);
+  return deferred;
+}
+
+/**
+ * The owner's standing order reaches a blocked plan task too (task P8.SS1.SH1.T84, in place of the cron job
+ * that did it every 5 minutes): each blocked task with no decision, whose decision would be approved
+ * automatically, is held with Unblock it (recommended) / keep blocked / drop, and so answered and released at
+ * once. A task about outward work is left for the owner.
+ */
+export async function holdBlockedTasks(
+  root: string,
+  o: DecisionFileOptions = {},
+): Promise<PlanItem[]> {
+  if (!autoApproveOn()) return [];
+  const plan = readPlan(root, o);
+  if (plan === undefined) return [];
+  const out: PlanItem[] = [];
+  for (const t of blockedWithoutDecision(plan)) {
+    const prompt = [`${BLOCKED_PROMPT}: ${t.title}`, t.blocked_reason]
+      .map((x) => String(x ?? "").trim())
+      .filter(Boolean)
+      .join(". ");
+    const options = blockedTaskOptions();
+    if (!autoApprovable({ options, prompt }, t.title)) continue;
+    out.push(
+      await holdTask(
+        root,
+        {
+          origin: t.id,
+          prompt,
+          options,
+          reasons: options[0]?.reason ?? "",
+        },
+        o,
+      ),
+    );
+  }
+  return out;
 }
 
 export interface BearingHold {
@@ -335,9 +426,20 @@ export function answeredHolds(
   o: PlanOptions = {},
 ): AnsweredHold[] {
   const plan = readPlan(root, o);
-  if (plan === undefined) return [];
   const out: AnsweredHold[] = [];
-  for (const i of plan.items) {
+  // Task P8.SS1.SH1.T84: a decision on file whose task this plan lacks is listed from its file.
+  for (const r of fileOnlyDecisions(root, plan))
+    if (r.answer !== undefined)
+      out.push({
+        id: r.id,
+        origin: r.origin,
+        prompt: r.prompt,
+        option: r.answer.option,
+        words: r.answer.words,
+        at: r.answer.at,
+        ...(r.publish === undefined ? {} : { publish: r.publish }),
+      });
+  for (const i of plan?.items ?? []) {
     const a = i.hold?.answer;
     if (i.hold === undefined || a === undefined) continue;
     out.push({
@@ -366,12 +468,38 @@ export function openHolds(
   today: string = new Date().toISOString().slice(0, 10),
 ): BearingHold[] {
   const plan = readPlan(root, o);
-  if (plan === undefined) return [];
   const out: BearingHold[] = [];
-  for (const i of plan.items) {
+  const items = [
+    ...(plan?.items ?? []),
+    // Task P8.SS1.SH1.T84: a decision on file whose task this plan lacks is listed from its file.
+    ...fileOnlyDecisions(root, plan).map(
+      (r): PlanItem =>
+        ({
+          id: r.id,
+          level: "task",
+          parent: null,
+          title: r.title,
+          status: r.state === "answered" ? "done" : "blocked",
+          desc: r.reasons,
+          hold: {
+            origin: r.origin,
+            prompt: r.prompt,
+            options: r.options,
+            ...(r.multi ? { multi: true } : {}),
+            reasons: r.reasons,
+            state: r.state,
+            ...(r.until === undefined ? {} : { until: r.until }),
+            ...(r.source === undefined ? {} : { source: r.source }),
+          },
+          origin_title: r.origin_title,
+        }) as PlanItem & { origin_title?: string },
+    ),
+  ];
+  for (const i of items) {
     const h = i.hold;
     if (h === undefined || h.state === "answered") continue;
-    const origin = plan.items.find((x) => x.id === h.origin);
+    const origin = items.find((x) => x.id === h.origin);
+    const fileTitle = (i as PlanItem & { origin_title?: string }).origin_title;
     const waiting = h.state === "deferred" && (h.until ?? "") > today;
     out.push({
       id: i.id,
@@ -389,7 +517,7 @@ export function openHolds(
       ...(waiting ? { until: h.until } : {}),
       gates: {
         id: h.origin,
-        title: origin?.title ?? "",
+        title: origin?.title ?? fileTitle ?? "",
         status: origin?.status ?? "",
       },
       ...(h.source === undefined ? {} : { source: h.source }),
@@ -503,6 +631,7 @@ async function suggestFor(
         result: undefined,
       };
     });
+    await recordDecision(root, id, po);
   }
   return got;
 }
@@ -541,6 +670,8 @@ export const HOLD_USAGE = [
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
+  "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
+  "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -615,6 +746,8 @@ interface Flags {
   schema: boolean;
   multi: boolean;
   noSuggest: boolean;
+  noAuto: boolean;
+  noPush: boolean;
 }
 
 function parseFlags(args: string[], names: string[], bools: string[]): Flags {
@@ -624,6 +757,8 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   let schema = false;
   let multi = false;
   let noSuggest = false;
+  let noAuto = false;
+  let noPush = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -638,6 +773,8 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       if (name === "schema") schema = true;
       if (name === "multi") multi = true;
       if (name === "no-suggest") noSuggest = true;
+      if (name === "no-auto") noAuto = true;
+      if (name === "no-push") noPush = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -650,7 +787,16 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       values.set(name, [...(values.get(name) ?? []), v]);
     } else throw new PlanError(`unknown option --${name}`);
   }
-  return { values, positional, json, schema, multi, noSuggest };
+  return {
+    values,
+    positional,
+    json,
+    schema,
+    multi,
+    noSuggest,
+    noAuto,
+    noPush,
+  };
 }
 
 /** The options of an agent's decision from `--option`, `--reason` and `--recommend`; refuses plainly. */
@@ -728,12 +874,47 @@ async function publishDocsCommand(
   }
 }
 
+/** `fleetctl hold sync | commit` (task P8.SS1.SH1.T84). */
+async function decisionFilesCommand(
+  sub: "sync" | "commit",
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  const name = `fleetctl hold ${sub}`;
+  try {
+    const f = parseFlags(args, ["root"], sub === "commit" ? ["no-push"] : []);
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    if (f.positional.length > 0)
+      throw new PlanError(`${sub} takes no arguments`);
+    if (sub === "sync") {
+      const r = await syncDecisions(root, po);
+      o.out(
+        `synced: ${r.written.length} file${r.written.length === 1 ? "" : "s"} written${r.written.length ? ` (${r.written.join(", ")})` : ""}, ${r.applied.length} taken into the plan${r.applied.length ? ` (${r.applied.join(", ")})` : ""}`,
+      );
+      return 0;
+    }
+    const c = commitDecisions(root);
+    (c.committed || !c.line.startsWith("not committed") ? o.out : o.err)(
+      c.line,
+    );
+    if (c.line.startsWith("not committed")) return 1;
+    // Only decision commits waiting to go: they go at once, so the other machines' next pull has them.
+    if (!f.noPush) o.out(pushDecisions(root).line);
+    return 0;
+  } catch (e) {
+    return fail(o, name, e);
+  }
+}
+
 export async function runHoldCommand(
   args: string[],
   o: HoldCommandOptions,
 ): Promise<number> {
   const sub = args[0];
   if (sub === "publish-docs") return publishDocsCommand(args.slice(1), o);
+  if (sub === "sync" || sub === "commit")
+    return decisionFilesCommand(sub, args.slice(1), o);
   const verb =
     sub === "answer" || sub === "defer" || sub === "list" || sub === "suggest"
       ? sub
@@ -757,7 +938,7 @@ export async function runHoldCommand(
       verb === "list" || verb === "suggest"
         ? ["json"]
         : verb === "hold"
-          ? ["multi", "no-suggest"]
+          ? ["multi", "no-suggest", "no-auto"]
           : [],
     );
     const po = pathOpts(o);
@@ -800,10 +981,23 @@ export async function runHoldCommand(
       }
       const item = await holdTask(
         root,
-        { origin: target, prompt, options, multi: f.multi, reasons },
+        {
+          origin: target,
+          prompt,
+          options,
+          multi: f.multi,
+          reasons,
+          ...(f.noAuto ? { noAuto: true } : {}),
+        },
         po,
       );
       o.out(`held ${item.id}: ${target} waits for the Fleet Admiral`);
+      if (item.hold?.state === "answered") {
+        o.out(
+          `approved ${item.id} automatically: ${item.hold.answer?.option} (owner standing order)`,
+        );
+        return 0;
+      }
       // Ticket 37, P8.SS1.SH1.T52: a decision held with fewer than two options is asked about when it is
       // raised. A model can take most of a minute, so the real command asks in a background fleetctl and
       // returns at once (the fallback stands meanwhile); a caller with its own model route (tests) asks inline.
@@ -923,6 +1117,18 @@ export async function runBearingsCommand(
       }
       let holds: BearingHold[];
       try {
+        // Task P8.SS1.SH1.T84: the decisions on file (from git, held or answered on any machine) and this
+        // plan are brought together first, then each blocked task gets the decision the standing order answers.
+        await syncDecisions(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: decisions on file not synced: ${(e as Error).message}`,
+          );
+        });
+        await holdBlockedTasks(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: blocked tasks not approved: ${(e as Error).message}`,
+          );
+        });
         // An open decision recorded in a spec, ticket or ADR is held here, so the Decisions page shows
         // it with nobody running fleetctl hold (P9.SS2.SH2.T2).
         await holdRecordedDecisions(d.path, po).catch((e: unknown) => {
