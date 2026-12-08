@@ -344,18 +344,20 @@ export async function syncDecisions(
   const plan = readPlan(root, o);
   if (plan === undefined) return result;
   const files = readDecisionFiles(root);
-  // Plan to file: a decision with no file, one further along here, or (same state) one this machine held.
+  // Plan to file: a decision on file that is further along here, or (same state) one this machine held and changed
+  // here (a docs publish's outcome, say). A hold from before decisions had files gets one only when it is next
+  // held, answered or deferred (`recordDecision`): every machine writing its own copy of the same old ids at once
+  // would meet in git as conflicts on the first merge.
   for (const item of plan.items) {
     if (item.hold === undefined) continue;
     const f = files.get(item.id);
-    const mine = recordOf(item, plan, f?.held_on ?? me);
+    if (f === undefined || !sameDecision(f, item.hold)) continue; // one id, two decisions: leave both
+    const mine = recordOf(item, plan, f.held_on);
     const write =
-      f === undefined ||
       RANK[item.hold.state] > RANK[f.state] ||
       (RANK[item.hold.state] === RANK[f.state] &&
         f.held_on === me &&
         content(f) !== content(mine));
-    if (write && f !== undefined && f.origin !== item.hold.origin) continue; // one id, two decisions: leave both
     if (write && writeDecisionFile(root, mine)) {
       result.written.push(item.id);
       files.set(item.id, mine);
@@ -372,7 +374,7 @@ export async function syncDecisions(
       continue;
     }
     const h = item.hold;
-    if (h === undefined || h.origin !== f.origin) continue;
+    if (h === undefined || !sameDecision(f, h)) continue;
     if (RANK[f.state] > RANK[h.state]) take.push(f);
     else if (
       RANK[f.state] === RANK[h.state] &&
@@ -402,8 +404,38 @@ export async function syncDecisions(
     });
     result.applied.push(...applied);
   }
-  if (result.written.length > 0) commitInBackground(root);
+  if (result.written.length > 0 || pendingCommit(root))
+    commitInBackground(root);
   return result;
+}
+
+/** One id on two machines is one decision only when it gates the same task with the same question. */
+function sameDecision(f: DecisionRecord, h: Hold): boolean {
+  return f.origin === h.origin && f.prompt === h.prompt;
+}
+
+/** How often bearings tries again to commit decision files a commit left behind (a hook that failed, a merge). */
+const RETRY_MS = 10 * 60_000;
+
+/** Decision files git has not committed, when the last try was long enough ago; the try is noted. */
+function pendingCommit(root: string): boolean {
+  if (process.env.FLEETCTL_NO_DECISION_COMMIT) return false;
+  if (!existsSync(decisionsDir(root))) return false;
+  const mark = join(root, ".fleet", "decisions-commit-tried");
+  try {
+    const at = Number(readFileSync(mark, "utf8"));
+    if (Date.now() - at < RETRY_MS) return false;
+  } catch {
+    // never tried
+  }
+  const st = runGitHidden(root, ["status", "--porcelain", "--", DECISIONS_DIR]);
+  if (st.code !== 0 || st.out === "") return false;
+  try {
+    writeFileSync(mark, String(Date.now()));
+  } catch {
+    // a checkout with no .fleet/ silo: try each time
+  }
+  return true;
 }
 
 /** Write the file of one decision now (after hold, answer, defer or suggest), then commit in the background. */
@@ -470,8 +502,9 @@ export function commitDecisions(root: string): CommitResult {
       : ids.length <= 3
         ? `Decisions: ${ids.join(", ")}`
         : `Decisions: ${ids.length} recorded`;
-  // `--only` commits these paths alone, whatever else is staged; git refuses it during a merge.
-  const c = runGitHidden(root, [
+  // `--only` commits these paths alone, whatever else is staged; git refuses it during a merge. Another git
+  // command holding the index (a second fleetctl committing at the same moment) is waited for, a few times.
+  let c = runGitHidden(root, [
     "commit",
     "--only",
     "-m",
@@ -479,6 +512,17 @@ export function commitDecisions(root: string): CommitResult {
     "--",
     DECISIONS_DIR,
   ]);
+  for (let i = 0; i < 5 && c.code !== 0 && /index\.lock/.test(c.err); i++) {
+    Bun.sleepSync(1000);
+    c = runGitHidden(root, [
+      "commit",
+      "--only",
+      "-m",
+      subject,
+      "--",
+      DECISIONS_DIR,
+    ]);
+  }
   if (c.code !== 0)
     return {
       committed: false,
@@ -488,6 +532,60 @@ export function commitDecisions(root: string): CommitResult {
     committed: true,
     line: `committed on ${branch.out}: ${subject}`,
   };
+}
+
+/**
+ * Push the checkout's branch to its upstream when every commit the upstream lacks changes decision files only
+ * (so nobody's other work is pushed by it) and the push is a fast-forward; else leave it to the normal push.
+ */
+export function pushDecisions(root: string): CommitResult {
+  const up = runGitHidden(root, [
+    "rev-parse",
+    "--abbrev-ref",
+    "--symbolic-full-name",
+    "@{u}",
+  ]);
+  const branch = runGitHidden(root, ["symbolic-ref", "-q", "--short", "HEAD"]);
+  if (up.code !== 0 || branch.code !== 0)
+    return { committed: false, line: "not pushed: the branch has no upstream" };
+  const slash = up.out.indexOf("/");
+  const remote = up.out.slice(0, slash);
+  const target = up.out.slice(slash + 1);
+  const ahead = runGitHidden(root, ["rev-list", "@{u}..HEAD"]);
+  const commits = ahead.out.split(/\r?\n/).filter(Boolean);
+  if (ahead.code !== 0 || commits.length === 0)
+    return { committed: false, line: "not pushed: nothing to push" };
+  for (const c of commits) {
+    const parents = runGitHidden(root, ["rev-list", "--parents", "-n", "1", c])
+      .out.split(" ")
+      .filter(Boolean);
+    const files = runGitHidden(root, [
+      "diff-tree",
+      "--no-commit-id",
+      "--name-only",
+      "-r",
+      c,
+    ]).out.split(/\r?\n/);
+    if (
+      parents.length !== 2 ||
+      files.some((f) => f !== "" && !f.startsWith(`${DECISIONS_DIR}/`))
+    )
+      return {
+        committed: false,
+        line: `not pushed: ${branch.out} has other unpushed work; the normal push carries the decisions`,
+      };
+  }
+  const p = runGitHidden(
+    root,
+    ["push", "--quiet", remote, `HEAD:refs/heads/${target}`],
+    60_000,
+  );
+  if (p.code !== 0)
+    return {
+      committed: false,
+      line: `not pushed: ${(p.err || p.out).split(/\r?\n/).slice(-2).join(" ")}`,
+    };
+  return { committed: true, line: `pushed to ${up.out}` };
 }
 
 /**

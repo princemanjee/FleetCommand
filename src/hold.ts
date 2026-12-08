@@ -36,6 +36,7 @@ import {
   blockedWithoutDecision,
   commitDecisions,
   type DecisionFileOptions,
+  pushDecisions,
   fileOnlyDecisions,
   readDecisionFiles,
   recordDecision,
@@ -671,7 +672,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
   "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
-  "       fleetctl hold commit  (commit the changed decision files on the checkout's branch; hold and answer start it)",
+  "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
   "       fleetctl hold auto-approve [on|off]  (whether a recommended Unblock it is approved when it is held; on by default)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -748,6 +749,7 @@ interface Flags {
   multi: boolean;
   noSuggest: boolean;
   noAuto: boolean;
+  noPush: boolean;
 }
 
 function parseFlags(args: string[], names: string[], bools: string[]): Flags {
@@ -758,6 +760,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
   let multi = false;
   let noSuggest = false;
   let noAuto = false;
+  let noPush = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     if (!a.startsWith("--")) {
@@ -773,6 +776,7 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       if (name === "multi") multi = true;
       if (name === "no-suggest") noSuggest = true;
       if (name === "no-auto") noAuto = true;
+      if (name === "no-push") noPush = true;
     } else if (names.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -785,7 +789,16 @@ function parseFlags(args: string[], names: string[], bools: string[]): Flags {
       values.set(name, [...(values.get(name) ?? []), v]);
     } else throw new PlanError(`unknown option --${name}`);
   }
-  return { values, positional, json, schema, multi, noSuggest, noAuto };
+  return {
+    values,
+    positional,
+    json,
+    schema,
+    multi,
+    noSuggest,
+    noAuto,
+    noPush,
+  };
 }
 
 /** The options of an agent's decision from `--option`, `--reason` and `--recommend`; refuses plainly. */
@@ -871,7 +884,7 @@ async function decisionFilesCommand(
 ): Promise<number> {
   const name = `fleetctl hold ${sub}`;
   try {
-    const f = parseFlags(args, ["root"], []);
+    const f = parseFlags(args, ["root"], sub === "commit" ? ["no-push"] : []);
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
     if (sub === "auto-approve") {
@@ -901,7 +914,10 @@ async function decisionFilesCommand(
     (c.committed || !c.line.startsWith("not committed") ? o.out : o.err)(
       c.line,
     );
-    return c.line.startsWith("not committed") ? 1 : 0;
+    if (c.line.startsWith("not committed")) return 1;
+    // Only decision commits waiting to go: they go at once, so the other machines' next pull has them.
+    if (!f.noPush) o.out(pushDecisions(root).line);
+    return 0;
   } catch (e) {
     return fail(o, name, e);
   }
