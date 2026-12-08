@@ -18,6 +18,7 @@ const modUrl = (name: string) =>
     .href;
 const mod: Mod = await import(modUrl("decisions.js"));
 const fleetsel: Mod = await import(modUrl("fleetsel.js"));
+const lib: Mod = await import(modUrl("lib.js"));
 // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
 const G = (globalThis as any).__fvDec3;
 
@@ -185,23 +186,20 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
     expect(mod.openDecisionCount(projects("local"))).toBe(0);
   });
 
-  test("a reload asked for while another runs waits for it and reads again", async () => {
+  test("a reload asked for while another runs waits for it and reads again, without holding up the dialog", async () => {
     const { d } = decisionOf("local");
     let release: () => void = () => {};
     G.busy = Date.now();
     G.flight = new Promise<void>((r) => {
       release = r;
     });
-    const saving = mod.saveDecision(d, "Keep both", "");
-    let done = false;
-    saving.then(() => {
-      done = true;
-    });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(done).toBe(false);
+    // Task P8.SS1.SH1.T81: the dialog closes once the answer is confirmed, while the reload still waits.
+    expect(await mod.saveDecision(d, "Keep both", "")).toBeNull();
+    expect(calls.some((c) => c[0] === "bearings")).toBe(false);
     G.busy = 0;
     release();
-    expect(await saving).toBeNull();
+    for (let i = 0; i < 50 && !calls.some((c) => c[0] === "bearings"); i++)
+      await new Promise((r) => setTimeout(r, 10));
     expect(calls.some((c) => c[0] === "bearings")).toBe(true);
   });
 
@@ -212,5 +210,120 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
     const list = calls.find((c) => c.includes("hold") && c.includes("list"));
     expect(list?.slice(0, 2)).toEqual(["--fleet", "prince-desktop"]);
     expect(list).toContain(MP);
+  });
+});
+
+// Task P8.SS1.SH1.T81 (owner, 7 Dec 20:07): on the PC, Record decision on GambitFighters P1.SS1.SH1.T22 (a Mac item
+// in Review) and on Mac "From the plan" items stayed on "Working..." for ever. The page's fleetctl calls share two
+// slots, and the page's own `hold suggest` asks (a model call each, most of a minute) took both while the answer
+// waited behind them in the queue; then the dialog also waited for a reload of every fleet and every plan.
+describe("P8.SS1.SH1.T81: Record decision never waits behind the page's reads", () => {
+  const hung: Array<() => void> = [];
+  const hangOn = (verb: string) => {
+    setExecHandler(async (_c, args = []) => {
+      calls.push([...args]);
+      const a = args[0] === "--fleet" ? args.slice(2) : args;
+      if (`${a[0]} ${a[1]}` === verb || a[0] === verb)
+        return new Promise((r) => {
+          hung.push(() => r({ code: 0, stdout: "null", stderr: "" }));
+        });
+      if (a[0] === "answer") {
+        answered = true;
+        return answerResult;
+      }
+      if (a[0] === "hold" && a[1] === "list")
+        return {
+          code: 0,
+          stdout: JSON.stringify(answered ? [] : [hold]),
+          stderr: "",
+        };
+      if (a[0] === "hold" && /^P/.test(String(a[1] ?? "")))
+        return {
+          code: 0,
+          stdout: `held ${a[1]}.D1: question
+`,
+          stderr: "",
+        };
+      return { code: 0, stdout: "{}", stderr: "" };
+    });
+  };
+  // A Mac spacedock's folder (built from its parts: no home path is written into the repository).
+  const MAC_REPO = [
+    "",
+    "Users",
+    "owner",
+    "Documents",
+    "GitHub",
+    "GambitFighters",
+  ].join("/");
+  const settle = async (p: Promise<unknown>, ms = 2000) =>
+    Promise.race([
+      p,
+      new Promise((r) => setTimeout(() => r("still working"), ms)),
+    ]);
+
+  test("an answer to a Mac decision is sent and confirmed while both slots are taken by model asks", async () => {
+    const { d } = decisionOf("macstudios-mac-studio");
+    hangOn("hold suggest");
+    // Three asks: two take the slots, the third waits in the queue, as on the owner's page.
+    for (const id of ["P1.SS1.SH1.T1", "P1.SS1.SH1.T2", "P1.SS1.SH1.T3"])
+      lib.fleetctlFor("macstudios-mac-studio", [
+        "hold",
+        "suggest",
+        id,
+        "--json",
+      ]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(lib.fleetctlAlive().waiting).toBeGreaterThan(0);
+    expect(await settle(mod.saveDecision(d, "Keep both", ""))).toBeNull();
+    expect(answerCalls()[0]?.slice(0, 3)).toEqual([
+      "--fleet",
+      "macstudios-mac-studio",
+      "answer",
+    ]);
+    for (const go of hung.splice(0)) go();
+  });
+
+  test("a Review or From the plan task (hold, then answer) records while the page's reload never ends", async () => {
+    hangOn("bearings");
+    G.raw = [];
+    const d = {
+      task: "P1.SS1.SH1.T22",
+      key: "P1.SS1.SH1.T22",
+      title: "Review",
+      path: MAC_REPO,
+      fleet: "macstudios-mac-studio",
+      options: [],
+    };
+    expect(
+      await settle(
+        mod.saveDecision(
+          d,
+          [],
+          "Unblock it: carry on with the recommended next step",
+        ),
+      ),
+    ).toBeNull();
+    const verbs = calls.map((c) =>
+      (c[0] === "--fleet" ? c.slice(2, 4) : c.slice(0, 2)).join(" "),
+    );
+    expect(verbs).toContain("hold P1.SS1.SH1.T22");
+    expect(verbs).toContain("answer P1.SS1.SH1.T22.D1");
+    // The Mac path goes to the Mac whole, never rewritten on this computer.
+    expect(calls.find((c) => c.includes("answer"))).toContain(MAC_REPO);
+    for (const go of hung.splice(0)) go();
+  });
+
+  test("a fleetctl that does not answer in time gives the dialog a sentence, not Working... for ever", async () => {
+    const { d } = decisionOf("local");
+    answerResult = { code: 1, stdout: "", stderr: "" };
+    setExecHandler(async (_c, args = []) => {
+      calls.push([...args]);
+      if (args[0] === "answer")
+        throw new Error("fleetctl took longer than 45000 ms and was stopped");
+      return { code: 0, stdout: "{}", stderr: "" };
+    });
+    const err = String(await settle(mod.saveDecision(d, "Keep both", "")));
+    expect(err).toContain("did not answer within 45 s");
   });
 });
