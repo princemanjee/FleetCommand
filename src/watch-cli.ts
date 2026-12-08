@@ -38,9 +38,13 @@ export async function ensureWatcher(
   fleetHome: string,
   o: {
     connect?: () => Promise<Awaited<ReturnType<typeof connectHc>>>;
+    /** A client already connected (tests); no session is opened. */
+    client?: Pick<HcClient, "call">;
     waitMs?: number;
     everyMs?: number;
     argv?: string[];
+    /** How long a started watcher has to take the lock (default 10 s, 15 s in its kept terminal). */
+    startWaitMs?: number;
   } = {},
 ): Promise<
   { ok: true; pid: number; started: boolean } | { ok: false; problem: string }
@@ -52,10 +56,28 @@ export async function ensureWatcher(
   for (;;) {
     let session: Awaited<ReturnType<typeof connectHc>> | undefined;
     try {
-      session = await (o.connect ?? connectHc)();
-      const client = createHcClient(session);
-      await client.hello();
-      return await startWatcherTerminal(client, fleetHome, { argv: o.argv });
+      let client: Pick<HcClient, "call">;
+      if (o.client !== undefined) client = o.client;
+      else {
+        session = await (o.connect ?? connectHc)();
+        const c = createHcClient(session);
+        await c.hello();
+        client = c;
+      }
+      const r = await startWatcherTerminal(client, fleetHome, {
+        argv: o.argv,
+        waitMs: o.startWaitMs,
+      });
+      if (r.ok || !r.problem.startsWith("a watcher terminal is open")) return r;
+      // A kept fleet-watcher terminal whose watcher ended holds only a shell (seen on the PC and the Mac on
+      // 8 Dec): the start line is typed into it, the same terminal, as `watch restart` does.
+      const again = await restartWatcherTerminal(client, fleetHome, {
+        argv: o.argv,
+        waitMs: o.startWaitMs,
+      });
+      return again.ok
+        ? { ok: true, pid: again.pid, started: true }
+        : { ok: false, problem: again.problem };
     } catch (e) {
       last = e instanceof Error ? e.message : String(e);
     } finally {

@@ -193,4 +193,54 @@ describe("P8.SS1.SH1.T81: watch --ensure", () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test("a kept fleet-watcher terminal holding only a shell gets the start line typed into it", async () => {
+    const home = mkdtempSync(join(tmpdir(), "t81-ensure-"));
+    try {
+      const paths = watcherPaths(home);
+      const sent: unknown[] = [];
+      const started: unknown[] = [];
+      const client = {
+        call: (async (method: string, params: Record<string, unknown>) => {
+          if (method === "terminal.list")
+            return {
+              terminals: [
+                {
+                  address: "t6s",
+                  state: "live",
+                  foreground: { argv: ["pwsh"] },
+                },
+              ],
+            };
+          if (method === "terminal.send") {
+            sent.push(params);
+            // The watcher the line starts takes the lock.
+            mkdirSync(paths.dir, { recursive: true });
+            writeFileSync(
+              paths.pid,
+              JSON.stringify({
+                pid: process.pid,
+                token: "t81",
+                started: "now",
+              }),
+            );
+            return {};
+          }
+          if (method === "terminal.run") started.push(params);
+          return {};
+        }) as never,
+      };
+      const r = await ensureWatcher(home, {
+        client,
+        waitMs: 0,
+        startWaitMs: 50,
+        argv: ["fleetctl", "watch"],
+      });
+      expect(r).toMatchObject({ ok: true, pid: process.pid, started: true });
+      expect(sent).toHaveLength(1);
+      expect(started).toEqual([]);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });
