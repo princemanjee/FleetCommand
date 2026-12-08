@@ -161,6 +161,18 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
     expect(String(err)).toContain("still");
   });
 
+  test("pressed twice: an answer already on record counts as recorded (P8.SS1.SH1.T81)", async () => {
+    const { d } = decisionOf("local");
+    answered = true;
+    listAfter = [];
+    answerResult = {
+      code: 1,
+      stdout: "",
+      stderr: `fleetctl answer: ${ID} is already answered`,
+    };
+    expect(await mod.saveDecision(d, "Keep both", "")).toBeNull();
+  });
+
   test("a failing fleetctl answer shows its own error in the dialog", async () => {
     const { d } = decisionOf("local");
     answerResult = {
