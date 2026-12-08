@@ -5,7 +5,13 @@
 // (2) The preload snapshots every top-level file of the real fleet home and fails the run naming
 //     any file that changed; here that guard is run against a stand-in "real" fleet home.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,9 +19,11 @@ import {
   getFleetHome,
   writeFleetSettings,
 } from "../src/fleet-home.ts";
+import { readSessionUsage } from "../src/session-logs.ts";
 import {
   changedFiles,
   classifyRealHomeChanges,
+  isLiveFile,
   LIVE_FILES,
   snapshotFiles,
 } from "./preload.ts";
@@ -92,6 +100,60 @@ describe("the preload's real-fleet-home guard", () => {
     const before = snapshotFiles(real.home);
     for (const live of LIVE_FILES) writeFileSync(join(real.home, live), "x");
     expect(changedFiles(real.home, before)).toEqual([]);
+  });
+
+  test("ignores atomic .tmp siblings of live caches written mid-run, while still catching non-live .tmp files", () => {
+    const real = realFleet("fleet-d-tmp");
+    const before = snapshotFiles(real.home);
+    writeFileSync(join(real.home, "usage-cache.json.5416.tmp"), "{}");
+    writeFileSync(join(real.home, "spend-history.json.1234.tmp"), "{}");
+    writeFileSync(join(real.home, "route-watch.json.999.tmp"), "{}");
+    writeFileSync(join(real.home, "fleet-members.json.42.1700000.tmp"), "{}");
+    expect(changedFiles(real.home, before)).toEqual([]);
+    expect(
+      classifyRealHomeChanges(real.home, before, [join(base, "run")]).fail,
+    ).toEqual([]);
+    expect(isLiveFile("usage-cache.json.5416.tmp")).toBe(true);
+    expect(isLiveFile("settings.json.5416.tmp")).toBe(false);
+
+    // Non-live temp files still fail the guard.
+    writeFileSync(join(real.home, "settings.json.5416.tmp"), "{}");
+    expect(changedFiles(real.home, before)).toEqual([
+      join(real.home, "settings.json.5416.tmp"),
+    ]);
+    expect(
+      classifyRealHomeChanges(real.home, before, [join(base, "run")]).fail,
+    ).toEqual([join(real.home, "settings.json.5416.tmp")]);
+  });
+
+  test("readSessionUsage cleans up its .tmp file when renaming onto the cache fails", () => {
+    const sub = join(base, "usage-tmp-cleanup");
+    const claudeDir = join(sub, ".claude", "projects", "p");
+    mkdirSync(claudeDir, { recursive: true });
+    writeFileSync(
+      join(claudeDir, "a.jsonl"),
+      `${JSON.stringify({
+        type: "assistant",
+        timestamp: "2026-12-08T00:25:00.000Z",
+        message: {
+          id: "m1",
+          model: "claude-sonnet-4-5",
+          usage: { input_tokens: 10, output_tokens: 20 },
+        },
+      })}\n`,
+    );
+    // Point cacheFile at an existing directory so renameSync fails.
+    const cacheDir = join(sub, "usage-cache.json");
+    mkdirSync(cacheDir, { recursive: true });
+    const res = readSessionUsage({
+      home: sub,
+      claudeDir,
+      codexDir: join(sub, "no-codex"),
+      cacheFile: cacheDir,
+    });
+    expect(res.rows.length).toBe(1);
+    const leftovers = readdirSync(sub).filter((n) => n.endsWith(".tmp"));
+    expect(leftovers).toEqual([]);
   });
 });
 
