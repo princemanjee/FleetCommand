@@ -147,6 +147,9 @@ export function runCommand(c) {
     }).catch(() => {});
     return;
   }
+  // "form-submit": the open dialog's submit button (Record decision, Save...) is pressed, as a click presses it
+  // (task P8.SS1.SH1.T81: the Decide proof in the real window, where the pointer cannot be driven).
+  if (c === "form-submit") { setShared("mp.formCmd", { op: "submit", at: Date.now() }); return; }
   // "dash-act:<project>": the Dashboard with its Activity board showing that project alone, as a click on it
   // shows it; "dash-act:" (no name) shows all projects (P8.SS1.SH1.T69).
   const da = /^dash-act[:=](.*)$/.exec(String(c));

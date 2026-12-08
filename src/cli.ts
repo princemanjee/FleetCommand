@@ -111,7 +111,11 @@ import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { switchWindow } from "./window-layout.ts";
 import { runWakeCommand } from "./wake-cli.ts";
-import { restartStaleWatcher, runWatchCommand } from "./watch-cli.ts";
+import {
+  ensureWatcher,
+  restartStaleWatcher,
+  runWatchCommand,
+} from "./watch-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -643,7 +647,12 @@ export function main(
     const stop = new AbortController();
     process.once("SIGINT", () => stop.abort());
     process.once("SIGTERM", () => stop.abort());
-    return runWatchCommand(args.slice(1), { out, err, signal: stop.signal });
+    return runWatchCommand(args.slice(1), {
+      out,
+      err,
+      signal: stop.signal,
+      program: autostartProgram(),
+    });
   }
   if (args[0] === "migrate")
     return runMigrate(args.slice(1), { out, err, home: homedir() });
@@ -785,6 +794,15 @@ export function main(
 }
 
 /** What the restarted watcher runs: the fleetctl the screens run when installed, else this program. */
+/** The fleetctl a login item starts: the installed one, else this binary when compiled; none from source. */
+function autostartProgram(): string | undefined {
+  const platform = process.platform as "win32" | "darwin" | "linux";
+  const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
+  if (installed !== undefined) return installed;
+  const self = selfCommand();
+  return self.length === 1 ? self[0] : undefined;
+}
+
 function installedWatchArgv(): string[] {
   const platform = process.platform as "win32" | "darwin" | "linux";
   const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
@@ -820,6 +838,32 @@ if (import.meta.main) {
       });
       if (line !== undefined) console.log(line);
     } catch {}
+    // Task P8.SS1.SH1.T81: the watcher runs on every machine (auto-approve needs it): the login item that starts
+    // it after a reboot is put in place, and it is started now when none runs. A line each, never a failure.
+    if (process.env.FLEETCTL_NO_AUTOSTART === undefined) {
+      try {
+        const program = autostartProgram();
+        if (program !== undefined) {
+          const { enableAutostart, realAutostartDeps } = await import(
+            "./watch-autostart.ts"
+          );
+          console.log(
+            (await enableAutostart(await realAutostartDeps(program))).line,
+          );
+        }
+        const r = await ensureWatcher(getFleetHome(), {
+          waitMs: 0,
+          argv: installedWatchArgv(),
+        });
+        console.log(
+          r.ok
+            ? r.started
+              ? `watcher started in its own terminal, pid ${r.pid}`
+              : `watcher running, pid ${r.pid}`
+            : `watcher: not started (${r.problem}); it starts at the next login, or run \`fleetctl watch --terminal\``,
+        );
+      } catch {}
+    }
   }
   process.exit(code);
 }

@@ -434,6 +434,17 @@ export class Form {
     this.busy = false;
     this.focusedKey = null;
     this.handle = cx.focus_handle();
+    // "form-submit" (palette.js) presses this dialog's submit button, as a click does, so a check can drive the
+    // real window without the pointer (task P8.SS1.SH1.T81). Only a command given after the dialog opened counts.
+    this.openedAt = Date.now();
+    try {
+      this.cmdTimer = cx.timer.every(250, (cx) => {
+        const c = shared("mp.formCmd");
+        if (!c || c.at < this.openedAt || c.at === this.cmdAt) return;
+        this.cmdAt = c.at;
+        if (c.op === "submit") this.submit(cx);
+      });
+    } catch {}
     this.customTeams = [];
     this.teamName = InputState.new({ placeholder: "Team name" });
     this.teamPick(TEAMS[0].id);
@@ -494,7 +505,7 @@ export class Form {
     if (first) { first.focus(); cx.timer.after(250, () => first.focus()); }
   }
 
-  close() { closeOverlay(this.p.overlay); }
+  close() { try { this.cmdTimer?.cancel(); } catch {} closeOverlay(this.p.overlay); }
 
   speciesRow() {
     const input = InputState.new({ placeholder: hostOs() === "windows" ? "C:\\Program Files\\App\\app.exe" : "/Applications/App.app" });
