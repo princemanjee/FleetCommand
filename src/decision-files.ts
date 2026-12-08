@@ -15,11 +15,11 @@
 // writing its content (options a model suggested, a docs publish's outcome) and every other machine takes it, so
 // two machines never rewrite one file back and forth.
 //
-// Auto-approve (owner's standing order, 7 Dec): a decision whose one recommended option is the literal
-// "Unblock it: carry on with the recommended next step" is answered with it when it is held, inside fleetctl
-// (`holdTask`), not by an outside cron job. Never the docs update decision, never anything about publishing,
-// merging a pull request, releasing or sending, and never in a repository whose `.fleet-decisions/settings.json`
-// says `"auto_approve": false` (`fleetctl hold auto-approve off`).
+// Auto-approve (owner's standing order, 7 Dec): a decision whose choice is the literal "Unblock it: carry on with
+// the recommended next step" (its options only the fixed three, Unblock it recommended) is answered with it when
+// it is held, inside fleetctl (`holdTask`), not by an outside cron job, in every repository. Never a decision
+// with real options, the docs update decision, or anything about publishing, merging a pull request, releasing
+// or sending (`autoApproveSkip`).
 import { spawn } from "node:child_process";
 import {
   existsSync,
@@ -54,7 +54,6 @@ import { stripBom } from "./paths.ts";
 
 /** The folder of decision files at a repository's root; tracked by git, unlike `.fleet/`. */
 export const DECISIONS_DIR = ".fleet-decisions";
-export const SETTINGS_FILE = "settings.json";
 /** The one option that is approved automatically when it is the recommended one. */
 export const UNBLOCK_TEXT =
   "Unblock it: carry on with the recommended next step";
@@ -118,7 +117,7 @@ export function readDecisionFiles(root: string): Map<string, DecisionRecord> {
     return out;
   }
   for (const n of names.sort()) {
-    if (!n.endsWith(".json") || n === SETTINGS_FILE) continue;
+    if (!n.endsWith(".json")) continue;
     try {
       const v = JSON.parse(
         stripBom(readFileSync(join(dir, n), "utf8")),
@@ -201,54 +200,43 @@ export function writeDecisionFile(root: string, r: DecisionRecord): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Settings: auto-approve on (the default) or off for one repository
+// Auto-approve: the one rule, the same in every repository (no per-repository switch)
 
-export function autoApproveOn(root: string): boolean {
-  // The test preload sets it, so only a test about auto-approve sees it (it clears the variable).
-  if (process.env.FLEETCTL_NO_AUTO_APPROVE) return false;
-  try {
-    const v = JSON.parse(
-      stripBom(readFileSync(join(decisionsDir(root), SETTINGS_FILE), "utf8")),
-    ) as { auto_approve?: unknown };
-    return v?.auto_approve !== false;
-  } catch {
-    return true;
-  }
+/** Off only in tests: the test preload sets it, so only a test about auto-approve sees it (it clears the variable). */
+export function autoApproveOn(): boolean {
+  return !process.env.FLEETCTL_NO_AUTO_APPROVE;
 }
 
-export function setAutoApprove(root: string, on: boolean): boolean {
-  const dir = decisionsDir(root);
-  const file = join(dir, SETTINGS_FILE);
-  let v: Record<string, unknown> = {};
-  try {
-    v = JSON.parse(stripBom(readFileSync(file, "utf8"))) as Record<
-      string,
-      unknown
-    >;
-  } catch {
-    // no settings yet
-  }
-  if ((v.auto_approve !== false) === on && existsSync(file)) return false;
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    file,
-    `${JSON.stringify({ ...v, auto_approve: on }, null, 1)}\n`,
-  );
-  return true;
-}
+/** The texts of the fixed options of a blocked task: Unblock it, keep it blocked, drop it. */
+const FIXED_TEXTS = new Set(fallbackOptions("task").map((o) => o.text));
 
 /**
- * Whether a decision is approved automatically: its one recommended option is the literal Unblock it, it is
- * not the docs update decision, and neither its question nor the task it gates is about outward work.
+ * Why a decision is not approved automatically, or undefined when it is. It is approved only when its choice is
+ * the literal Unblock it: every option is one of the fixed three (Unblock it, keep it blocked, drop it), the one
+ * recommended is Unblock it, it is not the docs update decision, and neither its question nor the task it gates
+ * is about publishing, a pull-request merge or other outward work. A decision with real options waits.
  */
+export function autoApproveSkip(
+  hold: Pick<Hold, "options" | "prompt" | "source">,
+  originTitle = "",
+): string | undefined {
+  const all = normalizeOptions(hold.options);
+  const rec = all.filter((o) => o.recommended);
+  if (rec.length !== 1 || rec[0]?.text !== UNBLOCK_TEXT)
+    return "the recommended option is not Unblock it";
+  if (all.some((o) => !FIXED_TEXTS.has(o.text))) return "it has real options";
+  if (hold.source?.startsWith("docs-publish:"))
+    return "it is the docs update decision";
+  if (OUTWARD.test(hold.prompt) || OUTWARD.test(originTitle))
+    return "it is about outward work";
+  return undefined;
+}
+
 export function autoApprovable(
   hold: Pick<Hold, "options" | "prompt" | "source">,
   originTitle = "",
 ): boolean {
-  const rec = normalizeOptions(hold.options).filter((o) => o.recommended);
-  if (rec.length !== 1 || rec[0]?.text !== UNBLOCK_TEXT) return false;
-  if (hold.source?.startsWith("docs-publish:")) return false;
-  return !OUTWARD.test(hold.prompt) && !OUTWARD.test(originTitle);
+  return autoApproveSkip(hold, originTitle) === undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -495,13 +483,11 @@ export function commitDecisions(root: string): CommitResult {
           .pop()
           ?.replace(/\.json$/, "") ?? "",
     )
-    .filter((n) => n !== "" && n !== "settings");
+    .filter((n) => n !== "");
   const subject =
-    ids.length === 0
-      ? "Decisions: settings"
-      : ids.length <= 3
-        ? `Decisions: ${ids.join(", ")}`
-        : `Decisions: ${ids.length} recorded`;
+    ids.length <= 3
+      ? `Decisions: ${ids.join(", ")}`
+      : `Decisions: ${ids.length} recorded`;
   // `--only` commits these paths alone, whatever else is staged; git refuses it during a merge. Another git
   // command holding the index (a second fleetctl committing at the same moment) is waited for, a few times.
   let c = runGitHidden(root, [

@@ -40,7 +40,6 @@ import {
   fileOnlyDecisions,
   readDecisionFiles,
   recordDecision,
-  setAutoApprove,
   syncDecisions,
   UNBLOCK_TEXT,
 } from "./decision-files.ts";
@@ -130,7 +129,7 @@ export async function holdTask(
   });
   if (
     input.noAuto !== true &&
-    autoApproveOn(root) &&
+    autoApproveOn() &&
     autoApprovable(item.hold as Hold, originTitle)
   )
     return answerHold(
@@ -349,13 +348,13 @@ export async function deferHold(
  * The owner's standing order reaches a blocked plan task too (task P8.SS1.SH1.T84, in place of the cron job
  * that did it every 5 minutes): each blocked task with no decision, whose decision would be approved
  * automatically, is held with Unblock it (recommended) / keep blocked / drop, and so answered and released at
- * once. A task about outward work is left for the owner; so is a repository with auto-approve off.
+ * once. A task about outward work is left for the owner.
  */
 export async function holdBlockedTasks(
   root: string,
   o: DecisionFileOptions = {},
 ): Promise<PlanItem[]> {
-  if (!autoApproveOn(root)) return [];
+  if (!autoApproveOn()) return [];
   const plan = readPlan(root, o);
   if (plan === undefined) return [];
   const out: PlanItem[] = [];
@@ -673,7 +672,6 @@ export const HOLD_USAGE = [
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
   "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
   "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
-  "       fleetctl hold auto-approve [on|off]  (whether a recommended Unblock it is approved when it is held; on by default)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -876,9 +874,9 @@ async function publishDocsCommand(
   }
 }
 
-/** `fleetctl hold sync | commit | auto-approve [on|off]` (task P8.SS1.SH1.T84). */
+/** `fleetctl hold sync | commit` (task P8.SS1.SH1.T84). */
 async function decisionFilesCommand(
-  sub: "sync" | "commit" | "auto-approve",
+  sub: "sync" | "commit",
   args: string[],
   o: HoldCommandOptions,
 ): Promise<number> {
@@ -887,20 +885,6 @@ async function decisionFilesCommand(
     const f = parseFlags(args, ["root"], sub === "commit" ? ["no-push"] : []);
     const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
-    if (sub === "auto-approve") {
-      if (f.positional.length > 1)
-        throw new PlanError("auto-approve takes on, off or nothing");
-      const want = f.positional[0];
-      if (want !== undefined && want !== "on" && want !== "off")
-        throw new PlanError(`auto-approve takes on or off, not "${want}"`);
-      if (want !== undefined) {
-        setAutoApprove(root, want === "on");
-        const c = commitDecisions(root);
-        o.out(`auto-approve ${want} for ${root} (${c.line})`);
-      } else
-        o.out(`auto-approve ${autoApproveOn(root) ? "on" : "off"} for ${root}`);
-      return 0;
-    }
     if (f.positional.length > 0)
       throw new PlanError(`${sub} takes no arguments`);
     if (sub === "sync") {
@@ -929,7 +913,7 @@ export async function runHoldCommand(
 ): Promise<number> {
   const sub = args[0];
   if (sub === "publish-docs") return publishDocsCommand(args.slice(1), o);
-  if (sub === "sync" || sub === "commit" || sub === "auto-approve")
+  if (sub === "sync" || sub === "commit")
     return decisionFilesCommand(sub, args.slice(1), o);
   const verb =
     sub === "answer" || sub === "defer" || sub === "list" || sub === "suggest"
@@ -1010,7 +994,7 @@ export async function runHoldCommand(
       o.out(`held ${item.id}: ${target} waits for the Fleet Admiral`);
       if (item.hold?.state === "answered") {
         o.out(
-          `approved ${item.id} automatically: ${item.hold.answer?.option} (owner standing order; fleetctl hold auto-approve off turns it off)`,
+          `approved ${item.id} automatically: ${item.hold.answer?.option} (owner standing order)`,
         );
         return 0;
       }
