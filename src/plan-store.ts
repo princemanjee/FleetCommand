@@ -21,7 +21,22 @@ import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
-import { type LedgerOptions, withLedgerLock } from "./ledger.ts";
+import {
+  type LedgerOptions,
+  tryWithLedgerLockSync,
+  withLedgerLock,
+} from "./ledger.ts";
+import type { PlanConflict } from "./plan-merge.ts";
+import {
+  type Incoming,
+  incoming,
+  keepBeforeShared,
+  moveDecisionFiles,
+  sharedConflicts,
+  sharedPlanPath,
+  sharingOn,
+  writeShared,
+} from "./plan-share.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -744,11 +759,82 @@ function parsePlan(text: string, file: string): Plan {
   return v as Plan;
 }
 
-/** Read the plan of the repository at `root`; undefined when there is none yet. */
-export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
-  const file = planPath(root, o);
+function readLocal(file: string): Plan | undefined {
   if (!existsSync(file)) return undefined;
   return parsePlan(readFileSync(file, "utf8"), file);
+}
+
+/**
+ * Store what the shared plan brought in (task P8.SS1.SH1.T90): the local file, the shared file and its base, the
+ * plan from before the first merge, and decision files whose id the merge moved. Under the plan's lock.
+ */
+function takeIncoming(root: string, file: string, inc: Incoming): void {
+  if (inc.first) keepBeforeShared(root, file);
+  writeAtomic(file, serializePlan(inc.plan));
+  writeShared(root, inc.plan, inc.conflicts);
+  if (inc.merge !== undefined && inc.merge.renamed.length > 0)
+    moveDecisionFiles(root, inc.plan, inc.merge.renamed);
+}
+
+/**
+ * Read the plan of the repository at `root`; undefined when there is none yet. When the shared plan
+ * (`.fleet-plan/plan.json`, src/plan-share.ts) changed since this machine last wrote or took it (a pull), the plan
+ * read is the one it brings in, and it is stored at once if nobody is writing the plan this moment.
+ */
+export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
+  const file = planPath(root, o);
+  const local = readLocal(file);
+  const r = normalizePath(root, { platform: plat(o), home: o.home });
+  const inc = incoming(r, local);
+  if (inc === undefined) return local;
+  tryWithLedgerLockSync(file, () => {
+    // Read again under the lock: a write may have landed since.
+    const now = readLocal(file);
+    const again = stableEq(now, local) ? inc : incoming(r, now);
+    if (again !== undefined) takeIncoming(r, file, again);
+  });
+  return inc.plan;
+}
+
+function stableEq(a: Plan | undefined, b: Plan | undefined): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The conflicts the shared plan lists for the First Mate (task P8.SS1.SH1.T90). */
+export function planConflicts(
+  root: string,
+  o: PlanOptions = {},
+): PlanConflict[] {
+  readPlan(root, o); // take in a pulled plan first
+  return sharedConflicts(
+    normalizePath(root, { platform: plat(o), home: o.home }),
+  );
+}
+
+/**
+ * Bring this machine's plan and the shared plan together now: take in a pulled plan, share a plan that is not
+ * shared yet, and save the shared file's conflict list as `fn` changes it. Returns the plan.
+ */
+export async function syncPlan(
+  root: string,
+  o: PlanOptions = {},
+  fn?: (conflicts: PlanConflict[]) => PlanConflict[],
+): Promise<{ plan: Plan | undefined; conflicts: PlanConflict[] }> {
+  requireSilo(root, o);
+  const file = planPath(root, o);
+  const r = normalizePath(root, { platform: plat(o), home: o.home });
+  return withLedgerLock(file, o, () => {
+    const local = readLocal(file);
+    const inc = incoming(r, local);
+    if (inc !== undefined) takeIncoming(r, file, inc);
+    const plan = inc?.plan ?? local;
+    let conflicts = inc?.conflicts ?? sharedConflicts(r);
+    if (plan !== undefined && sharingOn(r)) {
+      if (fn !== undefined) conflicts = fn(conflicts);
+      writeShared(r, plan, conflicts);
+    }
+    return { plan, conflicts };
+  });
 }
 
 /** Like {@link readPlan}, but a missing plan is an error that says how to make one. */
@@ -870,11 +956,23 @@ export async function updatePlan<T>(
 ): Promise<T> {
   requireSilo(root, o);
   const file = planPath(root, o);
+  const r = normalizePath(root, { platform: plat(o), home: o.home });
   return withLedgerLock(file, o, () => {
-    const current = existsSync(file)
-      ? parsePlan(readFileSync(file, "utf8"), file)
-      : undefined;
+    const local = readLocal(file);
+    // A plan pulled from another machine comes in before the change (task P8.SS1.SH1.T90).
+    const inc = incoming(r, local);
+    if (inc !== undefined) takeIncoming(r, file, inc);
+    const current = inc?.plan ?? local;
     const { plan, result } = fn(current);
+    if (plan === undefined) {
+      // Nothing changed here; a plan never shared yet is shared now.
+      if (
+        current !== undefined &&
+        sharingOn(r) &&
+        !existsSync(sharedPlanPath(r))
+      )
+        writeShared(r, current, []);
+    }
     if (plan !== undefined) {
       const problems = validatePlan(plan);
       if (problems.length > 0)
@@ -889,6 +987,8 @@ export async function updatePlan<T>(
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));
       writeAtomic(file, serializePlan(plan));
+      if (sharingOn(r))
+        writeShared(r, plan, inc?.conflicts ?? sharedConflicts(r));
     }
     return result;
   });

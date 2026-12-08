@@ -302,6 +302,28 @@ function release(path: string, token: string): void {
   }
 }
 
+/**
+ * Run `fn` holding the ledger lock for `file` only if the lock is free this moment; undefined when it is taken
+ * (task P8.SS1.SH1.T90: a plain read saves a merged plan when nobody is writing, and never waits).
+ */
+export function tryWithLedgerLockSync<T>(
+  file: string,
+  fn: () => T,
+): { value: T } | undefined {
+  const lock = `${file}.lock`;
+  const token = randomUUID();
+  try {
+    if (!tryCreateLock(lock, token)) return undefined;
+  } catch {
+    return undefined;
+  }
+  try {
+    return { value: fn() };
+  } finally {
+    release(lock, token);
+  }
+}
+
 /** Run `fn` holding the ledger lock for `file`. */
 export async function withLedgerLock<T>(
   file: string,

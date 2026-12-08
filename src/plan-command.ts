@@ -1,6 +1,13 @@
 // `fleetctl plan ...` and `fleetctl task ...` (plan task P2.SS3.SH2.T1): the command line over
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
+import type { PlanConflict } from "./plan-merge.ts";
+import {
+  clearedConflicts,
+  finishUnmergedPlan,
+  runMergeDriver,
+  sharingOn,
+} from "./plan-share.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { BerthError, listBerths } from "./berth.ts";
 import { LABEL_ROLE } from "./dispatch.ts";
@@ -43,6 +50,7 @@ import {
   type PlanItem,
   PRIORITIES,
   type Priority,
+  planConflicts,
   readPlan,
   rejectItem,
   removeItem,
@@ -55,6 +63,7 @@ import {
   serializePlan,
   setItem,
   statusWords,
+  syncPlan,
   updatePlan,
 } from "./plan-store.ts";
 import { ensureReaProject } from "./rea-project.ts";
@@ -219,6 +228,9 @@ const VALUE_FLAGS: Record<string, string[]> = {
   export: [],
   health: [],
   init: ["title", "project"],
+  sync: [],
+  conflicts: ["clear"],
+  "merge-driver": [],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -227,6 +239,8 @@ const BOOL_FLAGS: Record<string, string[]> = {
   list: ["json"],
   init: [],
   assign: ["clear"],
+  sync: ["json"],
+  conflicts: ["json"],
 };
 
 export const PLAN_USAGE = [
@@ -247,6 +261,9 @@ export const PLAN_USAGE = [
   "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
+  "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/plan.json, committed and pushed with the decisions)",
+  "       fleetctl plan conflicts [--json] [--clear <n,n,...|all>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with)",
+  "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
 
@@ -477,7 +494,15 @@ export async function runPlanCommand(
       ? Object.keys(VALUE_FLAGS).filter((v) => !TASK_ONLY.includes(v))
       : Object.keys(VALUE_FLAGS).filter(
           (v) =>
-            v !== "import" && v !== "export" && v !== "health" && v !== "init",
+            ![
+              "import",
+              "export",
+              "health",
+              "init",
+              "sync",
+              "conflicts",
+              "merge-driver",
+            ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
     for (const l of PLAN_USAGE) o.err(l);
@@ -485,6 +510,14 @@ export async function runPlanCommand(
   }
   try {
     const p = parseArgs(verb, args.slice(1));
+    if (verb === "merge-driver") {
+      // git runs it in the checkout with the three copies of .fleet-plan/plan.json (task P8.SS1.SH1.T90).
+      expectPositional(p, verb, 3);
+      const [b, ours, theirs] = p.positional as [string, string, string];
+      const r = runMergeDriver(b, ours, theirs);
+      (r.code === 0 ? o.out : o.err)(r.line);
+      return r.code;
+    }
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
@@ -521,6 +554,59 @@ export async function runPlanCommand(
           result: null,
         }));
         o.out("initialized plan");
+        return 0;
+      }
+      case "sync": {
+        expectPositional(p, verb, 0);
+        const fixed = finishUnmergedPlan(root);
+        if (fixed !== undefined) o.out(fixed);
+        const r = await syncPlan(root, so);
+        if (p.flags.get("json") === true)
+          o.out(
+            JSON.stringify({
+              items: r.plan?.items.length ?? 0,
+              conflicts: r.conflicts.length,
+              shared: sharingOn(root),
+            }),
+          );
+        else
+          o.out(
+            r.plan === undefined
+              ? "no plan here yet"
+              : `${sharingOn(root) ? "shared" : "not shared"}: ${r.plan.items.length} items, ${r.conflicts.length} conflict${r.conflicts.length === 1 ? "" : "s"} listed`,
+          );
+        return 0;
+      }
+      case "conflicts": {
+        expectPositional(p, verb, 0);
+        const clear = str(p, "clear");
+        let list: PlanConflict[];
+        if (clear === undefined) list = planConflicts(root, so);
+        else {
+          const which: number[] | "all" =
+            clear === "all"
+              ? "all"
+              : clear.split(",").map((n) => {
+                  const v = Number(n.trim());
+                  if (!Number.isInteger(v) || v < 1)
+                    throw new PlanError(
+                      `--clear takes conflict numbers (1, 2, ...) or all, not ${n}`,
+                    );
+                  return v;
+                });
+          const before = planConflicts(root, so).length;
+          list = (await syncPlan(root, so, (c) => clearedConflicts(c, which)))
+            .conflicts;
+          o.out(`cleared ${before - list.length}`);
+        }
+        if (p.flags.get("json") === true) {
+          o.out(JSON.stringify(list, null, 1));
+          return 0;
+        }
+        if (clear === undefined && list.length === 0) o.out("no conflicts");
+        if (clear === undefined)
+          for (const [i, c] of list.entries())
+            o.out(`${i + 1}. [${c.kind}] ${c.line} (${c.on}, ${c.at})`);
         return 0;
       }
       case "import": {
