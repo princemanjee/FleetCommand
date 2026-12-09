@@ -3099,14 +3099,33 @@ export const projectBase = (p) => (p?.fm ? `fm:${String(p.dir ?? p.name ?? "").s
 // of the key (task 166: a Mac task in review was hidden behind the PC's finished task with the same id).
 export const taskKey = (p, x) => (demo() ? `${x.id}\t${x.title}` : `${projectBase(p)}\t${x.id}\t${x.title ?? ""}`);
 export const isEpic = (x) => x?.kind === "epic";
+// Task P4.SS1.SH1.T4: the plan has hundreds of tasks (363 in GambitFighters, on two machines) and one draw asks for
+// taskSets / taskCopies about six times (tiles, board, decisionsWaiting -> build twice), which tripped the render
+// watchdog. Both are kept per `projects` array and checked against each project's identity, task list and length, so
+// a new load (new arrays) or a changed plan recomputes; code that edits a task in place calls dropTaskCache().
+const memo = new WeakMap();
+let memoGen = 0;
+export const dropTaskCache = () => { memoGen++; };
+const sameInputs = (c, projects) => c.gen === memoGen && c.sig.length === projects.length && c.sig.every((s, i) => s.p === projects[i] && s.tasks === projects[i]?.tasks && s.n === (projects[i]?.tasks?.length ?? 0) && s.loose === projects[i]?.loose && s.fleet === projects[i]?.fleet && s.planAt === projects[i]?.planAt);
+function cached(projects, kind, compute) {
+  if (!Array.isArray(projects)) return compute(projects);
+  let c = memo.get(projects);
+  if (!c || !sameInputs(c, projects)) {
+    c = { gen: memoGen, sig: projects.map((p) => ({ p, tasks: p?.tasks, n: p?.tasks?.length ?? 0, loose: p?.loose, fleet: p?.fleet, planAt: p?.planAt })) };
+    memo.set(projects, c);
+  }
+  return (c[kind] ??= compute(projects));
+}
 // Each project's task once, however many machines hold a clone of the project; `holders` names their fleets.
 export function taskSets(projects) {
-  const out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
-  for (const { x, p, holders } of taskCopies(projects).values()) {
-    if (x.status !== "done") out.open++;
-    if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
-  }
-  return out;
+  return cached(projects, "sets", (ps) => {
+    const out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
+    for (const { x, p, holders } of taskCopies(ps).values()) {
+      if (x.status !== "done") out.open++;
+      if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
+    }
+    return out;
+  });
 }
 // Bug B19: which copy of a task counts when two machines each hold a clone of one project. Each clone has its own
 // plan file, and the two drift apart (the Mac's wipEout plan was last written 25 Nov, the PC's 2 Dec). The first
@@ -3135,20 +3154,24 @@ export function newerCopy(a, b) {
 // Each task once (Planets left out), as { x, p, holders }: the copy that counts, the spacedock that holds it and
 // the fleets holding any copy. In the order the tasks are first met.
 export function taskCopies(projects) {
-  const by = new Map();
-  for (const p of projects ?? []) {
-    if (!p || p.loose) continue;
-    for (const x of p.tasks ?? []) {
-      if (isEpic(x)) continue;
-      const k = taskKey(p, x);
+  return cached(projects, "copies", (ps) => {
+    const by = new Map();
+    const dm = demo();
+    for (const p of ps ?? []) {
+      if (!p || p.loose) continue;
+      const base = dm ? "" : projectBase(p);
       const fleet = isLocalFleet(p.fleet) ? "local" : String(p.fleet);
-      const cur = by.get(k);
-      if (!cur) { by.set(k, { x, p, holders: [fleet] }); continue; }
-      if (!cur.holders.includes(fleet)) cur.holders.push(fleet);
-      if (newerCopy({ x, p }, cur)) { cur.x = x; cur.p = p; }
+      for (const x of p.tasks ?? []) {
+        if (isEpic(x)) continue;
+        const k = dm ? `${x.id}\t${x.title}` : `${base}\t${x.id}\t${x.title ?? ""}`; // = taskKey(p, x), worked out once per project
+        const cur = by.get(k);
+        if (!cur) { by.set(k, { x, p, holders: [fleet] }); continue; }
+        if (!cur.holders.includes(fleet)) cur.holders.push(fleet);
+        if (newerCopy({ x, p }, cur)) { cur.x = x; cur.p = p; }
+      }
     }
-  }
-  return by;
+    return by;
+  });
 }
 // Agents working right now, one definition (dashboard "Agents working", map header): the ships shipState puts in the
 // Neutral Zone, so the header's number is the ships drawn there (a firstmate worker whose turn ended while its task is in
