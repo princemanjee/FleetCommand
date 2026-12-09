@@ -486,13 +486,75 @@ export function isScratchInRealHome(
   });
 }
 
+/**
+ * The key two registry paths share when they are the same folder (task P4.SS1.SH1.T3): the real
+ * path (symlinks resolved) when the folder exists, else the normalised path; case folded on
+ * Windows and macOS. `~/Documents/GitHub` being a symlink to `~/Code/GitHub` is one project.
+ */
+export function registryKey(path: string, p: { platform: Platform; home?: string }): string {
+  let norm = String(path);
+  try {
+    norm = normalizePath(norm, p);
+  } catch {
+    // keep as given
+  }
+  try {
+    norm = realpathSync.native(norm);
+  } catch {
+    // a folder that is gone keeps its own path
+  }
+  const t = norm.replaceAll("\\", "/").replace(/\/+$/, "");
+  return process.platform === "win32" || process.platform === "darwin"
+    ? t.toLowerCase()
+    : t;
+}
+
+/** The real path of a folder that exists, else the normalised path. */
+function realOrNormal(path: string, p: { platform: Platform; home?: string }): string {
+  const norm = normalizePath(path, p);
+  try {
+    return realpathSync.native(norm);
+  } catch {
+    return norm;
+  }
+}
+
+/**
+ * The registry with each project once: entries naming the same folder (by real path) merge into
+ * the first, which keeps its name, description and status and gains the others' machines.
+ */
+export function dedupeSpacedocks(
+  entries: SpacedockEntry[],
+  p: { platform: Platform; home?: string },
+): SpacedockEntry[] {
+  const out: SpacedockEntry[] = [];
+  const at = new Map<string, number>();
+  for (const e of entries) {
+    const k = registryKey(String(e.path), p);
+    const i = at.get(k);
+    if (i === undefined) {
+      at.set(k, out.length);
+      out.push(e);
+      continue;
+    }
+    const kept = out[i] as SpacedockEntry;
+    const machines = [
+      ...new Set([...(kept.machines ?? []), ...(e.machines ?? [])]),
+    ];
+    if (machines.length > 0) kept.machines = machines;
+    kept.desc ??= e.desc;
+    if (kept.desc === undefined) delete kept.desc;
+  }
+  return out;
+}
+
 export function registerSpacedock(
   opts: RegisterSpacedockOptions,
 ): RegisterResult {
   // Registry entries are real paths on this machine, so normalise them with the
   // running platform, not the simulated one.
   const p = { platform: process.platform as Platform, home: opts.home };
-  const normalizedPath = normalizePath(opts.spacedock.path, p);
+  const normalizedPath = realOrNormal(opts.spacedock.path, p);
   if (isScratchInRealHome(normalizedPath, opts)) {
     return {
       registered: false,
@@ -504,9 +566,8 @@ export function registerSpacedock(
   const { homeDir } = ensureFleetHome(opts);
 
   const entries = readSpacedockRegistry(homeDir);
-  const existing = entries.find(
-    (e) => normalizePath(e.path, p) === normalizedPath,
-  );
+  const key = registryKey(normalizedPath, p);
+  const existing = entries.find((e) => registryKey(String(e.path), p) === key);
   if (existing) {
     return { registered: false, entry: existing, homeDir };
   }
@@ -585,26 +646,14 @@ function withFleetCommand(
   }
   if (repo === null) return entries;
   const p = { platform: process.platform as Platform, home: opts.home };
-  const fold = (s: string) => {
-    const t = s.replaceAll("\\", "/").replace(/\/+$/, "");
-    return process.platform === "win32" || process.platform === "darwin"
-      ? t.toLowerCase()
-      : t;
-  };
-  const want = fold(repo);
-  const has = entries.some((e) => {
-    try {
-      return fold(normalizePath(String(e.path), p)) === want;
-    } catch {
-      return false;
-    }
-  });
+  const want = registryKey(repo, p);
+  const has = entries.some((e) => registryKey(String(e.path), p) === want);
   if (has) return entries;
   const next = [
     ...entries,
     {
       name: repoName(repo),
-      path: normalizePath(repo, p),
+      path: realOrNormal(repo, p),
       registered_at: new Date().toISOString(),
     },
   ];
@@ -618,13 +667,17 @@ function withFleetCommand(
 
 export function listSpacedocks(opts: FleetHomeOptions = {}): SpacedockRecord[] {
   const homeDir = getFleetHome(opts);
-  const entries = withFleetCommand(
-    homeDir,
-    readSpacedockRegistry(homeDir),
-    opts,
-  );
-  // Entries were stored as real paths on this machine.
   const p = { platform: process.platform as Platform, home: opts.home };
+  const stored = readSpacedockRegistry(homeDir);
+  const once = dedupeSpacedocks(stored, p);
+  if (once.length !== stored.length) {
+    try {
+      writeSpacedockRegistry(homeDir, once);
+    } catch {
+      // The list is still each project once this time.
+    }
+  }
+  const entries = withFleetCommand(homeDir, once, opts);
 
   return entries.map((e) => {
     // A path that cannot be read is a folder that is gone, never a reason to stop the list.
