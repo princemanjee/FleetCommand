@@ -15,6 +15,7 @@ import { homeElsewhere } from "./clones.ts";
 import {
   getFleetHome,
   readSpacedockRegistry,
+  registryKey,
   registerSpacedock,
   repoName,
   spacedockMirrorDir,
@@ -183,8 +184,9 @@ export function commission(
     env: opts.env,
     fleetHome: opts.fleetHome,
   });
+  const rootKey = registryKey(root, p);
   const registered = readSpacedockRegistry(fleetHome).some(
-    (e) => normalizePath(String(e.path), p) === root,
+    (e) => registryKey(String(e.path), p) === rootKey,
   );
   if (!registered) {
     const home = homeElsewhere(root, projectName, {

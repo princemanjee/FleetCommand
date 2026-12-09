@@ -21,6 +21,7 @@ import { EXCLUDE_ENTRY, SILO_DIR, removeExcludeEntry } from "./commission.ts";
 import {
   getFleetHome,
   readSpacedockRegistry,
+  registryKey,
   spacedockMirrorDir,
   writeSpacedockRegistry,
 } from "./fleet-home.ts";
@@ -299,7 +300,13 @@ export function decommission(
     normalizePath(root, p),
     normalizePath(mainRoot, p),
   ]);
-  const kept = entries.filter((e) => !canonical.has(normalizePath(e.path, p)));
+  // Every entry for the folder goes, whichever symlink or real path it was written by.
+  const keys = new Set([registryKey(root, p), registryKey(mainRoot, p)]);
+  const kept = entries.filter(
+    (e) =>
+      !canonical.has(normalizePath(e.path, p)) &&
+      !keys.has(registryKey(String(e.path), p)),
+  );
   if (kept.length !== entries.length) {
     writeSpacedockRegistry(homeDir, kept);
     removed.push("removed the spacedock from the fleet home registry");
