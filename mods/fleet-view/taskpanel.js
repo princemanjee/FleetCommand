@@ -11,6 +11,7 @@ import {
   showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
+  dropTaskCache,
 } from "./lib.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
@@ -141,7 +142,7 @@ export function taskPanel(host, t, tp) {
       pick: (_e, cx) => {
         if (s === x.status) return;
         if (!isEngineProject(p)) return notHere("Status");
-        x.status = s; // optimistic
+        x.status = s; dropTaskCache(); // optimistic
         act(cx, ["task", "set", String(x.id)], { p: p.slug, as: "ty", status: s });
       } })));
   const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
@@ -257,7 +258,7 @@ function headerActions(host, t, p, x, w, ws, key) {
       host.tpSure = null;
       if (demo()) {
         if (liveWt) w.pruned = new Date().toISOString();
-        x.status = "done"; x.progress = 100;
+        x.status = "done"; x.progress = 100; dropTaskCache();
         toast(`Archived #${x.id}`, "Demo mode: nothing was changed.", "success"); cx.notify(); return;
       }
       const steps = [];
