@@ -30,6 +30,7 @@ import {
   RECORDED_PICTURES_DIR,
   readInsigniaPngs,
   realContext,
+  recordEmbeddedInsignia,
   recordInsigniaPictures,
   recordPlacedFrom,
   restoreInsignia,
@@ -124,6 +125,14 @@ export function insigniaPictures(
     }
   }
   const recorded = recordedPicturesDir(opts);
+  if (readInsigniaPngs(recorded).length > 0) return recorded;
+  // Nothing beside the program and nothing recorded (a Linux container, an installed binary):
+  // the pictures built into the program (task P4.SS1.SH1.T3).
+  try {
+    recordEmbeddedInsignia(recorded);
+  } catch {
+    return undefined;
+  }
   return readInsigniaPngs(recorded).length > 0 ? recorded : undefined;
 }
 
@@ -281,7 +290,7 @@ export function herdrIconLine(
   const assets =
     fromUi !== undefined && readInsigniaPngs(fromUi).length > 0
       ? fromUi
-      : recordedPicturesDir(opts);
+      : (insigniaPictures(opts, undefined) ?? recordedPicturesDir(opts));
   const ctx = contextFor(opts, assets, true);
   const check = brandCheck(ctx, herdrApp);
   if (check.state === "insignia")

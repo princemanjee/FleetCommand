@@ -190,10 +190,11 @@ describe("bug B48: the installed fleetctl finds the insignia pictures", () => {
     expect(before).toBeDefined();
   });
 
-  it("with no pictures anywhere it still says so plainly", () => {
+  it("with no pictures beside or recorded it uses the ones inside the program (task P4.SS1.SH1.T3)", () => {
     const r = rig();
-    expect(runIconCommand(["apply"], r.opts)).toBe(1);
-    expect(r.err.join("\n")).toContain("no insignia pictures found");
+    runIconCommand(["apply"], r.opts);
+    expect(r.err.join("\n")).not.toContain("no insignia pictures found");
+    expect(readdirSync(recorded(r)).length).toBeGreaterThan(0);
   });
 });
 
