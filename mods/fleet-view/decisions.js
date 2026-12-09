@@ -207,6 +207,10 @@ export function publishNote(p) {
   return { tone: "bad", icon: "alert", text: `${p.line} (${when})` };
 }
 
+// Task P4.SS1.SH1.T1: an answer the standing order gave (fleetctl's AUTO_WORDS, or a review accepted automatically)
+// says so on its row, which never carries a Decide button.
+export const autoAnswer = (a) => /^(Approved|Accepted) automatically\b/.test(String(a?.words ?? a?.text ?? ""));
+
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
 // Suggested options by decision (fleet, root and id): {options, at}, options null when no model answered. They come
@@ -366,6 +370,9 @@ export function build(projects, sel = ALL_FLEETS) {
     const key = projectBase(it.p);
     const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
+    // Task P4.SS1.SH1.T1: accepted already (by the owner, or automatically under the standing order), it waits for
+    // its landing, not for the owner, so it is never offered as a click.
+    if (it.x.accepted) continue;
     // Decided on this page already (its decision names the task): the row is covered, not offered again
     // (task P8.SS1.SH1.T70: each Decide on a Review row made one more decision and the row stayed).
     const d = g.items.find((m) => m.links.includes(String(it.x.id)));
@@ -763,7 +770,7 @@ export function decisionsView(ws, t, cx, openForm) {
             .text_size(T.text.sm).text_color(t.accent).cursor_pointer().whitespace_normal().hover((s) => s.text_color(t.foreground))
             .tooltip("Open the task").on_click(openTask(it)).child(`#${it.x.id} ${it.x.title}`))))))
         .when(Boolean(a), (el) => el.child(h_flex().gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(OK)
-          .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`Decided ${String(a.at).slice(0, 10)}: ${said}`))))
+          .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`${autoAnswer(a) ? "Decided automatically" : "Decided"} ${String(a.at).slice(0, 10)}: ${said}`))))
         .when(Boolean(pub), (el) => el.child(h_flex().id(`mp-dec-pub-${rid}`).gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(TONE[pub.tone])
           .child(div().flex_none().pt(T.sp.xxs).child(iconEl(pub.icon, TONE[pub.tone], T.icon.row))).child(div().min_w(0).whitespace_normal().child(pub.text)))))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
