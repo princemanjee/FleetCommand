@@ -15,6 +15,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -23,6 +24,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { EMBEDDED_INSIGNIA } from "./insignia-embedded.ts";
 import type { Platform } from "./paths.ts";
@@ -443,9 +445,25 @@ export function runPowerShell(
   extraEnv: Record<string, string>,
 ): RunResult {
   const encoded = Buffer.from(script, "utf16le").toString("base64");
+  // A long script (the program resource one) would pass the command-line limit once encoded
+  // (task P4.SS1.SH1.T7): it runs from a temporary file instead.
+  const file =
+    encoded.length > 16_000
+      ? join(mkdtempSync(join(tmpdir(), "fleet-ps-")), "script.ps1")
+      : undefined;
+  if (file !== undefined) writeFileSync(file, `\uFEFF${script}`, "utf8");
   const r = spawnSync(
     "powershell",
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+    file !== undefined
+      ? [
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          file,
+        ]
+      : ["-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
     {
       encoding: "utf8",
       windowsHide: true,
@@ -453,6 +471,8 @@ export function runPowerShell(
       env: { ...process.env, ...extraEnv },
     },
   );
+  if (file !== undefined)
+    rmSync(dirname(file), { recursive: true, force: true });
   return {
     status: r.status,
     stdout: r.stdout ?? "",
