@@ -24,6 +24,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { EMBEDDED_INSIGNIA } from "./insignia-embedded.ts";
 import type { Platform } from "./paths.ts";
 
 /** The folder of the UI package that holds the insignia pictures. */
@@ -72,6 +73,26 @@ export function recordInsigniaPictures(fromDir: string, toDir: string): number {
     writeFileSync(file, img.bytes);
   }
   return pngs.length;
+}
+
+/**
+ * Write the pictures built into the program into `toDir` (task P4.SS1.SH1.T3), where the rest of the
+ * code reads them from: a machine with no UI package and nothing recorded still has the insignia.
+ * Returns how many pictures are there.
+ */
+export function recordEmbeddedInsignia(toDir: string): number {
+  mkdirSync(toDir, { recursive: true });
+  for (const [size, b64] of EMBEDDED_INSIGNIA) {
+    const bytes = Buffer.from(b64, "base64");
+    const file = join(toDir, `insignia-${size}.png`);
+    try {
+      if (readFileSync(file).equals(bytes)) continue;
+    } catch {
+      // Not there yet.
+    }
+    writeFileSync(file, bytes);
+  }
+  return EMBEDDED_INSIGNIA.length;
 }
 
 /** A Windows icon file holding each picture as a PNG (sizes up to 256). */
