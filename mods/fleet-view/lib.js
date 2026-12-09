@@ -3117,6 +3117,15 @@ export function taskSets(projects) {
 const stampOf = (t) => { const n = t ? new Date(t).getTime() : 0; return Number.isFinite(n) ? n : 0; };
 export const taskStamp = (x) => { const h = arr(x?.history); return Math.max(0, ...[h[h.length - 1]?.ts, x?.completed, x?.accepted?.at, x?.started, x?.created].map(stampOf)); };
 export function newerCopy(a, b) {
+  // Task P4.SS1.SH1.T1: a task finished on one machine is done on every machine, whichever plan file was written
+  // last: a copy that was not changed after the other copy's completion cannot undo it (on 9 Dec the PC's later
+  // plan, still saying review, hid GambitFighters' T5 merged and done on the Mac and asked the owner to decide it).
+  const aDone = a.x?.status === "done";
+  if (aDone !== (b.x?.status === "done")) {
+    const [d, o] = aDone ? [a, b] : [b, a];
+    const fin = stampOf(d.x?.completed ?? d.x?.accepted?.at);
+    if (fin && fin >= taskStamp(o.x)) return aDone;
+  }
   const plan = stampOf(a.p?.planAt) - stampOf(b.p?.planAt);
   if (plan) return plan > 0;
   const task = taskStamp(a.x) - taskStamp(b.x);
