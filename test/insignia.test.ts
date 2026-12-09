@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  brandCheck,
   applyInsignia,
   applyWhenClosed,
   buildIcns,
@@ -167,6 +168,38 @@ winOnly("Windows program icon (stand-in program file)", () => {
     expect(ensureExeIcon(s.ctx, exe, { label: "herdr-app" })).toBe("set");
     expect(ensureExeIcon(s.ctx, exe, { label: "herdr-app" })).toBe("current");
   }, 60_000);
+
+  it("writes FleetCommand into FileDescription and ProductName, and a second run changes nothing (task P4.SS1.SH1.T7)", () => {
+    const s = spyContext("win32");
+    const exe = standIn();
+    const read = (f: string) =>
+      runPowerShell(
+        "$v = (Get-Item -LiteralPath $env:F).VersionInfo; $v.FileDescription + '|' + $v.ProductName",
+        { F: f },
+      ).stdout.trim();
+    expect(read(exe)).not.toContain("FleetCommand");
+    expect(
+      ensureExeIcon(s.ctx, exe, { label: "herdr-app", brandName: true }),
+    ).toBe("set");
+    expect(read(exe)).toBe("FleetCommand|FleetCommand");
+    const digest = sha256(exe);
+    expect(
+      ensureExeIcon(s.ctx, exe, { label: "herdr-app", brandName: true }),
+    ).toBe("current");
+    expect(sha256(exe)).toBe(digest);
+    expect(brandCheck(s.ctx, exe).state).toBe("insignia");
+  }, 120_000);
+
+  it("a program swapped for the icon only reads as not branded until its name is written", () => {
+    const s = spyContext("win32");
+    const exe = standIn();
+    expect(ensureExeIcon(s.ctx, exe, { label: "herdr-app" })).toBe("set");
+    expect(brandCheck(s.ctx, exe).off).toContain("the program name");
+    expect(
+      ensureExeIcon(s.ctx, exe, { label: "herdr-app", brandName: true }),
+    ).toBe("set");
+    expect(brandCheck(s.ctx, exe).state).toBe("insignia");
+  }, 120_000);
 
   it("leaves a program that cannot take the icon as it was", () => {
     const s = spyContext("win32");
