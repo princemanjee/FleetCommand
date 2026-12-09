@@ -280,7 +280,7 @@ describe("bug B48: fleetctl doctor reports a Herdr-iconed app", () => {
     install(r);
     expect(herdrIconLine({ ...r.opts, herdrApp: r.herdrApp })).toEqual({
       ok: true,
-      line: "herdr-app icon: ok, the FleetCommand insignia",
+      line: "herdr-app icon: ok, FleetCommand name and insignia",
     });
     writeFileSync(r.herdrApp, "Herdr 2.0, its own icon back");
     const back = herdrIconLine({ ...r.opts, herdrApp: r.herdrApp });

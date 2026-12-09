@@ -237,7 +237,9 @@ describe("Mac app name (stand-in bundle and plist tool)", () => {
     const bundle = bundleWithPlist();
     expect(ensureBundleName(s.ctx, bundle)).toBe("set");
     expect(s.plist.get("CFBundleName")).toBe("FleetCommand");
-    expect(s.plist.get("CFBundleDisplayName")).toBe("FleetCommand");
+    // Finder uses the localized FleetCommand only when the plist's display name is the folder's
+    // name (task P4.SS1.SH1.T2).
+    expect(s.plist.get("CFBundleDisplayName")).toBe("Herdr");
     expect(s.plist.get("LSHasLocalizedDisplayName")).toBe("true");
     expect(
       readFileSync(
