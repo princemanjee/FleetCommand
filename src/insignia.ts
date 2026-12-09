@@ -177,7 +177,114 @@ public static class FleetIcon {
   [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] static extern IntPtr BeginUpdateResource(string f, bool del);
   [DllImport("kernel32", SetLastError=true)] static extern bool UpdateResource(IntPtr h, IntPtr t, IntPtr n, ushort l, byte[] d, uint cb);
   [DllImport("kernel32", SetLastError=true)] static extern bool EndUpdateResource(IntPtr h, bool discard);
-  static readonly IntPtr RT_ICON = (IntPtr)3, RT_GROUP = (IntPtr)14;
+  static readonly IntPtr RT_ICON = (IntPtr)3, RT_GROUP = (IntPtr)14, RT_VERSION = (IntPtr)16;
+
+  // The version resource (task P4.SS1.SH1.T7): a tree of blocks (key, type, value, children).
+  class Node { public string Key; public ushort Type; public byte[] Value = new byte[0]; public List<Node> Kids = new List<Node>(); }
+  static int Align4(int x) { return (x + 3) & ~3; }
+  static Node ParseNode(byte[] b, int off) {
+    int len = BitConverter.ToUInt16(b, off), vlen = BitConverter.ToUInt16(b, off + 2);
+    var n = new Node { Type = BitConverter.ToUInt16(b, off + 4) };
+    int p = off + 6;
+    var sb = new System.Text.StringBuilder();
+    while (p + 1 < b.Length && (b[p] != 0 || b[p+1] != 0)) { sb.Append((char)BitConverter.ToUInt16(b, p)); p += 2; }
+    n.Key = sb.ToString();
+    p = Align4(p + 2);
+    int vbytes = n.Type == 1 ? vlen * 2 : vlen;
+    if (vbytes > 0 && p + vbytes <= off + len) { n.Value = new byte[vbytes]; Array.Copy(b, p, n.Value, 0, vbytes); }
+    p = Align4(p + vbytes);
+    while (p + 6 <= off + len) {
+      var k = ParseNode(b, p);
+      n.Kids.Add(k);
+      p = Align4(p + BitConverter.ToUInt16(b, p));
+    }
+    return n;
+  }
+  static void WriteNode(MemoryStream ms, Node n) {
+    int start = (int)ms.Position;
+    ms.Write(new byte[6], 0, 6);
+    byte[] key = System.Text.Encoding.Unicode.GetBytes(n.Key + "\\0");
+    ms.Write(key, 0, key.Length);
+    while (ms.Position % 4 != 0) ms.WriteByte(0);
+    ms.Write(n.Value, 0, n.Value.Length);
+    int vlen = n.Type == 1 ? n.Value.Length / 2 : n.Value.Length;
+    foreach (var k in n.Kids) {
+      while (ms.Position % 4 != 0) ms.WriteByte(0);
+      WriteNode(ms, k);
+    }
+    int end = (int)ms.Position;
+    ms.Position = start;
+    ms.Write(BitConverter.GetBytes((ushort)(end - start)), 0, 2);
+    ms.Write(BitConverter.GetBytes((ushort)vlen), 0, 2);
+    ms.Write(BitConverter.GetBytes(n.Type), 0, 2);
+    ms.Position = end;
+  }
+  static byte[] Text(string s) { return System.Text.Encoding.Unicode.GetBytes(s + "\\0"); }
+  static Node Str(string k, string v) { return new Node { Key = k, Type = 1, Value = Text(v) }; }
+  static string StrVal(Node n) { return n.Value.Length < 2 ? "" : System.Text.Encoding.Unicode.GetString(n.Value, 0, n.Value.Length - 2); }
+  static Node NewVersion(string name) {
+    var root = new Node { Key = "VS_VERSION_INFO", Type = 0, Value = new byte[52] };
+    BitConverter.GetBytes(0xFEEF04BDu).CopyTo(root.Value, 0);
+    BitConverter.GetBytes(0x00010000u).CopyTo(root.Value, 4);
+    var sfi = new Node { Key = "StringFileInfo", Type = 1 };
+    sfi.Kids.Add(new Node { Key = "040904b0", Type = 1 });
+    root.Kids.Add(sfi);
+    var vfi = new Node { Key = "VarFileInfo", Type = 1 };
+    vfi.Kids.Add(new Node { Key = "Translation", Type = 0, Value = new byte[] { 0x09, 0x04, 0xB0, 0x04 } });
+    root.Kids.Add(vfi);
+    return root;
+  }
+  static void SetStrings(Node root, string name) {
+    foreach (var sfi in root.Kids) {
+      if (sfi.Key != "StringFileInfo") continue;
+      foreach (var table in sfi.Kids) {
+        foreach (string key in new string[] { "FileDescription", "ProductName" }) {
+          Node hit = null;
+          foreach (var s in table.Kids) if (s.Key == key) hit = s;
+          if (hit == null) { hit = Str(key, name); table.Kids.Add(hit); }
+          hit.Type = 1; hit.Value = Text(name);
+        }
+      }
+    }
+  }
+  static bool HasStrings(Node root, string name) {
+    bool any = false;
+    foreach (var sfi in root.Kids) {
+      if (sfi.Key != "StringFileInfo") continue;
+      foreach (var table in sfi.Kids) {
+        foreach (string key in new string[] { "FileDescription", "ProductName" }) {
+          bool ok = false;
+          foreach (var s in table.Kids) if (s.Key == key && StrVal(s) == name) ok = true;
+          if (!ok) return false;
+        }
+        any = true;
+      }
+    }
+    return any;
+  }
+  static List<KeyValuePair<int, ushort>> Versions(IntPtr m) {
+    var names = new List<int>();
+    EnumResourceNames(m, RT_VERSION, (mm, t, n, p) => { if (((long)n >> 16) == 0) names.Add((int)n); return true; }, IntPtr.Zero);
+    var res = new List<KeyValuePair<int, ushort>>();
+    foreach (int name in names) {
+      EnumResourceLanguages(m, RT_VERSION, (IntPtr)name, (mm, t, n, l, p) => { res.Add(new KeyValuePair<int, ushort>(name, l)); return true; }, IntPtr.Zero);
+    }
+    return res;
+  }
+  // True when every version block of the exe names the app: FileDescription and ProductName.
+  public static bool Named(string exe, string name) {
+    IntPtr m = Open(exe);
+    try {
+      var vs = Versions(m);
+      if (vs.Count == 0) return false;
+      foreach (var v in vs) {
+        byte[] d = Load(m, RT_VERSION, v.Key, v.Value);
+        if (d == null || d.Length < 40) return false;
+        if (!HasStrings(ParseNode(d, 0), name)) return false;
+      }
+      return true;
+    } finally { FreeLibrary(m); }
+  }
 
   class Entry { public byte W, H, C; public ushort Planes, Bits; public byte[] Data; }
   static List<Entry> ReadIco(string file) {
@@ -236,13 +343,32 @@ public static class FleetIcon {
     } finally { FreeLibrary(m); }
   }
   // Write the icon file's pictures into every icon group of the exe (one when it has none).
-  public static void Apply(string exe, string ico) {
+  static Dictionary<ushort, int> nameOf = new Dictionary<ushort, int>();
+  public static void Apply(string exe, string ico, string name) {
     var pics = ReadIco(ico);
     IntPtr m = Open(exe);
     List<KeyValuePair<int, ushort>> groups;
+    var versions = new List<KeyValuePair<ushort, byte[]>>();
     int maxIcon = 0;
     try {
       groups = Groups(m);
+      if (name != "") {
+        foreach (var v in Versions(m)) {
+          byte[] d = Load(m, RT_VERSION, v.Key, v.Value);
+          if (d == null || d.Length < 40) continue;
+          var root = ParseNode(d, 0);
+          SetStrings(root, name);
+          var ms = new MemoryStream(); WriteNode(ms, root);
+          versions.Add(new KeyValuePair<ushort, byte[]>(v.Value, ms.ToArray()));
+          nameOf[v.Value] = v.Key;
+        }
+        if (versions.Count == 0) {
+          var root = NewVersion(name); SetStrings(root, name);
+          var ms = new MemoryStream(); WriteNode(ms, root);
+          versions.Add(new KeyValuePair<ushort, byte[]>(0x0409, ms.ToArray()));
+          nameOf[0x0409] = 1;
+        }
+      }
       EnumResourceNames(m, RT_ICON, (mm, t, n, p) => { if (((long)n >> 16) == 0 && (int)n > maxIcon) maxIcon = (int)n; return true; }, IntPtr.Zero);
     } finally { FreeLibrary(m); }
     if (groups.Count == 0) groups.Add(new KeyValuePair<int, ushort>(1, 0x0409));
@@ -269,13 +395,20 @@ public static class FleetIcon {
         }
         if (!UpdateResource(h, RT_GROUP, (IntPtr)g.Key, g.Value, dir, (uint)dir.Length)) throw new Exception("icon group write failed, win32 error " + Marshal.GetLastWin32Error());
       }
+      foreach (var v in versions)
+        if (!UpdateResource(h, RT_VERSION, (IntPtr)nameOf[v.Key], v.Key, v.Value, (uint)v.Value.Length)) throw new Exception("version write failed, win32 error " + Marshal.GetLastWin32Error());
       ok = true;
     } finally { EndUpdateResource(h, !ok); }
   }
 }
 "@
-if ($env:FLEET_MODE -eq 'has') { if ([FleetIcon]::Has($env:FLEET_EXE, $env:FLEET_ICO)) { 'yes' } else { 'no' } }
-elseif ($env:FLEET_MODE -eq 'apply') { [FleetIcon]::Apply($env:FLEET_EXE, $env:FLEET_ICO); 'done' }
+$fleetName = if ($env:FLEET_NAME) { $env:FLEET_NAME } else { '' }
+if ($env:FLEET_MODE -eq 'has') {
+  $ok = [FleetIcon]::Has($env:FLEET_EXE, $env:FLEET_ICO)
+  if ($ok -and $fleetName -ne '') { $ok = [FleetIcon]::Named($env:FLEET_EXE, $fleetName) }
+  if ($ok) { 'yes' } else { 'no' }
+}
+elseif ($env:FLEET_MODE -eq 'apply') { [FleetIcon]::Apply($env:FLEET_EXE, $env:FLEET_ICO, $fleetName); 'done' }
 `;
 
 const SHORTCUT_SCRIPT = String.raw`
@@ -351,6 +484,8 @@ interface StateEntry {
   original?: string;
   /** Digest of the file after the swap. */
   swapped?: string;
+  /** Windows (task P4.SS1.SH1.T7): digest of the program file once its version resource names FleetCommand. */
+  named?: string;
   /** For a fleetctl the upgrade placed: the digest of the build it was copied from. */
   source?: string;
   /** A shortcut named FleetCommand this install made: the Herdr shortcut it replaced (if any). */
@@ -633,11 +768,13 @@ export function exeHasInsignia(
   ctx: InsigniaContext,
   exe: string,
   ico: string,
+  name?: string,
 ): boolean {
   const r = ctx.runPowerShell(WINDOWS_ICON_SCRIPT, {
     FLEET_MODE: "has",
     FLEET_EXE: exe,
     FLEET_ICO: ico,
+    FLEET_NAME: name ?? "",
   });
   return r.status === 0 && r.stdout.trim().endsWith("yes");
 }
@@ -725,20 +862,33 @@ export function ensureExeIcon(
     verify?: (copy: string) => boolean;
     /** Never start the helper (the helper itself, which polls instead). */
     noWaiter?: boolean;
+    /**
+     * Also write FleetCommand into the program's version resource (FileDescription and
+     * ProductName), which Windows shows in Task Manager, the taskbar hover and jump list, and
+     * Open with (task P4.SS1.SH1.T7).
+     */
+    brandName?: boolean;
   },
 ): IconResult {
   if (!existsSync(exe)) return "missing";
+  const name = opts.brandName === true ? PRODUCT_NAME : undefined;
+  const remember = (): void =>
+    updateEntry(ctx, exe, {
+      swapped: sha256(exe),
+      named: name !== undefined ? sha256(exe) : undefined,
+    });
   clearAside(exe);
   const ico = ensureIcoFile(ctx);
   if (ico === undefined) {
     ctx.err(`icon: no insignia pictures found in ${ctx.assetsDir}`);
     return "failed";
   }
-  if (exeHasInsignia(ctx, exe, ico)) {
+  if (exeHasInsignia(ctx, exe, ico, name)) {
     // Remembered, so the next `--if-changed` run knows this file without asking PowerShell.
     const now = sha256(exe);
-    if (readState(ctx)[keyOf(exe, ctx.platform)]?.swapped !== now)
-      updateEntry(ctx, exe, { swapped: now });
+    const e = readState(ctx)[keyOf(exe, ctx.platform)];
+    if (e?.swapped !== now || (name !== undefined && e?.named !== now))
+      remember();
     return "current";
   }
   const open = ctx.isRunning(exe);
@@ -761,17 +911,18 @@ export function ensureExeIcon(
         FLEET_MODE: "apply",
         FLEET_EXE: tmp,
         FLEET_ICO: ico,
+        FLEET_NAME: name ?? "",
       });
       if (r.status !== 0)
         throw new Error((r.stderr || r.stdout || "icon write failed").trim());
-      if (!exeHasInsignia(ctx, tmp, ico))
-        throw new Error("the icon did not take in the new copy");
+      if (!exeHasInsignia(ctx, tmp, ico, name))
+        throw new Error("the icon or the name did not take in the new copy");
       if (opts.verify !== undefined && !opts.verify(tmp))
         throw new Error("the new copy does not run");
     };
     if (open) replaceOpenFile(exe, write);
     else replaceFile(exe, write);
-    updateEntry(ctx, exe, { swapped: sha256(exe) });
+    remember();
     return open ? "set-open" : "set";
   } catch (e) {
     // The program turned out to be open after all (its path was hidden from the check): treat
@@ -797,7 +948,7 @@ export function restoreExe(ctx: InsigniaContext, exe: string): IconResult {
   const backup = entry.backup;
   try {
     replaceFile(exe, (tmp) => copyFileSync(backup, tmp));
-    updateEntry(ctx, exe, { swapped: undefined });
+    updateEntry(ctx, exe, { swapped: undefined, named: undefined });
     return "restored";
   } catch (e) {
     ctx.err(
@@ -1740,7 +1891,10 @@ export function applyInsignia(
   if (ctx.platform === "win32") {
     const targets: string[] = [];
     if (input.herdrApp !== undefined && onlyThis(input.herdrApp)) {
-      const r = ensureExeIcon(ctx, input.herdrApp, { label: "herdr-app" });
+      const r = ensureExeIcon(ctx, input.herdrApp, {
+        label: "herdr-app",
+        brandName: true,
+      });
       note("herdr-app", r);
       targets.push(input.herdrApp);
     }
@@ -1913,9 +2067,11 @@ export function brandCheck(
     const now = sha256(herdrApp);
     if (now === undefined) return { state: "unknown", off: [] };
     const e = readState(ctx)[keyOf(herdrApp, ctx.platform)];
-    return e?.swapped === now
+    if (e?.swapped !== now)
+      return { state: "herdr", off: ["the program icon", "the program name"] };
+    return e.named === now
       ? { state: "insignia", off: [] }
-      : { state: "herdr", off: ["the program icon"] };
+      : { state: "herdr", off: ["the program name"] };
   }
   if (pngs.length === 0) return { state: "unknown", off: [] };
   const off: string[] = [];
