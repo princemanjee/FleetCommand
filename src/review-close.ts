@@ -1,0 +1,186 @@
+// Finished work never waits on the owner (task P4.SS1.SH1.T1). The owner's standing order of 7 Dec: work is
+// committed, pushed and merged as soon as it is done, and a decision whose choice is the fixed "Unblock it"
+// fallback is answered automatically (T84's rule, `autoApprovable`). A Task in review used to wait for a click
+// on the Decisions page even so, and one whose branch was already on main stayed in review on the machine that
+// had not landed it. `fleetctl bearings` (which the Decisions page reads, on every machine) now runs
+// `settleReviews` on each spacedock first:
+//
+//   * a Task in review whose branch (`fleet/cmd/<task>`, local or origin's) is already in the default branch is
+//     accepted and marked done here, so its done status is written to the shared plan (`updatePlan`) and travels
+//     to the other machines like any plan change;
+//   * any other Task in review gets its decision held with the fixed fallback options (Unblock it recommended /
+//     keep it blocked / drop it); when T84's rule approves that decision it is answered at once, the Task is
+//     accepted in the standing order's words, and, when the charter lands accepted work, put on the landing
+//     queue. A Task about outward work (publishing, a pull-request merge, a release, sending) keeps its decision
+//     open for the owner, and an owner's own answer that was not Unblock it stands.
+import { runGitHidden } from "./git-run.ts";
+import { holdTask } from "./hold.ts";
+import {
+  AUTO_WORDS,
+  autoApprovable,
+  autoApproveOn,
+  blockedTaskOptions,
+  type DecisionFileOptions,
+  UNBLOCK_TEXT,
+} from "./decision-files.ts";
+import {
+  acceptItem,
+  moveItem,
+  openHoldsFor,
+  type Plan,
+  type PlanItem,
+  readPlan,
+} from "./plan-store.ts";
+import { BERTH_BRANCH_PREFIX } from "./berth.ts";
+
+/** The words a Task merged elsewhere is accepted with. */
+export const MERGED_WORDS =
+  "Accepted automatically: its branch is already merged into the default branch (owner standing order of 7 Dec)";
+/** The words a finished Task is accepted with when its fixed-option decision was approved automatically. */
+export const REVIEW_WORDS =
+  "Accepted automatically: owner standing order of 7 Dec (finished work is merged as soon as it is done)";
+/** The question of the decision held on a Task in review. */
+export const REVIEW_PROMPT = "Ready for review";
+
+export interface SettleOptions extends DecisionFileOptions {
+  /** Put an accepted Task on the landing queue and start it (default: the charter's `[land] auto`). */
+  land?: (root: string, task: string) => Promise<void>;
+}
+
+export interface SettleResult {
+  /** Tasks whose branch was on the default branch already: accepted and done. */
+  closed: string[];
+  /** Tasks whose fixed-option decision was answered automatically and that were accepted. */
+  accepted: string[];
+  /** Tasks whose decision waits for the owner (outward work), with why. */
+  waiting: Array<{ task: string; why: string }>;
+}
+
+function git(root: string, args: string[]): { ok: boolean; out: string } {
+  const r = runGitHidden(root, args, 15000);
+  return { ok: r.code === 0, out: r.out.trim() };
+}
+
+function refSha(root: string, ref: string): string | undefined {
+  const r = git(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return r.ok && r.out !== "" ? r.out : undefined;
+}
+
+/** The default branch's tips (local and origin's), whichever exist. */
+function defaultTips(root: string): string[] {
+  let name: string | undefined;
+  const head = git(root, [
+    "symbolic-ref",
+    "--quiet",
+    "refs/remotes/origin/HEAD",
+  ]);
+  if (head.ok && head.out.startsWith("refs/remotes/origin/"))
+    name = head.out.slice("refs/remotes/origin/".length);
+  const names = name !== undefined ? [name] : ["main", "master"];
+  const out: string[] = [];
+  for (const n of names)
+    for (const ref of [`refs/heads/${n}`, `refs/remotes/origin/${n}`]) {
+      const sha = refSha(root, ref);
+      if (sha !== undefined && !out.includes(sha)) out.push(sha);
+    }
+  return out;
+}
+
+/**
+ * Whether task `id`'s work is already on the default branch: its branch (local, else origin's) exists and its
+ * tip is reachable from the default branch here or on origin. A Task with no branch is not known to be merged.
+ */
+export function branchMerged(root: string, id: string): boolean {
+  const branch = `${BERTH_BRANCH_PREFIX}${id}`;
+  const tips = [
+    refSha(root, `refs/heads/${branch}`),
+    refSha(root, `refs/remotes/origin/${branch}`),
+  ].filter((x): x is string => x !== undefined);
+  if (tips.length === 0) return false;
+  const bases = defaultTips(root);
+  // A tip that is a base itself counts too: the branch was fast-forwarded into it.
+  return tips.some((tip) =>
+    bases.some(
+      (b) => git(root, ["merge-base", "--is-ancestor", tip, b]).ok === true,
+    ),
+  );
+}
+
+/** The Tasks in review that are work (not decisions themselves). */
+export function reviewTasks(plan: Plan): PlanItem[] {
+  return plan.items.filter(
+    (i) => i.level === "task" && i.status === "review" && i.hold === undefined,
+  );
+}
+
+/** The owner's last answer to a decision on `id`, if any. */
+function lastAnswer(plan: Plan, id: string): string | undefined {
+  const last = plan.items
+    .filter((h) => h.hold?.origin === id && h.hold.answer !== undefined)
+    .sort((a, b) =>
+      String(b.hold?.answer?.at).localeCompare(String(a.hold?.answer?.at)),
+    )[0];
+  return last?.hold?.answer?.option;
+}
+
+/** The decision held on a Task in review: the fixed fallback, Unblock it recommended. */
+export function reviewDecision(t: PlanItem) {
+  const options = blockedTaskOptions();
+  return {
+    prompt: `${REVIEW_PROMPT}: ${t.title}`,
+    options,
+    reasons: options[0]?.reason ?? "",
+  };
+}
+
+/** Settle every Task in review of the plan at `root` (see the head of this file). */
+export async function settleReviews(
+  root: string,
+  o: SettleOptions = {},
+): Promise<SettleResult> {
+  const out: SettleResult = { closed: [], accepted: [], waiting: [] };
+  const plan = readPlan(root, o);
+  if (plan === undefined) return out;
+  for (const t of reviewTasks(plan)) {
+    // (1) Already on main: done everywhere, whatever else.
+    if (branchMerged(root, t.id)) {
+      if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
+      if (t.accepted === undefined)
+        await acceptItem(root, t.id, MERGED_WORDS, o);
+      await moveItem(root, t.id, "done", o);
+      out.closed.push(t.id);
+      continue;
+    }
+    if (!autoApproveOn()) continue;
+    // An accepted Task waits for its landing, not for the owner.
+    if (t.accepted !== undefined) continue;
+    if (openHoldsFor(plan, t.id).length > 0) continue;
+    const last = lastAnswer(plan, t.id);
+    // The owner answered otherwise (keep it, drop it, own words): that stands.
+    if (last !== undefined && last !== UNBLOCK_TEXT) continue;
+    const d = reviewDecision(t);
+    if (!autoApprovable(d, t.title)) {
+      // (2) Outward work keeps its decision open for the owner.
+      if (last === undefined)
+        await holdTask(root, { origin: t.id, ...d, noAuto: true }, o);
+      out.waiting.push({ task: t.id, why: "it is about outward work" });
+      continue;
+    }
+    // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
+    if (last === undefined) {
+      const held = await holdTask(root, { origin: t.id, ...d }, o);
+      if (held.hold?.state !== "answered") continue;
+    }
+    await acceptItem(root, t.id, REVIEW_WORDS, o);
+    out.accepted.push(t.id);
+    if (o.land !== undefined) await o.land(root, t.id);
+  }
+  return out;
+}
+
+/** The answer words of an automatic approval (so a reader can tell it from the owner's own). */
+export function isAutomatic(words: string | undefined): boolean {
+  return (
+    words === AUTO_WORDS || words === REVIEW_WORDS || words === MERGED_WORDS
+  );
+}
