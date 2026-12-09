@@ -338,6 +338,8 @@ interface StateEntry {
   lnk?: string;
   /** The FleetCommand shortcut was made new (no Herdr shortcut stood there). */
   created?: boolean;
+  /** A file FleetCommand writes on a Linux desktop: a launcher or an icon (task P4.SS1.SH1.T2). */
+  linux?: "desktop" | "icon";
   /** An app bundle's names as the vendor shipped them (null: the key was not there). */
   names?: {
     name: string | null;
@@ -368,6 +370,18 @@ export interface InsigniaContext {
   shortcutFolders?: string[];
   /** The Start-menu folder a missing FleetCommand shortcut is made in (tests name a temporary one). */
   startMenuFolder?: string;
+  /**
+   * Task P4.SS1.SH1.T2: change an open Herdr in place instead of waiting for it to be closed. On
+   * Windows the open program file is moved aside (Windows lets a running program file be renamed)
+   * and the iconed copy takes its name; on the Mac the bundle's files are written and the bundle is
+   * signed again, which never disturbs the running app (codesign writes a new file). The open
+   * window keeps what it started with until Herdr is reopened. Off: the old rule (a helper waits).
+   */
+  swapWhileOpen?: boolean;
+  /** Windows: the pinned taskbar buttons' folder (icon only, never renamed, so the pin stays). */
+  pinnedFolders?: string[];
+  /** Linux: the system data folders (`XDG_DATA_DIRS`) whose launchers are overridden per user. */
+  linuxSystemDataDirs?: string[];
 }
 
 export function keyOf(path: string, platform: Platform): string {
@@ -450,6 +464,7 @@ export function realContext(opts: {
     run: runProgram,
     isRunning: (path) => defaultIsRunning(path, platform),
     spawnWaiter: (target) => spawnDefaultWaiter(opts.dir, target, opts.self),
+    swapWhileOpen: true,
   };
 }
 
@@ -585,6 +600,8 @@ function spawnOutsideSession(
 
 export type IconResult =
   | "set"
+  /** Set while the program was open: it shows once Herdr is reopened. */
+  | "set-open"
   | "current"
   | "waiting"
   | "missing"
@@ -625,6 +642,53 @@ function replaceFile(target: string, write: (tmp: string) => void): void {
   }
 }
 
+/** The name an open program file is moved aside to (task P4.SS1.SH1.T2). */
+const ASIDE_MARK = ".fleet-old-";
+
+/** Delete the program files earlier swaps moved aside; one still open stays until next time. */
+function clearAside(exe: string): void {
+  const prefix = `${basename(exe)}${ASIDE_MARK}`.toLowerCase();
+  let names: string[] = [];
+  try {
+    names = readdirSync(dirname(exe));
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!name.toLowerCase().startsWith(prefix)) continue;
+    try {
+      rmSync(join(dirname(exe), name), { force: true });
+    } catch {
+      // Still open (the Herdr that was running when it was moved): cleared on a later run.
+    }
+  }
+}
+
+/**
+ * Replace a program file that is open (task P4.SS1.SH1.T2): Windows refuses to write a running
+ * program file but lets it be renamed, so the new copy is written beside it, the open file is moved
+ * aside (the running Herdr keeps running from it) and the copy takes the name. When the copy cannot
+ * take the name the open file is moved back, so a failure leaves the program as it was.
+ */
+function replaceOpenFile(target: string, write: (tmp: string) => void): void {
+  const tmp = `${target}.fleet-icon.tmp`;
+  const aside = `${target}${ASIDE_MARK}${Date.now()}`;
+  rmSync(tmp, { force: true });
+  try {
+    write(tmp);
+    renameSync(target, aside);
+    try {
+      renameSync(tmp, target);
+    } catch (e) {
+      renameSync(aside, target);
+      throw e;
+    }
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 /**
  * Put the insignia into one Windows program file. `current` when it already holds it (nothing
  * is written); `waiting` when the program is open (it is never closed; a helper applies the
@@ -643,6 +707,7 @@ export function ensureExeIcon(
   },
 ): IconResult {
   if (!existsSync(exe)) return "missing";
+  clearAside(exe);
   const ico = ensureIcoFile(ctx);
   if (ico === undefined) {
     ctx.err(`icon: no insignia pictures found in ${ctx.assetsDir}`);
@@ -655,7 +720,8 @@ export function ensureExeIcon(
       updateEntry(ctx, exe, { swapped: now });
     return "current";
   }
-  if (ctx.isRunning(exe)) {
+  const open = ctx.isRunning(exe);
+  if (open && !ctx.swapWhileOpen) {
     if (!opts.noWaiter) ctx.spawnWaiter(exe);
     return "waiting";
   }
@@ -668,7 +734,7 @@ export function ensureExeIcon(
       copyFileSync(exe, backup);
       updateEntry(ctx, exe, { backup, original: digest });
     }
-    replaceFile(exe, (tmp) => {
+    const write = (tmp: string): void => {
       copyFileSync(exe, tmp);
       const r = ctx.runPowerShell(WINDOWS_ICON_SCRIPT, {
         FLEET_MODE: "apply",
@@ -681,9 +747,11 @@ export function ensureExeIcon(
         throw new Error("the icon did not take in the new copy");
       if (opts.verify !== undefined && !opts.verify(tmp))
         throw new Error("the new copy does not run");
-    });
+    };
+    if (open) replaceOpenFile(exe, write);
+    else replaceFile(exe, write);
     updateEntry(ctx, exe, { swapped: sha256(exe) });
-    return "set";
+    return open ? "set-open" : "set";
   } catch (e) {
     // The program turned out to be open after all (its path was hidden from the check): treat
     // it as open, never as a failure.
@@ -729,7 +797,7 @@ export function setShortcutIcons(
     current: [],
   };
   if (ico === undefined || targets.length === 0) return result;
-  const folders = shortcutFoldersOf(ctx);
+  const folders = [...shortcutFoldersOf(ctx), ...pinnedFoldersOf(ctx)];
   const r = ctx.runPowerShell(SHORTCUT_SCRIPT, {
     FLEET_TARGETS: targets.join("|"),
     FLEET_FOLDERS: folders.join("|"),
@@ -772,6 +840,27 @@ function shortcutFoldersOf(ctx: InsigniaContext): string[] {
     ...startMenuFoldersOf(ctx),
     join(ctx.home, "Desktop"),
     ...(ctx.env.PUBLIC ? [join(ctx.env.PUBLIC, "Desktop")] : []),
+  ];
+}
+
+/**
+ * The pinned taskbar buttons (task P4.SS1.SH1.T2): their shortcuts get the insignia icon but keep
+ * their names, because the taskbar finds a pin by its file. A context that names its own shortcut
+ * folders (a test) has none unless it names them too.
+ */
+function pinnedFoldersOf(ctx: InsigniaContext): string[] {
+  if (ctx.pinnedFolders !== undefined) return ctx.pinnedFolders;
+  if (ctx.shortcutFolders !== undefined) return [];
+  const appdata = ctx.env.APPDATA ?? join(ctx.home, "AppData", "Roaming");
+  return [
+    join(
+      appdata,
+      "Microsoft",
+      "Internet Explorer",
+      "Quick Launch",
+      "User Pinned",
+      "TaskBar",
+    ),
   ];
 }
 
@@ -993,12 +1082,50 @@ function readText(file: string): string | null {
   }
 }
 
+/** The bundle's folder name without `.app` ("Herdr" for Herdr.app). */
+function folderName(bundle: string): string {
+  return basename(bundle).replace(/\.app$/i, "");
+}
+
+const LSREGISTER =
+  "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+
+/** The bundle's names as FleetCommand wants them; true when they are. */
+function bundleNamed(
+  ctx: InsigniaContext,
+  bundle: string,
+): {
+  ok: boolean;
+  now: { name: string | null; display: string | null; ls: string | null };
+  have: string | null;
+} {
+  const plist = join(bundle, "Contents", "Info.plist");
+  const now = {
+    name: plistGet(ctx, plist, NAME_KEYS[0]),
+    display: plistGet(ctx, plist, NAME_KEYS[1]),
+    ls: plistGet(ctx, plist, LOCALIZED_KEY),
+  };
+  const have = readText(join(bundle, STRINGS_REL));
+  return {
+    ok:
+      now.name === PRODUCT_NAME &&
+      now.display === folderName(bundle) &&
+      now.ls === "true" &&
+      have === STRINGS_TEXT,
+    now,
+    have,
+  };
+}
+
 /**
- * The Mac app shows as FleetCommand (Applications, Spotlight, Dock): the bundle's name and
- * display name are set, the bundle says its display name is localized and carries it in
- * en.lproj/InfoPlist.strings (the folder keeps its name, because Herdr's updater writes beside
- * it), the vendor's values are kept for `icon restore`, and the bundle is re-signed ad hoc. An
- * open app is never touched; a helper waits and the name shows after it is reopened.
+ * The Mac app shows as FleetCommand (Finder, Applications, Spotlight, Dock, the menu bar): the
+ * bundle's name is set, the bundle says its display name is localized and carries FleetCommand in
+ * en.lproj/InfoPlist.strings, and the plist's own display name is the folder's name, because Finder
+ * uses the localized name only when the plist's display name matches the folder (task
+ * P4.SS1.SH1.T2: with FleetCommand there, Finder showed "Herdr.app"). The folder keeps its name,
+ * because Herdr's updater writes beside it. The vendor's values are kept for `icon restore`, and the
+ * bundle is re-signed ad hoc. An open app is changed in place when the context allows it (it shows
+ * after Herdr is reopened); otherwise a helper waits.
  */
 export function ensureBundleName(
   ctx: InsigniaContext,
@@ -1008,28 +1135,26 @@ export function ensureBundleName(
   const plist = join(bundle, "Contents", "Info.plist");
   if (!existsSync(plist)) return "missing";
   const strings = join(bundle, STRINGS_REL);
-  const now = {
-    name: plistGet(ctx, plist, NAME_KEYS[0]),
-    display: plistGet(ctx, plist, NAME_KEYS[1]),
-    ls: plistGet(ctx, plist, LOCALIZED_KEY),
-  };
-  const have = readText(strings);
-  if (
-    now.name === PRODUCT_NAME &&
-    now.display === PRODUCT_NAME &&
-    now.ls === "true" &&
-    have === STRINGS_TEXT
-  )
-    return "current";
-  if (ctx.isRunning(bundle)) {
+  const { ok, now, have } = bundleNamed(ctx, bundle);
+  if (ok) return "current";
+  const open = ctx.isRunning(bundle);
+  if (open && !ctx.swapWhileOpen) {
     if (!opts.noWaiter) ctx.spawnWaiter(bundle);
     return "waiting";
   }
+  const folder = folderName(bundle);
   const kept = readState(ctx)[keyOf(bundle, ctx.platform)]?.names;
+  // A value this install wrote is never taken for the vendor's.
+  const ours = (v: string | null, set: string[]): boolean =>
+    v !== null && set.includes(v);
   const names: NonNullable<StateEntry["names"]> = {
-    name: now.name !== PRODUCT_NAME ? now.name : (kept?.name ?? null),
+    name: !ours(now.name, [PRODUCT_NAME]) ? now.name : (kept?.name ?? null),
     display:
-      now.display !== PRODUCT_NAME ? now.display : (kept?.display ?? null),
+      kept !== undefined && ours(now.display, [PRODUCT_NAME, folder])
+        ? kept.display
+        : !ours(now.display, [PRODUCT_NAME])
+          ? now.display
+          : null,
     ls: now.ls !== "true" ? now.ls : (kept?.ls ?? null),
     stringsBackup: kept?.stringsBackup ?? null,
   };
@@ -1049,7 +1174,7 @@ export function ensureBundleName(
     }
     updateEntry(ctx, bundle, { names });
     plistPut(ctx, plist, NAME_KEYS[0], PRODUCT_NAME);
-    plistPut(ctx, plist, NAME_KEYS[1], PRODUCT_NAME);
+    plistPut(ctx, plist, NAME_KEYS[1], folder);
     plistPut(ctx, plist, LOCALIZED_KEY, "true", "bool");
     mkdirSync(dirname(strings), { recursive: true });
     writeFileSync(strings, STRINGS_TEXT, "utf8");
@@ -1067,7 +1192,9 @@ export function ensureBundleName(
       );
     }
     ctx.run("touch", [bundle]);
-    return "set";
+    // Finder and the Dock read the names LaunchServices holds: tell it the bundle changed.
+    ctx.run(LSREGISTER, ["-f", bundle]);
+    return open ? "set-open" : "set";
   } catch (e) {
     ctx.err(
       `icon: could not name ${bundle} ${PRODUCT_NAME}: ${e instanceof Error ? e.message : String(e)}`,
@@ -1158,7 +1285,8 @@ export function ensureBundleIcon(
     have = undefined;
   }
   if (have?.equals(bytes)) return "current";
-  if (ctx.isRunning(bundle)) {
+  const open = ctx.isRunning(bundle);
+  if (open && !ctx.swapWhileOpen) {
     if (!opts.noWaiter) ctx.spawnWaiter(bundle);
     return "waiting";
   }
@@ -1197,10 +1325,11 @@ export function ensureBundleIcon(
       );
     }
     ctx.run("touch", [bundle]);
+    ctx.run(LSREGISTER, ["-f", bundle]);
     updateEntry(ctx, bundle, {
       swapped: createHash("sha256").update(bytes).digest("hex"),
     });
-    return "set";
+    return open ? "set-open" : "set";
   } catch (e) {
     ctx.err(
       `icon: could not put the insignia on ${bundle}: ${e instanceof Error ? e.message : String(e)}`,
@@ -1244,6 +1373,303 @@ export function restoreBundle(
 }
 
 // ---------------------------------------------------------------------------------------------
+// Linux desktops: Herdr's launcher and the icon its window class finds (task P4.SS1.SH1.T2).
+// ---------------------------------------------------------------------------------------------
+
+/** The icon name FleetCommand's launcher uses (`<data>/icons/hicolor/<n>x<n>/apps/fleetcommand.png`). */
+export const LINUX_ICON_NAME = "fleetcommand";
+/** Herdr's window class and icon name: what panels and docks look up for its window. */
+const HERDR_LINUX_NAME = "herdr-app";
+
+function linuxDataHome(ctx: InsigniaContext): string {
+  const x = ctx.env.XDG_DATA_HOME?.trim();
+  return x ? x : join(ctx.home, ".local", "share");
+}
+
+function linuxSystemDataDirs(ctx: InsigniaContext): string[] {
+  if (ctx.linuxSystemDataDirs !== undefined) return ctx.linuxSystemDataDirs;
+  const x = ctx.env.XDG_DATA_DIRS?.trim();
+  return (x ? x : "/usr/local/share:/usr/share").split(":").filter(Boolean);
+}
+
+/** The lines of a desktop entry's main group, `[Desktop Entry]`, as key and value. */
+function entryFields(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  let group = "";
+  for (const line of text.split("\n")) {
+    const g = /^\[(.*)\]\s*$/.exec(line);
+    if (g !== null) {
+      group = g[1] as string;
+      continue;
+    }
+    if (group !== "Desktop Entry") continue;
+    const m = /^([^=#\s][^=]*?)\s*=\s*(.*)$/.exec(line);
+    if (m !== null && !out.has(m[1] as string))
+      out.set(m[1] as string, m[2] as string);
+  }
+  return out;
+}
+
+/** True when a desktop entry starts Herdr's app (by its program, its window class or its icon). */
+function isHerdrEntry(text: string): boolean {
+  const f = entryFields(text);
+  const exec =
+    (f.get("Exec") ?? "").trim().replace(/^"/, "").split(/["\s]/)[0] ?? "";
+  return (
+    basename(exec) === HERDR_LINUX_NAME ||
+    f.get("StartupWMClass") === HERDR_LINUX_NAME ||
+    f.get("Icon") === HERDR_LINUX_NAME
+  );
+}
+
+/**
+ * Herdr's entry as FleetCommand's: in the main group the name is FleetCommand (translated names
+ * dropped), the icon is the insignia, and the window class stays Herdr's so the desktop still
+ * matches the window to the launcher. Everything else (how it starts, its actions) is kept. Applied
+ * to its own result it changes nothing.
+ */
+export function brandDesktopEntry(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  let group = "";
+  let seen = { icon: false, wmClass: false };
+  const close = (): void => {
+    if (group !== "Desktop Entry") return;
+    // Keep a blank line that ends the group after what is added.
+    let at = out.length;
+    while (at > 0 && out[at - 1] === "") at--;
+    const add: string[] = [];
+    if (!seen.icon) add.push(`Icon=${LINUX_ICON_NAME}`);
+    if (!seen.wmClass) add.push(`StartupWMClass=${HERDR_LINUX_NAME}`);
+    out.splice(at, 0, ...add);
+  };
+  for (const line of lines) {
+    const g = /^\[(.*)\]\s*$/.exec(line);
+    if (g !== null) {
+      close();
+      group = g[1] as string;
+      seen = { icon: false, wmClass: false };
+      out.push(line);
+      continue;
+    }
+    if (group === "Desktop Entry") {
+      if (/^Name\[[^\]]*\]\s*=/.test(line)) continue;
+      if (/^Name\s*=/.test(line)) {
+        out.push(`Name=${PRODUCT_NAME}`);
+        continue;
+      }
+      if (/^Icon\s*=/.test(line)) {
+        seen.icon = true;
+        out.push(`Icon=${LINUX_ICON_NAME}`);
+        continue;
+      }
+      if (/^StartupWMClass\s*=/.test(line)) seen.wmClass = true;
+    }
+    out.push(line);
+  }
+  close();
+  return out.join("\n");
+}
+
+interface LinuxEntry {
+  /** The file name (`herdr-app.desktop`). */
+  name: string;
+  /** Where Herdr's own entry is read from. */
+  source: string;
+  /** Where FleetCommand's entry is written: the user's applications folder, same name. */
+  target: string;
+}
+
+/** Herdr's launchers: the user's own, and a system one overridden by a user one of the same name. */
+function linuxHerdrEntries(ctx: InsigniaContext): LinuxEntry[] {
+  const user = join(linuxDataHome(ctx), "applications");
+  const found = new Map<string, LinuxEntry>();
+  const scan = (dir: string, isUser: boolean): void => {
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir).filter((f) => f.endsWith(".desktop"));
+    } catch {
+      return;
+    }
+    for (const name of names.sort()) {
+      const text = readText(join(dir, name));
+      if (text === null) continue;
+      const herdr = isHerdrEntry(text);
+      // A user file shadows a system one of the same name whatever it holds; one of ours (made
+      // from a system entry) still names the system file as Herdr's.
+      if (isUser) {
+        const sys = found.get(name);
+        const ours =
+          readState(ctx)[keyOf(join(dir, name), ctx.platform)]?.created;
+        if (sys !== undefined && ours) continue;
+        if (!herdr) {
+          found.delete(name);
+          continue;
+        }
+        found.set(name, {
+          name,
+          source: join(dir, name),
+          target: join(dir, name),
+        });
+      } else if (herdr && !found.has(name)) {
+        found.set(name, {
+          name,
+          source: join(dir, name),
+          target: join(user, name),
+        });
+      }
+    }
+  };
+  // XDG_DATA_DIRS lists the most important folder first.
+  for (const d of linuxSystemDataDirs(ctx))
+    scan(join(d, "applications"), false);
+  scan(user, true);
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The text an entry's target should hold, and whether it does. */
+function entryWanted(e: LinuxEntry): { want: string | null; ok: boolean } {
+  const src = readText(e.source);
+  if (src === null) return { want: null, ok: true };
+  const want = brandDesktopEntry(src);
+  return { want, ok: readText(e.target) === want };
+}
+
+/** The insignia as an SVG (the PNG inside), for Herdr's scalable icon. */
+function insigniaSvg(pngs: PngImage[]): string | undefined {
+  const big = pngs[pngs.length - 1];
+  if (big === undefined) return undefined;
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${big.size}" height="${big.size}" viewBox="0 0 ${big.size} ${big.size}"><image width="${big.size}" height="${big.size}" xlink:href="data:image/png;base64,${big.bytes.toString("base64")}"/></svg>\n`;
+}
+
+/** Every icon file FleetCommand puts in the user's icon theme, with the bytes it should hold. */
+function linuxIconFiles(
+  ctx: InsigniaContext,
+): { file: string; bytes: Buffer }[] {
+  const pngs = readInsigniaPngs(ctx.assetsDir);
+  const hicolor = join(linuxDataHome(ctx), "icons", "hicolor");
+  const out: { file: string; bytes: Buffer }[] = [];
+  for (const p of pngs) {
+    const dir = join(hicolor, `${p.size}x${p.size}`, "apps");
+    out.push({ file: join(dir, `${LINUX_ICON_NAME}.png`), bytes: p.bytes });
+    out.push({ file: join(dir, `${HERDR_LINUX_NAME}.png`), bytes: p.bytes });
+  }
+  const svg = insigniaSvg(pngs);
+  if (svg !== undefined)
+    out.push({
+      file: join(hicolor, "scalable", "apps", `${HERDR_LINUX_NAME}.svg`),
+      bytes: Buffer.from(svg, "utf8"),
+    });
+  return out;
+}
+
+function sameBytes(file: string, bytes: Buffer): boolean {
+  try {
+    return readFileSync(file).equals(bytes);
+  } catch {
+    return false;
+  }
+}
+
+/** Write one file FleetCommand owns on Linux, keeping what stood there for `icon restore`. */
+function placeLinuxFile(
+  ctx: InsigniaContext,
+  file: string,
+  bytes: Buffer,
+  kind: "desktop" | "icon",
+): void {
+  const key = keyOf(file, ctx.platform);
+  const entry = readState(ctx)[key];
+  let had: Buffer | undefined;
+  try {
+    had = readFileSync(file);
+  } catch {
+    had = undefined;
+  }
+  if (had !== undefined && entry?.created !== true) {
+    // What stands there is Herdr's (first run, or an update rewrote it): keep the newest copy.
+    const backup =
+      entry?.backup ??
+      join(ctx.dir, "backups", "linux", `${keyHash(file)}-${basename(file)}`);
+    mkdirSync(dirname(backup), { recursive: true });
+    writeFileSync(backup, had);
+    updateEntry(ctx, file, { backup, linux: kind });
+  } else if (had === undefined && entry === undefined) {
+    updateEntry(ctx, file, { created: true, linux: kind });
+  }
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, bytes);
+}
+
+export interface LinuxBrandResult {
+  /** Launchers named FleetCommand now (changed) or already. */
+  entries: { changed: string[]; current: string[] };
+  /** The icon files changed. */
+  icons: number;
+}
+
+/**
+ * Herdr's launchers show FleetCommand with the insignia, and the insignia stands in the user's icon
+ * theme under FleetCommand's name and under Herdr's window class's name, so a panel that finds the
+ * window's icon by its class shows the insignia too. Nothing here needs Herdr closed. Only files in
+ * the user's data folder are written; a system launcher gets a user one of the same name.
+ */
+export function ensureLinuxBrand(ctx: InsigniaContext): LinuxBrandResult {
+  const result: LinuxBrandResult = {
+    entries: { changed: [], current: [] },
+    icons: 0,
+  };
+  for (const f of linuxIconFiles(ctx)) {
+    if (sameBytes(f.file, f.bytes)) continue;
+    placeLinuxFile(ctx, f.file, f.bytes, "icon");
+    result.icons++;
+  }
+  for (const e of linuxHerdrEntries(ctx)) {
+    const { want, ok } = entryWanted(e);
+    if (want === null) continue;
+    if (ok) {
+      result.entries.current.push(e.name);
+      continue;
+    }
+    if (e.source !== e.target && readText(e.target) === null)
+      updateEntry(ctx, e.target, { created: true, linux: "desktop" });
+    placeLinuxFile(ctx, e.target, Buffer.from(want, "utf8"), "desktop");
+    result.entries.changed.push(e.name);
+  }
+  return result;
+}
+
+/** What on Linux no longer carries FleetCommand's name or icon (empty when everything does). */
+function linuxOff(ctx: InsigniaContext): string[] {
+  const off: string[] = [];
+  for (const e of linuxHerdrEntries(ctx))
+    if (!entryWanted(e).ok) off.push(`the launcher ${e.name}`);
+  if (linuxIconFiles(ctx).some((f) => !sameBytes(f.file, f.bytes)))
+    off.push("the icon");
+  return off;
+}
+
+/** Put back every Linux file FleetCommand wrote: Herdr's copies, and remove the ones it made. */
+export function restoreLinuxBrand(ctx: InsigniaContext): number {
+  let n = 0;
+  for (const [k, e] of Object.entries(readState(ctx))) {
+    if (e.linux === undefined) continue;
+    try {
+      if (e.created === true) rmSync(k, { force: true });
+      else if (e.backup !== undefined && existsSync(e.backup))
+        copyFileSync(e.backup, k);
+      deleteEntry(ctx, k);
+      n++;
+    } catch (err) {
+      ctx.err(
+        `icon: could not put back ${k}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return n;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The whole job.
 // ---------------------------------------------------------------------------------------------
 
@@ -1275,6 +1701,10 @@ export function applyInsignia(
   const note = (label: string, r: IconResult): void => {
     if (r === "set")
       ctx.out(`icon: ${label}: insignia in place (the original is backed up)`);
+    else if (r === "set-open")
+      ctx.out(
+        `icon: ${label}: insignia in place (the original is backed up); Herdr is open, so its window shows it after Herdr is reopened`,
+      );
     else if (r === "current")
       ctx.out(`icon: ${label}: insignia already in place`);
     else if (r === "waiting") {
@@ -1336,6 +1766,10 @@ export function applyInsignia(
         });
         if (named === "set")
           ctx.out(`icon: Herdr app now shows as ${PRODUCT_NAME}`);
+        else if (named === "set-open")
+          ctx.out(
+            `icon: Herdr app now shows as ${PRODUCT_NAME} in Finder; Herdr is open, so the Dock and menu bar show it after Herdr is reopened`,
+          );
         else if (named === "current")
           ctx.out(`icon: Herdr app already shows as ${PRODUCT_NAME}`);
         else if (named === "waiting") {
@@ -1344,6 +1778,34 @@ export function applyInsignia(
             `icon: Herdr app is open, so its name change to ${PRODUCT_NAME} waits and is done once you close it; it shows after Herdr is reopened`,
           );
         } else if (named === "failed") result.failed = true;
+      }
+    }
+  } else if (ctx.platform === "linux" && input.only === undefined) {
+    if (readInsigniaPngs(ctx.assetsDir).length === 0) {
+      ctx.err(`icon: no insignia pictures found in ${ctx.assetsDir}`);
+      result.failed = true;
+    } else {
+      try {
+        const b = ensureLinuxBrand(ctx);
+        if (b.entries.changed.length > 0)
+          ctx.out(
+            `icon: Herdr's launcher (${b.entries.changed.join(", ")}) now shows as ${PRODUCT_NAME} with the insignia`,
+          );
+        else if (b.entries.current.length > 0)
+          ctx.out(
+            `icon: Herdr's launcher already shows as ${PRODUCT_NAME} with the insignia`,
+          );
+        else ctx.out("icon: no Herdr launcher found to name");
+        if (b.icons > 0)
+          ctx.out(
+            `icon: the insignia is in the icon theme as ${LINUX_ICON_NAME} and as Herdr's window icon`,
+          );
+        else ctx.out("icon: the insignia is already in the icon theme");
+      } catch (e) {
+        ctx.err(
+          `icon: could not name Herdr's launcher ${PRODUCT_NAME}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        result.failed = true;
       }
     }
   }
@@ -1401,46 +1863,59 @@ export function applyWhenClosed(
 /** What the Herdr app shows: the insignia, Herdr's own icon, or `unknown` (no pictures to compare). */
 export type HerdrIconState = "insignia" | "herdr" | "unknown";
 
+/** The bundle's icon file, as `CFBundleIconFile` names it. */
+function bundleIconFile(ctx: InsigniaContext, bundle: string): string {
+  const named = ctx.run(PLIST_BUDDY, [
+    "-c",
+    "Print :CFBundleIconFile",
+    join(bundle, "Contents", "Info.plist"),
+  ]);
+  let name = named.status === 0 ? named.stdout.trim() : "";
+  if (name === "") name = "AppIcon";
+  if (!name.endsWith(".icns")) name = `${name}.icns`;
+  return join(bundle, "Contents", "Resources", name);
+}
+
 /**
- * Whether the Herdr app carries the insignia, told without PowerShell or any change (bug B48):
- * on Windows the program file is the one the last swap left (its digest is remembered), on macOS
- * the bundle's icon file holds the insignia. A Herdr update replaces the file, so it reads `herdr`.
+ * Whether Herdr shows FleetCommand's name and insignia, told without PowerShell or any change (bug
+ * B48, task P4.SS1.SH1.T2), with what does not (`off`): on Windows the program file is the one the
+ * last swap left (its digest is remembered); on the Mac the bundle's icon file holds the insignia and
+ * its names are FleetCommand's; on Linux Herdr's launchers and the icon theme carry them. A Herdr
+ * update rewrites these, so it reads `herdr`.
  */
+export function brandCheck(
+  ctx: InsigniaContext,
+  herdrApp: string,
+): { state: HerdrIconState; off: string[] } {
+  const pngs = readInsigniaPngs(ctx.assetsDir);
+  if (ctx.platform === "win32") {
+    const now = sha256(herdrApp);
+    if (now === undefined) return { state: "unknown", off: [] };
+    const e = readState(ctx)[keyOf(herdrApp, ctx.platform)];
+    return e?.swapped === now
+      ? { state: "insignia", off: [] }
+      : { state: "herdr", off: ["the program icon"] };
+  }
+  if (pngs.length === 0) return { state: "unknown", off: [] };
+  const off: string[] = [];
+  if (ctx.platform === "darwin") {
+    const bundle = bundleOf(herdrApp);
+    if (bundle === undefined) return { state: "unknown", off: [] };
+    if (!sameBytes(bundleIconFile(ctx, bundle), buildIcns(pngs)))
+      off.push("the app icon");
+    if (!bundleNamed(ctx, bundle).ok) off.push("the app name");
+  } else {
+    off.push(...linuxOff(ctx));
+  }
+  return { state: off.length === 0 ? "insignia" : "herdr", off };
+}
+
+/** Whether the Herdr app carries FleetCommand's name and insignia (`brandCheck` without the detail). */
 export function herdrIconState(
   ctx: InsigniaContext,
   herdrApp: string,
 ): HerdrIconState {
-  if (ctx.platform === "win32") {
-    const now = sha256(herdrApp);
-    if (now === undefined) return "unknown";
-    const e = readState(ctx)[keyOf(herdrApp, ctx.platform)];
-    return e?.swapped === now ? "insignia" : "herdr";
-  }
-  if (ctx.platform === "darwin") {
-    const bundle = bundleOf(herdrApp);
-    if (bundle === undefined) return "unknown";
-    const pngs = readInsigniaPngs(ctx.assetsDir);
-    if (pngs.length === 0) return "unknown";
-    const plist = join(bundle, "Contents", "Info.plist");
-    const named = ctx.run("/usr/libexec/PlistBuddy", [
-      "-c",
-      "Print :CFBundleIconFile",
-      plist,
-    ]);
-    let name = named.status === 0 ? named.stdout.trim() : "";
-    if (name === "") name = "AppIcon";
-    if (!name.endsWith(".icns")) name = `${name}.icns`;
-    try {
-      return readFileSync(join(bundle, "Contents", "Resources", name)).equals(
-        buildIcns(pngs),
-      )
-        ? "insignia"
-        : "herdr";
-    } catch {
-      return "herdr";
-    }
-  }
-  return "unknown";
+  return brandCheck(ctx, herdrApp).state;
 }
 
 /** True while a waiting helper (the swap once Herdr is closed) is alive. */
@@ -1469,6 +1944,12 @@ export function restoreInsignia(
     if (n > 0) ctx.out(`icon: ${n} shortcut(s) put back as Herdr`);
   }
   removeTitleFile(ctx);
+  if (ctx.platform === "linux") {
+    const n = restoreLinuxBrand(ctx);
+    if (n > 0)
+      ctx.out(`icon: ${n} launcher and icon file(s) put back as Herdr's`);
+    return result;
+  }
   if (ctx.platform === "darwin" && input.herdrApp !== undefined) {
     const b = bundleOf(input.herdrApp) ?? input.herdrApp;
     const r = restoreBundleName(ctx, b);
