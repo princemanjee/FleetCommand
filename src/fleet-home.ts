@@ -491,7 +491,10 @@ export function isScratchInRealHome(
  * path (symlinks resolved) when the folder exists, else the normalised path; case folded on
  * Windows and macOS. `~/Documents/GitHub` being a symlink to `~/Code/GitHub` is one project.
  */
-export function registryKey(path: string, p: { platform: Platform; home?: string }): string {
+export function registryKey(
+  path: string,
+  p: { platform: Platform; home?: string },
+): string {
   let norm = String(path);
   try {
     norm = normalizePath(norm, p);
@@ -510,7 +513,10 @@ export function registryKey(path: string, p: { platform: Platform; home?: string
 }
 
 /** The real path of a folder that exists, else the normalised path. */
-function realOrNormal(path: string, p: { platform: Platform; home?: string }): string {
+function realOrNormal(
+  path: string,
+  p: { platform: Platform; home?: string },
+): string {
   const norm = normalizePath(path, p);
   try {
     return realpathSync.native(norm);

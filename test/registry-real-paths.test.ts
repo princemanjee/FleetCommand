@@ -3,11 +3,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,6 +94,5 @@ describe("registry real paths", () => {
       { name: "B", path: join(w.root, "nope2") },
     ]);
     expect(listSpacedocks({ fleetHome: w.fh })).toHaveLength(2);
-    writeFileSync(join(w.root, "x"), readFileSync(join(w.fh, "spacedocks.json")));
   });
 });
