@@ -463,9 +463,9 @@ winOnly("Windows, while Herdr is open", () => {
     });
     try {
       s.running.add(exe);
-      expect(ensureExeIcon(s.ctx, exe, { label: "herdr-app" })).toBe(
-        "set-open",
-      );
+      expect(
+        ensureExeIcon(s.ctx, exe, { label: "herdr-app", brandName: true }),
+      ).toBe("set-open");
       expect(sha256(exe)).not.toBe(original);
       expect(s.waiters).toEqual([]);
       expect(child.exitCode).toBeNull(); // still running
@@ -475,7 +475,7 @@ winOnly("Windows, while Herdr is open", () => {
     }
     // The file moved aside is cleared on a later run once nothing has it open.
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-    ensureExeIcon(s.ctx, exe, { label: "herdr-app" });
+    ensureExeIcon(s.ctx, exe, { label: "herdr-app", brandName: true });
     expect(
       readdirSync(dirname(exe)).filter((f) => f.includes(".fleet-old-")),
     ).toEqual([]);
