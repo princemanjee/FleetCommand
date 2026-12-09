@@ -4,7 +4,15 @@
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
 import { finishUnmergedPlan } from "./plan-share.ts";
-import { landStatus, waitingLine } from "./land.ts";
+import {
+  autoLandOn,
+  enqueueLanding,
+  landElsewhereAt,
+  landStatus,
+  startLandRun,
+  waitingLine,
+} from "./land.ts";
+import { settleReviews } from "./review-close.ts";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -1151,6 +1159,31 @@ export async function runBearingsCommand(
             `${d.name}: blocked tasks not approved: ${(e as Error).message}`,
           );
         });
+        // Task P4.SS1.SH1.T1: finished work never waits on the owner. A Task in review whose branch is on main
+        // is done here (and so in the shared plan); any other gets the standing order's automatic decision.
+        await settleReviews(d.path, {
+          ...po,
+          land: async (root, task) => {
+            if (
+              !autoLandOn(root, po) ||
+              landElsewhereAt(root, po) !== undefined
+            )
+              return;
+            await enqueueLanding(root, task, po);
+            startLandRun(root);
+          },
+        })
+          .then((r) => {
+            for (const t of r.closed)
+              o.err(`${d.name}: ${t} is merged already: marked done`);
+            for (const t of r.accepted)
+              o.err(`${d.name}: ${t} accepted automatically (standing order)`);
+          })
+          .catch((e: unknown) => {
+            o.err(
+              `${d.name}: tasks in review not settled: ${(e as Error).message}`,
+            );
+          });
         // An open decision recorded in a spec, ticket or ADR is held here, so the Decisions page shows
         // it with nobody running fleetctl hold (P9.SS2.SH2.T2).
         await holdRecordedDecisions(d.path, po).catch((e: unknown) => {
