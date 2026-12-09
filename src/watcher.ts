@@ -73,6 +73,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
 import {
@@ -101,6 +102,8 @@ export const MONITOR_EVERY_MS = 60_000;
 export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
 /** How often the fleet's member list is shared with every reachable machine (task P2.SS1.SH1.T65). */
 export const ROSTER_SYNC_EVERY_MS = 5 * 60_000;
+/** How often the watcher checks Herdr still shows FleetCommand's name and insignia (task P4.SS1.SH1.T2). */
+export const BRAND_EVERY_MS = 2 * 60_000;
 
 export interface WatcherPaths {
   dir: string;
@@ -279,6 +282,12 @@ export interface WatchOptions {
   memoryMs?: number | null;
   /** How often the Windows kernel handle and pool sizes are sampled (no process starts); `null` never. Default 60 s. */
   kernelMs?: number | null;
+  /**
+   * How often Herdr's name and icon are checked and, when a Herdr update put its own back, applied
+   * again with Herdr open (task P4.SS1.SH1.T2); `null` never. Default 2 min (BRAND_EVERY_MS). Off
+   * while FLEETCTL_NO_ICON=1.
+   */
+  brandMs?: number | null;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
   /** How often moved `fleet/cmd/*` branches are pushed to origin and berths checked for uncommitted work (P8.SS1.SH1.T67); `null` never. Default 5 min. */
@@ -583,6 +592,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let memoryRun: Promise<void> | undefined;
   let lastBudgetCheck = 0;
   let lastKernel = 0;
+  let lastBrand = 0;
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
@@ -861,6 +871,29 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           });
         } catch (e) {
           o.log?.(`kernel: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+      // FleetCommand's name and insignia on Herdr (task P4.SS1.SH1.T2): a few file reads when
+      // nothing changed; after a Herdr update put its own back, applied again with Herdr open.
+      if (
+        o.brandMs !== null &&
+        Date.now() - lastBrand >= (o.brandMs ?? BRAND_EVERY_MS)
+      ) {
+        lastBrand = Date.now();
+        try {
+          const line = keepBrand({
+            out: () => {},
+            err: (l) => o.log?.(l),
+            env:
+              o.fleetHome === undefined
+                ? process.env
+                : { ...process.env, FLEET_HOME: o.fleetHome },
+            srcDir: import.meta.dir,
+            execPath: process.execPath,
+          });
+          if (line !== undefined) o.log?.(line);
+        } catch (e) {
+          o.log?.(`icon: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       // Held Ships whose budget window has reset are resumed automatically with no model.

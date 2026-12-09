@@ -21,6 +21,7 @@ import {
   type ApplyResult,
   applyInsignia,
   applyWhenClosed,
+  brandCheck,
   INSIGNIA_ASSET_DIR,
   type InsigniaContext,
   ensureExeIcon,
@@ -256,9 +257,11 @@ export function runIconCommand(args: string[], opts: IconHookOptions): number {
 }
 
 /**
- * The `fleetctl doctor` line for the Herdr app's icon (bug B48): ok when it carries the insignia;
- * otherwise it says Herdr's own icon is back and whether a swap is already waiting for Herdr to be
- * closed. Information only: it never fails doctor. Undefined when no Herdr app is found.
+ * The `fleetctl doctor` line for Herdr's name and icon (bug B48, task P4.SS1.SH1.T2): ok when the app
+ * shows FleetCommand's name and insignia on this system (Windows: the program file; the Mac: the
+ * bundle's icon and names; Linux: Herdr's launchers and the icon theme); otherwise it names what a
+ * Herdr update put back and whether a swap is already waiting for Herdr to be closed. Information
+ * only: it never fails doctor. Undefined when no Herdr app is found.
  */
 export function herdrIconLine(
   opts: IconHookOptions,
@@ -273,22 +276,61 @@ export function herdrIconLine(
     srcDir: opts.srcDir,
     execPath: opts.execPath,
   });
+  const fromUi =
+    uiRoot === undefined ? undefined : join(uiRoot, INSIGNIA_ASSET_DIR);
   const assets =
-    (uiRoot === undefined ? undefined : join(uiRoot, INSIGNIA_ASSET_DIR)) ??
-    recordedPicturesDir(opts);
+    fromUi !== undefined && readInsigniaPngs(fromUi).length > 0
+      ? fromUi
+      : recordedPicturesDir(opts);
   const ctx = contextFor(opts, assets, true);
-  const state = herdrIconState(ctx, herdrApp);
-  if (state === "insignia")
-    return { ok: true, line: "herdr-app icon: ok, the FleetCommand insignia" };
-  if (state === "unknown")
+  const check = brandCheck(ctx, herdrApp);
+  if (check.state === "insignia")
+    return {
+      ok: true,
+      line: "herdr-app icon: ok, FleetCommand name and insignia",
+    };
+  if (check.state === "unknown")
     return {
       ok: false,
       line: "herdr-app icon: not checked (no insignia pictures recorded; run bun run upgrade)",
     };
+  const what = check.off.join(", ");
   return {
     ok: false,
     line: waiterAlive(ctx)
-      ? "herdr-app icon: Herdr's own icon (a Herdr update put it back); the insignia swap waits for Herdr to be closed"
-      : "herdr-app icon: Herdr's own icon (a Herdr update put it back); run fleetctl icon apply",
+      ? `herdr-app icon: Herdr's own icon or name is back (a Herdr update put it back: ${what}); the insignia swap waits for Herdr to be closed`
+      : `herdr-app icon: Herdr's own icon or name is back (a Herdr update put it back: ${what}); run fleetctl icon apply`,
   };
+}
+
+/**
+ * The watcher's pass (task P4.SS1.SH1.T2): when Herdr no longer shows FleetCommand's name and
+ * insignia (a Herdr update put its own back), apply them again at once, Herdr open or not; nothing
+ * is ever closed. Returns a line saying what it did, or undefined when there was nothing to do (or
+ * FLEETCTL_NO_ICON=1, or no Herdr app or pictures here, or a swap already waits for Herdr to close).
+ */
+export function keepBrand(opts: IconHookOptions): string | undefined {
+  const { platform, env, home } = scopeOf(opts);
+  if (env.FLEETCTL_NO_ICON === "1") return undefined;
+  const herdrApp = opts.herdrApp ?? findHerdrApp({ platform, home, env });
+  if (herdrApp === undefined) return undefined;
+  const uiRoot = uiPackageRoot({
+    platform,
+    home,
+    uiDir: env[FLEETCTL_UI_DIR_ENV],
+    srcDir: opts.srcDir,
+    execPath: opts.execPath,
+  });
+  const assets = insigniaPictures(opts, uiRoot);
+  if (assets === undefined) return undefined;
+  const ctx = contextFor(opts, assets, true);
+  const check = brandCheck(ctx, herdrApp);
+  if (check.state !== "herdr" || waiterAlive(ctx)) return undefined;
+  const r = applyInsignia(ctx, { herdrApp });
+  const how = r.failed
+    ? "could not all be put back (run fleetctl icon apply to see why)"
+    : r.waiting
+      ? "wait for Herdr to be closed"
+      : "are back";
+  return `icon: a Herdr update put back ${check.off.join(", ")}; FleetCommand's name and insignia ${how}`;
 }
