@@ -45,7 +45,6 @@ import {
   hasGitHubOrigin,
   keepOutOfGit,
   letIntoGit,
-  publicPushProblem,
   repoVisibility,
 } from "./repo-visibility.ts";
 import {
@@ -105,7 +104,7 @@ export interface DecisionFileOptions extends PlanOptions {
   machine?: string;
 }
 
-const RANK: Record<HoldState, number> = { open: 0, deferred: 1, answered: 2 };
+export const RANK: Record<HoldState, number> = { open: 0, deferred: 1, answered: 2 };
 
 export function thisMachine(o: DecisionFileOptions = {}): string {
   return o.machine ?? hostname();
@@ -412,7 +411,10 @@ export async function syncDecisions(
 }
 
 /** One id on two machines is one decision only when it gates the same task with the same question. */
-function sameDecision(f: DecisionRecord, h: Hold): boolean {
+export function sameDecision(
+  f: DecisionRecord,
+  h: Pick<Hold, "origin" | "prompt">,
+): boolean {
   return f.origin === h.origin && f.prompt === h.prompt;
 }
 
@@ -585,64 +587,6 @@ export function commitDecisions(root: string): CommitResult {
     committed: true,
     line: `committed on ${branch.out}: ${subject}`,
   };
-}
-
-/**
- * Push the checkout's branch to its upstream when every commit the upstream lacks changes decision files only
- * (so nobody's other work is pushed by it) and the push is a fast-forward; else leave it to the normal push.
- */
-export function pushDecisions(root: string): CommitResult {
-  const up = runGitHidden(root, [
-    "rev-parse",
-    "--abbrev-ref",
-    "--symbolic-full-name",
-    "@{u}",
-  ]);
-  const branch = runGitHidden(root, ["symbolic-ref", "-q", "--short", "HEAD"]);
-  if (up.code !== 0 || branch.code !== 0)
-    return { committed: false, line: "not pushed: the branch has no upstream" };
-  const slash = up.out.indexOf("/");
-  const remote = up.out.slice(0, slash);
-  const target = up.out.slice(slash + 1);
-  const ahead = runGitHidden(root, ["rev-list", "@{u}..HEAD"]);
-  const commits = ahead.out.split(/\r?\n/).filter(Boolean);
-  if (ahead.code !== 0 || commits.length === 0)
-    return { committed: false, line: "not pushed: nothing to push" };
-  for (const c of commits) {
-    const parents = runGitHidden(root, ["rev-list", "--parents", "-n", "1", c])
-      .out.split(" ")
-      .filter(Boolean);
-    const files = runGitHidden(root, [
-      "diff-tree",
-      "--no-commit-id",
-      "--name-only",
-      "-r",
-      c,
-    ]).out.split(/\r?\n/);
-    if (
-      parents.length !== 2 ||
-      files.some(
-        (f) => f !== "" && !SHARED_DIRS.some((d) => f.startsWith(`${d}/`)),
-      )
-    )
-      return {
-        committed: false,
-        line: `not pushed: ${branch.out} has other unpushed work; the normal push carries the decisions and the plan`,
-      };
-  }
-  const refused = publicPushProblem(root, ["HEAD"], remote);
-  if (refused !== undefined) return { committed: false, line: refused };
-  const p = runGitHidden(
-    root,
-    ["push", "--quiet", remote, `HEAD:refs/heads/${target}`],
-    60_000,
-  );
-  if (p.code !== 0)
-    return {
-      committed: false,
-      line: `not pushed: ${(p.err || p.out).split(/\r?\n/).slice(-2).join(" ")}`,
-    };
-  return { committed: true, line: `pushed to ${up.out}` };
 }
 
 /**
