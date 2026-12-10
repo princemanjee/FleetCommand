@@ -1,0 +1,96 @@
+// Text that can be selected and copied (task P4.SS1.SH1.T8: nothing on the Decisions page could be). A plain
+// element's text cannot be selected in Herdr; a TextView's can (drag, double click, Ctrl+C / Cmd+C), so the
+// words go through one. It has no right-click menu of its own, so this adds Copy. Paths and links in the words
+// open on click, and `refLinks` lists each with a copy button.
+import { T } from "./tokens.js";
+import { div } from "gpui-kit";
+import { h_flex, v_flex, TextView, Popup } from "gpui-base";
+import { exec, home } from "herdr";
+import * as fs from "./safefs.js";
+import { findRefs, toMarkdown, pathTarget, openArgs, allRefs } from "./textrefs.js";
+import { hostOs, openerFor, iconButton, toast } from "./lib.js";
+
+// What is selected in each text, and the one open right-click menu. Kept across redraws and reloads.
+const S = (globalThis.__fvSelect ??= { sel: new Map(), menu: null });
+
+function copy(cx, text, what = "Copied") {
+  try {
+    cx.write_to_clipboard(String(text));
+    toast(what, String(text).length > 120 ? `${String(text).slice(0, 117)}...` : String(text), "success");
+  } catch {
+    toast("Could not copy", "The clipboard could not be reached.", "error");
+  }
+}
+
+/** A click on a link or a path. `where`: {root, fleet} of the decision the words belong to. */
+export async function openRef(ref, where, cx) {
+  if (!ref) return;
+  if (ref.kind === "url") {
+    try { cx.open_url(ref.text); } catch { copy(cx, ref.text, "Could not open the link; it is copied"); }
+    return;
+  }
+  const os = hostOs();
+  const target = pathTarget(ref.text, { root: where?.root, fleet: where?.fleet, os, home: home() });
+  if (target.action === "none") return copy(cx, ref.text, `${target.why} Its path is copied`);
+  // `exists` refuses a path outside the folders the app lets a mod read; then the system's opener says.
+  const there = await fs.exists(target.path).catch(() => true);
+  if (!there) return toast("Not found on this computer", target.path, "warning");
+  try {
+    const r = await exec(openerFor(os), openArgs(target, os));
+    // Windows Explorer exits 1 even when it opened the file.
+    if (r?.code && os !== "windows") throw new Error(String(r.stderr || `exit ${r.code}`));
+  } catch (e) {
+    toast("Could not open it", String(e?.message ?? e), "error");
+  }
+}
+
+const close = (cx) => { S.menu = null; cx.notify(); };
+
+function copyMenu(t, id, text) {
+  const picked = S.menu.picked;
+  const item = (key, label, value) => div().id(`${id}-m-${key}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).flex().items_center().rounded(T.r.ctrl).cursor_pointer()
+    .text_size(T.text.sm).text_color(t.foreground).hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => { copy(cx, value); close(cx); }).child(label);
+  return v_flex().id(`${id}-menu`).w(160).py(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md().occlude()
+    .on_mouse_down_out((_e, cx) => close(cx))
+    .child(item("copy", "Copy", picked || text))
+    .when(Boolean(picked) && picked !== text, (el) => el.child(item("all", "Copy all of it", text)));
+}
+
+/**
+ * `text` as selectable text. `id` must be the same on every redraw (the selection is kept by it).
+ * opts: size, color, weight, line (px), root and fleet (for the paths in it).
+ */
+export function selectable(t, id, text, { size = T.text.sm, color = null, weight = null, line = null, root = "", fleet = "local" } = {}) {
+  const raw = String(text ?? "");
+  const refs = findRefs(raw);
+  const view = TextView.markdown(id, toMarkdown(raw, refs)).selectable(true).raw_html(false)
+    .w_full().text_size(size).text_color(color ?? t.foreground)
+    .when(Boolean(weight), (el) => el.font_weight(weight))
+    .when(Boolean(line), (el) => el.line_height(`${line}px`))
+    .on_link_click((url, cx) => { openRef(refs[Number(/^fc:(\d+)$/.exec(url)?.[1] ?? -1)], { root, fleet }, cx); })
+    .on_selection_change((sel) => { if (sel?.text) S.sel.set(id, sel.text); else S.sel.delete(id); });
+  const wrap = div().id(`${id}-w`).relative().w_full().min_w(0)
+    .on_mouse_down("right", (e, cx) => {
+      S.menu = { id, x: e.local_position?.x ?? 0, y: e.local_position?.y ?? 0, picked: S.sel.get(id) ?? "" };
+      cx.stop_propagation();
+      cx.notify();
+    })
+    .child(view);
+  if (S.menu?.id !== id) return wrap;
+  // The menu hangs from a point where the pointer was, in the layer above the page.
+  const at = div().absolute().left(S.menu.x).top(S.menu.y).w(1).h(1);
+  return wrap.child(Popup.new(`${id}-pop`, at).anchor("top_left").content(copyMenu(t, id, raw)));
+}
+
+/** Every path and link named in `texts`, each with a copy button; a click opens it. null when there is none. */
+export function refLinks(t, id, texts, { root = "", fleet = "local" } = {}) {
+  const refs = allRefs(texts);
+  if (!refs.length) return null;
+  return v_flex().id(`${id}-refs`).gap(T.sp.xxs).min_w(0)
+    .children(refs.map((r, n) => h_flex().id(`${id}-ref${n}`).gap(T.sp.sm).items_center().min_w(0)
+      .child(iconButton(t, `${id}-ref${n}-copy`, "copy", (_e, cx) => { cx.stop_propagation(); copy(cx, r.text); }, r.kind === "url" ? "Copy the link" : "Copy the path"))
+      .child(div().id(`${id}-ref${n}-open`).min_w(0).truncate().cursor_pointer().text_size(T.text.sm).text_color(t.accent)
+        .hover((s) => s.text_color(t.foreground)).tooltip(r.kind === "url" ? "Open the link" : "Open the file or its folder")
+        .on_click((_e, cx) => { cx.stop_propagation(); openRef(r, { root, fleet }, cx); }).child(r.text))));
+}

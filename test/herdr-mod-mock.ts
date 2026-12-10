@@ -4,6 +4,7 @@
 import { mock } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import { shownText } from "../src/screen-check-host.ts";
 
 export interface ExecResult {
   code: number;
@@ -414,6 +415,15 @@ mock.module("gpui-base", () => ({
   },
   Textarea: { new: () => chain() },
   Popover: { new: () => chain() },
+  Popup: { new: () => chain() },
+  // The words a TextView shows are kept as its child, so a recorded tree reads as the page does.
+  TextView: {
+    markdown: (_id: string, markdown: string) => {
+      const el = chain() as { child: (c: string) => unknown };
+      if (recording) el.child(shownText(markdown));
+      return el;
+    },
+  },
   ScrollHandle: { new: () => ({ scroll_to_item: () => {} }) },
   VirtualListScrollHandle: { new: () => ({}) },
 }));
