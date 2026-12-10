@@ -18,6 +18,8 @@ const OWNER_GATE = [
   /\bowner(?:['’]s)?\s+(?:(?:has|must|will|to|should|needs? to)\s+)?(?:sign(?:s|ed)?[\s-]?offs?|signs?\s+(?:it\s+)?off|signed\s+(?:it\s+)?off|sign(?:ing)?\s+(?:it\s+)?off|plays?|played|playtests?|play[\s-]?tests?|approves?|approved|approval|check(?:s|ed)?[\s-]?ins?|checks?\s+in)\b/i,
   /\b(?:sign[\s-]?off|approval|check[\s-]?in|play[\s-]?test)\s+(?:by|from|of)\s+the\s+owner\b/i,
   /\bowner[\s-]+(?:sign[\s-]?off|approval|check[\s-]?in|playtest)\b/i,
+  // "the owner has seen the clip and signs off": the owner's sign-off later in the same sentence.
+  /\bowner\b[^.;\n]{0,60}?\b(?:signs?|signed)\s+(?:it\s+|them\s+)?off\b/i,
 ];
 
 /** Words that keep the work off the default branch (integration-branch work). */
@@ -170,8 +172,7 @@ export function stackedOn(
   const notBase = bases.map((b) => `^${b}`);
   const log = git(root, ["log", "--format=%B", ...tips, ...notBase]);
   if (log.ok)
-    for (const m of log.out.matchAll(TASK_ID))
-      if (open.has(m[0])) return m[0];
+    for (const m of log.out.matchAll(TASK_ID)) if (open.has(m[0])) return m[0];
   for (const id of open.keys())
     for (const other of branchTips(root, id)) {
       if (bases.some((b) => isAncestor(root, other, b))) continue;
