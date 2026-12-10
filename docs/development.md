@@ -849,6 +849,17 @@ The standing order of 7 Dec (commit, push and merge work as soon as it is done) 
 
 The check is `bun test test/review-close.test.ts test/decisions-p4-auto-settled.test.ts` (a bare origin and two clones stand in for the PC and the Mac).
 
+#### Work that waits for the owner is never accepted automatically (task P4.SS1.SH1.T11)
+
+On 10 Dec settling accepted GambitFighters' P14.SS4.SH1.T1 (the Queen) in the standing order's words and queued it for landing, though its desc said "the owner signs off" and its ticket asked for the owner's dated sign-off. `ownerWait` (`src/review-hold-back.ts`) now leaves a Task in review for the owner, with its review decision held open (`noAuto`, unless a decision is on it already) and a line in `waiting`, when:
+
+- its title or desc, or a ticket it names, asks for the owner's sign-off, play, approval or check-in ("the owner signs off", "the owner's sign-off", "owner plays it", "owner approves", "owner check-in", "sign-off by the owner"). The tickets read are the Markdown paths in its title or desc, and the issue `.scratch/<feature>/issues/<NN>-*.md` whose number the Task's own title ("14: The Queen ...") or desc ("ticket 14") gives; of several features with that number, the one whose file name shares most words with the Task. A Ship's title ("Queen sprint: ticket 14") is not read: its other Tasks are parts of the ticket, not each signed off. This one holds even when the branch is already on main: the Task is not closed as done;
+- a decision on it is open, or was answered by the owner (any answer whose words are not the standing order's, Unblock it included);
+- its branch carries another Task's work that is not done: that Task's id in a commit message the default branch lacks, or that Task's branch tip inside this branch and not on the default branch (a stacked branch would land it unreviewed);
+- its desc says it never lands on main ("never land on main", "do not merge into main": integration-branch work).
+
+The owner accepts such a Task with `fleetctl task accept`. A Task the old rule already accepted stays accepted; check `fleetctl bearings` for any you did not mean to land. The check is `bun test test/review-close.test.ts`.
+
 ### The plan travels with the project in git (task P8.SS1.SH1.T90)
 
 The plan used to live only in `.fleet/ledger/plan.json`, which git never sees, so one project had a different plan on each machine and a decision synced from the Mac (T84) could find no task to sit under on the PC. Now the plan is also a file in the repository, `.fleet-plan/plan.json` (`src/plan-share.ts`): the same plan, plus the `conflicts` a merge listed for the supervisor.
